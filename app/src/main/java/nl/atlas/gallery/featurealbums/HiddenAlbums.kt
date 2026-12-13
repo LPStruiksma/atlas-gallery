@@ -1,5 +1,7 @@
 package nl.atlas.gallery.featurealbums
 
+import android.content.Context
+import android.content.SharedPreferences
 import nl.atlas.gallery.MediaRecord
 
 /**
@@ -9,6 +11,23 @@ import nl.atlas.gallery.MediaRecord
  * everything back. People, Search and the album itself are not filtered.
  */
 object HiddenAlbums {
+    private const val STORE = "atlas_album_order"
+    private const val HIDDEN = "hidden"
+
+    fun preferences(context: Context): SharedPreferences =
+        context.applicationContext.getSharedPreferences(STORE, Context.MODE_PRIVATE)
+
+    fun read(store: SharedPreferences): Set<AlbumBucketKey> = decode(store.getString(HIDDEN, null))
+
+    fun write(store: SharedPreferences, hidden: Set<AlbumBucketKey>) {
+        store.edit().putString(HIDDEN, encode(hidden)).apply()
+    }
+
+    fun listener(onChange: () -> Unit): SharedPreferences.OnSharedPreferenceChangeListener =
+        SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == HIDDEN || key == null) onChange()
+        }
+
     private const val FIELD = '\u0001'
 
     fun encode(hidden: Set<AlbumBucketKey>): String =

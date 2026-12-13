@@ -257,7 +257,7 @@ abstract class SelectionResultActivityJourney(private val dark: Boolean) {
         val ids = fixtures.ids
 
         compose.waitForNode(hasTestTag("atlas-nav-albums"))
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        compose.openAlbumsSection()
         compose.waitForNode(hasTestTag("atlas-album-grid"))
         val fixtureAlbum = hasTestTag("atlas-album-card") and hasText(folder, substring = true)
         compose.waitForNode(fixtureAlbum)

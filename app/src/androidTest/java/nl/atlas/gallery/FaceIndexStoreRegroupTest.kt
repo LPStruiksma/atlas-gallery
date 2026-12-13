@@ -15,6 +15,7 @@ import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.featurepersistence.IndexedMedia
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -181,12 +182,66 @@ class FaceIndexStoreRegroupTest {
                 }
                 grant(store, "epoch-3") // the restarted app's first gallery publication
                 assertTrue(store.regroupPending("epoch-3"))
-                assertEquals(null, store.peopleHome("epoch-3"))
+                // #1546: the last committed part is served meanwhile, so People
+                // is not blank for the hours a 263k-face regroup can take.
+                assertNotNull(store.peopleHome("epoch-3"))
+                assertNotNull(store.peopleReview("epoch-3"))
                 var parts = 0
                 do { assertTrue(store.materializeClusters("epoch-3")); parts++ }
                 while (store.clusterPublicationContinues("epoch-3") && parts < 10)
                 assertEquals(false, store.regroupPending("epoch-3"))
                 assertEquals(listOf(3, 3), groupSizes(store, "epoch-3"))
+                store.close()
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    /**
+     * #1546: a People read does not queue behind a long writer transaction (a
+     * publication part holds the writer for minutes at 263k faces). On API 35+
+     * it takes its own WAL reader connection and sees the last commit.
+     */
+    @Test fun peopleReadsDoNotWaitForALongWriter() {
+        org.junit.Assume.assumeTrue(android.os.Build.VERSION.SDK_INT >= 35)
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val dir = File(base.cacheDir, "regroup-1546-" + UUID.randomUUID())
+        check(dir.mkdirs())
+        val file = File(dir, "face_fixture.db")
+        try {
+            FaceIndexStore(contextFor(file)).let { store ->
+                grant(store, "epoch-1")
+                for (i in photos.indices) {
+                    val lease = requireNotNull(store.claim("epoch-1", 1_000L + i))
+                    assertTrue(store.completeEmbeddings(lease, listOf(box),
+                        listOf(vector(photos.indexOf(lease.media))), model))
+                }
+                assertTrue(store.materializeClusters("epoch-1"))
+                val holding = java.util.concurrent.CountDownLatch(1)
+                val release = java.util.concurrent.CountDownLatch(1)
+                val writer = Thread {
+                    val db = store.writableDatabase
+                    db.beginTransaction()
+                    try {
+                        db.execSQL("UPDATE cluster_generation SET published=published WHERE singleton=1")
+                        holding.countDown()
+                        release.await(20, java.util.concurrent.TimeUnit.SECONDS)
+                    } finally { db.endTransaction() }
+                }.apply { start() }
+                assertTrue(holding.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                try {
+                    val started = android.os.SystemClock.elapsedRealtime()
+                    val home = store.peopleHome("epoch-1")
+                    val review = store.peopleReview("epoch-1")
+                    val waited = android.os.SystemClock.elapsedRealtime() - started
+                    assertEquals(listOf(3, 3), requireNotNull(home).unnamed.map { it.faceCount })
+                    assertNotNull(review)
+                    assertTrue("People read waited $waited ms for the writer", waited < 5_000)
+                } finally {
+                    release.countDown()
+                    writer.join(20_000)
+                }
                 store.close()
             }
         } finally {

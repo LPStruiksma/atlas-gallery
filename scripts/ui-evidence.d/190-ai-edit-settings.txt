@@ -1,4 +1,4 @@
-# AIE-19 (#430): real Compose Settings → AI Edit, synthetic preferences, isolated vault, fake key check.
+# AIE-19 (#430) and Change key (#1472): real Compose Settings → AI Edit, synthetic preferences, isolated vault, fake key check.
 aie-19-settings-row-light
 aie-19-empty-light
 aie-19-add-main-light
@@ -23,3 +23,19 @@ aie-19-unverified-dark
 aie-19-remove-confirm-dark
 aie-19-remove-default-dark
 aie-19-many-dark
+aie-1472-service-light
+aie-1472-change-key-form-light
+aie-1472-change-key-ime-light
+aie-1472-change-key-rejected-light
+aie-1472-change-key-cancelled-light
+aie-1472-change-key-checking-light
+aie-1472-change-key-offline-light
+aie-1472-change-key-fal-light
+aie-1472-service-dark
+aie-1472-change-key-form-dark
+aie-1472-change-key-ime-dark
+aie-1472-change-key-rejected-dark
+aie-1472-change-key-cancelled-dark
+aie-1472-change-key-checking-dark
+aie-1472-change-key-offline-dark
+aie-1472-change-key-fal-dark

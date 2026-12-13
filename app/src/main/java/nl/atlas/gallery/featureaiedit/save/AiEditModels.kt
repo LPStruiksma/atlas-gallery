@@ -15,7 +15,7 @@ internal object AiEditNaming {
     /**
      * The pre-insert journal records this unguessable, temporary MediaStore name
      * instead of the final collision-prone _AI_n name. The exact token is
-     * persisted before insert, so death before recordInserted is recoverable.
+     * persisted before insert for correlation only; it never authorizes recovery mutation.
      */
     fun pendingName(token: String, format: AiEditImageFormat): String =
         "atlas-ai-pending-$token.${format.extension}"
@@ -63,7 +63,9 @@ data class AiEditCandidate(
 ) {
     init {
         require(originalUri.scheme == "content" && originalUri.authority == "media")
-        require(candidateUri.scheme == "content")
+        // The editor's working files are app-private files; AiEditSaver checks the path is inside
+        // the app's own cache or files folder before reading one (#431).
+        require(candidateUri.scheme == "content" || candidateUri.scheme == "file")
         require(originalUri != candidateUri) { "Do not re-encode the original in-place" }
         require(originalRevision.isNotBlank() && originalRevision.length <= 256)
         require(provider.isNotBlank() && provider.length <= 128)
@@ -87,7 +89,10 @@ data class AiEditLineage(
     val createdAtMillis: Long,
     val candidateParentUri: String?,
     /** Null for records written before Identity Studio support. */
-    val identity: IdentityEditLineage? = null
+    val identity: IdentityEditLineage? = null,
+    /** Private operation binding; absent in historical lineage. */
+    val operationToken: String? = null,
+    val acceptanceKey: String? = null
 )
 
 /** Versioned, private provenance for an accepted Identity Studio candidate. */
@@ -124,3 +129,19 @@ data class AiEditSaveResult(
     val displayName: String,
     val lineage: AiEditLineage
 )
+
+/** Opaque single-attempt confirmation. Not a proof of ownership or source coherence. */
+class AiEditSaveChallenge internal constructor(
+    internal val acceptanceKey: String,
+    internal val journalIds: Set<String>,
+    internal val legacyIds: Set<String>
+) {
+    private val consumed = java.util.concurrent.atomic.AtomicBoolean(false)
+    internal fun consume(): Boolean = consumed.compareAndSet(false, true)
+}
+
+class AiEditSaveUncertainException internal constructor(
+    val challenge: AiEditSaveChallenge,
+    val reason: String,
+    cause: Throwable? = null
+) : IllegalStateException(reason, cause)

@@ -1,0 +1,25 @@
+# COPY-J1 (#1201) plain-language face review and search copy evidence.
+copy-j1-face-rescan-dark-100
+copy-j1-face-rescan-dark-200
+copy-j1-face-rescan-light-100
+copy-j1-face-rescan-light-200
+copy-j1-filter-available-dark-100
+copy-j1-filter-available-dark-200
+copy-j1-filter-available-light-100
+copy-j1-filter-available-light-200
+copy-j1-filter-remove-dark-100
+copy-j1-filter-remove-dark-200
+copy-j1-filter-remove-light-100
+copy-j1-filter-remove-light-200
+copy-j1-filter-unavailable-dark-100
+copy-j1-filter-unavailable-dark-200
+copy-j1-filter-unavailable-light-100
+copy-j1-filter-unavailable-light-200
+copy-j1-unknown-count-dark-100
+copy-j1-unknown-count-dark-200
+copy-j1-unknown-count-light-100
+copy-j1-unknown-count-light-200
+copy-j1-unknown-more-dark-100
+copy-j1-unknown-more-dark-200
+copy-j1-unknown-more-light-100
+copy-j1-unknown-more-light-200

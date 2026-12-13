@@ -12,7 +12,11 @@ const stories = readFileSync(
 test("Stories video stays inline with playable controls and advances at EOS", () => {
   assert.match(stories, /StoryVideoStage\s*\(/);
   assert.match(stories, /Player\.STATE_ENDED/);
-  assert.match(stories, /onPositionChange\(index \+ 1, true\)/);
+  // #1288: EOS and the photo timer share a generation-bound completion.
+  assert.match(stories, /val complete: \(\) -> Unit = \{\s*if \(playing\) generation\.commit \{\s*if \(index < story\.items\.lastIndex\) latestPositionChange\(index \+ 1, true\)\s*else latestPositionChange\(index, false\)/);
+  assert.match(stories, /onCompleted = complete/);
+  assert.match(stories, /val latestCompleted by rememberUpdatedState\(onCompleted\)/);
+  assert.match(stories, /if \(state == Player\.STATE_ENDED && latestPlaying && !ended\) \{[\s\S]*?latestCompleted\(\)/);
   assert.doesNotMatch(stories, /enabled\s*=\s*!item\.isVideo/);
   assert.match(stories, /Resume video/);
 });

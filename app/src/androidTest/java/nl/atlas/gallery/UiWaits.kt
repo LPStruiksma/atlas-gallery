@@ -10,6 +10,10 @@ import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.printToString
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToNode
+import nl.atlas.gallery.testkit.exists
+import nl.atlas.gallery.testkit.tap
 
 /**
  * Shared self-diagnosing wait for journey tests (#641 follow-up of #653):
@@ -81,3 +85,61 @@ private val MEDIA_TILE = Regex("-media-|thumbnail-|tile-")
 private fun callerLine(): String = Throwable().stackTrace
     .firstOrNull { it.fileName?.endsWith("Test.kt") == true && !it.methodName.startsWith("waitFor") }
     ?.let { "${it.fileName}:${it.lineNumber}" } ?: "unknown step"
+
+/**
+ * BRAND-L4 (#657): People is a Collections section, not a slab place. Open it
+ * the way a person does: tap Collections in the slab, then the People section.
+ */
+fun ComposeTestRule.openPeopleSection(timeoutMillis: Long = 60_000L) {
+    val albums = androidx.compose.ui.test.hasTestTag("atlas-nav-albums")
+    val people = androidx.compose.ui.test.hasTestTag("atlas-collections-people")
+    waitForNode(albums, timeoutMillis)
+    // Paired before/after captures (BRAND-L2, shard 0) run this candidate test
+    // APK against the installed pre-L4 baseline too, which still has a People
+    // tab: use it there.
+    val legacyPeopleTab = androidx.compose.ui.test.hasTestTag("atlas-nav-people")
+    if (exists(legacyPeopleTab)) {
+        tap(legacyPeopleTab, timeoutMs = timeoutMillis) {
+            exists(androidx.compose.ui.test.hasTestTag("atlas-people-home"))
+        }
+        return
+    }
+    val landing = androidx.compose.ui.test.hasTestTag("atlas-collections-landing")
+    tap(albums, timeoutMs = timeoutMillis) { exists(landing) || exists(people) }
+    if (exists(landing)) {
+        openCollectionsCategory("people", androidx.compose.ui.test.hasTestTag("atlas-people-home"), timeoutMillis)
+    } else {
+        // Paired pre-L5 baseline still uses the selected section chip.
+        tap(people, timeoutMs = timeoutMillis) {
+            exists(people and androidx.compose.ui.test.isSelected())
+        }
+    }
+}
+
+/** Open the real Albums category, not merely the Collections slab destination.
+ * Paired capture tests also run against a baseline without the L5 landing.
+ */
+fun ComposeTestRule.openAlbumsSection(timeoutMillis: Long = 60_000L) {
+    val slab = androidx.compose.ui.test.hasTestTag("atlas-nav-albums")
+    val grid = androidx.compose.ui.test.hasTestTag("atlas-album-grid")
+    val landing = androidx.compose.ui.test.hasTestTag("atlas-collections-landing")
+    waitForNode(slab, timeoutMillis)
+    tap(slab, timeoutMs = timeoutMillis) { exists(landing) || exists(grid) }
+    if (exists(landing)) {
+        openCollectionsCategory("albums", grid, timeoutMillis)
+    }
+    waitForNode(grid, timeoutMillis)
+}
+
+/** The category can be below the fold after named rows or at large font scale. */
+fun ComposeTestRule.openCollectionsCategory(
+    name: String,
+    destination: SemanticsMatcher,
+    timeoutMillis: Long = 60_000L
+) {
+    waitForNode(androidx.compose.ui.test.hasTestTag("atlas-collections-landing"), timeoutMillis)
+    val category = androidx.compose.ui.test.hasTestTag("atlas-collections-category-$name")
+    onNodeWithTag("atlas-collections-list").performScrollToNode(category)
+    tap(category, timeoutMs = timeoutMillis) { exists(destination) }
+    waitForNode(destination, timeoutMillis)
+}

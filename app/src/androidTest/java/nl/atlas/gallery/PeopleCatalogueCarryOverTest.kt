@@ -53,6 +53,9 @@ class PeopleCatalogueCarryOverTest {
         var visual = false
         var published: PublishedFaceScope? = null
         var publishedVisual: PublishedVisualScope? = null
+        var step: PeopleStepRecord? = null
+        override fun loadStep() = step
+        override fun saveStep(value: PeopleStepRecord) { step = value }
         override fun load() = optIn
         override fun save(value: PeopleOptIn?) { optIn = value }
         override fun loadVisual() = visual
@@ -270,5 +273,46 @@ class PeopleCatalogueCarryOverTest {
         val next = host.displayEpoch("gallery-3")
         assertNotEquals(epoch, next)
         assertEquals(5, store.progress(next!!)!!.pending)
+    }
+
+    /**
+     * #1546: the restage behind the carried catalogue committed, then a
+     * low-memory kill came before the new scope was saved. The next launch
+     * carries that committed catalogue instead of restaging the whole library
+     * blind (which a 263k library may never finish between kills).
+     */
+    @Test fun aKillBetweenRestageCommitAndItsSaveCarriesTheCommittedCatalogue() {
+        val epoch = firstLaunch()
+        val before = requireNotNull(memory.published)
+        val host = relaunch()
+        host.onGalleryPublication("gallery-2") { inventory + photo(7) }
+        val next = requireNotNull(host.displayEpoch("gallery-2"))
+        assertNotEquals(epoch, next)
+        val after = requireNotNull(memory.published)
+        assertEquals(next, after.epoch)
+        assertNull("a finished restage leaves no staged record", after.stagedEpoch)
+        assertEquals("restage", memory.step?.step)
+        assertEquals(PeopleStepRecord.DONE, memory.step?.state)
+        // What the kill left: the staged record written before the commit,
+        // the save after it never happened.
+        memory.published = before.copy(stagedEpoch = next, stagedInventory = after.inventory)
+        val again = relaunch()
+        again.onGalleryPublication("gallery-3") { inventory + photo(7) }
+        assertEquals("carried, not restaged", next, again.displayEpoch("gallery-3"))
+        assertEquals(next, store.activeEpoch())
+        assertEquals(PublishedFaceScope(next, after.grant, after.inventory), memory.published)
+        assertEquals(7, store.progress(next)!!.pending)
+    }
+
+    /** #1546: a staged record whose restage never committed changes nothing. */
+    @Test fun aRestageThatNeverCommittedStillCarriesTheOldCatalogue() {
+        val epoch = firstLaunch()
+        val before = requireNotNull(memory.published)
+        memory.published = before.copy(stagedEpoch = "atlas-face-" + UUID.randomUUID(),
+            stagedInventory = "not-committed")
+        val host = relaunch()
+        host.onGalleryPublication("gallery-2") { inventory }
+        assertEquals(epoch, host.displayEpoch("gallery-2"))
+        assertEquals(epoch, store.activeEpoch())
     }
 }

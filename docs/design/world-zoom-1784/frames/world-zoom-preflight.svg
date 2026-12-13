@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2160" height="4680" viewBox="0 0 2160 4680">
+<defs>
+<linearGradient id="sphere" x2="1" y2="1"><stop stop-color="#f0f3ff"/><stop offset="1" stop-color="#cfd8f5"/></linearGradient>
+<linearGradient id="sphereDark" x2="1" y2="1"><stop stop-color="#23284c"/><stop offset="1" stop-color="#0b0c1d"/></linearGradient>
+<clipPath id="globe"><circle cx="180" cy="369" r="152"/></clipPath>
+<clipPath id="photo"><rect x="14" y="12" width="58" height="48" rx="8"/></clipPath>
+<symbol id="land" viewBox="0 0 360 360">
+<path d="M56 101 Q93 59 132 83 L159 109 146 139 162 163 137 187 107 180 89 202 57 170 40 136 Z M156 206 Q190 206 203 242 L186 291 169 313 141 259 Z M203 91 L253 60 308 85 333 121 316 158 275 166 248 202 225 172 198 158 210 128 Z M246 210 L294 219 314 256 289 279 258 260 Z" fill="#75809c" opacity=".34"/>
+</symbol>
+<symbol id="sample" viewBox="0 0 72 72"><rect width="72" height="72" fill="#98aabd"/><rect y="38" width="72" height="34" fill="#5a786b"/><path d="M0 49 24 20 41 41 57 16 72 38 72 72 0 72" fill="#345b62"/><circle cx="52" cy="17" r="8" fill="#fff3c9"/></symbol>
+<symbol id="world" viewBox="0 0 360 780">
+<circle cx="180" cy="369" r="152" fill="url(#sphere)"/><use href="#land" x="30" y="219" width="300" height="300"/>
+<circle cx="168" cy="332" r="9" fill="#fff"/><circle cx="168" cy="332" r="7" fill="#2639C9"/>
+<circle cx="211" cy="380" r="7" fill="#fff"/><circle cx="211" cy="380" r="5" fill="#2639C9"/>
+<circle cx="108" cy="354" r="6" fill="#fff"/><circle cx="108" cy="354" r="4" fill="#2639C9"/>
+<g transform="translate(184 312)"><rect width="132" height="45" rx="22.5" fill="#fff"/><use href="#sample" x="5" y="5" width="35" height="35"/><text x="45" y="27" fill="#0E1030" font-family="sans-serif" font-size="12" font-weight="600">Amsterdam</text></g>
+<g transform="translate(15 386)"><rect width="132" height="45" rx="22.5" fill="#fff"/><use href="#sample" x="5" y="5" width="35" height="35"/><text x="45" y="27" fill="#0E1030" font-family="sans-serif" font-size="12" font-weight="600">Lisbon</text></g>
+</symbol>
+</defs>
+<!-- A design-only scalable illustration, synthetic place clusters. Source-of-truth geodata and licensed photos remain in world-start-1777. -->
+<rect width="2160" height="4680" fill="#e7e8ee"/>
+<g id="world-idle-light" transform="translate(60 60) scale(2.6)">
+<rect width="360" height="780" rx="28" fill="#FBFBF8"/>
+<text x="20" y="26" font-size="15" font-family="sans-serif" fill="#0E1030">9:41</text>
+<text x="20" y="110" font-size="48" font-family="sans-serif" font-weight="700" fill="#0E1030">World</text>
+<text x="20" y="151" font-size="14" font-family="sans-serif" fill="#5A5F7A">13 places · 4,950 photos</text>
+<text x="20" y="172" font-size="14" font-family="sans-serif" fill="#5A5F7A">1,200 without a location</text>
+<use href="#world"/>
+<rect x="18" y="584" width="324" height="52" rx="24" fill="#f2f3f8"/>
+<text x="38" y="615" font-size="14" font-family="sans-serif" fill="#5A5F7A">Day</text><text x="97" y="615" font-size="14" font-family="sans-serif" fill="#5A5F7A">Month</text><text x="165" y="615" font-size="14" font-family="sans-serif" fill="#5A5F7A">Year</text><rect x="222" y="589" width="111" height="42" rx="20" fill="#2639C9"/><text x="247" y="616" font-size="14" font-family="sans-serif" fill="white">World</text>
+<rect x="30" y="686" width="300" height="56" rx="25" fill="#2639C9"/><rect x="37" y="692" width="120" height="44" rx="22" fill="white"/><text x="62" y="720" font-size="14" font-family="sans-serif" fill="#2639C9">Pictures</text><text x="183" y="720" font-size="14" font-family="sans-serif" fill="white">Collections</text>
+</g>
+<g id="place-sheet" transform="translate(1140 60) scale(2.6)">
+<rect width="360" height="780" rx="28" fill="#FBFBF8"/>
+<text x="20" y="26" font-size="15" font-family="sans-serif" fill="#0E1030">9:41</text><text x="20" y="110" font-size="48" font-family="sans-serif" font-weight="700" fill="#0E1030">World</text>
+<use href="#world"/><rect y="420" width="360" height="360" rx="26" fill="#FBFBF8"/>
+<rect x="155" y="434" width="50" height="4" rx="2" fill="#9AA0B8"/>
+<text x="20" y="488" font-size="34" font-family="sans-serif" font-weight="700" fill="#0E1030">Amsterdam</text>
+<text x="20" y="515" font-size="15" font-family="sans-serif" fill="#5A5F7A">2,140 photos</text>
+<use href="#sample" x="20" y="535" width="94" height="86"/><use href="#sample" x="120" y="535" width="94" height="86"/><use href="#sample" x="220" y="535" width="120" height="86"/>
+<rect x="20" y="645" width="320" height="56" rx="24" fill="#2639C9"/><text x="161" y="679" font-size="16" font-family="sans-serif" fill="white">Open</text>
+<text x="20" y="733" font-size="13" font-family="sans-serif" fill="#5A5F7A">Swipe down or Back to close</text>
+</g>
+<g id="rotate" transform="translate(60 2410) scale(2.6)">
+<rect width="360" height="780" rx="28" fill="#FBFBF8"/><text x="20" y="26" font-size="15" font-family="sans-serif" fill="#0E1030">9:41</text><text x="20" y="110" font-size="48" font-family="sans-serif" font-weight="700" fill="#0E1030">World</text>
+<text x="20" y="151" font-size="14" font-family="sans-serif" fill="#5A5F7A">13 places · 4,950 photos</text>
+<circle cx="180" cy="369" r="152" fill="url(#sphere)"/><g transform="translate(360 0) scale(-1 1)"><use href="#land" x="30" y="219" width="300" height="300"/></g>
+<circle cx="174" cy="370" r="9" fill="#2639C9" stroke="white" stroke-width="2"/>
+<rect x="190" y="346" width="140" height="46" rx="23" fill="white"/><use href="#sample" x="195" y="351" width="36" height="36"/><text x="235" y="373" font-size="13" font-family="sans-serif" fill="#0E1030">New York</text>
+<text x="24" y="588" font-size="14" font-family="sans-serif" fill="#5A5F7A">Drag to turn your world</text><rect x="18" y="604" width="324" height="52" rx="24" fill="#f2f3f8"/><text x="30" y="636" font-size="14" font-family="sans-serif" fill="#5A5F7A">Day        Month       Year       World</text>
+<rect x="30" y="686" width="300" height="56" rx="25" fill="#2639C9"/><text x="58" y="720" font-size="14" font-family="sans-serif" fill="white">Pictures                Collections</text>
+</g>
+<g id="no-gps" transform="translate(1140 2410) scale(2.6)">
+<rect width="360" height="780" rx="28" fill="#000"/><text x="20" y="26" font-size="15" font-family="sans-serif" fill="#F2F3F8">9:41</text><text x="20" y="110" font-size="48" font-family="sans-serif" font-weight="700" fill="#F2F3F8">World</text><text x="20" y="151" font-size="14" font-family="sans-serif" fill="#9AA0B8">No photos with places yet</text><text x="20" y="172" font-size="14" font-family="sans-serif" fill="#9AA0B8">1,200 without a location</text>
+<circle cx="180" cy="369" r="152" fill="url(#sphereDark)"/><use href="#land" x="30" y="219" width="300" height="300"/>
+<rect x="18" y="584" width="324" height="52" rx="24" fill="#14152A"/><text x="30" y="615" font-size="14" font-family="sans-serif" fill="#F2F3F8">Day       Month        Year       World</text>
+<rect x="30" y="686" width="300" height="56" rx="25" fill="#3448E0"/><text x="58" y="720" font-size="14" font-family="sans-serif" fill="white">Pictures                Collections</text>
+</g>
+</svg>

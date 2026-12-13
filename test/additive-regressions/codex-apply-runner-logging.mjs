@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -65,7 +65,7 @@ test('runner logs the exact refusal when the receipt POST returns HTTP 403', () 
   }
 });
 
-test('runner refuses a well-formed patch to a human-only path from trusted policy, before cloning', () => {
+test('runner refuses a well-formed manifest patch before git, including after legacy policy opt-in', () => {
   const dir = mkdtempSync(join(tmpdir(), 'codex-apply-policy-'));
   try {
     const head = 'a'.repeat(40);
@@ -102,8 +102,55 @@ test('runner refuses a well-formed patch to a human-only path from trusted polic
         GH_TOKEN: 'local-mock-not-a-secret' },
     });
     assert.equal(result.status, 1, result.stderr);
-    assert.match(result.stderr, /outcome=REFUSED reason=path refused \(human-only or hard-denied path\): app\/src\/main\/AndroidManifest\.xml/);
+    assert.match(result.stderr, /outcome=REFUSED reason=path refused \(AndroidManifest\.xml is not Codex-writable\): app\/src\/main\/AndroidManifest\.xml/);
     assert.doesNotMatch(result.stderr, /git must not run/);
+    // Mock records every invocation: no git (and no gh fallback to a git command)
+    // is reachable after the explicit manifest path refusal.
+    assert.match(result.stderr, /repository=LPStruiksma\/atlas-gallery PR=1220 comment=731/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('runner keeps full subprocess and receipt POST errors, including status and tail', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'codex-apply-long-log-'));
+  try {
+    const original = 'gh: original failure ' + 'x'.repeat(70000) + ' ORIGINAL_TAIL';
+    const receipt = 'gh: receipt failure ' + 'y'.repeat(1200) + ' RECEIPT_TAIL';
+    const token = 'local-mock-not-a-secret';
+    const event = { action: 'created', issue: { number: prNumber, pull_request: {} },
+      comment: { id: commentId, user: { login }, body: 'bad envelope' } };
+    writeFileSync(join(dir, 'event.json'), JSON.stringify(event));
+    writeFileSync(join(dir, 'gh'), [
+      '#!/usr/bin/env node',
+      'const fs = require("node:fs"); const args = process.argv.slice(2);',
+      'if (args.includes("POST")) {',
+      '  fs.writeFileSync(' + JSON.stringify(join(dir, 'receipt')) + ', args.find(a => a.startsWith("body=")).slice(5));',
+      '  process.stderr.write(' + JSON.stringify(receipt) + '); process.exitCode = 19;',
+      '} else {',
+      '  process.stderr.write(' + JSON.stringify(original + '\n' + token + '\n' + Buffer.from('x-access-token:' + token).toString('base64')) + '); process.exitCode = 17;',
+      '}',
+    ].join('\n') + '\n', { mode: 0o755 });
+    const result = spawnSync(process.execPath, [runner], {
+      encoding: 'utf8', timeout: 15000,
+      env: { ...process.env, PATH: dir + ':' + process.env.PATH,
+        GITHUB_REPOSITORY: repository, GITHUB_EVENT_PATH: join(dir, 'event.json'),
+        GITHUB_RUN_ID: '123456789', GH_TOKEN: token },
+    });
+    assert.equal(result.status, 1, result.stderr);
+    assert.ok(result.stderr.includes(original), 'original stderr must be complete');
+    assert.ok(result.stderr.includes(receipt), 'receipt stderr must be complete');
+    assert.match(result.stderr, /status=17\b/);
+    assert.match(result.stderr, /status=19\b/);
+    assert.ok(!result.stderr.includes(token));
+    assert.ok(!result.stderr.includes(Buffer.from('x-access-token:' + token).toString('base64')));
+    const body = readFileSync(join(dir, 'receipt'), 'utf8');
+    assert.match(body, /Status: REFUSED/);
+    assert.match(body, /Comment: 731/);
+    assert.match(body, /bounded copy/i);
+    assert.match(body, /https:\/\/github\.com\/LPStruiksma\/atlas-gallery\/actions\/runs\/123456789/);
+    assert.ok(!body.includes(token));
+    assert.ok(Buffer.byteLength(body, 'utf8') < 65536);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -1,0 +1,4 @@
+# TIDY-1A (#577) deck during a resumed review; light, dark, 200% type (landing, confirm and completed moved to 1900-one14c-keep-or-delete.txt)
+declutter-577-deck-dark
+declutter-577-deck-light
+declutter-577-deck-large

@@ -201,7 +201,15 @@ fun ComposeTestRule.awaitKeyboardShown(
             // Only needed when no Compose window overlaps the keyboard (a Dialog).
             val window = if (frames.last().inset > 0) 0 else inputMethodWindowPx()
             val now = SystemClock.uptimeMillis()
-            if (!everUp && frames.last().inset == 0 && now - asked >= 1_000L) {
+            // Ask again whenever the keyboard is down NOW, also after it was up once (#954):
+            // a field the product recreates (the search panel swaps to its one-row layout
+            // when the keyboard resizes the host) takes focus with it and the system hides
+            // the keyboard ~170 ms after it first showed. Samples that caught that brief
+            // "up" used to latch and never ask again, so the wait ran out with the keyboard
+            // down. The wait still ends only on a shown, still keyboard.
+            val downNow = frames.last().inset == 0 &&
+                !(frames.last().requested && window > 0)
+            if (downNow && now - asked >= 1_000L) {
                 asked = now
                 onMainThread { view.windowInsetsController?.show(WindowInsets.Type.ime()) }
             }
@@ -236,13 +244,19 @@ fun ComposeTestRule.awaitKeyboardShown(
  * for a node pushed off screen they collapse onto the viewport edge and
  * would pass.
  */
-fun ComposeTestRule.assertAboveKeyboard(matcher: SemanticsMatcher, clearancePx: Int = 0) {
+fun ComposeTestRule.assertAboveKeyboard(
+    matcher: SemanticsMatcher,
+    clearancePx: Int = 0,
+    // #1834: Compose window coordinates are the decor's coordinates plus the
+    // decor's own location in the window. 0 unless the system panned the window.
+    windowOffsetPx: Int = 0
+) {
     val node = onNode(matcher).fetchSemanticsNode("assertAboveKeyboard(): no ${matcher.description}")
     val view = keyboardWindow()
         ?: throw AssertionError("assertAboveKeyboard(): no Compose window")
     val (keyboard, windowHeight) = onMainThread { view.keyboardInset() to view.rootView.height }
     val whole = Rect(node.positionInWindow, node.size.toSize())
-    val keyboardTop = windowHeight - keyboard
+    val keyboardTop = windowHeight - keyboard + windowOffsetPx
     if (whole.bottom + clearancePx > keyboardTop + 1f) {
         throw AssertionError("${matcher.description} is not above the keyboard: its bottom is at " +
             "${whole.bottom.toInt()} px in the window, the keyboard starts at $keyboardTop px " +
@@ -290,14 +304,19 @@ internal const val FIXED_KEYBOARD_HEIGHT_SETTING = "atlas_test_keyboard_height_p
  *         .around(S24DisplayRule()).around(compose)
  *
  * [fixedHeightPx] sets the height of [TestKeyboard.Fixed]; null keeps its default.
+ * [methodKeyboards] can select a different keyboard for one method in a journey class,
+ * without changing the renders of its other methods. Selection still precedes Activity setup.
  */
 class KeyboardRule(
     private val keyboard: TestKeyboard = TestKeyboard.None,
-    private val fixedHeightPx: Int? = null
+    private val fixedHeightPx: Int? = null,
+    private val methodKeyboards: Map<String, TestKeyboard> = emptyMap()
 ) : TestRule {
     override fun apply(base: Statement, description: Description): Statement =
         object : Statement() {
-            override fun evaluate() = withTestKeyboard(keyboard, fixedHeightPx) { base.evaluate() }
+            override fun evaluate() = withTestKeyboard(
+                methodKeyboards[description.methodName] ?: keyboard, fixedHeightPx
+            ) { base.evaluate() }
         }
 }
 

@@ -1,0 +1,7 @@
+# #1590 ANIM-1 GIF/WebP badges, filmstrip, viewer playback and reduced-motion opt-in (AnimatedImageEvidenceTest).
+anim-1590-grid-light
+anim-1590-grid-dark
+anim-1590-viewer-playing-light
+anim-1590-viewer-playing-dark
+anim-1590-reduced-motion-play-dark
+anim-1590-reduced-motion-pause-dark

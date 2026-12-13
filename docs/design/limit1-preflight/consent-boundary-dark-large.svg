@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="2340" viewBox="0 0 360 780" role="img"><title>Proposed consent-boundary dark 200%</title><desc>Trash tapped directly, one native request for 501 when required. Atlas contextual handoff only, not a dialog or extra consent step. Move uses native write grant where required; Favorite may auto-approve, Copy needs no invented native prompt. Synthetic design, not a runtime screenshot. TalkBack order: selection count, exit, contextual actions in horizontal scroll order, status, any cancel or check action, photos. Visible Copy, Move, Trash; Share and Favorite reachable by swiping back. All five reachable by accessibility focus; whole-control viewport, no partially clipped target.</desc>
+<rect x="0" y="0" width="360" height="780" rx="0" fill="#000000"/>
+<g font-family="Funnel Sans, sans-serif">
+<text x="16" y="24" font-size="12" fill="#9AA0B8" >9:41</text>
+<rect x="0" y="32" width="360" height="56" rx="0" fill="#14152A"/>
+<text x="12" y="70" font-size="32" fill="#8C9BFF" font-weight="600">501 selected</text>
+<g role="button" aria-label="Exit selection" aria-disabled="true"><rect x="300" y="36" width="48" height="48" rx="24" fill="#14152A"/><text x="324" y="68" font-size="28" fill="#9AA0B8" text-anchor="middle">×</text></g>
+<rect x="0" y="88" width="360" height="70" rx="0" fill="#14152A"/>
+<g role="button" aria-label="Copy" aria-disabled="true"><rect x="12" y="88" width="88" height="60" rx="24" fill="#14152A"/><text x="56" y="128" font-size="28" fill="#9AA0B8" text-anchor="middle" font-weight="600">Copy</text></g>
+<g role="button" aria-label="Move" aria-disabled="true"><rect x="104" y="88" width="100" height="60" rx="24" fill="#14152A"/><text x="154" y="128" font-size="28" fill="#9AA0B8" text-anchor="middle" font-weight="600">Move</text></g>
+<g role="button" aria-label="Trash" aria-disabled="true"><rect x="208" y="88" width="104" height="60" rx="24" fill="#14152A"/><text x="260" y="128" font-size="28" fill="#9AA0B8" text-anchor="middle" font-weight="600">Trash</text></g>
+<rect x="12" y="150" width="336" height="3" rx="1.5" fill="#9AA0B8"/>
+<rect x="170" y="150" width="178" height="3" rx="1.5" fill="#8C9BFF"/>
+<text x="12" y="191" font-size="30" fill="#F2F3F8" >Opening Android</text>
+<text x="12" y="235" font-size="30" fill="#F2F3F8" >confirmation</text>
+<rect x="12" y="287" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M22 365 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="103" cy="305" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="125" y="287" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M135 365 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="216" cy="305" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="238" y="287" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M248 365 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="329" cy="305" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="12" y="391" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M22 469 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="103" cy="409" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="125" y="391" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M135 469 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="216" cy="409" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="238" y="391" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M248 469 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="329" cy="409" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="12" y="495" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M22 573 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="103" cy="513" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="125" y="495" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M135 573 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="216" cy="513" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="238" y="495" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M248 573 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="329" cy="513" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="12" y="599" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M22 677 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="103" cy="617" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="125" y="599" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M135 677 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="216" cy="617" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="238" y="599" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M248 677 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="329" cy="617" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="132" y="760" width="96" height="4" rx="2" fill="#9AA0B8"/>
+</g></svg>

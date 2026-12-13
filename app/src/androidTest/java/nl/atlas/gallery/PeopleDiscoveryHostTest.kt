@@ -14,6 +14,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -257,12 +258,6 @@ class PeopleDiscoveryHostTest {
     private fun progress(line: String) = hasTestTag("atlas-people-progress-line") and
         SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, line)
 
-    /** #643: scan and review actions sit in People ⋮, a popup: wait for the item (rule 5). */
-    private fun openMenuFor(tag: String) {
-        compose.tap(hasTestTag("atlas-header-more"))
-        compose.waitForNode(hasTestTag(tag), WAIT_MS)
-    }
-
     @Test fun peopleUiScansWeakMetadataPhotoWithoutAttentionBanner() {
         val host = host()
         val rows = listOf(photo(5).copy(
@@ -284,7 +279,7 @@ class PeopleDiscoveryHostTest {
         compose.waitForNode(hasText("Discover faces", substring = true), WAIT_MS)
         compose.tap(hasText("Discover faces"))
         compose.awaitThat("weak photo scanner start", WAIT_MS) { scheduler.starts.get() == 1 }
-        compose.waitForNode(progress("Starting · 0 of 1"), WAIT_MS)
+        compose.waitForNode(progress("Finding faces, 0 of 1"), WAIT_MS)
         assertEquals(1, host.status(grant).provenance!!.weakPhotoRows)
         assertEquals(1, host.status(grant).provenance!!.sourcePhotoRows)
         assertEquals(1, batch()!!.photosIndexed)
@@ -356,7 +351,7 @@ class PeopleDiscoveryHostTest {
 
         compose.tap(hasText("Discover faces"))
         compose.awaitThat("scheduler start", WAIT_MS) { scheduler.starts.get() == 1 }
-        compose.waitForNode(progress("Starting · 0 of 10"), WAIT_MS)
+        compose.waitForNode(progress("Finding faces, 0 of 10"), WAIT_MS)
         // #664: pause/resume moved to Settings; the scan keeps progressing
         // without opening the old People overflow control here.
 
@@ -366,7 +361,7 @@ class PeopleDiscoveryHostTest {
         assertTrue("batch indexed photos: $first", first!!.photosIndexed in 1..8)
         assertTrue(first.stop == FaceBatchStop.PHOTO_LIMIT || first.stop == FaceBatchStop.TIME_LIMIT)
         assertEquals(1, scheduler.nexts.get())
-        compose.waitForNode(progress("Starting · ${first.photosIndexed} of 10"), WAIT_MS)
+        compose.waitForNode(progress("Finding faces, ${first.photosIndexed} of 10"), WAIT_MS)
 
         // Drain: the last batch publishes clusters (scanFinished) and chains nothing.
         var stop = first.stop
@@ -382,12 +377,13 @@ class PeopleDiscoveryHostTest {
 
         // #516/#643/#46: a drained scan keeps its truthful Finished status,
         // but the animated progress bar is reserved for active work.
-        compose.waitForNode(progress("Finished · 10 of 10"), WAIT_MS)
+        compose.waitForNode(progress("Up to date"), WAIT_MS)
         compose.awaitThat("animated progress bar gone", WAIT_MS) {
             compose.onAllNodesWithTag("atlas-people-progress")
                 .fetchSemanticsNodes().isEmpty()
         }
-        openMenuFor("atlas-people-review")
+        // ONE-6A (#1806): New faces to name is a row of the People help card.
+        compose.waitForNode(hasTestTag("atlas-people-review"), WAIT_MS)
         compose.tap(hasTestTag("atlas-people-review"))
         compose.awaitThat("unknown identity groups", WAIT_MS) {
             compose.onAllNodesWithTag("atlas-unknown-identity-group")
@@ -479,15 +475,17 @@ class PeopleDiscoveryHostTest {
         assertEquals(10, decoded.get())
         val epoch = host.displayEpoch("gallery-7")!!
 
-        // The identity section is editable: no read-only note, the rescan note instead.
-        openMenuFor("atlas-people-review")
+        // The identity section is editable: no read-only note, and no explainer
+        // line either (ONE-6A #1806).
+        // ONE-6A (#1806): New faces to name is a row of the People help card.
+        compose.waitForNode(hasTestTag("atlas-people-review"), WAIT_MS)
         compose.tap(hasTestTag("atlas-people-review"))
         compose.awaitThat("unknown identity groups", WAIT_MS) {
             compose.onAllNodesWithTag("atlas-unknown-identity-group")
                 .fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithTag("atlas-cluster-review-read-only").assertDoesNotExist()
-        compose.onNodeWithTag("atlas-cluster-review-rescan-note").assertExists()
+        compose.onNodeWithTag("atlas-cluster-review-rescan-note").assertDoesNotExist()
         val group = host.reviewPage("gallery-7")!!.clusters!!.clusters.unknownClusters.first()
         val person = PersonKey("native-" + group.id.anchor.localHex)
 
@@ -513,10 +511,8 @@ class PeopleDiscoveryHostTest {
             .performScrollToNode(hasText("Undo last People review change"))
 
         // People home lists the person; the album shows exactly their photos.
-        // The Undo row is at the end of the list; Back is its first row.
-        compose.onNodeWithTag("atlas-unknown-face-review-screen")
-            .performScrollToNode(hasText("Back to People"))
-        compose.tap(hasText("Back to People"))
+        // The Undo row is at the end of the list; Back is the header's arrow.
+        compose.tap(hasContentDescription("Back to People"))
         compose.awaitThat("people home", WAIT_MS) {
             compose.onAllNodesWithTag("atlas-people-home").fetchSemanticsNodes().isNotEmpty()
         }
@@ -565,8 +561,9 @@ class PeopleDiscoveryHostTest {
      * #532 equality: the lean People home read equals what the full cluster
      * read shows on People home (the visible ordered list of person + name,
      * via peopleWithPresentFaces + peopleAlbumsForGrant), plus per-person
-     * present-face counts (confirmed plus matched, #580) and the lowest
-     * present confirmed face as cover.
+     * present-face counts (confirmed plus matched, #580) and a cover from
+     * current, published person membership (COVER-2 quality ranking is tested
+     * separately in BestShotCoverAndroidTest).
      */
     private fun assertHomeEqualsFullRead(epoch: String): Map<PersonKey, Int> {
         val home = store.peopleHome(epoch)!!
@@ -579,7 +576,7 @@ class PeopleDiscoveryHostTest {
         val presentByPerson = expected.clusters.reviews.confirmed
             .filterKeys { it in expected.clusters }.entries
             .groupBy({ it.value }, { it.key.localHex })
-        // #580: faces grouping added on its own count too; the cover stays confirmed.
+        // #580: matched members contribute to the face count and can supply a COVER-2 cover.
         val matchedByPerson = expected.clusters.matched.entries
             .groupBy({ it.value.person }, { it.key.localHex })
         val summary = nl.atlas.gallery.featurepeopleui.PeopleHomeSummary(epoch, generation,
@@ -595,9 +592,12 @@ class PeopleDiscoveryHostTest {
             expected.names.keys.associateWith {
                 (presentByPerson[it]?.size ?: 0) + (matchedByPerson[it]?.size ?: 0) },
             home.people.mapValues { it.value.faceCount })
-        assertEquals("cover = lowest present face",
-            expected.names.keys.associateWith { presentByPerson[it]?.minOrNull() },
-            home.people.mapValues { it.value.coverFaceUid })
+        for ((person, entry) in home.people) {
+            val present = presentByPerson[person].orEmpty().toSet() +
+                matchedByPerson[person].orEmpty().toSet()
+            assertTrue("cover must be a current member of $person",
+                entry.coverFaceUid in present)
+        }
         return home.people.mapValues { it.value.faceCount }
     }
 
@@ -613,6 +613,64 @@ class PeopleDiscoveryHostTest {
      * path (cluster generation dirty, then a publication bumps the revision
      * and rewrites the summary); the live fallback must agree too.
      */
+    /**
+     * COLL-LOAD-1 (#1798): Collections' People load. A home roster rebuilt for
+     * the same review generation (a quality backfill evicts the cache during
+     * scans) is the same roster: the load publishes rows and the main-thread
+     * guard keeps them. A roster whose generation moved on is a dropped result
+     * (Stale), never a failure, so Collections never says "Could not load".
+     */
+    @Test fun collectionsPeopleLoadSurvivesRebuiltRosterAndReportsStaleNotFailure() {
+        val host = host()
+        host.start("gallery-coll", inventory)
+        drain()
+        val epoch = host.displayEpoch("gallery-coll")!!
+        val baseline = store.peopleReview(epoch)!!
+        val group = baseline.clusters.unknownClusters.maxBy { it.members.size }
+        val person = PersonKey("native-" + group.id.anchor.localHex)
+        val state = nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState(
+            epoch, "$epoch|${baseline.generation}", baseline.clusters, baseline.names)
+        val named = nl.atlas.gallery.featurepeopleui.reviewPeopleCluster(
+            state, nl.atlas.gallery.featurepeopleui.PeopleReviewAction.NameCluster(
+                group.id, person, "Synthetic Ada"))!!
+        assertNotNull(store.commitPeopleReview(
+            epoch, baseline.generation, named.clusters, named.names))
+        val roster = host.status("gallery-coll").people!!
+        assertTrue(person in roster.people)
+
+        val first = host.loadNativePeopleCollections(records, roster, "gallery-coll", emptySet())
+        assertTrue("fresh roster loads", first is NativePeopleCollectionsLoad.Ready)
+
+        // The owner's case: the status still holds the old object while the
+        // host serves a rebuilt one of the same generation.
+        val rebuilt = roster.copy(people = LinkedHashMap(roster.people))
+        val again = host.loadNativePeopleCollections(records, rebuilt, "gallery-coll", emptySet())
+        assertTrue("rebuilt roster of the same generation loads",
+            again is NativePeopleCollectionsLoad.Ready)
+        val rows = host.currentNativeCollectionsRows(
+            (again as NativePeopleCollectionsLoad.Ready).projection, records, roster,
+            "gallery-coll", emptySet())
+        assertEquals("Synthetic Ada", rows!!.single { it.person == person }.name)
+
+        // A real roster change (another review commit) drops the result as Stale.
+        val generation = store.peopleReviewGeneration(epoch)!!
+        val renamed = nl.atlas.gallery.featurepeopleui.reviewPeopleCluster(
+            nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState(
+                epoch, "$epoch|$generation", store.peopleReview(epoch)!!.clusters,
+                store.peopleReview(epoch)!!.names),
+            nl.atlas.gallery.featurepeopleui.PeopleReviewAction.RenamePerson(
+                person, "Synthetic Bea"))!!
+        assertNotNull(store.commitPeopleReview(
+            epoch, generation, renamed.clusters, renamed.names))
+        val stale = host.loadNativePeopleCollections(records, roster, "gallery-coll", emptySet())
+        assertTrue("moved-on roster is Stale, not a failure",
+            stale is NativePeopleCollectionsLoad.Stale)
+        // The old projection is never shown against the new roster.
+        assertNull(host.currentNativeCollectionsRows(
+            (first as NativePeopleCollectionsLoad.Ready).projection, records,
+            host.status("gallery-coll").people, "gallery-coll", emptySet()))
+    }
+
     @Test fun leanHomeCountsOnlyCurrentProcessedModelAndRevision() {
         val host = host()
         host.start("gallery-lean", inventory)
@@ -642,17 +700,22 @@ class PeopleDiscoveryHostTest {
             assertTrue(store.materializeClusters(epoch))
         }
         val faces = group.members.map { it.localHex }.sorted()
-        // The cover (lowest face) goes stale by source revision.
+        // One member goes stale by source revision; the selected cover may be
+        // any current quality-ranked member, not necessarily the lowest UID.
         db.execSQL("UPDATE embeddings SET source_revision=? WHERE face_uid=?",
             arrayOf("obsolete-revision", faces[0]))
         republish()
         assertEquals(group.members.size - 1, assertHomeEqualsFullRead(epoch)[person])
-        assertEquals(faces[1], store.peopleHome(epoch)!!.people[person]?.coverFaceUid)
+        val currentCover = store.peopleHome(epoch)!!.people[person]?.coverFaceUid
+        assertTrue("invalidated source must not be the cover",
+            currentCover in faces.drop(1))
 
         db.execSQL("UPDATE embeddings SET model_version=? WHERE face_uid=?",
             arrayOf("obsolete-model", faces[1]))
         republish()
         assertEquals(group.members.size - 2, assertHomeEqualsFullRead(epoch)[person])
+        assertTrue("stale model must not be the cover",
+            store.peopleHome(epoch)!!.people[person]?.coverFaceUid in faces.drop(2))
 
         // Live fallback (a file from before the summary) gives the same rows.
         val served = store.peopleHome(epoch)

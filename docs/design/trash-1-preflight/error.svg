@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="2340" viewBox="0 0 1080 2340" role="img"><title>Provider error — synthetic proposed Atlas Trash frame</title><desc>1080 by 2340 concept, not a screenshot. System bars and all media are fictional.</desc>
+<rect x="0" y="0" width="1080" height="2340" fill="#FFFFFF" rx="0"/>
+<text x="48" y="85" fill="#0E1030" font-family="Funnel Sans, sans-serif" font-size="40" font-weight="600" text-anchor="start">9:41</text>
+<text x="1020" y="85" fill="#0E1030" font-family="Funnel Sans, sans-serif" font-size="36" font-weight="500" text-anchor="end">▰  100%</text>
+<path d="M92 205 L58 239 L92 273" fill="none" stroke="#0E1030" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="140" y="268" fill="#2639C9" font-family="Funnel Sans, sans-serif" font-size="104" font-weight="700" text-anchor="start">Trash</text>
+<rect x="390" y="2295" width="300" height="12" fill="#0E1030" rx="6"/>
+<text x="540" y="1030" fill="#0E1030" font-family="Funnel Sans, sans-serif" font-size="48" font-weight="600" text-anchor="middle">Couldn't load Trash.</text>
+<rect x="180" y="1130" width="720" height="144" fill="#2639C9" rx="60"/><text x="540" y="1221" fill="#FFFFFF" font-family="Funnel Sans, sans-serif" font-size="42" font-weight="600" text-anchor="middle">Try again</text>
+</svg>

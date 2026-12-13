@@ -86,7 +86,14 @@ class SelectionMoreJourneyTest {
         waitFor(hasText(TARGET_ALBUM))
         compose.waitForIdle()
         saveUiEvidence("more-568-picker.png")
+        nl.atlas.gallery.featurealbums.HiddenAlbums.preferences(
+            InstrumentationRegistry.getInstrumentation().targetContext
+        ).edit().remove("mediaLocationAsked").commit()
         compose.onNodeWithText(TARGET_ALBUM).performClick()
+        waitFor(hasTestTag("atlas-copy-location-not-now"))
+        assertEquals(1, fixtures.namesIn(TARGET_PATH).size)
+        saveUiEvidence("media-location-1460-consent.png")
+        compose.tap(hasTestTag("atlas-copy-location-not-now"))
 
         // The two copies land in the target; the originals are untouched.
         waitUntil("two copies in $TARGET_ALBUM") { fixtures.namesIn(TARGET_PATH).size == 3 }
@@ -95,6 +102,15 @@ class SelectionMoreJourneyTest {
         assertEquals(FIXTURE_PATH, fixtures.relativePathOf(ids[0]))
         assertEquals(FIXTURE_PATH, fixtures.relativePathOf(ids[1]))
         waitFor(hasTestTag("atlas-nav-photos")) // selection ended
+        // #693: the copy changes MediaStore under the running scan, so the app
+        // reloads its library a moment later (SNAPSHOT_CHANGED, then a retry
+        // after 2.5 s). Run 44677974548 started step 3 before that reload: it
+        // published while the Create album dialog was open, the selection
+        // then read "Select items" and Move never started. Go on only once
+        // the reload has put both copies on screen.
+        val copies = fixtures.idsIn(TARGET_PATH, setOf(fixtures.nameOf(0), fixtures.nameOf(1)))
+        assertEquals(2, copies.size)
+        copies.forEach { waitFor(hasTestTag("atlas-timeline-media-$it")) }
         compose.waitForIdle()
         saveUiEvidence("more-568-copied.png")
 
@@ -136,7 +152,7 @@ class SelectionMoreJourneyTest {
         waitFor(hasTestTag("atlas-nav-photos"))
 
         // 4. Albums ⋮ → Hide albums: the fixture album leaves Photos, then returns.
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        compose.openAlbumsSection()
         waitFor(hasText(FIXTURE_ALBUM))
         compose.onNodeWithTag("atlas-header-more").performClick()
         waitFor(hasTestTag("atlas-albums-menu-hide"))
@@ -413,6 +429,16 @@ class SelectionMoreJourneyTest {
                 arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
                 "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.IS_PENDING} = 0",
                 arrayOf(path), null)?.use { while (it.moveToNext()) add(it.getString(0)) }
+        }
+
+        /** MediaStore ids of the finished rows in [path] named one of [names]. */
+        fun idsIn(path: String, names: Set<String>): List<Long> = buildList {
+            context.contentResolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(android.provider.BaseColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME),
+                "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.IS_PENDING} = 0",
+                arrayOf(path), null)?.use {
+                while (it.moveToNext()) if (it.getString(1) in names) add(it.getLong(0))
+            }
         }
 
         private fun column(id: Long, column: String): String? =

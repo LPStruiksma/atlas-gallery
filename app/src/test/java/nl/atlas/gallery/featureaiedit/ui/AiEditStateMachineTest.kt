@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featureaiedit.ui
 
+import nl.atlas.gallery.featureaiedit.engine.AiEditIssue
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -126,5 +127,129 @@ class AiEditStateMachineTest {
         assertEquals(AiEditPhase.Composing, restored.state.phase)
         assertTrue(restored.state.candidates.isEmpty())
         assertNull(restored.state.selectedCandidate)
+    }
+
+    @Test fun sendingThenSentThenIssueCarriesTheChargeRisk() {
+        val (machine, token) = generating()
+        assertTrue(machine.state.sending)
+        assertFalse(machine.state.submitSent)
+        assertTrue(machine.markSent(token))
+        assertFalse(machine.state.sending)
+        assertTrue(machine.state.submitSent)
+        assertFalse(machine.markSent(token + 1))
+        assertTrue(machine.onIssue(token, AiEditIssue.RATE_LIMITED))
+        assertEquals(AiEditPhase.Failed, machine.state.phase)
+        assertEquals(AiEditIssue.RATE_LIMITED, machine.state.issue)
+        assertFalse("a late duplicate cannot overwrite the card", machine.onIssue(token, AiEditIssue.FAILED))
+    }
+
+    @Test fun declineIsARefusalCardAndCancelIsNeverACard() {
+        val (machine, token) = generating()
+        assertFalse(machine.onIssue(token, AiEditIssue.CANCELLED))
+        assertTrue(machine.onIssue(token, AiEditIssue.DECLINED, "x".repeat(400)))
+        assertEquals(AiEditPhase.Refused, machine.state.phase)
+        assertEquals(160, machine.state.issueDetail!!.length)
+    }
+
+    @Test fun checkAgainResumesOnlyFromRecoverableUnknownWithoutANewPrompt() {
+        val (machine, token) = generating()
+        assertTrue(machine.onIssue(token, AiEditIssue.UNKNOWN_CANNOT_CHECK))
+        assertNull("can't check means no lookup", machine.resume())
+        assertTrue(machine.showIssue(AiEditIssue.UNKNOWN_RECOVERABLE))
+        val lookup = requireNotNull(machine.resume())
+        assertTrue(lookup > token)
+        assertEquals(AiEditPhase.Generating, machine.state.phase)
+        assertTrue("a lookup is about an already sent request", machine.state.submitSent)
+        assertEquals("Brighten the sky", machine.state.prompt)
+        assertTrue(machine.onResult(lookup, listOf(candidate())))
+        assertNull(machine.state.issue)
+    }
+
+    @Test fun composeAndGenerateClearTheLastCard() {
+        val (machine, token) = generating()
+        assertTrue(machine.onIssue(token, AiEditIssue.OFFLINE))
+        assertTrue(machine.compose("Brighten the sky"))
+        assertNull(machine.state.issue)
+        requireNotNull(machine.generate())
+        assertNull(machine.state.issue)
+        assertTrue(machine.state.sending)
+    }
+
+    @Test fun aFailedSaveKeepsTheResultSoSaveCopyCanBeTriedAgain() {
+        val (machine, token) = generating()
+        assertTrue(machine.onResult(token, listOf(candidate())))
+        assertNotNull(machine.beginAccept())
+        assertTrue(machine.saveFailed())
+        assertEquals(AiEditPhase.Result, machine.state.phase)
+        assertEquals("c1", machine.state.selectedId)
+        assertTrue(machine.state.error!!.contains("original is unchanged"))
+        assertNotNull(machine.beginAccept())
+        assertNull(machine.state.error)
+        assertTrue(machine.saved())
+    }
+
+    @Test fun uncertainSaveRequiresExplicitConfirmationAndPreservesSelection() {
+        val (machine, token) = generating()
+        assertTrue(machine.onResult(token, listOf(candidate("c1"), candidate("c2"))))
+        assertNotNull(machine.beginAccept())
+        val challenge = nl.atlas.gallery.featureaiedit.save.AiEditSaveChallenge("v1:synthetic", setOf("journal"), emptySet())
+        assertTrue(machine.saveUncertain(challenge))
+        assertSame(challenge, machine.state.saveChallenge)
+        assertNull(machine.beginAccept())
+        assertEquals("c1", machine.state.selectedId)
+        assertTrue(machine.cancelSaveChallenge())
+        assertNull(machine.beginAccept(confirmed = true))
+        assertNotNull(machine.beginAccept())
+        assertTrue(machine.saveUncertain(challenge))
+        assertTrue(machine.selectCandidate("c2"))
+        assertNull(machine.state.saveChallenge)
+        assertNull(machine.beginAccept(confirmed = true))
+        assertNotNull(machine.beginAccept())
+        assertTrue(machine.saveUncertain(challenge))
+        val restored = AiEditStateMachine.restore(machine.state, setOf("c1.png", "c2.png"))
+        assertNull(restored.state.saveChallenge)
+        assertNull(restored.beginAccept(confirmed = true))
+        assertNotNull(machine.beginAccept(confirmed = true))
+        assertNull(machine.beginAccept(confirmed = true))
+    }
+
+    @Test fun serviceChoiceCarriesItsNameAndIsLockedWhileWorking() {
+        val machine = AiEditStateMachine()
+        assertTrue(machine.chooseProvider("p-fal", setOf("p-fal"), "fal.ai", "Qwen Image Edit"))
+        assertEquals("fal.ai", machine.state.serviceName)
+        assertEquals("Qwen Image Edit", machine.state.modelName)
+        assertTrue(machine.compose("Brighten the sky"))
+        requireNotNull(machine.generate())
+        assertFalse(machine.chooseProvider("p-fal", setOf("p-fal"), "fal.ai", null))
+    }
+}
+
+class AiEditUndoTransitionTest {
+    private fun saved(): AiEditStateMachine {
+        val m = AiEditStateMachine()
+        m.compose("Brighten the sky")
+        val t = requireNotNull(m.generate())
+        m.onResult(t, listOf(AiEditWorkingCandidate("c1", "c1.png", null, "Brighten the sky",
+            "atlas-synthetic-mock", "mock", "1")))
+        requireNotNull(m.beginAccept())
+        org.junit.Assert.assertTrue(m.saved())
+        return m
+    }
+
+    @org.junit.Test fun undoneReturnsToTheSelectedResultUnsavedAgain() {
+        val m = saved()
+        org.junit.Assert.assertFalse(m.state.hasUnsavedCandidates)
+        org.junit.Assert.assertTrue(m.undone())
+        org.junit.Assert.assertEquals(AiEditPhase.Result, m.state.phase)
+        org.junit.Assert.assertEquals("c1", m.state.selectedId)
+        org.junit.Assert.assertTrue(m.state.hasUnsavedCandidates)
+    }
+
+    @org.junit.Test fun undoneOnlyFromSaved() {
+        val m = AiEditStateMachine()
+        org.junit.Assert.assertFalse(m.undone())
+        val s = saved()
+        org.junit.Assert.assertTrue(s.undone())
+        org.junit.Assert.assertFalse(s.undone())
     }
 }

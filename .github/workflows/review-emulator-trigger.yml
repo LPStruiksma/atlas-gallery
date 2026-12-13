@@ -1,41 +1,58 @@
 name: ATLAS review emulator trigger
-# Actions-minutes rule (autodev CI audit 2026-11-12): build-apk.yml runs the API35 emulator
-# shards only on a non-draft PR labelled next:review. When that label is ADDED without a new
-# push, this job dispatches build-apk.yml on the PR branch head, so the head handed to Review
-# gets its exact-head emulator-ui check. Every other label event skips this one cheap job;
-# no build or emulator check is ever created, skipped or cancelled by a label change.
+# Manual re-run of the emulator suite (goal #986, U5 #990). Since Lukas 2026-11-29 build-apk.yml
+# starts the API35 emulator shards automatically on non-draft PRs whose changes can affect the app
+# (scripts/ci_emulator_scope.py). Adding the label `emulator:run` to a non-draft PR dispatches
+# build-apk.yml once more on the PR branch, for the head the label was added on, and then removes
+# the label: use it to rerun after a flake or to force a run on a head the scope script skipped.
+# No paths filter here: applying a label must be observable even when the current PR diff
+# does not match app/Gradle paths. The job-level guard limits dispatch to emulator:run;
+# all other labels skip this cheap job without launching an Android run.
 # Same-repository branches only (fork PRs get a read-only token and are not used here).
 on:
   pull_request:
     types: [labeled]
-    paths:
-      - 'app/**'
-      - 'build.gradle.kts'
-      - 'settings.gradle.kts'
-      - 'gradle.properties'
-      - 'gradle/**'
-      - '.github/workflows/build-apk.yml'
-      - 'scripts/ci_android_upgrade_emulator.sh'
-      - 'scripts/ci_ui_evidence.sh'
-      - 'scripts/ci_enable_kvm.sh'
-      - 'scripts/ci_install_emulator_image.sh'
-      - '.github/workflows/review-emulator-trigger.yml'
 permissions:
   contents: read
   actions: write
+  pull-requests: write
 jobs:
   dispatch-emulators:
-    if: ${{ github.event.label.name == 'next:review' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ github.event.label.name == 'emulator:run' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - name: Dispatch build-apk.yml (build + API35 emulator shards) on the PR head
+      - name: Dispatch build-apk.yml (build + API35 emulator shards) on the labelled head, then remove the label
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          IS_DRAFT: ${{ github.event.pull_request.draft }}
         run: |
           set -euo pipefail
+          # The label is a one-shot request: always consumed, so a new head needs it again.
+          trap 'gh api -X DELETE "repos/$GH_REPO/issues/$PR_NUMBER/labels/emulator%3Arun" >/dev/null || echo "::warning::Could not remove the emulator:run label from PR #$PR_NUMBER; remove it by hand."' EXIT
+          if [[ "$IS_DRAFT" == "true" ]]; then
+            echo "::error::PR #$PR_NUMBER is a draft: no emulator run started. Mark it ready, then add emulator:run again."
+            exit 1
+          fi
+          tip=$(gh api "repos/$GH_REPO/pulls/$PR_NUMBER" --jq .head.sha)
+          if [[ "$tip" != "$HEAD_SHA" ]]; then
+            echo "::error::The head moved from $HEAD_SHA to $tip after the label was added: no emulator run started. Add emulator:run again for the new head."
+            exit 1
+          fi
+          # Match the PR association and exact source head SHA; the run's
+          # top-level head SHA can be a GitHub-generated test merge.
+          # gh --jq runs inside gh and does not expose shell variables as jq env;
+          # pass the identifiers explicitly to jq, without widening the API token.
+          live_runs=$(gh api --paginate --slurp "repos/$GH_REPO/actions/workflows/build-apk.yml/runs?event=pull_request&per_page=100")
+          live_run=$(jq -r --arg branch "$HEAD_REF" --argjson number "$PR_NUMBER" --arg head "$HEAD_SHA" \
+            '[.[].workflow_runs[] | select(.status == "queued" or .status == "in_progress") | select(.head_branch == $branch) | select(any(.pull_requests[]?; .number == $number and .head.sha == $head)) | .id] | first // empty' <<< "$live_runs")
+          if [[ -n "$live_run" ]]; then
+            echo "PR run $live_run already covers $HEAD_REF at $HEAD_SHA; no dispatch."
+            gh api "repos/$GH_REPO/issues/$PR_NUMBER/comments" -f "body=Skipped emulator dispatch: [PR run $live_run](https://github.com/$GH_REPO/actions/runs/$live_run) is already queued or in progress for head $HEAD_SHA."
+            exit 0
+          fi
           echo "Dispatching emulators for $HEAD_REF at $HEAD_SHA"
           gh workflow run build-apk.yml --ref "$HEAD_REF" -f run_ui_tests=true -f api_level=35

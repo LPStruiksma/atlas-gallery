@@ -1,0 +1,3 @@
+# #1318: frame L with a host that does not resize for the keyboard (DeclutterSearchLandscapeEvidenceTest, ADJUST_NOTHING).
+declutter-341-L-landscape-keyboard-unresized-light
+declutter-341-L-landscape-keyboard-unresized-dark

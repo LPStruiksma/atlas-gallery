@@ -1,5 +1,7 @@
 package nl.atlas.gallery
 
+import org.junit.Assert.assertEquals
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -74,6 +76,10 @@ class PeopleStatusEvidenceTest {
             compose.runOnIdle { dark = theme; showPeople = true }
             compose.waitForIdle()
             compose.onNodeWithTag("atlas-people-progress").assertExists()
+            // BRAND-L4 (#657): the held-sphere arc keeps the determinate range (3 of 10).
+            val range = compose.onNodeWithTag("atlas-people-progress", useUnmergedTree = true)
+                .fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo]
+            assertEquals(0.3f, range.current, 0.01f)
             compose.onNodeWithTag("atlas-people-status").assertExists()
             compose.onNodeWithTag("atlas-header-more").performClick()
             compose.onNodeWithTag("atlas-people-scan-now").assertExists()
@@ -139,11 +145,13 @@ class PeopleStatusEvidenceTest {
                 compose.runOnIdle { dark = theme; phase = next; showPeople = true }
                 compose.waitForIdle()
                 compose.onNodeWithTag("atlas-people-status").assertExists()
-                val peopleExpected = peopleStatusLine(
+                // ONE-6A (#1806): the People page shows its one short scan line;
+                // Settings keeps peopleStatusLine's words (checked below).
+                val peopleExpected = peopleScanLine(
                     FaceDiscoveryUiState(next,
                         processed = if (next == FaceDiscoveryPhase.FINISHED) 10
                             else if (next == FaceDiscoveryPhase.QUEUED) 0 else 3,
-                        eligible = 10))
+                        eligible = 10), java.util.Locale.getDefault())
                 assertTrue(compose.onAllNodesWithText(requireNotNull(peopleExpected))
                     .fetchSemanticsNodes().isNotEmpty())
                 saveUiEvidence("status-46-people-$name-${if (theme) "dark" else "light"}.png")

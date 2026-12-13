@@ -1,0 +1,8 @@
+# #1595 SYS-1 · album long-press menu with "Add to Home screen", synthetic album, 200% font, S24+
+sys1-1595-pin-menu-font200-light
+sys1-1595-pin-menu-font200-dark
+# Viewer More menu with the Print row (Sys1PrintMenuEvidenceTest): with AI Edit above it, and Print as the only row.
+sys1-1595-viewer-more-print-light
+sys1-1595-viewer-more-print-dark
+sys1-1595-viewer-more-print-only-light
+sys1-1595-viewer-more-print-only-dark

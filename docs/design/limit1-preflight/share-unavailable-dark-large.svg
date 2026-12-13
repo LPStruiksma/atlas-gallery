@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="2340" viewBox="0 0 360 780" role="img"><title>Proposed share-unavailable dark 200%</title><desc>Conditional example only: 420 selected and an effective measured parcel-size restriction actually applies. Actual chooser threshold not measured yet; otherwise use count fallback. No recipient selected, no split or delivery claim. Synthetic design, not a runtime screenshot. TalkBack order: selection count, exit, contextual actions in horizontal scroll order, status, any cancel or check action, photos. Visible Share, Favorite, Copy; Move and Trash reachable by swiping forward. All five reachable by accessibility focus; whole-control viewport, no partially clipped target.</desc>
+<rect x="0" y="0" width="360" height="780" rx="0" fill="#000000"/>
+<g font-family="Funnel Sans, sans-serif">
+<text x="16" y="24" font-size="12" fill="#9AA0B8" >9:41</text>
+<rect x="0" y="32" width="360" height="56" rx="0" fill="#14152A"/>
+<text x="12" y="70" font-size="32" fill="#8C9BFF" font-weight="600">420 selected</text>
+<g role="button" aria-label="Exit selection" aria-disabled="false"><rect x="300" y="36" width="48" height="48" rx="24" fill="#14152A"/><text x="324" y="68" font-size="28" fill="#F2F3F8" text-anchor="middle">×</text></g>
+<rect x="0" y="88" width="360" height="70" rx="0" fill="#14152A"/>
+<g role="button" aria-label="Share" aria-disabled="true"><rect x="12" y="88" width="100" height="60" rx="24" fill="#14152A"/><text x="62" y="128" font-size="28" fill="#9AA0B8" text-anchor="middle" font-weight="600">Share</text></g>
+<g role="button" aria-label="Favorite" aria-disabled="false"><rect x="116" y="88" width="140" height="60" rx="24" fill="#14152A"/><text x="186" y="128" font-size="28" fill="#8C9BFF" text-anchor="middle" font-weight="600">Favorite</text></g>
+<g role="button" aria-label="Copy" aria-disabled="false"><rect x="260" y="88" width="88" height="60" rx="24" fill="#14152A"/><text x="304" y="128" font-size="28" fill="#8C9BFF" text-anchor="middle" font-weight="600">Copy</text></g>
+<rect x="12" y="150" width="336" height="3" rx="1.5" fill="#9AA0B8"/>
+<rect x="12" y="150" width="178" height="3" rx="1.5" fill="#8C9BFF"/>
+<text x="12" y="191" font-size="30" fill="#F2F3F8" >These selected items</text>
+<text x="12" y="235" font-size="30" fill="#F2F3F8" >are too large to share</text>
+<text x="12" y="279" font-size="30" fill="#F2F3F8" >together.</text>
+<rect x="12" y="331" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M22 409 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="103" cy="349" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="125" y="331" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M135 409 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="216" cy="349" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="238" y="331" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M248 409 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="329" cy="349" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="12" y="435" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M22 513 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="103" cy="453" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="125" y="435" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M135 513 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="216" cy="453" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="238" y="435" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M248 513 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="329" cy="453" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="12" y="539" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M22 617 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="103" cy="557" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="125" y="539" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M135 617 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="216" cy="557" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="238" y="539" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M248 617 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="329" cy="557" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="132" y="760" width="96" height="4" rx="2" fill="#9AA0B8"/>
+</g></svg>

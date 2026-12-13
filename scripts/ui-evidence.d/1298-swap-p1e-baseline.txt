@@ -1,0 +1,9 @@
+# SWAP-P1E (#1298): diagnostic baseline of the current Swap person "Choose photos" chooser.
+# SwapChoosePhotos*BaselineEvidenceTest drives the real MainActivity at S24+ size (1080x2340,
+# density 450) with synthetic MediaStore fixtures (SyntheticFace drawings, plain colours), light 100%.
+p1e-display-cap-person-sheet
+p1e-display-cap-chooser-top
+p1e-display-cap-chooser-end
+p1e-scan-cap-person-sheet
+p1e-scan-cap-chooser-top
+p1e-scan-cap-chooser-end

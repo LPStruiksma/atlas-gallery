@@ -10,8 +10,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.PaddingValues
+import nl.atlas.gallery.featuredesign.atlasImePadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -39,6 +39,9 @@ import androidx.compose.runtime.NonSkippableComposable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -46,10 +49,21 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.AtlasLoadingArc
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -97,13 +111,22 @@ fun UnknownFacesReviewScreen(
     /** Must read current committed review snapshot at button/transaction time. */
     liveClusterReviewAtAction: (() -> PeopleClusterReviewState?)? = null,
     onClusterReviewCommand: ((PeopleClusterReviewCommand) -> Unit)? = null,
+    /** Matching grant/review-generation cover hints; never change decision targets. */
+    coverByPerson: Map<PersonKey, NativeFaceObservationId> = emptyMap(),
     /** A grant-aware crop supplied by the host; no raw URI requests here. */
     clusterFacePreview: @Composable (NativeFaceObservationId) -> Unit = {
         Icon(Icons.Filled.PhotoLibrary, "Face preview unavailable")
     },
     sourcePreview: @Composable (DetectedFaceReviewCandidate) -> Unit = {
         Icon(Icons.Filled.PhotoLibrary, "Photo preview unavailable")
-    }
+    },
+    /** The face scan's grant-checked state, for the loading line's progress. */
+    scanState: FaceDiscoveryUiState? = null,
+    /**
+     * PEOPLE-OPEN-1 (#1805): the host is reading a newer page. The page on
+     * screen (same grant, read-only while refreshing) stays.
+     */
+    refreshing: Boolean = false
 ) {
     // Suppress a whole stale page; never briefly render old private previews.
     val current = currentNativeFaceReviewQueueOrNull(
@@ -149,28 +172,55 @@ fun UnknownFacesReviewScreen(
         }
     }
 
+    // #448: with the keyboard open on a short viewport or when suggestion
+    // actions lengthen the name form, the full sticky faces header would cover
+    // its title. Shrink to one row of faces before obscuring the form.
+    // Both inset and height reads sit inside derivedStateOf, so only a
+    // flip of the boolean recomposes, never each keyboard animation frame
+    // (the #411 lesson: per-frame recomposition lost a Create tap).
+    val reviewImeInsets = WindowInsets.ime
+    val reviewDensity = LocalDensity.current
+    var listHeightPx by remember { mutableIntStateOf(0) }
+    // #448: the sticky header's height. The name form asks to be shown below
+    // it, not merely inside the list, or in landscape the header covers the field.
+    val stickyHeaderPx = remember { mutableIntStateOf(0) }
+    // An eligible suggestion adds controls beneath Create. In the regular
+    // portrait header the form is taller than the unobscured list, which
+    // scrolls "Who is this?" behind the sticky faces even after adjustResize.
+    // Keep all six face thumbnails while giving that longer form room.
+    val hasEligibleSuggestion = visiblePeople?.let { review ->
+        review.clusters.unknownClusters.any { group ->
+            eligibleScoredGroupSuggestions(
+                group, albums, review.clusters.policy.suggestThreshold,
+                review.clusters.reviews.rejectedPeople
+            ).isNotEmpty()
+        }
+    } == true
+    val compactHeader by remember(reviewDensity, hasEligibleSuggestion) {
+        derivedStateOf {
+            reviewImeInsets.getBottom(reviewDensity) > 0 && listHeightPx > 0 &&
+                (listHeightPx < with(reviewDensity) { COMPACT_HEADER_BELOW.roundToPx() } ||
+                    hasEligibleSuggestion)
+        }
+    }
+    // ONE-6A (#1806, ONE_ATLAS §3 and §6): the shared page header with a back
+    // arrow and the title only. How detection and grouping work is told once in
+    // Settings → About, not on this screen (Lukas 2026-12-10 overrides #357).
+    Column(modifier.fillMaxSize().testTag("atlas-unknown-faces-page")) {
+    AtlasGalleryHeader(title = UNKNOWN_FACES_TITLE, onBack = onClose,
+        backDescription = "Back to People")
     key(ReviewReferenceKey(current), selectionScope,
         currentPermissionEpoch, currentSourceGeneration) {
         LazyColumn(
-            modifier = modifier.fillMaxSize().imePadding().testTag("atlas-unknown-face-review-screen"),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
+            // #448: atlasImePadding, not imePadding: inside the app scaffold the
+            // tab pill's padding is already applied, and adding the full IME inset
+            // on top left a 350 px dead band above the keyboard on the S24+.
+            modifier = Modifier.fillMaxSize().atlasImePadding()
+                .onSizeChanged { listHeightPx = it.height }
+                .testTag("atlas-unknown-face-review-screen"),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = onClose) { Text("Back to People") }
-                    Text("Unknown faces", style = MaterialTheme.typography.headlineMedium)
-                    // #357: identity safety copy, restored after #354. One compact line so
-                    // the faces and the name form stay where #266 put them.
-                    Text(
-                        "Detection finds faces in your photos; it doesn't recognize or name " +
-                            "people. Groups are suggestions, never named people.",
-                        modifier = Modifier.testTag("atlas-unknown-faces-safety-note"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
             if (visiblePeople != null) {
                 if (!canEditPeople) {
                     item {
@@ -179,21 +229,23 @@ fun UnknownFacesReviewScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                } else {
-                    item {
-                        // Identity safety copy kept from main: a confirmation is tied to one
-                        // version of a photo, so an edit sends its faces back to Unknown.
-                        Text("Editing a photo scans its faces again, so they return to Unknown.",
-                            modifier = Modifier.testTag("atlas-cluster-review-rescan-note"),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
                 }
                 val shownGroups = peopleGroupsToShow(
                     visiblePeople.clusters.unknownClusters, showSmallGroups)
                 shownGroups.forEachIndexed { index, group ->
-                    stickyHeader {
-                        UnknownGroupHeader(group, clusterFacePreview)
+                    if (compactHeader) {
+                        // #448 (Lukas 2026-12-11, #1890): while the keyboard is open on a
+                        // short viewport or with suggestion actions, the faces header
+                        // scrolls with the list instead of pinning. Pinned (even in one
+                        // row) it left 249 px in landscape for a form needing 354 px,
+                        // and 26 px too little with two name matches.
+                        item { UnknownGroupHeader(group, clusterFacePreview, compact = false) }
+                    } else {
+                        stickyHeader {
+                            Box(Modifier.onSizeChanged { stickyHeaderPx.intValue = it.height }) {
+                                UnknownGroupHeader(group, clusterFacePreview, compact = false)
+                            }
+                        }
                     }
                     item {
                         UnknownIdentityGroupCard(
@@ -203,7 +255,8 @@ fun UnknownFacesReviewScreen(
                             onAction = ::sendPeopleDecision,
                             resolveDestination = ::resolveDestination,
                             destinationTagPrefix = "atlas-group-${index + 1}-destination",
-                            preview = clusterFacePreview
+                            preview = clusterFacePreview, coverByPerson = coverByPerson,
+                            stickyHeaderPx = { if (compactHeader) 0 else stickyHeaderPx.intValue }
                         )
                     }
                 }
@@ -223,8 +276,6 @@ fun UnknownFacesReviewScreen(
                     item {
                         Text("Reviewed person albums",
                             style = MaterialTheme.typography.titleLarge)
-                        Text("Each album contains only faces you explicitly confirmed.",
-                            style = MaterialTheme.typography.bodySmall)
                     }
                     itemsIndexed(albums) { index, album ->
                         ReviewedIdentityCard(
@@ -233,7 +284,7 @@ fun UnknownFacesReviewScreen(
                             onAction = ::sendPeopleDecision,
                             resolveDestination = ::resolveDestination,
                             destinationTagPrefix = "atlas-album-${index + 1}-destination",
-                            preview = clusterFacePreview
+                            preview = clusterFacePreview, coverByPerson = coverByPerson
                         )
                     }
                 }
@@ -252,25 +303,20 @@ fun UnknownFacesReviewScreen(
                 (visiblePeople.clusters.unknownClusters.isNotEmpty() || albums.isNotEmpty())
             if (current == null) {
                 if (!groupsShown) {
-                    item {
-                        Text(
-                            "Faces aren't ready to review yet. Check face discovery in People.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.testTag("atlas-review-scope-pending")
-                        )
-                    }
+                    // ONE-6A: the shared loading state (held-sphere arc and one
+                    // line), with the scan's own progress while it runs.
+                    item { UnknownFacesLoading(scanState) }
                 }
             } else {
                 item {
                     Text(
-                        "${current.totalVisibleObservations} face observations awaiting review. " +
-                            "These are not confirmed identities.",
-                        style = MaterialTheme.typography.bodySmall
+                        "${current.totalVisibleObservations} faces to review",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (!reviewBackendReady) {
+                    if (!reviewBackendReady && !refreshing) {
                         Text(
-                            "Review decisions are unavailable until native storage is connected.",
+                            "You can look at faces, but can't review them right now.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.testTag("atlas-review-read-only")
@@ -315,7 +361,7 @@ fun UnknownFacesReviewScreen(
                         ) {
                             sourcePreview(candidate)
                             Text(candidate.title, style = MaterialTheme.typography.titleMedium)
-                            Text("Read-only · no review action is connected.",
+                            Text("View only",
                                 style = MaterialTheme.typography.bodySmall)
                         }
                     }
@@ -331,7 +377,7 @@ fun UnknownFacesReviewScreen(
                             }) { Text("More unknown faces") }
                         } else {
                             Text(
-                                "More observations are available once paging is connected.",
+                                "More faces to review, but you can't view them right now.",
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
@@ -340,7 +386,52 @@ fun UnknownFacesReviewScreen(
             }
         }
     }
+    }
 }
+
+/**
+ * ONE-6A (#1806): the page title. The help card's row says what to do ("New
+ * faces to name", ONE_ATLAS §3); the page names what it holds, short enough
+ * for the 38 sp header beside the back arrow on a 360 dp phone.
+ */
+internal const val UNKNOWN_FACES_TITLE = "New faces"
+
+/** The words under the arc while the review page is not readable yet. */
+internal fun unknownFacesLoadingLine(scan: FaceDiscoveryUiState?): String =
+    scan?.takeIf { it.isBusy }?.let { nl.atlas.gallery.peopleScanLine(it) } ?: "Getting faces ready"
+
+/**
+ * The shared loading state (ONE_ATLAS §3: the held-sphere arc and one line),
+ * with the scan's determinate progress while faces are being found.
+ */
+@Composable
+private fun UnknownFacesLoading(scan: FaceDiscoveryUiState?) {
+    val line = unknownFacesLoadingLine(scan)
+    Column(
+        Modifier.fillMaxWidth().padding(top = 96.dp)
+            .semantics(mergeDescendants = true) { stateDescription = line }
+            .testTag("atlas-review-scope-pending"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        AtlasLoadingArc(scan?.takeIf { it.phase == FaceDiscoveryPhase.SCANNING }?.progress,
+            tag = "atlas-review-loading-arc")
+        Text(line, style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * #448: below this list height, with the keyboard open, the sticky faces
+ * header shrinks to one row. Portrait S24+ with the keyboard open has about
+ * 460 dp and keeps the full header; landscape has about 190 dp.
+ */
+private val COMPACT_HEADER_BELOW = 360.dp
+
+/** #448 brief: the gap kept between Create and the keyboard's top edge. */
+private val NAME_FORM_KEYBOARD_MARGIN = 16.dp
 
 /**
  * Compact, persistent context while scrolling or using the keyboard.
@@ -350,10 +441,32 @@ fun UnknownFacesReviewScreen(
 @Composable
 private fun UnknownGroupHeader(
     group: UnknownFaceCluster,
-    preview: @Composable (NativeFaceObservationId) -> Unit
+    preview: @Composable (NativeFaceObservationId) -> Unit,
+    compact: Boolean = false
 ) {
     var showAll by remember(group) { mutableStateOf(false) }
-    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+    // Six full-size face crops and the See all action fit in landscape, but
+    // not in a narrow portrait viewport when suggestion actions need the
+    // compact header. Shrink these noninteractive previews before clipping any.
+    val compactFaceSize = if (LocalConfiguration.current.screenWidthDp < 420) 32.dp else 44.dp
+    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp,
+        modifier = Modifier.testTag(
+            if (compact) "atlas-unknown-group-header-compact" else "atlas-unknown-group-header")) {
+        if (compact) {
+            // #448: one row, same faces and the same "See all faces" action.
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                group.members.take(6).forEachIndexed { index, face ->
+                    Box(Modifier.size(compactFaceSize).testTag("atlas-group-face-${index + 1}")) {
+                        preview(face)
+                    }
+                }
+                TextButton(onClick = { showAll = true }) {
+                    Text("See all faces")
+                }
+            }
+        } else
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically,
@@ -413,7 +526,9 @@ private fun UnknownIdentityGroupCard(
     onAction: (PeopleReviewAction) -> Unit,
     resolveDestination: (List<NativePersonAlbum>, Int?, PersonKey?) -> PersonKey?,
     destinationTagPrefix: String,
-    preview: @Composable (NativeFaceObservationId) -> Unit
+    preview: @Composable (NativeFaceObservationId) -> Unit,
+    coverByPerson: Map<PersonKey, NativeFaceObservationId>,
+    stickyHeaderPx: () -> Int = { 0 }
 ) {
     var name by remember(selectionScope, group) { mutableStateOf("") }
     var tooLong by remember(selectionScope, group) { mutableStateOf(false) }
@@ -435,6 +550,11 @@ private fun UnknownIdentityGroupCard(
     val duplicates = if (cleanedName.isBlank()) emptyList() else albums.withIndex()
         .filter { it.value.name.equals(cleanedName, ignoreCase = true) }
     val nameFormView = remember { BringIntoViewRequester() }
+    // #448: the name form's size, so the request can keep a margin under Create.
+    var nameFormSize by remember { mutableStateOf(IntSize.Zero) }
+    // #448: where the name field starts inside the form, so the request can
+    // keep the field (not only the form) clear of the sticky header.
+    var nameFieldTop by remember { mutableFloatStateOf(0f) }
     var nameFocused by remember { mutableStateOf(false) }
     // #394/#409: the keyboard can take far longer than NAME_FORM_SETTLE_MS to
     // appear (about 2 s on the CI emulator). A one-shot bringIntoView then ran
@@ -448,10 +568,23 @@ private fun UnknownIdentityGroupCard(
     val density = LocalDensity.current
     LaunchedEffect(nameFocused, duplicates.isEmpty()) {
         if (nameFocused) {
-            snapshotFlow { imeInsets.getBottom(density) }.collectLatest {
+            // The header height is read here too: it shrinks to one row once
+            // the keyboard is up in landscape, and the request follows it.
+            snapshotFlow { imeInsets.getBottom(density) to stickyHeaderPx() }.collectLatest {
+                (_, headerPx) ->
                 // Let the keyboard inset settle first, then show the field and its action.
                 delay(NAME_FORM_SETTLE_MS)
-                nameFormView.bringIntoView()
+                // #448 brief: Create's bottom stays at least 16 dp above the
+                // keyboard. Ask for the form plus that margin below it, and, above
+                // the field, room for the sticky header so it never covers the
+                // field. On a short viewport "Who is this?" may sit under the header.
+                val margin = with(density) { NAME_FORM_KEYBOARD_MARGIN.toPx() }
+                // Pinned header: keep the field below it. Unpinned (0): ask from the
+                // field itself, so the request stays shorter than the viewport and
+                // never overflows to a whole-window pan (the 87 px landscape shift).
+                val top = if (headerPx > 0) minOf(0f, nameFieldTop - headerPx) else nameFieldTop
+                nameFormView.bringIntoView(Rect(0f, top, nameFormSize.width.toFloat(),
+                    nameFormSize.height + margin))
             }
         }
     }
@@ -470,7 +603,8 @@ private fun UnknownIdentityGroupCard(
     ) {
         // #266: while typing, keep the name field and its Create action above the
         // keyboard. The sticky group header keeps the faces visible on top.
-        Column(Modifier.bringIntoViewRequester(nameFormView),
+        Column(Modifier.bringIntoViewRequester(nameFormView)
+            .onSizeChanged { nameFormSize = it },
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Who is this?", style = MaterialTheme.typography.titleMedium)
         OutlinedTextField(
@@ -483,15 +617,18 @@ private fun UnknownIdentityGroupCard(
             isError = tooLong,
             supportingText = if (tooLong) { { Text("Use a shorter name.") } } else null,
             modifier = Modifier.fillMaxWidth().testTag("atlas-group-name")
+                .onPlaced { nameFieldTop = it.positionInParent().y }
                 .onFocusChanged { nameFocused = it.isFocused }
         )
         if (duplicates.isNotEmpty()) {
             Text("There's already a person called ${cleanedName}.",
                 style = MaterialTheme.typography.bodySmall)
-            duplicates.take(5).forEach { match ->
+            duplicates.take(5).forEachIndexed { index, match ->
                 Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    match.value.observations.firstOrNull()?.let { face ->
+                    (coverByPerson[match.value.person]
+                        ?.takeIf { it in match.value.observations }
+                        ?: match.value.observations.firstOrNull())?.let { face ->
                         Box(Modifier.size(48.dp)) { preview(face) }
                     }
                     Column(Modifier.weight(1f)) {
@@ -500,6 +637,7 @@ private fun UnknownIdentityGroupCard(
                             style = MaterialTheme.typography.bodySmall)
                     }
                     OutlinedButton(enabled = enabled,
+                        modifier = Modifier.testTag("atlas-group-duplicate-add-${index + 1}"),
                         onClick = { confirmPosition = match.index }) {
                         Text("Add")
                     }
@@ -522,26 +660,38 @@ private fun UnknownIdentityGroupCard(
                 }
             ) { Text("Create person") }
         }
-        }
 
+        // Include eligible suggestions in the same keyboard-aware bring-into-view region.
         if (!splitting && name.isBlank() && suggestions.isNotEmpty()) {
             Text("Looks like someone you know?",
                 style = MaterialTheme.typography.titleSmall)
             suggestions.forEach { album ->
                 Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.size(48.dp)) { preview(album.observations.first()) }
-                    Text(album.name, Modifier.weight(1f))
+                    val face = coverByPerson[album.person]
+                        ?.takeIf { it in album.observations }
+                        ?: album.observations.first()
+                    Box(Modifier.size(48.dp)) { preview(face) }
+                    // #1577: the rejection label must not force the weighted name
+                    // into a one-character column and inflate the form past the IME.
+                    Text(album.name, Modifier.weight(1f),
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
                     TextButton(enabled = enabled,
                         onClick = { confirmPosition = albums.indexOf(album) }) {
                         Text("Add")
                     }
                     TextButton(enabled = enabled,
+                        modifier = Modifier.widthIn(max = 120.dp),
                         onClick = {
                             onAction(PeopleReviewAction.RejectSuggestion(group.id, album.person))
-                        }) { Text("Not ${album.name}") }
+                        }) {
+                        Text("Not ${album.name}", maxLines = 1,
+                            overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
+        }
+
         }
 
         TextButton(enabled = enabled, onClick = { searching = !searching },
@@ -556,7 +706,8 @@ private fun UnknownIdentityGroupCard(
                 onSelect = { selectedPosition = it },
                 enabled = enabled,
                 tagPrefix = destinationTagPrefix,
-                preview = preview
+                preview = preview,
+                coverByPerson = coverByPerson
             )
             OutlinedButton(
                 enabled = enabled && selectedPosition != null,
@@ -647,7 +798,9 @@ private fun UnknownIdentityGroupCard(
                         verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(64.dp)) { preview(group.members.first()) }
                         Text("+")
-                        destination.observations.firstOrNull()?.let {
+                        (coverByPerson[destination.person]
+                            ?.takeIf { it in destination.observations }
+                            ?: destination.observations.firstOrNull())?.let {
                             Box(Modifier.size(64.dp)) { preview(it) }
                         }
                     }
@@ -682,7 +835,8 @@ private fun ReviewedIdentityCard(
     onAction: (PeopleReviewAction) -> Unit,
     resolveDestination: (List<NativePersonAlbum>, Int?, PersonKey?) -> PersonKey?,
     destinationTagPrefix: String,
-    preview: @Composable (NativeFaceObservationId) -> Unit
+    preview: @Composable (NativeFaceObservationId) -> Unit,
+    coverByPerson: Map<PersonKey, NativeFaceObservationId>
 ) {
     val destinations = allAlbums.filter { it.person != album.person }
     var selectedPosition by remember(selectionScope, album, allAlbums) {
@@ -703,7 +857,8 @@ private fun ReviewedIdentityCard(
                 onSelect = { selectedPosition = it },
                 enabled = enabled,
                 tagPrefix = destinationTagPrefix,
-                preview = preview
+                preview = preview,
+                coverByPerson = coverByPerson
             )
             OutlinedButton(
                 enabled = enabled && selectedPosition != null,
