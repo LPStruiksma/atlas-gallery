@@ -106,8 +106,9 @@ class Ctx:
         """Wrapped paragraph whose top edge is y; returns bottom y."""
         sz = size * self.fs
         ls = wrap(s, sz, maxw, fam, weight)
-        if maxlines:
+        if maxlines and len(ls) > maxlines:
             ls = ls[:maxlines]
+            ls[-1] = ls[-1].rstrip() + "…"
         for k, ln in enumerate(ls):
             self.T(x, y + sz * lh * k + sz * 0.95, ln, size, fill, weight, fam)
         return y + sz * lh * len(ls)
@@ -162,6 +163,17 @@ class Ctx:
                      f'stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>')
         if n:
             self.m.target(0, y - 24, 56, 48, n)
+
+    def link(self, x, y, s, size, maxw, fill=None, weight=600, n=None, anchor="start", lh=1.25):
+        """Text action: wrapped paragraph whose 48 dp target box is centred on the text block."""
+        sz = size * self.fs
+        ls = wrap(s, sz, maxw, "Funnel Sans", weight)
+        bottom = self.P(x if anchor == "start" else x - maxw, y, s, size, maxw, fill, weight, lh=lh) if anchor == "start" else y
+        tw_ = max(tw(l, sz, "Funnel Sans", weight) for l in ls)
+        h = max(48, bottom - y + 16)
+        mid = y + (bottom - y) / 2
+        self.m.target(x - 8, mid - h / 2, tw_ + 16, h, n)
+        return max(bottom, mid + h / 2)
 
     def pill(self, x, y, w, label, primary=True, h=None, n=None, size=15, outline=False):
         th = self.th
@@ -222,11 +234,13 @@ class Ctx:
         self.statusbar()
 
 
+NAME_LONG = "Mila van der Berg-Jansen"
+
 # ------------------------------------------------------------------ face-consistent dataset
 # One person = crops of picsum 1027 (zoom, fx, fy). Face sits near (0.76, 0.40) of that image.
-MILA = [(1.00, .76, .40), (1.55, .76, .38), (2.10, .76, .40), (1.30, .70, .50), (1.80, .80, .36),
-        (1.15, .74, .44), (2.30, .75, .42), (1.45, .82, .40)]
-MILA2 = [(1.25, .74, .42), (1.9, .78, .38), (1.1, .72, .46)]   # the "other group" in the pair
+MILA = [(1.00, .78, .46), (1.30, .78, .46), (1.55, .78, .46), (1.15, .76, .50), (1.40, .80, .46),
+        (1.10, .78, .44), (1.45, .78, .48), (1.25, .80, .48)]
+MILA2 = [(1.2, .78, .46), (1.5, .80, .46), (1.1, .76, .48)]   # the "other group" in the pair
 OTHERS = [("64", 1.0, .52, .42), ("823", 1.0, .48, .35), ("64", 1.7, .55, .50), ("823", 1.6, .52, .30)]
 
 
@@ -298,17 +312,15 @@ def seeall_after(c, sel=0, state="normal", kb=False):
     rows = (shown + cols - 1) // cols
     ey = gy + rows * (tile + g)
     if state == "large":
-        c.T(20, ey + 18 * c.fs, "Show more (24 of 44)", 14, th["brandtxt"], 600)
-        c.m.target(20, ey, 160, 48, 4)
         c.scrollthumb(gy, gy + 240)
     elif state == "failed":
-        c.T(20, ey + 18 * c.fs, "Retry", 14, th["brandtxt"], 600)
-        c.m.target(20, ey, 72, 48, 4)
+        c.link(20, ey + 6, "Retry", 14, 100, th["brandtxt"], 600, n=4)
     else:
-        c.T(20, ey + 20 * c.fs, "Some faces are different", 14, th["ink"], 500)
-        c.m.target(20, ey + 4, 200, 48, 4)
+        c.link(20, ey + 6, "Some faces are different", 14, 320, th["ink"], 500, n=4)
     top = H - NAV - 16 - 56
-    c.bottom_bar(top)
+    c.bottom_bar(top - 48 if state == "large" else top)
+    if state == "large":
+        c.link(20, top - 12 - 40, "Show more (24 of 44)", 14, 300, th["brandtxt"], 600, n=4)
     c.pill(20, top, 320, "Who is this?", n=2)
 
 
@@ -316,13 +328,14 @@ def seeall_name_kb(c):
     """Keyboard open: headline collapses to a compact title; face strip + name field + ranked shortlist + primary stay above the IME."""
     th = c.th
     c.back(1)
-    c.T(56, 66, "Who is this?", 22, th["ink"], 700, "Funnel Display")
-    y = 92
+    c.T(56, 66 + 4 * (c.fs - 1), "Who is this?", 22 if c.fs < 1.5 else 28, th["ink"], 700, "Funnel Display", fixed=True)
+    y = 92 + (8 if c.fs >= 1.5 else 0)
     # face strip (the group stays visible)
     sw = 44
     for k in range(5):
         mila(c, k, 20 + k * (sw + 6), y, sw, sw, 6)
-    c.T(20 + 5 * (sw + 6) + 4, y + 28, "5 faces", 12, th["ink2"], fixed=False)
+    if c.fs < 1.5:
+        c.T(20 + 5 * (sw + 6) + 4, y + 28, "5 faces", 12, th["ink2"])
     y += sw + 14
     # name field: ink underline, lapis only on the caret/active rule
     c.T(20, y + 12, "Name", 12, th["ink2"])
@@ -330,10 +343,9 @@ def seeall_name_kb(c):
     fy = y + 52 * c.fs ** 0.6
     c.rect(20, fy, 320, 2, th["brandfill"])
     c.rect(20 + tw("Mil", 22 * c.fs, "Funnel Display", 500) + 3, fy - 28 * c.fs ** 0.6, 2, 26 * c.fs ** 0.6, th["brandfill"])
-    c.m.target(20, y + 8, 320, 56, 3)
+    c.m.target(20, y + 18, 320, fy - y - 10, 3)
     y = fy + 14
-    c.T(20, y + 14 * c.fs, "Looks like someone you know?", 13, th["ink2"], 600)
-    y += 24 * c.fs
+    y = c.P(20, y, "Looks like someone you know?", 13, 320, th["ink2"], 600) + 8
     rows = 2 if c.fs < 1.5 else 1
     for k in range(rows):
         c.hline(20, 340, y)
@@ -440,7 +452,7 @@ def same_before(c):
     c.pill(228, top, 112, "Yes", h=52)
 
 
-def same_after(c, state="normal"):
+def same_after(c, state="normal", long=False):
     th = c.th
     c.start()
     c.back(1)
@@ -478,16 +490,23 @@ def same_after(c, state="normal"):
     c.add(f'<circle cx="180" cy="{cy:.1f}" r="12" fill="{th["ground"]}" stroke="{th["rule"]}"/>')
     c.T(180, cy + 3.6, "and", 9.5, th["ink2"], 600, anchor="middle", fixed=True)
     ly = y + 14 + hh + 6 + ((tw_ - 6) / 2 if c.fs < 1.5 else 0) + 14
-    b1 = c.P(20, ly, "Unnamed group", 14, tw_, th["ink"], 500, lh=1.2)
-    b2 = c.P(193, ly, "Unnamed group", 14, tw_, th["ink"], 500, lh=1.2)
-    ny = max(b1, b2) + 2
-    n1 = c.P(20, ny, "Name first group", 13, tw_, th["brandtxt"], 600, lh=1.2)
-    n2 = c.P(193, ny, "Name second group", 13, tw_, th["brandtxt"], 600, lh=1.2)
-    c.m.target(20, ny - 6, tw_, max(48, max(n1, n2) - ny + 12), 4)
-    c.m.target(193, ny - 6, tw_, max(48, max(n1, n2) - ny + 12), None)
-    sy_ = max(n1, n2) + 24
-    c.T(20, sy_ + 14 * c.fs, "Show skipped", 13, th["ink2"], 500)
-    c.m.target(20, sy_ - 4, 130, 48, 7)
+    if long:   # both groups already carry long names: the name replaces 'Unnamed group'; the rename action is the name itself
+        ml = 3 if c.fs >= 1.5 else 2
+        b1 = c.P(20, ly, "Maria van der Berg-Jansen", 14, tw_ - 24, th["ink"], 500, lh=1.2, maxlines=ml)
+        b2 = c.P(193, ly, "Jan-Willem Christiaan Bakker", 14, tw_ - 24, th["ink"], 500, lh=1.2, maxlines=ml)
+        c.m.target(12, ly - 8, tw_ + 16, max(b1, b2) - ly + 16, 4)
+        c.m.target(185, ly - 8, tw_ + 16, max(b1, b2) - ly + 16, None)
+        sy_ = max(b1, b2) + 12
+    else:
+        b1 = c.P(20, ly, "Unnamed group", 14, tw_, th["ink"], 500, lh=1.2)
+        b2 = c.P(193, ly, "Unnamed group", 14, tw_, th["ink"], 500, lh=1.2)
+        ny = max(b1, b2) + 2
+        n1 = c.P(20, ny, "Name first group", 13, tw_, th["brandtxt"], 600, lh=1.2)
+        n2 = c.P(193, ny, "Name second group", 13, tw_, th["brandtxt"], 600, lh=1.2)
+        c.m.target(12, ny - 8, tw_ + 16, max(48, max(n1, n2) - ny + 16), 4)
+        c.m.target(185, ny - 8, tw_ + 16, max(48, max(n1, n2) - ny + 16), None)
+        sy_ = max(n1, n2) + 12
+    c.link(20, sy_, "Show skipped", 13, 200, th["ink2"], 500, n=7)
     top = H - NAV - 16 - 56
     if c.fs >= 1.5:
         top = H - NAV - 16 - 120
@@ -530,7 +549,7 @@ def rename_before(c):
     c.T(dx + dw - 24, dy + dh - 22, "Save", 15, th["brandtxt"], 600, anchor="end")
 
 
-def rename_after(c, conflict=False):
+def rename_after(c, conflict=False, long=False):
     th = c.th
     c.start()
     c.back(1)
@@ -539,25 +558,34 @@ def rename_after(c, conflict=False):
         big = c.fs >= 1.5
         if big:
             mila(c, 0, 20, 88, 56, 56, 8)
-            c.T(88, 120, "Name", 12, th["ink2"])
-            fy = 218
-            c.T(20, fy - 14, "Mila", 32, th["ink"], 700, "Funnel Display")
-            c.rect(20, fy + 8, 320, 2, th["brandfill"])
-            c.rect(20 + tw("Mila", 32 * c.fs, "Funnel Display", 700) + 3, fy - 70, 2, 64, th["brandfill"])
-            c.m.target(20, fy - 74, 320, 88, 3)
-            y = fy + 30
+            c.T(88, 112, "Name", 12, th["ink2"])
+            nm = NAME_LONG if long else "Mila"
+            fsz = 22 if long else 32   # long names: the field uses the 22 sp input style so an 11-character token still fits at 200%
+            lines = wrap(nm, fsz * c.fs * 1.2, 316, "Funnel Display", 700)
+            ly0 = 152
+            for k_, ln in enumerate(lines):
+                c.T(20, ly0 + fsz * c.fs * 1.15 * (k_ + 0.8), ln, fsz, th["ink"], 700, "Funnel Display")
+            fy = ly0 + fsz * c.fs * 1.15 * len(lines) + 6
+            c.rect(20, fy, 320, 2, th["brandfill"])
+            c.rect(20 + tw(lines[-1], fsz * c.fs, "Funnel Display", 700) + 3, fy - fsz * c.fs, 2, fsz * c.fs * 0.95, th["brandfill"])
+            c.m.target(20, ly0 - 6, 320, fy - ly0 + 14, 3)
+            y = fy + 18
         else:
             mila(c, 0, 20, 90, 72, 72, 10)
-            c.T(106, 106, "Name", 12, th["ink2"])
-            c.T(106, 140, "Mila", 32, th["ink"], 700, "Funnel Display")
-            fy = 156
+            c.T(106, 100, "Name", 12, th["ink2"])
+            nm = NAME_LONG if long else "Mila"
+            lines = wrap(nm, 32 * 1.12, 230, "Funnel Display", 700)
+            for k_, ln in enumerate(lines):
+                c.T(106, 134 + 36 * k_, ln, 32, th["ink"], 700, "Funnel Display")
+            fy = 146 + 36 * (len(lines) - 1)
             c.rect(106, fy + 8, 234, 2, th["brandfill"])
-            c.rect(106 + tw("Mila", 32, "Funnel Display", 700) + 3, fy - 24, 2, 26, th["brandfill"])
-            c.m.target(106, 112, 234, 64, 3)
-            y = 190
-        c.T(20, y + 14, "People with this name", 13, th["ink2"], 600)
-        y += 24 * c.fs
-        for k, (nm, sub) in enumerate([("Mila", "128 photos · this person"), ("Milan", "40 photos")][:1 if big else 2]):
+            c.rect(106 + tw(lines[-1], 32, "Funnel Display", 700) + 3, fy - 24, 2, 26, th["brandfill"])
+            c.m.target(106, 106, 234, fy - 98 + 14, 3)
+            y = max(fy + 34, 190)
+        if not big:
+            c.T(20, y + 14, "People with this name", 13, th["ink2"], 600)
+            y += 24 * c.fs
+        for k, (nm, sub) in enumerate([("Mila", "128 photos · this person"), ("Milan", "40 photos")][:0 if big else 2]):
             c.hline(20, 340, y)
             c.T(20, y + 24 * c.fs ** 0.8, nm, 16, th["ink"], 500)
             c.T(20, y + 24 * c.fs ** 0.8 + 18 * c.fs, sub, 12, th["ink2"])
@@ -628,27 +656,27 @@ def refs_after(c, mode="used"):
         top = H - NAV - 16 - 56 - 56
         c.bottom_bar(top)
         c.pill(20, top, 320, "Add photos", h=56, n=1)
-        c.T(180, top + 56 + 30 * c.fs ** 0.7, "Forget photos for Mila", 14, th["ink"], 500, anchor="middle")
-        c.m.target(60, top + 56 + 2, 240, 52, 2)
+        c.rect(0, top + 56, 0, 0, "none")
+        bt = c.P(20, top + 56 + 10, "Forget photos for Mila", 14, 320, th["ink"], 500, lh=1.2)
+        mid = (top + 56 + 10 + bt) / 2
+        c.m.target(12, mid - 24, tw("Forget photos for Mila", 14 * c.fs) + 16, 48, 2)
     else:
         # choose photos at the 12-photo cap: counter explains why the rest are dimmed; Next stays reachable
         y = c.head(84, "Choose photos", "Which one is Mila?")
         y = c.P(20, y + 10, "Choose 3 to 12 photos of one person. 12 chosen, remove one to pick another.", 13, 320, th["ink2"]) + 12
-        c.T(20, y + 14, "Sort: Newest first", 13, th["brandtxt"], 600)
-        c.m.target(20, y - 6, 120, 48, 3)
-        y += 30 * c.fs
+        y = c.link(20, y + 12, "Sort: Newest first", 13, 300, th["brandtxt"], 600, n=3) - 4
         cols, g = 4, 6
         t = (320 - g * (cols - 1)) / cols
-        for k in range(12):
+        for k in range(20):
             cx, cy = 20 + (k % cols) * (t + g), y + (k // cols) * (t + g)
-            if k < 6:
+            if k < 12:
                 mila(c, k, cx, cy, t, t, 6)
                 c.sphere(cx + 13, cy + 13, 8)
             else:
                 other(c, k, cx, cy, t, 6)
-                c.rect(cx, cy, t, t, th["ground"], 6, op=0.55)
+                c.rect(cx, cy, t, t, th["ground"], 6, op=0.6)
         c.m.target(20, y, t, t, 4)
-        c.scrollthumb(y, y + 140)
+        c.scrollthumb(y, y + 190)
         top = H - NAV - 16 - 56
         c.bottom_bar(top)
         c.pill(20, top, 320, "Next", h=56, n=1)
@@ -679,6 +707,10 @@ def spec():
         "Who is this? with the IME open. The headline collapses to a 22 sp top-bar title; the face strip, the name field, the shortlist ('Looks like someone you know?': existing match list, 'Add') and 'Create person' all stay above the keyboard. Shortlist = the existing matches; when there are none it shows 'Find a person' (existing search), never a fake ranking.",
         ["1 Back.", "2 'Create person' stays above the IME.", "3 Name field.", "4 'Add' puts this group on that person (existing)."],
         "Origin: See all faces > Who is this?. Back closes the IME first, then returns. Cancel = Back, no change.", "#1 #2 #6", kb=True)
+    add("01-see-all-faces-light-200-keyboard", "See all faces: naming, 200% font, keyboard open", "after", seeall_after, L, 2.0,
+        "Densest page at 200% with the IME open: compact 22 sp title, face strip, field, shortlist (one row, the rest scrolls) and 'Create person' all stay above the keyboard; the shortlist caption wraps.",
+        ["1 Back.", "2 'Create person' stays above the IME.", "3 Name field.", "4 'Add' puts this group on that person (existing)."],
+        "Origin: See all faces > Who is this?. Back closes the IME first, then returns. Cancel = Back, no change.", "#6 font + keyboard", kb=True)
     add("01-see-all-faces-light-68", "See all faces: 68 faces", "after", seeall_after, L, 1,
         "Large group: grid scrolls, 'Show more (24 of 44)' is the existing paging action (SPLIT_GRID_PAGE_FACES); hero and 'Who is this?' stay put.",
         sa_m, sa_path, "#6 huge library", state="large")
@@ -712,6 +744,9 @@ def spec():
     add("03-same-person-light", "Same person?", "after", same_after, L, 1, sp_p, sp_m, sp_path, "#1 #3 #8")
     add("03-same-person-dark", "Same person?", "after", same_after, D, 1, sp_p, sp_m, sp_path, "#8 dark")
     add("03-same-person-light-200", "Same person?, 200% font", "after", same_after, L, 2.0, sp_p + " 200%: choices stack (Yes, then No/Skip), content scrolls above them.", sp_m, sp_path, "#6 font")
+    add("03-same-person-light-200-longnames", "Same person?: long names, 200% font", "after", same_after, L, 2.0,
+        "Two named groups with long names in half-width columns at 200%: names wrap to at most three lines and end in an ellipsis, the full name is the accessibility label; choices stay pinned.",
+        sp_m, sp_path, "#6 long name + font", long=True)
     add("03-same-person-light-changed", "Same person?: group changed", "after", same_after, L, 1,
         "Existing failure copy: 'Group changed', 'Return to the question and try again.', 'Return'. No decision is applied.", sp_m, sp_path, "#6 error", state="changed")
     add("03-same-person-dark-empty", "Same person?: no open questions", "after", same_after, D, 1,
@@ -725,7 +760,11 @@ def spec():
     add("04-rename", "Rename a person", "before", rename_before, QF, 1, rn_b, [], rn_path, "context")
     add("04-rename-light-keyboard", "Rename: keyboard open", "after", rename_after, L, 1, rn_p, rn_m, rn_path, "#1 #6 keyboard")
     add("04-rename-dark-keyboard", "Rename: keyboard open", "after", rename_after, D, 1, rn_p, rn_m, rn_path, "#8 dark")
-    add("04-rename-light-200-keyboard", "Rename, 200% font, keyboard open", "after", rename_after, L, 2.0, rn_p + " At 200% the list collapses to one row; Save and Cancel stay above the IME.", rn_m, rn_path, "#6 font")
+    add("04-rename-light-200-keyboard", "Rename, 200% font, keyboard open", "after", rename_after, L, 2.0, rn_p + " At 200% the people list drops out (it scrolls into view once the IME is dismissed); the field, Save and Cancel stay above the IME.", rn_m, rn_path, "#6 font")
+    add("04-rename-light-longname-keyboard", "Rename: long name, keyboard open", "after", rename_after, L, 1,
+        "Long two-part name (24 characters) at 100%: the headline field wraps to two lines, the face stays, the list and Save/Cancel remain above the IME.", rn_m, rn_path, "#6 long name", long=True)
+    add("04-rename-light-200-longname-keyboard", "Rename: long name, 200% font, keyboard open", "after", rename_after, L, 2.0,
+        "Worst case: 24-character name at 200%. The field switches from the 32 sp headline style to the 22 sp input style (44 sp rendered) so the 11-character token 'Berg-Jansen' still fits; it wraps to three lines; the field, Cancel and Save all stay above the IME (the people list is dropped at this size and scrolls into view after dismissing the IME).", rn_m, rn_path, "#6 long name + font", long=True)
     add("04-rename-light-conflict", "Rename: name already used", "after", rename_after, L, 1,
         "Typing a name that already belongs to someone shows both results (PersonPageScreen.kt:518 conflict): merge or keep two people, or cancel. Never auto-merge. Buttons are stacked, one lapis action.",
         ["1 Merge with Sanne.", "2 Rename and keep both.", "3 Cancel."], rn_path, "#6 conflict", conflict=True)
