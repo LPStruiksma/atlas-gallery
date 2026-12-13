@@ -13,7 +13,8 @@ const root = read('app/src/main/java/nl/atlas/gallery/MainActivity.kt');
 
 assert.match(app, /val userEdits = UserEditScope/);
 assert.match(root, /LocalUserEdits provides/);
-assert.match(root, /userEditFeedback.attach\(selectionResults\)/);
+assert.match(root, /UserEditFeedbackBinding\(selectionResults\)/);
+assert.match(root, /feedback.attach\(selectionResults\)/);
 assert.match(person, /userEdits.submit\("People review"/);
 assert.match(person, /userEdits.submit\("Person cover"/);
 assert.match(person, /userEdits.submit\("Automatic person cover"/);
