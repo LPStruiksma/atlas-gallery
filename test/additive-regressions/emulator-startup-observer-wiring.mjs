@@ -1,0 +1,136 @@
+// U12e-B (#1417): the #1416 startup observer must run on every ordinary emulator suite shard,
+// start before the runner launches the emulator (so before its built-in `input keyevent 82`
+// unlock), stop in an always-run step whose status never replaces the suite's own, and keep
+// its raw records as an always-uploaded per-shard artifact. This test reads the workflow text
+// and then executes the exact wired commands against a fake adb, the way the runner does.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+
+const exec = promisify(execFile);
+const repo = fileURLToPath(new URL('../../', import.meta.url));
+const workflow = await readFile(join(repo, '.github/workflows/build-apk.yml'), 'utf8');
+const OBSERVER_DIR = '"$RUNNER_TEMP/atlas-startup-observer"';
+const SUITE_SCRIPT = 'script: env ATLAS_PHASES=suite ATLAS_SHARD_INDEX=${{ matrix.shard }} ATLAS_SHARD_COUNT=4 bash scripts/ci_android_upgrade_emulator.sh';
+
+function job(name) {
+  const start = workflow.indexOf(`\n  ${name}:\n`);
+  assert.ok(start >= 0, `job ${name} exists`);
+  const rest = workflow.slice(start + 1);
+  const next = rest.slice(1).search(/\n  [A-Za-z0-9_-]+:\n/);
+  return next < 0 ? rest : rest.slice(0, next + 1);
+}
+function steps(text) {
+  return text.split(/\n      - /).slice(1).map(s => '- ' + s);
+}
+function runBlock(step) {
+  const m = step.match(/\n        run: \|\n((?:          .*\n?|\s*\n)+)/);
+  assert.ok(m, 'step has a run block');
+  return m[1].split('\n').map(l => l.replace(/^ {10}/, '')).join('\n');
+}
+
+const shard = job('emulator-ui-shard');
+const shardSteps = steps(shard);
+const runnerIndex = shardSteps.findIndex(s => s.includes('uses: reactivecircus/android-emulator-runner@v2'));
+const runner = shardSteps[runnerIndex];
+const stopIndex = shardSteps.findIndex(s => s.includes('ci_emulator_startup_observer.sh stop'));
+const uploadIndex = shardSteps.findIndex(s => s.includes('name: ATLAS-emulator-startup-observer-shard-${{ matrix.shard }}'));
+const preLaunch = (runner ?? '').match(/\n          pre-emulator-launch-script: (.+)\n/)?.[1];
+
+test('every suite shard starts the observer from the runner pre-launch hook, before the emulator and its unlock', () => {
+  assert.ok(runnerIndex >= 0, 'suite shard uses the emulator runner');
+  assert.ok(preLaunch, 'runner has a one-line pre-emulator-launch-script');
+  assert.ok(preLaunch.includes(`bash scripts/ci_emulator_startup_observer.sh start ${OBSERVER_DIR}`), preLaunch);
+  // A failed observer start is an evidence gap, not a suite failure: the runner would otherwise
+  // core.setFailed() the step. Its exit and the raw log stay visible.
+  assert.match(preLaunch, /\|\| echo "::warning::[^"]*exit=\$\?/);
+  // The suite command and its shard configuration are unchanged.
+  assert.ok(runner.includes(SUITE_SCRIPT), 'suite script unchanged');
+  assert.ok(shard.includes('shard: [0, 1, 2, 3]'), 'four shards unchanged');
+  // The upgrade lane is not an ordinary suite shard and stays as it was.
+  assert.doesNotMatch(job('emulator-upgrade'), /startup_observer/);
+});
+
+test('stop runs always, after the runner and before every upload, and never changes the job result', () => {
+  assert.ok(stopIndex > runnerIndex, 'stop after the runner');
+  const stop = shardSteps[stopIndex];
+  assert.match(stop, /\n        if: always\(\)\n/);
+  assert.doesNotMatch(stop, /continue-on-error/);
+  const body = runBlock(stop);
+  assert.ok(body.includes(`ci_emulator_startup_observer.sh stop ${OBSERVER_DIR}`) || body.includes('ci_emulator_startup_observer.sh stop "$dir"'), body);
+  assert.match(body, /\|\| rc=\$\?/);
+  for (const [i, s] of shardSteps.entries()) {
+    if (s.includes('uses: actions/upload-artifact@')) assert.ok(i > stopIndex, 'stop before upload ' + i);
+  }
+  assert.ok(uploadIndex > stopIndex, 'observer upload after stop');
+  const upload = shardSteps[uploadIndex];
+  assert.match(upload, /\n        if: always\(\)\n/);
+  assert.match(upload, /path: \$\{\{ runner\.temp \}\}\/atlas-startup-observer\//);
+  assert.match(upload, /if-no-files-found: warn/);
+  // The aggregate only downloads suite evidence; the observer artifact must not join that merge.
+  assert.ok(!'ATLAS-emulator-startup-observer-shard-0'.startsWith('ATLAS-android-UI-evidence-shard-'));
+  assert.match(job('emulator-ui'), /pattern: ATLAS-android-UI-evidence-shard-\*/);
+});
+
+const fakeAdb = [
+  '#!/usr/bin/env bash',
+  '[[ $1 == -e ]] || exit 91',
+  'shift',
+  'printf "%s\\n" "$*" >> "$FAKE_ROOT/calls"',
+  'case "$*" in',
+  '  get-state) echo device ;;',
+  '  "logcat -b all -v threadtime") echo "BOOT buffered launcher record"; trap \'exit 0\' TERM; while :; do sleep 0.1; done ;;',
+  '  "shell date -u +%s.%N") echo "1760000000.5" ;;',
+  '  "shell getevent -lt") echo "getevent raw"; sleep 0.2 ;;',
+  '  *) echo "raw $*" ;;',
+  'esac',
+  '',
+].join('\n');
+
+test('the wired start line and stop step run as the runner and Actions run them', { timeout: 40000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'atlas-observer-wiring-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const bin = join(root, 'bin');
+  const temp = join(root, 'runner temp');
+  await mkdir(bin);
+  await mkdir(temp);
+  await writeFile(join(bin, 'adb'), fakeAdb, { mode: 0o700 });
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: temp, FAKE_ROOT: root };
+  delete env.ADB;
+  delete env.ANDROID_SERIAL;
+  const out = join(temp, 'atlas-startup-observer');
+  const stopBody = runBlock(shardSteps[stopIndex]);
+  // Actions' `shell: bash` is `bash --noprofile --norc -eo pipefail {0}`.
+  const stop = () => exec('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', stopBody], { cwd: repo, env, timeout: 20000 });
+
+  // Pre-suite exit: the runner never reached the pre-launch hook. Stop still passes.
+  const early = await stop();
+  assert.match(early.stdout, /observer stop exit=0/);
+
+  // The runner calls exec('sh', ['-c', line]) and waits for it; it must return promptly.
+  const began = Date.now();
+  await exec('sh', ['-c', preLaunch], { cwd: repo, env, timeout: 10000 });
+  assert.ok(Date.now() - began < 8000, 'pre-launch hook returns while the observer keeps running');
+  const log = () => readFile(join(out, 'observer.log'), 'utf8').catch(() => '');
+  const deadline = Date.now() + 15000;
+  while (!(await readdir(out)).some(n => n.startsWith('snapshot-')) || !(await log()).includes('logcat begin')) {
+    assert.ok(Date.now() < deadline, 'observer captured logcat and a snapshot');
+    await delay(100);
+  }
+  await delay(1200);
+  const stopped = await stop();
+  assert.match(stopped.stdout, /observer stop exit=0/);
+  assert.match(await log(), /worker exit=0/);
+  assert.match(await readFile(join(out, 'logcat.raw'), 'utf8'), /BOOT buffered launcher record/);
+  assert.match(await readFile(join(out, 'observer-stop.status'), 'utf8'), /stop exit=0/);
+  // A second stop (e.g. a re-run step) is harmless.
+  assert.match((await stop()).stdout, /observer stop exit=0/);
+  const calls = await readFile(join(root, 'calls'), 'utf8');
+  assert.doesNotMatch(calls, /shell input |logcat -c|reboot|kill-server|settings put/);
+});
