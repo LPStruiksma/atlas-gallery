@@ -75,5 +75,4 @@ class YearRidgeModelTest {
         return LongArray(count) { start + it * 1_000L }
     }
 
-    private operator fun LongArray.plus(other: LongArray): LongArray = this + other.asIterable()
 }
