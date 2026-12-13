@@ -709,6 +709,9 @@ private fun GalleryViewerSnapshot(
     }
     // Samsung hides the status and navigation bars together with its chrome.
     ViewerSystemBars(visible = chromeVisible)
+    // FLOW-6 (#1938): the window already has the format a video surface
+    // needs, so mounting the player never relayouts it into a black frame.
+    ViewerVideoWindowFormat()
     // BENCH-1 (#572): window HDR only while the focused photo's current
     // revision proved a gain map and no filmstrip scrub preview covers it.
     // Read inside the HDR effect's own scope (a lambda), never here, so a
