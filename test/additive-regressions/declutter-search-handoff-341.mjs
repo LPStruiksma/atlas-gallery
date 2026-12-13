@@ -14,7 +14,8 @@ assert.match(declutter, /if \(scope == AtlasSearchScope\.LIBRARY\)[\s\S]*?reques
   'library choice uses the same discard guard as Back');
 assert.match(declutter, /fun requestLeave\(wholeLibrary: Boolean = false\)[\s\S]*?if \(pendingCount > 0\) confirmingLeave = wholeLibrary[\s\S]*?else if \(wholeLibrary\) searchWholeLibrary\(\)/);
 assert.match(declutter, /val searchWholeLibrary = \{[\s\S]*?onSearchWholeLibrary\(\)\s*\}/);
-assert.match(declutter, /"Discard your choices\?"[\s\S]*?set-aside choices will be lost\.[\s\S]*?"Discard"[\s\S]*?"Cancel"/);
+// ONE-14C (#1900): the shared AtlasConfirm (its Cancel lives there).
+assert.match(declutter, /AtlasConfirm\([\s\S]*?"Discard your choices\?"[\s\S]*?set-aside choices will be lost\.[\s\S]*?actionLabel = "Discard"[\s\S]*?cancelTag = "atlas-declutter-leave-stay"/);
 assert.doesNotMatch(declutter.slice(declutter.indexOf('fun requestLeave'), declutter.indexOf('LaunchedEffect(completedBatch)')),
   /onTrashRequest|session\s*=/, 'leaving must never submit Trash or edit the session');
 assert.match(declutter, /suggestionsTool = if \(reviewing\) null else[\s\S]*?"Show staged files"/,

@@ -29,26 +29,24 @@ import nl.atlas.gallery.featureorganization.SelectionResultMessages
  * kinds that belong to it, so a tip is only ever scheduled, painted and marked shown by the
  * host the user can actually see. A host that is not composed schedules nothing.
  *
- * [restartKey] changes on foreground/background and on every performed gesture.
+ * [GestureTipSession.tick] restarts scheduling on foreground/background and every performed gesture.
  * Keeping this out of AtlasApp matters: that method is at the JVM 64 KB limit.
  */
 @Composable
 internal fun GestureTipHost(
-    tips: GestureTips,
-    restartKey: Long,
-    foregroundStartMs: Long,
+    session: GestureTipSession,
     candidates: () -> List<GestureTips.Kind>,
     blocked: () -> Boolean,
     messages: SelectionResultMessages,
     modifier: Modifier = Modifier,
     onRetryLocation: () -> Unit = {}
 ) {
+    val tips = session.tips
     val view = LocalView.current
     val context = LocalContext.current
     var displayed by remember { mutableStateOf<GestureTips.Kind?>(null) }
     val latestCandidates by rememberUpdatedState(candidates)
     val latestBlocked by rememberUpdatedState(blocked)
-    val startMs by rememberUpdatedState(foregroundStartMs)
     // Dialogs and sheets come from [blocked]; the keyboard and a screen reader are system state.
     fun obstructed(): Boolean = latestBlocked() ||
         androidx.core.view.ViewCompat.getRootWindowInsets(view)
@@ -56,14 +54,14 @@ internal fun GestureTipHost(
         // TalkBack announcements would contend with a transient cue: keep the Gestures page only.
         (context.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE)
             as? android.view.accessibility.AccessibilityManager)?.isTouchExplorationEnabled == true
-    LaunchedEffect(restartKey) {
+    LaunchedEffect(session.tick) {
         snapshotFlow { Triple(latestCandidates(), obstructed(), messages.current) }
             .collectLatest { (kinds, isBlocked, result) ->
                 displayed = null
                 if (kinds.isEmpty() || isBlocked || result != null) return@collectLatest
                 val now = SystemClock.elapsedRealtime()
                 if (tips.choose(kinds, now, true, false) == null) {
-                    delay((60_000L - (now - startMs)).coerceAtLeast(0L))
+                    delay((60_000L - (now - session.startMs)).coerceAtLeast(0L))
                 }
                 displayed = tips.choose(kinds, SystemClock.elapsedRealtime(), true, obstructed())
             }

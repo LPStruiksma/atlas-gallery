@@ -14,5 +14,5 @@ test('MSG-1: every People document result uses the single expiring host', () => 
   assert.match(block, /Names import: \$\{it\.applied\} applied, \$\{it\.skipped\} skipped/);
   for (const copy of ['Couldn’t export People names', 'That file is not a People names backup', 'Couldn’t open the People names backup', 'Couldn’t import People names']) assert.ok(block.includes(copy), copy);
   assert.match(source, /GestureTipHost\([\s\S]*?messages = selectionResults, onRetryLocation\s*=\s*\{\s*retryLocationChoice\s*=\s*true\s*\}/);
-  assert.equal((source.match(/SelectionResultSnackbarHost\(/g) || []).length, 0);
+  assert.equal((source.match(/SelectionResultSnackbarHost\(/g) || []).length, 2); // the two viewer-side hosts only
 });

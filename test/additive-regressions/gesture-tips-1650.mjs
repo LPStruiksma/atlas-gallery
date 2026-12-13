@@ -39,7 +39,7 @@ test('a gesture without a button twin is reference-only, never a contextual tip'
     assert.match(candidates, new RegExp(`GestureTips\\.Kind\\.${kind}\\b`), `${kind} never eligible`);
   }
   // Clean up returns before the scaffold, so it must mount its own host.
-  assert.match(main, /GestureTipHost\(\s*gestureTips, gestureTipTick, foregroundTipStartMs,\s*candidates = \{ if \(declutterItems != null\) listOf\(GestureTips\.Kind\.CLEAN_UP\)/);
+  assert.match(main, /GestureTipHost\(\s*tipSession,\s*candidates = \{ if \(declutterItems != null\) listOf\(GestureTips\.Kind\.CLEAN_UP\)/);
 });
 
 test('a video-only tip is offered only while the focused item is a video', () => {

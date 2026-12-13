@@ -4,29 +4,13 @@ name: ATLAS review emulator trigger
 # (scripts/ci_emulator_scope.py). Adding the label `emulator:run` to a non-draft PR dispatches
 # build-apk.yml once more on the PR branch, for the head the label was added on, and then removes
 # the label: use it to rerun after a flake or to force a run on a head the scope script skipped.
-# Every other label event skips this one cheap job; no build or emulator check is ever created,
-# skipped or cancelled by a label change.
+# No paths filter here: applying a label must be observable even when the current PR diff
+# does not match app/Gradle paths. The job-level guard limits dispatch to emulator:run;
+# all other labels skip this cheap job without launching an Android run.
 # Same-repository branches only (fork PRs get a read-only token and are not used here).
 on:
   pull_request:
     types: [labeled]
-    paths:
-      - 'app/**'
-      - 'build.gradle.kts'
-      - 'settings.gradle.kts'
-      - 'gradle.properties'
-      - 'gradle/**'
-      - '.github/workflows/build-apk.yml'
-      - 'scripts/ci_android_upgrade_emulator.sh'
-      - 'scripts/ci_ui_evidence.sh'
-      - 'scripts/ci_enable_kvm.sh'
-      - 'scripts/ci_install_emulator_image.sh'
-      - 'scripts/ci_emulator_scope.py'
-      - 'scripts/test_ci_emulator_scope.py'
-      - 'scripts/ci_suite_partition.py'
-      - 'scripts/ci_suite_weights.json'
-      - 'scripts/test_ci_suite_partition.py'
-      - '.github/workflows/review-emulator-trigger.yml'
 permissions:
   contents: read
   actions: write

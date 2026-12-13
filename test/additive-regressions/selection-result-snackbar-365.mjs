@@ -58,8 +58,13 @@ test('one host lives in the Scaffold snackbar slot, above whichever bar is shown
   // puts the once-only gesture tip into the same single selection-result slot.
   assert.match(main, /snackbarHost = \{\s*Column \{\s*GestureTipHost\([\s\S]*?messages = selectionResults, onRetryLocation = \{ retryLocationChoice = true \}[\s\S]*?HiddenUndoSnackbarHost\(hiddenResults\)\s*\}\s*\}/);
   assert.match(host, /SelectionResultSnackbarHost\(messages, modifier, onRetryLocation\)/);
-  assert.equal(main.match(/messages = selectionResults/g).length, 1);
-  assert.equal(main.match(/SelectionResultSnackbarHost\(/g), null);
+  assert.equal(main.match(/messages = selectionResults, onRetryLocation/g).length, 1);
+  assert.equal(main.match(/SelectionResultSnackbarHost\(selectionResults/g), null);
+  // PERSON-FEEDBACK (#1649) and ORG-2 (#1568): the two other hosts are drawn over the viewer,
+  // each with its own message state, so no result ever shows in two places.
+  assert.equal(main.match(/SelectionResultSnackbarHost\(/g).length, 2);
+  assert.match(main, /SelectionResultSnackbarHost\(detailsPersonResults,/);
+  assert.match(main, /SelectionResultSnackbarHost\(viewerAlbumResults,/);
   assert.equal(main.match(/rememberSaveable\(saver = SelectionResultMessages\.Saver\) \{ SelectionResultMessages\(\) \}/g).length, 1);
 });
 

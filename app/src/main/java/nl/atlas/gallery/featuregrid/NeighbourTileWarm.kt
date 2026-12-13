@@ -108,4 +108,46 @@ internal suspend fun warmNeighbourLevels(
         "cache_bytes=${cache?.size} cache_max=${cache?.maxSize}")
 }
 
+/**
+ * #1912: warm exact [targets] (media index to request pixels), in order, with
+ * the same cache-room rule and in-flight cap as [warmNeighbourLevels]. A
+ * media already cached at its own size or one of [alsoCached] is skipped.
+ * Cancellable; the caller cancels it when a scroll or pinch starts.
+ */
+internal suspend fun warmMediaTiles(
+    context: Context, items: List<MediaRecord>, publicationEpoch: Long,
+    targets: Map<Int, Int>, alsoCached: IntArray, label: String
+) = coroutineScope {
+    val loader = SingletonImageLoader.get(context)
+    val micro = MicroThumbnails.active
+    val gate = Semaphore(MAX_WARM_IN_FLIGHT)
+    val cachedSkips = java.util.concurrent.atomic.AtomicInteger()
+    val noRoomSkips = java.util.concurrent.atomic.AtomicInteger()
+    val loads = java.util.concurrent.atomic.AtomicInteger()
+    val jobs = ArrayList<kotlinx.coroutines.Job>()
+    for ((index, pixels) in targets) {
+        val media = items.getOrNull(index) ?: continue
+        if (cachedGridTileBitmap(context, media, publicationEpoch, intArrayOf(pixels, *alsoCached)) != null) {
+            cachedSkips.incrementAndGet(); continue
+        }
+        jobs += launch {
+            gate.withPermit {
+                if (micro) { MicroThumbnails.load(media, publicationEpoch); loads.incrementAndGet() }
+                else {
+                    val cache = loader.memoryCache
+                    if (cache != null && warmCacheHasRoom(cache.size, cache.maxSize)) {
+                        loader.execute(mediaPreviewRequest(context, media, pixels, publicationEpoch))
+                        loads.incrementAndGet()
+                    } else noRoomSkips.incrementAndGet()
+                }
+            }
+        }
+    }
+    jobs.joinAll()
+    val cache = loader.memoryCache
+    android.util.Log.i("ATLAS_PINCH", "$label warm targets=${targets.size} micro=$micro " +
+        "loads=${loads.get()} cached=${cachedSkips.get()} no_room=${noRoomSkips.get()} " +
+        "cache_bytes=${cache?.size} cache_max=${cache?.maxSize}")
+}
+
 private const val MAX_WARM_IN_FLIGHT = 6

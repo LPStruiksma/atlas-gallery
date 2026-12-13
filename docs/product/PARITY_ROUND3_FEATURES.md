@@ -113,6 +113,9 @@ The original feature/aesthetic round-3 units [#16–#23](https://github.com/LPSt
 
 **R3 new issues: none (historical).** Every source-confirmed missing/partial feature with a bounded implementation outcome in this pass has an existing owner above; uncertain service contracts and absent device proof remain `unverified`, not fabricated defects. If the full Samsung behavior archive exposes an additional *confirmed, unowned* feature, search open issues/PRs for its outcome and file ownership **before** one bounded new issue. Give it a priority, nonoverlapping files, dependencies, Intent, Proof, UI, Latitude and design brief/preflight where UI changes.
 
+
+**ALBUM-M1d (#1856, pending merge):** PR #1893 implements the existing Details Name-row single-file rename, keeping the extension/MIME and exact MediaStore URI. Invalid names and same-folder collisions are refused; Android consent and provider requery determine success. Synthetic JVM/MediaProvider tests are included, but exact-head CI and rendered dialog/consent states remain to be verified before marking delivered.
+
 ## Acceptance/revisit
 
 A future Review can sample each row by opening the pinned source, asking whether its approved Quiet Frame entry exists on the new main, and running corresponding synthetic UI/behavior tests on an exact head. The decisive proof is an **entry-to-action journey** with expected behavior (including sort direction, gesture end state, Android-consented mutation, regrant/rotation, accessibility), not merely existence of a Kotlin function. [Lapis coverage audit](https://github.com/LPStruiksma/atlas-gallery/blob/50ddd310c53023cd7efe21d4ffb6bef77babca89/docs/design/LAPIS_COVERAGE.md) separately owns design styling outside L2–L8; do not duplicate it here. This report requires independent Review and hosted exact-head CI before merging.

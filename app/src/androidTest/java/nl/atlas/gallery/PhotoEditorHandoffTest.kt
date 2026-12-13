@@ -63,7 +63,8 @@ class PhotoEditorHandoffTest {
         } catch (_: IllegalArgumentException) { }
     }
 
-    @Test fun viewerEditButtonTargetsFocusedImageButNotVideo() {
+    /** EDIT-4 (#634): Samsung's editor moved to the viewer's More menu, same handoff. */
+    @Test fun viewerMoreMenuSamsungEditorTargetsFocusedImageButNotVideo() {
         val items = listOf(photo, video, photo.copy(
             id = 77, uri = "content://media/external/images/media/77",
             name = "Second fictional image"
@@ -74,16 +75,35 @@ class PhotoEditorHandoffTest {
                 GalleryViewer(items, photo.uri, onEdit = { edited.add(it.id) }) {}
             }
         }
-        rule.onNodeWithTag("atlas-edit-photo").assertExists().performClick()
+        fun openSamsungFromMore() {
+            rule.onNodeWithTag("atlas-viewer-more").assertExists().performClick()
+            rule.onNodeWithTag("atlas-viewer-samsung-editor").assertExists().performClick()
+        }
+        openSamsungFromMore()
         rule.runOnIdle { assertEquals(listOf(42L), edited) }
 
         rule.onNodeWithTag("atlas-thumbnail-1").performClick()
         rule.waitForIdle()
+        rule.onNodeWithTag("atlas-viewer-more").assertDoesNotExist()
         rule.onNodeWithTag("atlas-edit-photo").assertDoesNotExist()
 
         rule.onNodeWithTag("atlas-thumbnail-2").performClick()
         rule.waitForIdle()
-        rule.onNodeWithTag("atlas-edit-photo").assertExists().performClick()
+        openSamsungFromMore()
         rule.runOnIdle { assertEquals(listOf(42L, 77L), edited) }
+    }
+
+    /** EDIT-4 (#634): the pencil opens Atlas Editor and never the external handoff. */
+    @Test fun viewerPencilOpensAtlasEditorNotTheHandoff() {
+        val edited = mutableListOf<Long>()
+        rule.setContent {
+            MaterialTheme {
+                GalleryViewer(listOf(photo), photo.uri, onEdit = { edited.add(it.id) }) {}
+            }
+        }
+        rule.onNodeWithTag("atlas-editor").assertDoesNotExist()
+        rule.onNodeWithTag("atlas-edit-photo").assertExists().performClick()
+        rule.onNodeWithTag("atlas-editor").assertExists()
+        rule.runOnIdle { assertTrue(edited.isEmpty()) }
     }
 }

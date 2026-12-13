@@ -1,7 +1,6 @@
 package nl.atlas.gallery.featuredesign
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -348,6 +347,21 @@ fun AtlasPhoneThemeLayer(
             contentColor = MaterialTheme.colorScheme.onBackground,
             content = content
         )
+    }
+}
+
+/**
+ * EDIT-4 (#634): a full-screen layer with its own theme over a route (Atlas Editor over the
+ * dark viewer). Bar icons follow [dark] while it is shown and return to the surrounding
+ * theme's when it leaves.
+ */
+@Composable
+fun AtlasBarIconsWhile(dark: Boolean) {
+    val outerDark = LocalAtlasDark.current
+    val view = LocalView.current
+    DisposableEffect(view, dark, outerDark) {
+        setSystemBarIcons(view, dark)
+        onDispose { setSystemBarIcons(view, outerDark) }
     }
 }
 
@@ -742,8 +756,8 @@ fun AtlasGalleryHeader(
             // the row keeps its 56 dp, so nothing below it moves.
             AnimatedVisibility(
                 visible = !subtitle.isNullOrBlank() && !LocalAtlasHeaderCollapsed.current,
-                enter = fadeIn(tween(200)) + expandVertically(tween(200)),
-                exit = fadeOut(tween(200)) + shrinkVertically(tween(200))
+                enter = fadeIn(AtlasMotion.quickIn()) + expandVertically(AtlasMotion.rigid()),
+                exit = fadeOut(AtlasMotion.quickOut()) + shrinkVertically(AtlasMotion.rigid())
             ) {
                 Text(
                     subtitle.orEmpty(),
@@ -760,8 +774,8 @@ fun AtlasGalleryHeader(
     }
     if (orderLine != null && searchBar == null) AnimatedVisibility(
         visible = !LocalAtlasHeaderCollapsed.current,
-        enter = fadeIn(tween(200)) + expandVertically(tween(200)),
-        exit = fadeOut(tween(200)) + shrinkVertically(tween(200))
+        enter = fadeIn(AtlasMotion.rigid(200)) + expandVertically(AtlasMotion.rigid(200)),
+        exit = fadeOut(AtlasMotion.rigid(200)) + shrinkVertically(AtlasMotion.rigid(200))
     ) { orderLine() }
     }
     searchBar?.invoke()

@@ -49,6 +49,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.animation.core.Animatable
+import nl.atlas.gallery.featuredesign.AtlasMotion
+import nl.atlas.gallery.featuredesign.AtlasTokens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
@@ -101,6 +105,29 @@ data class StoryPlaybackPosition(
 )
 
 /**
+ * TRIP-ROUTE (#1786): an open route page, bound to its tokens like a
+ * slideshow position. [selectedDay] is the day last opened or played (marked
+ * on the route); [openDay] is set while that day's page is showing.
+ */
+@Immutable
+data class TripRoutePosition(
+    val grantEpoch: String,
+    val catalogRevision: String,
+    val storyKey: String,
+    val selectedDay: Int? = null,
+    val openDay: Int? = null
+)
+
+/** The saved form of an open route page: no grant or catalogue token. */
+@Immutable
+internal data class RestoredTripRoute(
+    val storyKey: String,
+    val fingerprint: String,
+    val selectedDay: Int?,
+    val openDay: Int?
+)
+
+/**
  * Hoistable slideshow position (#444). A host that unmounts the Stories
  * screen to show the viewer keeps this above that route, so Back from the
  * viewer returns to the same story at the same moment.
@@ -119,6 +146,31 @@ class StoryPlaybackState {
     /** A saved position not yet matched against a live deck (#451). */
     internal var restored by mutableStateOf<RestoredStoryPosition?>(null)
         private set
+
+    private var liveRoute by mutableStateOf<TripRoutePosition?>(null)
+    internal var restoredRoute by mutableStateOf<RestoredTripRoute?>(null)
+        private set
+
+    /** TRIP-ROUTE (#1786): the open route page, if any. Setting it replaces a pending route restore. */
+    var route: TripRoutePosition?
+        get() = liveRoute
+        set(value) {
+            liveRoute = value
+            restoredRoute = null
+        }
+
+    /** The route page while it belongs to the live tokens, or a restored one re-bound to [deck]. */
+    fun resolvedRouteOrNull(deck: StoryDeck?, grantEpoch: String?, catalogRevision: String?): TripRoutePosition? {
+        liveRoute?.let {
+            return it.takeIf { grantEpoch != null && catalogRevision != null &&
+                it.grantEpoch == grantEpoch && it.catalogRevision == catalogRevision }
+        }
+        val saved = restoredRoute ?: return null
+        if (!deckIsLive(deck, grantEpoch, catalogRevision)) return null
+        val card = deck!!.cards.firstOrNull { it.key == saved.storyKey && it.route != null } ?: return null
+        if (storyFingerprint(card) != saved.fingerprint) return null
+        return TripRoutePosition(grantEpoch!!, catalogRevision!!, card.key, saved.selectedDay, saved.openDay)
+    }
 
     /** Any explicit change (open, step, close, tab switch) replaces a pending restore. */
     var position: StoryPlaybackPosition?
@@ -160,8 +212,9 @@ class StoryPlaybackState {
      * composition itself.
      */
     fun settleRestored(deck: StoryDeck?, grantEpoch: String?, catalogRevision: String?) {
-        if (restored == null || !deckIsLive(deck, grantEpoch, catalogRevision)) return
-        position = resolvedOrNull(deck, grantEpoch, catalogRevision)
+        if (!deckIsLive(deck, grantEpoch, catalogRevision)) return
+        if (restoredRoute != null) route = resolvedRouteOrNull(deck, grantEpoch, catalogRevision)
+        if (restored != null) position = resolvedOrNull(deck, grantEpoch, catalogRevision)
     }
 
     /**
@@ -170,17 +223,33 @@ class StoryPlaybackState {
      * false and the screen shows its normal empty state instead of waiting.
      */
     fun awaitingDeck(deck: StoryDeck?, grantEpoch: String?, catalogRevision: String?): Boolean =
-        restored != null && grantEpoch != null && catalogRevision != null &&
+        (restored != null || restoredRoute != null) && grantEpoch != null && catalogRevision != null &&
             !deckIsLive(deck, grantEpoch, catalogRevision)
 
     /** #457: closing Stories by any route forgets the open story and a pending restore. */
     fun close() {
         position = null
+        route = null
     }
 
     internal fun restore(saved: RestoredStoryPosition) {
         live = null
         restored = saved
+    }
+
+    internal fun restoreRoute(saved: RestoredTripRoute) {
+        liveRoute = null
+        restoredRoute = saved
+    }
+
+    /** What survives a recreate of an open route page (#1786). */
+    internal fun savedRouteOrNull(deck: StoryDeck?): RestoredTripRoute? {
+        restoredRoute?.let { return it }
+        val r = liveRoute ?: return null
+        val card = deck?.takeIf {
+            it.grantEpoch == r.grantEpoch && it.catalogRevision == r.catalogRevision
+        }?.cards?.firstOrNull { it.key == r.storyKey } ?: return null
+        return RestoredTripRoute(r.storyKey, storyFingerprint(card), r.selectedDay, r.openDay)
     }
 
     /** What survives a recreate: the open story's identity and moment, never tokens. */
@@ -218,14 +287,22 @@ internal fun storyFingerprint(card: StoryCard): String =
 
 private fun storyPlaybackSaver(deck: () -> StoryDeck?) = listSaver<StoryPlaybackState, Any>(
     save = { state ->
-        state.savedOrNull(deck())?.let {
+        val d = deck()
+        val slideshow = state.savedOrNull(d)?.let {
             listOf(it.storyKey, it.fingerprint, it.index, it.playing)
-        } ?: emptyList()
+        } ?: listOf("", "", -1, false)
+        // TRIP-ROUTE (#1786): an open route page and its day survive too.
+        val route = state.savedRouteOrNull(d)?.let {
+            listOf(it.storyKey, it.fingerprint, it.selectedDay ?: -1, it.openDay ?: -1)
+        } ?: listOf("", "", -1, -1)
+        if (slideshow[0] == "" && route[0] == "") emptyList() else slideshow + route
     },
     restore = { saved ->
         StoryPlaybackState().apply {
-            if (saved.size == 4) restore(RestoredStoryPosition(saved[0] as String,
+            if (saved.size >= 4 && saved[0] != "") restore(RestoredStoryPosition(saved[0] as String,
                 saved[1] as String, saved[2] as Int, saved[3] as Boolean))
+            if (saved.size == 8 && saved[4] != "") restoreRoute(RestoredTripRoute(saved[4] as String,
+                saved[5] as String, (saved[6] as Int).takeIf { it > 0 }, (saved[7] as Int).takeIf { it > 0 }))
         }
     }
 )
@@ -279,11 +356,46 @@ fun AtlasStoriesScreen(
             onPositionChange = { index, playing ->
                 playback.position = position.copy(index = index, playing = playing)
             },
-            onClose = { playback.position = null },
+            onClose = {
+                // TRIP-ROUTE (#1786): closing "Play the trip" returns to the route
+                // with the last day played selected (frame 02).
+                val route = playback.route
+                if (route != null && route.storyKey == opened.key) {
+                    val day = opened.items.getOrNull(position.index)?.let { opened.route?.dayOf(it.uri) }
+                    playback.route = route.copy(selectedDay = day?.number ?: route.selectedDay)
+                }
+                playback.position = null
+            },
             onOpenMedia = onOpenMedia,
             onVideoPlayerReleased = onVideoPlayerReleased,
             modifier = modifier
         )
+        return
+    }
+    // TRIP-ROUTE (#1786): a trip with a route opens on its route page; its days
+    // open as day pages. Both are bound to the live tokens like the player.
+    val routePosition = playback.resolvedRouteOrNull(deck, currentGrantEpoch, currentCatalogRevision)
+    val routeCard = routePosition?.let { p ->
+        currentStoryCardsOrEmpty(deck, currentGrantEpoch, currentCatalogRevision)
+            .firstOrNull { it.key == p.storyKey }
+    }
+    val tripRoute = routeCard?.route
+    if (routePosition != null && routeCard != null && tripRoute != null) {
+        val openDay = routePosition.openDay
+        if (openDay != null) {
+            TripDayPage(routeCard, tripRoute, openDay,
+                onBack = { playback.route = routePosition.copy(openDay = null, selectedDay = openDay) },
+                onOpenMedia = onOpenMedia, modifier = modifier)
+        } else {
+            TripRoutePage(routeCard, tripRoute, routePosition.selectedDay,
+                onBack = { playback.route = null },
+                onOpenDay = { day -> playback.route = routePosition.copy(openDay = day, selectedDay = day) },
+                onPlay = {
+                    playback.position = StoryPlaybackPosition(routePosition.grantEpoch,
+                        routePosition.catalogRevision, routeCard.key, 0)
+                },
+                modifier = modifier)
+        }
         return
     }
     // #457: Back from the grid (also while a restore waits) closes Stories for
@@ -332,8 +444,13 @@ fun AtlasStoriesScreen(
                 items(cards, key = { it.key }) { story ->
                     StoryTile(story, onClick = {
                         if (currentGrantEpoch != null && currentCatalogRevision != null) {
-                            playback.position = StoryPlaybackPosition(
-                                currentGrantEpoch, currentCatalogRevision, story.key, 0)
+                            if (story.route != null) {
+                                playback.route = TripRoutePosition(
+                                    currentGrantEpoch, currentCatalogRevision, story.key)
+                            } else {
+                                playback.position = StoryPlaybackPosition(
+                                    currentGrantEpoch, currentCatalogRevision, story.key, 0)
+                            }
                         }
                     })
                 }
@@ -445,8 +562,32 @@ private fun StoryPlayback(
         onDispose { }
     }
     BackHandler(onBack = close)
-    LaunchedEffect(generation) {
-        if (playing && !item.isVideo) {
+    // TRIP-ROUTE (#1786): a trip's progress is grouped per day, a day line sits
+    // under the title, and stepping forward into a new day first shows the
+    // route travelling there (frame 04; a stopless day shows its lede only, N4).
+    val trip = story.route
+    val dayOfItem = remember(story) { trip?.let { r -> story.items.map { r.dayOf(it.uri)?.number ?: 0 } } }
+    val context = LocalContext.current
+    val reduceMotion = remember(context) { AtlasMotion.animationsDisabled(context) }
+    val previousIndex = remember(story.key) { IntArray(1) { -1 } }
+    val enteringDay = dayOfItem != null && index > 0 && previousIndex[0] == index - 1 &&
+        dayOfItem[index] != dayOfItem[index - 1]
+    SideEffect { previousIndex[0] = index }
+    val betweenMillis = if (reduceMotion) 1_000L else 1_600L
+    // Decided when this moment is first composed (previousIndex still holds the
+    // last one), so a video never starts under the overlay.
+    var betweenShown by remember(story.key, index) { mutableStateOf(enteringDay) }
+    LaunchedEffect(story.key, index) {
+        if (betweenShown) {
+            delay(betweenMillis)
+            betweenShown = false
+        }
+    }
+    // The moment's own time starts once the between-days overlay is gone (or skipped):
+    // a photo's 5 s timer, and a video's playback and completion.
+    val momentPlaying = playing && !betweenShown
+    LaunchedEffect(generation, momentPlaying) {
+        if (momentPlaying && !item.isVideo) {
             delay(5_000L)
             complete()
         }
@@ -475,7 +616,7 @@ private fun StoryPlayback(
                 key(story, index) {
                     StoryVideoStage(
                         uri = item.uri,
-                        playing = playing,
+                        playing = momentPlaying,
                         onPaused = {
                             if (playing) generation.commit { latestPositionChange(index, false) }
                         },
@@ -495,12 +636,26 @@ private fun StoryPlayback(
                 )
                 tapLayer()
             }
+            if (trip != null && betweenShown) {
+                val day = trip.dayOf(item.uri)
+                if (day != null) {
+                    val travel = remember(index) { Animatable(if (reduceMotion) 1f else 0f) }
+                    LaunchedEffect(index) {
+                        if (!reduceMotion) travel.animateTo(1f, AtlasMotion.rigid((betweenMillis * 3 / 4).toInt()))
+                    }
+                    // A tap skips the between-days moment.
+                    TripBetweenDays(trip, day, travel.value, rememberCoastline(), DefaultTripPhoto,
+                        Modifier.clickable { betweenShown = false })
+                }
+            }
             // The video surface has no platform controller: the same accessible
             // story controls stay on top of either media kind.
             Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()
                 .onSizeChanged { topBarHeight = it.height }.testTag("atlas-story-top-bar")
                 .background(Color.Black.copy(alpha = 0.68f)).padding(12.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                if (dayOfItem != null) {
+                    TripProgress(dayOfItem, index)
+                } else Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     story.items.indices.forEach { step ->
                         Box(Modifier.weight(1f).height(3.dp)
                             .clip(RoundedCornerShape(3.dp))
@@ -508,9 +663,16 @@ private fun StoryPlayback(
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(story.title, style = MaterialTheme.typography.titleMedium,
-                        color = Color.White, modifier = Modifier.weight(1f),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Column(Modifier.weight(1f)) {
+                        Text(story.title, style = MaterialTheme.typography.titleMedium,
+                            color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val day = trip?.dayOf(item.uri)
+                        if (day != null) {
+                            Text(tripDayLine(day), style = MaterialTheme.typography.bodySmall,
+                                color = AtlasTokens.Colors.Dark.InkSecondary,
+                                modifier = Modifier.testTag("atlas-story-day-line"))
+                        }
+                    }
                     IconButton(onClick = { generation.commit { latestPositionChange(index, !playing) } },
                         modifier = Modifier.testTag("atlas-story-pause")) {
                         Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
@@ -533,7 +695,7 @@ private fun StoryPlayback(
                 IconButton(onClick = previous, enabled = index > 0, modifier = Modifier.testTag("atlas-story-previous")) {
                     Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous moment", tint = Color.White)
                 }
-                TextButton(onClick = {
+                if (!betweenShown) TextButton(onClick = {
                     // The optional Viewer route never leaves a playing video behind.
                     val open = {
                         latestPositionChange(index, false)

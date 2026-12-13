@@ -180,6 +180,7 @@ internal fun AtlasSettingsScreen(
         SettingsGroup("Display", "atlas-settings-display") {
             // #662 follows the phone theme. This is a status, not a new preference.
             SettingsActionRow("Theme", "atlas-settings-theme", value = "Follows system")
+            VideoAutoplayRow()
         }
         SettingsGroup("Editing", "atlas-settings-ai-edit") {
             // #430: the row opens the "AI Edit" sub-screen; its label matches that title and
@@ -199,7 +200,7 @@ internal fun AtlasSettingsScreen(
                 SettingsActionRow("Run speed test", "atlas-settings-speed-test",
                     onClick = if (running) null else ({ SpeedTestSession.start(onRunSpeedTest) }),
                     value = speed.progress ?: if (speed.report != null) "Done · tap to run again"
-                        else "About 1–3 minutes · you can leave this screen")
+                        else "About 2–4 minutes · ends by scrolling Pictures and photos on its own")
                 if (running) {
                     androidx.compose.material3.LinearProgressIndicator(
                         Modifier.fillMaxWidth().padding(horizontal = 12.dp)
@@ -541,3 +542,32 @@ private fun SettingsMetricRow(row: PerformanceReport.Row) {
 internal const val HOW_PEOPLE_WORKS =
     "Atlas finds faces on this phone and suggests groups of the same face. " +
         "It never recognises or names anyone: a group only gets a name when you give it one."
+
+/**
+ * VIDEO-AUTO (#1652): the viewer's "Play videos automatically" switch. Same row
+ * as "Save search history"; the store is read the way the AI Edit row reads its
+ * own. The viewer reads it at each new video, so a change applies to the next one.
+ */
+@Composable
+private fun VideoAutoplayRow() {
+    val context = LocalContext.current
+    var on by remember(context) { mutableStateOf(ViewerVideoAutoplay.isOn(context)) }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 64.dp)
+            .toggleable(value = on, role = Role.Switch, onValueChange = { value ->
+                on = value
+                ViewerVideoAutoplay.setOn(context, value)
+            })
+            .testTag("atlas-settings-video-autoplay"),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+            Text("Play videos automatically", style = MaterialTheme.typography.bodyLarge)
+            Text("A video starts when you open it or swipe to it.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = on, onCheckedChange = null)
+    }
+}
