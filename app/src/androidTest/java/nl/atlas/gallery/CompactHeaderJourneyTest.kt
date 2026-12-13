@@ -7,7 +7,8 @@ import android.graphics.Color
 import android.net.Uri
 import android.provider.MediaStore
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.unit.dp
@@ -79,24 +80,30 @@ class CompactHeaderJourneyTest {
         awaitClosed("atlas-photos-sort-menu")
         waitForSortSettled()
 
-        // Former chip row + settings gear now live in the overflow menu.
-        openPopup("atlas-header-more", "atlas-timeline-toggle")
-        compose.onNodeWithTag("atlas-timeline-toggle").assertIsSelected()
-        // #494: no "Original proportions" entry; pinching reaches that view.
+        // ONE-2 (#1210): one icon opens the View sheet; its "Show dates" switch
+        // (the former "Timeline & dates" menu entry) applies at once and the
+        // sheet stays open. The overflow menu keeps actions and Settings.
+        openPopup("atlas-photos-view", "atlas-timeline-toggle")
+        compose.onNodeWithTag("atlas-timeline-toggle").assertIsOn()
+        compose.onNodeWithTag("atlas-view-original").assertExists()
+        compose.onNodeWithTag("atlas-view-year").assertExists()
+        saveUiEvidence("one2-pictures-view-timeline.png")
+        // #494's pinch-only Original proportions entry stays out of the menu.
         compose.onNodeWithTag("atlas-original-proportions").assertDoesNotExist()
-        compose.onNodeWithTag("atlas-library-status").assertExists()
+        compose.tap(hasTestTag("atlas-timeline-toggle"))
+        compose.awaitThat("timeline off") { compose.exists(hasTestTag("atlas-feature-grid")) }
+        compose.onNodeWithTag("atlas-timeline-toggle").assertIsOff()
+        // The plain grid has no month or year overview, so the sheet offers none.
+        compose.onNodeWithTag("atlas-view-year").assertDoesNotExist()
+        saveUiEvidence("one2-pictures-view-plain.png")
+        compose.tap(hasTestTag("atlas-timeline-toggle"))
+        compose.awaitThat("timeline on") { compose.exists(hasTestTag("atlas-timeline-grid")) }
+        compose.onNodeWithTag("atlas-timeline-toggle").assertIsOn()
+        compose.tap(hasTestTag("one2-view-close"))
+        awaitClosed("atlas-timeline-toggle")
+        openPopup("atlas-header-more", "atlas-library-status")
+        compose.onNodeWithTag("atlas-timeline-toggle").assertDoesNotExist()
         compose.waitForIdle()
-        saveUiEvidence("header-photos-menu.png")
-        // Each menu item closes the menu; wait for that before opening it again,
-        // so the next lookup cannot find the closing menu's item.
-        compose.tap(hasTestTag("atlas-timeline-toggle"))
-        awaitClosed("atlas-timeline-toggle")
-        openPopup("atlas-header-more", "atlas-timeline-toggle")
-        compose.onNodeWithTag("atlas-timeline-toggle").assertIsNotSelected()
-        compose.tap(hasTestTag("atlas-timeline-toggle"))
-        awaitClosed("atlas-timeline-toggle")
-        openPopup("atlas-header-more", "atlas-timeline-toggle")
-        compose.onNodeWithTag("atlas-timeline-toggle").assertIsSelected()
         compose.tap(hasTestTag("atlas-library-status"))
 
         // Settings gets a Back arrow in the same slim bar.
