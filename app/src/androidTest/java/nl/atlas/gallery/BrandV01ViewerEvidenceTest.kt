@@ -147,15 +147,22 @@ abstract class BrandV01ViewerJourney(private val dark: Boolean, private val font
         v.assertOneCurrentMarker()
         shot("strip-tap")
 
-        // d: a video. Seek row on a scrim, no More (AI Edit is photo-only). Run 47930326572:
-        // the media scanner re-dates the generated clip, so find it by its label, not by place.
+        // d: a video. Seek row on a scrim. Run 47930326572: the media scanner re-dates
+        // the generated clip, so find it by its label, not by place. ORG-2 (#1568): More
+        // now holds Add to album for a video too, and nothing photo-only (no AI Edit).
         compose.awaitScreenStill("v01-785-before-video-tap-$suffix")
         val video = v.videoStripTag()
         v.stripTap(video) { v.counter()?.startsWith("${video.removePrefix("atlas-thumbnail-").toInt() + 1} of ") == true }
         compose.waitForNode(hasTestTag("atlas-video-controls"), 30_000L)
-        compose.awaitThat("More to be absent on a video") { !compose.exists(hasTestTag("atlas-viewer-more")) }
+        compose.waitForNode(hasTestTag("atlas-viewer-more"))
+        compose.tap(hasTestTag("atlas-viewer-more")) { compose.exists(hasTestTag("atlas-viewer-add-to-album")) }
+        v.assertMenuRows("atlas-viewer-add-to-album")
+        assertTrue("AI Edit is photo-only", !compose.exists(hasTestTag("atlas-viewer-ai-edit")))
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        compose.awaitThat("the video More menu to close") { !compose.exists(hasTestTag("atlas-viewer-add-to-album")) }
+        compose.waitForNode(hasTestTag("atlas-video-controls"))
         v.assertOneCurrentMarker()
-        v.assertTargets("atlas-back", "atlas-viewer-details-open", "atlas-video-play-pause",
+        v.assertTargets("atlas-back", "atlas-viewer-details-open", "atlas-viewer-more", "atlas-video-play-pause",
             "atlas-viewer-favourite", "atlas-share-media", "atlas-viewer-trash")
         shot("video")
     }

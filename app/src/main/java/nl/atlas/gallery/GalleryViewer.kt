@@ -216,12 +216,15 @@ internal fun GalleryViewer(
     onOpenDetailsFolder: ((MediaRecord) -> Unit)? = null,
     /** #1653 rev 2: the Details date headline opens that day (library viewers only). */
     onOpenDetailsDay: ((MediaRecord) -> Unit)? = null,
+    onFileRenamed: ((MediaRecord, String) -> Unit)? = null,
     /** SAME-SPOT (#1774): earlier visits at this photo's spot; null hides it. */
     sameSpot: ViewerSameSpot? = null,
     /** SAME-SPOT (#1774): a quiet two-line label beside Back ("Same spot", "August 2019"). */
     topLabel: ((MediaRecord) -> Pair<String, String>?)? = null,
     // ROT-1 (#1192): video positions and play intent kept across a rotation.
     rotationPlayback: ViewerRotationPlayback? = null,
+    /** ORG-2 (#1568): More → Add to album and Details "In albums"; null hides both. */
+    albums: ViewerAlbums? = null,
     // EDIT-4 (#634): Atlas Editor saved a copy or changed a photo; the host rescans.
     onLibraryChanged: (() -> Unit)? = null,
     onBack: () -> Unit
@@ -236,8 +239,8 @@ internal fun GalleryViewer(
             faceSearch, faceHighlights, findSimilar, videoStartPositions, onTrashed,
             favouriteOverrides, photoPeople, swapPerson, access, onHideToggle, hiddenMode, motionProbe,
             onPrepareSettledUri, returnRevealUri, onCommitGestureFrame, onViewerTimingUpdated,
-            onFocusedUriChanged, onOpenDetailsFolder, onOpenDetailsDay, sameSpot, topLabel,
-            rotationPlayback, onLibraryChanged, onBack)
+            onFocusedUriChanged, onOpenDetailsFolder, onOpenDetailsDay, onFileRenamed, sameSpot, topLabel,
+            rotationPlayback, albums, onLibraryChanged, onBack)
     }
 }
 
@@ -269,9 +272,11 @@ private fun GalleryViewerSnapshot(
     onFocusedUriChanged: ((String) -> Unit)?,
     onOpenDetailsFolder: ((MediaRecord) -> Unit)?,
     onOpenDetailsDay: ((MediaRecord) -> Unit)?,
+    onFileRenamed: ((MediaRecord, String) -> Unit)?,
     sameSpot: ViewerSameSpot?,
     topLabel: ((MediaRecord) -> Pair<String, String>?)?,
     rotationPlayback: ViewerRotationPlayback?,
+    albums: ViewerAlbums?,
     onLibraryChanged: (() -> Unit)?,
     onBack: () -> Unit
 ) {
@@ -483,6 +488,8 @@ private fun GalleryViewerSnapshot(
         if (result.resultCode == android.app.Activity.RESULT_OK && uri != null)
             favouriteOverrides[uri] = pendingFavouriteValue
     }
+    val renameController = rememberViewerFileRename(items, access, onFileRenamed)
+
     var pendingTrashUri by rememberSaveable { mutableStateOf<String?>(null) }
     val latestTrashed by rememberUpdatedState(onTrashed)
     val trashLauncher = rememberLauncherForActivityResult(
@@ -1281,11 +1288,22 @@ private fun GalleryViewerSnapshot(
                 // HIDE-1 (#585): Hide/Unhide for a LIBRARY still; a video shows no Hide.
                 val hideOk = onHideToggle != null && access == ViewerAccess.LIBRARY && !current.isVideo
                 val imageActions by rememberViewerImageActions(current, access, moreOpens)
+                // ORG-2 (#1568) on QUICK-1 (#1799): the shared policy decides whether
+                // Add to album is offered for this item; the ORG-2 brief places it
+                // first in More (More, Add to album, album: three taps). A list
+                // album never copies or moves the file, so photos and videos both qualify.
+                val albumPort = albums
+                val addToAlbumOk = albumPort != null && access == ViewerAccess.LIBRARY &&
+                    mediaActionSet(MediaActionContext(MediaActionPlace.VIEWER,
+                        if (current.isVideo) MediaActionKind.VIDEO else MediaActionKind.PHOTO),
+                        setOf(MediaAction.ADD_TO_ALBUM)).let { set ->
+                        MediaAction.ADD_TO_ALBUM in set.visible + set.more
+                    }
                 // An item or access change closes the menu with no action.
                 LaunchedEffect(current.uri, access) { aiEditMenuOpen = false }
                 // EDIT-4 (#634): Samsung's editor lives here now that the pencil opens Atlas Editor.
                 val samsungEditOk = onEdit != null && !current.isVideo && PhotoEditorHandoff.eligible(current)
-                if (aiEditOk || samsungEditOk || printOk || hideOk || imageActions.any) Box {
+                if (addToAlbumOk || aiEditOk || samsungEditOk || printOk || hideOk || imageActions.any) Box {
                     IconButton(onClick = { moreOpens++; aiEditMenuOpen = true },
                         modifier = Modifier.size(VIEWER_TARGET).focusRequester(moreFocus)
                             .testTag("atlas-viewer-more")) {
@@ -1305,6 +1323,9 @@ private fun GalleryViewerSnapshot(
                     if (aiEditMenuOpen) {
                         val latestCurrent by rememberUpdatedState(current)
                         val rows = buildList {
+                            if (addToAlbumOk && albumPort != null)
+                                add(ViewerMoreRow("atlas-viewer-add-to-album", "Add to album") {
+                                    aiEditMenuOpen = false; albumPort.onAddToAlbum(latestCurrent) })
                             if (aiEditOk) add(ViewerMoreRow("atlas-viewer-ai-edit", "AI Edit") {
                                 aiEditMenuOpen = false; onAiEdit(current) })
                             if (aiEditOk && swapPort != null && swapOk)
@@ -1747,8 +1768,12 @@ private fun GalleryViewerSnapshot(
         // the user committed (provider reads run) or is still dragging.
         detailsShownMedia?.let { shown ->
             val panelDp = with(density) { detailsPanelPx().toDp() }
+            // ORG-2 (#1568): re-read whenever the albums change (an Add or its Undo).
+            val shownAlbums = remember(shown, albums) {
+                if (access == ViewerAccess.LIBRARY) albums?.inAlbums?.invoke(shown).orEmpty() else emptyList()
+            }
             ViewerDetailsSurface(
-                shown,
+                shown.let { file -> renameController.names[file.uri]?.let { file.copy(name = it) } ?: file },
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(panelDp)
                     .graphicsLayer {
                         translationY = size.height * (1f - detailsProgress.floatValue)
@@ -1762,11 +1787,18 @@ private fun GalleryViewerSnapshot(
                 actionsEnabled = access == ViewerAccess.LIBRARY,
                 onOpenFolder = if (access == ViewerAccess.LIBRARY) onOpenDetailsFolder else null,
                 onOpenDay = if (access == ViewerAccess.LIBRARY) onOpenDetailsDay else null,
+                onRename = if (access == ViewerAccess.LIBRARY && onFileRenamed != null &&
+                    Build.VERSION.SDK_INT >= 29 &&
+                    viewerCanChangeInMediaStore(shown.uri, Build.VERSION.SDK_INT))
+                    renameController.open else null,
                 sameSpot = detailsSameSpot,
                 onOpenSameSpotVisit = sameSpot?.takeIf { access == ViewerAccess.LIBRARY }
-                    ?.let { port -> { result, visit -> port.openVisit(result, visit) } }
+                    ?.let { port -> { result, visit -> port.openVisit(result, visit) } },
+                inAlbums = shownAlbums,
+                onOpenAlbum = albums?.takeIf { access == ViewerAccess.LIBRARY }?.onOpenAlbum
             )
         }
+        renameController.dialog()
         // Registered after the viewer's own Back, so it wins while shown.
         BackHandler(enabled = detailsShown) { settleDetails(false) }
         // EDIT-4 (#634): Atlas Editor over the viewer, so closing it lands on the same photo and
@@ -4238,3 +4270,221 @@ private fun ViewerTopLabel(label: Pair<String, String>, modifier: Modifier = Mod
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp))
     }
 }
+
+@Composable
+private fun rememberViewerFileRename(
+    items: List<MediaRecord>,
+    access: ViewerAccess,
+    onFileRenamed: ((MediaRecord, String) -> Unit)?
+): ViewerFileRenameController {
+    val context = LocalContext.current
+    // ALBUM-M1d: keep the file rename state out of the large viewer composable.
+    // The pending exact URI and target survive Activity recreation around Android consent.
+    // The consent UI is owned by Android and may outlive this Activity. Preserve
+    // the selected row snapshot as well as the request fields, so the result
+    // callback does not depend on the gallery list having finished reloading.
+    var renameSource by rememberSaveable(
+        stateSaver = androidx.compose.runtime.saveable.listSaver<MediaRecord?, Any>(
+            save = { source ->
+                if (source == null) emptyList()
+                else listOf(source.id, source.uri, source.name, source.relativePath,
+                    source.sizeBytes, source.takenAtMillis, source.isVideo,
+                    source.durationMillis, source.volumeName)
+            },
+            restore = { saved ->
+                if (saved.isEmpty()) null else MediaRecord(
+                    id = saved[0] as Long,
+                    uri = saved[1] as String,
+                    name = saved[2] as String,
+                    relativePath = saved[3] as String,
+                    sizeBytes = saved[4] as Long,
+                    takenAtMillis = saved[5] as Long,
+                    isVideo = saved[6] as Boolean,
+                    durationMillis = saved[7] as Long,
+                    volumeName = saved[8] as String
+                )
+            }
+        )
+    ) { mutableStateOf<MediaRecord?>(null) }
+    var renameBase by rememberSaveable { mutableStateOf("") }
+    var renameBusy by rememberSaveable { mutableStateOf(false) }
+    var renameError by rememberSaveable { mutableStateOf<String?>(null) }
+    var renamedNames by rememberSaveable(
+        stateSaver = androidx.compose.runtime.saveable.listSaver<Map<String, String>, String>(
+            save = { names -> names.entries.flatMap { listOf(it.key, it.value) } },
+            restore = { pairs ->
+                pairs.chunked(2).mapNotNull { pair ->
+                    if (pair.size == 2) pair[0] to pair[1] else null
+                }.toMap()
+            }
+        )
+    ) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    val renameScope = rememberCoroutineScope()
+    val latestFileRenamed by rememberUpdatedState(onFileRenamed)
+    var pendingRenameUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingRenameOriginal by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingRenameTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    // A restored busy flag with no pending Android consent means the prepare/apply job
+    // died with the old composition (recreation): free the dialog instead of locking it.
+    LaunchedEffect(Unit) {
+        if (renameBusy && pendingRenameUri == null) {
+            renameBusy = false
+            renameError = "Rename was interrupted; check the name in Details and try again"
+            android.util.Log.w("AtlasFileRename", "Rename job interrupted by recreation; busy flag reset")
+        }
+    }
+
+    fun completeRename(result: FileRenameOutcome) {
+        renameBusy = false
+        when (result) {
+            is FileRenameOutcome.Confirmed -> {
+                val uri = result.source.uri
+                renamedNames = renamedNames + (uri to result.actualName)
+                renameSource = null
+                renameError = null
+                latestFileRenamed?.invoke(result.source, result.actualName)
+                Toast.makeText(context, "File renamed", Toast.LENGTH_SHORT).show()
+            }
+            is FileRenameOutcome.Refused -> {
+                renameError = result.reason
+                android.util.Log.w("AtlasFileRename", result.reason, result.error)
+                Toast.makeText(context, "Couldn't rename file: ${result.reason}",
+                    Toast.LENGTH_LONG).show()
+            }
+            is FileRenameOutcome.Consent -> {
+                renameError = "Android consent is required again"
+                android.util.Log.w("AtlasFileRename", "Android consent is required again")
+            }
+        }
+    }
+
+    val renameLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val uri = pendingRenameUri
+        val oldName = pendingRenameOriginal
+        val target = pendingRenameTarget
+        pendingRenameUri = null
+        pendingRenameOriginal = null
+        pendingRenameTarget = null
+        val source = uri?.let { exact ->
+            (renameSource?.takeIf { it.uri == exact } ?: items.firstOrNull { it.uri == exact })
+                ?.let { original ->
+                    if (oldName == null || (original.name != oldName &&
+                        renamedNames[original.uri] != oldName)) null
+                    else original.copy(name = oldName)
+                }
+        }
+        if (result.resultCode != android.app.Activity.RESULT_OK) {
+            renameBusy = false
+            renameSource = null
+            renameError = "Android rename consent was canceled"
+            Toast.makeText(context, "Rename canceled", Toast.LENGTH_SHORT).show()
+            android.util.Log.i("AtlasFileRename", "Android rename consent was canceled")
+        } else if (source == null || oldName == null || target == null ||
+            !viewerCanChangeInMediaStore(source.uri, Build.VERSION.SDK_INT)) {
+            renameBusy = false
+            renameSource = null
+            renameError = "Selected file changed while Android consent was open"
+            Toast.makeText(context, "Couldn't rename file: $renameError", Toast.LENGTH_LONG).show()
+            android.util.Log.w("AtlasFileRename", renameError!!)
+        } else {
+            renameScope.launch {
+                val outcome = withContext(Dispatchers.IO) {
+                    MediaStoreFileRename.apply(context, source, target)
+                }
+                completeRename(outcome)
+            }
+        }
+    }
+
+    fun startRename(source: MediaRecord, typedBase: String) {
+        val knownName = renamedNames[source.uri] ?: source.name
+        val current = if (knownName == source.name) source else source.copy(name = knownName)
+        if (renameBusy || access != ViewerAccess.LIBRARY || onFileRenamed == null ||
+            !viewerCanChangeInMediaStore(source.uri, Build.VERSION.SDK_INT)) return
+        val draft = planFileNameRename(knownName, typedBase, emptySet())
+        if (draft !is FileNameRenameDecision.Ready) {
+            renameError = (draft as FileNameRenameDecision.Refused).reason
+            return
+        }
+        renameSource = current
+        renameBusy = true
+        renameError = null
+        renameScope.launch {
+            val prepared = withContext(Dispatchers.IO) {
+                MediaStoreFileRename.prepare(context, current, draft.targetName)
+            }
+            when (prepared) {
+                is FileRenameOutcome.Consent -> {
+                    pendingRenameUri = source.uri
+                    pendingRenameOriginal = knownName
+                    pendingRenameTarget = draft.targetName
+                    try {
+                        renameLauncher.launch(IntentSenderRequest.Builder(prepared.sender).build())
+                    } catch (failure: Exception) {
+                        pendingRenameUri = null
+                        pendingRenameOriginal = null
+                        pendingRenameTarget = null
+                        completeRename(FileRenameOutcome.Refused(
+                            "Android rename consent could not open: ${failure.message}", failure))
+                    }
+                }
+                is FileRenameOutcome.Confirmed -> completeRename(prepared)
+                is FileRenameOutcome.Refused -> completeRename(prepared)
+            }
+        }
+    }
+
+
+    return ViewerFileRenameController(
+        names = renamedNames,
+        open = { photo ->
+            if (!renameBusy) {
+                renameSource = photo
+                renameBase = fileRenameStem(renamedNames[photo.uri] ?: photo.name)
+                renameError = null
+            }
+        },
+        dialog = {
+                    val sourceToRename = renameSource
+                    if (sourceToRename != null) {
+                        val currentName = renamedNames[sourceToRename.uri] ?: sourceToRename.name
+                        val draft = planFileNameRename(currentName, renameBase, emptySet())
+                        AlertDialog(
+                            onDismissRequest = { if (!renameBusy) renameSource = null },
+                            title = { Text("Rename file") },
+                            text = {
+                                Column {
+                                    OutlinedTextField(
+                                        value = renameBase, onValueChange = { renameBase = it; renameError = null },
+                                        label = { Text("File name") }, singleLine = true,
+                                        suffix = { Text(fileRenameExtension(currentName)) },
+                                        modifier = Modifier.fillMaxWidth().testTag("atlas-file-rename-input")
+                                    )
+                                    val problem = renameError ?: (draft as? FileNameRenameDecision.Refused)?.reason
+                                    if (problem != null) Text(problem,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.testTag("atlas-file-rename-error"))
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(onClick = { startRename(sourceToRename, renameBase) },
+                                    enabled = !renameBusy && draft is FileNameRenameDecision.Ready,
+                                    modifier = Modifier.testTag("atlas-file-rename-save")) { Text("Save") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { renameSource = null }, enabled = !renameBusy) { Text("Cancel") }
+                            },
+                            modifier = Modifier.testTag("atlas-file-rename-dialog")
+                        )
+                    }
+        }
+    )
+}
+
+private class ViewerFileRenameController(
+    val names: Map<String, String>,
+    val open: (MediaRecord) -> Unit,
+    val dialog: @Composable () -> Unit
+)

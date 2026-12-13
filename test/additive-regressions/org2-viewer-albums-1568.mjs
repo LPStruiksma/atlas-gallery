@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const root = new URL('../../', import.meta.url);
+const read = path => readFileSync(new URL(path, root), 'utf8');
+const main = 'app/src/main/java/nl/atlas/gallery/';
+const viewer = read(main + 'GalleryViewer.kt');
+const details = read(main + 'ViewerDetailsSheet.kt');
+const activity = read(main + 'MainActivity.kt');
+
+// ORG-2 (#1568): viewer More → Add to album, offered through the QUICK-1 policy.
+assert.match(viewer, /"atlas-viewer-add-to-album", "Add to album"/);
+assert.match(viewer, /setOf\(MediaAction\.ADD_TO_ALBUM\)\)/,
+  'the viewer asks the shared mediaActionSet policy before offering Add to album');
+assert.match(viewer, /addToAlbumOk = albumPort != null && access == ViewerAccess\.LIBRARY/,
+  'a caller-provided (EXTERNAL/SECURE) viewer never offers Add to album');
+
+// Details: one "In albums" row, absent when the item is in no album.
+assert.match(details, /if \(inAlbums\.isNotEmpty\(\)\) ViewerInAlbumsRow/);
+assert.match(details, /Text\("In albums"/);
+
+// Both library viewers (the main one and a photo opened from a Details layer) get the port,
+// and an album opens as a layer above the viewer so Back returns to the photo.
+assert.equal((activity.match(/albums = viewerAlbums,/g) || []).length, 2);
+assert.match(activity, /openDetailsLayer\(DetailsLayer\.ListAlbum\(link\.uid\)\)/);
+// The viewer's sheet writes list rows only: no folder move or copy from here.
+assert.match(activity, /viewerAlbumActions\.add\(entry, viewerAlbumRecords\(uri\)\)/);
+assert.match(activity, /onMoveToFolder = null, onCopyToFolder = null/);
+console.log('org2-viewer-albums-1568 source contract OK');
