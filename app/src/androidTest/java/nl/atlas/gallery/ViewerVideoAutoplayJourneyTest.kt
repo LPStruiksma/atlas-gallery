@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
@@ -114,8 +115,15 @@ class ViewerVideoAutoplayJourneyTest {
         // Manual Pause holds through a chrome toggle (recomposition).
         compose.tap(playPause)
         staysPaused("after manual Pause")
-        compose.tap(hasTestTag("atlas-video-surface") and hasContentDescription("Video viewer: Invented clip A"))
-        compose.tap(hasTestTag("atlas-video-surface") and hasContentDescription("Video viewer: Invented clip A"))
+        // The surface's semantics action is the plain chrome toggle (a finger tap
+        // first folds an open seeker, #961 rev 4): hide, then show the controls.
+        val surface = hasTestTag("atlas-video-surface") and hasContentDescription("Video viewer: Invented clip A")
+        repeat(2) {
+            compose.onNode(surface).performSemanticsAction(
+                androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            compose.waitForIdle()
+        }
+        compose.awaitThat("controls back after hide + show") { compose.exists(playPause) }
         staysPaused("after hiding and showing the controls")
 
         // Background and return: not a new activation.
