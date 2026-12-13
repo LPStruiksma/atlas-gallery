@@ -28,7 +28,11 @@ test("VIDEO-AUTO #1652: never while scrubbing, zoomed, in Details, or in the loc
 
 test("VIDEO-AUTO #1652: a rotation restore leaves its entry page to ROT-1", () => {
   assert.match(rotation, /restoredEntry = true/);
-  assert.match(viewer, /val restoredEntry = rotationPlayback\?\.takeRestoredEntry\(\) == true/);
+  assert.match(viewer, /val rotationRestored = rotationPlayback\?\.takeRestoredEntry\(\) == true/);
+  // Every host (main, Details-layer, external): the last settled page is saved state, an index only.
+  assert.match(viewer, /val autoplayActivatedPage = rememberSaveable \{ mutableIntStateOf\(VIEWER_NO_AUTOPLAY_PAGE\) \}/);
+  assert.match(viewer, /val restoredEntry = rotationRestored \|\|\s*autoplayActivatedPage\.intValue != VIEWER_NO_AUTOPLAY_PAGE/);
+  assert.match(viewer, /autoplayActivatedPage\.intValue = page/);
 });
 
 test("VIDEO-AUTO #1652: the gallery's viewers read the Settings switch; ON by default", () => {

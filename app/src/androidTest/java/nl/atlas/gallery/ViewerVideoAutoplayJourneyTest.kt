@@ -146,6 +146,34 @@ class ViewerVideoAutoplayJourneyTest {
         compose.awaitThat("manual Play still works with the switch OFF") { playing() }
     }
 
+    /**
+     * Codex P2 on #2013: hosts without a ROT-1 holder (external and Details-layer
+     * viewers) rebuild GalleryViewer on rotation. Its saved state must keep a
+     * manual Pause: the restored entry page is not a new activation.
+     */
+    @Test fun aRestoredViewerKeepsAManualPause() {
+        val restoration = androidx.compose.ui.test.junit4.StateRestorationTester(compose)
+        restoration.setContent {
+            AtlasGalleryTheme(dark = true) {
+                Box(Modifier.fillMaxSize()) {
+                    GalleryViewer(items, items[0].uri, access = ViewerAccess.EXTERNAL,
+                        videoAutoplay = { true }, onBack = {})
+                }
+            }
+        }
+        awaitVideo("Invented clip A")
+        compose.awaitThat("A plays without a tap", timeoutMs = 10_000L) { playing() }
+        compose.tap(playPause)
+        staysPaused("before the recreation", ms = 500L)
+        restoration.emulateSavedInstanceStateRestore()
+        awaitVideo("Invented clip A")
+        staysPaused("after a saved-state restore")
+        // A later swipe is a new activation again.
+        swipe(left = true)
+        awaitVideo("Invented clip B")
+        compose.awaitThat("B plays after the swipe", timeoutMs = 10_000L) { playing() }
+    }
+
     @Test fun lockScreenCameraReviewNeverStartsAVideo() {
         compose.setContent {
             AtlasGalleryTheme(dark = true) {

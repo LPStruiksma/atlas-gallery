@@ -233,13 +233,18 @@ internal fun GalleryViewer(
     // Favourite results outlive a remount (a Trash rebuilds the list), keyed by URI,
     // until the next library refresh brings fresh isFavorite values.
     val favouriteOverrides = remember { mutableStateMapOf<String, Boolean>() }
+    // VIDEO-AUTO (#1652): the last settled page, kept across an Activity
+    // recreation by every host (main, Details-layer and external viewers), so a
+    // restored viewer never treats its entry page as a new autoplay activation.
+    // An index, never a content URI, enters saved state.
+    val autoplayActivatedPage = rememberSaveable { mutableIntStateOf(VIEWER_NO_AUTOPLAY_PAGE) }
     key(CatalogSourceKey(items), startUri) {
         GalleryViewerSnapshot(items, startUri, timingProbe, onEdit, onAiEdit, onPrint, onExitSettledUri,
             faceSearch, faceHighlights, findSimilar, videoStartPositions, onTrashed,
             favouriteOverrides, photoPeople, swapPerson, access, onHideToggle, hiddenMode, motionProbe,
             onPrepareSettledUri, returnRevealUri, onCommitGestureFrame, onViewerTimingUpdated,
             onFocusedUriChanged, onOpenDetailsFolder, onOpenDetailsDay, sameSpot, topLabel,
-            rotationPlayback, onLibraryChanged, videoAutoplay, onBack)
+            rotationPlayback, onLibraryChanged, videoAutoplay, autoplayActivatedPage, onBack)
     }
 }
 
@@ -276,6 +281,7 @@ private fun GalleryViewerSnapshot(
     rotationPlayback: ViewerRotationPlayback?,
     onLibraryChanged: (() -> Unit)?,
     videoAutoplay: ViewerVideoAutoplay?,
+    autoplayActivatedPage: MutableIntState,
     onBack: () -> Unit
 ) {
     if (items.isEmpty()) {
@@ -419,7 +425,9 @@ private fun GalleryViewerSnapshot(
     }
     val latestVideoAutoplay by rememberUpdatedState(videoAutoplay)
     LaunchedEffect(pagerState) {
-        val restoredEntry = rotationPlayback?.takeRestoredEntry() == true
+        val rotationRestored = rotationPlayback?.takeRestoredEntry() == true
+        val restoredEntry = rotationRestored ||
+            autoplayActivatedPage.intValue != VIEWER_NO_AUTOPLAY_PAGE
         var previousSettled = VIEWER_NO_AUTOPLAY_PAGE
         snapshotFlow { pagerState.settledPage }.collect { page ->
             val newActivation = page != previousSettled
@@ -428,6 +436,7 @@ private fun GalleryViewerSnapshot(
                     latestItemsState.value.getOrNull(page)?.isVideo == true,
                 access = access, restoredEntry = restoredEntry)
             previousSettled = page
+            autoplayActivatedPage.intValue = page
         }
     }
     val zoomAllowsPaging by remember { derivedStateOf { currentZoom.floatValue <= 1.01f } }
