@@ -269,7 +269,9 @@ jobs:
     if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.emulator-scope.result == 'success' && needs.emulator-scope.outputs.ui != 'false')) }}
     name: emulator-ui shard ${{ matrix.shard }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # #2005: balanced shards run ~38 min and slow hosted emulators add 15-20%;
+    # 45 cancelled finished suites. Costs nothing on green runs.
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
