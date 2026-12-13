@@ -16,7 +16,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -65,7 +65,9 @@ abstract class FileRenameDetailsJourney(
     private val fontScale: Float
 ) {
     private val fixtures = FileRenameDetailsFixtures()
-    private val compose = createAndroidComposeRule<MainActivity>()
+    // GalleryViewer is hosted alone: MainActivity already sets its own content, so a
+    // test-rule setContent on it throws "has already set content".
+    private val compose = createComposeRule()
     private val look = if (dark) "dark200" else "light"
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(KeyboardRule(TestKeyboard.Fixed))
