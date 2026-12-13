@@ -61,6 +61,8 @@ Collections presents albums as Quiet Frame rows with strips of latest photos at 
 
 **Delivered (#1855, ALBUM-M1c):** Albums More offers *New folder* (Android 11+) next to New album. The empty folder is kept in Atlas's own list (volume + path under Pictures/; no file, no fake media), shows first among folders and in the Copy/Move to folder picker, survives relaunch, and becomes the real folder when the first item is copied or moved in, with no second card. Its page More offers Rename folder and Delete folder, which change only that list.
 
+**ALBUM-M1d (#1856, pending merge):** PR #1893 extends the existing Details Name row with single-file rename, retaining extension, MIME and MediaStore identity. Invalid names and same-folder duplicates are refused. Actual Android consent and provider outcome are checked; exact-head synthetic CI and rendered states still need independent verification before delivery.
+
 ## 4. People and Search entry points (PR 4)
 People belong in Quiet Frame's Collections as rows with latest photos, name, count and latest date, not required round face crops or a standalone People tab. Search opens from the sphere into a full-width field above the slab, retaining recent searches and suggestion chips (`PPL:15-26`). Stories and Photo DNA rows remain removed from the Albums screen; the features remain available through Quiet Frame's Collections / cleanup homes rather than a prescribed Samsung menu.
 
