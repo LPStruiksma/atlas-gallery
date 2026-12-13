@@ -104,6 +104,7 @@ class CompactHeaderJourneyTest {
         openPopup("atlas-header-more", "atlas-library-status")
         compose.onNodeWithTag("atlas-timeline-toggle").assertDoesNotExist()
         compose.waitForIdle()
+        saveUiEvidence("header-photos-menu.png")
         compose.tap(hasTestTag("atlas-library-status"))
 
         // Settings gets a Back arrow in the same slim bar.
