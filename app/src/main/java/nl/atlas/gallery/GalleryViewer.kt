@@ -6,6 +6,9 @@ import android.net.Uri
 import android.view.View
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import nl.atlas.gallery.featureeditor.ui.AtlasEditorHost
+import nl.atlas.gallery.featureeditor.ui.EditorExit
+import nl.atlas.gallery.featureeditor.ui.editorOpenStart
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.core.spring
@@ -219,6 +222,8 @@ internal fun GalleryViewer(
     topLabel: ((MediaRecord) -> Pair<String, String>?)? = null,
     // ROT-1 (#1192): video positions and play intent kept across a rotation.
     rotationPlayback: ViewerRotationPlayback? = null,
+    // EDIT-4 (#634): Atlas Editor saved a copy or changed a photo; the host rescans.
+    onLibraryChanged: (() -> Unit)? = null,
     onBack: () -> Unit
 ) {
     // A new immutable album OR an explicit different requested entry URI
@@ -232,7 +237,7 @@ internal fun GalleryViewer(
             favouriteOverrides, photoPeople, swapPerson, access, onHideToggle, hiddenMode, motionProbe,
             onPrepareSettledUri, returnRevealUri, onCommitGestureFrame, onViewerTimingUpdated,
             onFocusedUriChanged, onOpenDetailsFolder, onOpenDetailsDay, sameSpot, topLabel,
-            rotationPlayback, onBack)
+            rotationPlayback, onLibraryChanged, onBack)
     }
 }
 
@@ -267,6 +272,7 @@ private fun GalleryViewerSnapshot(
     sameSpot: ViewerSameSpot?,
     topLabel: ((MediaRecord) -> Pair<String, String>?)?,
     rotationPlayback: ViewerRotationPlayback?,
+    onLibraryChanged: (() -> Unit)?,
     onBack: () -> Unit
 ) {
     if (items.isEmpty()) {
@@ -464,6 +470,10 @@ private fun GalleryViewerSnapshot(
     imageActionError?.let { error ->
         ViewerImageActionErrorDialog(error) { imageActionError = null }
     }
+    // EDIT-4 (#634): the photo open in Atlas Editor (drawn over the viewer) and its tap time.
+    // Saveable: a rotation or other activity recreation keeps the editor open (#2000 review).
+    var atlasEditorUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var atlasEditorTapNs by rememberSaveable { mutableLongStateOf(0L) }
     // Pending consent requests survive activity recreation while Android's dialog is open.
     var pendingFavouriteUri by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingFavouriteValue by rememberSaveable { mutableStateOf(false) }
@@ -1275,7 +1285,9 @@ private fun GalleryViewerSnapshot(
                 val imageActions by rememberViewerImageActions(current, access, moreOpens)
                 // An item or access change closes the menu with no action.
                 LaunchedEffect(current.uri, access) { aiEditMenuOpen = false }
-                if (aiEditOk || printOk || hideOk || imageActions.any) Box {
+                // EDIT-4 (#634): Samsung's editor lives here now that the pencil opens Atlas Editor.
+                val samsungEditOk = onEdit != null && !current.isVideo && PhotoEditorHandoff.eligible(current)
+                if (aiEditOk || samsungEditOk || printOk || hideOk || imageActions.any) Box {
                     IconButton(onClick = { moreOpens++; aiEditMenuOpen = true },
                         modifier = Modifier.size(VIEWER_TARGET).focusRequester(moreFocus)
                             .testTag("atlas-viewer-more")) {
@@ -1300,6 +1312,12 @@ private fun GalleryViewerSnapshot(
                             if (aiEditOk && swapPort != null && swapOk)
                                 add(ViewerMoreRow("atlas-viewer-swap-person", "Swap person") {
                                     aiEditMenuOpen = false; swapPort.open(current) })
+                            // Today's public ACTION_EDIT handoff, unchanged (SAMSUNG_EDITOR_HANDOFF.md).
+                            if (samsungEditOk && onEdit != null) add(ViewerMoreRow("atlas-viewer-samsung-editor", "Open in Samsung editor") {
+                                aiEditMenuOpen = false
+                                val launched = onEdit(latestCurrent)
+                                editorReturn = editorReturn.launched(latestCurrent.uri, launched)
+                            })
                             if (printOk && onPrint != null) add(ViewerMoreRow("atlas-viewer-print", "Print") {
                                 aiEditMenuOpen = false; onPrint(current) })
                             if (hideOk && onHideToggle != null) add(ViewerMoreRow(
@@ -1615,14 +1633,15 @@ private fun GalleryViewerSnapshot(
                             tint = AtlasTokens.Colors.Viewer.FilmstripRing)
                     }
                 }
+                // EDIT-4 (#634): the pencil opens Atlas Editor on the focused photo.
                 if (showEdit && !overflowOnly && (!compactActions || !showFavourite)) IconButton(
                     onClick = {
-                        val launched = onEdit!!(current)
-                        editorReturn = editorReturn.launched(current.uri, launched)
+                        atlasEditorTapNs = editorOpenStart()
+                        atlasEditorUri = current.uri
                     },
                     modifier = Modifier.padding(horizontal = VIEWER_TARGET_GAP / 2).size(VIEWER_TARGET).testTag("atlas-edit-photo")
                 ) {
-                    Icon(Icons.Outlined.Edit, "Edit in Samsung Gallery", tint = Color.White)
+                    Icon(Icons.Outlined.Edit, "Edit", tint = Color.White)
                 }
                 // A selected MediaStore photo or video can be shared without copying
                 // files or granting album-wide access. The OS owns target selection.
@@ -1698,8 +1717,9 @@ private fun GalleryViewerSnapshot(
                 })
                 if (showFallbackEdit) add(ViewerMoreRow("atlas-viewer-landscape-menu-edit", "Edit") {
                     landscapeActionMenuOpen = false
-                    val launched = onEdit!!(current)
-                    editorReturn = editorReturn.launched(current.uri, launched)
+                    // EDIT-4 (#634): same as the pencil: Atlas Editor on this photo.
+                    atlasEditorTapNs = editorOpenStart()
+                    atlasEditorUri = current.uri
                 })
                 if (showFallbackShare) add(ViewerMoreRow("atlas-viewer-landscape-menu-share", "Share") {
                     landscapeActionMenuOpen = false
@@ -1751,6 +1771,25 @@ private fun GalleryViewerSnapshot(
         }
         // Registered after the viewer's own Back, so it wins while shown.
         BackHandler(enabled = detailsShown) { settleDetails(false) }
+        // EDIT-4 (#634): Atlas Editor over the viewer, so closing it lands on the same photo and
+        // filmstrip position. Composed last: it is on top and its Back wins.
+        atlasEditorUri?.let { editing ->
+            AtlasEditorHost(
+                uri = editing,
+                tapNanos = atlasEditorTapNs,
+                onPhotoChanged = { changed -> editorReturn = editorReturn.savedInPlace(changed) },
+                onLibraryChanged = { onLibraryChanged?.invoke() },
+                onExit = { exit ->
+                    atlasEditorUri = null
+                    when (exit) {
+                        is EditorExit.SavedInPlace -> editorReturn = editorReturn.savedInPlace(exit.uri)
+                        is EditorExit.SavedCopy ->
+                            Toast.makeText(context, "Saved as copy", Toast.LENGTH_SHORT).show()
+                        EditorExit.Cancelled -> Unit
+                    }
+                },
+            )
+        }
     }
 }
 
