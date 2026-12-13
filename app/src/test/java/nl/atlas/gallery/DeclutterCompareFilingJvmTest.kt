@@ -140,7 +140,9 @@ class DeclutterCompareFilingJvmTest {
         compose.onNodeWithTag("atlas-declutter-compare-pane-1").assertExists()
         compose.onNodeWithTag("atlas-declutter-compare-pane-2").assertExists()
         // No calibrated score ships: the explicit no-suggestion state, no badge.
-        compose.onNodeWithTag("atlas-declutter-compare-no-suggestion").assertExists()
+        // The advisor's exact reason is shown, not a generic label.
+        compose.onNodeWithTag("atlas-declutter-compare-no-suggestion")
+            .assertTextContains("No suggestion (quality score not calibrated)", substring = true)
         compose.onNodeWithTag("atlas-declutter-compare-suggested-badge").assertDoesNotExist()
         compose.onNodeWithTag("atlas-declutter-compare-keep-selected").performScrollTo().assertIsNotEnabled()
         compose.onNodeWithTag("atlas-declutter-compare-pane-2").performClick()
@@ -255,6 +257,28 @@ class DeclutterCompareFilingJvmTest {
         compose.onNodeWithTag("atlas-declutter-progress").assertTextContains("Reviewed 0 of 4")
         compose.onNodeWithTag("atlas-declutter-review").assertTextContains("Review staged (0)")
         assertEquals(emptySet<String>(), kept(store))
+    }
+
+    @Test fun aRecreatedFlowKeepsThePendingMoveAndTheDeckMoves() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val retained = DeclutterFilingRetention()
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
+        val store = nl.atlas.gallery.featureorganization.InMemoryRecentFolderStore()
+        val plan = nl.atlas.gallery.featureorganization.planAlbumTransfer(AlbumTransferMode.MOVE,
+            AlbumTransferTarget("external", "Pictures/Travel/", "Travel"), listOf(deck[0]), emptySet())
+        retained.pendingMove = plan
+        retained.busy = true
+        retained.filedMoves = mapOf(deck[1].uri to DeclutterFiledLocation("Pictures/Family/", deck[1].name))
+        // The Activity is recreated: a new flow over the same retained state.
+        val recreated = DeclutterFilingFlow(context, scope, store, retained)
+        assertEquals(plan, recreated.pendingMove)
+        assertTrue(recreated.busy)
+        assertEquals("Pictures/Family/", deck[1].atFiledLocation(recreated.filedMoves).relativePath)
+        // Android's answer is a cancel: nothing moves, busy clears, the reason is said.
+        recreated.onMoveConsent(android.app.Activity.RESULT_CANCELED, deckOpen = true)
+        assertEquals(null, retained.pendingMove)
+        assertEquals(false, recreated.busy)
+        assertEquals("Move canceled · your photo is unchanged", recreated.message)
     }
 
     @Test fun rendersCompareAndFilingInBothThemesAtNormalAndLargeText() {

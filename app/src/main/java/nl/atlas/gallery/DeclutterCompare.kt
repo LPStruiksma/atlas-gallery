@@ -108,7 +108,8 @@ internal fun DeclutterCompareBody(
             Text(
                 when (hint) {
                     is CompareQualityHint.Suggest -> "Suggested: photo ${number(hint.uri)} · ${hint.reason}"
-                    is CompareQualityHint.NoSuggestion -> "No suggestion · tap the photos you want to keep"
+                    // The advisor's own reason, word for word (never a generic label).
+                    is CompareQualityHint.NoSuggestion -> "No suggestion (${hint.reason}) · tap the photos you want to keep"
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

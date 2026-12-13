@@ -84,25 +84,51 @@ internal suspend fun runAlbumTransferSteps(context: Context, plan: AlbumTransfer
  * deck stays frozen; a Move is remembered in [filedMoves] so the counted
  * Delete's MediaStore check looks for the file where it is now.
  */
+/**
+ * What filing keeps across an Activity recreation (rotation), in the
+ * Activity-retained view model like the deck itself (ROT-1): a Move waiting
+ * for Android's consent, the moves already made from this deck, and the last
+ * result. A recreated Activity reconnects its own context and launcher.
+ */
+@Stable
+internal class DeclutterFilingRetention {
+    var busy by mutableStateOf(false)
+    var message by mutableStateOf<String?>(null)
+    var messageUri by mutableStateOf<String?>(null)
+    var picked by mutableStateOf<AlbumTransferTarget?>(null)
+    var filedMoves by mutableStateOf<Map<String, DeclutterFiledLocation>>(emptyMap())
+    var pendingMove by mutableStateOf<AlbumTransferPlan?>(null, referentialEqualityPolicy())
+}
+
 @Stable
 internal class DeclutterFilingFlow(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val recentStore: RecentFolderStore
+    private val recentStore: RecentFolderStore,
+    private val kept: DeclutterFilingRetention = DeclutterFilingRetention()
 ) {
-    var busy by mutableStateOf(false)
-        private set
-    var message by mutableStateOf<String?>(null)
-        private set
+    var busy: Boolean
+        get() = kept.busy
+        private set(value) { kept.busy = value }
+    var message: String?
+        get() = kept.message
+        private set(value) { kept.message = value }
     /** The card [message] is about; another card shows no stale result. */
-    private var messageUri by mutableStateOf<String?>(null)
+    private var messageUri: String?
+        get() = kept.messageUri
+        set(value) { kept.messageUri = value }
     var pickerOpen by mutableStateOf(false)
-    var picked by mutableStateOf<AlbumTransferTarget?>(null)
-    var filedMoves by mutableStateOf<Map<String, DeclutterFiledLocation>>(emptyMap())
-        private set
+    var picked: AlbumTransferTarget?
+        get() = kept.picked
+        set(value) { kept.picked = value }
+    var filedMoves: Map<String, DeclutterFiledLocation>
+        get() = kept.filedMoves
+        private set(value) { kept.filedMoves = value }
     var recentKeys by mutableStateOf(recentStore.load())
         private set
-    internal var pendingMove by mutableStateOf<AlbumTransferPlan?>(null, referentialEqualityPolicy())
+    internal var pendingMove: AlbumTransferPlan?
+        get() = kept.pendingMove
+        set(value) { kept.pendingMove = value }
     internal var launchMove: ((IntentSenderRequest) -> Unit)? = null
     internal var refresh: () -> Unit = {}
 
@@ -113,6 +139,8 @@ internal class DeclutterFilingFlow(
         pickerOpen = false
         picked = null
         filedMoves = emptyMap()
+        // A Move still waiting for Android's answer is cancelled by its result
+        // (the deck is gone); busy clears there.
     }
 
     /** Any successful Copy or Move, from the deck or a selection, makes its folder recent. */
@@ -229,12 +257,16 @@ internal class DeclutterFilingFlow(
 internal fun rememberDeclutterFilingFlow(
     scope: CoroutineScope,
     refresh: () -> Unit,
+    // The same Activity-retained view model AtlasApp uses: a rotation during
+    // Android's Move consent keeps the pending plan for the recreated Activity.
+    retained: DeclutterFilingRetention =
+        androidx.lifecycle.viewmodel.compose.viewModel<GalleryViewModel>().rotation.declutterFiling,
     deckOpen: () -> Boolean
 ): DeclutterFilingFlow {
     val context = LocalContext.current
-    val flow = remember(context, scope) {
+    val flow = remember(context, scope, retained) {
         DeclutterFilingFlow(context, scope, SharedPreferencesRecentFolderStore(
-            context.getSharedPreferences("atlas_recent_folders", Context.MODE_PRIVATE)))
+            context.getSharedPreferences("atlas_recent_folders", Context.MODE_PRIVATE)), retained)
     }
     val currentDeckOpen by rememberUpdatedState(deckOpen)
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {

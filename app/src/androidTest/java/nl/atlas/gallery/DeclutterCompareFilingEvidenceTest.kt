@@ -160,7 +160,7 @@ class DeclutterCompareFilingEvidenceTest {
             var flow: DeclutterFilingFlow? = null
             compose.setContent {
                 val scope = rememberCoroutineScope()
-                flow = rememberDeclutterFilingFlow(scope, refresh = {}) { true }
+                flow = rememberDeclutterFilingFlow(scope, refresh = {}, retained = DeclutterFilingRetention()) { true }
                 Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing))
             }
             compose.runOnIdle { flow!!.file(record, AlbumTransferMode.COPY, target, accessCurrent = true) }

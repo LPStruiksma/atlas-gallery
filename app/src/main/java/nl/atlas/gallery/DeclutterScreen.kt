@@ -769,7 +769,11 @@ private fun DeclutterReviewScreen(
             val compareItems = remember(state.uris, CatalogSourceKey(deck)) {
                 upcoming.map { deck[it] }
             }
-            val hint = remember(state.uris) { compareAdvisor.advise(state.uris) }
+            val hint = remember(state.uris) {
+                compareAdvisor.advise(state.uris).also {
+                    android.util.Log.i("ATLAS_DECLUTTER", "compare hint for ${state.uris.size} items: $it")
+                }
+            }
             DeclutterCompareBody(
                 items = compareItems,
                 state = state,

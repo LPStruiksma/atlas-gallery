@@ -145,8 +145,8 @@ Compare mode and recent-album filing remain outside #942.
   by one** (or Back) decides nothing.
 - **Best-shot suggestion:** shown only from a verified, calibrated quality
   score. ATLAS ships none yet (the conservative keeper's thresholds are
-  provisional), so the screen says *No suggestion · tap the photos you want to
-  keep*. A calibrated advisor's abstention keeps its exact reason.
+  provisional), so the screen says *No suggestion (quality score not calibrated) · tap the photos you want to
+  keep*, with the reason in brackets ("quality score not calibrated"). A calibrated advisor's abstention keeps its exact reason.
 - **File to folder** opens a panel under the card: up to four folders (the
   ones most recently filed to, by any Copy or Move, then the folders with the
   newest photos; never the card's own folder), **Move**, **Copy** and **More
