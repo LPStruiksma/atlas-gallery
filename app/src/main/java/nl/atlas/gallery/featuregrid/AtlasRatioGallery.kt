@@ -382,6 +382,25 @@ fun AtlasRatioGallery(
                     anchor.fractionX, anchor.fractionY, focus, baseRect, dayPlans.toMap())
             }
             val crossNow = dayCross
+            // The final day step is deliberately built from the same closed-form
+            // geometry as the real seven-column host.  It is a cache-only still
+            // layer: no LazyGrid and, importantly, no decode is started here.
+            val boundaryGrid = remember(crossNow, widthPx, heightPx, gapPx, items.size) {
+                crossNow?.takeIf { it.baseLevel == DAY_CROSS_LAST &&
+                    items.getOrNull(it.anchorIndex)?.uri == it.anchorKey }?.let { c ->
+                    val inset = with(density) { 3.dp.roundToPx() }
+                    val columns = GridDensity.SMALL.columns
+                    val geometry = UniformGridLevel(items.size,
+                        composeGridColumnSlots((widthPx - inset * 2).coerceAtLeast(0), gapPx, columns),
+                        gapPx, inset, heightPx, 0)
+                    runCatching {
+                        val target = geometry.target(c.anchorIndex, c.fractionY, c.focus.y)
+                        val top = geometry.scrollTopFor(target)
+                        DayGridBoundaryGhost(target, geometry.visibleCells(top),
+                            geometry.anchorRect(c.anchorIndex, top))
+                    }.getOrNull()
+                }
+            }
             val crossPair by remember {
                 derivedStateOf {
                     if (dayCross == null) null else dayCrossFrame(dayCrossPos.floatValue).let { it.lower to it.upper }
@@ -408,6 +427,13 @@ fun AtlasRatioGallery(
                     ?: scaleRectAbout(c.baseAnchor, c.focus, CROSS_STOP_ZOOM.pow((c.baseLevel - level).toFloat()))
             fun dayDrawable(c: DayCrossPinch, level: Int) = level == c.baseLevel || dayGhosts.containsKey(level)
             fun dayLook(c: DayCrossPinch, level: Int, v: Float): CrossLayerLook? {
+                if (v > DAY_CROSS_LAST && c.baseLevel == DAY_CROSS_LAST && boundaryGrid != null) {
+                    val frame = dayGridBoundaryFrame(v - DAY_CROSS_LAST, c.baseAnchor,
+                        boundaryGrid.anchor, widthPx.toFloat()) {
+                        AtlasMotion.SineInOut80.transform(it)
+                    }
+                    return if (level == DAY_CROSS_LAST) CrossLayerLook(frame.dayAlpha, false) else null
+                }
                 val frame = dayCrossFrame(v)
                 val lowerOk = dayDrawable(c, frame.lower)
                 val upperOk = dayDrawable(c, frame.upper)
@@ -421,6 +447,12 @@ fun AtlasRatioGallery(
                 }
             }
             fun dayAnchorNow(c: DayCrossPinch, v: Float): Rect {
+                if (v > DAY_CROSS_LAST && c.baseLevel == DAY_CROSS_LAST && boundaryGrid != null) {
+                    return dayGridBoundaryFrame(v - DAY_CROSS_LAST, c.baseAnchor,
+                        boundaryGrid.anchor, widthPx.toFloat()) {
+                        AtlasMotion.SineInOut80.transform(it)
+                    }.anchor
+                }
                 val at = crossAnchorAt(dayCrossFrame(v), { dayRest(c, it) }, c.focus)
                 // FEEL-1 (#1803): spreading past the largest level gives with
                 // resistance, then settles back; past MEDIUM the grid follows.
@@ -433,6 +465,12 @@ fun AtlasRatioGallery(
                 poseOnto(dayRest(c, level), dayAnchorNow(c, v))
             // A heading fades over its half of the step only (brief rev 2 item 5).
             fun dayHeaderAlpha(c: DayCrossPinch, level: Int, v: Float): Float {
+                if (v > DAY_CROSS_LAST && level == DAY_CROSS_LAST && boundaryGrid != null) {
+                    return dayGridBoundaryFrame(v - DAY_CROSS_LAST, c.baseAnchor,
+                        boundaryGrid.anchor, widthPx.toFloat()) {
+                        AtlasMotion.SineInOut80.transform(it)
+                    }.dayHeaderAlpha
+                }
                 val frame = dayCrossFrame(v)
                 if (frame.lower == frame.upper) return 1f
                 val f = frame.fraction
@@ -486,6 +524,30 @@ fun AtlasRatioGallery(
                     if (dayCross === c) finishDayCross(c, target)
                 }
             }
+            fun settleIntoGrid(next: GalleryZoomStop, focus: Offset) {
+                val c = dayCross
+                if (c == null || boundaryGrid == null) {
+                    requestCompact(next, focus.x, focus.y)
+                    dayCross = null
+                    return
+                }
+                c.settling = true
+                val from = dayCrossPos.floatValue
+                val to = (DAY_CROSS_LAST + 1).toFloat()
+                val ms = if (reduceMotion) 0 else crossSettleMillis(from, to,
+                    AtlasMotion.PINCH_SETTLE_MS, AtlasMotion.PINCH_SETTLE_MIN_MS)
+                pinchJob[0]?.cancel()
+                pinchJob[0] = pinchScope.launch {
+                    if (ms > 0) animate(0f, 1f, animationSpec = AtlasMotion.layout(ms)) { t, _ ->
+                        dayCrossPos.floatValue = from + (to - from) * t
+                    }
+                    dayCrossPos.floatValue = to
+                    // The parent records the focal URI/finger and mounts the destination;
+                    // HoldLeavingScreen keeps these rows until its scroll is committed.
+                    requestCompact(next, focus.x, focus.y)
+                    if (dayCross === c) dayCross = null
+                }
+            }
             // The committed stop is composed with its plan: scroll it before its
             // first measure, then drop the layers (the list draws the same picture).
             val commit = dayCommit
@@ -527,9 +589,7 @@ fun AtlasRatioGallery(
                         val drawn = if (c != null) dayAnchorNow(c, dayCrossPos.floatValue).height
                             else options.targetRowHeightPx.toFloat()
                         ZoomEntryHandoff.offer(false, catalogueEpoch, drawn, focus)
-                        requestCompact(next, focus.x, focus.y)
-                        pinchJob[0]?.cancel()
-                        dayCross = null
+                        settleIntoGrid(next, focus)
                     }
                 })
             else if (onCompactGridRequested != null) pinch.Bind(GalleryPinchCallbacks(newTracker = { slop ->
@@ -827,6 +887,35 @@ fun AtlasRatioGallery(
                             alpha = dayLook(crossNow, level, v)?.alpha ?: 0f
                         })
                 }
+            }
+            // MEDIUM -> SMALL is a true mixed-layout frame: the real day rows
+            // above and the real seven-column rest geometry below coexist for
+            // every boundary sample. PinchCrossLayer only consults the warm cache.
+            if (crossNow != null && boundaryGrid != null &&
+                dayCrossPos.floatValue > DAY_CROSS_LAST) {
+                val mediaAt = remember(items) { { slot: Int -> items.getOrNull(slot) } }
+                val candidates = remember(boundaryGrid, crossNow) {
+                    dayCrossCandidatePixels(boundaryGrid.cells,
+                        crossNow.basePlan.dayCrossVisibleCells(
+                            crossNow.basePlan.scrollTopFor(state.firstVisibleItemIndex,
+                                state.firstVisibleItemScrollOffset), heightPx))
+                }
+                PinchCrossLayer(boundaryGrid.cells, mediaAt, { null }, candidates,
+                    selectedMediaUris, selectedMediaUris != null && onMediaToggle != null,
+                    motion = { dayCrossPos.floatValue },
+                    modifier = Modifier.fillMaxSize().clipToBounds().graphicsLayer {
+                        val frame = dayGridBoundaryFrame(
+                            dayCrossPos.floatValue - DAY_CROSS_LAST, crossNow.baseAnchor,
+                            boundaryGrid.anchor, widthPx.toFloat()) {
+                            AtlasMotion.SineInOut80.transform(it)
+                        }
+                        transformOrigin = TransformOrigin(0f, 0f)
+                        scaleX = frame.gridPose.scale
+                        scaleY = frame.gridPose.scale
+                        translationX = frame.gridPose.translationX
+                        translationY = frame.gridPose.translationY
+                        alpha = frame.gridAlpha
+                    })
             }
             // BRAND-L8: fast scroll and the held sphere work the same as on the squares.
             if (dayMode && ready.rows.size > 1) {

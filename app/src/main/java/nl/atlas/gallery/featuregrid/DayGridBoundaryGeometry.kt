@@ -24,6 +24,13 @@ internal data class DayGridBoundaryFrame(
     val gridHeaderAlpha: Float
 )
 
+/** Seven-column still geometry paired with the mounted MEDIUM day rows. */
+internal data class DayGridBoundaryGhost(
+    val target: TimelineScrollTarget,
+    val cells: List<CrossCell>,
+    val anchor: Rect
+)
+
 /**
  * Produces one continuous frame from the two real rest geometries. The
  * interpolated anchor is horizontally clamped as a whole, so an edge-column
