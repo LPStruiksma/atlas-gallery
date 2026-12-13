@@ -3,52 +3,100 @@ package nl.atlas.gallery.featuremedia
 /** The byte range occupied by the video embedded in a motion photo. */
 data class MotionVideoRange(val offset: Long, val length: Long)
 
+/** A diagnostic-preserving form of motion-photo detection. */
+sealed interface MotionPhotoDetectionResult {
+    data class Found(val range: MotionVideoRange) : MotionPhotoDetectionResult
+    data object NotFound : MotionPhotoDetectionResult
+    data class Failure(val cause: Throwable) : MotionPhotoDetectionResult
+}
+
 /**
  * Finds the video appended to a motion photo using only metadata in the supplied file head.
  * This class deliberately has no file or Android dependencies so callers retain control over I/O.
  */
 object MotionPhotoDetector {
     private const val SAMSUNG_MARKER = "MotionPhoto_Data"
+    private const val CAMERA_NS = "http://ns.google.com/photos/1.0/camera/"
+    private const val CONTAINER_NS = "http://ns.google.com/photos/1.0/container/"
+    private const val ITEM_NS = "http://ns.google.com/photos/1.0/container/item/"
 
-    fun detect(head: ByteArray, totalLength: Long): MotionVideoRange? {
-        if (totalLength <= 0L) return null
-        return runCatching {
+    fun detect(head: ByteArray, totalLength: Long): MotionVideoRange? =
+        when (val result = detectWithDiagnostics(head, totalLength)) {
+            is MotionPhotoDetectionResult.Found -> result.range
+            MotionPhotoDetectionResult.NotFound, is MotionPhotoDetectionResult.Failure -> null
+        }
+
+    /**
+     * Detects a range while retaining the original exception and stack trace when parsing fails.
+     * [detect] remains the convenience API for callers that only distinguish found/not-found.
+     */
+    fun detectWithDiagnostics(head: ByteArray, totalLength: Long): MotionPhotoDetectionResult {
+        if (totalLength <= 0L) return MotionPhotoDetectionResult.NotFound
+        return try {
             val text = head.toString(Charsets.ISO_8859_1)
-            detectXmp(text, totalLength) ?: detectSamsung(head, totalLength)
-        }.getOrNull()
+            val range = detectXmp(text, totalLength) ?: detectSamsung(head, totalLength)
+            range?.let(MotionPhotoDetectionResult::Found) ?: MotionPhotoDetectionResult.NotFound
+        } catch (cause: Throwable) {
+            MotionPhotoDetectionResult.Failure(cause)
+        }
     }
 
     private fun detectXmp(text: String, totalLength: Long): MotionVideoRange? {
-        val xmpStart = listOf(text.indexOf("<x:xmpmeta"), text.indexOf("<rdf:RDF"))
-            .filter { it >= 0 }.minOrNull() ?: return null
-        val packetEnd = sequenceOf("</x:xmpmeta>", "</rdf:RDF>", "<?xpacket end=")
-            .map { text.indexOf(it, xmpStart) }.filter { it >= 0 }.minOrNull() ?: return null
-        val xmp = text.substring(xmpStart, packetEnd + 1)
+        val xmp = xmpPacket(text) ?: return null
+        val namespaces = namespaceBindings(xmp)
 
-        val microVideo = value(xmp, "GCamera:MicroVideo")
+        val microVideo = value(xmp, namespaces, CAMERA_NS, "MicroVideo")
         if (microVideo == "1") {
-            val offset = positiveLong(value(xmp, "GCamera:MicroVideoOffset"))
+            val offset = positiveLong(value(xmp, namespaces, CAMERA_NS, "MicroVideoOffset"))
             if (offset != null) return rangeFromEnd(totalLength, offset, offset)
         }
 
-        val item = Regex("<[^>]*Container:Item\\b[^>]*>", RegexOption.IGNORE_CASE)
+        val item = Regex("<([A-Za-z_][\\w.-]*):Item\\b[^>]*>", RegexOption.IGNORE_CASE)
             .findAll(xmp)
-            .firstOrNull { match -> value(match.value, "Item:Mime")?.equals("video/mp4", true) == true }
+            .filter { namespaces[it.groupValues[1]] == CONTAINER_NS }
+            .firstOrNull { match ->
+                value(match.value, namespaces, ITEM_NS, "Mime")?.equals("video/mp4", true) == true
+            }
             ?.value ?: return null
-        val length = positiveLong(value(item, "Item:Length")) ?: return null
-        val paddingText = value(item, "Item:Padding")
+        val length = positiveLong(value(item, namespaces, ITEM_NS, "Length")) ?: return null
+        val paddingText = value(item, namespaces, ITEM_NS, "Padding")
         val padding = if (paddingText == null) 0L else nonNegativeLong(paddingText) ?: return null
         if (padding > totalLength || length > totalLength - padding) return null
         return MotionVideoRange(totalLength - padding - length, length)
     }
 
-    private fun value(text: String, name: String): String? {
-        val escaped = Regex.escape(name)
-        val attribute = Regex("\\b$escaped\\s*=\\s*(['\"])(.*?)\\1", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-            .find(text)?.groupValues?.get(2)
-        if (attribute != null) return attribute.trim()
-        return Regex("<$escaped\\b[^>]*>\\s*([^<]*?)\\s*</$escaped\\s*>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-            .find(text)?.groupValues?.get(1)?.trim()
+    private fun xmpPacket(text: String): String? {
+        val opening = Regex("<([A-Za-z_][\\w.-]*:)?(xmpmeta|RDF)\\b", RegexOption.IGNORE_CASE)
+            .find(text) ?: return null
+        val prefix = opening.groupValues[1]
+        val localName = opening.groupValues[2]
+        val closing = Regex("</${Regex.escape(prefix + localName)}\\s*>", RegexOption.IGNORE_CASE)
+            .find(text, opening.range.first) ?: return null
+        return text.substring(opening.range.first, closing.range.last + 1)
+    }
+
+    private fun namespaceBindings(text: String): Map<String, String> =
+        Regex("\\bxmlns:([A-Za-z_][\\w.-]*)\\s*=\\s*(['\"])(.*?)\\2", RegexOption.IGNORE_CASE)
+            .findAll(text)
+            .associate { it.groupValues[1] to it.groupValues[3] }
+
+    private fun value(
+        text: String,
+        namespaces: Map<String, String>,
+        namespace: String,
+        localName: String,
+    ): String? {
+        val qualifiedNames = namespaces.filterValues { it == namespace }.keys
+            .map { "${Regex.escape(it)}:${Regex.escape(localName)}" }
+        for (name in qualifiedNames) {
+            val attribute = Regex("\\b$name\\s*=\\s*(['\"])(.*?)\\1", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+                .find(text)?.groupValues?.get(2)
+            if (attribute != null) return attribute.trim()
+            val element = Regex("<$name\\b[^>]*>\\s*([^<]*?)\\s*</$name\\s*>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+                .find(text)?.groupValues?.get(1)
+            if (element != null) return element.trim()
+        }
+        return null
     }
 
     private fun positiveLong(value: String?): Long? = value?.toLongOrNull()?.takeIf { it > 0L }
@@ -73,7 +121,15 @@ object MotionPhotoDetector {
             return MotionVideoRange(start, length)
         }
 
-        // Legacy fixtures store the appended trailer/video length immediately after the marker.
+        // Versionless Samsung files place the MP4 directly after the marker. Its range extends to EOF.
+        val firstBoxSize = head.uint32Be(after)
+        if (firstBoxSize != null && firstBoxSize >= 8L && head.matches(after + 4, "ftyp".toByteArray(Charsets.US_ASCII))) {
+            val length = totalLength - after
+            if (length <= 0L) return null
+            return MotionVideoRange(after.toLong(), length)
+        }
+
+        // Some older producers use an explicit trailer length after the marker.
         val bigEndian = head.uint32Be(after)
         val littleEndian = head.uint32Le(after)
         val length = sequenceOf(bigEndian, littleEndian).filterNotNull()
