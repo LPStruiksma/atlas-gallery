@@ -4920,6 +4920,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     photoPeople = detailsPhotoPeople,
                     onOpenDetailsFolder = ::openDetailsFolder,
                     onOpenDetailsDay = ::openDetailsDay,
+            onFileRenamed = { _, _ -> vm.refresh() },
                     // A same-spot viewer never chains to a further same-spot set.
                     sameSpot = if (layer.sameSpot) null else viewerSameSpot,
                     topLabel = if (!layer.sameSpot) null else { photo ->
@@ -5048,6 +5049,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             onViewerTimingUpdated = PerformanceSession::updateViewer,
             onOpenDetailsFolder = ::openDetailsFolder,
             onOpenDetailsDay = ::openDetailsDay,
+            onFileRenamed = { _, _ -> vm.refresh() },
             sameSpot = viewerSameSpot,
             // Trash went through Android's own consent dialog; only RESULT_OK lands here.
             // Drop the photo from this viewer and show its neighbour, like Samsung does.
