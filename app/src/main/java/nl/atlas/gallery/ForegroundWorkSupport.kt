@@ -36,7 +36,9 @@ internal object ForegroundWorkSupport {
 
     fun areNotificationsEnabled(context: Context): Boolean = try {
         notificationManager(context).areNotificationsEnabled()
-    } catch (_: RuntimeException) {
+    } catch (error: RuntimeException) {
+        // Keep the original failure in the log; callers only get the safe fallback.
+        Log.w("ForegroundWork", "Notification permission query failed", error)
         false
     }
 

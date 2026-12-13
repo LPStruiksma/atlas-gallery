@@ -130,20 +130,22 @@ class SpeedTestWorker(
             return@withContext Result.success()
         }
         val initial = SpeedTestNotificationState(preparing = true)
-        val fgError = ForegroundWorkSupport.tryStartForeground(
-            this@SpeedTestWorker,
-            NOTIFICATION_ID,
-            notification(initial),
-            TAG
-        )
-        SpeedTestSession.updateForegroundStatus(
-            runId = claimed.id,
-            notificationsEnabled = ForegroundWorkSupport.areNotificationsEnabled(applicationContext),
-            foregroundError = fgError
-        )
         var lastSentMs = SystemClock.elapsedRealtime()
         var lastState = initial
         try {
+            // Foreground promotion is inside the cleanup boundary: a Stop that cancels
+            // the worker while setForeground is suspended must still release the claim.
+            val fgError = ForegroundWorkSupport.tryStartForeground(
+                this@SpeedTestWorker,
+                NOTIFICATION_ID,
+                notification(initial),
+                TAG
+            )
+            SpeedTestSession.updateForegroundStatus(
+                runId = claimed.id,
+                notificationsEnabled = ForegroundWorkSupport.areNotificationsEnabled(applicationContext),
+                foregroundError = fgError
+            )
             SpeedTestSession.executeClaimedRun(
                 run = claimed,
                 isWorkerStopped = { isStopped },

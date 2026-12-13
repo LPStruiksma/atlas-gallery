@@ -163,21 +163,22 @@ class ManualPeopleScanWorker(
         host.markManualWorkerRunning(token)
 
         val initial = host.manualScanProgress()
-        val fgError = ForegroundWorkSupport.tryStartForeground(
-            this@ManualPeopleScanWorker,
-            NOTIFICATION_ID,
-            notification(initial),
-            TAG
-        )
-        host.setManualForegroundDiagnostic(
-            notificationsEnabled = ForegroundWorkSupport.areNotificationsEnabled(applicationContext),
-            foregroundError = fgError
-        )
-
         var stoppedFor: String? = null
         var lastSentMs = SystemClock.elapsedRealtime()
         var lastState = initial
         try {
+            // Foreground promotion is inside the cleanup boundary: a Stop that cancels
+            // the worker while setForeground is suspended must still end the manual scan.
+            val fgError = ForegroundWorkSupport.tryStartForeground(
+                this@ManualPeopleScanWorker,
+                NOTIFICATION_ID,
+                notification(initial),
+                TAG
+            )
+            host.setManualForegroundDiagnostic(
+                notificationsEnabled = ForegroundWorkSupport.areNotificationsEnabled(applicationContext),
+                foregroundError = fgError
+            )
             while (!isStopped && !host.isManualStopRequested(token) && host.manualScanActive(token)) {
                 val hold = host.manualHoldReason(token)
                 if (hold != null) {
