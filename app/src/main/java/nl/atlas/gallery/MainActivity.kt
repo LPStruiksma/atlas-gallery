@@ -4887,6 +4887,24 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 NativePersonAlbumRequest(person.person, person.name)))
         }
     }
+    // ORG-2 (#1568): viewer More → Add to album and Details "In albums". The
+    // same ledger actions as the selection pill: list rows only, files stay put.
+    // Its message line is drawn above the viewer, like Hide's (HIDE-1).
+    var viewerAlbumUri by rememberSaveable { mutableStateOf<String?>(null) }
+    val viewerAlbumResults = remember { SelectionResultMessages() }
+    val viewerAlbumActions = remember(vm) { AlbumActions(vm.collections, atlasScope, viewerAlbumResults) }
+    val latestViewerLibrary = rememberUpdatedState(media)
+    val viewerAlbums = remember(currentListAlbums) {
+        ViewerAlbums(
+            inAlbums = { record -> viewerAlbumLinks(currentListAlbums, record) },
+            onAddToAlbum = { record -> viewerAlbumUri = record.uri },
+            onOpenAlbum = { link -> openDetailsLayer(DetailsLayer.ListAlbum(link.uid)) })
+    }
+    // Leaving the viewer closes its Add sheet with no change.
+    LaunchedEffect(viewerUri == null) { if (viewerUri == null) viewerAlbumUri = null }
+    /** The one item the viewer's Add sheet is for, from the library now; null when it is gone. */
+    fun viewerAlbumRecords(uri: String): () -> List<MediaRecord>? =
+        { latestViewerLibrary.value.firstOrNull { it.uri == uri }?.let(::listOf) }
     // SAME-SPOT (#1774): "You stood here before". Photo positions are read on
     // this phone (ACCESS_MEDIA_LOCATION, #1460) and a visit opens as a layer
     // above the viewer, so Back returns to the photo as it was.
@@ -4921,6 +4939,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     layer.items, layer.uri,
                     videoAutoplay = viewerVideoAutoplay,
                     photoPeople = detailsPhotoPeople,
+                    albums = viewerAlbums,
                     onOpenDetailsFolder = ::openDetailsFolder,
                     onOpenDetailsDay = ::openDetailsDay,
             onFileRenamed = { _, _ -> vm.refresh() },
@@ -4985,6 +5004,33 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 onOpen = { item -> openPhoto(items, item) },
                                 state = rows, catalogueEpoch = viewerAccessEpoch,
                                 modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+            is DetailsLayer.ListAlbum -> {
+                // ORG-2 (#1568): the album opened from "In albums". A deleted
+                // album leaves the stack; a snapshot being recomputed shows busy.
+                if (listAlbums.none { it.uid == layer.uid }) {
+                    LaunchedEffect(layer) { detailsLayers = detailsLayers.filterNot { it == layer } }
+                } else {
+                    val entry = currentListAlbums.firstOrNull { it.uid == layer.uid }
+                    val items = entry?.shown.orEmpty()
+                    val gridState = rememberLazyGridState()
+                    AtlasPhoneThemeLayer(phoneDark, darkBars = barsDark) {
+                        Column(Modifier.fillMaxSize().background(DeepBg)
+                            .windowInsetsPadding(WindowInsets.safeDrawing)
+                            .testTag("atlas-details-list-album")) {
+                            AtlasGalleryHeader(
+                                title = entry?.title ?: listAlbums.first { it.uid == layer.uid }.title,
+                                subtitle = if (entry == null) "Loading…"
+                                    else albumCountWords(entry.photoCount, entry.videoCount),
+                                onBack = { detailsLayers = detailsLayers.popDetailsLayer() },
+                                backDescription = "Back")
+                            AtlasFeatureGrid(
+                                items = items, state = gridState, busy = entry == null,
+                                onOpen = { item -> openPhoto(items, item) },
+                                viewKey = "photos", catalogueEpoch = viewerAccessEpoch)
                         }
                     }
                 }
@@ -5054,6 +5100,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             onOpenDetailsDay = ::openDetailsDay,
             onFileRenamed = { _, _ -> vm.refresh() },
             sameSpot = viewerSameSpot,
+            albums = viewerAlbums,
             // Trash went through Android's own consent dialog; only RESULT_OK lands here.
             // Drop the photo from this viewer and show its neighbour, like Samsung does.
             onTrashed = { gone ->
@@ -5232,6 +5279,26 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
       }
       HiddenUndoSnackbarHost(hiddenResults,
           Modifier.align(Alignment.BottomCenter).padding(bottom = 188.dp))
+      // ORG-2 (#1568): "Added 1 to Honeymoon" with Undo, above the filmstrip.
+      SelectionResultSnackbarHost(viewerAlbumResults,
+          Modifier.align(Alignment.BottomCenter).padding(bottom = 188.dp))
+      viewerAlbumUri?.let { uri ->
+          AddToAlbumSheet(
+              albums = currentListAlbums,
+              existing = currentListAlbums.map { it.collection },
+              onAdd = { entry ->
+                  viewerAlbumUri = null
+                  viewerAlbumActions.add(entry, viewerAlbumRecords(uri))
+              },
+              onCreate = { name ->
+                  viewerAlbumUri = null
+                  viewerAlbumActions.create(name, viewerAlbumRecords(uri))
+              },
+              // Move and Copy to folder stay on the selection's own picker for now.
+              onMoveToFolder = null, onCopyToFolder = null,
+              onDismiss = { viewerAlbumUri = null }
+          )
+      }
       // #1649: person-page lines from a Details layer, above every layer.
       SelectionResultSnackbarHost(detailsPersonResults,
           Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
