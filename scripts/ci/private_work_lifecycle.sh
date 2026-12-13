@@ -204,9 +204,12 @@ pw_route() {
   local resume_out resume_ok=0
   resume_out="$(adb shell am task focus "$task_before" 2>&1)" && resume_ok=1
   echo "PRIV-3 $kind: am task focus $task_before -> ok=$resume_ok: $resume_out"
-  if [[ "$resume_ok" != 1 ]] || grep -qi "unknown command\|^error" <<<"$resume_out"; then
+  # CI run 49043505522: `am task focus` printed "Setting focus to task N" but never restarted
+  # the dead process (launcher stayed on screen). Only a restarted process counts as resumed.
+  for _ in $(seq 1 10); do [[ -n "$(pw_pid)" ]] && break; sleep 0.5; done
+  if [[ -z "$(pw_pid)" ]]; then
     resume_out="$(adb shell monkey -p "$pw_pkg" -c android.intent.category.LAUNCHER 1 2>&1)" ||
-      { pw_fail "$kind: could not resume saved task $task_before (am task focus refused, monkey fallback failed: $resume_out)"; return 1; }
+      { pw_fail "$kind: could not resume saved task $task_before (am task focus did not restart the app, monkey fallback failed: $resume_out)"; return 1; }
     echo "PRIV-3 $kind: launcher fallback: $resume_out"
   fi
   pw_wait_tag "$flow_tag" 90 >/dev/null || { pw_fail "$kind: saved route not restored after process death"; return 1; }
