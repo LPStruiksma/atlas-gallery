@@ -125,6 +125,20 @@ pw_fail() {
   return 1
 }
 
+# The seeded rows belong to the app under test; `pm clear` (done by every route journey) drops that
+# ownership, after which the in-app cleanup deletes nothing and returns without error. CI run
+# 49048131125 left album ATLAS-PRIV3-Driver behind, and the later BRAND-L2 200% capture then had
+# one more album row, pushing People under the navigation bar. The shell may delete any row.
+pw_media_cleanup() {
+  local rows
+  adb shell content delete --uri content://media/external/images/media \
+    --where "relative_path LIKE 'Pictures/ATLAS-PRIV3-Driver/%'" 2>&1 | sed 's/^/PRIV-3 media cleanup: /' || true
+  rows="$(adb shell content query --uri content://media/external/images/media --projection _id \
+    --where "relative_path LIKE 'Pictures/ATLAS-PRIV3-Driver/%'" 2>&1 | tr -d '\r' | grep -c '^Row:' || true)"
+  echo "PRIV-3 media cleanup: ${rows:-0} synthetic driver rows left"
+  [[ "${rows:-0}" == 0 ]] || { echo "::error::PRIV-3 left $rows synthetic rows in Pictures/ATLAS-PRIV3-Driver"; return 1; }
+}
+
 pw_phase() { # seed | cleanup
   local out="/tmp/atlas-priv3-$1.txt"
   adb shell am instrument -w -r -e atlasPrivPhase "$1" \
@@ -300,7 +314,9 @@ private_work_lifecycle() {
   if [[ "$status" == 0 ]]; then pw_route ai || status=1; fi
   if [[ "$status" == 0 ]]; then pw_route swap || status=1; fi
   pw_phase cleanup || status=1
+  pw_media_cleanup || status=1
   adb shell pm clear "$pw_pkg"
   if [[ "$status" == 0 ]]; then pw_avatar_grant_loss || status=1; fi
+  pw_media_cleanup || status=1
   [[ "$status" == 0 ]] || { echo "::error::PRIV-3 saved-task process-death / grant-loss phases failed"; return 1; }
 }
