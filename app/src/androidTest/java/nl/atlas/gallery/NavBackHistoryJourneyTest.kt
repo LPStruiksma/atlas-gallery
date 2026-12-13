@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
@@ -28,7 +29,12 @@ import org.junit.runner.RunWith
  * landing, then Pictures (Done 7). Invented, deleted MediaStore pictures only.
  */
 @RunWith(AndroidJUnit4::class)
-class NavBackHistoryJourneyTest {
+class NavBackHistoryJourneyTest : NavBackHistoryJourney(dark = false)
+
+@RunWith(AndroidJUnit4::class)
+class NavBackHistoryDarkJourneyTest : NavBackHistoryJourney(dark = true)
+
+abstract class NavBackHistoryJourney(private val dark: Boolean) {
     private val fixtures = SyntheticHeaderFixtures(
         sizes = List(4) { 120 to 90 },
         folderOf = { "ATLAS-Nav-1808" },
@@ -37,7 +43,7 @@ class NavBackHistoryJourneyTest {
     private val compose = createAndroidComposeRule<MainActivity>()
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
-        .around(fixtures).around(compose)
+        .around(DisplayPrefsRule(dark)).around(fixtures).around(compose)
 
     private val albumCard = hasTestTag("atlas-album-card") and hasText("ATLAS-Nav-1808", substring = true)
 
@@ -59,13 +65,14 @@ class NavBackHistoryJourneyTest {
         awaitAlbumOpen()
         // Done 5: a Collections album lights Collections, not Pictures.
         compose.onNodeWithTag("atlas-nav-albums").assertIsSelected()
-        saveUiEvidence("nav-1808-collections-album.png")
+        saveUiEvidence(if (dark) "nav-1884-collections-album-dark.png"
+            else "nav-1808-collections-album.png")
 
         compose.tap(hasTestTag("atlas-search-expand"))
         compose.waitForNode(hasTestTag("atlas-search-scope-library"))
         compose.tap(hasTestTag("atlas-search-scope-library"))
         compose.awaitThat("Search is the current place") { selected("atlas-nav-search") }
-        saveUiEvidence("nav-1808-whole-library.png")
+        if (!dark) saveUiEvidence("nav-1808-whole-library.png")
         if (recreate != Recreate.NONE) {
             // Process death keeps only saved state: drop the ViewModel first.
             if (recreate == Recreate.PROCESS) compose.activityRule.scenario.onActivity { it.viewModelStore.clear() }
@@ -81,7 +88,7 @@ class NavBackHistoryJourneyTest {
             Recreate.ROTATION -> "-recreated"
             Recreate.PROCESS -> "-restored"
         }
-        saveUiEvidence("nav-1808-back-to-album$suffix.png")
+        if (!dark) saveUiEvidence("nav-1808-back-to-album$suffix.png")
 
         systemBack()
         compose.waitForNode(albumCard)
