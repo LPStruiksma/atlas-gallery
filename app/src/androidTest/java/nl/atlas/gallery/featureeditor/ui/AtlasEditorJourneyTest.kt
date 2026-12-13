@@ -365,6 +365,9 @@ class AtlasEditorJourneyTest {
             if (button != null) {
                 tried += "click '${button.text}' (${button.viewIdResourceName})"
                 button.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
+                // Done: run 49067671228 showed a Back sent after this click lands in Atlas (focus
+                // lags the dialog closing) and dismisses the very state the test checks.
+                return tried
             } else {
                 tried += "back (nodes: ${nodes.mapNotNull { it.text?.toString() }.filter { it.isNotBlank() }})"
                 shell("input keyevent 4")
