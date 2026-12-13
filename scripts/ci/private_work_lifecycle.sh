@@ -196,22 +196,21 @@ pw_route() {
   # task (which loses MainActivity saved state and makes the sweep delete live work).
   # The task is still recorded after a background SIGKILL; moving it to front
   # recreates its top Activity with the retained saved-instance-state Bundle.
-  # `am task move-to-front` does not exist on the API 35 emulator (CI run 49041804607:
-  # "Error: unknown command 'move-to-front'"). `am task focus` is the shell's own
-  # focus-this-task command; it restarts the dead process and recreates the task's top
-  # Activity from its saved state. If that is refused, the launcher intent is the
-  # fallback: the same-task and pid-changed checks below still decide the result.
-  local resume_out resume_ok=0
-  resume_out="$(adb shell am task focus "$task_before" 2>&1)" && resume_ok=1
-  echo "PRIV-3 $kind: am task focus $task_before -> ok=$resume_ok: $resume_out"
-  # CI run 49043505522: `am task focus` printed "Setting focus to task N" but never restarted
-  # the dead process (launcher stayed on screen). Only a restarted process counts as resumed.
-  for _ in $(seq 1 10); do [[ -n "$(pw_pid)" ]] && break; sleep 0.5; done
-  if [[ -z "$(pw_pid)" ]]; then
-    resume_out="$(adb shell monkey -p "$pw_pkg" -c android.intent.category.LAUNCHER 1 2>&1)" ||
-      { pw_fail "$kind: could not resume saved task $task_before (am task focus did not restart the app, monkey fallback failed: $resume_out)"; return 1; }
-    echo "PRIV-3 $kind: launcher fallback: $resume_out"
-  fi
+  # `am task move-to-front` is not an am command on the API 35 emulator (CI run 49041804607),
+  # `am task focus` is accepted but never restarts the dead process (49043505522), and
+  # `monkey -p ... LAUNCHER` starts a fresh task whose empty state makes the sweep delete the
+  # live folder (49044914886: sweep deleted=[atlas-ai-edit/<live session>]). Resume the way
+  # the launcher does: start the task's own MAIN/LAUNCHER root intent (component resolved
+  # from the package, flags NEW_TASK|RESET_TASK_IF_NEEDED = the launcher's 0x10200000). An
+  # intent equal to the task's base intent brings that task to front and recreates its top
+  # Activity from the saved-instance-state Bundle. The same-task check below decides.
+  local component resume_out
+  component="$(adb shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER "$pw_pkg" 2>&1 | tr -d '\r' | tail -1)"
+  echo "PRIV-3 $kind: launcher component='$component'"
+  [[ "$component" == */* ]] || { pw_fail "$kind: could not resolve the launcher activity of $pw_pkg ($component)"; return 1; }
+  resume_out="$(adb shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n "$component" 2>&1)" ||
+    { pw_fail "$kind: could not resume saved task $task_before ($resume_out)"; return 1; }
+  echo "PRIV-3 $kind: resume start -> $resume_out"
   pw_wait_tag "$flow_tag" 90 >/dev/null || { pw_fail "$kind: saved route not restored after process death"; return 1; }
   pid_after="$(pw_pid)"; task_after="$(pw_task)"
   echo "PRIV-3 $kind: after resume pid=$pid_after task=$task_after"
