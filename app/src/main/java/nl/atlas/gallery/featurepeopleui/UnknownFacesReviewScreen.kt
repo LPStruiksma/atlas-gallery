@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -560,19 +561,25 @@ internal fun UnknownGroupFacesPage(
                 }
             }
         ) {
-            Box(Modifier.padding(horizontal = 20.dp, vertical = 14.dp).fillMaxWidth().height(heroHeight)
-                .clip(RoundedCornerShape(8.dp)).testTag("atlas-all-faces-hero"),
-                contentAlignment = Alignment.Center) {
-                preview(group.members[index])
-            }
-            Text("Face ${index + 1} of ${group.members.size}", color = c.inkSecondary,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(horizontal = 20.dp))
             LazyVerticalGrid(columns = GridCells.Adaptive(72.dp),
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxSize().testTag("atlas-all-faces-grid")) {
+                // The hero and its caption scroll with the grid, so a short (landscape)
+                // viewport always leaves every face reachable.
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Column {
+                        Box(Modifier.fillMaxWidth().height(heroHeight)
+                            .clip(RoundedCornerShape(8.dp)).testTag("atlas-all-faces-hero"),
+                            contentAlignment = Alignment.Center) {
+                            preview(group.members[index])
+                        }
+                        Text("Face ${index + 1} of ${group.members.size}", color = c.inkSecondary,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(top = 6.dp, bottom = 4.dp))
+                    }
+                }
                 gridItemsIndexed(group.members) { i, face ->
                     val on = i == index
                     Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(6.dp))

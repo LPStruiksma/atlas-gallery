@@ -3,6 +3,9 @@ package nl.atlas.gallery
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -77,6 +80,13 @@ class One14aIdentityJvmScreenshotTest {
             shots += jvmScreenshot("one14a-faces-many-$pct") {
                 Phone(scale) { UnknownGroupFacesPage(big, { Portrait(it) }, {}) }
             }
+        }
+        // Short viewport (a landscape phone is ~360 dp tall): the faces must stay reachable.
+        shots += jvmScreenshot("one14a-faces-short") {
+            Phone(1f) { Box(Modifier.fillMaxWidth().height(360.dp)) { UnknownGroupFacesPage(group, { Portrait(it) }, {}) } }
+        }
+        shots += jvmScreenshot("one14a-cover-photo-short") {
+            Phone(1f) { Box(Modifier.fillMaxWidth().height(360.dp)) { PersonCoverPage(faces, faces[2].localHex, { Portrait(it) }, {}, {}, {}, "Mila") } }
         }
         shots.forEach { assertTrue(it.light.exists() && it.dark.exists()) }
     }

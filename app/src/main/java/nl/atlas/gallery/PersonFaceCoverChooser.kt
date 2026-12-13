@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -118,29 +119,33 @@ internal fun PersonCoverPage(
             }
         ) {
             val current = faces.firstOrNull { it.localHex == selectedUid }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Box(Modifier.size(72.dp).clip(RoundedCornerShape(8.dp)).testTag("atlas-person-cover-current"),
-                    contentAlignment = Alignment.Center) {
-                    if (current != null) portrait(current)
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(if (current != null) "Current cover" else "Automatic", color = c.inkSecondary,
-                        style = androidx.compose.material3.MaterialTheme.typography.labelLarge)
-                    if (selectedUid != null && onAutomatic != null) {
-                        TextButton(onClick = onAutomatic,
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-person-cover-automatic")) {
-                            Text("Use automatic", color = c.brandText)
-                        }
-                    }
-                }
-            }
             LazyVerticalGrid(columns = GridCells.Adaptive(96.dp),
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxSize().testTag("atlas-person-cover-grid")) {
+                // The current cover scrolls with the grid so a short (landscape) viewport
+                // always leaves candidate faces reachable.
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Box(Modifier.size(72.dp).clip(RoundedCornerShape(8.dp)).testTag("atlas-person-cover-current"),
+                            contentAlignment = Alignment.Center) {
+                            if (current != null) portrait(current)
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(if (current != null) "Current cover" else "Automatic", color = c.inkSecondary,
+                                style = androidx.compose.material3.MaterialTheme.typography.labelLarge)
+                            if (selectedUid != null && onAutomatic != null) {
+                                TextButton(onClick = onAutomatic,
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-person-cover-automatic")) {
+                                    Text("Use automatic", color = c.brandText)
+                                }
+                            }
+                        }
+                    }
+                }
                 itemsIndexed(faces, key = { _, face -> face.localHex }) { index, face ->
                     val selected = face.localHex == shownUid
                     Box(Modifier.aspectRatio(1f)
