@@ -718,7 +718,8 @@ internal fun NativePersonAlbumRoute(
                     if (cleared) choosingCover = false
                 }
             }) else null,
-            onDismiss = { choosingCover = false }
+            onDismiss = { choosingCover = false },
+            personName = request.name
         )
     }
 }

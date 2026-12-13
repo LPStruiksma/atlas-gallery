@@ -1,6 +1,24 @@
 package nl.atlas.gallery.featurepeopleui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import nl.atlas.gallery.featuredesign.AtlasSelectionSphere
+import nl.atlas.gallery.featuredesign.AtlasTaskPage
+import nl.atlas.gallery.featuredesign.atlasEditorialColors
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -492,25 +510,86 @@ private fun UnknownGroupHeader(
         }
     }
     if (showAll) {
-        AlertDialog(
-            onDismissRequest = { showAll = false },
-            title = { Text("All faces in this group") },
-            text = {
-                LazyColumn(Modifier.heightIn(max = 420.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(group.members) { index, face ->
-                        Row(verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Box(Modifier.size(56.dp)) { preview(face) }
-                            Text("Face ${index + 1} of ${group.members.size}")
+        UnknownGroupAllFacesPage(group, preview, onBack = { showAll = false })
+    }
+}
+
+/**
+ * ONE-14A (#1898): "See all faces" as an Editorial task page instead of a dialog. The
+ * chosen face is the hero, every member is a tile (held sphere on the one shown), and the
+ * existing "Who is this?" naming step stays the one action. Back and "Who is this?" both
+ * return to this exact group; nothing is named or changed here.
+ */
+@Composable
+private fun UnknownGroupAllFacesPage(
+    group: UnknownFaceCluster,
+    preview: @Composable (NativeFaceObservationId) -> Unit,
+    onBack: () -> Unit
+) {
+    Dialog(onDismissRequest = onBack, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        UnknownGroupFacesPage(group, preview, onBack)
+    }
+}
+
+/** The page itself, separate from its full-screen window so JVM renders can draw it. */
+@Composable
+internal fun UnknownGroupFacesPage(
+    group: UnknownFaceCluster,
+    preview: @Composable (NativeFaceObservationId) -> Unit,
+    onBack: () -> Unit
+) {
+    val c = atlasEditorialColors()
+    var selected by rememberSaveable(group) { mutableIntStateOf(0) }
+    val index = selected.coerceIn(0, group.members.lastIndex)
+    // At large font sizes the hero gives room to the text; the grid still scrolls.
+    val heroHeight = if (LocalDensity.current.fontScale >= 1.5f) 120.dp else 188.dp
+    run {
+        AtlasTaskPage(
+            title = "Faces",
+            sub = if (group.members.size == 1) "1 face in this group"
+                else "${group.members.size} faces in this group",
+            onBack = onBack,
+            backTag = "atlas-all-faces-back",
+            modifier = Modifier.testTag("atlas-all-faces-page"),
+            bottomBar = {
+                Button(onClick = onBack, shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = c.brandFill, contentColor = c.onBrand),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                        .testTag("atlas-all-faces-name")) {
+                    Text("Who is this?")
+                }
+            }
+        ) {
+            Box(Modifier.padding(horizontal = 20.dp, vertical = 14.dp).fillMaxWidth().height(heroHeight)
+                .clip(RoundedCornerShape(8.dp)).testTag("atlas-all-faces-hero"),
+                contentAlignment = Alignment.Center) {
+                preview(group.members[index])
+            }
+            Text("Face ${index + 1} of ${group.members.size}", color = c.inkSecondary,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 20.dp))
+            LazyVerticalGrid(columns = GridCells.Adaptive(72.dp),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxSize().testTag("atlas-all-faces-grid")) {
+                gridItemsIndexed(group.members) { i, face ->
+                    val on = i == index
+                    Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(6.dp))
+                        .then(if (on) Modifier.border(2.dp, c.brandFill, RoundedCornerShape(6.dp)) else Modifier)
+                        .clickable(role = Role.Button,
+                            onClickLabel = "Show face ${i + 1} of ${group.members.size}") { selected = i }
+                        .semantics { contentDescription = "Face ${i + 1} of ${group.members.size}" }
+                        .testTag("atlas-all-faces-tile-$i"),
+                        contentAlignment = Alignment.Center) {
+                        preview(face)
+                        if (on) Box(Modifier.align(Alignment.TopStart).padding(4.dp)) {
+                            AtlasSelectionSphere(size = 20.dp)
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showAll = false }) { Text("Done") }
             }
-        )
+        }
     }
 }
 

@@ -676,7 +676,21 @@ class PersonPageJourneyTest {
         compose.waitForNode(hasTestTag("atlas-person-cover-grid"), WAIT_MS, useUnmergedTree = true)
         compose.awaitScreenStill("person-cover-chooser-dark")
         saveUiEvidence("person-cover-chooser-dark.png")
+        // ONE-14A: picking only selects; Cancel leaves the cover unchanged...
         compose.tap(hasTestTag("atlas-person-cover-choice-1"))
+        compose.waitForNode(hasTestTag("atlas-person-cover-checked"), WAIT_MS, useUnmergedTree = true)
+        compose.awaitScreenStill("person-cover-picked-dark")
+        saveUiEvidence("person-cover-picked-dark.png")
+        compose.tap(hasTestTag("atlas-person-cover-cancel"))
+        compose.waitForIdle()
+        check(store.personCoverOverride(epoch, ada) == null) { "Cancel must not save a cover" }
+        compose.tap(hasTestTag("atlas-header-more"))
+        compose.waitForNode(hasTestTag("atlas-person-change-picture"), WAIT_MS, useUnmergedTree = true)
+        compose.tap(hasTestTag("atlas-person-change-picture"))
+        compose.waitForNode(hasTestTag("atlas-person-cover-grid"), WAIT_MS, useUnmergedTree = true)
+        // ...and "Use as cover photo" saves it.
+        compose.tap(hasTestTag("atlas-person-cover-choice-1"))
+        compose.tap(hasTestTag("atlas-person-cover-save"))
         compose.awaitThat("selected profile cover persisted", WAIT_MS) {
             store.personCoverOverride(epoch, ada) != null
         }
