@@ -4,6 +4,7 @@ import androidx.annotation.VisibleForTesting
 import nl.atlas.gallery.featureaiedit.provider.ImageEditProvider
 import nl.atlas.gallery.featureaiedit.provider.hosted.fal.FalModel
 import nl.atlas.gallery.featureaiedit.provider.hosted.gemini.GeminiModel
+import nl.atlas.gallery.featureaiedit.provider.selfhost.RunPodWorkflowCatalog
 import nl.atlas.gallery.featureaiedit.settings.HostedInputs
 import nl.atlas.gallery.featureaiedit.settings.ProviderKind
 import nl.atlas.gallery.featureaiedit.settings.ProviderProfile
@@ -41,6 +42,7 @@ object AiEditServices {
     fun serviceName(profile: ProviderProfile): String = when (profile.kind) {
         ProviderKind.GEMINI -> "Google Gemini"
         ProviderKind.FAL -> "fal.ai"
+        ProviderKind.RUNPOD -> "Your own GPU (RunPod)"
         ProviderKind.ATLAS_PROTOCOL -> profile.name
     }
 
@@ -48,6 +50,7 @@ object AiEditServices {
         ProviderKind.GEMINI -> (GeminiModel.CATALOG.firstOrNull { it.id == profile.modelId } ?: GeminiModel.DEFAULT).displayName
         ProviderKind.FAL -> FalModel.CATALOG.firstOrNull { it.endpoint == profile.modelId }?.displayName
             ?: profile.modelId?.ifBlank { null } ?: FalModel.DEFAULT.displayName
+        ProviderKind.RUNPOD -> RunPodWorkflowCatalog.displayName(profile.modelId)
         ProviderKind.ATLAS_PROTOCOL -> null
     }
 
@@ -55,6 +58,7 @@ object AiEditServices {
     fun pricingUrl(kind: ProviderKind): String? = when (kind) {
         ProviderKind.GEMINI -> "https://ai.google.dev/gemini-api/docs/pricing"
         ProviderKind.FAL -> "https://fal.ai/pricing"
+        ProviderKind.RUNPOD -> "https://docs.runpod.io/serverless/pricing"
         ProviderKind.ATLAS_PROTOCOL -> null
     }
 }

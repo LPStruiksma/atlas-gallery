@@ -58,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
@@ -72,6 +73,7 @@ import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.peopleScanLine
 import nl.atlas.gallery.peopleStatusLine
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.AtlasHeadline
 import nl.atlas.gallery.featuredesign.AtlasOrderDirection
 import nl.atlas.gallery.featuredesign.AtlasOrderKey
 import nl.atlas.gallery.featuredesign.AtlasOrderLine
@@ -155,6 +157,10 @@ fun PeopleHomeScreen(
     modifier: Modifier = Modifier,
     onStartDiscovery: (() -> Unit)? = null,
     onScanNow: (() -> Unit)? = null,
+    manualScanActive: Boolean = false,
+    manualScanStopping: Boolean = false,
+    manualNotificationDenied: Boolean = false,
+    onStopManualScan: (() -> Unit)? = null,
     onPauseDiscovery: (() -> Unit)? = null,
     onResumeDiscovery: (() -> Unit)? = null,
     onOpenReview: (() -> Unit)? = null,
@@ -279,6 +285,7 @@ fun PeopleHomeScreen(
     Column(modifier.fillMaxSize().testTag("atlas-people-screen")) {
         AtlasGalleryHeader(
             title = "People",
+            headline = AtlasHeadline.Page,
             menuItems = overflow,
             onOpenLibraryStatus = onOpenLibraryStatus,
             // SORT-UI #1797: the shared order line under the title, not a sheet.
@@ -293,7 +300,12 @@ fun PeopleHomeScreen(
         )
         if (restoring && tiles.isEmpty()) PeopleRestorationProgress()
         PeopleScanLine(discovery, locale,
-            onTurnOn = scan.start.takeIf { tiles.isNotEmpty() })
+            onTurnOn = scan.start.takeIf { tiles.isNotEmpty() },
+            manualScanActive = manualScanActive,
+            manualScanStopping = manualScanStopping,
+            manualNotificationDenied = manualNotificationDenied,
+            onStopManualScan = onStopManualScan
+        )
         if (restoring && tiles.isEmpty()) return@Column
         if (filteredTiles.isEmpty()) {
             if (tiles.isNotEmpty()) {
@@ -479,35 +491,79 @@ private fun peopleScanControls(
  * page has its own "Discover faces" button instead.
  */
 @Composable
-private fun PeopleScanLine(state: FaceDiscoveryUiState, locale: Locale, onTurnOn: (() -> Unit)?) {
-    val line = peopleScanLine(state, locale) ?: return
-    val off = state.statusNote == null && state.phase == FaceDiscoveryPhase.READY
+private fun PeopleScanLine(
+    state: FaceDiscoveryUiState,
+    locale: Locale,
+    onTurnOn: (() -> Unit)?,
+    manualScanActive: Boolean = false,
+    manualScanStopping: Boolean = false,
+    manualNotificationDenied: Boolean = false,
+    onStopManualScan: (() -> Unit)? = null
+) {
+    val line = when {
+        manualScanStopping -> "Stopping face scan"
+        else -> peopleScanLine(state, locale) ?: if (manualScanActive) "Preparing face scan" else return
+    }
+    val off = !manualScanActive && !manualScanStopping &&
+        state.statusNote == null && state.phase == FaceDiscoveryPhase.READY
     if (off && onTurnOn == null) return
-    val active = state.statusNote == null && (state.phase == FaceDiscoveryPhase.SCANNING ||
-        state.phase == FaceDiscoveryPhase.GROUPING)
-    Row(Modifier.fillMaxWidth().heightIn(min = 32.dp).semantics { stateDescription = line }
-        .padding(horizontal = 16.dp, vertical = 2.dp)
-        // "Off" is not scan progress, so it keeps its own tag.
-        .testTag(if (off) "atlas-people-scan-off" else "atlas-people-progress-line"),
-        verticalAlignment = Alignment.CenterVertically) {
-        if (active) {
-            val progress = if (state.phase == FaceDiscoveryPhase.GROUPING) null else state.progress
-            AtlasLoadingArc(progress, size = 28.dp, tag = "atlas-people-progress")
-            Spacer(Modifier.width(10.dp))
-        }
-        Text(line,
-            modifier = Modifier.weight(1f, fill = !off)
-                .semantics { stateDescription = line }.testTag("atlas-people-status"),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            // One line at 100% font; large text may take a second line
-            // rather than cut off the count.
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (off && onTurnOn != null) {
-            TextButton(onClick = onTurnOn,
-                modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-people-start")) {
-                Text("Turn on", style = MaterialTheme.typography.labelLarge)
+    val active = !manualScanStopping && state.statusNote == null &&
+        (state.phase == FaceDiscoveryPhase.SCANNING || state.phase == FaceDiscoveryPhase.GROUPING)
+    val showStop = manualScanActive && !manualScanStopping && onStopManualScan != null
+    val stackStop = showStop && LocalDensity.current.fontScale >= 1.5f
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().heightIn(min = if (showStop) 48.dp else 32.dp)
+            .semantics { stateDescription = line }
+            .padding(horizontal = 16.dp, vertical = 2.dp)
+            // "Off" is not scan progress, so it keeps its own tag.
+            .testTag(if (off) "atlas-people-scan-off" else "atlas-people-progress-line"),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (active) {
+                val progress = if (state.phase == FaceDiscoveryPhase.GROUPING) null else state.progress
+                AtlasLoadingArc(progress, size = 28.dp, tag = "atlas-people-progress")
+                Spacer(Modifier.width(10.dp))
             }
+            Text(line,
+                modifier = Modifier.weight(1f, fill = !off)
+                    .semantics { stateDescription = line }.testTag("atlas-people-status"),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                // One line at 100% font; large text may take a second line
+                // rather than cut off the count.
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (off && onTurnOn != null) {
+                TextButton(onClick = onTurnOn,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-people-start")) {
+                    Text("Turn on", style = MaterialTheme.typography.labelLarge)
+                }
+            } else if (showStop && !stackStop) {
+                TextButton(
+                    onClick = onStopManualScan!!,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-people-scan-stop")
+                ) {
+                    Text("Stop", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+        if (showStop && stackStop) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                TextButton(
+                    onClick = onStopManualScan!!,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-people-scan-stop")
+                ) {
+                    Text("Stop", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+        if (manualScanActive && manualNotificationDenied) {
+            Text(
+                "Notifications are off. Allow notifications so face scanning can stay active in the background.",
+                modifier = Modifier.fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 2.dp)
+                    .testTag("atlas-people-notification-denied"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
