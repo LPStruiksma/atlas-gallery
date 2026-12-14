@@ -11,10 +11,13 @@ import android.provider.MediaStore
 import androidx.work.WorkManager
 import java.io.File
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featureface.work.PeopleScanWorkScheduler
 import nl.atlas.gallery.featuremedia.MicroThumbnails
+import nl.atlas.gallery.featurepeople.attire.Whole1DiagnosticsRunner
+import nl.atlas.gallery.featurepeople.attire.Whole1Metrics
 import nl.atlas.gallery.featurepeople.identity.PeopleNumbers
 import nl.atlas.gallery.featurevisual.onnx.SiglipImageEmbedder
 import nl.atlas.gallery.featurevisual.onnx.SiglipModel
@@ -169,7 +172,37 @@ internal suspend fun captureAtlasDiagnostics(
     )
     // A grant that changed while scanning aggregate metadata must not export a
     // stale permission-scoped count. In that case restart without scoped data.
-    if (runCatching { readGalleryMediaGrant(context) }.getOrNull() != grantedAtStart) {
+    val grantStillValid = {
+        runCatching { readGalleryMediaGrant(context) }.getOrNull() == grantedAtStart
+    }
+    if (!grantStillValid()) {
+        return@withContext formatAtlasDiagnostics(snapshot.copy(
+            images = 0, videos = 0, mediaStoreImages = null, mediaStoreVideos = null,
+            volumes = 0, folders = 0, photoAccess = "NONE",
+            peoplePhase = "UNAVAILABLE", peopleEligible = 0, peopleProcessed = 0,
+            peopleFaces = null, peopleClusters = null, peopleDirty = null,
+            peoplePending = null, peopleOptIn = null, lastPublicationMs = null,
+            publicationDurationMs = null, visualOptIn = null,
+            visualDone = null, visualTotal = null, visualSkipped = null
+        )) + Whole1Metrics.formatLine(Whole1Metrics.empty("grant_changed")) + "\n"
+    }
+    // WHOLE-1 (#735): aggregate-only same-session attire measurement on confirmed faces.
+    val whole1 = try {
+        Whole1DiagnosticsRunner.measure(
+            context = context,
+            authorized = authorized,
+            grantCurrent = current,
+            peopleOptedIn = peopleDiagnostics?.optedIn,
+            grantStillCurrent = grantStillValid
+        )
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Throwable) {
+        Whole1Metrics.empty(
+            "unexpected_failure:${error.javaClass.simpleName}:${error.message ?: "no_message"}"
+        )
+    }
+    if (!grantStillValid()) {
         formatAtlasDiagnostics(snapshot.copy(
             images = 0, videos = 0, mediaStoreImages = null, mediaStoreVideos = null,
             volumes = 0, folders = 0, photoAccess = "NONE",
@@ -178,8 +211,8 @@ internal suspend fun captureAtlasDiagnostics(
             peoplePending = null, peopleOptIn = null, lastPublicationMs = null,
             publicationDurationMs = null, visualOptIn = null,
             visualDone = null, visualTotal = null, visualSkipped = null
-        ))
-    } else formatAtlasDiagnostics(snapshot)
+        )) + Whole1Metrics.formatLine(Whole1Metrics.empty("grant_changed")) + "\n"
+    } else formatAtlasDiagnostics(snapshot) + Whole1Metrics.formatLine(whole1) + "\n"
 }
 
 private fun queryUniqueWork(context: Context, name: String): AtlasWorkDiagnostic? =
