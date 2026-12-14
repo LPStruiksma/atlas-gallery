@@ -764,7 +764,9 @@ fun AtlasGalleryHeader(
                     modifier = Modifier.testTag("atlas-header-subtitle"),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    // Wrap to two lines at large font scale instead of
+                    // ellipsizing ("3 photos & vide…" at 200%).
+                    maxLines = if (LocalDensity.current.fontScale > 1.3f) 2 else 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }

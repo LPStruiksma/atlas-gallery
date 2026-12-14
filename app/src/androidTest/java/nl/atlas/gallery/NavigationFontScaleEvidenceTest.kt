@@ -18,6 +18,10 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.text.TextLayoutResult
+import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nl.atlas.gallery.featuredesign.AtlasDestination
 import nl.atlas.gallery.featuredesign.AtlasGalleryNavigation
@@ -117,6 +121,33 @@ class NavigationFontScaleEvidenceTest {
                 }
                 val state = if (choice == AtlasDestination.PHOTOS) "" else "-" + choice.name.lowercase()
                 saveUiEvidence("nav-413-font$suffix$state-${if (themeDark) "dark" else "light"}.png")
+            }
+        }
+    }
+
+    @Test fun headerSubtitleWrapsInsteadOfEllipsizingAt200PercentInBothThemes() {
+        var dark by mutableStateOf(false)
+        var title by mutableStateOf("Pictures")
+        val subtitle = "3 photos & videos"
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
+                AtlasGalleryTheme(dark = dark) {
+                    AtlasGalleryHeader(title = title, subtitle = subtitle)
+                }
+            }
+        }
+        for (themeDark in listOf(true, false)) {
+            for (tab in listOf("Pictures", "Collections", "Search")) {
+                compose.runOnIdle { dark = themeDark; title = tab }
+                compose.waitForIdle()
+                val node = compose.onNodeWithTag("atlas-header-subtitle", useUnmergedTree = true)
+                node.assertIsDisplayed()
+                val result = mutableListOf<TextLayoutResult>()
+                node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult]
+                    .action?.invoke(result)
+                assertTrue("subtitle ellipsized for $tab", result.none { it.hasVisualOverflow })
+                saveUiEvidence("header-$tab-font200-${if (themeDark) "dark" else "light"}.png")
             }
         }
     }
