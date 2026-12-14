@@ -75,6 +75,12 @@ class EditorialTokensTest {
         assertFalse(headlineFitsPage(titleWidthPx = 10, availablePx = 0))
     }
 
+    @Test fun aLandscapePhoneKeepsTheTitleInTheSlimBar() {
+        assertTrue(atlasShortWindow(384))   // S24+ landscape, 1080 px at 450 dpi
+        assertFalse(atlasShortWindow(832))  // S24+ portrait
+        assertFalse(atlasShortWindow(0))    // unknown: keep the headline
+    }
+
     /** Done 5: every text role on paper and on black, numbers printed for the PR. */
     @Test fun everyTextRoleMeetsFourPointFiveOnPaperAndOnBlack() {
         val rows = listOf(

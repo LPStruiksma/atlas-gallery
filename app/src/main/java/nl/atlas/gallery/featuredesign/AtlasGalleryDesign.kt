@@ -66,6 +66,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.core.view.WindowCompat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -756,7 +757,10 @@ fun AtlasGalleryHeader(
     }
     val searchSlot = remember { AtlasHeaderSearchSlot() }
     val searchBar = searchSlot.bar
-    val collapsed = LocalAtlasHeaderCollapsed.current
+    val scrolled = LocalAtlasHeaderCollapsed.current
+    // A short window (landscape phone) has no room for a magazine headline: the
+    // title stays in the slim bar there, as it does while the page is scrolled.
+    val collapsed = scrolled || atlasShortWindow(LocalConfiguration.current.screenHeightDp)
     val hasTitle = title.isNotBlank()
     val hasBlock = hasTitle || !subtitle.isNullOrBlank()
     Column(modifier.fillMaxWidth()) {
@@ -800,34 +804,36 @@ fun AtlasGalleryHeader(
         actions()
         if (overflow.isNotEmpty()) AtlasHeaderOverflow(overflow)
     }
-    if (searchBar == null && hasBlock) AnimatedVisibility(
-        visible = !collapsed,
-        enter = fadeIn(AtlasMotion.quickIn()) + expandVertically(AtlasMotion.rigid()),
-        exit = fadeOut(AtlasMotion.quickOut()) + shrinkVertically(AtlasMotion.rigid())
-    ) {
+    // The headline block folds and returns in one frame, never through an
+    // animated height: the scroll-away hosts take their top padding from the
+    // header's open height, and an expanding block would shrink that padding
+    // for a few frames and make the page jump as it reaches its top.
+    if (searchBar == null && hasBlock && !collapsed) {
         AtlasHeadlineBlock(
             title = title,
             secondary = secondary,
             subtitle = subtitle,
             headline = headline,
             maxLines = if (wrapTitle) 3 else 2,
-            titleTag = if (collapsed) "atlas-header-title-leaving" else "atlas-header-title"
+            titleTag = "atlas-header-title"
         )
     }
     if (orderLine != null && searchBar == null) AnimatedVisibility(
-        visible = !collapsed,
+        visible = !scrolled,
         enter = fadeIn(AtlasMotion.rigid(200)) + expandVertically(AtlasMotion.rigid(200)),
         exit = fadeOut(AtlasMotion.rigid(200)) + shrinkVertically(AtlasMotion.rigid(200))
     ) { orderLine() }
-    if (searchBar == null && hasBlock) AnimatedVisibility(
-        visible = !collapsed,
-        enter = fadeIn(AtlasMotion.quickIn()),
-        exit = fadeOut(AtlasMotion.quickOut())
-    ) { AtlasHeadlineRule() }
+    if (searchBar == null && hasBlock && !collapsed) AtlasHeadlineRule()
     }
     searchBar?.invoke()
     }
 }
+
+/** EDITORIAL-0 (#2027): windows shorter than this (a landscape phone) keep the title in the slim bar. */
+internal const val AtlasHeadlineMinWindowHeightDp = 480
+
+internal fun atlasShortWindow(screenHeightDp: Int): Boolean =
+    screenHeightDp in 1 until AtlasHeadlineMinWindowHeightDp
 
 /**
  * The 1 dp `rule` that closes a headline block (EDITORIAL.md §1). The headline
