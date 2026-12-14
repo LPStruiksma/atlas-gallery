@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -294,8 +295,7 @@ internal fun NativePersonAlbumRoute(
             withContext(Dispatchers.IO) { host.currentPersonDisplayCover(galleryGrant, person) }
         }
     }
-    val userEdits = LocalUserEdits.current
-    val editFeedback = (androidx.compose.ui.platform.LocalContext.current.applicationContext as? AtlasApplication)?.editFeedback
+    val scope = rememberCoroutineScope()
     val localMessages = remember { SelectionResultMessages() }
     val feedback = messages ?: localMessages
     // The line outlives the page (Hide closes it), so Undo must too.
@@ -356,14 +356,13 @@ internal fun NativePersonAlbumRoute(
             return
         }
         val change = describe(action)
-        // The write is process-owned (it finishes after Back); route callbacks (retarget,
-        // reopen) only run while the page opening that started the edit is still active.
-        userEdits.submit("People review", {
-            host.reviewWithResult(PeopleClusterReviewCommand(live, action))
-        }, completed = { outcome ->
-            if (outcome is PeopleReviewOutcome.Accepted && pageActive.get()) after(action)
+        scope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                host.reviewWithResult(PeopleClusterReviewCommand(live, action))
+            }
+            if (outcome is PeopleReviewOutcome.Accepted) after(action)
             show(personPageFeedback(outcome, change, returnTo))
-        })
+        }
     }
     fun mergeInto(into: NativePersonAlbum) {
         dialog = null
@@ -704,20 +703,20 @@ internal fun NativePersonAlbumRoute(
             selectedUid = chosenCover,
             portrait = { portrait(it) },
             onChoose = { face ->
-                userEdits.submit("Person cover", {
-                    host.choosePersonCover(galleryGrant, coverPerson, face.localHex)
-                }, completed = { saved ->
-                    if (saved) { if (pageActive.get()) choosingCover = false }
-                    else editFeedback?.show("Person cover wasn't saved: stale or rejected cover choice")
-                })
+                scope.launch {
+                    val saved = withContext(Dispatchers.IO) {
+                        host.choosePersonCover(galleryGrant, coverPerson, face.localHex)
+                    }
+                    if (saved) choosingCover = false
+                }
             },
             onAutomatic = if (chosenCover != null) ({
-                userEdits.submit("Automatic person cover", {
-                    host.choosePersonCover(galleryGrant, coverPerson, null)
-                }, completed = { cleared ->
-                    if (cleared) { if (pageActive.get()) choosingCover = false }
-                    else editFeedback?.show("Automatic person cover wasn't saved: stale or rejected cover choice")
-                })
+                scope.launch {
+                    val cleared = withContext(Dispatchers.IO) {
+                        host.choosePersonCover(galleryGrant, coverPerson, null)
+                    }
+                    if (cleared) choosingCover = false
+                }
             }) else null,
             onDismiss = { choosingCover = false }
         )
