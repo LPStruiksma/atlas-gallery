@@ -101,6 +101,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.layout.LastBaseline
+import androidx.compose.ui.graphics.toArgb
 
 /** Original ATLAS palette: muted chrome, image-first surfaces, one cool blue accent (Quiet Frame). */
 /** Compatibility aliases: source values now live in AtlasTokens. */
@@ -385,10 +386,8 @@ fun AtlasBarIconsWhile(dark: Boolean) {
 private fun setSystemBarIcons(view: android.view.View, dark: Boolean) {
     if (view.isInEditMode) return
     val window = (view.context.findActivity() ?: return).window
-    // Stays white in light, the colour applyAtlasSystemBars (MainActivity.kt) sets:
-    // with a paper colour here the two disagreed, and TripRouteLandscape light (only
-    // light) lost its bottom rows in three CI rounds. Paper and white differ by 4/255.
-    val page = if (dark) android.graphics.Color.rgb(11, 13, 16) else android.graphics.Color.WHITE
+    // EDITORIAL-0 (#2027): the light bars match the paper ground.
+    val page = if (dark) android.graphics.Color.rgb(11, 13, 16) else AtlasTokens.Colors.Light.Ground.toArgb()
     window.statusBarColor = page
     window.navigationBarColor = page
     WindowCompat.getInsetsController(window, view).apply {
