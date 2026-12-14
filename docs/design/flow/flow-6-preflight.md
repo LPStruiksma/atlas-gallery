@@ -31,6 +31,8 @@ The motion source is [FLOW-6/brief-v2](https://github.com/LPStruiksma/atlas-gall
 
 ### Video handoff
 
+**V1 on Android (#1938).** The poster composition alone cannot keep V1 lit. When the first `SurfaceView` (Media3 `PlayerView`) attaches to a window whose pixel format has no alpha, `ViewRootImpl` switches the window to `TRANSLUCENT` and relayouts it. On the hosted emulator that relayout showed one black frame at the player mount (+1215 ms and +1219 ms), even when #1939 kept the same poster painter across the mount. Atlas therefore gives the window that format before any player mounts: `MainActivity.onCreate`, plus the viewer's own backstop for other hosts (`ViewerVideoWindow.kt`). `ViewerImageArrivalEvidenceTest#videoPosterDissolvesOverTheFirstLiveFrame` asserts that no shot is blank from the first lit still through the mount, and it logs the window format.
+
 | Full-size state | Light SVG | Dark SVG | Rendered ownership / invariant | Acceptance reference |
 |---|---|---|---|---|
 | V0 700 px video poster | [1080×2340 L](frames/v0-l.svg) | [1080×2340 D](frames/v0-d.svg) | V0 poster α=1, live not ready; Valid poster pixels own the frame before player allocation | #715 current URI/revision/request, valid pixels at shared C/R/T |

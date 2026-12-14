@@ -332,18 +332,18 @@ class SelectionModeJourneyTest {
         awaitLargeDayRows(::ratioTile, ids)
         assertSelects("day-large", "atlas-ratio-gallery", ::ratioTile)
 
-        // Plain grid (timeline off) at Large, Medium and Small. From original
-        // rows the toggle returns to the timeline; a second one turns it off.
-        fun toggleTimeline() {
-            compose.tap(hasTestTag("atlas-header-more"))
-            waitFor(hasTestTag("atlas-timeline-toggle"))
-            compose.tap(hasTestTag("atlas-timeline-toggle"))
-            compose.waitForIdle()
-        }
-        toggleTimeline()
+        // Plain grid (timeline off) at Large, Medium and Small. ONE-2 (#1210): in
+        // the View sheet, Small leaves the day rows for the timeline and the
+        // "Show dates" switch then turns the timeline off.
+        compose.tap(hasTestTag("atlas-photos-view"))
+        waitFor(hasTestTag("atlas-view-small"))
+        compose.tap(hasTestTag("atlas-view-small"))
         waitFor(hasTestTag("atlas-timeline-grid"))
-        toggleTimeline()
+        waitFor(hasTestTag("atlas-timeline-toggle"))
+        compose.tap(hasTestTag("atlas-timeline-toggle"))
         waitFor(hasTestTag("atlas-feature-grid"))
+        compose.tap(hasTestTag("one2-view-close"))
+        compose.waitForIdle()
         for (columns in listOf(3, 4, 7)) {
             compose.tap(hasTestTag("atlas-grid-density-$columns"))
             compose.waitForIdle()

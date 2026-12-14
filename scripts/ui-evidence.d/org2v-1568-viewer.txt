@@ -1,0 +1,16 @@
+# ORG-2 (#1568) from the viewer: More -> Add to album, the message line, Details "In albums" and the album layer.
+org2v-1568-viewer-more-light-100
+org2v-1568-viewer-add-sheet-light-100
+org2v-1568-added-light-100
+org2v-1568-details-in-albums-light-100
+org2v-1568-album-layer-light-100
+org2v-1568-viewer-more-dark-100
+org2v-1568-viewer-add-sheet-dark-100
+org2v-1568-added-dark-100
+org2v-1568-details-in-albums-dark-100
+org2v-1568-album-layer-dark-100
+org2v-1568-viewer-more-dark-200
+org2v-1568-viewer-add-sheet-dark-200
+org2v-1568-added-dark-200
+org2v-1568-details-in-albums-dark-200
+org2v-1568-album-layer-dark-200

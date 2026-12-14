@@ -20,6 +20,9 @@ internal sealed interface DetailsLayer {
     /** The photo's folder ("Path" and "Album" rows): the same indexed album page. */
     data class Folder(val route: AlbumRoute) : DetailsLayer
 
+    /** ORG-2 (#1568): an album (a list, never a folder) from the "In albums" row, by its stable uid. */
+    data class ListAlbum(val uid: String) : DetailsLayer
+
     /** The capture day (date headline): every item taken that local day. */
     data class Day(val epochDay: Long) : DetailsLayer
 
