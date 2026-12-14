@@ -21,7 +21,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -128,8 +127,3 @@ private val AtlasSheetTitle @Composable get() = MaterialTheme.typography.display
     TextStyle(fontSize = 32.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold,
         letterSpacing = (-0.045).em, color = MaterialTheme.colorScheme.onBackground))
 
-/** The Editorial `rule` token for the current ground (light paper or black). */
-@Composable
-private fun atlasRuleColor(): Color =
-    if (MaterialTheme.colorScheme.background.luminance() < 0.5f) AtlasTokens.Colors.Editorial.DarkRule
-    else AtlasTokens.Colors.Editorial.LightRule
