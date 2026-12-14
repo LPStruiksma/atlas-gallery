@@ -376,6 +376,8 @@ fun AtlasAlbumsScreen(
     onOpenHidden: (() -> Unit)? = null,
     /** Number of hidden items; null shows the row without a count (also when zero). */
     hiddenCount: Int? = null,
+    /** TRASH-1 (#1188): Android's Trash; null on API 29 (no entry there). */
+    onOpenTrash: (() -> Unit)? = null,
     /** Explicit whole-library search belongs to the host Search destination. */
     onSearchWholeLibrary: (() -> Unit)? = null,
     /**
@@ -469,6 +471,7 @@ fun AtlasAlbumsScreen(
             )
             // Hiding everything empties Albums; Unhide must stay one tap away.
             if (onOpenHidden != null) HiddenUtilityRow(hiddenCount, onOpenHidden)
+            if (onOpenTrash != null) TrashUtilityRow(onOpenTrash)
             return@Column
         }
         AlbumGrid(
@@ -483,6 +486,7 @@ fun AtlasAlbumsScreen(
             onReorderAlbums = onReorderAlbums,
             onOpenHidden = onOpenHidden,
             hiddenCount = hiddenCount,
+            onOpenTrash = onOpenTrash,
             leadingCount = if (leadingItems == null) 0 else leadingCount,
             leadingItems = leadingItems,
             columnsMinSize = columnsMinSize
@@ -519,6 +523,24 @@ private fun HiddenUtilityRow(count: Int?, onOpen: () -> Unit, modifier: Modifier
     }
 }
 
+/** TRASH-1 (#1188): the Trash row; label only, no covers of trashed items. */
+@Composable
+private fun TrashUtilityRow(onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClickLabel = "Open Trash", onClick = onOpen)
+            .padding(horizontal = AtlasSpace.Gutter, vertical = 12.dp)
+            .semantics(mergeDescendants = true) { contentDescription = "Trash" }
+            .testTag("atlas-albums-trash-row"),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("Trash", style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f))
+    }
+}
+
 /**
  * Samsung-style album grid: adaptive rounded covers (three across at S24+ width). With
  * [onReorderAlbums], touch-and-hold lifts an unpinned album so it can be
@@ -540,6 +562,7 @@ private fun AlbumGrid(
     onReorderAlbums: ((List<AlbumSummary>) -> Unit)?,
     onOpenHidden: (() -> Unit)? = null,
     hiddenCount: Int? = null,
+    onOpenTrash: (() -> Unit)? = null,
     leadingCount: Int = 0,
     leadingItems: (LazyGridScope.() -> Unit)? = null,
     columnsMinSize: Dp = 96.dp
@@ -695,6 +718,11 @@ private fun AlbumGrid(
         if (onOpenHidden != null) {
             item(key = "atlas-hidden-row", span = { GridItemSpan(maxLineSpan) }) {
                 HiddenUtilityRow(hiddenCount, onOpenHidden)
+            }
+        }
+        if (onOpenTrash != null) {
+            item(key = "atlas-trash-row", span = { GridItemSpan(maxLineSpan) }) {
+                TrashUtilityRow(onOpenTrash)
             }
         }
     }
