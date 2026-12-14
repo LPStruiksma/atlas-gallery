@@ -48,6 +48,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -220,6 +221,7 @@ import nl.atlas.gallery.featureorganization.rememberFolderRenameFlow
 import nl.atlas.gallery.featureorganization.SelectionMoreAction
 import nl.atlas.gallery.featureorganization.HiddenUndoMessages
 import nl.atlas.gallery.featureorganization.HiddenUndoSnackbarHost
+import nl.atlas.gallery.featureorganization.OneMessageLane
 import nl.atlas.gallery.featureorganization.SELECTION_ADD_TO_ALBUM_TAG
 import nl.atlas.gallery.featureorganization.SELECTION_REMOVE_FROM_PERSON_TAG
 import nl.atlas.gallery.featureorganization.SELECTION_REMOVE_FROM_ALBUM_TAG
@@ -3255,7 +3257,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             album = null
             albumVolume = null
             tab = 1
-            Toast.makeText(context, "Album is no longer available", Toast.LENGTH_SHORT).show()
+            selectionResults.show("Album is no longer available", SelectionResultDuration.SHORT)
         }
         host?.consumeShortcut(key)
     }
@@ -4016,6 +4018,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // HIDE-1 (#585): one atomic, serialized write of a key set. Nothing on disk
     // changes. [onResult] runs on the main thread after the durable write.
     val hiddenResults = remember { HiddenUndoMessages() }
+    // ONE-2 (#1210): selection and Hide results share one lane; the newer replaces the older.
+    OneMessageLane(selectionResults, hiddenResults)
     val hiddenWriteLock = remember { kotlinx.coroutines.sync.Mutex() }
     // Membership, durable write, publication and result run under one lock, so a
     // repeated or rapid operation always sees the committed state. Results and
@@ -5756,6 +5760,70 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     timelineEnabled = true
                 }
             }
+            // ONE-2 (#1210): Pictures' one View sheet. Each choice reuses a pinch
+            // transition: same grant/epoch checks, a selection never survives a
+            // layout switch, and the first visible photo stays in view.
+            var picturesViewOpen by rememberSaveable { mutableStateOf(false) }
+            var picturesViewSquare by remember { mutableStateOf<GridDensity?>(null) }
+            val applyPicturesView: (PicturesViewMove) -> Unit = applyView@{ move ->
+                if (!galleryAccessCurrent()) return@applyView
+                batchSelection = null
+                pendingSelectionRestore = null
+                val focusUri: String? = when {
+                    originalProportions -> if (ratioCatalog === visible &&
+                        ratioEpoch == publishedGallery.epoch) ratioLayout?.rows
+                        ?.getOrNull(ratioListState.firstVisibleItemIndex)?.firstMediaIndex
+                        ?.let { visible.getOrNull(it)?.uri } else null
+                    timelineEnabled -> timelineGridState.layoutInfo.let { info ->
+                        firstTimelineVisibleMediaUri(info.visibleItemsInfo.map { it.index },
+                            info.totalItemsCount, timelineDisplayed, visible, publishedGallery.epoch)
+                    }
+                    else -> visible.getOrNull(photosGridState.firstVisibleItemIndex)?.uri
+                }
+                when (move) {
+                    is PicturesViewMove.RatioRows -> {
+                        pendingRatioReturn = null
+                        // Also between two day-row sizes: the rows hold different photos, so
+                        // wait for the new plan (layout cleared) and keep the same photo in view.
+                        if (originalProportions && move.fromTimeline && ratioDayStop != move.stop) ratioLayout = null
+                        pendingRatioAnchor = focusUri?.let { uri ->
+                            visible.indexOfFirst { it.uri == uri }.takeIf { it >= 0 }?.let { it to uri }
+                        }
+                        ratioReturnToTimeline = move.fromTimeline
+                        if (move.fromTimeline) ratioDayStop = move.stop
+                        originalProportions = true
+                    }
+                    is PicturesViewMove.Square -> {
+                        if (originalProportions || timelineEnabled != move.timeline) {
+                            pendingRatioAnchor = null
+                            pendingRatioReturn = null
+                            pendingViewerReturn = focusUri?.let {
+                                PendingViewerReturn(visible, it, 0, publishedGallery.epoch)
+                            }
+                        }
+                        picturesViewSquare = move.density
+                        timelineEntryDensity = move.density
+                        timelineEnabled = move.timeline
+                        originalProportions = false
+                    }
+                }
+            }
+            val picturesViewOffered = photosControls && !settingsOpen && !statusOpen && openListAlbum == null
+            if (picturesViewOpen && picturesViewOffered) PicturesViewSheet(
+                state = PicturesViewState(
+                    ratioRows = originalProportions, ratioFromTimeline = ratioReturnToTimeline,
+                    ratioDayStop = ratioDayStop, timelineEnabled = timelineEnabled,
+                    squareDensity = picturesViewSquare ?: picturesSquareDensity(context),
+                    dateSort = sort.key == MediaSortKey.DATE_CREATED || sort.key == MediaSortKey.DATE_MODIFIED),
+                onMove = applyPicturesView,
+                onToggleTimeline = {
+                    // The plain grid has no month or year overview and stores Small instead,
+                    // so either way the square grid that shows next is at most Small.
+                    picturesViewSquare = minOf(picturesViewSquare ?: picturesSquareDensity(context),
+                        GridDensity.SMALL)
+                    toggleTimeline()
+                },
+                onDismiss = { picturesViewOpen = false })
             val canDeclutter = albumRoute != null && openEmptyFolder == null &&
                 albumRoute.relativePath.isNotBlank() &&
                 albumRoute.relativePath.endsWith('/') &&
@@ -5837,9 +5905,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             subtitle = "Photos stay on your phone",
                             onClick = { albumActions.delete(openListAlbum) { closeAlbumRoute() } })
                     ) else if (photosControls && !settingsOpen && !statusOpen) photosHeaderMenu(
-                        timelineSelected = timelineEnabled && !originalProportions,
                         canDeclutter = canDeclutter,
-                        onToggleTimeline = toggleTimeline,
                         onDeclutter = {
                             val route = albumRoute
                             val selected = selectedAlbum
@@ -5867,6 +5933,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         }
                     ) else emptyList(),
                     actions = {
+                        // ONE-2 (#1210): one icon opens the one View sheet.
+                        if (picturesViewOffered) IconButton(
+                            onClick = { picturesViewSquare = null; picturesViewOpen = true },
+                            modifier = Modifier.size(48.dp).testTag("atlas-photos-view")
+                        ) { Icon(Icons.Outlined.GridView, contentDescription = "View") }
                         if ((photosControls || personFilter != null) && !settingsOpen && !statusOpen) AtlasSearch(
                             query = overviewQuery,
                             onQueryChange = { searchRestore = null; overviewQuery = it },
