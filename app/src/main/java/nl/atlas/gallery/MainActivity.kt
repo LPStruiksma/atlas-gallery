@@ -3568,12 +3568,20 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     fun galleryAccessCurrent(): Boolean = grants.hasAny &&
         publishedGallery.showable(grants) && publishedGallery.epoch >= 0L
+    // VIEW-KEEP (#2032): AI Edit and Swap person replace the viewer while they are open, so on
+    // ✕ or Back the viewer mounts again and its pager starts at viewerUri. Move that entry to the
+    // photo the user was on, or they land on the photo they first opened, not the one they swiped to.
+    fun keepViewerPlace() {
+        val focused = viewerFocusedUri
+        if (viewerUri != null && focused != null) viewerUri = focused
+    }
     fun openAiEdit(photo: MediaRecord) {
         // The exact media item must still belong to this authorized publication.
         val actual = readGalleryMediaGrant(context)
         if (photo.isVideo || Uri.parse(photo.uri).authority != MediaStore.AUTHORITY ||
             actual != grants || !galleryAccessCurrent() ||
             media.none { it.uri == photo.uri }) return
+        keepViewerPlace()
         aiEditSession = UUID.randomUUID().toString()
         aiEditSourceUri = photo.uri
     }
@@ -3583,6 +3591,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         if (photo.isVideo || Uri.parse(photo.uri).authority != MediaStore.AUTHORITY ||
             actual != grants || !galleryAccessCurrent() ||
             media.none { it.uri == photo.uri }) return
+        keepViewerPlace()
         swapPersonSession = UUID.randomUUID().toString()
         swapPersonSourceUri = photo.uri
     }
