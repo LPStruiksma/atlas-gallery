@@ -2,13 +2,12 @@ package nl.atlas.gallery.featureorganization
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -26,6 +25,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
@@ -76,22 +76,31 @@ fun HiddenUndoSnackbarHost(messages: HiddenUndoMessages, modifier: Modifier = Mo
             modifier = Modifier.widthIn(max = SelectionResultMaxWidth)
                 .testTag("atlas-hidden-result")
                 .semantics { liveRegion = LiveRegionMode.Polite },
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.inverseSurface,
-            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-            shadowElevation = 6.dp
+            // ONE-2 (#1210): the one message look, same as the selection result line
+            // (BRAND-V10 mist, 22 dp, ink text, one lapis text action).
+            shape = RoundedCornerShape(SelectionResultCornerRadius),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            tonalElevation = 0.dp,
+            shadowElevation = 3.dp
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(message.text,
-                    Modifier.padding(start = 20.dp, top = 14.dp, bottom = 14.dp, end = 8.dp)
-                        .testTag("atlas-hidden-result-text"),
-                    style = MaterialTheme.typography.bodyMedium)
                 val undo = message.undo
+                // Wraps instead of ellipsizing, like the selection result line.
+                Text(message.text,
+                    Modifier.weight(1f, fill = false)
+                        .padding(start = 20.dp, top = 14.dp, bottom = 14.dp,
+                            end = if (undo == null) 20.dp else 4.dp)
+                        .testTag("atlas-hidden-result-text"),
+                    style = MaterialTheme.typography.bodyLarge,
+                    textAlign = if (undo == null) TextAlign.Center else TextAlign.Start)
                 if (undo != null) TextButton(
                     onClick = { messages.dismiss(message.generation); undo() },
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-hidden-result-undo")
-                ) { Text("Undo", color = MaterialTheme.colorScheme.inversePrimary) }
-                else Spacer(Modifier.width(12.dp))
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.primary),
+                    modifier = Modifier.padding(end = 4.dp).heightIn(min = 48.dp)
+                        .widthIn(min = 48.dp).testTag("atlas-hidden-result-undo")
+                ) { Text("Undo") }
             }
         }
     }
