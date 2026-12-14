@@ -1,0 +1,337 @@
+package nl.atlas.gallery.featureeditor.ui.panels
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.Density
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import nl.atlas.gallery.S24DisplayRule
+import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
+import nl.atlas.gallery.featureeditor.engine.EditHistory
+import nl.atlas.gallery.featureeditor.engine.EditOperation
+import nl.atlas.gallery.featureeditor.engine.EditRecipe
+import nl.atlas.gallery.featureeditor.engine.FoldedRecipe
+import nl.atlas.gallery.featureeditor.engine.Matrix3
+import nl.atlas.gallery.featureeditor.engine.OverlayKind
+import nl.atlas.gallery.featureeditor.engine.OverlayLayer
+import nl.atlas.gallery.featureeditor.engine.RecipeJson
+import nl.atlas.gallery.featureeditor.engine.RenderStage
+import nl.atlas.gallery.featureeditor.overlay.DecorationCodec
+import nl.atlas.gallery.featureeditor.overlay.DecorationPlacement
+import nl.atlas.gallery.featureeditor.overlay.DecorationRasterizer
+import nl.atlas.gallery.featureeditor.overlay.EmojiLayer
+import nl.atlas.gallery.featureeditor.overlay.StickerAssets
+import nl.atlas.gallery.featureeditor.overlay.StrokeLayer
+import nl.atlas.gallery.featureeditor.overlay.StrokeMode
+import nl.atlas.gallery.featureeditor.overlay.TextLayer
+import nl.atlas.gallery.saveUiEvidence
+import nl.atlas.gallery.testkit.KeyboardAfter
+import nl.atlas.gallery.testkit.KeyboardRule
+import nl.atlas.gallery.testkit.TestKeyboard
+import nl.atlas.gallery.testkit.assertAboveKeyboard
+import nl.atlas.gallery.testkit.hideKeyboard
+import nl.atlas.gallery.testkit.typeText
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.runner.RunWith
+import kotlin.math.abs
+
+/**
+ * EDIT-16 (#917): the Decorate panel on synthetic pixels. The host applies each panel batch to
+ * ONE EditHistory (as the shell does) and Undo reverts one batch; the photo slot is the real
+ * EDIT-9 CPU rasterizer over a generated image. Renders: scripts/ui-evidence.d/917-decorate.txt.
+ */
+@RunWith(AndroidJUnit4::class)
+class DecoratePanelTest {
+    private val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val rules: RuleChain = RuleChain.outerRule(KeyboardRule(TestKeyboard.Fixed))
+        .around(S24DisplayRule()).around(compose)
+
+    private val srcW = 4000
+    private val srcH = 3000
+    private var history by mutableStateOf(EditHistory.start(EditRecipe(srcW, srcH)))
+    private val batches = ArrayList<Int>()
+    private var reloads by mutableIntStateOf(0)
+    private var dark by mutableStateOf(false)
+    private var fontScale by mutableFloatStateOf(1f)
+    private var error by mutableStateOf<String?>(null)
+
+    private val stickerBitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply {
+        Canvas(this).drawCircle(32f, 32f, 28f, Paint().apply { color = Color.rgb(250, 160, 40) })
+    }
+    private val sticker = StickerAssets.fromBitmap(stickerBitmap)
+
+    private fun edit(ops: List<EditOperation>) {
+        history = ops.fold(history.cancelPending()) { h, op -> h.apply(op) }
+        batches += ops.size
+    }
+
+    /** The shell's Undo applied to the last panel action. */
+    private fun undo() = compose.runOnIdle {
+        repeat(batches.removeAt(batches.lastIndex)) { history = history.undo() }
+    }
+
+    private fun overlays(): List<OverlayLayer> = compose.runOnIdle { FoldedRecipe.of(history.current).overlays }
+    private fun decoded() = overlays().map { DecorationCodec.decode(it) }
+
+    private fun basePhoto(): Bitmap = Bitmap.createBitmap(800, 600, Bitmap.Config.ARGB_8888).apply {
+        val c = Canvas(this); val p = Paint()
+        for (y in 0 until 600 step 20) { p.color = Color.rgb(40 + y / 5, 110 + y / 8, 170 - y / 6); c.drawRect(0f, y.toFloat(), 800f, y + 20f, p) }
+        p.color = Color.rgb(240, 200, 60); c.drawCircle(600f, 140f, 60f, p)
+        p.color = Color.rgb(40, 80, 50); for (k in 0 until 5) c.drawCircle(80f + k * 160f, 470f, 70f, p)
+    }
+
+    private fun render(h: EditHistory): Bitmap {
+        val out = basePhoto()
+        val layers = FoldedRecipe.of(h.current).overlays
+        if (layers.isNotEmpty()) DecorationRasterizer.draw(Canvas(out),
+            RenderStage.Overlays(layers, Matrix3.scale(800.0 / srcW, 600.0 / srcH)), srcW, srcH, 800, 600) {
+            if (it == sticker.sha256) stickerBitmap else null
+        }
+        return out
+    }
+
+    private fun show() {
+        compose.setContent {
+            val base = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale)) {
+                AtlasGalleryTheme(dark = dark) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                            key(reloads) {
+                                val h = history
+                                DecoratePanel(
+                                    history = h, onEdit = ::edit,
+                                    stickers = listOf(DecorateSticker(sticker.sha256, "Sun sticker")),
+                                    error = error, onRetry = { error = null }, onDismissError = { error = null },
+                                    onPreview = { op -> history = if (op == null) history.cancelPending() else history.preview(op) },
+                                ) {
+                                    Image(render(h).asImageBitmap(), "Synthetic photo", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    private fun tap(tag: String) { compose.onNodeWithTag(tag).performClick(); compose.waitForIdle() }
+
+    private fun addText(text: String) {
+        tap("decorate-tool-text")
+        compose.onNodeWithTag("decorate-text-field").performTextInput(text)
+        compose.onNodeWithTag("decorate-text-field").performImeAction()
+        compose.hideKeyboard()
+        compose.waitForIdle()
+    }
+
+    private fun selectRow(layerId: String) {
+        if (!compose.onAllNodesExist("decorate-layers")) tap("decorate-layers-toggle")
+        compose.onNodeWithTag("decorate-layers").performScrollToNode(hasTestTag("decorate-layer-row-$layerId"))
+        tap("decorate-layer-row-$layerId")
+    }
+
+    private fun androidx.compose.ui.test.junit4.ComposeTestRule.onAllNodesExist(tag: String) =
+        onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+
+    private fun assertTarget48(tag: String) {
+        val node = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
+        val density = compose.activity.resources.displayMetrics.density
+        val w = node.size.width / density; val h = node.size.height / density
+        assertTrue("$tag is ${w}x$h dp, needs 48", w >= 47.5f && h >= 47.5f)
+    }
+
+    @Test fun textImeDoneMoveReorderUndoReloadAndReEdit() {
+        show()
+        tap("decorate-empty-text")
+        compose.onNodeWithTag("decorate-text-field").performTextInput("Memory")
+        compose.onNodeWithTag("decorate-text-field").performImeAction()
+        compose.hideKeyboard()
+        compose.waitForIdle()
+        val text = decoded().single() as TextLayer
+        assertEquals("Memory", text.text)
+        val textId = text.placement.layerId
+        assertEquals(0.5, text.placement.centerX, 1e-9)
+        compose.onNodeWithTag("decorate-selected").assertExists()
+        listOf("decorate-handle-move", "decorate-handle-rotate", "decorate-handle-resize-0", "decorate-delete").forEach(::assertTarget48)
+
+        tap("decorate-tool-emoji")
+        compose.onNodeWithTag("decorate-text-field").performTextInput("🎉")
+        tap("decorate-done")
+        compose.hideKeyboard()
+        assertEquals(listOf(OverlayKind.TEXT, OverlayKind.EMOJI), overlays().map { it.kind })
+
+        // Move the text layer by its handle: one history step, undone by one Undo.
+        selectRow(textId)
+        val before = compose.runOnIdle { history.applied.size }
+        compose.onNodeWithTag("decorate-handle-move").performTouchInput { swipe(center, center + Offset(180f, 90f), 400) }
+        compose.waitForIdle()
+        val moved = decoded().first { it.placement.layerId == textId }
+        assertTrue("moved right: ${moved.placement.centerX}", moved.placement.centerX > 0.52)
+        assertEquals(before + 1, compose.runOnIdle { history.applied.size })
+        assertEquals(null, compose.runOnIdle { history.pending })
+        undo()
+        assertEquals(0.5, decoded().first { it.placement.layerId == textId }.placement.centerX, 1e-9)
+        compose.onNodeWithTag("decorate-selected").assertExists()
+
+        // Forward moves text above the emoji; Undo restores the z-order.
+        tap("decorate-forward")
+        assertEquals(listOf(OverlayKind.EMOJI, OverlayKind.TEXT), overlays().map { it.kind })
+        undo()
+        assertEquals(listOf(OverlayKind.TEXT, OverlayKind.EMOJI), overlays().map { it.kind })
+
+        // Delete then Undo restores layer, z-order and selection.
+        selectRow(textId)
+        tap("decorate-delete")
+        assertEquals(listOf(OverlayKind.EMOJI), overlays().map { it.kind })
+        undo()
+        assertEquals(listOf(OverlayKind.TEXT, OverlayKind.EMOJI), overlays().map { it.kind })
+        compose.onNodeWithTag("decorate-selected").assertExists()
+
+        // Reload from the saved recipe JSON, then re-edit the same text layer.
+        compose.runOnIdle {
+            history = EditHistory.start(RecipeJson.decode(RecipeJson.encode(history.committed)))
+            batches.clear(); reloads++
+        }
+        compose.waitForIdle()
+        selectRow(textId)
+        tap("decorate-edit-layer")
+        compose.onNodeWithTag("decorate-text-field").performTextClearance()
+        compose.onNodeWithTag("decorate-text-field").performTextInput("Memory 2026")
+        compose.onNodeWithTag("decorate-text-field").performImeAction()
+        compose.hideKeyboard()
+        compose.waitForIdle()
+        val reEdited = decoded()
+        assertEquals(2, reEdited.size)
+        assertEquals("Memory 2026", (reEdited.first { it.placement.layerId == textId } as TextLayer).text)
+        assertTrue(compose.runOnIdle { history.applied.last() } is EditOperation.OverlayUpdate)
+    }
+
+    @Test fun strokeEraserRemovesOnlyDecorationInkNeverThePhoto() {
+        show()
+        tap("decorate-tool-pen")
+        compose.onNodeWithTag("decorate-stage-input").performTouchInput {
+            swipe(Offset(width * .15f, height * .5f), Offset(width * .85f, height * .5f), 600)
+        }
+        compose.waitForIdle()
+        tap("decorate-tool-eraser")
+        compose.onNodeWithTag("decorate-eraser-note").assertExists()
+        compose.onNodeWithTag("decorate-stage-input").performTouchInput {
+            swipe(Offset(width * .5f, height * .15f), Offset(width * .5f, height * .85f), 600)
+        }
+        compose.waitForIdle()
+        val strokes = decoded().map { it as StrokeLayer }
+        assertEquals(listOf(StrokeMode.PEN, StrokeMode.ERASER), strokes.map { it.mode })
+        assertTrue("no raster edits", compose.runOnIdle { history.applied }.all { it is EditOperation.OverlayAdd })
+
+        val photo = basePhoto()
+        val out = compose.runOnIdle { render(history) }
+        fun same(x: Int, y: Int) = listOf(16, 8, 0).all { s ->
+            abs((photo.getPixel(x, y) shr s and 255) - (out.getPixel(x, y) shr s and 255)) <= 2
+        }
+        assertTrue("pen drawn away from the eraser", !same(200, 300))
+        assertTrue("eraser cleared the pen where they cross", same(400, 300))
+        assertTrue("eraser leaves the photo intact", same(400, 160) && same(400, 440))
+
+        // Undo of the eraser brings the pen ink back at the crossing.
+        undo()
+        assertTrue(!listOf(16, 8, 0).all { s ->
+            abs((photo.getPixel(400, 300) shr s and 255) - (compose.runOnIdle { render(history) }.getPixel(400, 300) shr s and 255)) <= 2
+        })
+    }
+
+    @Test fun rendersLightDarkFont200KeyboardHandlesLongListErrorAndFocus() {
+        show()
+        saveUiEvidence("decorate-917-empty-light.png") { compose.waitForIdle() }
+
+        addText("Memory")
+        val textId = decoded().first().placement.layerId
+        saveUiEvidence("decorate-917-handles-light.png") { compose.waitForIdle() }
+        compose.runOnIdle { dark = true }
+        saveUiEvidence("decorate-917-handles-dark.png") { compose.waitForIdle() }
+
+        compose.runOnIdle { dark = false; fontScale = 2f }
+        compose.waitForIdle()
+        listOf("decorate-tool-pen", "decorate-layers-toggle", "decorate-delete").forEach(::assertTarget48)
+        saveUiEvidence("decorate-917-font200-light.png") { compose.waitForIdle() }
+        compose.runOnIdle { fontScale = 1f }
+
+        // Keyboard open: re-edit the text; field, Done and the selected text stay above the IME.
+        for (theme in listOf(false, true)) {
+            compose.runOnIdle { dark = theme }
+            selectRow(textId)
+            tap("decorate-edit-layer")
+            compose.onNodeWithTag("decorate-text-field").performTextClearance()
+            compose.typeText(hasTestTag("decorate-text-field"), "Memory day", KeyboardAfter.Shown)
+            compose.assertAboveKeyboard(hasTestTag("decorate-done"))
+            compose.assertAboveKeyboard(hasTestTag("decorate-text-field"))
+            compose.assertAboveKeyboard(hasTestTag("decorate-stage"))
+            saveUiEvidence("decorate-917-keyboard-${if (theme) "dark" else "light"}.png") { compose.waitForIdle() }
+            compose.onNodeWithTag("decorate-text-field").performImeAction()
+            compose.hideKeyboard()
+        }
+        assertEquals("Memory day", (decoded().first() as TextLayer).text)
+
+        // Long layer list: 12 layers, third from the top selected (focus cue + Forward/Back/Delete).
+        compose.runOnIdle {
+            dark = false
+            val ops = (1..11).map { i ->
+                EditOperation.OverlayAdd("seed-$i", DecorationCodec.encode(
+                    EmojiLayer(DecorationPlacement("seed-layer-$i", 0.1 + i * 0.07, 0.3 + (i % 3) * 0.15), "⭐", 0.08)))
+            }
+            edit(ops)
+        }
+        selectRow("seed-layer-9")
+        listOf("decorate-forward", "decorate-back", "decorate-delete", "decorate-layer-row-seed-layer-9").forEach(::assertTarget48)
+        saveUiEvidence("decorate-917-long-list-light.png") { compose.waitForIdle() }
+        compose.runOnIdle { dark = true }
+        saveUiEvidence("decorate-917-focus-dark.png") { compose.waitForIdle() }
+
+        compose.runOnIdle { dark = false; error = "Sticker could not be loaded. Your photo and layers are unchanged." }
+        compose.waitForIdle()
+        assertTarget48("decorate-error-retry")
+        val beforeError = overlays()
+        saveUiEvidence("decorate-917-error-light.png") { compose.waitForIdle() }
+        tap("decorate-error-retry")
+        assertEquals(beforeError, overlays())
+        assertNotEquals(true, compose.onAllNodesExist("decorate-error"))
+    }
+}
