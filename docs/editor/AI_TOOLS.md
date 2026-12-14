@@ -1,6 +1,6 @@
 # Editor-hosted AI tools: working-image, candidate and patch contract (EDIT-5a)
 
-**Status:** normative *semantic* contract for [#642](https://github.com/LPStruiksma/atlas-gallery/issues/642), before the Android adapters in [EDIT-5 #635](https://github.com/LPStruiksma/atlas-gallery/issues/635). This document changes no Kotlin API, provider, media-writing path or UI. **Binding to EDIT-1's final raster-patch API: TBD until [#631](https://github.com/LPStruiksma/atlas-gallery/issues/631) is merged.** Likewise, export, history persistence and Save are implemented by their respective units, not by this document. The traces below describe required behavior, **not tested Android behavior**.
+**Status:** normative *semantic* contract for [#642](https://github.com/LPStruiksma/atlas-gallery/issues/642), before the Android adapters in [EDIT-5 #635](https://github.com/LPStruiksma/atlas-gallery/issues/635). This document changes no Kotlin API, provider, media-writing path or UI. **Binding to EDIT-1's raster-patch API: see §9.** Likewise, export, history persistence and Save are implemented by their respective units, not by this document. The traces below describe required behavior, **not tested Android behavior**.
 
 Owner intent: AI Edit, Swap person and LaMa Erase become tools inside **one** editor, with one history and one Save path. Follow [EDITOR PARITY](PARITY.md), the forward [ENGINE contract](ENGINE.md), [AI Edit architecture](../ai-edit/ARCHITECTURE.md), [existing AI Save policy](../ai-edit/SAVE_POLICY.md), [Identity Engine](../identity-studio/ENGINE_CONTRACT.md), [Identity Studio UX](../identity-studio/UX.md) and [on-device Erase](../ai-edit/ON_DEVICE_ERASE.md). These existing standalone subsystems retain their behavior until #635 migrates the entry points.
 
@@ -134,3 +134,14 @@ These are **expected** states for disposable synthetic images; numbers and promp
 - Prove offline LaMa outside-mask preservation, crop and orientation mapping, cancellation cleanup and no network activity ([ON_DEVICE_ERASE](../ai-edit/ON_DEVICE_ERASE.md)).
 - Prove **Use edit** never triggers the old nested savers; editor **EDIT-3** is the only Save/Save as copy, with consent, metadata including [#458](https://github.com/LPStruiksma/atlas-gallery/issues/458) labels, original retention and recoverable export failures ([#633](https://github.com/LPStruiksma/atlas-gallery/issues/633)).
 - Run exact-head CI and synthetic emulator journeys/rendered light/dark states described in #635 before implementation Review. This docs-only #642 creates no runtime, compiles no Android code, requires **independent Review**, and makes **no test-pass claim**.
+
+## 9. EDIT-1 binding (EDIT-5 #635, adapter core)
+
+The §4 stage-order check is resolved by option (a): EDIT-1 now has an **output-space** raster patch (`EditOperation.RasterPatch` with `space = PatchSpace.OUTPUT`). `RenderPlan` composites it after every earlier step, and those earlier steps run *before* it, never on it. The host side of this contract lives in `featureeditor/tools/ai/AiToolHost.kt`:
+
+- `AiToolHost.open(kind, history, w, h, checksum)` freezes an `AiToolSnapshot`. Its recipe revision is the SHA-256 of the canonical committed-recipe JSON, and it carries the working size and checksum. Opening is refused while a live uncommitted edit is pending. Opening again cancels the earlier operation, and operation ids are never reused.
+- `accept(candidate, history, assets)` is **Use edit**. It refuses with a specific `AiRejection` and leaves history unchanged when any of these hold: wrong session; an operation already accepted or cancelled; a stale revision; the wrong tool or processing class; a pending edit; a malformed hash; an unverified asset; a size, upscale or aspect change; a region out of bounds; or a mismatched mask. If none hold, it appends **exactly one** output-space patch. That patch is full frame (`NormRect.FULL`) or covers the candidate's pixel region, keeps the candidate's native size, and records a privacy-safe `AiPatchProvenance`.
+- `cancel(operationId)` is Back/Discard. A late result for a cancelled operation can never commit.
+- `requiresAiLabel(history)` tells EDIT-3 Save to write the #458 "Edited with AI" label and the `compositeWithTrainedAlgorithmicMedia` Digital Source Type. Undone patches don't count.
+
+Still to do for #635: mounting the AI tab tools, routing the old standalone entry points into the editor, and the emulator journeys. They build on this core and keep the nested savers disabled.
