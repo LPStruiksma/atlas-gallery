@@ -360,7 +360,6 @@ private fun GalleryViewerSnapshot(
     // VIDEO-V2 (#961): links the bound player to the filmstrip scrubber.
     val videoScrubBridge = remember(CatalogSourceKey(items)) { ViewerVideoScrubBridge() }
     val userEdits = LocalUserEdits.current
-    val editFeedback = (context.applicationContext as? AtlasApplication)?.editFeedback
     var frameSaveBusy by remember { mutableStateOf(false) }
     // VIDEO-V3 (#961): Save frame. Off main; the full reason on failure.
     fun saveVideoFrame(media: MediaRecord, positionMs: Long) {
@@ -379,7 +378,8 @@ private fun GalleryViewerSnapshot(
                     "Couldn't save the frame: ${result.reason()}"
                 }
             }
-            editFeedback?.show(text)
+            // The viewer draws above the scaffold's result host, so a Toast is the only message visible here (and after Back).
+            Toast.makeText(context.applicationContext, text, Toast.LENGTH_LONG).show()
         }, failed = { frameSaveBusy = false })
 
     }
