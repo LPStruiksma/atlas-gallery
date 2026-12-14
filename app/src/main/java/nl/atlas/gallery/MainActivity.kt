@@ -48,6 +48,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -220,6 +221,7 @@ import nl.atlas.gallery.featureorganization.rememberFolderRenameFlow
 import nl.atlas.gallery.featureorganization.SelectionMoreAction
 import nl.atlas.gallery.featureorganization.HiddenUndoMessages
 import nl.atlas.gallery.featureorganization.HiddenUndoSnackbarHost
+import nl.atlas.gallery.featureorganization.OneMessageLane
 import nl.atlas.gallery.featureorganization.SELECTION_ADD_TO_ALBUM_TAG
 import nl.atlas.gallery.featureorganization.SELECTION_REMOVE_FROM_PERSON_TAG
 import nl.atlas.gallery.featureorganization.SELECTION_REMOVE_FROM_ALBUM_TAG
@@ -1904,12 +1906,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // User-selected covers are ephemeral and conservatively scoped to one
     // completed catalogue publication. Never infer grant continuity from
     // matching permission bits or a MediaStore inventory refresh.
-    var coverPreferences by remember {
+    val coverPreferencesState = remember {
         mutableStateOf<AlbumCoverPreferences?>(null, referentialEqualityPolicy())
     }
-    var coverSession by remember {
+    var coverPreferences by coverPreferencesState
+    val coverSessionState = remember {
         mutableStateOf<AlbumCoverPageSession?>(null, referentialEqualityPolicy())
     }
+    var coverSession by coverSessionState
     val activeCoverPreferences =
         coverPreferences?.currentOrNull(media, publishedGallery.epoch)
     LaunchedEffect(CatalogSourceKey(media), publishedGallery.epoch) {
@@ -3253,7 +3257,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             album = null
             albumVolume = null
             tab = 1
-            Toast.makeText(context, "Album is no longer available", Toast.LENGTH_SHORT).show()
+            selectionResults.show("Album is no longer available", SelectionResultDuration.SHORT)
         }
         host?.consumeShortcut(key)
     }
@@ -3564,12 +3568,20 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     fun galleryAccessCurrent(): Boolean = grants.hasAny &&
         publishedGallery.showable(grants) && publishedGallery.epoch >= 0L
+    // VIEW-KEEP (#2032): AI Edit and Swap person replace the viewer while they are open, so on
+    // ✕ or Back the viewer mounts again and its pager starts at viewerUri. Move that entry to the
+    // photo the user was on, or they land on the photo they first opened, not the one they swiped to.
+    fun keepViewerPlace() {
+        val focused = viewerFocusedUri
+        if (viewerUri != null && focused != null) viewerUri = focused
+    }
     fun openAiEdit(photo: MediaRecord) {
         // The exact media item must still belong to this authorized publication.
         val actual = readGalleryMediaGrant(context)
         if (photo.isVideo || Uri.parse(photo.uri).authority != MediaStore.AUTHORITY ||
             actual != grants || !galleryAccessCurrent() ||
             media.none { it.uri == photo.uri }) return
+        keepViewerPlace()
         aiEditSession = UUID.randomUUID().toString()
         aiEditSourceUri = photo.uri
     }
@@ -3579,6 +3591,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         if (photo.isVideo || Uri.parse(photo.uri).authority != MediaStore.AUTHORITY ||
             actual != grants || !galleryAccessCurrent() ||
             media.none { it.uri == photo.uri }) return
+        keepViewerPlace()
         swapPersonSession = UUID.randomUUID().toString()
         swapPersonSourceUri = photo.uri
     }
@@ -3768,37 +3781,46 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         if (copyAwaitingChoice && pendingCopy == null) answerCopyLocation(false)
     }
     if (copyAwaitingChoice && pendingCopy != null) {
-        MediaLocationConsentDialog(onAllow = { answerCopyLocation(true) },
-            onNotNow = { answerCopyLocation(false) })
+        @Composable fun CopyConsentDialog() {
+            MediaLocationConsentDialog(onAllow = { answerCopyLocation(true) },
+                onNotNow = { answerCopyLocation(false) })
+        }
+        CopyConsentDialog()
     }
     // A completed copy is never replayed by retry: no transfer plan is created here.
     if (retryLocationChoice) {
-        MediaLocationRetryDialog(settings = retryNeedsSettings(), onAllow = {
-            if (!copyRequestInFlight && !retryLocationRequestInFlight) {
-                retryLocationChoice = false
-                recordMediaLocationChoice()
-                if (locationGrantedNow()) {
-                    selectionResults.show("Photo location access enabled for future copies")
-                } else if (retryNeedsSettings()) {
-                    openLocationSettings()
-                } else {
-                    retryLocationRequestInFlight = true
-                    try {
-                        mediaLocationLauncher.launch(Manifest.permission.ACCESS_MEDIA_LOCATION)
-                    } catch (failure: Exception) {
-                        Log.w(TRANSFER_LOG, "original location retry request failed", failure)
-                        retryLocationRequestInFlight = false
-                        retryLocationSettingsChoice = true
+        @Composable fun RetryLocationDialog() {
+            MediaLocationRetryDialog(settings = retryNeedsSettings(), onAllow = {
+                if (!copyRequestInFlight && !retryLocationRequestInFlight) {
+                    retryLocationChoice = false
+                    recordMediaLocationChoice()
+                    if (locationGrantedNow()) {
+                        selectionResults.show("Photo location access enabled for future copies")
+                    } else if (retryNeedsSettings()) {
+                        openLocationSettings()
+                    } else {
+                        retryLocationRequestInFlight = true
+                        try {
+                            mediaLocationLauncher.launch(Manifest.permission.ACCESS_MEDIA_LOCATION)
+                        } catch (failure: Exception) {
+                            Log.w(TRANSFER_LOG, "original location retry request failed", failure)
+                            retryLocationRequestInFlight = false
+                            retryLocationSettingsChoice = true
+                        }
                     }
                 }
-            }
-        }, onNotNow = { retryLocationChoice = false })
+            }, onNotNow = { retryLocationChoice = false })
+        }
+        RetryLocationDialog()
     }
     if (retryLocationSettingsChoice) {
-        MediaLocationSettingsDialog(onOpenSettings = {
-            retryLocationSettingsChoice = false
-            openLocationSettings()
-        }, onNotNow = { retryLocationSettingsChoice = false })
+        @Composable fun RetryLocationSettingsDialog() {
+            MediaLocationSettingsDialog(onOpenSettings = {
+                retryLocationSettingsChoice = false
+                openLocationSettings()
+            }, onNotNow = { retryLocationSettingsChoice = false })
+        }
+        RetryLocationSettingsDialog()
     }
     // Move rewrites rows ATLAS may not own: only after Android's write consent.
     val batchMoveLauncher = rememberLauncherForActivityResult(
@@ -4005,6 +4027,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // HIDE-1 (#585): one atomic, serialized write of a key set. Nothing on disk
     // changes. [onResult] runs on the main thread after the durable write.
     val hiddenResults = remember { HiddenUndoMessages() }
+    // ONE-2 (#1210): selection and Hide results share one lane; the newer replaces the older.
+    OneMessageLane(selectionResults, hiddenResults)
     val hiddenWriteLock = remember { kotlinx.coroutines.sync.Mutex() }
     // Membership, durable write, publication and result run under one lock, so a
     // repeated or rapid operation always sees the committed state. Results and
@@ -4248,47 +4272,53 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // #1855: the open folder page is an empty folder made in Atlas.
     val openEmptyFolder = albumRoute?.let { emptyFolders.find(AlbumBucketKey(it.volumeName, it.relativePath)) }
     if (newFolderOpen) {
-        val real = physicalFolders
-        NameSheet(
-            title = "New folder", initial = "", confirmLabel = "Create", placeholder = "Folder name",
-            check = { typed ->
-                if (real == null) AlbumNameCheck.Blank
-                else emptyFolderNameCheck(typed, real + emptyFolders.entries.map { it.key })
-            },
-            onConfirm = { name ->
-                if (real != null && emptyFolders.create(name, real) is EmptyFolderChange.Created) {
-                    newFolderOpen = false
-                    selectionResults.show("Folder created. Copy or move photos into it")
-                }
-            },
-            onDismiss = { newFolderOpen = false }
-        )
+        @Composable fun NewFolderRoute() {
+            val real = physicalFolders
+            NameSheet(
+                title = "New folder", initial = "", confirmLabel = "Create", placeholder = "Folder name",
+                check = { typed ->
+                    if (real == null) AlbumNameCheck.Blank
+                    else emptyFolderNameCheck(typed, real + emptyFolders.entries.map { it.key })
+                },
+                onConfirm = { name ->
+                    if (real != null && emptyFolders.create(name, real) is EmptyFolderChange.Created) {
+                        newFolderOpen = false
+                        selectionResults.show("Folder created. Copy or move photos into it")
+                    }
+                },
+                onDismiss = { newFolderOpen = false }
+            )
+        }
+        NewFolderRoute()
     }
     val renamingEmptyFolder = openEmptyFolder
     if (renameEmptyFolderOpen && renamingEmptyFolder != null) {
-        val real = physicalFolders.orEmpty()
-        NameSheet(
-            title = "Rename folder", initial = renamingEmptyFolder.name, confirmLabel = "Save",
-            placeholder = "Folder name",
-            check = { typed ->
-                emptyFolderNameCheck(typed, real + emptyFolders.entries
-                    .filter { it != renamingEmptyFolder }.map { it.key },
-                    current = renamingEmptyFolder.name, volumeName = renamingEmptyFolder.volumeName)
-            },
-            onConfirm = { name ->
-                when (val change = emptyFolders.rename(renamingEmptyFolder.key, name, real)) {
-                    is EmptyFolderChange.Refused -> Unit
-                    is EmptyFolderChange.Renamed -> {
-                        renameEmptyFolderOpen = false
-                        album = change.to.relativePath
-                        albumVolume = change.to.volumeName
-                        selectionResults.show("Renamed to ${change.to.name}")
+        @Composable fun RenameFolderRoute() {
+            val real = physicalFolders.orEmpty()
+            NameSheet(
+                title = "Rename folder", initial = renamingEmptyFolder.name, confirmLabel = "Save",
+                placeholder = "Folder name",
+                check = { typed ->
+                    emptyFolderNameCheck(typed, real + emptyFolders.entries
+                        .filter { it != renamingEmptyFolder }.map { it.key },
+                        current = renamingEmptyFolder.name, volumeName = renamingEmptyFolder.volumeName)
+                },
+                onConfirm = { name ->
+                    when (val change = emptyFolders.rename(renamingEmptyFolder.key, name, real)) {
+                        is EmptyFolderChange.Refused -> Unit
+                        is EmptyFolderChange.Renamed -> {
+                            renameEmptyFolderOpen = false
+                            album = change.to.relativePath
+                            albumVolume = change.to.volumeName
+                            selectionResults.show("Renamed to ${change.to.name}")
+                        }
+                        else -> renameEmptyFolderOpen = false
                     }
-                    else -> renameEmptyFolderOpen = false
-                }
-            },
-            onDismiss = { renameEmptyFolderOpen = false }
-        )
+                },
+                onDismiss = { renameEmptyFolderOpen = false }
+            )
+        }
+        RenameFolderRoute()
     }
     // Samsung "Unfavourite": every selected item is already a favourite.
     val selectionForFavourite = batchSelection
@@ -4399,19 +4429,22 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // published or cached catalogue is shown at once and refreshed in the
     // background. Only a first-ever scan with nothing to show yet lands here.
     if (access && !publishedGallery.showable(grants)) {
-        Column(Modifier.fillMaxSize().padding(28.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            if (failedInventoryEpoch >= awaitingScopedRefresh) {
-                Text("Couldn't load your photos.",
-                    color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = {
-                    requestScopedRefresh(grants)
-                }) { Text("Retry") }
-            } else {
-                nl.atlas.gallery.featuredesign.AtlasFirstScanLoading()
+        @Composable fun FirstScanRoute() {
+            Column(Modifier.fillMaxSize().padding(28.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                if (failedInventoryEpoch >= awaitingScopedRefresh) {
+                    Text("Couldn't load your photos.",
+                        color = MaterialTheme.colorScheme.error)
+                    TextButton(onClick = {
+                        requestScopedRefresh(grants)
+                    }) { Text("Retry") }
+                } else {
+                    nl.atlas.gallery.featuredesign.AtlasFirstScanLoading()
+                }
             }
         }
+        FirstScanRoute()
         return
     }
 
@@ -4419,91 +4452,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // candidate/page action and keep the ordinary album list unmounted while
     // choosing. No MediaStore mutation or raw URI preference ever occurs.
     if (coverSession != null) {
-      // Full-screen route outside the Scaffold: keep it clear of the status
-      // bar, cutout and navigation bar under Android 15+ edge-to-edge.
-      Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-        val session = currentCoverSession
-        if (session == null || currentCoverSourceOrNull() == null) {
-            LaunchedEffect(coverSession) { coverSession = null }
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Album access changed", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        } else {
-            val bucket = AlbumBucketKey(session.route.volumeName,
-                session.route.relativePath)
-            val selectedCover = activeCoverPreferences
-                ?.preferredCoverByBucket?.get(bucket)
-            if (coverPageFailed) {
-                Column(Modifier.fillMaxSize().padding(28.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Couldn't load album cover choices",
-                        style = MaterialTheme.typography.titleLarge)
-                    Spacer(Modifier.height(12.dp))
-                    Text("Your photos haven't been changed.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = { coverSession = null }) {
-                        Text("Back to Albums")
-                    }
-                }
-            } else AtlasAlbumCoverChooser(
-                projection = coverPage,
-                authorizedSource = media,
-                accessEpoch = publishedGallery.epoch,
-                route = session.route,
-                pageCursor = session.cursor,
-                selectedCoverUri = selectedCover,
-                isLoading = coverPage == null,
-                coverRenderer = { record, modifier ->
-                    MediaPreview(record, modifier, ContentScale.Crop, 400)
-                },
-                onDismiss = { coverSession = null },
-                onChoose = { choice ->
-                    if (coverSession === session &&
-                        currentCoverSourceOrNull() === media) {
-                        val existing = activeCoverPreferences
-                            ?: AlbumCoverPreferences.start(
-                                media, publishedGallery.epoch)
-                        val chosen = existing.chooseOrNull(
-                            coverPage, choice, media, publishedGallery.epoch,
-                            session.route)
-                        if (chosen != null) {
-                            coverPreferences = chosen
-                            coverSession = null
-                        }
-                    }
-                },
-                onRestoreAutomatic = if (selectedCover != null) ({
-                    if (coverSession === session &&
-                        currentCoverSourceOrNull() === media) {
-                        val updated = activeCoverPreferences?.clearOrNull(
-                            bucket, media, publishedGallery.epoch)
-                        if (updated != null) {
-                            coverPreferences = updated
-                            coverSession = null
-                        }
-                    }
-                }) else null,
-                onOlderPage = { requested ->
-                    if (coverSession === session &&
-                        currentCoverSourceOrNull() === media) {
-                        val next = session.olderOrNull(
-                            coverPage, media, publishedGallery.epoch,
-                            session.route)
-                        if (next?.cursor == requested) coverSession = next
-                    }
-                },
-                onPreviousPage = {
-                    if (coverSession === session &&
-                        currentCoverSourceOrNull() === media) {
-                        session.newerOrNull(
-                            media, publishedGallery.epoch, session.route
-                        )?.let { coverSession = it }
-                    }
-                }
-            )
-        }
-      } // End safe-drawing cover chooser route.
+        AtlasCoverChooserRoute(
+            coverSessionState, coverPreferencesState, currentCoverSession,
+            ::currentCoverSourceOrNull, media, publishedGallery.epoch,
+            activeCoverPreferences, coverPage, coverPageFailed)
         return
     }
 
@@ -4624,123 +4576,132 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val createRequestKind = createKind
     val createRequestUris = createUris?.split('\n')?.filter { it.isNotBlank() }
     if (createRequestKind != null && createRequestUris != null && !createStorageDetour) {
-        // Same fail-closed rule as AI Edit: every picked photo must still be in this publication.
-        val accessOk = galleryAccessCurrent() && readGalleryMediaGrant(context) == grants
-        val createRecords = remember(media, createRequestUris, accessOk) {
-            if (!accessOk) null else {
-                val wanted = createRequestUris.toHashSet()
-                val found = media.filter { it.uri in wanted && !it.isVideo }.associateBy { it.uri }
-                createRequestUris.mapNotNull { found[it] }.takeIf { it.size == createRequestUris.size }
+        @Composable fun CreateRoute() {
+            // Same fail-closed rule as AI Edit: every picked photo must still be in this publication.
+            val accessOk = galleryAccessCurrent() && readGalleryMediaGrant(context) == grants
+            val createRecords = remember(media, createRequestUris, accessOk) {
+                if (!accessOk) null else {
+                    val wanted = createRequestUris.toHashSet()
+                    val found = media.filter { it.uri in wanted && !it.isVideo }.associateBy { it.uri }
+                    createRequestUris.mapNotNull { found[it] }.takeIf { it.size == createRequestUris.size }
+                }
+            }
+            val createStateKey = createRequestKind + "\n" + createUris
+            val closeCreate = { createPageState.removeState(createStateKey); createKind = null; createUris = null }
+            if (createRecords != null) {
+                val back: () -> Unit = {
+                    closeCreate()
+                    // Back returns to the Create sheet over the same, intact selection.
+                    if (batchSelection != null) createSheetUris = createRequestUris
+                }
+                val saved: (Uri) -> Unit = { uri ->
+                    vm.refresh()
+                    // Existing pending-focus path: the viewer opens the new file once it is listed.
+                    pendingAiSavedUri = uri.toString()
+                    closeCreate()
+                    batchSelection = null
+                    pendingSelectionRestore = null
+                    closeViewer()
+                }
+                val freeUpSpace: () -> Unit = {
+                    createStorageDetour = true
+                    settingsOpen = true
+                    // NAV-1: two pages, two steps: Back closes Insights, then Settings.
+                    vm.settleNav()
+                    insightsOpen = true
+                }
+                createPageState.SaveableStateProvider(createStateKey) {
+                    if (createRequestKind == "gif") GifPage(createRecords, back, saved, freeUpSpace)
+                    else CollagePage(createRecords, back, saved, freeUpSpace)
+                }
+            } else {
+                Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(24.dp), verticalArrangement = Arrangement.Center) {
+                    Text("These photos can no longer be opened. They may have been moved or deleted.")
+                    TextButton(onClick = closeCreate) { Text("Back to gallery") }
+                }
             }
         }
-        val createStateKey = createRequestKind + "\n" + createUris
-        val closeCreate = { createPageState.removeState(createStateKey); createKind = null; createUris = null }
-        if (createRecords != null) {
-            val back: () -> Unit = {
-                closeCreate()
-                // Back returns to the Create sheet over the same, intact selection.
-                if (batchSelection != null) createSheetUris = createRequestUris
-            }
-            val saved: (Uri) -> Unit = { uri ->
-                vm.refresh()
-                // Existing pending-focus path: the viewer opens the new file once it is listed.
-                pendingAiSavedUri = uri.toString()
-                closeCreate()
-                batchSelection = null
-                pendingSelectionRestore = null
-                closeViewer()
-            }
-            val freeUpSpace: () -> Unit = {
-                createStorageDetour = true
-                settingsOpen = true
-                // NAV-1: two pages, two steps: Back closes Insights, then Settings.
-                vm.settleNav()
-                insightsOpen = true
-            }
-            createPageState.SaveableStateProvider(createStateKey) {
-                if (createRequestKind == "gif") GifPage(createRecords, back, saved, freeUpSpace)
-                else CollagePage(createRecords, back, saved, freeUpSpace)
-            }
-        } else {
-            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(24.dp), verticalArrangement = Arrangement.Center) {
-                Text("These photos can no longer be opened. They may have been moved or deleted.")
-                TextButton(onClick = closeCreate) { Text("Back to gallery") }
-            }
-        }
+        CreateRoute()
         return
     }
 
     val selectedForAiEdit = aiEditSourceUri
     if (selectedForAiEdit != null) {
-        val approved = galleryAccessCurrent() && readGalleryMediaGrant(context) == grants &&
-            media.any { it.uri == selectedForAiEdit && !it.isVideo }
-        if (approved && aiEditSession != null) {
-            AiEditScreen(
-                sourceUri = Uri.parse(selectedForAiEdit),
-                sessionId = aiEditSession!!,
-                onRefresh = { vm.refresh() },
-                // Only View focuses the new copy; Done returns without moving focus (AIE-21 E).
-                onView = { newUri -> pendingAiSavedUri = newUri.toString() },
-                onExit = {
-                    aiEditSourceUri = null
-                    aiEditSession = null
-                    if (pendingAiSavedUri != null) closeViewer()
-                }
-            )
-        } else {
-            // Process-death restore may precede a fresh scan/grant. Do not decode while
-            // permission or membership is unresolved, and do not silently drop the draft.
-            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(24.dp), verticalArrangement = Arrangement.Center) {
-                Text("The selected photo is not currently accessible.")
-                TextButton(onClick = {
-                    // PRIV-3: nulling the id alone would orphan the working folder.
-                    aiEditSession?.let { id ->
-                        try { AiEditWorkingStore(context, id).cleanUp() }
-                        catch (e: Exception) { android.util.Log.w("ATLAS_PRIV3", "AI Edit cleanup failed for $id", e) }
+        @Composable fun AiEditRoute() {
+            val approved = galleryAccessCurrent() && readGalleryMediaGrant(context) == grants &&
+                media.any { it.uri == selectedForAiEdit && !it.isVideo }
+            if (approved && aiEditSession != null) {
+                AiEditScreen(
+                    sourceUri = Uri.parse(selectedForAiEdit),
+                    sessionId = aiEditSession!!,
+                    onRefresh = { vm.refresh() },
+                    // Only View focuses the new copy; Done returns without moving focus (AIE-21 E).
+                    onView = { newUri -> pendingAiSavedUri = newUri.toString() },
+                    onExit = {
+                        aiEditSourceUri = null
+                        aiEditSession = null
+                        if (pendingAiSavedUri != null) closeViewer()
                     }
-                    aiEditSourceUri = null; aiEditSession = null
-                }) {
-                    Text("Back to gallery")
+                )
+            } else {
+                // Process-death restore may precede a fresh scan/grant. Do not decode while
+                // permission or membership is unresolved, and do not silently drop the draft.
+                Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(24.dp), verticalArrangement = Arrangement.Center) {
+                    Text("The selected photo is not currently accessible.")
+                    TextButton(onClick = {
+                        // PRIV-3: nulling the id alone would orphan the working folder.
+                        aiEditSession?.let { id ->
+                            try { AiEditWorkingStore(context, id).cleanUp() }
+                            catch (e: Exception) { android.util.Log.w("ATLAS_PRIV3", "AI Edit cleanup failed for $id", e) }
+                        }
+                        aiEditSourceUri = null; aiEditSession = null
+                    }) {
+                        Text("Back to gallery")
+                    }
                 }
             }
         }
+        AiEditRoute()
         return
     }
 
     val selectedForSwap = swapPersonSourceUri
     if (selectedForSwap != null) {
-        val swapSource = if (galleryAccessCurrent() && readGalleryMediaGrant(context) == grants)
-            media.firstOrNull { it.uri == selectedForSwap && !it.isVideo } else null
-        val session = swapPersonSession
-        if (swapSource != null && session != null) {
-            SwapPersonEntry(
-                source = swapSource,
-                sessionId = session,
-                ports = swapPersonPorts,
-                onClose = {
-                    swapPersonSourceUri = null
-                    swapPersonSession = null
-                },
-                onView = { saved ->
-                    // Existing pending-focus path: the viewer opens the copy once it is listed.
-                    pendingAiSavedUri = saved
-                    swapPersonSourceUri = null
-                    swapPersonSession = null
-                    closeViewer()
-                }
-            )
-        } else {
-            // Same fail-closed screen as AI Edit while a grant or membership is unresolved.
-            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(24.dp), verticalArrangement = Arrangement.Center) {
-                Text("The selected photo is not currently accessible.")
-                TextButton(onClick = { swapPersonSourceUri = null; swapPersonSession = null }) {
-                    Text("Back to gallery")
+        @Composable fun SwapPersonRoute() {
+            val swapSource = if (galleryAccessCurrent() && readGalleryMediaGrant(context) == grants)
+                media.firstOrNull { it.uri == selectedForSwap && !it.isVideo } else null
+            val session = swapPersonSession
+            if (swapSource != null && session != null) {
+                SwapPersonEntry(
+                    source = swapSource,
+                    sessionId = session,
+                    ports = swapPersonPorts,
+                    onClose = {
+                        swapPersonSourceUri = null
+                        swapPersonSession = null
+                    },
+                    onView = { saved ->
+                        // Existing pending-focus path: the viewer opens the copy once it is listed.
+                        pendingAiSavedUri = saved
+                        swapPersonSourceUri = null
+                        swapPersonSession = null
+                        closeViewer()
+                    }
+                )
+            } else {
+                // Same fail-closed screen as AI Edit while a grant or membership is unresolved.
+                Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(24.dp), verticalArrangement = Arrangement.Center) {
+                    Text("The selected photo is not currently accessible.")
+                    TextButton(onClick = { swapPersonSourceUri = null; swapPersonSession = null }) {
+                        Text("Back to gallery")
+                    }
                 }
             }
         }
+        SwapPersonRoute()
         return
     }
 
@@ -5416,80 +5377,92 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         pendingSelectionRestore = null
     }
     if (addToAlbumOpen) {
-        AddToAlbumSheet(
-            albums = currentListAlbums,
-            existing = currentListAlbums.map { it.collection },
-            onAdd = { entry ->
-                addToAlbumOpen = false
-                albumActions.add(entry, selectedRecordsOrNull()) { endSelection() }
-            },
-            onCreate = { name ->
-                addToAlbumOpen = false
-                albumActions.create(name, selectedRecordsOrNull()) { endSelection() }
-            },
-            onMoveToFolder = if (Build.VERSION.SDK_INT >= 30) ({
-                addToAlbumOpen = false
-                albumPicker = AlbumTransferMode.MOVE
-            }) else null,
-            onCopyToFolder = if (Build.VERSION.SDK_INT >= 30) ({
-                addToAlbumOpen = false
-                albumPicker = AlbumTransferMode.COPY
-            }) else null,
-            onDismiss = { addToAlbumOpen = false }
-        )
+        @Composable fun AddToAlbumRoute() {
+            AddToAlbumSheet(
+                albums = currentListAlbums,
+                existing = currentListAlbums.map { it.collection },
+                onAdd = { entry ->
+                    addToAlbumOpen = false
+                    albumActions.add(entry, selectedRecordsOrNull()) { endSelection() }
+                },
+                onCreate = { name ->
+                    addToAlbumOpen = false
+                    albumActions.create(name, selectedRecordsOrNull()) { endSelection() }
+                },
+                onMoveToFolder = if (Build.VERSION.SDK_INT >= 30) ({
+                    addToAlbumOpen = false
+                    albumPicker = AlbumTransferMode.MOVE
+                }) else null,
+                onCopyToFolder = if (Build.VERSION.SDK_INT >= 30) ({
+                    addToAlbumOpen = false
+                    albumPicker = AlbumTransferMode.COPY
+                }) else null,
+                onDismiss = { addToAlbumOpen = false }
+            )
+        }
+        AddToAlbumRoute()
     }
     LaunchedEffect(batchSelection == null) { if (batchSelection == null) addToAlbumOpen = false }
     if (newAlbumOpen) {
-        AlbumNameSheet(
-            title = "New album", initial = "", confirmLabel = "Create",
-            existing = listAlbums.map { it.collection }, renaming = null,
-            onConfirm = { name ->
-                newAlbumOpen = false
-                albumActions.create(name, { emptyList() })
-            },
-            onDismiss = { newAlbumOpen = false }
-        )
+        @Composable fun NewAlbumRoute() {
+            AlbumNameSheet(
+                title = "New album", initial = "", confirmLabel = "Create",
+                existing = listAlbums.map { it.collection }, renaming = null,
+                onConfirm = { name ->
+                    newAlbumOpen = false
+                    albumActions.create(name, { emptyList() })
+                },
+                onDismiss = { newAlbumOpen = false }
+            )
+        }
+        NewAlbumRoute()
     }
     val renaming = openListAlbum
     if (renameAlbumOpen && renaming != null) {
-        AlbumNameSheet(
-            title = "Rename album", initial = renaming.title, confirmLabel = "Save",
-            existing = listAlbums.map { it.collection }, renaming = renaming.collection,
-            onConfirm = { name ->
-                renameAlbumOpen = false
-                if (name != renaming.title) albumActions.rename(renaming, name)
-            },
-            onDismiss = { renameAlbumOpen = false }
-        )
+        @Composable fun RenameAlbumRoute() {
+            AlbumNameSheet(
+                title = "Rename album", initial = renaming.title, confirmLabel = "Save",
+                existing = listAlbums.map { it.collection }, renaming = renaming.collection,
+                onConfirm = { name ->
+                    renameAlbumOpen = false
+                    if (name != renaming.title) albumActions.rename(renaming, name)
+                },
+                onDismiss = { renameAlbumOpen = false }
+            )
+        }
+        RenameAlbumRoute()
     }
 
     val pickerMode = albumPicker
     if (pickerMode != null) {
-        AlbumPickerScreen(
-            title = if (pickerMode == AlbumTransferMode.COPY) "Copy to folder" else "Move to folder",
-            // #1855: empty folders made in Atlas are destinations too, first.
-            albums = pickerAlbumCards?.albums?.let { withEmptyFolders(it, emptyFolders.entries) },
-            onPick = { picked ->
-                albumPicker = null
-                transferBatch(pickerMode,
-                    AlbumTransferTarget(picked.volumeName, picked.relativePath, picked.title))
-            },
-            onCreate = { name ->
-                albumPicker = null
-                transferBatch(pickerMode, AlbumTransferTarget(
-                    MediaStore.VOLUME_EXTERNAL_PRIMARY, newAlbumRelativePath(name), name))
-            },
-            nameProblem = { typed ->
-                val existing = pickerAlbumCards?.albums.orEmpty()
-                    .map { AlbumBucketKey(it.volumeName, it.relativePath) } + emptyFolders.entries.map { it.key }
-                albumNameProblem(typed, existing, MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                    ?.let(::albumNameProblemText)
-            },
-            onClose = { albumPicker = null },
-            coverRenderer = { record, modifier ->
-                MediaPreview(record, modifier, ContentScale.Crop, 512)
-            }
-        )
+        @Composable fun AlbumPickerRoute() {
+            AlbumPickerScreen(
+                title = if (pickerMode == AlbumTransferMode.COPY) "Copy to folder" else "Move to folder",
+                // #1855: empty folders made in Atlas are destinations too, first.
+                albums = pickerAlbumCards?.albums?.let { withEmptyFolders(it, emptyFolders.entries) },
+                onPick = { picked ->
+                    albumPicker = null
+                    transferBatch(pickerMode,
+                        AlbumTransferTarget(picked.volumeName, picked.relativePath, picked.title))
+                },
+                onCreate = { name ->
+                    albumPicker = null
+                    transferBatch(pickerMode, AlbumTransferTarget(
+                        MediaStore.VOLUME_EXTERNAL_PRIMARY, newAlbumRelativePath(name), name))
+                },
+                nameProblem = { typed ->
+                    val existing = pickerAlbumCards?.albums.orEmpty()
+                        .map { AlbumBucketKey(it.volumeName, it.relativePath) } + emptyFolders.entries.map { it.key }
+                    albumNameProblem(typed, existing, MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                        ?.let(::albumNameProblemText)
+                },
+                onClose = { albumPicker = null },
+                coverRenderer = { record, modifier ->
+                    MediaPreview(record, modifier, ContentScale.Crop, 512)
+                }
+            )
+        }
+        AlbumPickerRoute()
         return
     }
 
@@ -5796,6 +5769,70 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     timelineEnabled = true
                 }
             }
+            // ONE-2 (#1210): Pictures' one View sheet. Each choice reuses a pinch
+            // transition: same grant/epoch checks, a selection never survives a
+            // layout switch, and the first visible photo stays in view.
+            var picturesViewOpen by rememberSaveable { mutableStateOf(false) }
+            var picturesViewSquare by remember { mutableStateOf<GridDensity?>(null) }
+            val applyPicturesView: (PicturesViewMove) -> Unit = applyView@{ move ->
+                if (!galleryAccessCurrent()) return@applyView
+                batchSelection = null
+                pendingSelectionRestore = null
+                val focusUri: String? = when {
+                    originalProportions -> if (ratioCatalog === visible &&
+                        ratioEpoch == publishedGallery.epoch) ratioLayout?.rows
+                        ?.getOrNull(ratioListState.firstVisibleItemIndex)?.firstMediaIndex
+                        ?.let { visible.getOrNull(it)?.uri } else null
+                    timelineEnabled -> timelineGridState.layoutInfo.let { info ->
+                        firstTimelineVisibleMediaUri(info.visibleItemsInfo.map { it.index },
+                            info.totalItemsCount, timelineDisplayed, visible, publishedGallery.epoch)
+                    }
+                    else -> visible.getOrNull(photosGridState.firstVisibleItemIndex)?.uri
+                }
+                when (move) {
+                    is PicturesViewMove.RatioRows -> {
+                        pendingRatioReturn = null
+                        // Also between two day-row sizes: the rows hold different photos, so
+                        // wait for the new plan (layout cleared) and keep the same photo in view.
+                        if (originalProportions && move.fromTimeline && ratioDayStop != move.stop) ratioLayout = null
+                        pendingRatioAnchor = focusUri?.let { uri ->
+                            visible.indexOfFirst { it.uri == uri }.takeIf { it >= 0 }?.let { it to uri }
+                        }
+                        ratioReturnToTimeline = move.fromTimeline
+                        if (move.fromTimeline) ratioDayStop = move.stop
+                        originalProportions = true
+                    }
+                    is PicturesViewMove.Square -> {
+                        if (originalProportions || timelineEnabled != move.timeline) {
+                            pendingRatioAnchor = null
+                            pendingRatioReturn = null
+                            pendingViewerReturn = focusUri?.let {
+                                PendingViewerReturn(visible, it, 0, publishedGallery.epoch)
+                            }
+                        }
+                        picturesViewSquare = move.density
+                        timelineEntryDensity = move.density
+                        timelineEnabled = move.timeline
+                        originalProportions = false
+                    }
+                }
+            }
+            val picturesViewOffered = photosControls && !settingsOpen && !statusOpen && openListAlbum == null
+            if (picturesViewOpen && picturesViewOffered) PicturesViewSheet(
+                state = PicturesViewState(
+                    ratioRows = originalProportions, ratioFromTimeline = ratioReturnToTimeline,
+                    ratioDayStop = ratioDayStop, timelineEnabled = timelineEnabled,
+                    squareDensity = picturesViewSquare ?: picturesSquareDensity(context),
+                    dateSort = sort.key == MediaSortKey.DATE_CREATED || sort.key == MediaSortKey.DATE_MODIFIED),
+                onMove = applyPicturesView,
+                onToggleTimeline = {
+                    // The plain grid has no month or year overview and stores Small instead,
+                    // so either way the square grid that shows next is at most Small.
+                    picturesViewSquare = minOf(picturesViewSquare ?: picturesSquareDensity(context),
+                        GridDensity.SMALL)
+                    toggleTimeline()
+                },
+                onDismiss = { picturesViewOpen = false })
             val canDeclutter = albumRoute != null && openEmptyFolder == null &&
                 albumRoute.relativePath.isNotBlank() &&
                 albumRoute.relativePath.endsWith('/') &&
@@ -5877,9 +5914,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             subtitle = "Photos stay on your phone",
                             onClick = { albumActions.delete(openListAlbum) { closeAlbumRoute() } })
                     ) else if (photosControls && !settingsOpen && !statusOpen) photosHeaderMenu(
-                        timelineSelected = timelineEnabled && !originalProportions,
                         canDeclutter = canDeclutter,
-                        onToggleTimeline = toggleTimeline,
                         onDeclutter = {
                             val route = albumRoute
                             val selected = selectedAlbum
@@ -5907,6 +5942,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         }
                     ) else emptyList(),
                     actions = {
+                        // ONE-2 (#1210): one icon opens the one View sheet.
+                        if (picturesViewOffered) IconButton(
+                            onClick = { picturesViewSquare = null; picturesViewOpen = true },
+                            modifier = Modifier.size(48.dp).testTag("atlas-photos-view")
+                        ) { Icon(Icons.Outlined.GridView, contentDescription = "View") }
                         if ((photosControls || personFilter != null) && !settingsOpen && !statusOpen) AtlasSearch(
                             query = overviewQuery,
                             onQueryChange = { searchRestore = null; overviewQuery = it },
@@ -6011,11 +6051,22 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         val usageEnabledNow = remember(usageVersion, usageLog) { usageLog?.isEnabled() == true }
                         val usageHasDataNow = remember(usageVersion, usageLog) { usageLog?.hasData() == true }
                         val provenance = discovery.status?.provenance
+                        val manualUi = discovery.status?.ui
+                        val manualLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
                         AtlasSettingsScreen(
                             onLibraryInsights = { insightsOpen = true },
-                            scanPhase = discovery.status?.ui?.phase,
-                            scanStatusNote = discovery.status?.ui?.statusNote,
+                            scanPhase = manualUi?.phase,
+                            scanStatusNote = manualUi?.statusNote,
                             onScanNow = discovery.onScanNow.takeIf { access },
+                            manualScanActive = discovery.status?.manualScanActive == true,
+                            manualScanStopping = discovery.status?.manualScanStopping == true,
+                            manualScanProgress = manualUi?.let {
+                                nl.atlas.gallery.featureface.work.manualScanProgressLine(
+                                    it.processed, it.eligible, manualLocale
+                                )
+                            },
+                            manualNotificationDenied = discovery.status?.manualNotificationDenied == true,
+                            onStopManualScan = discovery.onStopManualScan,
                             scanLoading = access && discovery.status == null,
                             scanHasSavedOptIn = discoveryHost.hasSavedScanOptIn(),
                             scanPhotoAccess = access,
@@ -7182,6 +7233,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 currentPermissionEpoch = discovery.status?.displayEpoch,
                                 onStartDiscovery = discovery.onStart,
                                 onScanNow = discovery.onScanNow.takeIf { access },
+                                manualScanActive = discovery.status?.manualScanActive == true,
+                                manualScanStopping = discovery.status?.manualScanStopping == true,
+                                manualNotificationDenied = discovery.status?.manualNotificationDenied == true,
+                                onStopManualScan = discovery.onStopManualScan,
                                 onPauseDiscovery = discovery.onPause,
                                 onResumeDiscovery = discovery.onResume,
                                 onOpenReview = { peopleReviewOpen = true },
