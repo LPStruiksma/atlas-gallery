@@ -272,8 +272,9 @@ All units touch `MainActivity.kt`, so they must merge **one after another**, not
 Each of U6–U10 passes the state it reads as parameters and its writes as callbacks,
 the same way `AtlasAppRoutes.kt` does for the cover chooser. Each must not add
 `remember`/`rememberSaveable` or `BackHandler` calls in the new file (see "must stay" 2–3).
-If a branch needs more than about 25 parameters, the PR stops and reports instead of
-introducing a state holder.
+A long parameter list is a design signal, not a stopping rule. Evaluate actual coupling,
+state ownership and behavior preservation when choosing explicit parameters or a cohesive
+state holder; keep lifecycle and callback semantics unchanged.
 
 Not proposed (and why):
 
