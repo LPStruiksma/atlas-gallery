@@ -61,7 +61,6 @@ import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
-import nl.atlas.gallery.featuredesign.AtlasHeadline
 import nl.atlas.gallery.featuredesign.AtlasLoadingArc
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
@@ -209,7 +208,7 @@ fun UnknownFacesReviewScreen(
     // Settings → About, not on this screen (Lukas 2026-12-10 overrides #357).
     Column(modifier.fillMaxSize().testTag("atlas-unknown-faces-page")) {
     AtlasGalleryHeader(title = UNKNOWN_FACES_TITLE, onBack = onClose,
-        backDescription = "Back to People", headline = AtlasHeadline.Sub)
+        backDescription = "Back to People")
     key(ReviewReferenceKey(current), selectionScope,
         currentPermissionEpoch, currentSourceGeneration) {
         LazyColumn(

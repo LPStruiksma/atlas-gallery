@@ -40,7 +40,6 @@ import nl.atlas.gallery.featurepeopleui.PersonPageTarget
 import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
 import nl.atlas.gallery.featurepeopleui.needsSplittingLists
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
-import nl.atlas.gallery.featuredesign.AtlasHeadline
 
 /** #212 v3: Loading while the review snapshot settles; Unavailable on a stale/revoked grant or read error. */
 internal enum class NeedsSplittingLoad { Loading, Ready, Unavailable }
@@ -108,7 +107,7 @@ internal fun NeedsSplittingScreen(
         .testTag(if (hiddenOnly) "atlas-hidden-needs-splitting" else "atlas-needs-splitting")) {
         AtlasGalleryHeader(
             title = if (hiddenOnly) "Hidden · Needs splitting" else "Needs splitting",
-            onBack = onBack, headline = AtlasHeadline.Sub)
+            onBack = onBack)
         if (load == NeedsSplittingLoad.Loading) {
             // Quiet loading: never a "(0)" or stale rows while the snapshot settles.
             Box(Modifier.fillMaxSize().testTag("atlas-needs-splitting-loading"),

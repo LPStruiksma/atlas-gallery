@@ -43,7 +43,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
-import nl.atlas.gallery.featuredesign.AtlasHeadline
 import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
 import nl.atlas.gallery.featuredesign.AtlasSpace
 
@@ -68,7 +67,7 @@ fun AlbumPickerScreen(
     // The picker draws above the Scaffold, so it keeps clear of the system bars itself.
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
         .systemBarsPadding().testTag("atlas-album-picker")) {
-        AtlasGalleryHeader(title = title, onBack = onClose, headline = AtlasHeadline.Sub)
+        AtlasGalleryHeader(title = title, onBack = onClose)
         if (albums == null) {
             AtlasGalleryLoading("Loading albums…", bottomInset = 0.dp)
         } else {

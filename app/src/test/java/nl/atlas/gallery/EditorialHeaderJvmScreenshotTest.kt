@@ -81,15 +81,22 @@ class EditorialHeaderJvmScreenshotTest {
         assertTrue(pair.light.length() > 0 && pair.dark.length() > 0)
     }
 
+    /** Strategy split (#2027): every screen but the four landing pages keeps the slim header. */
+    @Test fun slimHeaderKeepsTitleInTheBar() = render("editorial0-slim-pictures") {
+        AtlasGalleryHeader("Pictures", subtitle = "1,204 photos and 31 videos", menuItems = menu,
+            actions = { SearchAction() })
+        Tiles()
+    }
+
     @Test fun pageHeadlineWithCountAndRule() = render("editorial0-page-people") {
         AtlasGalleryHeader("People", subtitle = "38 people and 2 pets", onBack = {}, menuItems = menu,
-            actions = { SearchAction() })
+            headline = AtlasHeadline.Page, actions = { SearchAction() })
         Tiles()
     }
 
     @Test fun pageHeadlineWithYearOnTheBaseline() = render("editorial0-page-month") {
         AtlasGalleryHeader("December", secondary = "2026", subtitle = "1,204 photos and 31 videos",
-            menuItems = menu)
+            menuItems = menu, headline = AtlasHeadline.Page)
         Tiles()
     }
 
@@ -100,14 +107,14 @@ class EditorialHeaderJvmScreenshotTest {
 
     @Test fun longPageTitleFallsBackToTheSubSize() = render("editorial0-page-long-title") {
         AtlasGalleryHeader("Summer on Santorini and Naxos", subtitle = "412 photos and 9 videos",
-            onBack = {}, menuItems = menu, actions = { SearchAction() })
+            onBack = {}, menuItems = menu, headline = AtlasHeadline.Page, actions = { SearchAction() })
         Tiles()
     }
 
     @Test fun foldedSlimBarWhileScrolled() = render("editorial0-folded") {
         CompositionLocalProvider(LocalAtlasHeaderCollapsed provides true) {
             AtlasGalleryHeader("People", subtitle = "38 people and 2 pets", onBack = {},
-                menuItems = menu, actions = { SearchAction() })
+                menuItems = menu, headline = AtlasHeadline.Page, actions = { SearchAction() })
         }
         Tiles()
     }
@@ -116,7 +123,7 @@ class EditorialHeaderJvmScreenshotTest {
         val d = LocalDensity.current
         CompositionLocalProvider(LocalDensity provides Density(d.density, fontScale = 2f)) {
             AtlasGalleryHeader("People", subtitle = "38 people and 2 pets", onBack = {},
-                menuItems = menu, actions = { SearchAction() })
+                menuItems = menu, headline = AtlasHeadline.Page, actions = { SearchAction() })
             Tiles(2)
         }
     }

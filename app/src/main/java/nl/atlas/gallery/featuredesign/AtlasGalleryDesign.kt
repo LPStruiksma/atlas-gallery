@@ -707,7 +707,16 @@ val LocalAtlasHeaderSearchSlot = staticCompositionLocalOf<AtlasHeaderSearchSlot?
  * album name, a large system font) is set at the [Sub] size instead, so a
  * headline is never cut mid-word.
  */
-enum class AtlasHeadline { Page, Sub }
+enum class AtlasHeadline {
+    Page, Sub,
+    /**
+     * EDITORIAL-0 split (Strategy, #2027 issuecomment-7684751850): the slim
+     * header every screen keeps until EDITORIAL-0B #2044: one bar with the
+     * title (32 sp ink, 20 sp ink for a wrapping task title) and its count
+     * line, the order line under it, no headline block.
+     */
+    Slim
+}
 
 /**
  * The header shared by every gallery surface (#492), in the Atlas Editorial
@@ -744,7 +753,7 @@ fun AtlasGalleryHeader(
      * scrolled.
      */
     orderLine: (@Composable () -> Unit)? = null,
-    headline: AtlasHeadline = if (wrapTitle) AtlasHeadline.Sub else AtlasHeadline.Page,
+    headline: AtlasHeadline = AtlasHeadline.Slim,
     /** EDITORIAL.md §1: the year or count set on the headline's baseline, e.g. "2026". */
     secondary: String? = null,
     actions: @Composable RowScope.() -> Unit = {}
@@ -761,6 +770,7 @@ fun AtlasGalleryHeader(
     // A short window (landscape phone) has no room for a magazine headline: the
     // title stays in the slim bar there, as it does while the page is scrolled.
     val collapsed = scrolled || atlasShortWindow(LocalConfiguration.current.screenHeightDp)
+    val slim = headline == AtlasHeadline.Slim
     val hasTitle = title.isNotBlank()
     val hasBlock = hasTitle || !subtitle.isNullOrBlank()
     Column(modifier.fillMaxWidth()) {
@@ -783,7 +793,8 @@ fun AtlasGalleryHeader(
             }
             Spacer(Modifier.width(4.dp))
         }
-        Box(Modifier.weight(1f)) {
+        if (slim) AtlasSlimTitle(title, subtitle, wrapTitle, scrolled, Modifier.weight(1f))
+        else Box(Modifier.weight(1f)) {
             // The folded title: the headline's words in the slim bar, 20 sp ink.
             // Only the title on screen carries the "atlas-header-title" tag.
             if (hasTitle) androidx.compose.animation.AnimatedVisibility(
@@ -808,7 +819,7 @@ fun AtlasGalleryHeader(
     // animated height: the scroll-away hosts take their top padding from the
     // header's open height, and an expanding block would shrink that padding
     // for a few frames and make the page jump as it reaches its top.
-    if (searchBar == null && hasBlock && !collapsed) {
+    if (searchBar == null && hasBlock && !collapsed && !slim) {
         AtlasHeadlineBlock(
             title = title,
             secondary = secondary,
@@ -823,9 +834,50 @@ fun AtlasGalleryHeader(
         enter = fadeIn(AtlasMotion.rigid(200)) + expandVertically(AtlasMotion.rigid(200)),
         exit = fadeOut(AtlasMotion.rigid(200)) + shrinkVertically(AtlasMotion.rigid(200))
     ) { orderLine() }
-    if (searchBar == null && hasBlock && !collapsed) AtlasHeadlineRule()
+    if (searchBar == null && hasBlock && !collapsed && !slim) AtlasHeadlineRule()
     }
     searchBar?.invoke()
+    }
+}
+
+/**
+ * The [AtlasHeadline.Slim] title column: the title in ink (Editorial type, no
+ * lapis) with its count line under it; the count folds away while the grid is
+ * scrolled (#641) and the row keeps its height, so nothing below it moves.
+ */
+@Composable
+private fun AtlasSlimTitle(
+    title: String,
+    subtitle: String?,
+    wrapTitle: Boolean,
+    scrolled: Boolean,
+    modifier: Modifier
+) {
+    // BRAND-L2: share 5 dp of line-box leading so title and count keep the
+    // compact header height without shrinking the 48 dp action targets.
+    Column(modifier, verticalArrangement = Arrangement.spacedBy((-5).dp)) {
+        Text(
+            title,
+            modifier = Modifier.semantics { heading() }.testTag("atlas-header-title"),
+            style = if (wrapTitle) atlasCompactTitleStyle() else MaterialTheme.typography.headlineLarge
+                .copy(color = MaterialTheme.colorScheme.onBackground),
+            maxLines = if (wrapTitle) 3 else 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        AnimatedVisibility(
+            visible = !subtitle.isNullOrBlank() && !scrolled,
+            enter = fadeIn(AtlasMotion.quickIn()) + expandVertically(AtlasMotion.rigid()),
+            exit = fadeOut(AtlasMotion.quickOut()) + shrinkVertically(AtlasMotion.rigid())
+        ) {
+            Text(
+                subtitle.orEmpty(),
+                modifier = Modifier.testTag("atlas-header-subtitle"),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
