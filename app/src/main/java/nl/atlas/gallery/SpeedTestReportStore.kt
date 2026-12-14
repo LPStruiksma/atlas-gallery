@@ -20,6 +20,30 @@ internal class SpeedTestReportStore private constructor(private val directory: F
 
     private val target = File(directory, "last-speed-test.txt")
 
+    private val marker = File(directory, "speed-test-running.marker")
+
+    /**
+     * Records that a run started. Only a run that ended normally clears it, so a
+     * marker found at next launch means the process died mid-run. It is never a
+     * request to restart the benchmark: the test drives the visible UI.
+     */
+    @Synchronized fun markRunning(startedAtMs: Long) {
+        if (!directory.exists() && !directory.mkdirs()) {
+            throw IOException("Could not create the speed-test directory at ${directory.absolutePath}")
+        }
+        marker.writeText(startedAtMs.toString(), StandardCharsets.UTF_8)
+    }
+
+    @Synchronized fun clearRunning() {
+        if (marker.isFile && !marker.delete()) {
+            throw IOException("Could not clear the speed-test running marker at ${marker.absolutePath}")
+        }
+    }
+
+    /** Start time of a run that never finished, or null. */
+    @Synchronized fun readInterrupted(): Long? =
+        if (marker.isFile) marker.readText(StandardCharsets.UTF_8).trim().toLongOrNull() ?: 0L else null
+
     data class Saved(val completedAtMs: Long, val report: String)
 
     @Synchronized fun write(report: String, completedAtMs: Long) {

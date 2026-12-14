@@ -135,4 +135,35 @@ class SpeedTestSessionTest {
             directory.deleteRecursively()
         }
     }
+    @Test fun processDeathMidRunIsReportedAsInterruptedAndKeepsLastReport() {
+        val directory = Files.createTempDirectory("atlas-speed-session-interrupted").toFile()
+        try {
+            val store = SpeedTestReportStore.inDirectory(directory)
+            store.write("Earlier completed report", 1790000000000L)
+            store.markRunning(1790000100000L) // the previous process died before it could clear this
+            SpeedTestSession.restoreFromStore(store)
+            SpeedTestSession.reportInterruptedRun(store)
+            val state = SpeedTestSession.state.value
+            assertFalse(state.running)
+            assertEquals("Earlier completed report", state.report)
+            assertEquals("Speed test was interrupted when Atlas closed. Run it again.", state.progress)
+            assertNull(store.readInterrupted()) // reported once, then cleared
+            assertNull(SpeedTestSession.claimWorkerRun()) // never auto-restarts the benchmark
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test fun normalFinishLeavesNoInterruptedMarker() {
+        val directory = Files.createTempDirectory("atlas-speed-session-marker-cleared").toFile()
+        try {
+            val store = SpeedTestReportStore.inDirectory(directory)
+            store.markRunning(1790000100000L)
+            store.clearRunning()
+            SpeedTestSession.reportInterruptedRun(store)
+            assertNull(SpeedTestSession.state.value.progress)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
 }

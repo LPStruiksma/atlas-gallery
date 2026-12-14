@@ -1,6 +1,7 @@
 package nl.atlas.gallery
 
 import android.content.Context
+import android.util.Log
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
@@ -58,6 +59,41 @@ internal object SpeedTestSession {
         val store = SpeedTestReportStore(app)
         reportStore = store
         restoreFromStore(store)
+        reportInterruptedRun(store)
+    }
+
+    /**
+     * A leftover running marker means the previous process died mid-run (not a
+     * normal finish or Stop). Say so truthfully; never auto-restart the benchmark.
+     */
+    internal fun reportInterruptedRun(store: SpeedTestReportStore) {
+        if (isRunActive()) return
+        try {
+            val startedAt = store.readInterrupted() ?: return
+            Log.w("ATLAS_SPEED", "Previous speed test did not finish (started at $startedAt); process ended mid-run")
+            _state.value = _state.value.copy(
+                progress = "Speed test was interrupted when Atlas closed. Run it again."
+            )
+            store.clearRunning()
+        } catch (failure: Exception) {
+            Log.e("ATLAS_SPEED", "Interrupted speed-test marker handling failed", failure)
+        }
+    }
+
+    private fun markRunStarted() {
+        try {
+            reportStore?.markRunning(System.currentTimeMillis())
+        } catch (failure: Exception) {
+            Log.e("ATLAS_SPEED", "Could not record the running speed test", failure)
+        }
+    }
+
+    private fun markRunSettled() {
+        try {
+            reportStore?.clearRunning()
+        } catch (failure: Exception) {
+            Log.e("ATLAS_SPEED", "Could not clear the running speed-test marker", failure)
+        }
     }
 
     /** Testable restore boundary. A completed or stopped in-memory run wins over disk. */
@@ -99,6 +135,7 @@ internal object SpeedTestSession {
             )
             next
         }
+        markRunStarted()
         return try {
             SpeedTestWorkScheduler.enqueue(ctx)
             true
@@ -108,6 +145,7 @@ internal object SpeedTestSession {
             synchronized(lock) {
                 if (pendingRun?.id == claimed.id) pendingRun = null
             }
+            markRunSettled()
             start(scope, foregroundError = error.stackTraceToString(), runTest = runTest)
         }
     }
@@ -175,6 +213,7 @@ internal object SpeedTestSession {
         try {
             executeBody(run.id, run.runTest, isWorkerStopped, onNotificationState)
         } finally {
+            markRunSettled()
             synchronized(lock) {
                 if (activeWorkerRunId == run.id) {
                     activeWorkerRunId = null
@@ -287,8 +326,13 @@ internal object SpeedTestSession {
             }
         }
         if (cancelQueued) {
+            markRunSettled()
             appContext?.let {
-                runCatching { SpeedTestWorkScheduler.cancel(it) }
+                try {
+                    SpeedTestWorkScheduler.cancel(it)
+                } catch (failure: Exception) {
+                    Log.w("ATLAS_SPEED", "Cancelling the queued speed-test work failed", failure)
+                }
                 SpeedTestWorker.clearNotification(it)
             }
         } else {
@@ -311,7 +355,11 @@ internal object SpeedTestSession {
             reportStore = null
         }
         if (ctx != null) {
-            runCatching { SpeedTestWorkScheduler.cancel(ctx) }
+            try {
+                SpeedTestWorkScheduler.cancel(ctx)
+            } catch (failure: Exception) {
+                Log.w("ATLAS_SPEED", "Cancelling speed-test work in test reset failed", failure)
+            }
             SpeedTestWorker.clearNotification(ctx)
         }
     }

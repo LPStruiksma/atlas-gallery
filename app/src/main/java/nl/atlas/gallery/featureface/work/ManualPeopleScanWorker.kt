@@ -139,9 +139,12 @@ class ManualPeopleScanWorker(
     }
 
     override suspend fun getForegroundInfo(): ForegroundInfo {
-        val state = runCatching {
+        val state = try {
             PeopleDiscoveryHost.forApp(applicationContext).manualScanProgress()
-        }.getOrDefault(ManualScanNotificationState(preparing = true))
+        } catch (error: Exception) {
+            Log.w(TAG, "Manual scan foreground state unavailable; showing preparing", error)
+            ManualScanNotificationState(preparing = true)
+        }
         val notification = notification(state)
         return ForegroundWorkSupport.dataSyncForegroundInfo(applicationContext, NOTIFICATION_ID, notification)
             ?: ForegroundInfo(NOTIFICATION_ID, notification)
