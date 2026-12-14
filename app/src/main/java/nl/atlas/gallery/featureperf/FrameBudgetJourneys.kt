@@ -69,7 +69,48 @@ internal object ForegroundActivity {
  * zooms out and back. At the end it closes the viewer and reopens Settings,
  * so the report is on screen.
  */
-internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
+internal sealed interface ForegroundWaitOutcome {
+    data class Ready(val waited: Boolean) : ForegroundWaitOutcome
+    data object Stopped : ForegroundWaitOutcome
+    data class TimedOut(val reason: String) : ForegroundWaitOutcome
+}
+
+/**
+ * LIFE-2 (#1794, REAL-USE-1 #1925): waits for Atlas to return to RESUMED
+ * foreground before running on-screen smoothness gestures, rather than
+ * immediately skipping all five steps when timed steps finish in the background.
+ * Pure coroutine loop so JVM tests can exercise resume, stop and timeout paths.
+ */
+internal suspend fun awaitForegroundReturn(
+    notShownReason: () -> String?,
+    stopRequested: () -> Boolean,
+    timeoutMs: Long,
+    pollMs: Long = 250L,
+    clockMs: () -> Long = { SystemClock.uptimeMillis() },
+    onWaiting: (suspend (String) -> Unit)? = null,
+    sleep: suspend (Long) -> Unit = { delay(it) }
+): ForegroundWaitOutcome {
+    var reason = notShownReason() ?: return ForegroundWaitOutcome.Ready(waited = false)
+    if (stopRequested()) return ForegroundWaitOutcome.Stopped
+    onWaiting?.invoke(reason)
+    val startMs = clockMs()
+    while (true) {
+        if (stopRequested()) return ForegroundWaitOutcome.Stopped
+        val current = notShownReason()
+        if (current == null) return ForegroundWaitOutcome.Ready(waited = true)
+        reason = current
+        if (clockMs() - startMs >= timeoutMs) {
+            return ForegroundWaitOutcome.TimedOut("$reason (after waiting ${timeoutMs / 1000} s)")
+        }
+        sleep(pollMs)
+    }
+}
+
+internal class FrameBudgetJourneys(
+    private val foregroundWaitTimeoutMs: Long = DEFAULT_FOREGROUND_WAIT_MS,
+    private val foregroundPollMs: Long = FOREGROUND_POLL_MS,
+    private val activity: () -> Activity?
+) {
 
     /** One journey's outcome: numbers, or why it did not run, or the whole record of what stopped it. */
     data class Outcome(
@@ -103,30 +144,73 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
     /**
      * Runs [ids] in order (ids from [nl.atlas.gallery.SpeedTestSteps]).
      * [mediaCount] is what the grid shows (photos and videos).
+     * When Atlas is in the background, waits until the user returns to foreground
+     * (or cancels) rather than marking all five journeys skipped immediately.
      */
     suspend fun run(
         ids: List<String>,
         mediaCount: Int,
         stopRequested: () -> Boolean,
+        onWaitingForForeground: (suspend (String) -> Unit)? = null,
         onJourney: suspend (String) -> Unit
     ): Run = withContext(Dispatchers.Main) {
         val out = LinkedHashMap<String, Outcome>()
-        val act = activity()
-        val notShown = notOnScreen(act)
-        if (act == null || notShown != null) {
-            ids.forEach { out[it] = Outcome(skipped = notShown ?: "Atlas not on screen (no activity)") }
+        when (val initial = awaitForegroundReturn(
+            notShownReason = { notOnScreen(activity()) },
+            stopRequested = stopRequested,
+            timeoutMs = foregroundWaitTimeoutMs,
+            pollMs = foregroundPollMs,
+            onWaiting = onWaitingForForeground
+        )) {
+            ForegroundWaitOutcome.Stopped -> return@withContext Run(out, "stopped while waiting for Atlas")
+            is ForegroundWaitOutcome.TimedOut -> {
+                ids.forEach { out[it] = Outcome(skipped = initial.reason) }
+                return@withContext Run(out, "not started")
+            }
+            is ForegroundWaitOutcome.Ready -> {
+                if (initial.waited) delay(FOREGROUND_SETTLE_MS)
+            }
+        }
+        var act = activity()
+        val initialNotShown = notOnScreen(act)
+        if (act == null || initialNotShown != null) {
+            ids.forEach { out[it] = Outcome(skipped = initialNotShown ?: "Atlas not on screen (no activity)") }
             return@withContext Run(out, "not started")
         }
-        val recorder = FrameRecorder(act)
+        val releaseReturnScreen = holdScreenOn()
+        var recorder = FrameRecorder(act)
         recorder.attach()
         try {
             for (id in ids) {
                 if (stopRequested()) break
+                when (val wait = awaitForegroundReturn(
+                    notShownReason = { notOnScreen(activity()) },
+                    stopRequested = stopRequested,
+                    timeoutMs = foregroundWaitTimeoutMs,
+                    pollMs = foregroundPollMs,
+                    onWaiting = onWaitingForForeground
+                )) {
+                    ForegroundWaitOutcome.Stopped -> break
+                    is ForegroundWaitOutcome.TimedOut -> {
+                        out[id] = Outcome(skipped = wait.reason)
+                        continue
+                    }
+                    is ForegroundWaitOutcome.Ready -> {
+                        if (wait.waited) delay(FOREGROUND_SETTLE_MS)
+                    }
+                }
+                val currentAct = activity()
+                if (currentAct != null && currentAct !== act) {
+                    recorder.detach()
+                    act = currentAct
+                    recorder = FrameRecorder(act)
+                    recorder.attach()
+                }
                 onJourney(id)
                 out[id] = try {
                     notOnScreen(activity())?.let { throw Skip(it) }
                     journeyNote = null
-                    Outcome(stats = journey(id, act, recorder, mediaCount), note = journeyNote)
+                    Outcome(stats = journey(id, act!!, recorder, mediaCount), note = journeyNote)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (skip: Skip) {
@@ -141,9 +225,11 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
             }
         } finally {
             recorder.detach()
+            releaseReturnScreen()
         }
+        val returnAct = activity() ?: act ?: return@withContext Run(out, "Settings not reopened (no activity)")
         try {
-            Run(out, returnToSettings(act))
+            Run(out, returnToSettings(returnAct))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -549,6 +635,10 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
         private const val SETTLE_MS = 400L
         private const val SETTLE_TIMEOUT_MS = 10_000L
         private const val POLL_MS = 50L
+        /** LIFE-2: wait up to 10 min for the owner to return to Atlas for on-screen steps. */
+        internal const val DEFAULT_FOREGROUND_WAIT_MS = 600_000L
+        private const val FOREGROUND_POLL_MS = 250L
+        private const val FOREGROUND_SETTLE_MS = 300L
         /** A touchscreen reports at 120 Hz or more. */
         private const val EVENT_MS = 8L
 

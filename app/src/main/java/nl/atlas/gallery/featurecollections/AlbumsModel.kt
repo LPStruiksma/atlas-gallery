@@ -29,6 +29,12 @@ class AlbumEntry(
     val shownRefIds: List<Long>,
     /** Members that are not on this phone now (moved off or deleted). */
     val notHere: Int,
+    /** ORG-LIVE (#1788): set for a living album; [shown] is then its effective membership. */
+    val living: LivingAlbumState? = null,
+    /** Living albums: the hand-added photos found here (the rule cannot drop them). */
+    val pins: List<MediaRecord> = emptyList(),
+    /** Living albums: the removed photos found here (the rule cannot bring them back). */
+    val excludedRecords: List<MediaRecord> = emptyList(),
     /** Members that match more than one photo here and need a choice. */
     val needsChoice: Int = 0,
     /** Members on storage that is not connected now (a removed card or drive). */
@@ -36,10 +42,12 @@ class AlbumEntry(
 ) {
     val title: String get() = collection.title
     val uid: String get() = collection.uid
+    val isLiving: Boolean get() = collection.kind == CollectionKind.LIVING
     val photoCount: Int = shown.count { !it.isVideo }
     val videoCount: Int = shown.size - photoCount
-    /** The most recently added photo that is here. */
-    val cover: MediaRecord? get() = shown.lastOrNull { !it.isVideo } ?: shown.lastOrNull()
+    /** The most recently added photo that is here (a living album: its newest photo). */
+    val cover: MediaRecord? get() = if (living != null) shown.firstOrNull { !it.isVideo } ?: shown.firstOrNull()
+        else shown.lastOrNull { !it.isVideo } ?: shown.lastOrNull()
     val memberKeys: Set<MediaKey> by lazy(LazyThreadSafetyMode.PUBLICATION) {
         shown.mapTo(HashSet(shown.size * 2)) { MediaKey(it.volumeName, it.id) }
     }
@@ -54,12 +62,18 @@ data class MediaKey(val volumeName: String, val id: Long)
 fun albumEntries(snapshot: CollectionsSnapshot?): List<AlbumEntry> {
     if (snapshot == null) return emptyList()
     return snapshot.collections
-        .filter { it.kind == CollectionKind.LIST }
+        .filter { it.kind == CollectionKind.LIST || it.kind == CollectionKind.LIVING }
         .sortedWith(compareByDescending<AtlasCollection> { it.updatedAtMillis }.thenByDescending { it.id })
         .map { collection ->
             val view = snapshot.views[collection.id]
-            if (view == null) AlbumEntry(collection, emptyList(), emptyList(), 0)
-            else AlbumEntry(collection, view.records, view.refIds, view.missing, view.needsChoice, view.inaccessible)
+            val living = if (collection.kind == CollectionKind.LIVING) LivingAlbumState.pending(snapshot.living[collection.id])
+                else null
+            // A living album shows its pins until the rule has been evaluated (Updating album).
+            val excluded = snapshot.living[collection.id]?.excluded?.records.orEmpty()
+            if (view == null) AlbumEntry(collection, emptyList(), emptyList(), 0, living)
+            else AlbumEntry(collection, view.records, view.refIds, view.missing,
+                living, pins = if (living != null) view.records else emptyList(), excludedRecords = excluded,
+                needsChoice = view.needsChoice, notConnected = view.inaccessible)
         }
 }
 
@@ -101,6 +115,9 @@ fun albumNotHereLine(notHere: Int, needsChoice: Int = 0, notConnected: Int = 0):
     )
     return if (parts.isEmpty()) null else parts.joinToString(". ")
 }
+
+/** [albumNotHereLine] for this album's three kinds of absent members. */
+fun AlbumEntry.notHereLine(): String? = albumNotHereLine(notHere, needsChoice, notConnected)
 
 /** Why a typed album name cannot be used. [Blank] dims Create and says nothing. */
 sealed interface AlbumNameCheck {

@@ -76,6 +76,7 @@ class AlbumsModelTest {
         assertEquals(2, trip.notHere)
         assertEquals(1, trip.needsChoice)
         assertEquals(0, trip.notConnected)
+        assertEquals("2 photos are not on this phone. 1 needs a choice", trip.notHereLine())
         assertEquals(1L, trip.cover!!.id)
         assertEquals(listOf(11L), trip.refIdsOf(setOf(records[1].uri)))
         assertNull(entries[0].cover)
