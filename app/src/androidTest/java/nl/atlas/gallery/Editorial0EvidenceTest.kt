@@ -57,12 +57,14 @@ abstract class Editorial0Evidence(private val dark: Boolean) {
 
         // Pictures.
         compose.onNodeWithTag("atlas-nav-photos").performClick()
-        await(hasTestTag("atlas-header-headline"))
+        // Strategy split (#2027): Pictures keeps the slim header until EDITORIAL-0B #2044.
+        await(hasTestTag("atlas-header-title") and hasText("Pictures"))
         capture("pictures")
 
         // Collections landing.
         compose.tap(hasTestTag("atlas-nav-albums"))
         await(hasTestTag("atlas-collections-landing"))
+        await(hasTestTag("atlas-header-headline"))
         capture("collections")
 
         // Albums.
