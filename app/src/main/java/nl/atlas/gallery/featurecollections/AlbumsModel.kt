@@ -27,8 +27,12 @@ class AlbumEntry(
     val shown: List<MediaRecord>,
     /** Parallel to [shown]: the reference of each shown member, for Remove. */
     val shownRefIds: List<Long>,
-    /** Members that are not on this phone now (moved off, deleted, on a removed card, or need a choice). */
-    val notHere: Int
+    /** Members that are not on this phone now (moved off or deleted). */
+    val notHere: Int,
+    /** Members that match more than one photo here and need a choice. */
+    val needsChoice: Int = 0,
+    /** Members on storage that is not connected now (a removed card or drive). */
+    val notConnected: Int = 0
 ) {
     val title: String get() = collection.title
     val uid: String get() = collection.uid
@@ -55,7 +59,7 @@ fun albumEntries(snapshot: CollectionsSnapshot?): List<AlbumEntry> {
         .map { collection ->
             val view = snapshot.views[collection.id]
             if (view == null) AlbumEntry(collection, emptyList(), emptyList(), 0)
-            else AlbumEntry(collection, view.records, view.refIds, view.missing + view.needsChoice + view.inaccessible)
+            else AlbumEntry(collection, view.records, view.refIds, view.missing, view.needsChoice, view.inaccessible)
         }
 }
 
@@ -71,11 +75,31 @@ fun albumCountWords(photos: Int, videos: Int): String {
     }
 }
 
-/** The quiet line for members that are not here (C5). Null when all are here. */
-fun albumNotHereLine(notHere: Int): String? = when {
-    notHere <= 0 -> null
-    notHere == 1 -> "1 photo is not on this phone"
-    else -> NumberFormat.getIntegerInstance().format(notHere) + " photos are not on this phone"
+/**
+ * C5: the one quiet line for members that are not here, one sentence per kind,
+ * e.g. "3 photos are not on this phone. 2 need a choice. 5 are on storage that
+ * is not connected". Null when all are here.
+ */
+fun albumNotHereLine(notHere: Int, needsChoice: Int = 0, notConnected: Int = 0): String? {
+    val format = NumberFormat.getIntegerInstance()
+    val parts = listOfNotNull(
+        when {
+            notHere <= 0 -> null
+            notHere == 1 -> "1 photo is not on this phone"
+            else -> format.format(notHere) + " photos are not on this phone"
+        },
+        when {
+            needsChoice <= 0 -> null
+            needsChoice == 1 -> "1 needs a choice"
+            else -> format.format(needsChoice) + " need a choice"
+        },
+        when {
+            notConnected <= 0 -> null
+            notConnected == 1 -> "1 is on storage that is not connected"
+            else -> format.format(notConnected) + " are on storage that is not connected"
+        }
+    )
+    return if (parts.isEmpty()) null else parts.joinToString(". ")
 }
 
 /** Why a typed album name cannot be used. [Blank] dims Create and says nothing. */

@@ -37,6 +37,10 @@ class AlbumsModelTest {
         assertNull(albumNotHereLine(0))
         assertEquals("1 photo is not on this phone", albumNotHereLine(1))
         assertEquals("3 photos are not on this phone", albumNotHereLine(3))
+        assertEquals("2 need a choice", albumNotHereLine(0, needsChoice = 2))
+        assertEquals("5 are on storage that is not connected", albumNotHereLine(0, notConnected = 5))
+        assertEquals("3 photos are not on this phone. 1 needs a choice. 1 is on storage that is not connected",
+            albumNotHereLine(3, 1, 1))
     }
 
     @Test fun namesAreCheckedLikeTheSheetSays() {
@@ -69,7 +73,9 @@ class AlbumsModelTest {
         val trip = entries[1]
         assertEquals(1, trip.photoCount)
         assertEquals(1, trip.videoCount)
-        assertEquals(3, trip.notHere)
+        assertEquals(2, trip.notHere)
+        assertEquals(1, trip.needsChoice)
+        assertEquals(0, trip.notConnected)
         assertEquals(1L, trip.cover!!.id)
         assertEquals(listOf(11L), trip.refIdsOf(setOf(records[1].uri)))
         assertNull(entries[0].cover)

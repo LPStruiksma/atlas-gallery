@@ -5878,7 +5878,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         if (openListAlbum != null && !sortPending && !albumSelectionPending)
                             // C1/C5: count in words, then one quiet note for members not on this phone.
                             listOfNotNull(albumDetailCount,
-                                albumNotHereLine(openListAlbum.notHere)).joinToString(". ")
+                                albumNotHereLine(openListAlbum.notHere, openListAlbum.needsChoice,
+                                    openListAlbum.notConnected)).joinToString(". ")
                         else if (albumDetailOpen && !sortPending && !albumSelectionPending)
                             // BRAND-V16 (#802, Quiet Frame v3 Type): folder albums say the
                             // same plain count as list albums, "12,305 photos and 45 videos".
