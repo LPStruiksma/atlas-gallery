@@ -104,7 +104,19 @@ internal class SpeedTestRunner(
                 skipped = "smoothness journeys unavailable in this build") }
             return FrameBudgetJourneys.Run(emptyMap(), "not started")
         }
-        val run = driver.run(ids, media.size, stopRequested) { id ->
+        val firstFeelIndex = steps.indexOfFirst { it.key in ids }.coerceAtLeast(0)
+        val run = driver.run(
+            ids = ids,
+            mediaCount = media.size,
+            stopRequested = stopRequested,
+            onWaitingForForeground = { _ ->
+                onProgress(
+                    firstFeelIndex + 1,
+                    steps.size,
+                    "${SpeedTestSession.WAITING_FOR_FOREGROUND_PREFIX} for on-screen steps"
+                )
+            }
+        ) { id ->
             val index = steps.indexOfFirst { it.key == id }
             onProgress(index + 1, steps.size, label.getValue(id) + " (hands off the screen)")
         }

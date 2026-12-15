@@ -209,9 +209,16 @@ class PeopleDiscoveryHostTest {
 
         thermalStatus = 0
         val startsBefore = scheduler.starts.get()
+        // LIFE-2 (#1794): leaving the Activity (ON_PAUSE/ON_STOP, share sheet, Home)
+        // must not stop a user-started foreground Scan now session.
         host.setForegroundVisible(false)
+        assertTrue("manual scan survives leaving the Activity", host.manualScanActive(token))
+        assertEquals(startsBefore, scheduler.starts.get())
+
+        // Explicit Stop ends the manual session and re-arms the charging-only worker.
+        host.stopManualForeground(token)
         assertFalse(host.manualScanActive(token))
-        assertTrue("restore charging-only worker on foreground exit",
+        assertTrue("restore charging-only worker after manual scan stops",
             scheduler.starts.get() > startsBefore)
         val workerHeld = runBlocking {
             runPeopleScanBatch(target, thermalAllowed = { true }, isStopped = { false })

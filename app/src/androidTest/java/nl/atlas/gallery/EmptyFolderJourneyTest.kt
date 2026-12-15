@@ -185,7 +185,7 @@ abstract class EmptyFolderJourney(private val dark: Boolean, private val fontSca
     }
 
     private fun openPageMore() {
-        compose.tap(hasTestTag("atlas-header-more")) { compose.exists(hasTestTag("atlas-timeline-toggle")) }
+        compose.tap(hasTestTag("atlas-header-more")) { compose.exists(hasTestTag("atlas-library-status")) }
     }
 
     private fun typeName(name: String) {

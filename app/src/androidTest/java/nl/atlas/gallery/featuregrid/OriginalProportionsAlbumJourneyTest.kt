@@ -80,9 +80,13 @@ class OriginalProportionsAlbumJourneyTest {
 
     @Test fun albumAtOriginalProportionsTimelineOff() {
         openFixtureAlbum()
-        compose.onNodeWithTag("atlas-header-more").performClick()
+        // ONE-2 (#1210): the timeline switch lives in the View sheet.
+        compose.onNodeWithTag("atlas-photos-view").performClick()
+        waitFor(hasTestTag("atlas-timeline-toggle"))
         compose.onNodeWithTag("atlas-timeline-toggle").performClick()
         waitFor(hasTestTag("atlas-feature-grid"))
+        compose.onNodeWithTag("one2-view-close").performClick()
+        compose.waitForIdle()
         enterOriginalProportions()
         assertAlbumRowsHaveRealRatiosAndNoBars("ratio-527-album-original-timeline-off.png")
     }

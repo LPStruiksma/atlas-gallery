@@ -61,8 +61,11 @@ test('one host lives in the Scaffold snackbar slot, above whichever bar is shown
   // line, drawn over the viewer where this Scaffold slot cannot be seen; it
   // has its own message state, so no result ever shows in both.
   assert.equal(main.match(/SelectionResultSnackbarHost\(selectionResults/g).length, 1);
-  assert.equal(main.match(/SelectionResultSnackbarHost\(/g).length, 2);
+  // ORG-2 (#1568): the viewer's Add to album line is the third, drawn over the
+  // viewer above the filmstrip like Hide's, again with its own message state.
+  assert.equal(main.match(/SelectionResultSnackbarHost\(/g).length, 3);
   assert.match(main, /SelectionResultSnackbarHost\(detailsPersonResults,/);
+  assert.match(main, /SelectionResultSnackbarHost\(viewerAlbumResults,/);
   assert.equal(main.match(/rememberSaveable\(saver = SelectionResultMessages\.Saver\) \{ SelectionResultMessages\(\) \}/g).length, 1);
 });
 
