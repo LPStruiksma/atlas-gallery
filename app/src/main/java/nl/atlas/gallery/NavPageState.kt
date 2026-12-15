@@ -254,8 +254,7 @@ internal fun GalleryNavigation.mapEntries(change: (NavPageState) -> NavPageState
 
 /** What a new Activity cannot keep (it lived in that Activity's `remember`). */
 internal fun NavPageState.withoutComposeOnly(keepDeclutter: Boolean = false): NavPageState =
-    if (keepDeclutter) copy(
-        personFilter = null, faceStep = null, faceOrigin = null, similarStep = null, similarOrigin = null)
+    if (keepDeclutter) copy(personFilter = null)
     else copy(
     personFilter = null, faceStep = null, faceOrigin = null, similarStep = null, similarOrigin = null,
     declutterFolder = null, declutterSource = null, declutterItems = null, declutterSourceKind = null,

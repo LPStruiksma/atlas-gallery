@@ -177,6 +177,71 @@ class MainActivityRotationJourneyTest {
         }
     }
 
+    /** ROT-1b: the retained nav state keeps the exact reference and origin, not a Bundle URI. */
+    @Test fun faceChooserAndSimilarStepKeepTheirReferenceThroughBothRotations() {
+        awaitTimeline()
+        val mediaId = fixtures.photoIds.first()
+        // The real Activity and its retained ViewModel are used; a missing face
+        // index should not be required for testing route identity.
+        compose.activityRule.scenario.onActivity { activity ->
+            val vm = androidx.lifecycle.ViewModelProvider(activity)[GalleryViewModel::class.java]
+            val items = vm.publishedInventory.value.items
+            val photo = items.first { android.content.ContentUris.parseId(Uri.parse(it.uri)) == mediaId }
+            vm.editNav {
+                it.copy(faceOrigin = Same(items to photo.uri),
+                    faceStep = nl.atlas.gallery.featuresearch.face.FaceSearchStep.PickFace(
+                        photo, fromChooser = false))
+            }
+            vm.settleNav()
+            vm.rotation.resultGate = RotationRoutes.DeclutterGate(
+                readGalleryMediaGrant(activity), vm.publishedInventory.value.epoch)
+        }
+        compose.awaitThat("face chooser is retained in the real Activity", timeoutMs = 30_000L) {
+            compose.exists(hasTestTag("atlas-face-search"))
+        }
+        rotateTo(landscape = true)
+        assertReferenceAfterRotation(mediaId, face = true)
+        rotateTo(landscape = false)
+        assertReferenceAfterRotation(mediaId, face = true)
+
+        // Replace the route in the same live Activity; Find similar keeps its
+        // reference photo and exact origin without an installed visual index.
+        compose.activityRule.scenario.onActivity { activity ->
+            val vm = androidx.lifecycle.ViewModelProvider(activity)[GalleryViewModel::class.java]
+            val items = vm.publishedInventory.value.items
+            val photo = items.first { it.id == mediaId }
+            vm.editNav {
+                it.copy(faceStep = null, faceOrigin = null,
+                    similarOrigin = Same(items to photo.uri),
+                    similarStep = nl.atlas.gallery.featuresearch.visual.FindSimilarStep.Results)
+            }
+            vm.settleNav()
+        }
+        rotateTo(landscape = true)
+        assertReferenceAfterRotation(mediaId, face = false)
+        rotateTo(landscape = false)
+        assertReferenceAfterRotation(mediaId, face = false)
+    }
+
+    private fun currentNav(): NavPageState {
+        lateinit var state: NavPageState
+        compose.activityRule.scenario.onActivity { activity ->
+            state = androidx.lifecycle.ViewModelProvider(activity)[GalleryViewModel::class.java]
+                .navView.value.state
+        }
+        return state
+    }
+
+    private fun assertReferenceAfterRotation(id: Long, face: Boolean) {
+        val state = currentNav()
+        assertTrue("route remains open after Activity recreation",
+            if (face) state.faceStep is nl.atlas.gallery.featuresearch.face.FaceSearchStep.PickFace
+            else state.similarStep == nl.atlas.gallery.featuresearch.visual.FindSimilarStep.Results)
+        assertTrue("the exact original photo is retained",
+            (if (face) state.faceOrigin else state.similarOrigin)
+                ?.value?.second?.endsWith("/$id") == true)
+    }
+
     /** 5: a Declutter review keeps its card and its staged choices. */
     @Test fun declutterReviewKeepsItsPositionAndStagedChoicesThroughRotation() {
         compose.openAlbumsSection()

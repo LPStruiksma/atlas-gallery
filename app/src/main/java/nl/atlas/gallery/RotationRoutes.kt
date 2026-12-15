@@ -2,6 +2,8 @@ package nl.atlas.gallery
 
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.GrantScopedSearchSession
+import nl.atlas.gallery.featuresearch.face.FaceSearchSession
+import nl.atlas.gallery.featuresearch.visual.FindSimilarSession
 
 /**
  * ROT-1 (#1192): what a configuration change (rotation) keeps of the open routes.
@@ -51,6 +53,24 @@ internal class RotationRoutes {
     class DeclutterGate(val grants: GalleryMediaGrant, val epoch: Long)
     var declutterGate: DeclutterGate? = null
 
+    /** ROT-1b: the same grant/publication fence as Declutter, never persisted. */
+    var resultGate: DeclutterGate? = null
+    var faceSession: FaceSearchSession? = null
+    var similarSession: FindSimilarSession? = null
+
+    fun resultGateHolds(grants: GalleryMediaGrant, epoch: Long, showable: Boolean): Boolean =
+        resultGate?.let {
+            grants.hasAny && showable && it.grants == grants && it.epoch == epoch && epoch >= 0L
+        } == true
+
+    fun clearResults() {
+        faceSession?.clear()
+        similarSession?.clear()
+        // Compose remembers these same session objects for this ViewModel and port.
+        // Clear their state, not their registration, so a later search is retained.
+        resultGate = null
+    }
+
     fun declutterGateHolds(grants: GalleryMediaGrant, epoch: Long, showable: Boolean): Boolean =
         declutterGate?.let {
             grants.hasAny && showable && it.grants == grants && it.epoch == epoch && epoch >= 0L
@@ -64,6 +84,17 @@ internal class RotationRoutes {
             grants.hasAny && showable && it.grants == grants && it.epoch == epoch && epoch >= 0L &&
                 it.items.isNotEmpty()
         }
+}
+
+/** One indexed pass, not one full catalogue scan per origin item (up to 150k). */
+internal fun rotationOriginStillAuthorized(
+    origin: Pair<List<MediaRecord>, String>, current: List<MediaRecord>
+): Boolean {
+    if (origin.first.isEmpty()) return false
+    val authorizedUris = current.mapTo(HashSet(current.size)) { it.uri }
+    return origin.second in authorizedUris &&
+        origin.first.any { it.uri == origin.second } &&
+        origin.first.all { it.uri in authorizedUris }
 }
 
 /**
