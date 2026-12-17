@@ -66,6 +66,7 @@ internal object MicroThumbnails {
     val memory = MicroThumbnailMemory(MICRO_MEMORY_BYTES)
 
     /** Benchmark-only actual decoder samples; no identifiers or pixels. */
+    @Volatile var decodeStartProbe: ((MicroDecodeKind, startNanos: Long) -> Unit)? = null
     @Volatile var decodeProbe: ((MicroDecodeKind, startNanos: Long, elapsedNanos: Long) -> Unit)? = null
 
     fun install(context: Context) {
@@ -232,9 +233,12 @@ internal data class MicroThumbnailData(val media: MediaRecord, val diskKey: Stri
 internal enum class MicroDecodeKind { DISK_BITMAP, SOURCE_BITMAP }
 
 private inline fun <T> sampleMicroDecode(kind: MicroDecodeKind, read: () -> T): T {
-    val record = MicroThumbnails.decodeProbe ?: return read()
+    val begin = MicroThumbnails.decodeStartProbe
+    val record = MicroThumbnails.decodeProbe
+    if (begin == null && record == null) return read()
     val start = System.nanoTime()
-    return try { read() } finally { record(kind, start, System.nanoTime() - start) }
+    begin?.invoke(kind, start)
+    return try { read() } finally { record?.invoke(kind, start, System.nanoTime() - start) }
 }
 
 private fun decodeMicro(bytes: ByteArray): Bitmap? = BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
