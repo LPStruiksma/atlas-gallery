@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.AtlasHeadline
 import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
 import nl.atlas.gallery.featuredesign.AtlasScrollAwayHeader
 import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
@@ -406,6 +407,7 @@ fun AtlasAlbumsScreen(
     val header: @Composable () -> Unit = {
         AtlasGalleryHeader(
             title = "Albums",
+            headline = AtlasHeadline.Page,
             modifier = Modifier.background(MaterialTheme.colorScheme.background),
             onOpenLibraryStatus = onOpenLibraryStatus,
             menuItems = buildList {
