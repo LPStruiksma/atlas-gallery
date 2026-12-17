@@ -1,8 +1,12 @@
 package nl.atlas.gallery
 
+import android.provider.MediaStore
+import java.text.NumberFormat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +21,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -28,6 +34,8 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
+import androidx.compose.ui.unit.height
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nl.atlas.gallery.featuredesign.AtlasDestination
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
@@ -144,12 +152,18 @@ class NavigationFontScaleEvidenceTest {
         var headline by mutableStateOf(AtlasHeadline.Slim)
         var dark by mutableStateOf(false)
         val count = "30 photos & videos"
+        var shown by mutableStateOf(true)
+        var offscreen by mutableStateOf(false)
+        var text by mutableStateOf(count)
         compose.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
                 AtlasGalleryTheme(dark = dark) {
-                    Box(Modifier.width(180.dp)) {
-                        AtlasGalleryHeader(title = "Pictures", subtitle = count, headline = headline)
+                    Box(Modifier.width(180.dp).clipToBounds()) {
+                        if (shown) AtlasGalleryHeader(
+                            title = "Pictures", subtitle = text, headline = headline,
+                            modifier = if (offscreen) Modifier.offset(x = (-200).dp) else Modifier
+                        )
                     }
                 }
             }
@@ -158,15 +172,30 @@ class NavigationFontScaleEvidenceTest {
         for (candidate in listOf(AtlasHeadline.Slim, AtlasHeadline.Page)) {
             for (darkTheme in listOf(false, true)) {
                 compose.runOnIdle { headline = candidate; dark = darkTheme; fontScale = 1f }
-                subtitle.assertSubtitleLayout("100% $candidate", requireComplete = false).also {
+                subtitle.assertSubtitleLayout("100% $candidate", count, requireComplete = false).also {
                     assertEquals("compact subtitle line count for $candidate", 1, it.lineCount)
                 }
                 compose.runOnIdle { fontScale = 2f }
-                subtitle.assertSubtitleLayout("200% $candidate", requireComplete = true).also {
+                subtitle.assertSubtitleLayout("200% $candidate", count, requireComplete = true).also {
                     assertEquals("constrained subtitle must wrap for $candidate", 2, it.lineCount)
                 }
             }
         }
+        compose.runOnIdle { headline = AtlasHeadline.Slim; fontScale = 1f }
+        subtitle.assertSubtitleLayout("positive control", count, requireComplete = false)
+        fun rejects(label: String, reason: String) {
+            val failure = runCatching {
+                subtitle.assertSubtitleLayout(label, count, requireComplete = false)
+            }.exceptionOrNull()
+            assertTrue("$label must reject for $reason, found $failure",
+                failure is AssertionError && failure.message.orEmpty().contains(reason))
+        }
+        compose.runOnIdle { shown = false }
+        rejects("missing control", "missing or clipped")
+        compose.runOnIdle { shown = true; offscreen = true }
+        rejects("clipped control", "missing or clipped")
+        compose.runOnIdle { offscreen = false; text = "31 photos & videos" }
+        rejects("wrong count control", "wrong count")
     }
 
     private fun assertContained(what: String, parent: Rect, child: Rect) {
@@ -203,6 +232,20 @@ class HeaderSubtitleNavigationEvidenceTest {
 
     @Test fun darkSubtitleAndDestinations() = capture(dark = true)
 
+    // Read only counts from the isolated synthetic emulator index, never the subtitle.
+    private fun expectedPicturesCount(): String {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val resolver = context.contentResolver
+        val total = listOf(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+            .sumOf { uri ->
+                requireNotNull(resolver.query(uri, arrayOf(MediaStore.MediaColumns._ID), null, null, null)) {
+                    "No synthetic emulator inventory cursor for $uri"
+                }.use { it.count }
+            }
+        assertTrue("Synthetic emulator inventory must include the seeded photos", total >= 6)
+        return "${NumberFormat.getIntegerInstance().format(total)} photos & videos"
+    }
+
     private fun capture(dark: Boolean) {
         configuration.night(dark)
         val theme = if (dark) "dark" else "light"
@@ -213,11 +256,24 @@ class HeaderSubtitleNavigationEvidenceTest {
                 current.fontScale == scale && current.isNightMode() == dark
             }
             compose.awaitWindowSettled()
-            compose.tap(photos) { compose.exists(photoCount, useUnmergedTree = true) }
+            val expected = expectedPicturesCount()
+            val exactCount = subtitle and hasText(expected)
+            compose.tap(photos, timeoutMs = 60_000L) { compose.exists(exactCount, useUnmergedTree = true) }
             compose.onNode(photoCount, useUnmergedTree = true)
-                .assertSubtitleLayout("Pictures $theme at scale $scale", requireComplete = scale == 2f).also {
+                .assertSubtitleLayout("Pictures $theme at scale $scale", expected, requireComplete = scale == 2f).also {
                     assertTrue("Unexpected Pictures line count: ${it.lineCount}", it.lineCount <= if (scale == 2f) 2 else 1)
                 }
+            compose.onNodeWithTag("atlas-header-title").assertIsDisplayed()
+            val subtitleBounds = compose.onNode(exactCount, useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+            for (tag in listOf("atlas-photos-view", "atlas-header-more")) {
+                val action = compose.onNodeWithTag(tag)
+                action.assertIsDisplayed()
+                val target = action.getUnclippedBoundsInRoot()
+                assertTrue("$tag fell below the 48dp touch target", target.width >= 47.9.dp && target.height >= 47.9.dp)
+                val overlap = subtitleBounds.intersect(action.fetchSemanticsNode().boundsInRoot)
+                assertTrue("$tag overlaps the subtitle", overlap.width <= 0 || overlap.height <= 0)
+            }
             if (scale == 2f) saveUiEvidence("header-Pictures-font200-$theme.png")
 
             compose.tap(collections) { compose.exists(collectionPage) }
@@ -250,9 +306,22 @@ class HeaderSubtitleNavigationEvidenceTest {
 
 private fun SemanticsNodeInteraction.assertSubtitleLayout(
     where: String,
+    expected: String,
     requireComplete: Boolean
 ): TextLayoutResult {
-    assertIsDisplayed()
+    try {
+        assertIsDisplayed()
+    } catch (failure: AssertionError) {
+        throw AssertionError("$where: subtitle missing or clipped", failure)
+    }
+    try {
+        assertTextEquals(expected)
+    } catch (failure: AssertionError) {
+        throw AssertionError("$where: wrong count, expected $expected", failure)
+    }
+    val node = fetchSemanticsNode()
+    val visible = node.boundsInRoot
+    val origin = node.positionInRoot
     val layouts = mutableListOf<TextLayoutResult>()
     var accepted = false
     performSemanticsAction(SemanticsActions.GetTextLayoutResult) { read ->
@@ -263,21 +332,37 @@ private fun SemanticsNodeInteraction.assertSubtitleLayout(
     val result = layouts.single()
     assertTrue("$where: missing nonempty text layout",
         result.lineCount > 0 && result.layoutInput.text.isNotEmpty())
+    assertEquals("$where: wrong count in text layout", expected, result.layoutInput.text.text)
+    val prefix = expected.indexOf(' ')
+    assertTrue("$where: expected a decimal count", prefix > 0 && expected.first().isDigit())
+    val decimalOffsets = (0 until prefix).filter { expected[it].isDigit() }
+    val visibleEnd = result.getLineEnd(0, visibleEnd = true)
+    val ink = decimalOffsets.filter { i ->
+        if (i >= visibleEnd) false else result.getBoundingBox(i).let { g ->
+            g.width > 1f && g.height > 1f &&
+                origin.x + g.left >= visible.left - 1f && origin.x + g.right <= visible.right + 1f &&
+                origin.y + g.top >= visible.top - 1f && origin.y + g.bottom <= visible.bottom + 1f
+        }
+    }
+    assertEquals("$where: subtitle missing or clipped decimal count", decimalOffsets, ink)
     // The approved nominal header stays compact. Only the 200% Pictures
     // acceptance requires full visibility; an empty or hidden layout never passes.
     if (!requireComplete) {
         assertEquals("$where: compact subtitle must remain one line", 1, result.lineCount)
-        if (result.hasVisualOverflow) {
-            assertTrue("$where: compact overflow must use the existing ellipsis", result.isLineEllipsized(0))
-        } else {
-            assertEquals("$where: untruncated nominal subtitle is incomplete",
-                result.layoutInput.text.length, result.getLineEnd(0, visibleEnd = true))
-        }
+        assertTrue("$where: no visible nominal count", visibleEnd in 1..expected.length)
         return result
     }
     assertFalse("$where: subtitle has visual overflow", result.hasVisualOverflow)
+    assertTrue("$where: 200% subtitle needs one or two lines", result.lineCount in 1..2)
     val last = result.lineCount - 1
-    assertFalse("$where: subtitle is ellipsized", result.isLineEllipsized(last))
+    for (line in 0..last) {
+        assertFalse("$where: subtitle is ellipsized", result.isLineEllipsized(line))
+        assertTrue("$where: subtitle line $line escapes the visible node",
+            origin.x + result.getLineLeft(line) >= visible.left - 1f &&
+                origin.x + result.getLineRight(line) <= visible.right + 1f &&
+                origin.y + result.getLineTop(line) >= visible.top - 1f &&
+                origin.y + result.getLineBottom(line) <= visible.bottom + 1f)
+    }
     assertEquals("$where: last line ends before the complete subtitle",
         result.layoutInput.text.length, result.getLineEnd(last, visibleEnd = true))
     return result
