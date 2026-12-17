@@ -14,7 +14,26 @@ test("#1935 Back from face results resolves the origin against the live authoriz
   assert.match(resolver, /source\.firstOrNull \{ it\.uri == origin\.second \}/);
   assert.match(resolver, /origin\.first\.firstOrNull \{ it\.uri == origin\.second \}/);
   assert.match(resolver, /HiddenMedia\.isVisibleToAtlas/);
-  assert.match(main, /publishedNow\.displayItems\(grants\) === allMedia/);
+  const route = main.match(/onClose = \{\s*\/\/ The visible list while this route is open[\s\S]*?closeFaceSearch\(\)/)?.[0];
+  assert.ok(route, "missing face-results onClose");
+  assert.match(route, /faceOrigin, scopedVisible, hiddenKeys,\s*authorized = currentCoverSourceOrNull\(\) != null &&\s*galleryAccessCurrent\(\) &&\s*!sortPending && !albumSelectionPending && !scopedPending &&\s*!personAlbumPending/);
+});
+
+const currentCoverSource = /val actual = readGalleryMediaGrant\(context\)[\s\S]*?if \(!actual\.hasAny \|\| actual != grants\) return null[\s\S]*?if \(publishedNow\.epoch != publishedGallery\.epoch \|\|\s*!publishedNow\.showable\(actual\)\) return null[\s\S]*?return media\.takeIf \{ publishedNow\.displayItems\(actual\) === allMedia \}/;
+
+test("#1935 shared source gate rejects revoked, stale and noncanonical inputs", () => {
+  const helper = main.match(/fun currentCoverSourceOrNull\(\): List<MediaRecord>\? \{[\s\S]*?\n    \}/)?.[0];
+  assert.ok(helper, "missing shared source gate");
+  assert.match(helper, currentCoverSource);
+  for (const [check, weakened] of [
+    ["!actual.hasAny || actual != grants", "false"],
+    ["publishedNow.epoch != publishedGallery.epoch", "false"],
+    ["!publishedNow.showable(actual)", "false"],
+    ["=== allMedia", "== allMedia"],
+  ]) {
+    assert.ok(helper.includes(check), "missing current guard check: " + check);
+    assert.doesNotMatch(helper.replace(check, weakened), currentCoverSource);
+  }
 });
 
 test("#1935 origin return rejects revoked, hidden, removed and wrong-source media", () => {

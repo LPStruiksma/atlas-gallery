@@ -5468,12 +5468,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     // never the browsing list that held the starting photo (#1935).
                     // Reconcile by URI with that live browsing source, only while
                     // its grant, publication and projections are current.
-                    val publishedNow = vm.publishedInventory.value
                     val returnTo = resolveFaceOriginReturn(
                         faceOrigin, scopedVisible, hiddenKeys,
-                        authorized = readGalleryMediaGrant(context) == grants &&
-                            galleryAccessCurrent() && publishedNow.epoch == publishedGallery.epoch &&
-                            publishedNow.displayItems(grants) === allMedia &&
+                        authorized = currentCoverSourceOrNull() != null &&
+                            galleryAccessCurrent() &&
                             !sortPending && !albumSelectionPending && !scopedPending &&
                             !personAlbumPending
                     )
