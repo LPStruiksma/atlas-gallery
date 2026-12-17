@@ -234,8 +234,9 @@ internal fun AtlasSettingsScreen(
                 val running = speed.running
                 SettingsActionRow("Run speed test", "atlas-settings-speed-test",
                     onClick = if (running) null else ({ SpeedTestSession.start(onRunSpeedTest) }),
+                    valueMaxLines = Int.MAX_VALUE,
                     value = speed.progress ?: if (speed.report != null) lastTestTime ?: "Speed test complete"
-                        else "About 2 to 4 minutes; finishes by scrolling Pictures and photos")
+                        else "Keep Atlas open while it scrolls through photos first. Large libraries take longer.")
                 if (running) {
                     androidx.compose.material3.LinearProgressIndicator(
                         Modifier.fillMaxWidth().padding(horizontal = 12.dp)
@@ -497,7 +498,8 @@ private fun SettingsActionRow(
     tag: String,
     onClick: (() -> Unit)? = null,
     value: String? = null,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    valueMaxLines: Int = 2
 ) {
     SettingsRowLayout(
         Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -510,7 +512,7 @@ private fun SettingsActionRow(
                 Text(text, Modifier.testTag("$tag-value"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    maxLines = valueMaxLines, overflow = TextOverflow.Ellipsis)
             }
         }
     )
