@@ -331,7 +331,7 @@ internal suspend fun measureSpeedRounds(
     stopRequested: () -> Boolean,
     nowNs: () -> Long,
     libraryGrant: (() -> GalleryMediaGrant)? = null,
-    wait: suspend (Long) -> Unit = { delay(it) },
+    wait: (suspend (Long) -> Unit)? = null,
     scopeReason: (String) -> String = { it },
     op: () -> Int?
 ): SpeedTestReport.Result {

@@ -1,6 +1,8 @@
 package nl.atlas.gallery
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -73,6 +75,22 @@ class SpeedTestRoundsTest {
             assertNull(case, result.items)
             assertTrue(case, result.roundsMs.isEmpty())
         }
+    }
+
+    @Test fun theProductionSettleDelayCanBeCancelledBeforeARetry() = runBlocking {
+        var calls = 0
+        val worker = launch(start = CoroutineStart.UNDISPATCHED) {
+            measureSpeedRounds(SpeedTestSteps.LIBRARY, "Scan", 1, { false }, System::nanoTime,
+                { full }) {
+                calls++
+                throw GalleryProviderSnapshotChanged()
+            }
+        }
+        assertTrue(worker.isActive)
+        worker.cancel()
+        worker.join()
+        assertTrue(worker.isCancelled)
+        assertEquals(1, calls)
     }
 
     @Test(expected = CancellationException::class)

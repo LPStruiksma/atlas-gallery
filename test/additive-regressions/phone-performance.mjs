@@ -38,3 +38,9 @@ test('growing the grouping workspace never copies the full centroid matrix', () 
   const work = read('featurepeople/cluster/FaceClusterer').split('private class Work(')[1];
   assert.ok(!work.includes('dirs.copyOf('));
 });
+
+test('large type can wrap the full speed test instructions', () => {
+  const settings = read('AtlasSettingsScreen');
+  const row = settings.split('SettingsActionRow("Run speed test"')[1]?.split('if (running) {')[0];
+  assert.ok(row && /valueMaxLines\s*=\s*Int.MAX_VALUE/.test(row));
+});
