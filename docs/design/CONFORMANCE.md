@@ -12,8 +12,8 @@ This map gives each component its owning unit for each part. A component without
 
 | Component | Structure (One Atlas) | Look (Editorial) |
 |---|---|---|
-| Tokens, type and shapes (paper, rule, 52 sp headline, 4 dp tiles) | n/a | EDITORIAL-0 [#2027](https://github.com/LPStruiksma/atlas-gallery/issues/2027), next:dev |
-| Shared page header and title | ONE-2 [#1210](https://github.com/LPStruiksma/atlas-gallery/issues/1210) | EDITORIAL-0 #2027 |
+| Tokens, type and shapes (paper, rule, 52 sp headline, 4 dp tiles) | n/a | EDITORIAL-0 [#2027](https://github.com/LPStruiksma/atlas-gallery/issues/2027), done (paper ground, `Rule` role, `Radii.PhotoTile` 4 dp, 52 / 32 sp ink headlines) |
+| Shared page header and title | ONE-2 [#1210](https://github.com/LPStruiksma/atlas-gallery/issues/1210) | EDITORIAL-0 #2027 built the component (`AtlasGalleryHeader`: 52 / 32 sp headline block, same-baseline `secondary`, rule; slim bar elsewhere), shown on the Collections, Albums and People landing pages; the rest of the screens (Pictures, Search, Settings via `MainActivity.kt`, sub-screens) close in EDITORIAL-0B [#2044](https://github.com/LPStruiksma/atlas-gallery/issues/2044) |
 | Wording, one name per concept | ONE-1 [#1208](https://github.com/LPStruiksma/atlas-gallery/issues/1208), hold | n/a |
 | Message lane (one snackbar) and confirm dialog | ONE-2 #1210 (FOLD A, B); Phase B: selection and Hide results share one lane and look on Pictures | EDITORIAL-0 #2027 (colours, type) |
 | View sheet and order line | ONE-2 #1210 (Phase B: Pictures uses the View sheet; Editorial sheet title and rules), SORT-UI [#1797](https://github.com/LPStruiksma/atlas-gallery/issues/1797), done | EDITORIAL-0 #2027 |

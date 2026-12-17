@@ -59,6 +59,7 @@ internal fun CollectionsLanding(
     Column(modifier.fillMaxSize().testTag("atlas-collections-landing")) {
         AtlasGalleryHeader(
             title = "Collections",
+            headline = AtlasHeadline.Page,
             onOpenLibraryStatus = onSettings,
             menuItems = listOf(
                 AtlasHeaderMenuItem("Stories", "atlas-albums-menu-stories",
