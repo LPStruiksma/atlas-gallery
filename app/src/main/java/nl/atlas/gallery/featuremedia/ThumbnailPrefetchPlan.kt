@@ -33,31 +33,18 @@ internal object ThumbnailPrefetchPlan {
     const val MAX_SLOTS_PER_SIDE = 512
 
     /**
-     * Give the *actually visible* micro tiles the first IO slots after a
-     * density commit, before speculative scroll-ahead work. A 28-column
-     * viewport can contain hundreds of slots; loading only neighbours first
-     * leaves its initial frame blank on a cold library. Preserve neighbour
-     * order without duplicate or out-of-range keys.
+     * Visible loads belong to their tiles, which know whether a sharp request
+     * has already started. Speculation must not also generate their micros.
+     * A handle drag disables the speculative queue, even between layout frames.
      */
     fun microSlots(firstVisible: Int, lastVisible: Int, slotCount: Int,
-                   neighbours: IntArray): IntArray {
-        if (slotCount <= 0) return IntArray(0)
-        // The layout can momentarily report its previous indices after a
-        // catalogue shrink. Keep eligible neighbour work in that frame.
-        if (firstVisible < 0 || firstVisible >= slotCount ||
-            lastVisible < firstVisible) {
-            return neighbours.filter { it in 0 until slotCount }.distinct().toIntArray()
-        }
+                   neighbours: IntArray, scrubbing: Boolean = false): IntArray {
+        if (slotCount <= 0 || scrubbing) return IntArray(0)
+        val shown = firstVisible >= 0 && firstVisible < slotCount && lastVisible >= firstVisible
         val last = min(lastVisible, slotCount - 1)
-        val seen = HashSet<Int>()
-        val ordered = ArrayList<Int>(last - firstVisible + 1 + neighbours.size)
-        for (slot in firstVisible..last) {
-            if (seen.add(slot)) ordered.add(slot)
-        }
-        for (slot in neighbours) {
-            if (slot in 0 until slotCount && seen.add(slot)) ordered.add(slot)
-        }
-        return ordered.toIntArray()
+        return neighbours.asSequence()
+            .filter { it in 0 until slotCount && !(shown && it in firstVisible..last) }
+            .distinct().toList().toIntArray()
     }
 
     /**

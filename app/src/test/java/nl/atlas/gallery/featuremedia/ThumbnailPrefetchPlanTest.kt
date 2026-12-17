@@ -9,19 +9,29 @@ import org.junit.Test
 class ThumbnailPrefetchPlanTest {
     private val cols = 4
 
-    @Test fun visibleMicroSlotsComeBeforeSpeculativeNeighboursAt28Columns() {
-        val neighbours = ThumbnailPrefetchPlan.slots(
-            1100, 1871, 5000, 28, direction = 0, rowsPerSecond = 0f)
-        val priority = ThumbnailPrefetchPlan.microSlots(
-            1100, 1871, 5000, neighbours)
-        assertArrayEquals((1100..1871).toList().toIntArray(), priority.copyOfRange(0, 772))
-        assertArrayEquals(neighbours, priority.copyOfRange(772, priority.size))
-        assertEquals(priority.size, priority.toSet().size)
+    @Test fun visibleTilesKeepMicroOwnershipAt12And28Columns() {
+        for (columns in listOf(12, 28)) {
+            val neighbours = ThumbnailPrefetchPlan.slots(
+                1100, 1871, 5000, columns, direction = 0, rowsPerSecond = 0f)
+            val queued = ThumbnailPrefetchPlan.microSlots(
+                1100, 1871, 5000, intArrayOf(1100, 1500, 1871) + neighbours)
+            assertArrayEquals(neighbours, queued)
+            assertEquals(queued.size, queued.toSet().size)
+        }
+    }
+
+    @Test fun handleScrubDropsSpeculationEvenWithAnUnchangedLayout() {
+        val neighbours = intArrayOf(81, 39)
+        assertArrayEquals(neighbours, ThumbnailPrefetchPlan.microSlots(40, 80, 5_000, neighbours))
+        assertArrayEquals(intArrayOf(), ThumbnailPrefetchPlan.microSlots(
+            40, 80, 5_000, neighbours, scrubbing = true))
+        assertArrayEquals(neighbours, ThumbnailPrefetchPlan.microSlots(
+            40, 80, 5_000, neighbours, scrubbing = false))
     }
 
     @Test fun visibleMicroSlotsClampToLibraryAndRejectInvalidRange() {
         // Valid speculative neighbour 4997 remains eligible after the clipped visible range.
-        assertArrayEquals(intArrayOf(4998, 4999, 4997), ThumbnailPrefetchPlan.microSlots(
+        assertArrayEquals(intArrayOf(4997), ThumbnailPrefetchPlan.microSlots(
             4998, 5050, 5000, intArrayOf(4997, 4999, -1, 5000)))
         // An invalid transient layout range cannot describe visible tiles, but
         // in-range neighbours may still be warmed while layout catches up.
@@ -39,9 +49,9 @@ class ThumbnailPrefetchPlanTest {
     }
 
     @Test fun partiallyStaleVisibleWindowStillKeepsValidNeighboursOnce() {
-        // Layout can report its old tail after a catalogue shrink. Keep the
-        // remaining shown media before any speculative slot, without duplicates.
-        assertArrayEquals(intArrayOf(3, 4, 2, 1),
+        // Layout can report its old tail after a catalogue shrink. Keep only
+        // the off-screen candidates, without duplicates.
+        assertArrayEquals(intArrayOf(2, 1),
             ThumbnailPrefetchPlan.microSlots(3, 20, 5,
                 intArrayOf(4, 2, -1, 5, 2, 1)))
     }

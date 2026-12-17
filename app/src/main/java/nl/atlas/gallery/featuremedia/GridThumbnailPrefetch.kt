@@ -10,8 +10,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import coil3.SingletonImageLoader
 import coil3.memory.MemoryCache
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import nl.atlas.gallery.LocalGalleryPublicationEpoch
 import nl.atlas.gallery.MediaRecord
@@ -64,6 +66,9 @@ internal fun GridThumbnailPrefetch(
         val jobs = HashMap<Long, Job>()
         coroutineScope {
             var wanted: List<Long> = emptyList()
+            // An unreadable slot is tried once per window membership, not
+            // requeued by its own completion while the same window is still shown.
+            val attempted = HashSet<Long>()
             var lastSignature: Signature? = null
 
             /** The work to warm one slot, or null if it is already in memory. */
@@ -82,18 +87,31 @@ internal fun GridThumbnailPrefetch(
                 }
             }
 
+            fun isVisible(slot: Int): Boolean {
+                val visible = gridState.layoutInfo.visibleItemsInfo
+                return visible.isNotEmpty() && slot in visible.first().index..visible.last().index
+            }
+
             fun pump() {
+                if (!isActive || scrubbingNow) return
                 for (packed in wanted) {
                     val sharp = sharpOf(packed)
                     if (jobs.size >= MAX_IN_FLIGHT) return
-                    if (jobs.containsKey(packed)) continue
-                    val work = workFor(slotOf(packed), sharp) ?: continue
-                    jobs[packed] = launch {
-                        try { work() } finally {
-                            jobs.remove(packed)
+                    if (jobs.containsKey(packed) || packed in attempted) continue
+                    val slot = slotOf(packed)
+                    if (isVisible(slot)) continue
+                    val work = workFor(slot, sharp) ?: continue
+                    attempted.add(packed)
+                    val job = launch(start = CoroutineStart.LAZY) {
+                        try {
+                            if (!scrubbingNow && !isVisible(slot)) work()
+                        } finally {
+                            if (jobs[packed] === coroutineContext[Job]) jobs.remove(packed)
                             pump()
                         }
                     }
+                    jobs[packed] = job
+                    job.start()
                 }
             }
 
@@ -106,42 +124,51 @@ internal fun GridThumbnailPrefetch(
                     val position = gridState.firstVisibleItemIndex +
                         columns * gridState.firstVisibleItemScrollOffset.toFloat() / rowPx
                     Window(firstCell.index, visible.last().index, info.totalItemsCount,
-                        position, gridState.isScrollInProgress)
+                        position, gridState.isScrollInProgress, scrubbingNow)
                 }
             }.collect { window ->
-                if (window == null) return@collect
+                if (window == null) {
+                    wanted = emptyList()
+                    lastSignature = null
+                    attempted.clear()
+                    val noLongerWanted = jobs.values.toList()
+                    jobs.clear()
+                    noLongerWanted.forEach { it.cancel() }
+                    ThumbnailPipeline.gridScrolling = false
+                    ThumbnailPipeline.fastScroll.value = false
+                    return@collect
+                }
                 ThumbnailPipeline.gridScrolling = window.scrolling
                 tracker.sample(window.position, System.nanoTime())
                 val direction = if (window.scrolling) tracker.direction else 0
                 val rowsPerSecond = if (window.scrolling) tracker.slotsPerSecond / columns else 0f
                 val fast = nextFastScroll(ThumbnailPipeline.fastScroll.value, rowsPerSecond, window.scrolling)
                 if (fast != ThumbnailPipeline.fastScroll.value) ThumbnailPipeline.fastScroll.value = fast
-                val scrub = scrubbingNow || fast
+                val scrub = window.handleScrubbing || fast
                 val signature = Signature(window.first, window.last, window.count, direction,
-                    ThumbnailPrefetchPlan.rowsAhead(rowsPerSecond), scrub)
+                    ThumbnailPrefetchPlan.rowsAhead(rowsPerSecond), scrub, window.handleScrubbing)
                 if (signature == lastSignature) return@collect
                 lastSignature = signature
                 // A fast-scroll handle drag jumps far each frame, so the rows
                 // next to the current screen are never shown: warming them
                 // would only take the read threads from the visible tiles.
-                // A scrub jump invalidates speculative neighbours, not the
-                // visible range. Continue eligible micro warming after the jump.
-                val slots = if (scrubbingNow) IntArray(0) else ThumbnailPrefetchPlan.slots(
+                // Visible tiles own their reads during the drag. Resume only
+                // off-screen speculation once the handle is released.
+                val slots = if (window.handleScrubbing) IntArray(0) else ThumbnailPrefetchPlan.slots(
                     window.first, window.last, window.count, columns, direction, rowsPerSecond)
                 val sharpLimit = if (scrub) 0 else ThumbnailPrefetchPlan.IDLE_ROWS_AHEAD * columns
                 val micro = MicroThumbnails.active
                 val microSlots = if (micro) ThumbnailPrefetchPlan.microSlots(
-                    window.first, window.last, window.count, slots
+                    window.first, window.last, window.count, slots, scrubbing = window.handleScrubbing
                 ) else IntArray(0)
                 val next = ArrayList<Long>(microSlots.size + sharpLimit)
-                // Cold 12/28-column commits need visible photos first. Loading
-                // speculative rows ahead of a large visible range otherwise
-                // occupies the IO slots while the real grid shows empty cells.
-                // All loads remain cancellable and off the gesture thread.
+                // The tile and neighbour warmer own visible-read and cached-
+                // gesture policy. This queue only prepares off-screen slots.
                 microSlots.forEach { next.add(pack(it, sharp = false)) }
                 for (rank in 0 until minOf(sharpLimit, slots.size)) next.add(pack(slots[rank], sharp = true))
                 wanted = next
                 val keep = next.toHashSet()
+                attempted.retainAll(keep)
                 jobs.keys.filter { it !in keep }.forEach { jobs.remove(it)?.cancel() }
                 pump()
             }
@@ -151,12 +178,12 @@ internal fun GridThumbnailPrefetch(
 
 private data class Window(
     val first: Int, val last: Int, val count: Int,
-    val position: Float, val scrolling: Boolean
+    val position: Float, val scrolling: Boolean, val handleScrubbing: Boolean
 )
 
 private data class Signature(
     val first: Int, val last: Int, val count: Int, val direction: Int,
-    val rowsAhead: Int, val scrubbing: Boolean
+    val rowsAhead: Int, val scrubbing: Boolean, val handleScrubbing: Boolean
 )
 
 // Micro loads cost no main-thread time (only their completion hops back).

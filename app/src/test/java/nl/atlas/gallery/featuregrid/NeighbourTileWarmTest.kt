@@ -1,5 +1,7 @@
 package nl.atlas.gallery.featuregrid
 
+import nl.atlas.gallery.featuremedia.microWarmFits
+import nl.atlas.gallery.featuremedia.microWarmSlots
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -71,6 +73,27 @@ class NeighbourTileWarmTest {
         assertTrue(indices.all { it in 0 until 5000 })
         assertEquals(emptyList<Int>(), neighbourMicroWarmPriority(0, 0, 2000, levels, 0))
         assertEquals(emptyList<Int>(), neighbourMicroWarmPriority(5, 2, 2000, levels, 5000))
+    }
+
+    @Test fun microWarmUsesExistingHeadroomAndActualAllocation() {
+        assertEquals(2, microWarmSlots(25, 100, 25))
+        assertEquals(0, microWarmSlots(74, 100, 25))
+        assertTrue(microWarmFits(74, 100, 1))
+        assertFalse(microWarmFits(74, 100, 2))
+        assertFalse(microWarmFits(75, 100, 1))
+        assertFalse(microWarmFits(Int.MAX_VALUE, Int.MAX_VALUE, Int.MAX_VALUE))
+        assertEquals(0, microWarmSlots(0, 100, 0))
+    }
+
+    @Test fun tall28ColumnNeighbourCannotQueueAnUnboundedMicroWindow() {
+        val mib = 1024 * 1024
+        val priority = neighbourMicroWarmPriority(
+            2000, 2311, 2340, listOf(NeighbourWarmLevel(28, 38, 96)), 5000
+        )
+        val allowance = microWarmSlots(24 * mib, 48 * mib, 128 * 128 * 4)
+        assertEquals(192, allowance)
+        assertTrue(priority.size > 3_000)
+        assertEquals((2000..2191).toList(), priority.take(allowance))
     }
 
     @Test fun warmStopsBeforeTheCacheEvictsShownTiles() {

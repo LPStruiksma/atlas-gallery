@@ -9,6 +9,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuremedia.MicroThumbnails
+import nl.atlas.gallery.featuremedia.ThumbnailPipeline
 import nl.atlas.gallery.mediaPreviewRequest
 
 /**
@@ -120,24 +121,40 @@ internal suspend fun warmNeighbourLevels(
     val loads = java.util.concurrent.atomic.AtomicInteger()
     val jobs = ArrayList<kotlinx.coroutines.Job>()
     val shownCount = lastShown - firstShown + 1
-    // A micro bitmap has one key across densities. Schedule its entire union
-    // window once, rather than repeatedly queueing the same expensive source.
+    // One shared micro key per photo. Plan from current headroom and process
+    // small batches in priority order, so thousands of far cells cannot queue
+    // ahead of, or evict, shown/near tiles. Admission rechecks actual bytes.
     if (micro) {
-        val candidates = intArrayOf(shownPixels)
+        val candidates = intArrayOf(shownPixels, *levels.map { it.pixels }.distinct().toIntArray())
+        val side = ThumbnailPipeline.MICRO_PIXELS
+        val memory = MicroThumbnails.memory
+        val maxLoads = memory.warmSlots(side * side * 4)
+        var scheduled = 0
         for (index in neighbourMicroWarmPriority(
             firstShown, lastShown, viewportHeightPx, levels, items.size
         )) {
+            if (scheduled >= maxLoads || !memory.hasWarmRoom()) {
+                noRoomSkips.incrementAndGet()
+                break
+            }
             val media = items[index]
             if (cachedGridTileBitmap(context, media, publicationEpoch, candidates) != null) {
                 cachedSkips.incrementAndGet()
                 continue
             }
+            scheduled++
             jobs += launch {
-                gate.withPermit {
-                    if (MicroThumbnails.load(media, publicationEpoch) != null) {
-                        loads.incrementAndGet()
-                    }
+                // A visible tile or its sharp Coil request owns its original.
+                // Idle warming may bring its existing disk micro into RAM.
+                if (MicroThumbnails.load(media, publicationEpoch,
+                        generate = index !in firstShown..lastShown,
+                        preserveWarmHeadroom = true) != null) {
+                    loads.incrementAndGet()
                 }
+            }
+            if (jobs.size == MAX_WARM_IN_FLIGHT) {
+                jobs.joinAll()
+                jobs.clear()
             }
         }
     }
