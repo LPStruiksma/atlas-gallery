@@ -359,7 +359,10 @@ internal class FrameBudgetJourneys(
             val nav = node(TAG_NAV_PHOTOS)
             if (nav != null) {
                 tap(nav)
-                awaitNode(GRID_TAGS, 3_000L)?.let { return it }
+                awaitNode(GRID_TAGS, 3_000L)?.let { grid ->
+                    closePicturesAtlas()
+                    return grid
+                }
             } else {
                 nodeOf(GRID_TAGS)?.takeIf { node(TAG_PAGER) == null }?.let { return it }
                 (act as ComponentActivity).onBackPressedDispatcher.onBackPressed()
@@ -367,6 +370,18 @@ internal class FrameBudgetJourneys(
             }
         }
         throw Skip("Pictures grid not reached")
+    }
+
+    /**
+     * EDITORIAL-0B (#2044): with the taller headline a short library reaches the
+     * grid's top during the fling journey, and a pull at the top opens the
+     * Pictures atlas (the designed gesture). Its month panel covers the first
+     * tiles, so the next journey's tap would open a month, not the viewer.
+     */
+    private suspend fun closePicturesAtlas() {
+        val close = node("pictures-atlas-close") ?: return
+        tap(close)
+        awaitGone(setOf("pictures-atlas-months"), 3_000L)
     }
 
     /** The viewer on the first photo of Pictures, or the viewer already open. */

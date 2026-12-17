@@ -1,5 +1,8 @@
 package nl.atlas.gallery.featuresearch
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
@@ -67,6 +70,7 @@ import nl.atlas.gallery.CatalogSourceKey
  * permission-generation-bound searchWithFacets call and uses results to
  * render the existing GalleryGrid. Never recompute 150k rows on a keystroke.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LocalSearchControls(
     filters: LocalSearchFacets,
@@ -147,8 +151,10 @@ fun LocalSearchControls(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // EDITORIAL-0B (#2044): Search start opens with the 52 sp headline;
-        // it folds away once a word, person, date or filter is picked.
-        if (filters == LocalSearchFacets() && !hasResults) AtlasPageHeadline("Search")
+        // it folds away once a word, person, date or filter is picked, and
+        // while the keyboard is up, so recents stay above the keyboard.
+        if (filters == LocalSearchFacets() && !hasResults && !WindowInsets.isImeVisible)
+            AtlasPageHeadline("Search")
         // Samsung Search: one rounded field with ⋮ beside it; × resets.
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {

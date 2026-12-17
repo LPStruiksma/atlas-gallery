@@ -62,7 +62,7 @@ test('Stories uses the shared header at the Page size and keeps its Back tag', (
 
 test('Search start opens with the Search headline', () => {
   assert.match(read('featuresearch/LocalSearchControls.kt'),
-    /if \(filters == LocalSearchFacets\(\) && !hasResults\) AtlasPageHeadline\("Search"\)/);
+    /if \(filters == LocalSearchFacets\(\) && !hasResults && !WindowInsets\.isImeVisible\)\s*AtlasPageHeadline\("Search"\)/);
 });
 
 test('Pictures, Settings and album pages are Page; status and insights are Sub', () => {
