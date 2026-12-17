@@ -195,8 +195,13 @@ class AiEditWiringTest {
             AiEditGates.next(false, total, false, null, false, chargeRiskPending = true))
     }
 
-    @Test fun workingLineMovesFromSendingToEditing() {
+    @Test fun workingLineMovesFromSendingToStartingGpuToEditing() {
         assertEquals("Sending photo…", AiEditStateCopy.working(true, "fal.ai"))
+        assertEquals("Starting your GPU…", AiEditStateCopy.working(false, "Your own GPU (RunPod)", startingGpu = true))
+        assertEquals("Starting your GPU… 12s",
+            AiEditStateCopy.working(false, "Your own GPU (RunPod)", startingGpu = true, elapsedSeconds = 12))
         assertEquals("Editing with fal.ai", AiEditStateCopy.working(false, "fal.ai"))
+        val failedWithReason = AiEditStateCopy.card(AiEditIssue.FAILED, "Your own GPU (RunPod)", "RUNPOD_FAILED: OOM")!!
+        assertEquals("RUNPOD_FAILED: OOM", failedWithReason.detail)
     }
 }
