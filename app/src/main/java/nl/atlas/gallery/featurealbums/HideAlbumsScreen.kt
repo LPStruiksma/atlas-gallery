@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.AtlasHeadline
 import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
 import nl.atlas.gallery.featuredesign.AtlasSpace
 import nl.atlas.gallery.featureorganization.SelectionCheckCircle
@@ -65,7 +66,7 @@ fun HideAlbumsScreen(
     val visibleAlbums = albums?.let { scopedNamedMatches(it, searchText) { album -> album.title } }
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
         .testTag("atlas-hide-albums")) {
-        AtlasGalleryHeader(title = "Hide albums", onBack = onClose, actions = {
+        AtlasGalleryHeader(title = "Hide albums", onBack = onClose, headline = AtlasHeadline.Sub, actions = {
             AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                 onScopeChange = { scope ->
                     if (scope == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()

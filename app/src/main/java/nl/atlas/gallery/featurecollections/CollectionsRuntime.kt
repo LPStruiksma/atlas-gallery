@@ -39,11 +39,20 @@ class CollectionsSnapshot(
     val views: Map<Long, CollectionView>,
     val counts: LedgerCounts,
     val resolveMillis: Long,
-    val catalogueSize: Int
+    val catalogueSize: Int,
+    /** ORG-LIVE (#1788): rule and removed photos of each living album, by collection id. */
+    val living: Map<Long, LivingSnapshot> = emptyMap()
 ) {
     /** The snapshot for exactly [current], or null while a newer one is being computed. */
     fun takeIfFor(current: Any?): CollectionsSnapshot? = takeIf { current != null && source === current }
 }
+
+/**
+ * What the ledger holds for one living album. Its pins are the album's
+ * [CollectionView] in [CollectionsSnapshot.views]; [excluded] resolves the
+ * removed photos the same way, so a removal follows its photo like a pin.
+ */
+class LivingSnapshot(val rule: LivingRuleRecord?, val excluded: CollectionView)
 
 /** Aggregate counts only: no names, paths, rows or uids. */
 data class CollectionsDiagnostics(
@@ -175,6 +184,15 @@ class CollectionsRuntime(
         }
     }
 
+    /**
+     * ORG-LIVE: bookkeeping writes ("first seen" rows) that change nothing a
+     * screen shows from the snapshot, so nothing is republished. Null when the
+     * runtime is closed or no album exists.
+     */
+    suspend fun <T> write(change: (CollectionLedger) -> T): T? = withContext(dispatcher) {
+        refreshing.withLock { ledgerOrNull()?.let(change) }
+    }
+
     private fun ledgerForWrite(): CollectionLedger? = synchronized(lock) {
         if (closed) return null
         ledger ?: environment.openLedger().also { ledger = it }
@@ -200,9 +218,9 @@ class CollectionsRuntime(
         val context = coroutineContext
         val collections = ledger.collections()
         val views = HashMap<Long, CollectionView>(collections.size * 2)
-        for (collection in collections) {
-            context.ensureActive()
-            val members = ledger.members(collection.id)
+        val living = HashMap<Long, LivingSnapshot>()
+        val rules = if (collections.any { it.kind == CollectionKind.LIVING }) ledger.livingRules() else emptyMap()
+        fun viewOf(members: List<CollectionMember>): CollectionView {
             val unknown = members.filter { it.stored.id !in byRef }
             val late = if (unknown.isEmpty()) emptyMap() else {
                 val found = MediaRefResolver.resolve(unknown.map { it.stored.ref }, catalogue.records, catalogue.scope)
@@ -213,13 +231,19 @@ class CollectionsRuntime(
                     MediaRefResolution(member.stored.ref, MediaRefState.AMBIGUOUS, reason = MediaRefReason.REPLACED_AT_PATH)
                 else byRef[member.stored.id] ?: late.getValue(member.stored.id)
             }
-            views[collection.id] = CollectionView.of(members, resolutions)
+            return CollectionView.of(members, resolutions)
+        }
+        for (collection in collections) {
+            context.ensureActive()
+            views[collection.id] = viewOf(ledger.members(collection.id))
+            if (collection.kind == CollectionKind.LIVING)
+                living[collection.id] = LivingSnapshot(rules[collection.id], viewOf(ledger.exclusions(collection.id)))
         }
         val counts = ledger.counts()
         val refs = ledger.refs()
         context.ensureActive()
         _snapshot.value = CollectionsSnapshot(catalogue.source, catalogue.epoch, collections, views, counts,
-            resolveMillis, catalogue.records.size)
+            resolveMillis, catalogue.records.size, living)
         diagnostics = diagnostics.copy(
             collections = counts.collections, refs = counts.refs, memberships = counts.memberships,
             unresolved = refs.filter { it.state != MediaRefState.LIVE }

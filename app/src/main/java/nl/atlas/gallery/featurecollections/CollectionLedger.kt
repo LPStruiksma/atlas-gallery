@@ -26,7 +26,15 @@ data class AtlasCollection(
  * truth and are not copied here.
  */
 enum class CollectionKind(val code: Int) {
-    LIST(1);
+    LIST(1),
+
+    /**
+     * ORG-LIVE (#1788): an album that fills itself from a rule. Its members
+     * table rows are the photos added by hand (pins), which stay in whatever
+     * the rule says; its exclusions are the photos removed by hand, which stay
+     * out whatever the rule says.
+     */
+    LIVING(2);
 
     companion object {
         fun of(code: Int): CollectionKind? = entries.firstOrNull { it.code == code }
@@ -42,11 +50,49 @@ data class AddToCollectionResult(
     val alreadyThere: Int,
     val refIds: List<Long>,
     /** Only the references this call made members, for an exact Undo. */
-    val newMembers: List<Long> = emptyList()
+    val newMembers: List<Long> = emptyList(),
+    /** Living albums: removals this add cancelled (ref, time), put back by Undo. */
+    val clearedExclusions: List<Pair<Long, Long>> = emptyList()
+)
+
+/** ORG-LIVE: the stored rule of one living album. [rule] is null when its text could not be read. */
+data class LivingRuleRecord(
+    val collectionId: Long,
+    val rule: LivingRule?,
+    /** The exact reason the stored rule could not be read; the text itself stays stored. */
+    val ruleError: String?,
+    val ruleText: String,
+    val changedAtMillis: Long,
+    /** True until the first evaluation after a create or rule edit has recorded its baseline. */
+    val baselinePending: Boolean
+)
+
+/** What one Remove from a living album did, so Undo puts back exactly that. */
+data class ExcludeResult(
+    val excluded: Int,
+    val newExclusions: List<Long>,
+    /** Hand-added memberships (ref, time) that the removal also ended. */
+    val removedPins: List<Pair<Long, Long>>
+)
+
+/** One row of "first seen" bookkeeping, for "N added this week". */
+data class LivingSeen(val volumeName: String, val mediaId: Long, val firstSeenMillis: Long, val baseline: Boolean)
+
+/** A living album's own rows, carried by Delete so Undo restores them. */
+data class DeletedLiving(
+    val ruleText: String,
+    val changedAtMillis: Long,
+    val baselinePending: Boolean,
+    val exclusions: List<Pair<Long, Long>>,
+    val seen: List<LivingSeen>
 )
 
 /** Everything needed to put a deleted collection back exactly (Undo). */
-data class DeletedCollection(val collection: AtlasCollection, val members: List<Pair<Long, Long>>)
+data class DeletedCollection(
+    val collection: AtlasCollection,
+    val members: List<Pair<Long, Long>>,
+    val living: DeletedLiving? = null
+)
 
 data class LedgerCounts(val collections: Int, val refs: Int, val memberships: Int, val unresolvedRefs: Int)
 
@@ -109,9 +155,35 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
             added_at INTEGER NOT NULL,
             PRIMARY KEY(collection_id, ref_id)) WITHOUT ROWID""")
         db.execSQL("CREATE INDEX members_by_ref ON members(ref_id, collection_id)")
+        createLivingTables(db)
+    }
+
+    /** Schema 2 (ORG-LIVE #1788) only adds tables: every version-1 row keeps its meaning. */
+    private fun createLivingTables(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE living_rules(
+            collection_id INTEGER PRIMARY KEY REFERENCES collections(id) ON DELETE CASCADE,
+            rule TEXT NOT NULL,
+            changed_at INTEGER NOT NULL,
+            baseline_pending INTEGER NOT NULL)""")
+        db.execSQL("""CREATE TABLE exclusions(
+            collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+            ref_id INTEGER NOT NULL REFERENCES refs(id) ON DELETE CASCADE,
+            excluded_at INTEGER NOT NULL,
+            PRIMARY KEY(collection_id, ref_id)) WITHOUT ROWID""")
+        db.execSQL("CREATE INDEX exclusions_by_ref ON exclusions(ref_id, collection_id)")
+        // First time a living album showed a photo. Keyed by the catalogue row:
+        // bookkeeping for "N added this week" only, never membership.
+        db.execSQL("""CREATE TABLE living_seen(
+            collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+            volume TEXT NOT NULL,
+            media_id INTEGER NOT NULL,
+            first_seen_at INTEGER NOT NULL,
+            baseline INTEGER NOT NULL,
+            PRIMARY KEY(collection_id, volume, media_id)) WITHOUT ROWID""")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion == 1 && newVersion == 2) { createLivingTables(db); return }
         throw SQLiteException("Unsupported collections schema $oldVersion -> $newVersion; saved albums are kept, not reset")
     }
 
@@ -128,6 +200,136 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
             put("created_at", nowMillis); put("updated_at", nowMillis)
         })
         return AtlasCollection(id, uid, CollectionKind.LIST, clean, nowMillis, nowMillis)
+    }
+
+    /** ORG-LIVE: a living album with its rule. Its first evaluation records a baseline, never "added". */
+    fun createLiving(title: String, rule: LivingRule, nowMillis: Long, uid: String = newUid()): AtlasCollection =
+        transaction { db ->
+            val clean = requireTitle(title)
+            val id = db.insertOrThrow("collections", null, ContentValues().apply {
+                put("uid", uid); put("kind", CollectionKind.LIVING.code); put("title", clean)
+                put("created_at", nowMillis); put("updated_at", nowMillis)
+            })
+            writeRule(db, id, LivingRuleCodec.encodeText(rule), nowMillis, baselinePending = true)
+            AtlasCollection(id, uid, CollectionKind.LIVING, clean, nowMillis, nowMillis)
+        }
+
+    /**
+     * Replaces the rule. Hand-added and removed photos are untouched. The next
+     * evaluation records the photos the new rule brings in as a baseline, so
+     * an edit never shows up as "added this week". Returns the previous rule text.
+     */
+    fun setRule(collectionId: Long, rule: LivingRule, nowMillis: Long): String? = transaction { db ->
+        val before = livingRule(collectionId) ?: return@transaction null
+        writeRule(db, collectionId, LivingRuleCodec.encodeText(rule), nowMillis, baselinePending = true)
+        touch(db, collectionId, nowMillis)
+        before.ruleText
+    }
+
+    fun livingRule(collectionId: Long): LivingRuleRecord? =
+        readableDatabase.rawQuery("SELECT collection_id, rule, changed_at, baseline_pending FROM living_rules " +
+            "WHERE collection_id=?", arrayOf(collectionId.toString())).use { c -> if (c.moveToFirst()) ruleRecord(c) else null }
+
+    fun livingRules(): Map<Long, LivingRuleRecord> =
+        readableDatabase.rawQuery("SELECT collection_id, rule, changed_at, baseline_pending FROM living_rules", null)
+            .use { c -> buildMap { while (c.moveToNext()) ruleRecord(c).let { put(it.collectionId, it) } } }
+
+    private fun ruleRecord(c: Cursor): LivingRuleRecord {
+        val text = c.getString(1)
+        val parsed = runCatching { LivingRuleCodec.decodeText(text) }
+        return LivingRuleRecord(c.getLong(0), parsed.getOrNull(),
+            parsed.exceptionOrNull()?.let { "${it.javaClass.simpleName}: ${it.message}" }, text,
+            c.getLong(2), c.getInt(3) != 0)
+    }
+
+    private fun writeRule(db: SQLiteDatabase, collectionId: Long, text: String, nowMillis: Long, baselinePending: Boolean) {
+        db.insertWithOnConflict("living_rules", null, ContentValues().apply {
+            put("collection_id", collectionId); put("rule", text); put("changed_at", nowMillis)
+            put("baseline_pending", if (baselinePending) 1 else 0)
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    /**
+     * ORG-LIVE: Remove from a living album. Records an exclusion per photo, so
+     * it stays out after every rescan, and ends a hand-added membership if
+     * there was one. Writes rows only; the photo stays on the phone.
+     */
+    fun exclude(collectionId: Long, records: List<MediaRecord>, nowMillis: Long): ExcludeResult = transaction { db ->
+        requireNotNull(collection(collectionId)) { "No such collection $collectionId" }
+        val fresh = ArrayList<Long>(records.size)
+        val pins = ArrayList<Pair<Long, Long>>()
+        for (record in records) {
+            val refId = refIdForRow(db, record.volumeName, record.id)
+                ?: insertRef(db, MediaRef.of(record, newUid()), MediaRefState.LIVE, null)
+            db.rawQuery("SELECT added_at FROM members WHERE collection_id=? AND ref_id=?",
+                arrayOf(collectionId.toString(), refId.toString())).use { c ->
+                if (c.moveToFirst()) pins.add(refId to c.getLong(0))
+            }
+            db.delete("members", "collection_id=? AND ref_id=?", arrayOf(collectionId.toString(), refId.toString()))
+            if (insertExclusion(db, collectionId, refId, nowMillis)) fresh.add(refId)
+        }
+        touch(db, collectionId, nowMillis)
+        ExcludeResult(records.size, fresh, pins)
+    }
+
+    /** Undo of [exclude]: drops only the exclusions it made and puts back the pins it ended. */
+    fun undoExclude(collectionId: Long, result: ExcludeResult, nowMillis: Long): Int = transaction { db ->
+        var changed = 0
+        for (refId in result.newExclusions) changed += db.delete("exclusions", "collection_id=? AND ref_id=?",
+            arrayOf(collectionId.toString(), refId.toString()))
+        for ((refId, addedAt) in result.removedPins) if (insertMember(db, collectionId, refId, addedAt)) changed++
+        if (changed > 0) touch(db, collectionId, nowMillis)
+        changed
+    }
+
+    /** The removed photos of a living album, oldest first. */
+    fun exclusions(collectionId: Long): List<CollectionMember> =
+        readableDatabase.rawQuery("SELECT $REF_COLUMNS, e.excluded_at FROM exclusions e JOIN refs r ON r.id = e.ref_id " +
+            "WHERE e.collection_id=? ORDER BY e.excluded_at, r.id", arrayOf(collectionId.toString())).use { c ->
+            buildList(c.count) { while (c.moveToNext()) add(CollectionMember(storedRef(c), c.getLong(REF_COLUMN_COUNT))) }
+        }
+
+    /**
+     * Records which photos a living album shows now and returns how many of
+     * [shown] arrived on their own in the last [windowMillis]: first seen in
+     * that window, and not part of the baseline that a create, a rule edit or
+     * an import records. A photo is counted once however often it is rescanned.
+     *
+     * Null (nothing written) when [ruleChangedAtMillis] is not the stored
+     * rule's: the result was computed for an older rule.
+     */
+    fun recordSeen(
+        collectionId: Long,
+        shown: Collection<MediaKey>,
+        ruleChangedAtMillis: Long,
+        nowMillis: Long,
+        windowMillis: Long = ADDED_WINDOW_MILLIS
+    ): Int? = transaction { db ->
+        val rule = livingRule(collectionId) ?: return@transaction null
+        if (rule.changedAtMillis != ruleChangedAtMillis) return@transaction null
+        val known = HashMap<MediaKey, Pair<Long, Boolean>>()
+        db.rawQuery("SELECT volume, media_id, first_seen_at, baseline FROM living_seen WHERE collection_id=?",
+            arrayOf(collectionId.toString())).use { c ->
+            while (c.moveToNext()) known[MediaKey(c.getString(0), c.getLong(1))] = c.getLong(2) to (c.getInt(3) != 0)
+        }
+        val baseline = rule.baselinePending
+        val insert = db.compileStatement("INSERT OR IGNORE INTO living_seen(collection_id, volume, media_id, " +
+            "first_seen_at, baseline) VALUES (?,?,?,?,?)")
+        var added = 0
+        for (key in shown) {
+            val seen = known[key]
+            if (seen == null) {
+                insert.clearBindings()
+                insert.bindLong(1, collectionId); insert.bindString(2, key.volumeName); insert.bindLong(3, key.id)
+                insert.bindLong(4, nowMillis); insert.bindLong(5, if (baseline) 1 else 0)
+                insert.executeInsert()
+                if (!baseline) added++
+            } else if (!seen.second && nowMillis - seen.first < windowMillis) added++
+        }
+        insert.close()
+        if (baseline) db.update("living_rules", ContentValues().apply { put("baseline_pending", 0) },
+            "collection_id=?", arrayOf(collectionId.toString()))
+        added
     }
 
     fun rename(collectionId: Long, title: String, nowMillis: Long): Boolean =
@@ -148,8 +350,17 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
         val existing = collection(collectionId) ?: return@transaction null
         val members = db.rawQuery("SELECT ref_id, added_at FROM members WHERE collection_id=?",
             arrayOf(collectionId.toString())).use { c -> buildList { while (c.moveToNext()) add(c.getLong(0) to c.getLong(1)) } }
+        val living = livingRule(collectionId)?.let { rule ->
+            val exclusions = db.rawQuery("SELECT ref_id, excluded_at FROM exclusions WHERE collection_id=?",
+                arrayOf(collectionId.toString())).use { c -> buildList { while (c.moveToNext()) add(c.getLong(0) to c.getLong(1)) } }
+            val seen = db.rawQuery("SELECT volume, media_id, first_seen_at, baseline FROM living_seen WHERE collection_id=?",
+                arrayOf(collectionId.toString())).use { c ->
+                buildList { while (c.moveToNext()) add(LivingSeen(c.getString(0), c.getLong(1), c.getLong(2), c.getInt(3) != 0)) }
+            }
+            DeletedLiving(rule.ruleText, rule.changedAtMillis, rule.baselinePending, exclusions, seen)
+        }
         db.delete("collections", "id=?", arrayOf(collectionId.toString()))
-        DeletedCollection(existing, members)
+        DeletedCollection(existing, members, living)
     }
 
     /** Undo of [deleteCollection]. Members whose reference has since been pruned are skipped. */
@@ -162,6 +373,17 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
         for ((refId, addedAt) in deleted.members) {
             val known = db.rawQuery("SELECT 1 FROM refs WHERE id=?", arrayOf(refId.toString())).use { it.moveToFirst() }
             if (known) insertMember(db, id, refId, addedAt)
+        }
+        deleted.living?.let { living ->
+            writeRule(db, id, living.ruleText, living.changedAtMillis, living.baselinePending)
+            for ((refId, excludedAt) in living.exclusions) {
+                val known = db.rawQuery("SELECT 1 FROM refs WHERE id=?", arrayOf(refId.toString())).use { it.moveToFirst() }
+                if (known) insertExclusion(db, id, refId, excludedAt)
+            }
+            for (seen in living.seen) db.insertWithOnConflict("living_seen", null, ContentValues().apply {
+                put("collection_id", id); put("volume", seen.volumeName); put("media_id", seen.mediaId)
+                put("first_seen_at", seen.firstSeenMillis); put("baseline", if (seen.baseline) 1 else 0)
+            }, SQLiteDatabase.CONFLICT_IGNORE)
         }
         source.copy(id = id)
     }
@@ -178,15 +400,27 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
         var already = 0
         val ids = ArrayList<Long>(records.size)
         val fresh = ArrayList<Long>(records.size)
+        val cleared = ArrayList<Pair<Long, Long>>()
         for (record in records) {
             val refId = refIdForRow(db, record.volumeName, record.id)
                 ?: insertRef(db, MediaRef.of(record, newUid()), MediaRefState.LIVE, null)
             ids.add(refId)
+            // ORG-LIVE: adding by hand wins over an earlier removal.
+            db.rawQuery("SELECT excluded_at FROM exclusions WHERE collection_id=? AND ref_id=?",
+                arrayOf(collectionId.toString(), refId.toString())).use { c ->
+                if (c.moveToFirst()) cleared.add(refId to c.getLong(0))
+            }
+            db.delete("exclusions", "collection_id=? AND ref_id=?", arrayOf(collectionId.toString(), refId.toString()))
             if (insertMember(db, collectionId, refId, nowMillis)) { added++; fresh.add(refId) } else already++
         }
         // Adding also counts as using the album, so it moves up in the Add sheet.
         touch(db, collectionId, nowMillis)
-        AddToCollectionResult(added, already, ids, fresh)
+        AddToCollectionResult(added, already, ids, fresh, cleared)
+    }
+
+    /** Undo of an [add] that cancelled removals: puts those exclusions back with their times. */
+    fun reexclude(collectionId: Long, exclusions: List<Pair<Long, Long>>): Int = transaction { db ->
+        exclusions.count { (refId, at) -> insertExclusion(db, collectionId, refId, at) }
     }
 
     /** Removes memberships only. Returns how many were removed. */
@@ -346,7 +580,8 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
 
     /** Drops references no collection uses any more. */
     fun pruneUnusedRefs(): Int =
-        writableDatabase.delete("refs", "id NOT IN (SELECT ref_id FROM members)", null)
+        writableDatabase.delete("refs", "id NOT IN (SELECT ref_id FROM members) AND " +
+            "id NOT IN (SELECT ref_id FROM exclusions)", null)
 
     fun counts(): LedgerCounts = readableDatabase.let { db ->
         fun count(sql: String) = db.rawQuery(sql, null).use { c -> c.moveToFirst(); c.getInt(0) }
@@ -371,8 +606,18 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
                     while (c.moveToNext()) uidOf[c.getLong(0)]?.let { add(ManifestItem(it, c.getLong(1))) }
                 }
             }
+            val living = if (collection.kind != CollectionKind.LIVING) null else {
+                val rule = livingRule(collection.id)
+                val excluded = readableDatabase.rawQuery("SELECT ref_id, excluded_at FROM exclusions WHERE collection_id=? " +
+                    "ORDER BY excluded_at, ref_id", arrayOf(collection.id.toString())).use { c ->
+                    buildList(c.count) {
+                        while (c.moveToNext()) uidOf[c.getLong(0)]?.let { add(ManifestItem(it, c.getLong(1))) }
+                    }
+                }
+                ManifestLiving(rule?.ruleText ?: "", rule?.changedAtMillis ?: collection.updatedAtMillis, excluded)
+            }
             ManifestCollection(collection.uid, collection.kind, collection.title,
-                collection.createdAtMillis, collection.updatedAtMillis, items)
+                collection.createdAtMillis, collection.updatedAtMillis, items, living)
         }
         return CollectionManifest(nowMillis, collections, refs.map { it.ref })
     }
@@ -414,6 +659,16 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
                 val refId = refIdByUid[item.refUid] ?: continue
                 if (insertMember(db, id, refId, item.addedAtMillis)) newMemberships++
             }
+            val living = source.living
+            if (living != null) {
+                // An existing album keeps its own rule; a new one takes the exported rule
+                // with a fresh baseline, so restored photos never count as "added".
+                if (existing == null) writeRule(db, id, living.ruleText, living.ruleChangedAtMillis, baselinePending = true)
+                for (item in living.excluded) {
+                    val refId = refIdByUid[item.refUid] ?: continue
+                    insertExclusion(db, id, refId, item.addedAtMillis)
+                }
+            }
         }
         ManifestImportResult(newCollections, newRefs, newMemberships)
     }
@@ -442,6 +697,11 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
         put("fp_sha256", fingerprint?.sha256Hex)
         put("state", state.name); put("reason", reason?.name)
     }
+
+    private fun insertExclusion(db: SQLiteDatabase, collectionId: Long, refId: Long, at: Long): Boolean =
+        db.insertWithOnConflict("exclusions", null, ContentValues().apply {
+            put("collection_id", collectionId); put("ref_id", refId); put("excluded_at", at)
+        }, SQLiteDatabase.CONFLICT_IGNORE) != -1L
 
     private fun insertMember(db: SQLiteDatabase, collectionId: Long, refId: Long, addedAt: Long): Boolean =
         db.insertWithOnConflict("members", null, ContentValues().apply {
@@ -495,7 +755,9 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
 
     companion object {
         const val DATABASE_NAME = "atlas_collections.db"
-        const val SCHEMA_VERSION = 1
+        const val SCHEMA_VERSION = 2
+        /** "Added this week": a rolling seven days. */
+        const val ADDED_WINDOW_MILLIS = 7L * 24 * 60 * 60 * 1000
         const val MAX_TITLE_CHARS = 100
         private const val REF_COLUMN_COUNT = 20
         private const val REF_COLUMNS = "r.id, r.uid, r.is_video, r.volume, r.media_id, r.provider_version, " +

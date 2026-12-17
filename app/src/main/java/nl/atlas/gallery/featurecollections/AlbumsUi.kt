@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.PhotoAlbum
@@ -144,7 +145,7 @@ private fun ListAlbumCard(
     val large = LocalDensity.current.fontScale >= 1.5f
     Column(
         Modifier.fillMaxWidth().clip(corner)
-            .semantics { contentDescription = entry.title + ", " + count }
+            .semantics { contentDescription = entry.title + ", " + count + (entry.living?.let { ", " + livingCardWords(it) } ?: "") }
             .clickable(role = Role.Button, onClickLabel = "Open album") { onOpen(entry) }
             .testTag("atlas-list-album-card")
             .padding(bottom = 8.dp)
@@ -167,6 +168,17 @@ private fun ListAlbumCard(
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (large) 3 else 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 2.dp))
+        // ORG-LIVE (#1788) frame 19: a living album is an ordinary card with one quiet kind line.
+        entry.living?.let { living ->
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 3.dp).testTag("atlas-living-card-mark")) {
+                Icon(Icons.Outlined.Autorenew, contentDescription = null, modifier = Modifier.size(14.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(4.dp))
+                Text(livingCardWords(living), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }
 
