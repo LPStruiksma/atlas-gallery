@@ -5,9 +5,20 @@ import assert from 'node:assert/strict';
 const read = file => readFileSync(new URL(
   '../../app/src/main/java/nl/atlas/gallery/' + file + '.kt', import.meta.url), 'utf8');
 
+test('speed test and its diagnostic captures never restore every face vector', () => {
+  const sources = read('SpeedTestRunner') + read('AtlasDiagnosticsCapture');
+  const expensiveReads = sources.match(/\.(?:facts|peopleNumbers|peopleReview)\(/g) ?? [];
+  assert.deepEqual(expensiveReads, []);
+});
+
 test('the per-photo search badge never fetches vectors just to count them', () => {
   const body = read('PeopleDiscoveryHost').split('override fun indexedFaceCount(')[1].split('\n    }')[0];
   assert.ok(!body.includes('embeddingRecords('));
+});
+
+test('People ready checks the published review generation, even with a live catalogue', () => {
+  assert.match(read('SpeedTestRunner'), /people\.publicationReadable\(galleryGrant\)/);
+  assert.match(read('PeopleDiscoveryHost'), /fun publicationReadable[^{}]*store::peopleReviewGeneration/);
 });
 
 test('cluster reads seek to the next face instead of repeatedly sorting all vectors', () => {
@@ -26,4 +37,10 @@ test('staging reuses the insert for each catalogue batch', () => {
 test('growing the grouping workspace never copies the full centroid matrix', () => {
   const work = read('featurepeople/cluster/FaceClusterer').split('private class Work(')[1];
   assert.ok(!work.includes('dirs.copyOf('));
+});
+
+test('large type can wrap the full speed test instructions', () => {
+  const settings = read('AtlasSettingsScreen');
+  const row = settings.split('SettingsActionRow("Run speed test"')[1]?.split('if (running) {')[0];
+  assert.ok(row && /valueMaxLines\s*=\s*Int.MAX_VALUE/.test(row));
 });

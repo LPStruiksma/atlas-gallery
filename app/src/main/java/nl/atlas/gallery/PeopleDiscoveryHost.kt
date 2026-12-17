@@ -2958,9 +2958,17 @@ internal class PeopleDiscoveryHost(
         }
     }
 
+    /** A live catalogue can still be waiting for its first servable publication. */
+    fun publicationReadable(galleryGrant: String?): Boolean =
+        readCurrentPublication(galleryGrant, store::peopleReviewGeneration) != null
+
     /** Aggregate diagnostics and speed tests need no review snapshot or face similarity work. */
     fun publishedPeopleCounts(galleryGrant: String?): PublishedPeopleCounts? =
         readCurrentPublication(galleryGrant, store::publishedPeopleCounts)
+
+    /** A restage may evict the cached home while the committed catalogue is already readable. */
+    fun benchmarkHome(galleryGrant: String?): PeopleHomeSummary? =
+        readCurrentPublication(galleryGrant, ::currentHome)
 
     /**
      * #580: the People numbers of the current scope (see [PeopleNumbers]):

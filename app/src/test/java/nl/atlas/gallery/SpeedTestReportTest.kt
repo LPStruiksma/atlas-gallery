@@ -20,9 +20,11 @@ class SpeedTestReportTest {
     }
 
     @Test fun lineCarriesMedianRangeRoundsAndItems() {
-        val r = SpeedTestReport.Result("people_rebuild", "People grouping, full rebuild",
+        val id = SpeedTestSteps.PEOPLE_MEMBERSHIP
+        val r = SpeedTestReport.Result(id, SpeedTestSteps.labels.getValue(id),
             listOf(8000.0, 9100.0, 7900.0), items = 263_556)
-        assertEquals("people_rebuild · People grouping, full rebuild: median 8000 ms (min 7900 ms, max 9100 ms)" +
+        assertEquals("people_membership · Read published People counts (faces assigned to people): " +
+            "median 8000 ms (min 7900 ms, max 9100 ms)" +
             " · 3 rounds · 263556 items", SpeedTestReport.line(r))
     }
 
@@ -105,7 +107,7 @@ class SpeedTestReportTest {
     }
 
     @Test fun everyStepHasAStableIdAndLabel() {
-        // 12 timed steps, then the five FEEL-1 smoothness journeys (#1861).
+        // the five FEEL-1 smoothness journeys, then 12 timed steps (#1861).
         assertEquals(17, SpeedTestSteps.labels.size)
         assertEquals("Reload photo library (previous inventory reuse)",
             SpeedTestSteps.labels.getValue(SpeedTestSteps.INCREMENTAL_RELOAD))
