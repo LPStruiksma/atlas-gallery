@@ -3180,10 +3180,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     // Observe frames only while a grid is actively scrolling. No idle frame
     // polling, URI retention, or per-frame Compose state/recomposition.
-    val scrollFrameBudgetMs = 1000.0 /
-        ((androidx.compose.ui.platform.LocalView.current.display?.refreshRate?.toDouble()
-            ?: 60.0).takeIf { it > 0.0 } ?: 60.0)
-    LaunchedEffect(tab, personFilter, viewerUri, settingsOpen,
+    val scrollView = androidx.compose.ui.platform.LocalView.current
+    LaunchedEffect(scrollView, tab, personFilter, viewerUri, settingsOpen,
         originalProportions, timelineEnabled, albumRoute) {
         if (settingsOpen || viewerUri != null || !grants.hasAny ||
             (tab != 0 && tab != 3 && personFilter == null)) return@LaunchedEffect
@@ -3197,6 +3195,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
         }.collectLatest { scrolling ->
             if (!scrolling) return@collectLatest
+            // Adaptive refresh can change between scrolls without a recomposition.
+            val scrollFrameBudgetMs = 1000.0 /
+                (scrollView.display?.refreshRate?.toDouble()?.takeIf { it > 0.0 } ?: 60.0)
             // A pending withFrameNanos on every frame keeps Compose's test clock
             // non-idle during a held drag. Choreographer samples the same
             // display frame timestamps without scheduling Compose animations.
@@ -3211,7 +3212,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         PerformanceSession.recordGridFrame(frameMs, scrollFrameBudgetMs,
                             usageA2 = usageAction == UsageAction.A2, person = usageAction == UsageAction.A10)
                         if (usageAction == UsageAction.A10) {
-                            UsageRecorder.scrollFrame(10, frameMs, frameMs > scrollFrameBudgetMs)
+                            UsageRecorder.scrollFrame(10, frameMs, gridFrameOverBudget(frameMs, scrollFrameBudgetMs))
                         }
                     }
                     previousFrameNs = frameTimeNanos
@@ -5441,9 +5442,19 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     hiddenNeedsSplittingOpen = false
                 },
                 onClose = {
-                    val origin = faceOrigin
+                    // The visible list while this route is open is face *results*,
+                    // never the browsing list that held the starting photo (#1935).
+                    // Reconcile by URI with that live browsing source, only while
+                    // its grant, publication and projections are current.
+                    val returnTo = resolveFaceOriginReturn(
+                        faceOrigin, scopedVisible, hiddenKeys,
+                        authorized = currentCoverSourceOrNull() != null &&
+                            galleryAccessCurrent() &&
+                            !sortPending && !albumSelectionPending && !scopedPending &&
+                            !personAlbumPending
+                    )
                     closeFaceSearch()
-                    if (origin != null && origin.first === visible) openViewer(origin.first, origin.second)
+                    if (returnTo != null) openViewer(returnTo.first, returnTo.second)
                 },
                 facetPeople = people,
                 onSearchWholeLibrary = { leaveFaceResults(); tab = 3 }
@@ -6263,20 +6274,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 }
                             },
                             onRunSpeedTest = { progress, stop ->
-                                val diagnostics = runCatching {
-                                    captureAtlasDiagnostics(context, media, grants,
-                                        discovery.status, discoveryHost, searchGrant)
-                                }.getOrNull()
-                                val attempts = diagnostics?.lineSequence()
-                                    ?.firstOrNull { it.startsWith("Background people attempts: ") }
-                                    ?.substringAfter(": ")?.toIntOrNull()
                                 val report = SpeedTestRunner(context.applicationContext, media,
-                                    { latestSearchGrant.value }, discoveryHost,
-                                    peopleWorkAttempts = attempts)
-                                    .run(progress, stop)
-                                // Diagnostics as they stand after the run (People may have
-                                // become ready or restaged meanwhile). If that capture fails,
-                                // keep its whole record and say the block is the start copy.
+                                    { latestSearchGrant.value }, discoveryHost).run(progress, stop)
+                                // Capture once, after the test. Hashing the model and counting the
+                                // catalogue up front delays the on-screen gestures and warms caches.
                                 val after = runCatching {
                                     captureAtlasDiagnostics(context, latestMedia.value,
                                         latestGrants.value, latestDiscoveryStatus.value,
@@ -6286,8 +6287,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     append("Diagnostics after the run failed:\n")
                                     append(after.exceptionOrNull()?.stackTraceToString()?.trimEnd())
                                     append('\n')
-                                    append(if (diagnostics != null) "Diagnostics from the start of the run:\n" +
-                                        diagnostics else "Diagnostics from the start of the run: unavailable")
                                 }
                                 report + "\n" + block
                             },
