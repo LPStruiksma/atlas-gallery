@@ -166,8 +166,7 @@ class PinchPhotoContinuityEvidenceTest {
                 byKind.put(kind.name.lowercase(), milliseconds(samples.filter { it.kind == kind }
                     .map { it.durationNs / 1e6 }))
             }
-            report.put("transitions", journeys).put("micro_bitmap_decodes", byKind)
-                .put("memory_after", memory())
+            report.put("micro_bitmap_decodes", byKind).put("memory_after", memory())
             for (i in 0 until journeys.length()) {
                 val turn = journeys.getJSONObject(i)
                 val from = turn.getLong("held_start_ns")
@@ -175,7 +174,21 @@ class PinchPhotoContinuityEvidenceTest {
                 turn.put("micro_decode_starts_during_hold", samples.count { it.startNs in from until to })
             }
             try {
-                Log.i(BenchmarkReport.TAG, "1913-pinch-photo json $report")
+                // Each line fits Android's logcat ceiling and survives the
+                // standard instrumentation output, which only pulls allowlisted
+                // JSON filenames and the numbered PNGs from this directory.
+                evidenceLine(mode, "summary", report)
+                for (i in 0 until journeys.length()) {
+                    val turn = journeys.getJSONObject(i)
+                    val path = turn.getString("path")
+                    for (phase in listOf("hold_target", "first", "plus16")) {
+                        evidenceLine(mode, "$path:$phase", turn.getJSONObject(phase))
+                    }
+                    evidenceLine(mode, "$path:timing", JSONObject()
+                        .put("capture_gap_ms", turn.getDouble("settled_device_capture_gap_ms"))
+                        .put("micro_decode_starts_during_hold", turn.getInt("micro_decode_starts_during_hold")))
+                }
+                report.put("transitions", journeys)
                 writeUiEvidenceFile("pinch-1913-$mode.json", report.toString(2).encodeToByteArray())
             } finally {
                 // Unmount before removing just this fixture's sources/micro
@@ -208,6 +221,12 @@ class PinchPhotoContinuityEvidenceTest {
                 }
             }
         }
+    }
+
+    private fun evidenceLine(mode: String, phase: String, json: JSONObject) {
+        val line = "1913-pinch-photo $mode $phase json $json"
+        println("${BenchmarkReport.TAG} $line")
+        Log.i(BenchmarkReport.TAG, line)
     }
 
     private fun foundColumns(columns: Int) = compose.onAllNodes(SemanticsMatcher.expectValue(
@@ -333,8 +352,9 @@ class PinchPhotoContinuityEvidenceTest {
                     val problem = uiEvidenceProblem(shot.pixels)
                     val filename = "pinch-1913-$mode-$from-$to-${names[index]}.png"
                     // Keep a blank/wrong-sized frame as forensics, not a passing UI capture.
-                    writeUiEvidenceFile(if (problem == null) uiEvidenceDisplayName(filename)
-                        else "diagnostic-$filename", bytes.toByteArray())
+                    if (problem != null) Log.w(BenchmarkReport.TAG, "1913 $filename: $problem")
+                    writeUiEvidenceFile(uiEvidenceDisplayName(
+                        if (problem == null) filename else "diagnostic-$filename"), bytes.toByteArray())
                 }
             } finally {
                 shots.forEach { it.pixels.recycle() }
