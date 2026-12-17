@@ -311,7 +311,7 @@ sealed interface EditOutcome {
 }
 
 sealed interface JobSnapshot {
-    data class Pending(val progress: Double? = null) : JobSnapshot
+    data class Pending(val progress: Double? = null, val startingGpu: Boolean = false) : JobSnapshot
     data class Completed(val outcome: EditOutcome) : JobSnapshot
 }
 

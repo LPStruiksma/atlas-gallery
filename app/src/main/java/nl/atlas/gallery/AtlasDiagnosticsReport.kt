@@ -1,5 +1,7 @@
 package nl.atlas.gallery
 
+import nl.atlas.gallery.featurepeopleui.FaceDiscoveryPhase
+
 /**
  * #45: the only representation permitted across the diagnostics export boundary.
  * Strings arriving from Android, SQLite or media code are UNTRUSTED. This formatter
@@ -53,8 +55,8 @@ internal data class AtlasDiagnosticsSnapshot(
     val folders: Int = 0,
     val photoAccess: String = "NONE",
     val peoplePhase: String = "UNAVAILABLE",
-    val peopleEligible: Int = 0,
-    val peopleProcessed: Int = 0,
+    val peopleEligible: Int? = null,
+    val peopleProcessed: Int? = null,
     val peopleFaces: Int? = null,
     val peopleClusters: Int? = null,
     val peopleDirty: Boolean? = null,
@@ -87,9 +89,7 @@ internal data class AtlasDiagnosticsSnapshot(
 
 private val VERSION = Regex("[0-9]+(?:\\.[0-9]+){1,5}(?:-[0-9]+)?")
 private val DEVICE = Regex("(?:SM-[A-Z0-9]{3,12}|Pixel [0-9]{1,2}[a-z]?(?: Pro| XL)?|sdk_gphone[0-9]{1,2}(?:_[a-z0-9]+)*)")
-private val PHASES = setOf("UNAVAILABLE", "READY", "QUEUED", "SCANNING", "PAUSED",
-    "FINISHED", "FAILED", "PERMISSION_REQUIRED", "BATTERY_LOW", "STORAGE_LOW",
-    "REVIEW_AVAILABLE")
+private val PHASES = FaceDiscoveryPhase.entries.mapTo(HashSet()) { it.name }
 private val ACCESS = setOf("NONE", "FULL", "SELECTED", "PARTIAL")
 private val OUTCOMES = setOf("SUCCESS", "FAILED", "SNAPSHOT_CHANGED", "OUT_OF_MEMORY",
     "CANCELLED", "SUPERSEDED", "PROVIDER_ERROR", "PERMISSION_DENIED")
@@ -147,6 +147,10 @@ private fun yesNo(value: Boolean?): String = when (value) {
     null -> "unavailable"
 }
 
+// The grouping fast path deliberately omits progress while the writer is busy.
+private fun progressOmitted(phase: String, eligible: Int?): Boolean =
+    phase == FaceDiscoveryPhase.GROUPING.name && eligible == 0
+
 internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = buildString(4096) {
     fun line(name: String, value: String) {
         append(name).append(": ").append(value).append('\n')
@@ -174,8 +178,9 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     line("Folders", count(s.folders))
     line("Photo access", code(s.photoAccess, ACCESS))
     line("People phase", code(s.peoplePhase, PHASES))
-    line("People eligible", count(s.peopleEligible))
-    line("People processed", count(s.peopleProcessed))
+    val omitted = progressOmitted(s.peoplePhase, s.peopleEligible)
+    line("People eligible", count(s.peopleEligible.takeUnless { omitted }))
+    line("People processed", count(s.peopleProcessed.takeUnless { omitted }))
     line("People faces", count(s.peopleFaces))
     line("People clusters", count(s.peopleClusters))
     line("People dirty", yesNo(s.peopleDirty))
@@ -278,9 +283,9 @@ internal object AtlasDiagnosticsRing {
 
     fun people(phase: String, processed: Int, eligible: Int) {
         synchronized(lock) {
-            appendLog("ATLAS_PEOPLE phase=" + code(phase, PHASES) +
-                " processed=" + processed.coerceAtLeast(0) +
-                " eligible=" + eligible.coerceAtLeast(0))
+            val label = "ATLAS_PEOPLE phase=" + code(phase, PHASES)
+            appendLog(if (progressOmitted(phase, eligible)) label else
+                "$label processed=${processed.coerceAtLeast(0)} eligible=${eligible.coerceAtLeast(0)}")
         }
     }
 

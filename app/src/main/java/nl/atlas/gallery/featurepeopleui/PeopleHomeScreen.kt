@@ -73,6 +73,7 @@ import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.peopleScanLine
 import nl.atlas.gallery.peopleStatusLine
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.AtlasHeadline
 import nl.atlas.gallery.featuredesign.AtlasOrderDirection
 import nl.atlas.gallery.featuredesign.AtlasOrderKey
 import nl.atlas.gallery.featuredesign.AtlasOrderLine
@@ -284,6 +285,7 @@ fun PeopleHomeScreen(
     Column(modifier.fillMaxSize().testTag("atlas-people-screen")) {
         AtlasGalleryHeader(
             title = "People",
+            headline = AtlasHeadline.Page,
             menuItems = overflow,
             onOpenLibraryStatus = onOpenLibraryStatus,
             // SORT-UI #1797: the shared order line under the title, not a sheet.

@@ -56,6 +56,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -130,7 +131,9 @@ internal data class AiEditExtras(
     val canUndo: Boolean = false,
     val undoing: Boolean = false,
     val improveEnabled: Boolean = false,
-    val improveState: PromptImproveUi = PromptImproveUi.Idle
+    val improveState: PromptImproveUi = PromptImproveUi.Idle,
+    /** Optional deterministic elapsed seconds while a serverless GPU starts (evidence tests). */
+    val startingGpuSeconds: Int? = null
 )
 
 /** User actions of the stateless body. */
@@ -150,6 +153,7 @@ internal class AiEditActions(
     val onStartOver: () -> Unit = {},
     val onSelectCandidate: (String) -> Unit = {},
     val onChooseService: (String) -> Unit = {},
+    val onChooseServiceModel: ((String, String?) -> Unit)? = null,
     val onIssueAction: (IssueAction) -> Unit = {},
     val onConnect: () -> Unit = {},
     val onGateConfirm: () -> Unit = {},
@@ -248,7 +252,8 @@ internal fun AiEditScreen(
             onEditThisResult = vm::editThisResult,
             onStartOver = vm::startOver,
             onSelectCandidate = vm::selectCandidate,
-            onChooseService = vm::chooseService,
+            onChooseService = { id -> vm.chooseService(id) },
+            onChooseServiceModel = vm::chooseService,
             onIssueAction = { action ->
                 when (action) {
                     IssueAction.CHANGE_PROMPT -> vm.changePrompt()
@@ -328,6 +333,16 @@ internal fun AiEditScreenContent(
     val refiningLabel = refining?.let { AiEditLineage.label(state.candidates, it.id) }
     // Leaving the result (refine, start over, saving) ends compare; zoom and focus stay.
     LaunchedEffect(hasPreview) { if (!hasPreview) { viewer.endCompare(); viewer.pinnedOriginal = false } }
+    var liveGpuSeconds by remember(state.phase, state.startingGpu, state.generation) { mutableIntStateOf(0) }
+    LaunchedEffect(state.phase, state.startingGpu, state.generation, extras.startingGpuSeconds) {
+        if (state.phase == AiEditPhase.Generating && state.startingGpu && extras.startingGpuSeconds == null) {
+            while (true) {
+                kotlinx.coroutines.delay(1_000L)
+                liveGpuSeconds++
+            }
+        }
+    }
+    val gpuSeconds = extras.startingGpuSeconds ?: liveGpuSeconds
 
     BoxWithConstraints(
         Modifier.fillMaxSize().background(AiEditColors.Ground)
@@ -353,11 +368,20 @@ internal fun AiEditScreenContent(
                     ServiceChip(state, enabled = !busy && state.phase != AiEditPhase.Saved,
                         onClick = { menuOpen = true })
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        for (choice in extras.services) DropdownMenuItem(
-                            text = { Text(listOfNotNull(choice.serviceName, choice.modelName).joinToString(", ")) },
-                            onClick = { menuOpen = false; actions.onChooseService(choice.profileId) },
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-ai-edit-service-${choice.profileId}")
-                        )
+                        for (choice in extras.services) {
+                            val tag = "atlas-ai-edit-service-${choice.profileId}" +
+                                (choice.modelId?.let { "-$it" } ?: "")
+                            DropdownMenuItem(
+                                text = { Text(listOfNotNull(choice.serviceName, choice.modelName).joinToString(", ")) },
+                                onClick = {
+                                    menuOpen = false
+                                    val pickModel = actions.onChooseServiceModel
+                                    if (pickModel != null) pickModel(choice.profileId, choice.modelId)
+                                    else actions.onChooseService(choice.profileId)
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp).testTag(tag)
+                            )
+                        }
                     }
                 }
             }
@@ -518,9 +542,17 @@ internal fun AiEditScreenContent(
                     }
                     state.phase == AiEditPhase.Generating -> {
                         HeldSphereArc(state.progress, state.determinate, Modifier.size(48.dp))
-                        Text(AiEditStateCopy.working(state.sending, service), style = Body, color = AiEditColors.OnBrand,
+                        Text(
+                            AiEditStateCopy.working(
+                                sending = state.sending,
+                                service = service,
+                                startingGpu = state.startingGpu,
+                                elapsedSeconds = if (state.startingGpu) gpuSeconds else null
+                            ),
+                            style = Body, color = AiEditColors.OnBrand,
                             modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
-                                .semantics { liveRegion = LiveRegionMode.Polite }.testTag("atlas-ai-edit-working"))
+                                .semantics { liveRegion = LiveRegionMode.Polite }.testTag("atlas-ai-edit-working")
+                        )
                         SecondaryPill("Cancel", "atlas-ai-edit-cancel", onClick = actions.onCancel)
                     }
                     state.phase == AiEditPhase.Accepting -> {
