@@ -65,6 +65,9 @@ internal object MicroThumbnails {
      */
     val memory = MicroThumbnailMemory(MICRO_MEMORY_BYTES)
 
+    /** Benchmark-only actual decoder samples; no identifiers or pixels. */
+    @Volatile var decodeProbe: ((MicroDecodeKind, startNanos: Long, elapsedNanos: Long) -> Unit)? = null
+
     fun install(context: Context) {
         if (store != null) return
         resolver = context.applicationContext.contentResolver
@@ -163,7 +166,7 @@ internal object MicroThumbnails {
 
     private fun readCached(store: MicroThumbnailStore, diskKey: String): Bitmap? {
         val bytes = store.read(diskKey) ?: return null
-        val bitmap = decodeMicro(bytes)
+        val bitmap = sampleMicroDecode(MicroDecodeKind.DISK_BITMAP) { decodeMicro(bytes) }
         if (bitmap == null) store.remove(diskKey) // corrupt: make it again
         return bitmap
     }
@@ -180,6 +183,9 @@ internal class MicroThumbnailMemory(maxBytes: Int) {
     fun get(key: String): Bitmap? = lru.get(key)
     @Synchronized fun put(key: String, bitmap: Bitmap) { lru.put(key, bitmap) }
     @Synchronized fun clear() = lru.evictAll()
+
+    /** Read-only evidence snapshot; unlike get(), does not change LRU order. */
+    @Synchronized fun evidenceKeys(): Set<String> = lru.snapshot().keys
 
     @Synchronized fun hasWarmRoom(): Boolean = microWarmFits(lru.size(), lru.maxSize(), 1)
 
@@ -223,6 +229,14 @@ internal fun microThumbnailMemoryKey(media: MediaRecord, epoch: Long): String? =
 /** One micro thumbnail to make: the photo and its durable key. */
 internal data class MicroThumbnailData(val media: MediaRecord, val diskKey: String)
 
+internal enum class MicroDecodeKind { DISK_BITMAP, SOURCE_BITMAP }
+
+private inline fun <T> sampleMicroDecode(kind: MicroDecodeKind, read: () -> T): T {
+    val record = MicroThumbnails.decodeProbe ?: return read()
+    val start = System.nanoTime()
+    return try { read() } finally { record(kind, start, System.nanoTime() - start) }
+}
+
 private fun decodeMicro(bytes: ByteArray): Bitmap? = BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
     BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 })
 
@@ -236,7 +250,9 @@ internal fun makeAndStore(
     signal: CancellationSignal? = null
 ): Bitmap? {
     val bitmap = try {
-        makeMicroThumbnail(resolver, data.media, signal)
+        sampleMicroDecode(MicroDecodeKind.SOURCE_BITMAP) {
+            makeMicroThumbnail(resolver, data.media, signal)
+        }
     } catch (e: OperationCanceledException) {
         throw CancellationException("micro thumbnail cancelled")
     } catch (e: Exception) {
