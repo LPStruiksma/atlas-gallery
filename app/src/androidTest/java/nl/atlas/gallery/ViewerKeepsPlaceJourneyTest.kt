@@ -59,10 +59,14 @@ class ViewerKeepsPlaceJourneyTest {
 
         repeat(2) { step ->
             val before = settledPhotoName()
-            compose.onNodeWithTag("atlas-viewer").performTouchInput { swipeLeft() }
+            compose.onNodeWithTag("atlas-viewer").performTouchInput {
+                // Start inside the photo, clear of the system Back gesture zone.
+                swipeLeft(startX = width * .82f, endX = width * .18f, durationMillis = 300)
+            }
             compose.awaitThat("swipe ${step + 1} settles on another photo") {
                 currentNames().let { it.size == 1 && it.single() != before }
             }
+            compose.waitForIdle()
         }
         val swiped = settledPhotoName()
         assertNotEquals("precondition: the viewer moved off the opened photo", opened, swiped)
