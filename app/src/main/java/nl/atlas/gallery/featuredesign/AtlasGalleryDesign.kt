@@ -7,6 +7,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -802,7 +804,10 @@ fun AtlasGalleryHeader(
     val scrolled = LocalAtlasHeaderCollapsed.current
     // A short window (landscape phone) has no room for a magazine headline: the
     // title stays in the slim bar there, as it does while the page is scrolled.
-    val collapsed = scrolled || atlasShortWindow(LocalConfiguration.current.screenHeightDp)
+    // EDITORIAL-0B (#2044): the same while the keyboard is up, so a form or a
+    // search under the header keeps the room it had under the slim bar.
+    val imeUp = atlasImeUp()
+    val collapsed = scrolled || imeUp || atlasShortWindow(LocalConfiguration.current.screenHeightDp)
     val slim = headline == AtlasHeadline.Slim
     val hasTitle = title.isNotBlank()
     val hasBlock = hasTitle || !subtitle.isNullOrBlank()
@@ -926,7 +931,7 @@ fun AtlasPageHeadline(
     modifier: Modifier = Modifier,
     headline: AtlasHeadline = AtlasHeadline.Page
 ) {
-    if (atlasShortWindow(LocalConfiguration.current.screenHeightDp)) return
+    if (atlasShortWindow(LocalConfiguration.current.screenHeightDp) || atlasImeUp()) return
     Column(modifier.fillMaxWidth()) {
         AtlasHeadlineBlock(
             title = title,
@@ -938,6 +943,20 @@ fun AtlasPageHeadline(
         )
         AtlasHeadlineRule()
     }
+}
+
+/**
+ * EDITORIAL-0B (#2044): true while the keyboard is shown. Read through
+ * derivedStateOf so the header recomposes when the keyboard comes or goes,
+ * not on every frame of its animation (the #411 lesson: per-frame
+ * recomposition lost a tap).
+ */
+@Composable
+internal fun atlasImeUp(): Boolean {
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    val up by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
+    return up
 }
 
 /** EDITORIAL-0 (#2027): windows shorter than this (a landscape phone) keep the title in the slim bar. */

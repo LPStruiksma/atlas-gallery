@@ -62,7 +62,13 @@ test('Stories uses the shared header at the Page size and keeps its Back tag', (
 
 test('Search start opens with the Search headline', () => {
   assert.match(read('featuresearch/LocalSearchControls.kt'),
-    /if \(filters == LocalSearchFacets\(\) && !hasResults && !WindowInsets\.isImeVisible\)\s*AtlasPageHeadline\("Search"\)/);
+    /if \(filters == LocalSearchFacets\(\) && !hasResults\) AtlasPageHeadline\("Search"\)/);
+});
+
+test('the headline folds while the keyboard is up', () => {
+  const d = read('featuredesign/AtlasGalleryDesign.kt');
+  assert.match(d, /val collapsed = scrolled \|\| imeUp \|\| atlasShortWindow/);
+  assert.match(d, /if \(atlasShortWindow\(LocalConfiguration\.current\.screenHeightDp\) \|\| atlasImeUp\(\)\) return/);
 });
 
 test('Pictures, Settings and album pages are Page; status and insights are Sub', () => {
