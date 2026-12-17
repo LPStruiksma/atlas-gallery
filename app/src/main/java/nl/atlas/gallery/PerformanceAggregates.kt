@@ -2,6 +2,11 @@ package nl.atlas.gallery
 
 import kotlin.math.ceil
 
+// Choreographer timestamps have whole-nanosecond precision. At 120 Hz a single
+// refresh can take either 8,333,333 or 8,333,334 ns. Count both as one refresh.
+internal fun gridFrameOverBudget(frameMs: Double, budgetMs: Double): Boolean =
+    frameMs > ceil(budgetMs * 1_000_000.0) / 1_000_000.0
+
 /**
  * Numeric-only performance samples. No IDs, paths, URIs, names, file access or
  * network reporting. Samples may be kept per app version through [PerformanceStore]
@@ -125,7 +130,7 @@ class PerformanceAggregates(
         if (!frameMs.isFinite() || frameMs <= 0.0 ||
             !budgetMs.isFinite() || budgetMs <= 0.0) return false
         appendLocked("grid_frame_ms", frameMs)
-        appendLocked("grid_frame_over_budget", if (frameMs > budgetMs) 1.0 else 0.0)
+        appendLocked("grid_frame_over_budget", if (gridFrameOverBudget(frameMs, budgetMs)) 1.0 else 0.0)
         appendLocked("action_a2_ms", frameMs)
         if (person) appendLocked("action_a10_ms", frameMs)
         return true
@@ -338,7 +343,7 @@ internal object PerformanceSession {
     /** Only while a grid is actively scrolling; consecutive Compose/Choreographer frames. */
     fun recordGridFrame(frameMs: Double, budgetMs: Double, usageA2: Boolean = true, person: Boolean = false) {
         if (aggregate.recordGridFrame(frameMs, budgetMs, person) && usageA2) {
-            UsageRecorder.scrollFrame(2, frameMs, frameMs > budgetMs)
+            UsageRecorder.scrollFrame(2, frameMs, gridFrameOverBudget(frameMs, budgetMs))
         }
     }
 
@@ -390,7 +395,7 @@ internal object PerformanceSession {
         lastForwardedViewer = samples.lastOrNull()
     }
 
-    @Synchronized fun sampleHeap() {
+    @Synchronized fun sampleHeap(recordAction: Boolean = true) {
         val startNs = android.os.SystemClock.elapsedRealtimeNanos()
         val runtime = Runtime.getRuntime()
         val maximum = runtime.maxMemory()
@@ -400,7 +405,7 @@ internal object PerformanceSession {
             aggregate.record("heap_fraction", peakHeapFraction)
             // A8 is the non-identifying cost of sampling memory; the heap
             // fraction itself remains a separate dimensionless metric.
-            recordActionElapsedNs(8, startNs)
+            if (recordAction) recordActionElapsedNs(8, startNs)
         }
     }
 }

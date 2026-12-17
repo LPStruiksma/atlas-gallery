@@ -5,9 +5,20 @@ import assert from 'node:assert/strict';
 const read = file => readFileSync(new URL(
   '../../app/src/main/java/nl/atlas/gallery/' + file + '.kt', import.meta.url), 'utf8');
 
+test('speed test and its diagnostic captures never restore every face vector', () => {
+  const sources = read('SpeedTestRunner') + read('AtlasDiagnosticsCapture');
+  const expensiveReads = sources.match(/\.(?:facts|peopleNumbers|peopleReview)\(/g) ?? [];
+  assert.deepEqual(expensiveReads, []);
+});
+
 test('the per-photo search badge never fetches vectors just to count them', () => {
   const body = read('PeopleDiscoveryHost').split('override fun indexedFaceCount(')[1].split('\n    }')[0];
   assert.ok(!body.includes('embeddingRecords('));
+});
+
+test('People ready checks the published review generation, even with a live catalogue', () => {
+  assert.match(read('SpeedTestRunner'), /people\.publicationReadable\(galleryGrant\)/);
+  assert.match(read('PeopleDiscoveryHost'), /fun publicationReadable[^{}]*store::peopleReviewGeneration/);
 });
 
 test('cluster reads seek to the next face instead of repeatedly sorting all vectors', () => {
