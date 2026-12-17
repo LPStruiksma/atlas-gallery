@@ -211,6 +211,22 @@ class DeclutterSession private constructor(
     }
 
     fun stagedBytes(): Long = stagedByteTotal
+
+    /**
+     * TIDY-1C (#944): the next undecided deck positions in order, skipping
+     * cards already moved to Android Trash, at most [limit]. These are exactly
+     * the cards the next [limit] calls to [decide] will judge, so a compare
+     * choice applied through [decide] never reorders the source.
+     */
+    fun upcomingPositions(deckSize: Int, limit: Int): List<Int> {
+        val out = ArrayList<Int>(limit.coerceAtLeast(0))
+        var index = position
+        while (index < deckSize && out.size < limit) {
+            if (index !in committedPositions) out += index
+            index++
+        }
+        return out
+    }
 }
 
 /**
