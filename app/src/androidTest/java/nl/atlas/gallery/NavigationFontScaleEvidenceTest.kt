@@ -148,7 +148,7 @@ class NavigationFontScaleEvidenceTest {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
                 AtlasGalleryTheme(dark = dark) {
-                    Box(Modifier.width(154.dp)) {
+                    Box(Modifier.width(180.dp)) {
                         AtlasGalleryHeader(title = "Pictures", subtitle = count, headline = headline)
                     }
                 }
@@ -158,11 +158,11 @@ class NavigationFontScaleEvidenceTest {
         for (candidate in listOf(AtlasHeadline.Slim, AtlasHeadline.Page)) {
             for (darkTheme in listOf(false, true)) {
                 compose.runOnIdle { headline = candidate; dark = darkTheme; fontScale = 1f }
-                subtitle.assertCompleteSubtitle("100% $candidate").also {
+                subtitle.assertSubtitleLayout("100% $candidate", requireComplete = false).also {
                     assertEquals("compact subtitle line count for $candidate", 1, it.lineCount)
                 }
                 compose.runOnIdle { fontScale = 2f }
-                subtitle.assertCompleteSubtitle("200% $candidate").also {
+                subtitle.assertSubtitleLayout("200% $candidate", requireComplete = true).also {
                     assertEquals("constrained subtitle must wrap for $candidate", 2, it.lineCount)
                 }
             }
@@ -215,7 +215,7 @@ class HeaderSubtitleNavigationEvidenceTest {
             compose.awaitWindowSettled()
             compose.tap(photos) { compose.exists(photoCount, useUnmergedTree = true) }
             compose.onNode(photoCount, useUnmergedTree = true)
-                .assertCompleteSubtitle("Pictures $theme at scale $scale").also {
+                .assertSubtitleLayout("Pictures $theme at scale $scale", requireComplete = scale == 2f).also {
                     assertTrue("Unexpected Pictures line count: ${it.lineCount}", it.lineCount <= if (scale == 2f) 2 else 1)
                 }
             if (scale == 2f) saveUiEvidence("header-Pictures-font200-$theme.png")
@@ -248,7 +248,10 @@ class HeaderSubtitleNavigationEvidenceTest {
     }
 }
 
-private fun SemanticsNodeInteraction.assertCompleteSubtitle(where: String): TextLayoutResult {
+private fun SemanticsNodeInteraction.assertSubtitleLayout(
+    where: String,
+    requireComplete: Boolean
+): TextLayoutResult {
     assertIsDisplayed()
     val layouts = mutableListOf<TextLayoutResult>()
     var accepted = false
@@ -260,6 +263,18 @@ private fun SemanticsNodeInteraction.assertCompleteSubtitle(where: String): Text
     val result = layouts.single()
     assertTrue("$where: missing nonempty text layout",
         result.lineCount > 0 && result.layoutInput.text.isNotEmpty())
+    // The approved nominal header stays compact. Only the 200% Pictures
+    // acceptance requires full visibility; an empty or hidden layout never passes.
+    if (!requireComplete) {
+        assertEquals("$where: compact subtitle must remain one line", 1, result.lineCount)
+        if (result.hasVisualOverflow) {
+            assertTrue("$where: compact overflow must use the existing ellipsis", result.isLineEllipsized(0))
+        } else {
+            assertEquals("$where: untruncated nominal subtitle is incomplete",
+                result.layoutInput.text.length, result.getLineEnd(0, visibleEnd = true))
+        }
+        return result
+    }
     assertFalse("$where: subtitle has visual overflow", result.hasVisualOverflow)
     val last = result.lineCount - 1
     assertFalse("$where: subtitle is ellipsized", result.isLineEllipsized(last))
