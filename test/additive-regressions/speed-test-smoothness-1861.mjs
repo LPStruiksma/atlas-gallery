@@ -9,12 +9,13 @@ const runner = read("SpeedTestRunner.kt");
 const journeys = read("featureperf/FrameBudgetJourneys.kt");
 const stats = read("featureperf/FrameBudgetStats.kt");
 
-test("the report has one step per FEEL-1 journey, after the timed steps", () => {
+test("the report has one step per FEEL-1 journey, before the timed steps", () => {
   for (const id of ["feel_grid_fling", "feel_grid_pinch", "feel_viewer_swipe", "feel_details", "feel_filmstrip"]) {
     assert.ok(journeys.includes(`"${id}"`), `missing journey id ${id}`);
   }
   assert.match(report, /val feelSteps = listOf\(FEEL_GRID_FLING, FEEL_GRID_PINCH, FEEL_VIEWER_SWIPE, FEEL_DETAILS, FEEL_FILMSTRIP\)/);
   assert.match(runner, /if \(entry\.key in SpeedTestSteps\.feelSteps\) continue/);
+  assert.match(runner, /feel\(steps, onProgress, results\)[\s\S]*results \+= step\(entry\.key/);
 });
 
 test("journeys are measured with platform FrameMetrics, never while recording the screen", () => {
