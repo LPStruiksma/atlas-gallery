@@ -12,6 +12,16 @@ Grid frame intervals come from consecutive `Choreographer.FrameCallback` timesta
 
 The viewer probe reports selection/pager entry → first Coil preview. This is neither finger-down-to-display latency nor full-resolution image decode. Cold start and warm resume (#1045) end at a renderer-completed, grant-correct Photos grid draw matched to the exact Window FrameMetrics vsync, not a hardware presentation fence. Cold requires a cached grid and begins at OS process start; warm requires a real stopped-to-started Activity return with Photos active and starts at onStart. Missing or invalid draws are omitted, never stored as zero. Scanner throughput measures **successful positive** face or visual stage completions per measured stage duration; empty, held or zero-duration work is omitted. Peak heap fraction is `(totalMemory - freeMemory) / maxMemory`, sampled on demand.
 
+## Reading the on-device speed test
+
+Version 3 runs the five foreground gestures first. Keep Atlas visible until the gestures finish. Their Android FrameMetrics deadlines measure work on the window. The passive grid counter uses the display rate at the start of each scroll and rounds one refresh up to the next whole nanosecond. This allows both 8,333,333 ns and 8,333,334 ns for a regular 120 Hz tick.
+
+The two library steps can each discard one scan if the provider changes. Atlas checks that the grant is unchanged before and after the settling delay. The total includes the discarded attempt and the delay. Only completed scans contribute round times and item counts. The Problems section keeps the original exception even after recovery.
+
+`people_ready` waits for a readable publication under the current grant. `people_membership` reads aggregate membership from SQLite and reports the number of confirmed and automatically matched faces. Version 2's `people_rebuild` reconstructed a review snapshot from vectors, so those timings are incomparable. Use the recorded publication and restage durations in diagnostics to investigate actual background work. Progress can be unavailable during grouping.
+
+Heap samples taken around the timed steps update the observed process high-water mark. Allocations between samples can still be missed. Sampling inside the speed test does not add A8 user actions.
+
 ## A1–A22 coverage
 
 | Action | Live timing boundary in PERF-0 | Status |
