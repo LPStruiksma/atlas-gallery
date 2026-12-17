@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import android.os.Build
@@ -646,8 +647,17 @@ fun LazyListState.scrolledFromTop(): Boolean =
 @Composable
 fun AtlasFoldWhenScrolled(listState: LazyListState?, header: @Composable () -> Unit) {
     if (listState == null) { header(); return }
-    val scrolled by remember(listState) { derivedStateOf { listState.scrolledFromTop() } }
-    CompositionLocalProvider(LocalAtlasHeaderCollapsed provides scrolled, content = header)
+    // Folding gives the rows more room. If they then all fit, the list clamps
+    // back to its top; reopening the headline there would hide the last rows
+    // again and every swipe would flip it (Codex on #2082). So a folded
+    // headline stays folded while the list is at its top with nothing more
+    // below, and opens again once the list can scroll and is back at the top.
+    var folded by remember(listState) { mutableStateOf(false) }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.scrolledFromTop() to listState.canScrollForward }
+            .collect { (scrolled, more) -> folded = scrolled || (folded && !more) }
+    }
+    CompositionLocalProvider(LocalAtlasHeaderCollapsed provides folded, content = header)
 }
 
 /**
