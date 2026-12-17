@@ -59,6 +59,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.PersonEntry
+import nl.atlas.gallery.featuredesign.AtlasPageHeadline
 import nl.atlas.gallery.CatalogSourceKey
 
 /**
@@ -145,6 +146,9 @@ fun LocalSearchControls(
         modifier = modifier.fillMaxWidth().testTag("atlas-local-search"),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        // EDITORIAL-0B (#2044): Search start opens with the 52 sp headline;
+        // it folds away once a word, person, date or filter is picked.
+        if (filters == LocalSearchFacets() && !hasResults) AtlasPageHeadline("Search")
         // Samsung Search: one rounded field with ⋮ beside it; × resets.
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {

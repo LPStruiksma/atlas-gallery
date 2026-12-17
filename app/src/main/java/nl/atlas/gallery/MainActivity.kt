@@ -155,6 +155,8 @@ import nl.atlas.gallery.featurecuration.CurationReviewRequest
 import nl.atlas.gallery.featurealbums.buildAlbumSummaries
 import nl.atlas.gallery.featuredesign.AtlasDestination
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.AtlasHeadline
+import nl.atlas.gallery.featuredesign.AtlasFoldWhenScrolled
 import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
 import nl.atlas.gallery.featuredesign.AtlasGalleryNavigation
 import nl.atlas.gallery.featuredesign.AtlasCollectionsSection
@@ -5094,6 +5096,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 title = entry?.title ?: listAlbums.first { it.uid == layer.uid }.title,
                                 subtitle = if (entry == null) "Loading…"
                                     else albumCountWords(entry.photoCount, entry.videoCount),
+                                headline = AtlasHeadline.Page,
                                 onBack = { detailsLayers = detailsLayers.popDetailsLayer() },
                                 backDescription = "Back")
                             AtlasFeatureGrid(
@@ -5120,6 +5123,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             subtitle = if (loaded == null) "Loading…" else
                                 NumberFormat.getIntegerInstance().format(items.size) +
                                     (if (items.size == 1) " item" else " items"),
+                            headline = AtlasHeadline.Page,
                             onBack = { detailsLayers = detailsLayers.popDetailsLayer() },
                             backDescription = "Back")
                         AtlasFeatureGrid(
@@ -6005,6 +6009,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         tab == 3 -> "Search"
                         else -> "Pictures"
                     },
+                    // EDITORIAL-0B (#2044): places, albums, people and Settings take
+                    // the 52 sp headline; Library status and insights are sub-screens.
+                    headline = if (statusOpen || insightsOpen) AtlasHeadline.Sub else AtlasHeadline.Page,
                     // Album detail swaps only the final count wording: Settings still
                     // hides the subtitle and pending sort/filter still say so.
                     subtitle = if (photosControls && !settingsOpen && !statusOpen) {
@@ -6157,7 +6164,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             }
                         }
                     )
-                } else galleryHeader()
+                // EDITORIAL-0B (#2044): above the original-proportion rows the
+                // headline folds while the rows are scrolled.
+                } else AtlasFoldWhenScrolled(
+                    if (photosControls && originalProportions) ratioListState else null, galleryHeader)
             }
             if (!access && !settingsOpen && !statusOpen &&
                 !(tab == 1 && collectionsLandingOpen && personFilter == null &&
