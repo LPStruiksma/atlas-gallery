@@ -5464,9 +5464,19 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     hiddenNeedsSplittingOpen = false
                 },
                 onClose = {
-                    val origin = faceOrigin
+                    // The visible list while this route is open is face *results*,
+                    // never the browsing list that held the starting photo (#1935).
+                    // Reconcile by URI with that live browsing source, only while
+                    // its grant, publication and projections are current.
+                    val returnTo = resolveFaceOriginReturn(
+                        faceOrigin, scopedVisible, hiddenKeys,
+                        authorized = currentCoverSourceOrNull() != null &&
+                            galleryAccessCurrent() &&
+                            !sortPending && !albumSelectionPending && !scopedPending &&
+                            !personAlbumPending
+                    )
                     closeFaceSearch()
-                    if (origin != null && origin.first === visible) openViewer(origin.first, origin.second)
+                    if (returnTo != null) openViewer(returnTo.first, returnTo.second)
                 },
                 facetPeople = people,
                 onSearchWholeLibrary = { leaveFaceResults(); tab = 3 }
