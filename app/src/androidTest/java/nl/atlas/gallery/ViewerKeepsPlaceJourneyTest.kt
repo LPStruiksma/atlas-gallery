@@ -20,6 +20,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.UUID
 
 /**
@@ -32,11 +36,22 @@ import java.util.UUID
 class ViewerKeepsPlaceJourneyTest {
     private val run = UUID.randomUUID().toString().take(8)
     private val folder = "ATLAS-VIEW-KEEP-$run"
-    private val prefix = "IMG_VIEWKEEP_${run}_"
+    // MediaStore may clear DATE_TAKEN on a PNG without EXIF. The camera
+    // filename must sort identically or fixture 1 can end up last (4 of 4).
+    private val today = LocalDate.now()
+    private val stamp = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss", Locale.ROOT)
+    private fun taken(step: Int) = today.minusDays(step.toLong()).atTime(12, 0)
+    private fun fileName(step: Int) = "IMG_${taken(step).format(stamp)}_VIEWKEEP_${run}_$step.png"
+
     private val media = SyntheticHeaderFixtures(
         sizes = List(4) { 120 to 90 },
         folderOf = { folder },
-        nameOf = { step, _ -> "$prefix$step.png" }
+        takenOf = { step, _ -> taken(step).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() },
+        nameOf = { step, millis ->
+            val name = fileName(step)
+            assertEquals("order without PNG capture metadata", millis, resolveMediaDate(0, name, 0, 0).millis)
+            name
+        }
     )
     private val compose = createAndroidComposeRule<MainActivity>()
 
@@ -55,14 +70,11 @@ class ViewerKeepsPlaceJourneyTest {
         compose.tap(tile)
         awaitViewerPhoto()
         val opened = settledPhotoName()
-        assertEquals("opened on the newest fixture", "${prefix}1.png", opened)
+        assertEquals("opened on the newest fixture", fileName(1), opened)
 
         repeat(2) { step ->
             val before = settledPhotoName()
-            compose.onNodeWithTag("atlas-viewer").performTouchInput {
-                // Start inside the photo, clear of the system Back gesture zone.
-                swipeLeft(startX = width * .82f, endX = width * .18f, durationMillis = 300)
-            }
+            compose.onNodeWithTag("atlas-main-pager").performTouchInput { swipeLeft() }
             compose.awaitThat("swipe ${step + 1} settles on another photo") {
                 currentNames().let { it.size == 1 && it.single() != before }
             }
@@ -86,7 +98,7 @@ class ViewerKeepsPlaceJourneyTest {
     private fun idOf(step: Int): Long {
         val resolver = InstrumentationRegistry.getInstrumentation().targetContext.contentResolver
         return resolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.MediaColumns._ID),
-            "${MediaStore.MediaColumns.DISPLAY_NAME} = ?", arrayOf("$prefix$step.png"), null)!!
+            "${MediaStore.MediaColumns.DISPLAY_NAME} = ?", arrayOf(fileName(step)), null)!!
             .use { check(it.moveToFirst()) { "no fixture row for step $step" }; it.getLong(0) }
     }
 
