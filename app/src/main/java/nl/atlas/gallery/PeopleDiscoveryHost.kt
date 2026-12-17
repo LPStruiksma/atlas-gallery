@@ -12,6 +12,7 @@ import android.graphics.ImageDecoder
 import android.os.BatteryManager
 import android.os.SystemClock
 import android.util.Log
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -3583,11 +3584,12 @@ internal fun PeopleReviewRoute(
     /** ONE-6A (#1806): the scan's grant-checked state, for the loading line. */
     scanState: FaceDiscoveryUiState? = null
 ) {
+    val reviewContext = LocalContext.current
     // #448/#1536: edge-to-edge Compose already handles the IME; Android's
     // unspecified mode may pan the whole window for an oversized suggestion
     // bringIntoView request, leaving a physical gap above the keyboard.
     // Match AI Edit's scoped resize policy and restore on leaving review.
-    val reviewWindow = (LocalContext.current as? Activity)?.window
+    val reviewWindow = (reviewContext as? Activity)?.window
     DisposableEffect(reviewWindow) {
         if (reviewWindow == null) {
             onDispose { }
@@ -3669,7 +3671,11 @@ internal fun PeopleReviewRoute(
         liveClusterReviewAtAction = { host.liveReview(liveEpoch) },
         onClusterReviewCommand = { command ->
             scope.launch {
-                withContext(Dispatchers.IO) { host.review(command) }
+                val outcome = withContext(Dispatchers.IO) { host.reviewWithResult(command) }
+                if (outcome is PeopleReviewOutcome.Refused) {
+                    Toast.makeText(reviewContext, "${outcome.code}: ${outcome.detail}",
+                        Toast.LENGTH_LONG).show()
+                }
                 reload++
             }
         },
