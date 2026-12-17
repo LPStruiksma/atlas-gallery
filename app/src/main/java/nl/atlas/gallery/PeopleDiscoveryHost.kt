@@ -166,6 +166,7 @@ import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.featurepersistence.IndexedFacePageCursor
 import nl.atlas.gallery.featurepersistence.IndexedMedia
+import nl.atlas.gallery.featurepersistence.PublishedPeopleCounts
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceFailure
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceGraph
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceResult
@@ -2057,8 +2058,7 @@ internal class PeopleDiscoveryHost(
             "missingIdentity=${publication.ignoredPhotoRows}; fields=[$histogram]")
     }
 
-    private fun conditions(epoch: String): FaceScanConditions {
-        val p = power()
+    private fun conditions(epoch: String, p: PeoplePowerState = power()): FaceScanConditions {
         val (opted, paused) = synchronized(lock) { optedIn to pausedByUser }
         return FaceScanConditions(
             optedIn = opted,
@@ -2463,7 +2463,8 @@ internal class PeopleDiscoveryHost(
                 visual = visualStatus(scoped.epoch, mayEnableHere = false),
                 peoplePending = keptCatalogueRestoring(snap))
         }
-        val hold = conditions(scoped.epoch).holdReason()
+        val p = power()
+        val hold = conditions(scoped.epoch, p).holdReason()
         if (hold == FaceScanPhase.PERMISSION_REQUIRED) {
             val ui = FaceDiscoveryUiState(publicationStatusPhase(grantCurrent,
                 scopedEpochReadable = true, workerHold = hold),
@@ -2472,7 +2473,6 @@ internal class PeopleDiscoveryHost(
                 visual = visualStatus(null))
         }
         val manualWait = if (manualForegroundActive) {
-            val p = power()
             ManualFaceScanGuard(p.batteryPercent, p.thermalStatus,
                 foreground = true).holdReason()
         } else null
@@ -2480,7 +2480,6 @@ internal class PeopleDiscoveryHost(
         // sensors, so a cleared hold (e.g. the phone cooled) stops showing.
         val remembered = lastManualWait
         val rememberedWait = if (manualForegroundActive || remembered == null) null else {
-            val p = power()
             currentManualWait(remembered, ManualFaceScanGuard(p.batteryPercent,
                 p.thermalStatus, foreground = true)).also { if (it == null) lastManualWait = null }
         }
@@ -2489,7 +2488,7 @@ internal class PeopleDiscoveryHost(
             manualWait != null -> manualWait
             manualForegroundActive -> null
             // ONE-6A (#1806): one short line; Scan now in People ⋮ still runs unplugged.
-            !power().charging -> rememberedWait ?: PEOPLE_SCAN_WAITING_FOR_CHARGER
+            !p.charging -> rememberedWait ?: PEOPLE_SCAN_WAITING_FOR_CHARGER
             else -> rememberedWait
         }
         val active = manualForegroundActive || scanBatchEpoch == scoped.epoch
@@ -2950,6 +2949,19 @@ internal class PeopleDiscoveryHost(
         return result
     }
 
+    /** A restage can replace the active epoch while a diagnostic read is in progress. */
+    private inline fun <T> readCurrentPublication(galleryGrant: String?, read: (String) -> T?): T? {
+        val epoch = publishedAvatarEpoch(galleryGrant) ?: return null
+        if (!scopeCurrent(epoch)) return null
+        return read(epoch)?.takeIf {
+            publishedAvatarEpoch(galleryGrant) == epoch && scopeCurrent(epoch)
+        }
+    }
+
+    /** Aggregate diagnostics and speed tests need no review snapshot or face similarity work. */
+    fun publishedPeopleCounts(galleryGrant: String?): PublishedPeopleCounts? =
+        readCurrentPublication(galleryGrant, store::publishedPeopleCounts)
+
     /**
      * #580: the People numbers of the current scope (see [PeopleNumbers]):
      * counts of faces, groups and review taps, nothing that names a face or a
@@ -3338,9 +3350,11 @@ internal class PeopleDiscoveryHost(
             val s = scope(epoch) ?: return 0
             val key = key(s, photo) ?: return 0
             return try {
-                store.embeddingRecords(epoch, key.canonicalMediaKey)
-                    .count { it.mediaRevision == key.sourceRevision }
-            } catch (_: SQLException) { 0 }
+                store.embeddingCount(epoch, key.canonicalMediaKey, key.sourceRevision)
+            } catch (failure: SQLException) {
+                Log.w("ATLAS_FACE", "indexedFaceCount failed", failure)
+                0
+            }
         }
     }
 
@@ -3404,9 +3418,13 @@ internal fun <T> rememberPeopleDiscoveryOf(
         // a full restage; its result arrives as a later change.
         // While an opted-in catalogue is still being restored, keep the last
         // value (or "Restoring…") instead of flashing a not-started state.
-        withContext(Dispatchers.IO) {
-            host.status(galleryGrant).takeIf { host.serves(galleryGrant) || !host.discoveryOptedIn() }
-        }?.let { value = shownPeopleStatus(host, value, it) }
+        // A batch tick normally has the same live publication. The publication handler
+        // is then a no-op, so only read status once. Keep the early read for a transition.
+        if (!host.serves(galleryGrant)) {
+            withContext(Dispatchers.IO) {
+                host.status(galleryGrant).takeIf { host.serves(galleryGrant) || !host.discoveryOptedIn() }
+            }?.let { value = shownPeopleStatus(host, value, it) }
+        }
         val published = withContext(Dispatchers.IO) {
             host.onGalleryPublication(galleryGrant) { project(inventory) }
             host.status(galleryGrant)
