@@ -86,6 +86,12 @@ internal fun AtlasSettingsScreen(
     onImportNames: () -> Unit = {},
     onScanNow: (() -> Unit)? = null,
     scanStatusNote: String? = null,
+    /** LIFE-2 (#1794): active user-initiated foreground Scan now state and Stop callback. */
+    manualScanActive: Boolean = false,
+    manualScanStopping: Boolean = false,
+    manualScanProgress: String? = null,
+    manualNotificationDenied: Boolean = false,
+    onStopManualScan: (() -> Unit)? = null,
     /** FIND-3a (#182): "Save search history" switch; null hides the Search group. */
     searchHistoryOn: Boolean? = null,
     onSearchHistoryOn: (Boolean) -> Unit = {},
@@ -135,8 +141,13 @@ internal fun AtlasSettingsScreen(
             }
         }
     }
-    // The run lives in SpeedTestSession (app scope), so leaving Settings does not cancel it.
+    // The run lives in SpeedTestSession (backed by foreground SpeedTestWorker), so leaving Settings or Atlas does not cancel it.
     val speed by SpeedTestSession.state.collectAsState()
+    val lastTestTime = speed.completedAtMs?.let { time ->
+        val format = java.text.DateFormat.getDateTimeInstance(
+            java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+        "Last speed test, ${format.format(java.util.Date(time))}"
+    }
     val settingsView = LocalView.current
     // Keep the screen on while Settings shows a running test; the run itself does not need Settings.
     androidx.compose.runtime.DisposableEffect(speed.running) {
@@ -150,6 +161,12 @@ internal fun AtlasSettingsScreen(
     }
     val scanValue = scanStatusNote ?: if (scanLoading) "Restoring…" else faceScanSettingsValue(
         scanPhase, false, scanHasSavedOptIn, scanPhotoAccess)
+    val manualScanValue = when {
+        manualScanStopping -> "Stopping face scan"
+        manualScanActive -> manualScanProgress ?: "Preparing face scan"
+        onScanNow == null -> "Photo access required"
+        else -> "Runs in the background on battery"
+    }
 
     val usageSnackbar = remember { androidx.compose.material3.SnackbarHostState() }
     val usageScope = androidx.compose.runtime.rememberCoroutineScope()
@@ -166,8 +183,27 @@ internal fun AtlasSettingsScreen(
         SettingsGroup("People", "atlas-library-people-tools") {
             SettingsActionRow("Face scanning", "atlas-settings-face-scanning",
                 scanAction, scanValue)
-            SettingsActionRow("Scan now", "atlas-settings-scan-now", onScanNow,
-                if (onScanNow == null) "Photo access required" else "Foreground · works on battery")
+            SettingsActionRow(
+                "Scan now",
+                "atlas-settings-scan-now",
+                onClick = if (manualScanActive || manualScanStopping) null else onScanNow,
+                value = manualScanValue
+            )
+            if (manualScanActive && !manualScanStopping && onStopManualScan != null) {
+                TextButton(
+                    onClick = onStopManualScan,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-settings-scan-stop")
+                ) { Text("Stop") }
+            }
+            if (manualScanActive && manualNotificationDenied) {
+                Text(
+                    "Notifications are off. Allow notifications so face scanning can stay active in the background.",
+                    Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)
+                        .testTag("atlas-settings-scan-notification-denied"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             if (visualIndexOn != null) {
                 SettingsActionRow("Visual search index", "atlas-people-visual-index",
                     onVisualIndex.takeIf { visualStatus != null }, visualIndexStatusText(visualIndexOn, visualStatus,
@@ -199,14 +235,27 @@ internal fun AtlasSettingsScreen(
                 val running = speed.running
                 SettingsActionRow("Run speed test", "atlas-settings-speed-test",
                     onClick = if (running) null else ({ SpeedTestSession.start(onRunSpeedTest) }),
-                    value = speed.progress ?: if (speed.report != null) "Done · tap to run again"
-                        else "About 2–4 minutes · ends by scrolling Pictures and photos on its own")
+                    valueMaxLines = Int.MAX_VALUE,
+                    value = speed.progress ?: if (speed.report != null) lastTestTime ?: "Speed test complete"
+                        else "Keep Atlas open while it scrolls through photos first. Large libraries take longer.")
                 if (running) {
                     androidx.compose.material3.LinearProgressIndicator(
                         Modifier.fillMaxWidth().padding(horizontal = 12.dp)
                             .testTag("atlas-settings-speed-test-progress"))
-                    TextButton(onClick = { SpeedTestSession.requestStop() },
-                        modifier = Modifier.testTag("atlas-settings-speed-test-cancel")) { Text("Cancel") }
+                    TextButton(
+                        onClick = { SpeedTestSession.requestStop() },
+                        enabled = !speed.stopping,
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-settings-speed-test-cancel")
+                    ) { Text(if (speed.stopping) "Stopping…" else "Stop") }
+                    if (speed.notificationDenied) {
+                        Text(
+                            "Notifications are off. Allow notifications so the speed test can stay active in the background.",
+                            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)
+                                .testTag("atlas-settings-speed-test-notification-denied"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 speed.failed?.let {
                     Text("Speed test stopped: $it", Modifier.fillMaxWidth().padding(12.dp)
@@ -219,7 +268,7 @@ internal fun AtlasSettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         maxLines = 14, overflow = TextOverflow.Ellipsis)
                     TextButton(onClick = { onCopySpeedTest(report) },
-                        modifier = Modifier.testTag("atlas-settings-speed-test-copy")) { Text("Copy result") }
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-settings-speed-test-copy")) { Text("Copy result") }
                 }
             }
             SettingsActionRow("Advanced options", "atlas-settings-advanced",
@@ -451,7 +500,8 @@ private fun SettingsActionRow(
     tag: String,
     onClick: (() -> Unit)? = null,
     value: String? = null,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    valueMaxLines: Int = 2
 ) {
     SettingsRowLayout(
         Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -464,7 +514,7 @@ private fun SettingsActionRow(
                 Text(text, Modifier.testTag("$tag-value"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    maxLines = valueMaxLines, overflow = TextOverflow.Ellipsis)
             }
         }
     )

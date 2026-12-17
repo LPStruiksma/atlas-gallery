@@ -1,6 +1,5 @@
 package nl.atlas.gallery.featuredesign
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -21,7 +20,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 
 /** Caller owns option identity, legal transitions and persistence; these are presentation values only. */
 sealed interface AtlasViewChoice {
@@ -48,30 +54,45 @@ fun AtlasViewSheet(sections: List<AtlasViewSection>, onDismiss: () -> Unit) {
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         sheetMaxWidth = 600.dp,
         shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        // Editorial (C): the sheet is paper, type and rules, not a tinted card.
+        containerColor = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onSurface) {
       CompositionLocalProvider(LocalDensity provides density, LocalLayoutDirection provides direction) {
-        Column(Modifier.fillMaxWidth().heightIn(max = height * 0.78f)
-            .padding(horizontal = AtlasSpace.Gutter)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("View", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                IconButton(onClick = onDismiss, modifier = Modifier.size(AtlasSpace.MinimumTarget)
-                    .testTag("one2-view-close")) { Icon(Icons.Filled.Close, "Close") }
-            }
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
-                .padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                sections.filter { it.choices.isNotEmpty() }.forEach { section ->
-                    Column(Modifier.fillMaxWidth().then(
-                        if (section.choices.all { it is AtlasViewChoice.Radio }) Modifier.selectableGroup() else Modifier
-                    )) {
-                        section.title?.let { Text(it, Modifier.padding(vertical = 8.dp),
-                            style = MaterialTheme.typography.titleMedium) }
-                        section.choices.forEach { AtlasViewRow(it) }
-                    }
+        AtlasViewSheetContent(sections, onDismiss, Modifier.heightIn(max = height * 0.78f))
+      }
+    }
+}
+
+/**
+ * The sheet's body without its window (ONE-2 Phase B), so JVM renders and
+ * previews can draw it; [AtlasViewSheet] is the only production caller.
+ */
+@Composable
+fun AtlasViewSheetContent(sections: List<AtlasViewSection>, onDismiss: () -> Unit,
+    modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth()
+        .padding(horizontal = AtlasSpace.Gutter)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            // EDITORIAL.md: sheets use the 32 / 36 sp headline in ink.
+            Text("View", Modifier.weight(1f).semantics { heading() }, style = AtlasSheetTitle)
+            IconButton(onClick = onDismiss, modifier = Modifier.size(AtlasSpace.MinimumTarget)
+                .testTag("one2-view-close")) { Icon(Icons.Filled.Close, "Close") }
+        }
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
+            .padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            sections.filter { it.choices.isNotEmpty() }.forEachIndexed { index, section ->
+                // One 1 dp rule between sections (EDITORIAL.md `rule`).
+                if (index > 0) HorizontalDivider(thickness = 1.dp, color = atlasRuleColor())
+                Column(Modifier.fillMaxWidth().then(
+                    if (section.choices.all { it is AtlasViewChoice.Radio }) Modifier.selectableGroup() else Modifier
+                )) {
+                    section.title?.let { Text(it, Modifier.padding(vertical = 8.dp).semantics { heading() },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    section.choices.forEach { AtlasViewRow(it) }
                 }
             }
         }
-      }
     }
 }
 
@@ -88,10 +109,11 @@ private fun AtlasViewRow(choice: AtlasViewChoice) {
         is AtlasViewChoice.Command -> false
     }
     Row(Modifier.fillMaxWidth().heightIn(min = AtlasSpace.MinimumTarget)
-        .then(if (selected) Modifier.background(MaterialTheme.colorScheme.background, RoundedCornerShape(12.dp)) else Modifier)
         .then(interaction).testTag(choice.id).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(choice.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        // The current choice reads by weight and the lapis sphere, never by a tinted card.
+        Text(choice.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
         when(choice) {
             is AtlasViewChoice.Radio -> if (choice.selected) AtlasSelectionSphere() else RadioButton(false, null)
             is AtlasViewChoice.Toggle -> Switch(choice.checked, onCheckedChange = null)
@@ -99,3 +121,9 @@ private fun AtlasViewRow(choice: AtlasViewChoice) {
         }
     }
 }
+
+/** EDITORIAL.md: sheet headline, 32 / 36 sp, weight 700, tracking −0.045em, in ink. */
+private val AtlasSheetTitle @Composable get() = MaterialTheme.typography.displaySmall.merge(
+    TextStyle(fontSize = 32.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.045).em, color = MaterialTheme.colorScheme.onBackground))
+
