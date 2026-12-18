@@ -90,7 +90,13 @@ class VisualQueryEngine(
         encoder: SceneTextEncoder,
         observedCounts: (VisualMedia) -> SceneObservedCounts,
         limit: Int = SceneCandidateRanking.MAX_TOP_K,
-        isCancelled: () -> Boolean = { false }
+        isCancelled: () -> Boolean = { false },
+        /**
+         * NLS-3C (#248): canonical media keys of the chip-filtered set (people,
+         * dates, albums). Null ranks the whole index; a set ranks only its rows,
+         * so the top K is taken inside the filtered set, never cut down after.
+         */
+        allowedMediaKeys: Set<String>? = null
     ): SceneSearchResult {
         require(limit in 1..SceneCandidateRanking.MAX_TOP_K) { "Invalid scene limit $limit" }
         var stop: String? = null
@@ -150,6 +156,7 @@ class VisualQueryEngine(
                         "Visual cursor and media identity differ"
                     }
                     after = row.cursor
+                    if (allowedMediaKeys != null && row.media.key !in allowedMediaKeys) continue
                     yield(SceneCandidateRanking.Candidate(row.media.key, row.media.revision, row.media.frameMs, row.vector))
                 }
                 if (page.size < PAGE_SIZE) break
