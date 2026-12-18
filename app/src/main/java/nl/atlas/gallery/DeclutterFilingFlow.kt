@@ -331,7 +331,8 @@ internal fun DeclutterRouteBody(
     onFile: (MediaRecord, AlbumTransferMode, AlbumTransferTarget) -> Unit,
     onExit: () -> Unit,
     onSearchWholeLibrary: () -> Unit,
-    onTrashRequest: (List<MediaRecord>) -> Unit
+    onTrashRequest: (List<MediaRecord>) -> Unit,
+    onSwipePerformed: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val folders = remember(albums, emptyFolders) {
@@ -362,7 +363,8 @@ internal fun DeclutterRouteBody(
             onSearchWholeLibrary = onSearchWholeLibrary,
             onTrashRequest = onTrashRequest,
             compareSimilar = compareSimilar,
-            filing = filing.host(folders, onFile)
+            filing = filing.host(folders, onFile),
+            onSwipePerformed = onSwipePerformed
         )
         DeclutterFilingPicker(filing, folders) {
             folders.orEmpty().map { AlbumBucketKey(it.volumeName, it.relativePath) }

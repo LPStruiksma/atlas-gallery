@@ -75,14 +75,16 @@ internal fun DeclutterScreen(
     compareSimilar: Boolean = false,
     compareAdvisor: CompareQualityAdvisor = UncalibratedQualityAdvisor,
     /** TIDY-1C (#944): filing the current card into a folder; null hides File. */
-    filing: DeclutterFilingHost? = null
+    filing: DeclutterFilingHost? = null,
+    /** TIPS-1 (#1650): a real swipe decision, never inferred. */
+    onSwipePerformed: (() -> Unit)? = null
 ) {
     if (scopeKey == null || keepStore == null) {
         DeclutterReviewScreen(folder, deck, onExit, onSearchWholeLibrary,
             onTrashRequest, verifying, validationError, 0, deck.size, null, null, null,
             completedBatch, onBatchConsumed, retention,
             DeclutterReviewRetention.Key(deck, scopeKey, false, 0),
-            compareSimilar, compareAdvisor, filing)
+            compareSimilar, compareAdvisor, filing, onSwipePerformed)
         return
     }
     val sourceKey = CatalogSourceKey(deck)
@@ -175,7 +177,8 @@ internal fun DeclutterScreen(
         retentionKey = retentionKey,
         compareSimilar = compareSimilar,
         compareAdvisor = compareAdvisor,
-        filing = filing
+        filing = filing,
+        onSwipePerformed = onSwipePerformed
     )
 }
 
@@ -361,7 +364,8 @@ private fun DeclutterReviewScreen(
     retentionKey: DeclutterReviewRetention.Key? = null,
     compareSimilar: Boolean = false,
     compareAdvisor: CompareQualityAdvisor = UncalibratedQualityAdvisor,
-    filing: DeclutterFilingHost? = null
+    filing: DeclutterFilingHost? = null,
+    onSwipePerformed: (() -> Unit)? = null
 ) {
     // ROT-1: the review kept across a rotation, for this very deck/choice only.
     val restored = remember(CatalogSourceKey(deck)) {
@@ -812,8 +816,12 @@ private fun DeclutterReviewScreen(
                                     val delta = dragX
                                     dragX = 0f
                                     dragging = false
-                                    if (delta < -threshold) decide(true)
-                                    else if (delta > threshold) decide(false)
+                                    if (delta < -threshold || delta > threshold) {
+                                        if (deck.getOrNull(session.position) != null) {
+                                            decide(delta < 0f)
+                                            onSwipePerformed?.invoke()
+                                        }
+                                    }
                                 },
                                 onHorizontalDrag = { change, amount ->
                                     change.consume()
