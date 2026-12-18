@@ -359,20 +359,16 @@ private fun GalleryViewerSnapshot(
     // off composition on first settled video landing and released on close or ON_STOP.
     // VIDEO-V2 (#961): links the bound player to the filmstrip scrubber.
     val videoScrubBridge = remember(CatalogSourceKey(items)) { ViewerVideoScrubBridge() }
-    val frameSaveScope = rememberCoroutineScope()
+    val userEdits = LocalUserEdits.current
     var frameSaveBusy by remember { mutableStateOf(false) }
     // VIDEO-V3 (#961): Save frame. Off main; the full reason on failure.
     fun saveVideoFrame(media: MediaRecord, positionMs: Long) {
         if (frameSaveBusy) return
         frameSaveBusy = true
-        frameSaveScope.launch {
-            val result = try {
-                withContext(Dispatchers.IO) {
-                    saveViewerVideoFrame(context.applicationContext, media, positionMs)
-                }
-            } finally {
-                frameSaveBusy = false
-            }
+        userEdits.submit("Save video frame", {
+            saveViewerVideoFrame(context.applicationContext, media, positionMs)
+        }, completed = { result ->
+            frameSaveBusy = false
             val text = when (result) {
                 is ViewerSavedFrame.Saved ->
                     "Frame saved · ${result.width} × ${result.height}"
@@ -382,8 +378,10 @@ private fun GalleryViewerSnapshot(
                     "Couldn't save the frame: ${result.reason()}"
                 }
             }
-            Toast.makeText(context, text, Toast.LENGTH_LONG).show()
-        }
+            // The viewer draws above the scaffold's result host, so a Toast is the only message visible here (and after Back).
+            Toast.makeText(context.applicationContext, text, Toast.LENGTH_LONG).show()
+        }, failed = { frameSaveBusy = false })
+
     }
     val videoPlayerHost = remember(CatalogSourceKey(items)) {
         createAndroidViewerVideoPlayerHost(context.applicationContext, videoTimingProbe)
