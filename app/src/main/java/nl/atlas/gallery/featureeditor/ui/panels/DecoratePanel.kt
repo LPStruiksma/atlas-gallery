@@ -536,8 +536,10 @@ private fun DecorateStage(
             Point2(b[2].toDouble(), b[3].toDouble()), Point2(b[0].toDouble(), b[3].toDouble()))
             .map { s.localToOutput(p, it).let { o -> Offset(o.x.toFloat(), o.y.toFloat()) } }
     }
-    fun centre(p: DecorationPlacement): Offset {
-        val o = now.stageMap.toOutput(Point2(p.centerX, p.centerY))
+    // Composition passes its own stageMap; gesture callbacks pass now.stageMap. Reading `now`
+    // during composition would recompose forever (it is rewritten on every composition).
+    fun centre(p: DecorationPlacement, map: DecorateStageMap): Offset {
+        val o = map.toOutput(Point2(p.centerX, p.centerY))
         return Offset((o.x * size.width).toFloat(), (o.y * size.height).toFloat())
     }
     fun startDrag() { livePlacement = null; dragBase = now.selLayer?.placement }
@@ -561,7 +563,7 @@ private fun DecorateStage(
     }
     fun moveBy(dx: Float, dy: Float) {
         val p0 = dragBase ?: return
-        val to = toSource(centre(p0) + Offset(dx, dy))
+        val to = toSource(centre(p0, now.stageMap) + Offset(dx, dy))
         preview(p0.moved(to.x.toDouble().coerceIn(-1.0, 2.0), to.y.toDouble().coerceIn(-1.0, 2.0)))
     }
 
@@ -672,7 +674,7 @@ private fun DecorateStage(
             val c = corners(placement, selLayer)
             val density = LocalDensity.current
             val half = with(density) { 24.dp.toPx() }
-            val ctr = centre(placement)
+            val ctr = centre(placement, stageMap)
             val top = if (c.size == 4) Offset((c[0].x + c[1].x) / 2, (c[0].y + c[1].y) / 2) else ctr
             val dir = (top - ctr).let { d -> val len = hypot(d.x, d.y).coerceAtLeast(1f); Offset(d.x / len, d.y / len) }
             val rotatePos = top + dir * with(density) { 40.dp.toPx() }
@@ -683,7 +685,7 @@ private fun DecorateStage(
                     onStart = ::startDrag,
                     onDrag = { from, to ->
                         val p0 = dragBase ?: return@Handle
-                        val c0 = centre(p0)
+                        val c0 = centre(p0, now.stageMap)
                         val ratio = hypot(to.x - c0.x, to.y - c0.y) / hypot(from.x - c0.x, from.y - c0.y).coerceAtLeast(1f)
                         preview(p0.transformed(newScale = (p0.scale * ratio).coerceIn(0.05, 20.0)))
                     },
@@ -697,7 +699,7 @@ private fun DecorateStage(
                 onStart = ::startDrag,
                 onDrag = { from, to ->
                     val p0 = dragBase ?: return@Handle
-                    val c0 = centre(p0)
+                    val c0 = centre(p0, now.stageMap)
                     val delta = Math.toDegrees(atan2((to.y - c0.y).toDouble(), (to.x - c0.x).toDouble()) -
                         atan2((from.y - c0.y).toDouble(), (from.x - c0.x).toDouble()))
                     preview(p0.transformed(degrees = ((p0.rotationDegrees + delta + 540) % 360) - 180))
