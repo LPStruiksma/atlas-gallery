@@ -171,4 +171,27 @@ class ViewerShareLocationTest {
         val body = chunks.fold(byteArrayOf()) { a, b -> a + b }
         return "RIFF".toByteArray() + le(body.size + 4) + "WEBP".toByteArray() + body
     }
+
+    /** Codex r4909581512: the reason behind a non-verified phase is kept whole, never a generic label. */
+    @Test fun diagnosticKeepsTheSpecificReasonAndIdentityFailure() {
+        val failed = ShareLocationSanitizer.Result.Failed("java.io.IOException: read broke\n\tat Example.read(Example.kt:1)")
+        assertEquals("Failed: java.io.IOException: read broke\n\tat Example.read(Example.kt:1)", ShareLocationModel.diagnostic(failed))
+        val declined = ShareLocationSanitizer.Result.Declined(ShareLocationSanitizer.Format.JPEG, "JPEG declined: reason")
+        assertEquals("Declined JPEG: JPEG declined: reason", ShareLocationModel.diagnostic(declined))
+        assertEquals("Stale: source identity changed while reading", ShareLocationModel.diagnostic(ShareLocationSanitizer.Result.Stale))
+        val withQuery = ShareLocationModel.diagnostic(declined, SecurityException("no access to row 7"))!!
+        assertTrue(withQuery, withQuery.contains("identity query failed: java.lang.SecurityException: no access to row 7"))
+        assertTrue(withQuery, withQuery.contains("\tat "))
+        assertNull(ShareLocationModel.diagnostic(ShareLocationSanitizer.Result.Canceled))
+    }
+
+    @Test fun publishFailureRefusesWithItsRecordAndDeletesThePrivateCopy() {
+        val input = png(chunk("IHDR", byteArrayOf(0,0,0,1,0,0,0,1,8,2,0,0,0)), chunk("IDAT", byteArrayOf(1,2,3)), chunk("IEND", byteArrayOf()))
+        val verified = ShareLocationSanitizer(File(root, "sanitize")).sanitize(Synthetic(input, "image/png"))
+            as ShareLocationSanitizer.Result.Verified
+        val dispatch = ShareLocationModel.publishVerified(verified) { _, _, _ -> throw java.io.IOException("disk full") }
+        assertTrue(dispatch is ShareLocationModel.Dispatch.Refused)
+        assertTrue((dispatch as ShareLocationModel.Dispatch.Refused).reason.startsWith("java.io.IOException: disk full"))
+        assertFalse(verified.handle.file.exists())
+    }
 }

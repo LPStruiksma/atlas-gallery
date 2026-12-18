@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.util.Log
 import android.util.Size
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
@@ -37,7 +38,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.job
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featureshare.ShareDerivativeProvider
@@ -53,6 +53,8 @@ import java.util.Date
  * isolated expiring provider (#1124) serves it. While removal is On the
  * original URI is never offered; Off sends the original only by explicit choice.
  */
+internal const val SHARE_LOG_TAG = "ATLAS_SHARE"
+
 internal enum class ShareLocationPhase { OFF, PREPARING, READY, NO_LOCATION, UNKNOWN, FAILED, UNSUPPORTED }
 
 internal enum class ShareLocationAction { SHARE, RETRY, NONE }
@@ -82,6 +84,23 @@ internal object ShareLocationModel {
         ShareLocationSanitizer.Result.Oversize -> ShareLocationPhase.UNSUPPORTED
         is ShareLocationSanitizer.Result.Failed -> ShareLocationPhase.FAILED
         ShareLocationSanitizer.Result.Canceled -> null
+    }
+
+    /**
+     * The full record behind a non-verified result (Codex r4909581512): the
+     * sanitizer's diagnostic or refusal reason and any identity query failure
+     * with its stack, so the user-facing phase never replaces the reason.
+     * Null for Verified and Canceled.
+     */
+    fun diagnostic(result: ShareLocationSanitizer.Result, identityError: Throwable? = null): String? {
+        val base = when (result) {
+            is ShareLocationSanitizer.Result.Verified, ShareLocationSanitizer.Result.Canceled -> return null
+            is ShareLocationSanitizer.Result.Failed -> "Failed: ${result.diagnostic}"
+            is ShareLocationSanitizer.Result.Declined -> "Declined ${result.format}: ${result.reason}"
+            ShareLocationSanitizer.Result.Stale -> "Stale: source identity changed while reading"
+            ShareLocationSanitizer.Result.Oversize -> "Oversize: more than ${ShareLocationSanitizer.MAX_BYTES} bytes"
+        }
+        return if (identityError == null) base else "$base\nidentity query failed: ${identityError.stackTraceToString()}"
     }
 
     fun action(phase: ShareLocationPhase): ShareLocationAction = when (phase) {
@@ -116,9 +135,14 @@ internal object ShareLocationModel {
         verified: ShareLocationSanitizer.Result.Verified,
         publish: (mime: String, size: Long, source: InputStream) -> ShareDerivativeProvider.Companion.PublishResult,
     ): Dispatch = verified.handle.use { handle ->
-        when (val r = handle.open().use { publish(verified.mime, verified.size, it) }) {
-            is ShareDerivativeProvider.Companion.PublishResult.Published -> Dispatch.Ready(r.uri, r.mime)
-            else -> Dispatch.Refused(r.toString())
+        try {
+            when (val r = handle.open().use { publish(verified.mime, verified.size, it) }) {
+                is ShareDerivativeProvider.Companion.PublishResult.Published -> Dispatch.Ready(r.uri, r.mime)
+                else -> Dispatch.Refused(r.toString())
+            }
+        } catch (t: Exception) {
+            // A read or store failure refuses with its full record; never the original.
+            Dispatch.Refused("${t.javaClass.name}: ${t.message}\n${t.stackTraceToString()}")
         }
     }
 }
@@ -126,6 +150,9 @@ internal object ShareLocationModel {
 /** MediaStore-backed source with the row identity the sanitizer revalidates. */
 private class MediaStoreShareSource(private val context: Context, private val media: MediaRecord) :
     ShareLocationSanitizer.Source {
+    /** The query failure behind an unreadable identity, kept for the diagnostic log. */
+    @Volatile var identityError: Throwable? = null
+
     override fun identity(): ShareLocationSanitizer.Identity {
         val uri = Uri.parse(media.uri)
         val cols = buildList {
@@ -133,6 +160,7 @@ private class MediaStoreShareSource(private val context: Context, private val me
             add(MediaStore.MediaColumns.MIME_TYPE)
             if (Build.VERSION.SDK_INT >= 30) add(MediaStore.MediaColumns.GENERATION_MODIFIED)
         }.toTypedArray()
+        identityError = null
         val found = runCatching {
             context.contentResolver.query(uri, cols, null, null, null)?.use { c ->
                 if (!c.moveToFirst()) null else ShareLocationSanitizer.Identity(
@@ -143,7 +171,7 @@ private class MediaStoreShareSource(private val context: Context, private val me
                     declaredMime = c.getString(2), provenanceKnown = ViewerShareHandoff.eligible(media),
                 )
             }
-        }.getOrNull()
+        }.onFailure { identityError = it }.getOrNull()
         return found ?: ShareLocationSanitizer.Identity(media.uri, null, null, null, null, null, false)
     }
 
@@ -169,17 +197,28 @@ internal fun ViewerShareLocationSheet(media: MediaRecord, onDismiss: () -> Unit)
     LaunchedEffect(media.uri, remove, attempt) {
         if (!remove) { phase = ShareLocationPhase.OFF; return@LaunchedEffect }
         phase = ShareLocationPhase.PREPARING
-        // NonCancellable so a superseded run still returns its result here and
-        // its private copy is deleted; the outer job cancels it cooperatively.
+        // The sanitizer runs NonCancellable and cancels itself cooperatively.
+        // `owned` holds a verified private copy from the moment the sanitizer
+        // returns it until this composition takes it over, so a run cancelled on
+        // its way back (withContext throws on return) still deletes the copy.
         val generation = coroutineContext.job
-        val result = withContext(Dispatchers.IO + NonCancellable) {
-            ShareLocationSanitizer(File(context.cacheDir, "atlas-share-sanitize"))
-                .sanitize(MediaStoreShareSource(context, media)) { !generation.isActive }
+        val source = MediaStoreShareSource(context, media)
+        var owned: ShareLocationSanitizer.Result.Verified? = null
+        try {
+            val result = withContext(Dispatchers.IO + NonCancellable) {
+                ShareLocationSanitizer(File(context.cacheDir, "atlas-share-sanitize"))
+                    .sanitize(source) { !generation.isActive }
+                    .also { owned = it as? ShareLocationSanitizer.Result.Verified }
+            }
+            ensureActive()
+            ShareLocationModel.diagnostic(result, source.identityError)?.let { Log.w(SHARE_LOG_TAG, "${media.uri}: $it") }
+            val next = ShareLocationModel.phaseFor(result) ?: return@LaunchedEffect
+            verified = owned
+            owned = null
+            phase = next
+        } finally {
+            owned?.handle?.close()
         }
-        if (!isActive) { (result as? ShareLocationSanitizer.Result.Verified)?.handle?.close(); return@LaunchedEffect }
-        val next = ShareLocationModel.phaseFor(result) ?: return@LaunchedEffect
-        verified = result as? ShareLocationSanitizer.Result.Verified
-        phase = next
     }
 
     fun share() {
@@ -205,10 +244,16 @@ internal fun ViewerShareLocationSheet(media: MediaRecord, onDismiss: () -> Unit)
                 is ShareLocationModel.Dispatch.Ready -> {
                     if (ViewerShareHandoff.launchDerivative(context, dispatch.uri, dispatch.mime) ==
                         ViewerShareHandoff.Result.STARTED) onDismiss()
-                    else phase = ShareLocationPhase.FAILED
+                    else {
+                        Log.w(SHARE_LOG_TAG, "${media.uri}: chooser did not start for ${dispatch.uri}")
+                        phase = ShareLocationPhase.FAILED
+                    }
                 }
                 // Never fall back to the original while removal is On.
-                is ShareLocationModel.Dispatch.Refused -> phase = ShareLocationPhase.FAILED
+                is ShareLocationModel.Dispatch.Refused -> {
+                    Log.w(SHARE_LOG_TAG, "${media.uri}: provider refused the verified copy: ${dispatch.reason}")
+                    phase = ShareLocationPhase.FAILED
+                }
             }
         }
     }
