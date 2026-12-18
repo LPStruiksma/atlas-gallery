@@ -125,10 +125,10 @@ fun SceneSearchPanel(
             Text(
                 if (state.tiles.isEmpty()) "No scenes match \u201c${state.query}\u201d"
                 else "${count(state.tiles.size)} scene ${if (state.tiles.size == 1) "match" else "matches"}, best first",
+                // Wraps at 200 % font rather than cutting the count off (preflight review).
                 Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton(onClick = actions.onFeedback,
                 modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget)
                     .testTag("atlas-scene-feedback")) { Text("Not right?") }
@@ -138,7 +138,12 @@ fun SceneSearchPanel(
 
 @Composable
 private fun LanguageFileCard(modifier: Modifier, file: SceneLanguageFile, actions: SceneSearchActions) {
-    when (val setup = file.state) {
+    // A cancelled download is back to "not downloaded", not a failure to explain.
+    val setup = file.state.let {
+        if (it is TokenizerSetupState.Failed && it.cause is java.util.concurrent.CancellationException)
+            TokenizerSetupState.Absent else it
+    }
+    when (setup) {
         TokenizerSetupState.Absent, TokenizerSetupState.Ready -> SceneCard(modifier,
             "Search by what\u2019s in your photos",
             "Describe a moment, like \u201cMila on Daan\u2019s shoulders\u201d. Atlas needs a " +

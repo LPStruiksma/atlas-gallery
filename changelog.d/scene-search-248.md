@@ -1,0 +1,2 @@
+type: feature
+- Search now understands descriptions. Type a moment such as "on dad's shoulders at the beach", add a person, date or album chip, and press Search: photos and video moments that look like it appear after the exact word matches, best first, and a video opens at the matching second. The first time, Atlas asks to download a 4.2 MB language file; nothing downloads until you tap Download, and your photos and searches stay on the phone. "Not right?" lets you keep private notes on searches that went wrong, and clear them.
