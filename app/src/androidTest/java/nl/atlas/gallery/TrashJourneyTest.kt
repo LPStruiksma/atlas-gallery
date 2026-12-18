@@ -117,7 +117,7 @@ class TrashJourneyTest {
         val ours = uris.filter { it == older.toString() || it == newer.toString() }
         assertEquals(listOf(newer.toString(), older.toString()), ours)
         load.items.filter { it.uri in ours }.forEach {
-            assertTrue("expiry ${it.expiresAtSeconds}", it.expiresAtSeconds == null || it.expiresAtSeconds!! > 0)
+            assertTrue("expiry ${it.expiresAtSeconds}", (it.expiresAtSeconds ?: 1L) > 0)
         }
 
         // External restore between selection and action: the row is no longer submittable.

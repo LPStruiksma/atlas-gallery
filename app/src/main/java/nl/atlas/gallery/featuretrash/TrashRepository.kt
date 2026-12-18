@@ -198,7 +198,7 @@ class TrashRepository(private val context: Context) {
             MediaStore.MediaColumns._ID, MediaStore.Files.FileColumns.MEDIA_TYPE,
             MediaStore.MediaColumns.DATE_EXPIRES, MediaStore.MediaColumns.WIDTH,
             MediaStore.MediaColumns.HEIGHT, MediaStore.MediaColumns.IS_TRASHED,
-            MediaStore.MediaColumns.DURATION)
+            MediaStore.MediaColumns.DURATION, MediaStore.MediaColumns.VOLUME_NAME)
         val cursor = resolver.query(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL),
             projection, args, null)
             ?: return TrashLoad.Error("MediaStore returned no cursor for the trashed-items query")
@@ -210,11 +210,15 @@ class TrashRepository(private val context: Context) {
             val h = c.getColumnIndexOrThrow(MediaStore.MediaColumns.HEIGHT)
             val trashed = c.getColumnIndexOrThrow(MediaStore.MediaColumns.IS_TRASHED)
             val duration = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DURATION)
+            val volume = c.getColumnIndexOrThrow(MediaStore.MediaColumns.VOLUME_NAME)
             while (c.moveToNext()) {
                 if (c.getInt(trashed) == 0) continue
                 val video = c.getInt(type) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
                 val rowId = c.getLong(id)
-                out += TrashItem(itemUri(rowId, video).toString(), rowId, video,
+                // The row's own volume (external_primary, an SD card), so the URI is the
+                // same one the rest of Atlas and the viewer use for this item.
+                val vol = c.getString(volume)?.takeIf { it.isNotBlank() } ?: MediaStore.VOLUME_EXTERNAL
+                out += TrashItem(itemUri(rowId, video, vol).toString(), rowId, video,
                     if (c.isNull(exp)) null else c.getLong(exp).takeIf { it > 0L },
                     c.getInt(w), c.getInt(h),
                     if (video && !c.isNull(duration)) c.getLong(duration).takeIf { it > 0L } else null)
@@ -262,9 +266,9 @@ class TrashRepository(private val context: Context) {
         }
     }
 
-    private fun itemUri(id: Long, video: Boolean): Uri = ContentUris.withAppendedId(
-        if (video) MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
-        else MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL), id)
+    private fun itemUri(id: Long, video: Boolean, volume: String): Uri = ContentUris.withAppendedId(
+        if (video) MediaStore.Video.Media.getContentUri(volume)
+        else MediaStore.Images.Media.getContentUri(volume), id)
 }
 
 /** A display-only record for the shared preview renderer; never fed into trash/edit paths. */
