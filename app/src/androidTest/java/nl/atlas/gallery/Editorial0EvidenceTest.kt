@@ -1,6 +1,7 @@
 package nl.atlas.gallery
 
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -57,8 +58,8 @@ abstract class Editorial0Evidence(private val dark: Boolean) {
 
         // Pictures.
         compose.onNodeWithTag("atlas-nav-photos").performClick()
-        // Strategy split (#2027): Pictures keeps the slim header until EDITORIAL-0B #2044.
-        await(hasTestTag("atlas-header-title") and hasText("Pictures"))
+        // EDITORIAL-0B (#2044): Pictures now opens with the 52 sp headline too.
+        await(hasTestTag("atlas-header-headline") and hasAnyDescendant(hasText("Pictures")))
         capture("pictures")
 
         // Collections landing.
@@ -80,7 +81,9 @@ abstract class Editorial0Evidence(private val dark: Boolean) {
         }
         compose.tap(hasTestTag("atlas-albums-menu-hide"))
         await(hasTestTag("atlas-hide-albums-grid"))
-        await(hasTestTag("atlas-header-title") and hasText("Hide albums"))
+        // #2044 follow-up: "Hide albums" is also a label on the Albums page, so
+        // wait for the headline only the Hide albums screen draws.
+        await(hasTestTag("atlas-header-headline") and hasAnyDescendant(hasText("Hide albums")))
         capture("sub-hide-albums")
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         await(hasTestTag("atlas-album-grid"))
