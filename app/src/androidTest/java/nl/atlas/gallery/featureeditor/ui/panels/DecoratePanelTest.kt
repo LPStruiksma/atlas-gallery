@@ -30,6 +30,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -153,7 +154,17 @@ class DecoratePanelTest {
         compose.waitForIdle()
     }
 
-    private fun tap(tag: String) { compose.onNodeWithTag(tag).performClick(); compose.waitForIdle() }
+    /**
+     * Tool chips and the selected-layer actions sit in horizontally scrolling rows: on a 384 dp
+     * wide S24+ the later tools (Emoji, Sticker) start off screen, so scroll them in first or the
+     * click lands outside the row (the #2052 shard-1 failure: no `decorate-text-field`).
+     */
+    private val scrolledRows = listOf("decorate-tool-", "decorate-edit-layer", "decorate-forward", "decorate-back", "decorate-delete")
+
+    private fun tap(tag: String) {
+        if (scrolledRows.any { tag.startsWith(it) }) compose.onNodeWithTag(tag).performScrollTo()
+        compose.onNodeWithTag(tag).performClick(); compose.waitForIdle()
+    }
 
     private fun addText(text: String) {
         tap("decorate-tool-text")
@@ -191,6 +202,13 @@ class DecoratePanelTest {
         val textId = text.placement.layerId
         assertEquals(0.5, text.placement.centerX, 1e-9)
         compose.onNodeWithTag("decorate-selected").assertExists()
+        // Text glyphs advance: "Memory" spans most of its box, not one stacked letter (tiny text
+        // sizes in local units used to collapse every glyph onto the first).
+        val photo = basePhoto(); val out = compose.runOnIdle { render(history) }
+        val inked = (0 until 800).filter { x ->
+            (250 until 350).any { y -> out.getPixel(x, y) != photo.getPixel(x, y) }
+        }
+        assertTrue("text ink spans ${inked.firstOrNull()}..${inked.lastOrNull()}", inked.size >= 2 && inked.last() - inked.first() >= 60)
         listOf("decorate-handle-move", "decorate-handle-rotate", "decorate-handle-resize-0", "decorate-delete").forEach(::assertTarget48)
 
         tap("decorate-tool-emoji")

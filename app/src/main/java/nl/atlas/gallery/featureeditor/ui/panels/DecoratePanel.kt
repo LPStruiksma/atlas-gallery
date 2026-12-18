@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featureeditor.ui.panels
 
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -87,6 +88,8 @@ import nl.atlas.gallery.featureeditor.engine.FoldedRecipe
 import nl.atlas.gallery.featureeditor.engine.Matrix3
 import nl.atlas.gallery.featureeditor.engine.OverlayLayer
 import nl.atlas.gallery.featureeditor.engine.Point2
+import nl.atlas.gallery.featureeditor.engine.EditRecipe
+import nl.atlas.gallery.featureeditor.engine.RenderPlan
 import nl.atlas.gallery.featureeditor.overlay.DecorationCodec
 import nl.atlas.gallery.featureeditor.overlay.DecorationGeometry
 import nl.atlas.gallery.featureeditor.overlay.DecorationLayer
@@ -116,9 +119,42 @@ import kotlin.math.roundToInt
  * [DecoratePanel]'s onEdit, and every layer it shows is decoded from that history's recipe
  * (EDIT-9 DecorationCodec), so layers stay editable after Undo, Save and reload.
  *
- * Coordinates: the stage box shows the photo at its source aspect ratio; normalized stage
- * position == normalized source position (geometry steps are drawn by the shell's renderer).
+ * Coordinates: the stage box shows the rendered output at its output aspect ratio. Layers live
+ * in source space (EDIT-9), so handles, hit tests and new ink go through the recipe's full
+ * source-to-output geometry ([DecorateStageMap]): a crop, rotation or flip keeps every layer on
+ * the pixels it was drawn on.
+ *
+ * Diagnostics: a failed edit shows short copy to the user and keeps the original exception,
+ * with its trace, in logcat under [DECORATE_LOG_TAG].
  */
+
+internal const val DECORATE_LOG_TAG = "AtlasDecorate"
+
+/**
+ * Normalized source (0..1) to normalized output (0..1) for the recipe as it stands, plus the
+ * output size. Falls back to identity (and logs why) when the recipe cannot be planned.
+ */
+internal class DecorateStageMap(val outputWidth: Int, val outputHeight: Int, val normalizedSourceToOutput: Matrix3) {
+    private val inverse: Matrix3 by lazy { normalizedSourceToOutput.inverse() }
+
+    fun toOutput(source: Point2): Point2 = normalizedSourceToOutput.map(source)
+    fun toSource(output: Point2): Point2 = inverse.map(output)
+
+    /** Source pixels to stage pixels for a stage of [w] x [h]. */
+    fun sourcePxToStage(srcW: Int, srcH: Int, w: Double, h: Double): Matrix3 =
+        Matrix3.scale(w, h) * normalizedSourceToOutput * Matrix3.scale(1.0 / srcW, 1.0 / srcH)
+
+    companion object {
+        fun of(recipe: EditRecipe): DecorateStageMap = try {
+            val plan = RenderPlan.build(recipe)
+            DecorateStageMap(plan.outputWidth, plan.outputHeight, plan.normalizedSourceToOutput)
+        } catch (e: RuntimeException) {
+            Log.w(DECORATE_LOG_TAG, "stage geometry unavailable for ${recipe.sourceWidth}x${recipe.sourceHeight} " +
+                "with ${recipe.operations.size} operations; showing source space", e)
+            DecorateStageMap(recipe.sourceWidth, recipe.sourceHeight, Matrix3.IDENTITY)
+        }
+    }
+}
 
 /** Creation tools in the order of the design brief; Layers is its own header control. */
 internal enum class DecorateTool(val label: String, val tag: String) {
@@ -192,7 +228,7 @@ internal object DecorateEdits {
         }
     }
 
-    /** Ink from stage-normalized points ([0,1] of the photo box) into an EDIT-9 stroke layer. */
+    /** Ink from normalized source points (stage input already mapped back through the geometry) into an EDIT-9 stroke layer. */
     fun stroke(
         layerId: String, mode: StrokeMode, colour: Int, width: Double, normalized: List<Offset>,
         sourceWidth: Int, sourceHeight: Int,
@@ -221,10 +257,13 @@ internal object DecorateEdits {
         return ShapeLayer(DecorationPlacement(layerId, cx, cy), type, local(a), local(b), colour, width)
     }
 
-    fun text(layerId: String, text: String, style: TextStyleChoice, at: DecorationPlacement? = null): TextLayer {
+    fun text(
+        layerId: String, text: String, style: TextStyleChoice, at: DecorationPlacement? = null,
+        centre: Point2 = Point2(0.5, 0.5),
+    ): TextLayer {
         val longest = text.split('\n').maxOf { it.length }.coerceAtLeast(1)
         val box = (TEXT_SIZE * 0.62 * longest).coerceIn(0.12, 1.8)
-        val p = at ?: DecorationPlacement(layerId, 0.5, 0.5)
+        val p = at ?: DecorationPlacement(layerId, centre.x, centre.y)
         return TextLayer(p, text, style.face, TEXT_SIZE, style.colour, style.align, box,
             style.background, if (style.background == TextBackground.NONE) 0 else 0xCC000000.toInt())
     }
@@ -296,6 +335,9 @@ internal fun DecoratePanel(
     val entries = DecorateEdits.entries(history)
     val srcW = history.base.sourceWidth
     val srcH = history.base.sourceHeight
+    val stageMap = remember(history.current) { DecorateStageMap.of(history.current) }
+    // New text, emoji, stickers and quick shapes land in the middle of what the user sees.
+    val mid = stageMap.toSource(Point2(0.5, 0.5)).let { Point2(it.x.coerceIn(0.0, 1.0), it.y.coerceIn(0.0, 1.0)) }
     var tool by remember { mutableStateOf<DecorateTool?>(null) }
     var selectedId by remember { mutableStateOf<String?>(null) }
     var deletedId by remember { mutableStateOf<String?>(null) }
@@ -318,7 +360,10 @@ internal fun DecoratePanel(
         if (ops.isNotEmpty()) { localError = null; onEdit(ops) }
     }
     fun safely(what: String, block: () -> Unit) {
-        try { block() } catch (e: IllegalArgumentException) { localError = what }
+        try { block() } catch (e: IllegalArgumentException) {
+            Log.w(DECORATE_LOG_TAG, what, e)
+            localError = what
+        }
     }
     fun openText(forTool: DecorateTool) {
         val l = selected?.layer
@@ -341,7 +386,7 @@ internal fun DecoratePanel(
             }
             safely("This text could not be added") {
                 if (l is TextLayer) emit(DecorateEdits.update(history, DecorateEdits.text(l.placement.layerId, value, textStyle, l.placement)))
-                else DecorateEdits.add(history) { DecorateEdits.text(it, value, textStyle) }
+                else DecorateEdits.add(history) { DecorateEdits.text(it, value, textStyle, centre = mid) }
                     .also { (id, ops) -> emit(ops); selectedId = id }
             }
         } else if (tool == DecorateTool.EMOJI) {
@@ -349,7 +394,7 @@ internal fun DecoratePanel(
             if (glyph.isEmpty() || glyph.length > 64) { localError = "Pick one emoji from your keyboard"; return }
             safely("This emoji could not be added") {
                 if (l is EmojiLayer) emit(DecorateEdits.update(history, l.copy(glyph = glyph)))
-                else DecorateEdits.add(history) { EmojiLayer(DecorationPlacement(it, 0.5, 0.5), glyph, 0.15) }
+                else DecorateEdits.add(history) { EmojiLayer(DecorationPlacement(it, mid.x, mid.y), glyph, 0.15) }
                     .also { (id, ops) -> emit(ops); selectedId = id }
             }
         }
@@ -366,11 +411,11 @@ internal fun DecoratePanel(
 
     Column(modifier.fillMaxSize().imePadding().testTag("decorate-panel")) {
         Box(Modifier.weight(1f).fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.aspectRatio(srcW.toFloat() / srcH, matchHeightConstraintsFirst = false)
+            Box(Modifier.aspectRatio(stageMap.outputWidth.toFloat() / stageMap.outputHeight, matchHeightConstraintsFirst = false)
                 .testTag("decorate-stage")) {
                 photo()
                 DecorateStage(
-                    entries = entries, selected = selected, tool = tool, srcW = srcW, srcH = srcH,
+                    entries = entries, selected = selected, tool = tool, srcW = srcW, srcH = srcH, stageMap = stageMap,
                     inkColour = inkColour, inkWidth = inkWidth.toDouble(), shapeType = shapeType,
                     onSelect = { selectedId = it },
                     onCommit = { ops, newId -> emit(ops); if (newId != null) selectedId = newId },
@@ -403,7 +448,7 @@ internal fun DecoratePanel(
                     onSticker = { s ->
                         safely("This sticker could not be added") {
                             val h = 0.3; val w = (h * s.aspect).coerceIn(0.01, 4.0)
-                            DecorateEdits.add(history) { StickerLayer(DecorationPlacement(it, 0.5, 0.5), s.contentHash, w, h) }
+                            DecorateEdits.add(history) { StickerLayer(DecorationPlacement(it, mid.x, mid.y), s.contentHash, w, h) }
                                 .also { (id, ops) -> emit(ops); selectedId = id }
                         }
                     },
@@ -418,7 +463,8 @@ internal fun DecoratePanel(
                             safely("This shape could not be added") {
                                 DecorateEdits.add(history) {
                                     DecorateEdits.shape(it, ShapeType.RECTANGLE, inkColour, 0.01,
-                                        Offset(0.35f, 0.35f), Offset(0.65f, 0.65f), srcW, srcH)
+                                        Offset((mid.x - 0.15).toFloat(), (mid.y - 0.15).toFloat()),
+                                        Offset((mid.x + 0.15).toFloat(), (mid.y + 0.15).toFloat()), srcW, srcH)
                                 }.also { (id, ops) -> emit(ops); selectedId = id }
                             }
                         },
@@ -449,6 +495,7 @@ private fun DecorateStage(
     selected: DecorateEntry?,
     tool: DecorateTool?,
     srcW: Int, srcH: Int,
+    stageMap: DecorateStageMap,
     inkColour: Int, inkWidth: Double, shapeType: ShapeType,
     onSelect: (String?) -> Unit,
     onCommit: (List<EditOperation>, String?) -> Unit,
@@ -462,7 +509,7 @@ private fun DecorateStage(
     var ink by remember { mutableStateOf<List<Offset>>(emptyList()) }
     var shapeEnd by remember { mutableStateOf<Pair<Offset, Offset>?>(null) }
     val space = if (size.width > 0 && size.height > 0)
-        DecorationSpace(srcW, srcH, Matrix3.scale(size.width.toDouble() / srcW, size.height.toDouble() / srcH)) else null
+        DecorationSpace(srcW, srcH, stageMap.sourcePxToStage(srcW, srcH, size.width.toDouble(), size.height.toDouble())) else null
     val selLayer = selected?.layer
     val placement = livePlacement?.takeIf { it.layerId == selected?.id } ?: selLayer?.placement
     val drawing = tool == DecorateTool.PEN || tool == DecorateTool.HIGHLIGHTER || tool == DecorateTool.ERASER
@@ -472,8 +519,15 @@ private fun DecorateStage(
 
     // Gesture detectors live across recompositions (a live preview changes the history), so they
     // read the latest inputs instead of restarting and cancelling the drag.
-    val now by rememberUpdatedState(StageNow(entries, selLayer, tool, drawing, mode, space, inkColour, inkWidth,
+    val now by rememberUpdatedState(StageNow(entries, selLayer, tool, drawing, mode, space, stageMap, inkColour, inkWidth,
         shapeType, history, onSelect, onCommit, onPreview, onError))
+
+    /** Stage pixels to normalized source coordinates (inverse of the recipe geometry). */
+    fun toSource(px: Offset): Offset {
+        val w = size.width.toDouble().coerceAtLeast(1.0); val h = size.height.toDouble().coerceAtLeast(1.0)
+        val s = now.stageMap.toSource(Point2(px.x / w, px.y / h))
+        return Offset(s.x.toFloat(), s.y.toFloat())
+    }
 
     fun corners(p: DecorationPlacement, l: DecorationLayer): List<Offset> {
         val s = space ?: return emptyList()
@@ -482,7 +536,10 @@ private fun DecorateStage(
             Point2(b[2].toDouble(), b[3].toDouble()), Point2(b[0].toDouble(), b[3].toDouble()))
             .map { s.localToOutput(p, it).let { o -> Offset(o.x.toFloat(), o.y.toFloat()) } }
     }
-    fun centre(p: DecorationPlacement) = Offset((p.centerX * size.width).toFloat(), (p.centerY * size.height).toFloat())
+    fun centre(p: DecorationPlacement): Offset {
+        val o = now.stageMap.toOutput(Point2(p.centerX, p.centerY))
+        return Offset((o.x * size.width).toFloat(), (o.y * size.height).toFloat())
+    }
     fun startDrag() { livePlacement = null; dragBase = now.selLayer?.placement }
     fun cancelDrag() { livePlacement = null; dragBase = null; now.onPreview(null) }
     fun commitPlacement(p: DecorationPlacement) {
@@ -490,17 +547,22 @@ private fun DecorateStage(
         livePlacement = null; dragBase = null
         now.onPreview(null)
         try { now.onCommit(DecorateEdits.update(now.history, DecorateEdits.withPlacement(l, p)), null) }
-        catch (e: IllegalArgumentException) { now.onError("That position is outside the photo; the layer was put back") }
+        catch (e: IllegalArgumentException) {
+            Log.w(DECORATE_LOG_TAG, "placement commit refused for ${l.placement.layerId}: $p", e)
+            now.onError("That position is outside the photo; the layer was put back")
+        }
     }
     fun finishDrag() { val p = livePlacement; if (p != null) commitPlacement(p) else cancelDrag() }
     fun preview(p: DecorationPlacement) {
         val l = now.selLayer ?: return
         livePlacement = p
         runCatching { now.onPreview(DecorateEdits.update(now.history, DecorateEdits.withPlacement(l, p)).single()) }
+            .onFailure { Log.w(DECORATE_LOG_TAG, "live preview refused for ${l.placement.layerId}: $p", it) }
     }
     fun moveBy(dx: Float, dy: Float) {
         val p0 = dragBase ?: return
-        preview(p0.moved((p0.centerX + dx / size.width).coerceIn(-1.0, 2.0), (p0.centerY + dy / size.height).coerceIn(-1.0, 2.0)))
+        val to = toSource(centre(p0) + Offset(dx, dy))
+        preview(p0.moved(to.x.toDouble().coerceIn(-1.0, 2.0), to.y.toDouble().coerceIn(-1.0, 2.0)))
     }
 
     Box(Modifier.fillMaxSize().onSizeChanged { size = it }
@@ -511,7 +573,8 @@ private fun DecorateStage(
                 val s = n.space ?: return@detectTapGestures
                 if (n.drawing) return@detectTapGestures
                 val readable = n.entries.filter { it.layer != null }.map { it.raw }
-                n.onSelect(runCatching { DecorationGeometry.hitTopmost(readable, Point2(pos.x.toDouble(), pos.y.toDouble()), s, 24.0) }.getOrNull())
+                n.onSelect(runCatching { DecorationGeometry.hitTopmost(readable, Point2(pos.x.toDouble(), pos.y.toDouble()), s, 24.0) }
+                    .onFailure { Log.w(DECORATE_LOG_TAG, "hit test failed at $pos", it) }.getOrNull())
             }
         }
         .pointerInput(Unit) {
@@ -528,7 +591,8 @@ private fun DecorateStage(
                         n.drawing -> Drag.INK.also { ink = listOf(pos) }
                         n.tool == DecorateTool.SHAPE -> Drag.SHAPE.also { shapeEnd = pos to pos }
                         s != null && sel != null &&
-                            runCatching { DecorationGeometry.hitTest(sel, Point2(pos.x.toDouble(), pos.y.toDouble()), s, 24.0) }.getOrDefault(false) ->
+                            runCatching { DecorationGeometry.hitTest(sel, Point2(pos.x.toDouble(), pos.y.toDouble()), s, 24.0) }
+                                .onFailure { Log.w(DECORATE_LOG_TAG, "hit test failed at $pos", it) }.getOrDefault(false) ->
                             Drag.MOVE.also { startDrag() }
                         else -> Drag.NONE
                     }
@@ -544,17 +608,19 @@ private fun DecorateStage(
                 },
                 onDragEnd = {
                     val n = now
-                    val w = size.width.toFloat(); val h = size.height.toFloat()
                     when (drag) {
                         Drag.INK -> {
-                            val pts = ink.map { Offset(it.x / w, it.y / h) }
+                            val pts = ink.map { toSource(it) }
                             ink = emptyList()
                             try {
                                 val ops = DecorateEdits.add(n.history) {
                                     DecorateEdits.stroke(it, n.mode, n.inkColour, n.inkWidth, pts, srcW, srcH)
                                 }.second
                                 n.onCommit(ops, null)
-                            } catch (e: IllegalArgumentException) { n.onError("That stroke could not be added") }
+                            } catch (e: IllegalArgumentException) {
+                                Log.w(DECORATE_LOG_TAG, "stroke refused: ${pts.size} points, mode ${n.mode}", e)
+                                n.onError("That stroke could not be added")
+                            }
                         }
                         Drag.SHAPE -> {
                             val (a, b) = shapeEnd ?: (start to current)
@@ -562,10 +628,13 @@ private fun DecorateStage(
                             try {
                                 val (id, ops) = DecorateEdits.add(n.history) {
                                     DecorateEdits.shape(it, n.shapeType, n.inkColour, n.inkWidth,
-                                        Offset(a.x / w, a.y / h), Offset(b.x / w, b.y / h), srcW, srcH)
+                                        toSource(a), toSource(b), srcW, srcH)
                                 }
                                 n.onCommit(ops, id)
-                            } catch (e: IllegalArgumentException) { n.onError("That shape could not be added") }
+                            } catch (e: IllegalArgumentException) {
+                                Log.w(DECORATE_LOG_TAG, "shape refused: ${n.shapeType} from $a to $b", e)
+                                n.onError("That shape could not be added")
+                            }
                         }
                         Drag.MOVE -> finishDrag()
                         Drag.NONE -> Unit
@@ -655,7 +724,7 @@ private fun DecorateStage(
 
 private class StageNow(
     val entries: List<DecorateEntry>, val selLayer: DecorationLayer?, val tool: DecorateTool?, val drawing: Boolean,
-    val mode: StrokeMode, val space: DecorationSpace?, val inkColour: Int, val inkWidth: Double, val shapeType: ShapeType,
+    val mode: StrokeMode, val space: DecorationSpace?, val stageMap: DecorateStageMap, val inkColour: Int, val inkWidth: Double, val shapeType: ShapeType,
     val history: EditHistory, val onSelect: (String?) -> Unit, val onCommit: (List<EditOperation>, String?) -> Unit,
     val onPreview: (EditOperation?) -> Unit, val onError: (String) -> Unit,
 )
