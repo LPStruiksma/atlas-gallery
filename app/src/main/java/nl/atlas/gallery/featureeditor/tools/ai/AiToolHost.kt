@@ -103,25 +103,43 @@ data class AiPatchProvenance(
     }
 }
 
+/**
+ * The outcome of checking one stored asset. A failure keeps its specific reason and the
+ * original diagnostic text (exception class and message, observed hash), so a missing file,
+ * a workspace violation, an undecodable file and a hash mismatch stay distinguishable all the
+ * way to the refusal. [detail] must never carry pixel bytes, a prompt or a credential.
+ */
+sealed interface AiAssetCheck {
+    data class Verified(val width: Int, val height: Int) : AiAssetCheck
+    data class Missing(val detail: String) : AiAssetCheck
+    data class OutsideWorkspace(val detail: String) : AiAssetCheck
+    data class Undecodable(val detail: String) : AiAssetCheck
+    data class HashMismatch(val actualHash: String, val detail: String = "") : AiAssetCheck
+}
+
+/** Which of a candidate's stored assets a refusal is about. */
+enum class AiAssetRole { RASTER, MASK }
+
+/** A failed asset check, as carried by [AiAcceptResult.Refused]. */
+data class AiAssetFailure(val role: AiAssetRole, val contentHash: String, val check: AiAssetCheck)
+
 /** The host's content-addressed store, as far as acceptance needs it. */
 fun interface AiPatchAssets {
-    /**
-     * Pixel size of the stored asset with [contentHash], or null when it is missing, outside the
-     * host-owned workspace, undecodable or does not hash to [contentHash].
-     */
-    fun verifiedSize(contentHash: String): Pair<Int, Int>?
+    /** Checks the stored asset with [contentHash]: its pixel size, or the specific reason it can't be used. */
+    fun check(contentHash: String): AiAssetCheck
 }
 
 /** Why a candidate was refused. History is unchanged in every case. */
 enum class AiRejection {
     NOT_OPEN, WRONG_SESSION, ALREADY_RESOLVED, STALE_REVISION, WRONG_TOOL, PENDING_EDIT,
-    MALFORMED_HASH, ASSET_UNVERIFIED, SIZE_MISMATCH, UPSCALED, ASPECT_CHANGED, REGION_OUT_OF_BOUNDS,
-    MASK_MISMATCH, PROCESSING_MISMATCH,
+    MALFORMED_HASH, ASSET_MISSING, ASSET_OUTSIDE_WORKSPACE, ASSET_UNDECODABLE, ASSET_HASH_MISMATCH,
+    SIZE_MISMATCH, UPSCALED, ASPECT_CHANGED, REGION_OUT_OF_BOUNDS, MASK_MISMATCH, PROCESSING_MISMATCH,
 }
 
 sealed interface AiAcceptResult {
     data class Applied(val history: EditHistory, val patch: EditOperation.RasterPatch, val provenance: AiPatchProvenance) : AiAcceptResult
-    data class Refused(val why: AiRejection) : AiAcceptResult
+    /** [asset] is set for the four ASSET_* reasons and keeps the store's original diagnostics. */
+    data class Refused(val why: AiRejection, val asset: AiAssetFailure? = null) : AiAcceptResult
 }
 
 /**
@@ -189,6 +207,16 @@ class AiToolHost(
      */
     fun accept(candidate: AiToolCandidate, history: EditHistory, assets: AiPatchAssets): AiAcceptResult = synchronized(lock) {
         fun no(why: AiRejection) = AiAcceptResult.Refused(why)
+        fun assetNo(role: AiAssetRole, hash: String, check: AiAssetCheck) = AiAcceptResult.Refused(
+            when (check) {
+                is AiAssetCheck.Missing -> AiRejection.ASSET_MISSING
+                is AiAssetCheck.OutsideWorkspace -> AiRejection.ASSET_OUTSIDE_WORKSPACE
+                is AiAssetCheck.Undecodable -> AiRejection.ASSET_UNDECODABLE
+                is AiAssetCheck.HashMismatch -> AiRejection.ASSET_HASH_MISMATCH
+                is AiAssetCheck.Verified -> error("not a failure")
+            },
+            AiAssetFailure(role, hash, check),
+        )
         if (candidate.sessionId != sessionId) return no(AiRejection.WRONG_SESSION)
         if (candidate.operationId in resolved) return no(AiRejection.ALREADY_RESOLVED)
         val snap = open ?: return no(AiRejection.NOT_OPEN)
@@ -203,8 +231,11 @@ class AiToolHost(
             return no(AiRejection.MALFORMED_HASH)
         }
         if (candidate.width <= 0 || candidate.height <= 0) return no(AiRejection.SIZE_MISMATCH)
-        val stored = assets.verifiedSize(candidate.contentHash) ?: return no(AiRejection.ASSET_UNVERIFIED)
-        if (stored != candidate.width to candidate.height) return no(AiRejection.SIZE_MISMATCH)
+        val stored = when (val c = assets.check(candidate.contentHash)) {
+            is AiAssetCheck.Verified -> c
+            else -> return assetNo(AiAssetRole.RASTER, candidate.contentHash, c)
+        }
+        if (stored.width != candidate.width || stored.height != candidate.height) return no(AiRejection.SIZE_MISMATCH)
 
         val region = candidate.region
         val (targetW, targetH) = if (region == null) {
@@ -219,8 +250,11 @@ class AiToolHost(
         if (candidate.width > targetW || candidate.height > targetH) return no(AiRejection.UPSCALED)
         if (!sameAspect(candidate.width, candidate.height, targetW, targetH)) return no(AiRejection.ASPECT_CHANGED)
         if (candidate.maskHash != null) {
-            val mask = assets.verifiedSize(candidate.maskHash) ?: return no(AiRejection.ASSET_UNVERIFIED)
-            if (mask != candidate.width to candidate.height) return no(AiRejection.MASK_MISMATCH)
+            val mask = when (val c = assets.check(candidate.maskHash)) {
+                is AiAssetCheck.Verified -> c
+                else -> return assetNo(AiAssetRole.MASK, candidate.maskHash, c)
+            }
+            if (mask.width != candidate.width || mask.height != candidate.height) return no(AiRejection.MASK_MISMATCH)
         }
 
         val patch = EditOperation.RasterPatch(

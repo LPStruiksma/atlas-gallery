@@ -17,7 +17,10 @@ class AiToolHostTest {
     private fun hash(c: Char) = c.toString().repeat(64)
     private val working = hash('0')
     private val stored = HashMap<String, Pair<Int, Int>>()
-    private val assets = AiPatchAssets { stored[it] }
+    private val failures = HashMap<String, AiAssetCheck>()
+    private val assets = AiPatchAssets { h ->
+        failures[h] ?: stored[h]?.let { (w, ht) -> AiAssetCheck.Verified(w, ht) } ?: AiAssetCheck.Missing("no file for $h")
+    }
     private var counter = 0
     private fun host() = AiToolHost("session-1", "source-fp") { "op-${++counter}" }
 
@@ -121,7 +124,7 @@ class AiToolHostTest {
         val host = host()
         val snap = host.open(AiToolKind.AI_EDIT, h, 400, 300, working)
         fun why(c: AiToolCandidate, hist: EditHistory = h) = (host.accept(c, hist, assets) as AiAcceptResult.Refused).why
-        assertEquals(AiRejection.ASSET_UNVERIFIED, why(candidate(snap, hash('1'), 400, 300)))
+        assertEquals(AiRejection.ASSET_MISSING, why(candidate(snap, hash('1'), 400, 300)))
         stored[hash('1')] = 400 to 300
         assertEquals(AiRejection.SIZE_MISMATCH, why(candidate(snap, hash('1'), 200, 150)))
         stored[hash('2')] = 800 to 600
@@ -150,5 +153,43 @@ class AiToolHostTest {
         assertTrue(p.digitalSourceType.endsWith("compositeWithTrainedAlgorithmicMedia"))
         val fields = p.toString()
         listOf("prompt", "uri", "path", "person", "gps").forEach { assertFalse(fields.lowercase().contains(it)) }
+    }
+
+    /** Codex P1 on #2055: each asset failure keeps its own reason and the store's diagnostics. */
+    @Test fun assetFailuresKeepTheirSpecificReasonAndDiagnostics() {
+        val h = EditHistory.start(EditRecipe(400, 300))
+        val host = host()
+        val snap = host.open(AiToolKind.ERASE, h, 400, 300, working)
+        fun refused(c: AiToolCandidate) = host.accept(c, h, assets) as AiAcceptResult.Refused
+
+        val missing = refused(candidate(snap, hash('6'), 400, 300))
+        assertEquals(AiRejection.ASSET_MISSING, missing.why)
+        assertEquals(AiAssetFailure(AiAssetRole.RASTER, hash('6'), AiAssetCheck.Missing("no file for ${hash('6')}")), missing.asset)
+
+        failures[hash('7')] = AiAssetCheck.OutsideWorkspace("java.lang.SecurityException: /sdcard/x.png is not under ai-patches/")
+        val outside = refused(candidate(snap, hash('7'), 400, 300))
+        assertEquals(AiRejection.ASSET_OUTSIDE_WORKSPACE, outside.why)
+        assertEquals(failures[hash('7')], outside.asset?.check)
+
+        failures[hash('8')] = AiAssetCheck.Undecodable("BitmapFactory returned null: unsupported header 0x00000000")
+        assertEquals(AiRejection.ASSET_UNDECODABLE, refused(candidate(snap, hash('8'), 400, 300)).why)
+
+        failures[hash('9')] = AiAssetCheck.HashMismatch(actualHash = hash('f'))
+        val bad = refused(candidate(snap, hash('9'), 400, 300))
+        assertEquals(AiRejection.ASSET_HASH_MISMATCH, bad.why)
+        assertEquals(hash('f'), (bad.asset?.check as AiAssetCheck.HashMismatch).actualHash)
+
+        // A mask failure names the mask, not the raster.
+        stored[hash('a')] = 400 to 300
+        failures[hash('b')] = AiAssetCheck.Undecodable("truncated PNG IDAT")
+        val mask = refused(candidate(snap, hash('a'), 400, 300, mask = hash('b')))
+        assertEquals(AiRejection.ASSET_UNDECODABLE, mask.why)
+        assertEquals(AiAssetRole.MASK, mask.asset?.role)
+        assertEquals(hash('b'), mask.asset?.contentHash)
+
+        // Refusals without an asset problem carry no asset record.
+        assertNull(refused(candidate(snap, hash('a'), 200, 150)).asset)
+        // The operation stayed open throughout.
+        assertTrue(host.accept(candidate(snap, hash('a'), 400, 300), h, assets) is AiAcceptResult.Applied)
     }
 }
