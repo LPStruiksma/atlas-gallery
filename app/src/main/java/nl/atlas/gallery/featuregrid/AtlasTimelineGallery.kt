@@ -1251,8 +1251,11 @@ fun AtlasTimelineGallery(
             Box(Modifier.fillMaxWidth()
                 // #1797: keep the open height while the header is folded, so
                 // the grid does not jump when the order line folds away.
+                // EDITORIAL-0B (#2044): the same while the selection bar takes
+                // the headline's place: the tiles must not slide up under a
+                // finger that is still drag-selecting.
                 .onSizeChanged {
-                    if (!(headerCollapsed && !pinHeader) || it.height > shellHeaderPx) shellHeaderPx = it.height
+                    if (!headerCollapsed && !pinHeader || it.height > shellHeaderPx) shellHeaderPx = it.height
                 }
                 .testTag("atlas-scrolling-header")) {
                 Column {
