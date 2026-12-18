@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,9 +42,7 @@ import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.sqrt
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import nl.atlas.gallery.featuredesign.AtlasDestination
 import nl.atlas.gallery.featuredesign.AtlasGalleryNavigation
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
@@ -169,11 +168,15 @@ class SceneSearchJourneyTest {
             }
         }
         val session = SceneSearchSession(port)
-        val host = SceneSearchHost(CoroutineScope(SupervisorJob() + Dispatchers.Main), session,
-            tokenizer, SceneFeedbackLedger(Memory()))
+        val ledger = SceneFeedbackLedger(Memory())
         var dark by mutableStateOf(false)
 
         compose.setContent {
+            // Same scope as production (rememberSceneSearchHost): the composition's own,
+            // which the test rule drives. A free Dispatchers.Main scope left the search
+            // on "Looking for…" for 30 s on CI (PR #2083, shard 3).
+            val hostScope = rememberCoroutineScope()
+            val host = remember { SceneSearchHost(hostScope, session, tokenizer, ledger) }
             var filters by remember { mutableStateOf(LocalSearchFacets()) }
             var submits by remember { mutableIntStateOf(0) }
             val state by session.state.collectAsState()
