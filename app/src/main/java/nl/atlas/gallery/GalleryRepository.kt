@@ -106,6 +106,8 @@ class GalleryRepository(private val context: Context) {
         val startedNanos = android.os.SystemClock.elapsedRealtimeNanos()
         var queryNanos = 0L
         var cursorNanos = 0L
+        var videoQueryNanos = 0L
+        var videoCursorNanos = 0L
         val result = ArrayList<MediaRecord>(maxOf(4096, previous.size))
         val reuse = GalleryScanRecordReuse(previous)
         // Snapshot versions once per mounted *specific* volume, never once per row.
@@ -127,7 +129,10 @@ class GalleryRepository(private val context: Context) {
         checkActive()
         appendMediaTypeOrRollbackOnDenial(result) {
             readMedia(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, result,
-                cancellationSignal, checkActive, versionsAtStart, scanZone, reuse)
+                cancellationSignal, checkActive, versionsAtStart, scanZone, reuse,
+                onTiming = { query, cursor ->
+                    videoQueryNanos += query; videoCursorNanos += cursor
+                })
         }
         checkActive()
         // Refuse an internally mixed catalogue: ordinary edits change
@@ -148,7 +153,9 @@ class GalleryRepository(private val context: Context) {
         val totalNanos = android.os.SystemClock.elapsedRealtimeNanos() - startedNanos
         android.util.Log.i("ATLAS_SCAN", "event=scan_profile rows=${result.size} " +
             "query_ms=${queryNanos / 1_000_000} cursor_processing_ms=${cursorNanos / 1_000_000} " +
-            "other_ms=${(totalNanos - queryNanos - cursorNanos).coerceAtLeast(0) / 1_000_000} " +
+            "video_query_ms=${videoQueryNanos / 1_000_000} " +
+            "video_cursor_processing_ms=${videoCursorNanos / 1_000_000} " +
+            "other_ms=${(totalNanos - queryNanos - cursorNanos - videoQueryNanos - videoCursorNanos).coerceAtLeast(0) / 1_000_000} " +
             "total_ms=${totalNanos / 1_000_000}")
         return if (trailing) GalleryMediaScan(result,
             GalleryMediaCheckpoint(versionsAtStart, generationsAtStart), trailingChanges = true)
