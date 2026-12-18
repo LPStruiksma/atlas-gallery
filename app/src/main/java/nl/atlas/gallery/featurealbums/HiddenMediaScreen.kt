@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.AtlasHeadline
 import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
 import nl.atlas.gallery.featuredesign.AtlasSpace
 import nl.atlas.gallery.featureorganization.SelectionCheckCircle
@@ -67,6 +68,7 @@ fun HiddenMediaScreen(
         .testTag("atlas-hidden")) {
         AtlasGalleryHeader(
             title = if (selecting) "${selected.size} selected" else "Hidden",
+            headline = AtlasHeadline.Sub,
             onBack = { if (selecting) selected = emptySet() else onClose() })
         when {
             items == null -> AtlasGalleryLoading("Loading hidden items…", bottomInset = 0.dp)

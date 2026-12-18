@@ -86,6 +86,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import nl.atlas.gallery.featuredesign.AtlasMotion
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.AtlasHeadline
 import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
 import nl.atlas.gallery.featureorganization.SamsungSelectionTopBar
 import nl.atlas.gallery.featuregrid.AtlasRatioGallery
@@ -698,7 +699,7 @@ internal fun PersonMergePicker(
         Surface(Modifier.fillMaxSize().testTag("atlas-person-merge-picker"),
             color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize()) {
-                AtlasGalleryHeader(title = "Merge with", onBack = onDismiss)
+                AtlasGalleryHeader(title = "Merge with", onBack = onDismiss, headline = AtlasHeadline.Sub)
                 if (people.isEmpty()) {
                     Text("No other named people yet", Modifier.padding(24.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -793,7 +794,7 @@ internal fun HiddenPeopleScreen(
     val visiblePeople = scopedNamedMatches(people, searchText) { it.name }
     // AtlasGalleryHeader already clears the status bar here (People's own inset).
     Column(Modifier.fillMaxSize().background(DeepBg).testTag("atlas-people-hidden")) {
-        AtlasGalleryHeader(title = "Hidden", onBack = onBack,
+        AtlasGalleryHeader(title = "Hidden", onBack = onBack, headline = AtlasHeadline.Sub,
             actions = {
             AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                 historyScope = SearchHistoryScope.PEOPLE,
