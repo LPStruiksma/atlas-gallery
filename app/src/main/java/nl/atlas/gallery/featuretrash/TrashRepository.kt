@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.util.Log
 import androidx.annotation.RequiresApi
 
 /**
@@ -24,7 +25,9 @@ data class TrashItem(
     /** DATE_EXPIRES in epoch seconds; null when the provider gives none. */
     val expiresAtSeconds: Long?,
     val width: Int,
-    val height: Int
+    val height: Int,
+    /** Video length in ms from MediaStore; null for photos or when unknown. */
+    val durationMs: Long? = null
 )
 
 sealed interface TrashLoad {
@@ -33,7 +36,8 @@ sealed interface TrashLoad {
     data object Empty : TrashLoad
     /** [limited]: partial media access, so other items in Trash may not show. */
     data class Items(val items: List<TrashItem>, val limited: Boolean) : TrashLoad
-    data object Error : TrashLoad
+    /** [reason]: the provider's own exception text, kept whole (raw diagnostics rule). */
+    data class Error(val reason: String) : TrashLoad
 }
 
 enum class TrashOp { RESTORE, DELETE_FOREVER }
@@ -92,19 +96,70 @@ object TrashPlan {
      * Truthful outcome copy. [done]: items the provider confirms; [remaining]:
      * frozen items not done (includes skipped/changed and later batches).
      */
-    fun outcome(op: TrashOp, cancelled: Boolean, done: Int, remaining: Int, skipped: Int): String {
-        val verb = if (op == TrashOp.RESTORE) "Restored" else "Deleted forever"
+    fun outcome(
+        op: TrashOp,
+        cancelled: Boolean,
+        done: Int,
+        remaining: Int,
+        skipped: Int,
+        /** The real reason the provider or Android gave, shown whole when items remain. */
+        reason: String? = null
+    ): String {
         if (done == 0 && cancelled) return "Cancelled. Everything is still in Trash."
         val parts = mutableListOf<String>()
-        parts += if (done == 0) "Nothing changed." else "$verb ${items(done)}."
-        if (skipped > 0) parts += "${items(skipped)} changed outside Atlas and were left alone."
+        parts += when {
+            done == 0 -> "Nothing changed."
+            op == TrashOp.RESTORE -> "$done restored."
+            else -> "$done deleted forever."
+        }
+        if (skipped > 0) parts += "${items(skipped)} changed outside Atlas and " +
+            (if (skipped == 1) "was" else "were") + " left alone."
         if (cancelled) parts += "Cancelled."
-        if (remaining > 0) parts += "${items(remaining)} still in Trash."
+        if (remaining > 0) parts += "${items(remaining)} still in Trash" +
+            (reason?.takeIf { it.isNotBlank() }?.let { ": $it." } ?: ".")
         return parts.joinToString(" ")
+    }
+
+    /** "Restore again, 2 items": retries only what this run left in Trash. */
+    fun againLabel(op: TrashOp, count: Int) =
+        (if (op == TrashOp.RESTORE) "Restore again, " else "Delete forever again, ") + items(count)
+
+    /** Section line under an expiry title: "2 photos and 1 video". */
+    fun kindsLabel(photos: Int, videos: Int): String {
+        fun n(c: Int, one: String) = if (c == 1) "1 $one" else "$c ${one}s"
+        return when {
+            photos > 0 && videos > 0 -> "${n(photos, "photo")} and ${n(videos, "video")}"
+            videos > 0 -> n(videos, "video")
+            else -> n(photos, "photo")
+        }
+    }
+
+    /**
+     * Sections newest trashed first, each titled by its real expiry
+     * ([expiryLabel]); items without a usable date form one
+     * "Deletion date unavailable" section at the end. Order inside is kept.
+     */
+    fun <T> sections(items: List<T>, expiresAt: (T) -> Long?, nowSeconds: Long): List<Pair<String, List<T>>> {
+        val (known, unknown) = items.partition { (expiresAt(it) ?: 0L) > nowSeconds }
+        val groups = LinkedHashMap<String, MutableList<T>>()
+        known.forEach { groups.getOrPut(expiryLabel(expiresAt(it), nowSeconds)) { mutableListOf() } += it }
+        if (unknown.isNotEmpty()) groups.getOrPut(expiryLabel(null, nowSeconds)) { mutableListOf() } += unknown
+        return groups.map { (k, v) -> k to v.toList() }
+    }
+
+    /** Video badge text: 0:38, 12:05, 1:02:03. */
+    fun durationLabel(ms: Long): String {
+        val total = ms / 1000
+        val h = total / 3600
+        val m = (total % 3600) / 60
+        val sec = total % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
     }
 
     fun emptyLabel(count: Int) = "Empty Trash, ${items(count)}"
 }
+
+private const val TAG = "AtlasTrash"
 
 class TrashRepository(private val context: Context) {
     private val resolver: ContentResolver get() = context.contentResolver
@@ -142,9 +197,11 @@ class TrashRepository(private val context: Context) {
         val projection = arrayOf(
             MediaStore.MediaColumns._ID, MediaStore.Files.FileColumns.MEDIA_TYPE,
             MediaStore.MediaColumns.DATE_EXPIRES, MediaStore.MediaColumns.WIDTH,
-            MediaStore.MediaColumns.HEIGHT, MediaStore.MediaColumns.IS_TRASHED)
+            MediaStore.MediaColumns.HEIGHT, MediaStore.MediaColumns.IS_TRASHED,
+            MediaStore.MediaColumns.DURATION)
         val cursor = resolver.query(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL),
-            projection, args, null) ?: return TrashLoad.Error
+            projection, args, null)
+            ?: return TrashLoad.Error("MediaStore returned no cursor for the trashed-items query")
         cursor.use { c ->
             val id = c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
             val type = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns.MEDIA_TYPE)
@@ -152,19 +209,22 @@ class TrashRepository(private val context: Context) {
             val w = c.getColumnIndexOrThrow(MediaStore.MediaColumns.WIDTH)
             val h = c.getColumnIndexOrThrow(MediaStore.MediaColumns.HEIGHT)
             val trashed = c.getColumnIndexOrThrow(MediaStore.MediaColumns.IS_TRASHED)
+            val duration = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DURATION)
             while (c.moveToNext()) {
                 if (c.getInt(trashed) == 0) continue
                 val video = c.getInt(type) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
                 val rowId = c.getLong(id)
                 out += TrashItem(itemUri(rowId, video).toString(), rowId, video,
                     if (c.isNull(exp)) null else c.getLong(exp).takeIf { it > 0L },
-                    c.getInt(w), c.getInt(h))
+                    c.getInt(w), c.getInt(h),
+                    if (video && !c.isNull(duration)) c.getLong(duration).takeIf { it > 0L } else null)
             }
         }
         val limited = limitedAccess()
         if (out.isEmpty() && !limited) TrashLoad.Empty else TrashLoad.Items(out, limited)
-    } catch (_: RuntimeException) {
-        TrashLoad.Error
+    } catch (e: RuntimeException) {
+        Log.w(TAG, "Trash query failed", e)
+        TrashLoad.Error(e.toString())
     }
 
     /** Requery each frozen URI right now: grant, identity and trashed state. Off main thread. */
@@ -186,9 +246,9 @@ class TrashRepository(private val context: Context) {
                     else -> TrashRowState.ACTIVE
                 }
             } ?: TrashRowState.UNREADABLE
-        } catch (_: SecurityException) {
-            TrashRowState.UNREADABLE
-        } catch (_: RuntimeException) {
+        } catch (e: RuntimeException) {
+            // SecurityException included: the grant no longer covers this row.
+            Log.w(TAG, "Trash requery failed for $s", e)
             TrashRowState.UNREADABLE
         }
     }

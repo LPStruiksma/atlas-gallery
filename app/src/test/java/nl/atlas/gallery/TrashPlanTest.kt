@@ -66,14 +66,37 @@ class TrashPlanTest {
     @Test fun outcomeCopyCoversCancelPartialAndRemainder() {
         assertEquals("Cancelled. Everything is still in Trash.",
             TrashPlan.outcome(TrashOp.DELETE_FOREVER, cancelled = true, done = 0, remaining = 5, skipped = 0))
-        assertEquals("Restored 2 items. Cancelled. 3 items still in Trash.",
+        assertEquals("2 restored. Cancelled. 3 items still in Trash.",
             TrashPlan.outcome(TrashOp.RESTORE, cancelled = true, done = 2, remaining = 3, skipped = 0))
-        assertEquals("Deleted forever 1 item. 1 item changed outside Atlas and were left alone.",
+        assertEquals("1 deleted forever. 1 item changed outside Atlas and was left alone.",
             TrashPlan.outcome(TrashOp.DELETE_FOREVER, false, done = 1, remaining = 0, skipped = 1))
-        assertEquals("Restored 2000 items. 500 items still in Trash.",
+        assertEquals("2000 restored. 500 items still in Trash.",
             TrashPlan.outcome(TrashOp.RESTORE, false, done = 2000, remaining = 500, skipped = 0))
         assertEquals("Nothing changed. 1 item still in Trash.",
             TrashPlan.outcome(TrashOp.RESTORE, false, done = 0, remaining = 1, skipped = 0))
+        // The provider's own reason is kept whole, never a generic label.
+        assertEquals("3 restored. 2 items still in Trash: android.os.ParcelableException: unable to update row.",
+            TrashPlan.outcome(TrashOp.RESTORE, false, 3, 2, 0,
+                reason = "android.os.ParcelableException: unable to update row"))
+        assertEquals("Restore again, 2 items", TrashPlan.againLabel(TrashOp.RESTORE, 2))
+        assertEquals("Delete forever again, 1 item", TrashPlan.againLabel(TrashOp.DELETE_FOREVER, 1))
+    }
+
+    @Test fun sectionsFollowRealExpiryNewestFirstWithUnknownLast() {
+        val now = 1_000_000L
+        val day = 86_400L
+        data class R(val id: Int, val exp: Long?)
+        val rows = listOf(R(1, now + 29 * day), R(2, null), R(3, now + 29 * day - 10),
+            R(4, now + 3 * day), R(5, now - 1))
+        val got = TrashPlan.sections(rows, { it.exp }, now)
+        assertEquals(listOf("Deleted for good in 29 days", "Deleted for good in 3 days",
+            "Deletion date unavailable"), got.map { it.first })
+        assertEquals(listOf(listOf(1, 3), listOf(4), listOf(2, 5)), got.map { s -> s.second.map { it.id } })
+        assertEquals("2 photos and 1 video", TrashPlan.kindsLabel(2, 1))
+        assertEquals("1 photo", TrashPlan.kindsLabel(1, 0))
+        assertEquals("3 videos", TrashPlan.kindsLabel(0, 3))
+        assertEquals("0:38", TrashPlan.durationLabel(38_400))
+        assertEquals("1:02:03", TrashPlan.durationLabel(3_723_000))
     }
 
     @Test fun emptyButtonNamesTheExactCount() {

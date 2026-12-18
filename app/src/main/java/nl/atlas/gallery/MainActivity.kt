@@ -1990,6 +1990,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var hiddenOpen by navFlags.hiddenOpen
     // TRASH-1 (#1188): Android's Trash screen (API 30+ only).
     var trashOpen by rememberSaveable { mutableStateOf(false) }
+    var trashOwnBar by remember { mutableStateOf(false) }
     val trashSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
     // The viewer's result host is created later; Undo from the viewer reports there.
     val viewerAlbumResultsHolder = remember { mutableStateOf<SelectionResultMessages?>(null) }
@@ -5931,7 +5932,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         SelectionMoreAction("Hide", "atlas-selection-hide") { hideBatch() }
                     )
                 )
-            } else {
+            } else if (!(trashOpen && trashOwnBar && tab == 1)) {
+                // TRASH-1 (#1188): Trash's own Restore / Delete forever bar (selection, preview) takes the slab's place.
                 AtlasGalleryNavigation(
                 // NAV-1: the place the shown entry belongs to (a Collections
                 // album lights Collections, not Pictures).
@@ -5965,6 +5967,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     hideAlbumsOpen = false
                     hiddenOpen = false
                     trashOpen = false
+                    trashOwnBar = false
                     personFilter = null
                     nativePersonAlbum = null
                     hiddenPeopleOpen = false
@@ -6868,8 +6871,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     }
                     tab == 1 && trashOpen && trashSupported -> {
                         TrashScreen(
-                            onClose = { trashOpen = false },
+                            onClose = { trashOpen = false; trashOwnBar = false },
+                            onOwnBarChange = { trashOwnBar = it },
                             onChanged = { vm.refresh() },
+                            onChooseMore = { permissionLauncher.launch(necessaryPermissions()) },
+                            refreshSignal = grants,
                             tileRenderer = { item, modifier ->
                                 MediaPreview(item.asPreviewRecord(), modifier, ContentScale.Crop, 256)
                             },

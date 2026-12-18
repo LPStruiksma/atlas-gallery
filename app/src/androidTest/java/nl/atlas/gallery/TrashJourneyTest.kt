@@ -1,32 +1,36 @@
 package nl.atlas.gallery
 
+import android.accessibilityservice.AccessibilityService
 import android.content.ContentValues
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.longClick
 import androidx.compose.ui.graphics.Color as UiColor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.featuretrash.TrashLoad
 import nl.atlas.gallery.featuretrash.TrashOp
 import nl.atlas.gallery.featuretrash.TrashPlan
 import nl.atlas.gallery.featuretrash.TrashRepository
 import nl.atlas.gallery.featuretrash.TrashRowState
 import nl.atlas.gallery.featuretrash.TrashScreen
+import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.exists
+import nl.atlas.gallery.testkit.tap
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,33 +39,39 @@ import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import java.util.UUID
 
 /**
  * TRASH-1 (#1188) synthetic emulator journey. Only Atlas-owned synthetic rows
- * (a photo, a "video"-collection row and an active sentinel) are created and all
- * are removed afterwards. Native consent approval is NOT driven here (Android's
- * dialog cannot be approved from a test without UiAutomator); this test proves
- * cancel for both consent types, provider-side revalidation and the Trash states.
- * Physical-device behaviour and other-app ownership remain unverified.
+ * (photos and an active sentinel) are created and all are removed afterwards.
+ * It drives Android's own MediaProvider consent both ways (Deny/Back and Allow),
+ * so the counts on screen come from the provider requery, not from the dialog:
+ * cancelled restore and Empty leave everything trashed; an allowed restore makes
+ * the row active again; an allowed Delete forever removes it. The active sentinel
+ * is never touched. Evidence: ui-evidence/trash-1188-*.png (S24+ portrait, light).
+ * Other-app ownership, grant transitions and physical devices remain unverified.
  */
 @RunWith(AndroidJUnit4::class)
 class TrashJourneyTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(compose)
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val resolver = context.contentResolver
     private val created = mutableListOf<Uri>()
     private val nonce = UUID.randomUUID().toString().take(8)
 
-    @Before fun emulatorApi30Only() {
-        assumeTrue("Synthetic Trash journey is emulator only",
-            Build.HARDWARE.contains("ranchu", true) || Build.HARDWARE.contains("goldfish", true))
+    @Before fun api30Only() {
         assumeTrue("Trash screen needs API 30+", Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
     }
 
     @After fun cleanup() {
-        created.forEach { runCatching { resolver.delete(it, null, null) } }
+        created.forEach { uri ->
+            // A row deleted forever by the test is already gone; anything else must clean up.
+            runCatching { resolver.delete(uri, null, null) }
+                .onFailure { android.util.Log.w("AtlasTrash", "cleanup $uri", it) }
+        }
     }
 
     private fun insertPhoto(label: String): Uri {
@@ -97,13 +107,13 @@ class TrashJourneyTest {
         val older = insertPhoto("older")
         val newer = insertPhoto("newer")
         setTrashed(older, true)
-        Thread.sleep(1_100) // DATE_EXPIRES has second resolution
         setTrashed(newer, true)
 
         val load = repo.load()
         assertTrue("got $load", load is TrashLoad.Items)
         val uris = (load as TrashLoad.Items).items.map { it.uri }
         assertFalse("active sentinel listed", sentinel.toString() in uris)
+        // Newest trashed first: a later DATE_EXPIRES, or the same second and the later _ID.
         val ours = uris.filter { it == older.toString() || it == newer.toString() }
         assertEquals(listOf(newer.toString(), older.toString()), ours)
         load.items.filter { it.uri in ours }.forEach {
@@ -121,70 +131,166 @@ class TrashJourneyTest {
         assertEquals(listOf(newer.toString()),
             TrashPlan.submittable(listOf(older.toString(), newer.toString(), sentinel.toString()), states))
 
-        // Both consent requests can be built for the exact frozen set (not launched here).
-        repo.request(TrashOp.RESTORE, listOf(newer.toString())).cancelSafely()
-        repo.request(TrashOp.DELETE_FOREVER, listOf(newer.toString())).cancelSafely()
-
         // A >2,000 plan is split, each batch needs its own consent, nothing dropped.
         val big = TrashPlan.freeze((1L..2_345L).map { "content://media/external/images/media/$it" } +
             newer.toString() + newer.toString())
         assertEquals(listOf(2_000, 346), TrashPlan.batches(big).map { it.size })
     }
 
-    private fun android.app.PendingIntent.cancelSafely() = runCatching { cancel() }
-
     private fun setScreen() = compose.setContent {
-        TrashScreen(onClose = {}, onChanged = {},
-            tileRenderer = { _, m -> androidx.compose.foundation.layout.Box(m.background(UiColor(0xFF2639C9))) },
-            previewRenderer = { _, m -> androidx.compose.foundation.layout.Box(m.background(UiColor(0xFF2639C9))) })
+        AtlasGalleryTheme(dark = false) {
+            // Real provider rows, narrowed to this test's own (a CI emulator may hold others).
+            TrashScreen(onClose = {}, onChanged = {},
+                loader = {
+                    when (val l = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        TrashRepository(context).load()
+                    }) {
+                        is TrashLoad.Items -> TrashLoad.Items(
+                            l.items.filter { item -> created.any { it.toString() == item.uri } }, l.limited)
+                        else -> l
+                    }
+                },
+                tileRenderer = { _, m -> Box(m.background(UiColor(0xFF2639C9))) },
+                previewRenderer = { _, m -> Box(m.background(UiColor(0xFF2639C9))) })
+        }
     }
 
-    private fun cancelNativeDialog() {
-        // Wait for Android's consent dialog, then press Back on it (cancel).
-        Thread.sleep(2_000)
-        InstrumentationRegistry.getInstrumentation().uiAutomation
-            .executeShellCommand("input keyevent KEYCODE_BACK").close()
+    private fun tiles() = compose.onAllNodesWithTag("atlas-trash-tile").fetchSemanticsNodes().size
+
+    private fun evidence(state: String) = saveUiEvidence("trash-1188-light-$state.png")
+
+    /** Android's MediaProvider consent window, once it is on screen. */
+    private fun consentRoot(): AccessibilityNodeInfo? {
+        clearSystemAnrDialogs()
+        val automation = interactiveUiAutomation()
+        val roots = runCatching { automation.windows.mapNotNull { it.root } }.getOrDefault(emptyList()) +
+            listOfNotNull(runCatching { automation.rootInActiveWindow }.getOrNull())
+        return roots.firstOrNull {
+            it.packageName?.toString()?.startsWith("com.android.providers.media") == true &&
+                button(it) { label -> label.equals("Allow", true) || label.startsWith("Allow ", true) } != null
+        }
     }
 
-    @Test fun gridSelectionPreviewAndCancelledConsentKeepEverythingInTrash() {
+    private fun awaitConsent(what: String): AccessibilityNodeInfo {
+        var root: AccessibilityNodeInfo? = null
+        compose.awaitThat("Android's $what consent dialog", 60_000L) { consentRoot()?.also { root = it } != null }
+        return root!!
+    }
+
+    private fun deny(root: AccessibilityNodeInfo) {
+        val deny = button(root) { it.equals("Deny", true) || it.equals("Cancel", true) }
+        if (deny == null || !deny.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            // Back on Android's dialog is the same RESULT_CANCELED.
+            interactiveUiAutomation().performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+        }
+        compose.awaitThat("the consent dialog to close") { consentRoot() == null }
+    }
+
+    private fun allow(root: AccessibilityNodeInfo) {
+        val allow = requireNotNull(button(root) { it.equals("Allow", true) || it.startsWith("Allow ", true) }) {
+            "MediaProvider consent has no Allow button; texts=${texts(root)}"
+        }
+        check(allow.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { "Allow click refused; texts=${texts(root)}" }
+        compose.awaitThat("the consent dialog to close") { consentRoot() == null }
+    }
+
+    private fun awaitMessage(text: String) = compose.awaitThat("Trash to say: $text", 30_000L) {
+        compose.exists(hasTestTag("atlas-trash-message") and hasText(text))
+    }
+
+    @Test fun cancelledConsentKeepsEverythingAndAllowedConsentIsCountedFromTheProvider() {
         val sentinel = insertPhoto("sentinel")
         val a = insertPhoto("a")
         val b = insertPhoto("b")
         setTrashed(a, true); setTrashed(b, true)
         setScreen()
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag("atlas-trash-tile").fetchSemanticsNodes().isNotEmpty() }
-        val count = compose.onAllNodesWithTag("atlas-trash-tile").fetchSemanticsNodes().size
-        compose.onNodeWithText(TrashPlan.emptyLabel(count)).assertIsDisplayed()
+        compose.awaitThat("the two trashed tiles") { tiles() == 2 }
+        val count = 2
+        compose.awaitThat("Empty names the visible count") {
+            compose.exists(hasTestTag("atlas-trash-empty-action") and hasText(TrashPlan.emptyLabel(count)))
+        }
+        evidence("few")
 
         // Preview and safe back.
-        compose.onAllNodesWithTag("atlas-trash-tile")[0].performClick()
-        compose.onNodeWithTag("atlas-trash-preview").assertIsDisplayed()
+        compose.tap(hasTestTag("atlas-trash-tile")) { compose.exists(hasTestTag("atlas-trash-preview")) }
+        evidence("preview")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        compose.onNodeWithTag("atlas-trash-grid").assertIsDisplayed()
+        compose.awaitThat("the grid after Back") { compose.exists(hasTestTag("atlas-trash-grid")) }
 
-        // Selection: held sphere, count in the head, Restore and Delete forever.
+        // Selection: cross, count in the head, Restore and Delete forever.
         compose.onAllNodesWithTag("atlas-trash-tile")[0].performTouchInput { longClick() }
-        compose.onNodeWithText("1 selected").assertIsDisplayed()
-        compose.onNodeWithTag("atlas-trash-actions").assertIsDisplayed()
+        compose.awaitThat("1 selected") { compose.exists(hasText("1 selected")) }
+        compose.awaitThat("the selection bar") { compose.exists(hasTestTag("atlas-trash-actions")) }
+        evidence("selected")
 
         // Restore consent cancelled.
-        compose.onNodeWithTag("atlas-trash-restore").performClick()
-        cancelNativeDialog()
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag("atlas-trash-message").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Cancelled. Everything is still in Trash.").assertIsDisplayed()
+        compose.tap(hasTestTag("atlas-trash-restore"))
+        val restoreDialog = awaitConsent("restore")
+        evidence("restore-consent")
+        deny(restoreDialog)
+        awaitMessage("Cancelled. Everything is still in Trash.")
 
-        // Delete-forever consent cancelled (Empty, frozen at the tap).
+        // Empty, frozen at the tap, cancelled at Android's delete consent.
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        compose.onNodeWithTag("atlas-trash-empty-action").performClick()
-        cancelNativeDialog()
-        compose.waitForIdle()
-        Thread.sleep(1_000)
-        compose.onNodeWithText("Cancelled. Everything is still in Trash.").assertIsDisplayed()
-
-        val states = TrashRepository(context).states(listOf(a.toString(), b.toString(), sentinel.toString()))
+        compose.awaitThat("selection cleared") { !compose.exists(hasTestTag("atlas-trash-actions")) }
+        compose.tap(hasTestTag("atlas-trash-empty-action"))
+        val emptyDialog = awaitConsent("delete forever")
+        evidence("empty-consent")
+        deny(emptyDialog)
+        awaitMessage("Cancelled. Everything is still in Trash.")
+        evidence("cancelled")
+        var states = TrashRepository(context).states(listOf(a.toString(), b.toString(), sentinel.toString()))
         assertEquals(TrashRowState.TRASHED, states[a.toString()])
         assertEquals(TrashRowState.TRASHED, states[b.toString()])
         assertEquals(TrashRowState.ACTIVE, states[sentinel.toString()])
-        compose.onAllNodesWithTag("atlas-trash-tile").assertCountEquals(count)
+        assertEquals(count, tiles())
+
+        // Allowed restore of one item: the provider says it is active again.
+        compose.onAllNodesWithTag("atlas-trash-tile")[0].performTouchInput { longClick() }
+        compose.awaitThat("1 selected") { compose.exists(hasText("1 selected")) }
+        compose.tap(hasTestTag("atlas-trash-restore"))
+        allow(awaitConsent("restore"))
+        awaitMessage("1 restored.")
+        compose.awaitThat("one tile fewer") { tiles() == count - 1 }
+        evidence("restored")
+        states = TrashRepository(context).states(listOf(a.toString(), b.toString(), sentinel.toString()))
+        val restored = listOf(a, b).single { states[it.toString()] == TrashRowState.ACTIVE }
+        val left = listOf(a, b).single { it != restored }
+        assertEquals(TrashRowState.TRASHED, states[left.toString()])
+        assertEquals(TrashRowState.ACTIVE, states[sentinel.toString()])
+
+        // Allowed Delete forever from the preview: the provider no longer has the row.
+        compose.awaitThat("the remaining tile") { tiles() == count - 1 }
+        compose.tap(hasTestTag("atlas-trash-tile")) { compose.exists(hasTestTag("atlas-trash-preview")) }
+        compose.tap(hasTestTag("atlas-trash-preview-delete"))
+        allow(awaitConsent("delete forever"))
+        compose.awaitThat("the deleted row to leave the grid", 30_000L) {
+            compose.exists(hasTestTag("atlas-trash-message")) && tiles() == 0
+        }
+        evidence("deleted")
+        val after = TrashRepository(context).states(listOf(left.toString(), sentinel.toString()))
+        assertEquals(TrashRowState.MISSING, after[left.toString()])
+        assertEquals(TrashRowState.ACTIVE, after[sentinel.toString()])
+    }
+
+    private fun button(root: AccessibilityNodeInfo, accept: (String) -> Boolean): AccessibilityNodeInfo? {
+        fun walk(node: AccessibilityNodeInfo?, depth: Int): AccessibilityNodeInfo? {
+            if (node == null || depth > 30) return null
+            val label = node.text?.toString()?.trim()
+            if (label != null && accept(label)) {
+                generateSequence(node) { it.parent }.take(4).firstOrNull { it.isClickable }?.let { return it }
+            }
+            return (0 until node.childCount).firstNotNullOfOrNull { walk(node.getChild(it), depth + 1) }
+        }
+        return walk(root, 0)
+    }
+
+    private fun texts(node: AccessibilityNodeInfo?, out: MutableSet<String> = LinkedHashSet(),
+        depth: Int = 0): Set<String> {
+        if (node == null || depth > 30 || out.size > 60) return out
+        listOfNotNull(node.text, node.contentDescription).map { it.toString().trim().take(80) }
+            .filter { it.isNotEmpty() }.forEach { out += it }
+        for (i in 0 until node.childCount) texts(node.getChild(i), out, depth + 1)
+        return out
     }
 }
