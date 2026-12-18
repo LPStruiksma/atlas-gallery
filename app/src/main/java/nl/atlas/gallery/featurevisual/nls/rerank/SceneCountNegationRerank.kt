@@ -57,29 +57,37 @@ object SceneCountNegationRerank {
     /** [semantic] is never overwritten by the evidence-based [score]. */
     data class Ranked(val id: String, val semantic: Float, val score: Float)
 
-    // Every pattern is compiled with (?U): java.util.regex treats \b and \w as
-    // ASCII-only by default, so "\béén" never matched (no boundary before 'é').
+    // Word boundaries are spelled out (see [words]): java.util.regex treats \b as
+    // ASCII-only by default, so "\béén" never matched (no boundary before 'é'),
+    // and Android's ICU regex rejects the (?U) flag that would fix it on the JVM
+    // (PatternSyntaxException on the emulator, PR #2083).
+    private const val WORD_CHAR = """[\p{L}\p{M}\p{Nd}_]"""
+    private const val BOUNDARY = """(?:(?<!$WORD_CHAR)(?=$WORD_CHAR)|(?<=$WORD_CHAR)(?!$WORD_CHAR))"""
+
+    /** A Unicode-aware `\b` that compiles the same on the JVM and on Android (ICU). */
+    private fun words(pattern: String) = Regex(pattern.replace("""\b""", BOUNDARY))
+
     /** "Eén" (sentence-initial capital) lowercases to "eén", not "één". */
-    private val stressedOne = Regex("""(?U)\b(?:eén|éen)\b""")
-    private val negative = Regex(
-        """(?U)\b(?:without|with no|no|zonder|geen)\s+([\p{L}\p{M}\d\s-]+?)(?=\s+(?:in|on|at|op|bij|met|while|maar|die|dat)\b|[,.!?;:]|$)"""
+    private val stressedOne = words("""\b(?:eén|éen)\b""")
+    private val negative = words(
+        """\b(?:without|with no|no|zonder|geen)\s+([\p{L}\p{M}\d\s-]+?)(?=\s+(?:in|on|at|op|bij|met|while|maar|die|dat)\b|[,.!?;:]|$)"""
     )
-    private val genericPeople = Regex("""(?U)^(?:(?:any|enige)\s+)?(?:people|persons|mensen|personen)$""")
-    private val emptyScene = Regex(
-        """(?U)\b(?:empty|deserted|leeg|lege)\s+(?:beach|church|street|room|strand|kerk|straat|kamer)\b"""
+    private val genericPeople = words("""^(?:(?:any|enige)\s+)?(?:people|persons|mensen|personen)$""")
+    private val emptyScene = words(
+        """\b(?:empty|deserted|leeg|lege)\s+(?:beach|church|street|room|strand|kerk|straat|kamer)\b"""
     )
-    private val quantity = Regex(
-        """(?U)\b(?:(at least|ten minste|minstens)\s+)?(one|two|three|four|1|2|3|4|een|één|twee|drie|vier)\s+(?:[\p{L}]+\s+){0,2}(?:people|persons|person|men|man|women|woman|mensen|personen|persoon|mannen|man|vrouwen|vrouw)\b"""
+    private val quantity = words(
+        """\b(?:(at least|ten minste|minstens)\s+)?(one|two|three|four|1|2|3|4|een|één|twee|drie|vier)\s+(?:[\p{L}]+\s+){0,2}(?:people|persons|person|men|man|women|woman|mensen|personen|persoon|mannen|man|vrouwen|vrouw)\b"""
     )
-    private val singleton = Regex(
-        """(?U)\b(?:a single|single|an|a|een enkele|één|een)\s+(?:person|persoon|man|woman|vrouw|bride|bruid)\b"""
+    private val singleton = words(
+        """\b(?:a single|single|an|a|een enkele|één|een)\s+(?:person|persoon|man|woman|vrouw|bride|bruid)\b"""
     )
-    private val individual = Regex(
-        """(?U)\b(?:a|an|een|één)\s+(?:(?:young|old|jonge|oude)\s+)?(?:man|woman|person|persoon|vrouw|bride|bruid)\b"""
+    private val individual = words(
+        """\b(?:a|an|een|één)\s+(?:(?:young|old|jonge|oude)\s+)?(?:man|woman|person|persoon|vrouw|bride|bruid)\b"""
     )
-    private val crowd = Regex("""(?U)\b(?:crowd|crowded|menigte|mensenmassa)\b""")
-    private val singleActor = Regex("""(?U)\b(?:someone|somebody|iemand)\b""")
-    private val couple = Regex("""(?U)\b(?:a couple|een stel)\b""")
+    private val crowd = words("""\b(?:crowd|crowded|menigte|mensenmassa)\b""")
+    private val singleActor = words("""\b(?:someone|somebody|iemand)\b""")
+    private val couple = words("""\b(?:a couple|een stel)\b""")
     private val numbers = mapOf(
         "one" to 1, "1" to 1, "een" to 1, "één" to 1,
         "two" to 2, "2" to 2, "twee" to 2,
