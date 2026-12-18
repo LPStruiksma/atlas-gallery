@@ -219,8 +219,11 @@ abstract class Share1aLocationJourney(
         compose.awaitThat("Cancel closes the sheet", 10_000L) { !sheetOpen() }
     }
 
+    // ATLAS inserted the fixture, so it owns the row and MediaStore never redacts it for ATLAS.
+    // No ACCESS_MEDIA_LOCATION grant: it would stick for the rest of the shard and break
+    // ViewerGpsRedactionTest's premise, and revoking it kills the instrumented process.
     private fun readOriginal(context: Context, uri: Uri): ByteArray =
-        requireNotNull(context.contentResolver.openInputStream(MediaStore.setRequireOriginal(uri))) { "original $uri" }
+        requireNotNull(context.contentResolver.openInputStream(uri)) { "original $uri" }
             .use { it.readBytes() }
 
     private fun exifLatLong(bytes: ByteArray): FloatArray? = runCatching {
@@ -252,8 +255,7 @@ internal class Share1aFixtures : TestRule {
         override fun evaluate() {
             val instrumentation = InstrumentationRegistry.getInstrumentation()
             val context = instrumentation.targetContext
-            listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO,
-                Manifest.permission.ACCESS_MEDIA_LOCATION).forEach {
+            listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO).forEach {
                 instrumentation.uiAutomation.grantRuntimePermission(context.packageName, it)
             }
             clearGalleryInventoryCacheForTest(context)
