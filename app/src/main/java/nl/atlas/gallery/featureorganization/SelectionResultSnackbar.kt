@@ -15,12 +15,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.testTag
@@ -208,6 +212,66 @@ fun SelectionResultSnackbarHost(messages: SelectionResultMessages, modifier: Mod
                     ) { Text(action.label) }
                 }
             }
+        }
+    }
+}
+
+
+/** A lower-priority, one-line hint in the existing result slot, never a second overlay. */
+@Composable
+fun GestureTipInSelectionSlot(
+    messages: SelectionResultMessages,
+    tip: String?,
+    onActuallyShown: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    onRetryLocation: () -> Unit = {}
+) {
+    if (messages.current != null) {
+        SelectionResultSnackbarHost(messages, modifier, onRetryLocation)
+        return
+    }
+    if (tip == null) return
+    // A composition pass alone is not proof that the shared slot was painted.
+    // Draw only updates the draw acknowledgement; the state callback runs from an effect.
+    var paintedGeneration by remember(tip) { mutableLongStateOf(0L) }
+    LaunchedEffect(paintedGeneration) {
+        if (paintedGeneration > 0L) onActuallyShown()
+    }
+    LaunchedEffect(tip) {
+        delay(4_000L)
+        onDismiss()
+    }
+    Box(
+        modifier.fillMaxWidth().padding(
+            start = SelectionResultSideMargin, end = SelectionResultSideMargin,
+            bottom = SelectionResultBarClearance),
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        Surface(
+            modifier = Modifier.widthIn(max = SelectionResultMaxWidth)
+                .drawWithContent {
+                    drawContent()
+                    if (paintedGeneration == 0L) paintedGeneration = 1L
+                }
+                .testTag("atlas-gesture-tip")
+                .clickable(onClick = onDismiss)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+            // The same Quiet Frame v3 mist surface as every other result in this slot.
+            shape = RoundedCornerShape(SelectionResultCornerRadius),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            tonalElevation = 0.dp,
+            shadowElevation = 3.dp
+        ) {
+            Text(
+                text = tip,
+                modifier = Modifier.heightIn(min = AtlasTokens.Spacing.MinimumTarget)
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                    .testTag("atlas-gesture-tip-text"),
+                style = MaterialTheme.typography.bodyLarge,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }
