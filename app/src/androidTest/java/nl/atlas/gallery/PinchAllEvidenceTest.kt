@@ -57,6 +57,7 @@ import nl.atlas.gallery.testkit.exists
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -152,6 +153,8 @@ class PinchAllPeopleEvidenceTest {
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(compose)
 
     @Before fun fresh() { clearStops() }
+    // Later tests in the shard open the real People and Albums: leave no stored size behind.
+    @After fun leaveNoStop() { clearStops() }
 
     private fun person(id: Long) = compose.onNodeWithTag("atlas-people-profile-$id")
     private fun grid() = compose.onNodeWithTag("atlas-people-home")
@@ -233,6 +236,8 @@ class PinchAllPeopleLandscapeEvidenceTest {
         RuleChain.outerRule(S24DisplayRule(landscape = true)).around(compose)
 
     @Before fun fresh() { clearStops() }
+    // Later tests in the shard open the real People and Albums: leave no stored size behind.
+    @After fun leaveNoStop() { clearStops() }
 
     @Test fun compactInLandscapeShowsTheFirstRowsNames() {
         var dark by mutableStateOf(false)
@@ -261,6 +266,8 @@ class PinchAllAlbumsEvidenceTest {
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(compose)
 
     @Before fun fresh() { clearStops() }
+    // Later tests in the shard open the real People and Albums: leave no stored size behind.
+    @After fun leaveNoStop() { clearStops() }
 
     private fun grid() = compose.onNodeWithTag("atlas-album-grid")
     private fun family() = compose.onNode(hasTestTag("atlas-album-card") and
