@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color as UiColor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performTouchInput
@@ -211,8 +212,9 @@ class TrashJourneyTest {
         }
         evidence("few")
 
-        // Preview and safe back.
-        compose.tap(hasTestTag("atlas-trash-tile")) { compose.exists(hasTestTag("atlas-trash-preview")) }
+        // Preview and safe back (two tiles: open the first).
+        compose.onAllNodesWithTag("atlas-trash-tile")[0].performTouchInput { click() }
+        compose.awaitThat("the preview") { compose.exists(hasTestTag("atlas-trash-preview")) }
         evidence("preview")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.awaitThat("the grid after Back") { compose.exists(hasTestTag("atlas-trash-grid")) }
