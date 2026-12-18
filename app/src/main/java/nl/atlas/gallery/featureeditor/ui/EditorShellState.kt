@@ -20,6 +20,8 @@ internal data class EditorShellState(
     val save: EditorSave = EditorSave.Idle,
     val dialog: EditorDialog = EditorDialog.None,
     val saveMenuOpen: Boolean = false,
+    /** The open tool panel (EDIT-15 onward); null shows the photo with only the tool tabs. */
+    val tool: EditorTool? = null,
 ) {
     val isDirty: Boolean get() = history?.isDirty == true
     val isBusy: Boolean get() = save is EditorSave.Saving || save == EditorSave.Reverting ||
@@ -54,6 +56,32 @@ internal data class EditorShellState(
         return copy(history = h.apply(op))
     }
 
+    /**
+     * A live, uncommitted change (a slider being dragged): it shows on the photo but is no
+     * history entry until [commitEdit], so one drag is one Undo step. Ignored while busy.
+     */
+    fun previewEdit(op: EditOperation): EditorShellState {
+        val h = history ?: return this
+        if (isBusy) return this
+        return copy(history = h.preview(op))
+    }
+
+    /** Turns the live change of [previewEdit] into one history entry. */
+    fun commitEdit(): EditorShellState {
+        val h = history ?: return this
+        return copy(history = h.commit())
+    }
+
+    /**
+     * Opens [tool]'s panel; selecting the open tool closes it. Tools whose panel has not merged
+     * yet ([EditorTool.available] false) stay closed.
+     */
+    fun selectTool(tool: EditorTool): EditorShellState = when {
+        !tool.available || open != EditorOpen.Ready -> this
+        this.tool == tool -> copy(tool = null, history = history?.commit())
+        else -> copy(tool = tool, history = history?.commit())
+    }
+
     fun undo() = if (!canUndo) this else copy(history = history!!.undo())
     fun redo() = if (!canRedo) this else copy(history = history!!.redo())
 
@@ -67,7 +95,7 @@ internal data class EditorShellState(
     fun openSaveMenu(open: Boolean) = copy(saveMenuOpen = open && canSaveCopy)
 
     fun startSave(mode: EditorSaveMode): EditorShellState =
-        if (!canSave) this else copy(save = EditorSave.Saving(mode), saveMenuOpen = false, history = history!!.setComparing(false))
+        if (!canSave) this else copy(save = EditorSave.Saving(mode), saveMenuOpen = false, history = history!!.commit().setComparing(false))
 
     fun saveFailed(mode: EditorSaveMode, why: SaveProblem = SaveProblem.FAILED) = copy(save = EditorSave.Failed(mode, why))
     /** EDIT-3 could not confirm whether an earlier copy request published a copy. */
@@ -136,12 +164,13 @@ internal enum class EditorDialog { None, Discard, Revert, RevertChangedOutside }
 
 /**
  * The tool categories of the EDIT-0 layout. Each stays a disabled tab until its panel unit
- * (M2 to M5, AI per EDIT-5) merges; no tab shows controls that do nothing.
+ * (M2 to M5, AI per EDIT-5) merges; no tab shows controls that do nothing. A panel unit sets its
+ * entry's [available] and adds its panel to the host's tool slot; the shell needs no other change.
  */
-internal enum class EditorTool(val label: String, val tag: String) {
+internal enum class EditorTool(val label: String, val tag: String, val available: Boolean = false) {
     TRANSFORM("Transform", "transform"),
     ADJUST("Adjust", "adjust"),
-    FILTERS("Filters", "filters"),
+    FILTERS("Filters", "filters", available = true), // EDIT-15 (#916)
     DECORATE("Decorate", "decorate"),
     AI("AI", "ai"),
 }
