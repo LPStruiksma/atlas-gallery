@@ -106,12 +106,19 @@ private fun clearStops() = InstrumentationRegistry.getInstrumentation().targetCo
 private fun storedStop(screen: String): Int = InstrumentationRegistry.getInstrumentation().targetContext
     .getSharedPreferences(TILE_DENSITY_PREFS, Context.MODE_PRIVATE).getInt(screen, -1)
 
-/** Two fingers closing (in) or spreading (out) around [centre], in the node's own coordinates. */
+/**
+ * Two fingers closing (in) or spreading (out) around [centre], in the node's own
+ * coordinates. Vertical, and every point kept inside the node: a finger placed
+ * outside the window is never delivered (CI: a spread over a left-column tile
+ * started at negative x and no pinch arrived).
+ */
 private fun SemanticsNodeInteraction.pinchAt(centre: Offset, inward: Boolean) = performTouchInput {
-    val far = Offset(width * 0.3f, 0f)
-    val near = Offset(width * 0.08f, 0f)
+    val far = Offset(0f, width * 0.22f)
+    val near = Offset(0f, width * 0.06f)
     val (from, to) = if (inward) far to near else near to far
-    pinch(centre - from, centre - to, centre + from, centre + to, durationMillis = 500)
+    fun inside(p: Offset) = Offset(p.x.coerceIn(2f, width - 2f), p.y.coerceIn(2f, height - 2f))
+    pinch(inside(centre - from), inside(centre - to), inside(centre + from), inside(centre + to),
+        durationMillis = 500)
 }
 
 private fun bounds(node: SemanticsNodeInteraction): Rect = node.fetchSemanticsNode().boundsInRoot
