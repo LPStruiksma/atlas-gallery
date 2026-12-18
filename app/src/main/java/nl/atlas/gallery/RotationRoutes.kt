@@ -57,6 +57,8 @@ internal class RotationRoutes {
         } == true
     val playback = ViewerRotationPlayback()
     val declutterReview = DeclutterReviewRetention()
+    /** TIDY-1C (#944): a deck Move awaiting Android's consent and the moves made from the deck. */
+    val declutterFiling = DeclutterFilingRetention()
 
     /** The viewer to reopen, or null when its grant or publication is no longer the one it was opened on. */
     fun restorableViewer(grants: GalleryMediaGrant, epoch: Long, showable: Boolean): ViewerRoute? =
