@@ -38,6 +38,7 @@ import nl.atlas.gallery.featurecuration.compare.compareDecisions
 import nl.atlas.gallery.featureorganization.AlbumTransferTarget
 import nl.atlas.gallery.featuredesign.AtlasConfirm
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.AtlasHeadline
 import nl.atlas.gallery.featuredesign.AtlasPageColor
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
@@ -125,6 +126,7 @@ internal fun DeclutterScreen(
                 ) {
                     AtlasGalleryHeader(
                         title = "Keep or delete",
+                        headline = AtlasHeadline.Sub,
                         onBack = onExit,
                         backDescription = "Back"
                     )
@@ -556,6 +558,7 @@ private fun DeclutterReviewScreen(
         AtlasGalleryHeader(
             title = if (reviewing) "Review your choices" else "Keep or delete, one by one",
             wrapTitle = true,
+            headline = AtlasHeadline.Sub,
             onBack = { requestLeave() },
             backDescription = "Back to Gallery",
             actions = {
