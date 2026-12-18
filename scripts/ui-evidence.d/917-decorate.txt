@@ -1,4 +1,4 @@
-# EDIT-16 (#917): Decorate panel on S24+ 1080x2340, synthetic photo: empty, handles light/dark, 200% font, keyboard light/dark, long layer list, focus, error.
+# EDIT-16 (#917): Decorate panel on S24+ 1080x2340, synthetic photo: empty, handles light/dark, 200% font, keyboard light/dark, long layer list, focus, error, and the panel inside the editor.
 decorate-917-empty-light
 decorate-917-handles-light
 decorate-917-handles-dark
@@ -8,3 +8,4 @@ decorate-917-keyboard-dark
 decorate-917-long-list-light
 decorate-917-focus-dark
 decorate-917-error-light
+decorate-917-in-editor-light

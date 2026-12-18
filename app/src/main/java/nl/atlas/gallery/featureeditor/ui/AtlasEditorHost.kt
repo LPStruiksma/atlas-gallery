@@ -21,6 +21,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.layout.ContentScale
+import nl.atlas.gallery.featureeditor.ui.panels.DecoratePanel
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -436,6 +440,13 @@ internal fun AtlasEditorHost(
                         commitPending = { state = state.commitEdit() },
                         picker = referencePicker,
                     )
+                    EditorTool.DECORATE -> if (h != null) DecoratePanel(
+                        history = h,
+                        onEdit = { ops -> state = state.editAll(ops) },
+                        onPreview = { op -> state = if (op == null) state.cancelEdit() else state.previewEdit(op) },
+                    ) {
+                        preview?.let { Image(it, "Photo being decorated", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
+                    }
                     else -> Unit
                 }
             },

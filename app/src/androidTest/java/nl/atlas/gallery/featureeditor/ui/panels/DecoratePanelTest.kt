@@ -57,6 +57,10 @@ import nl.atlas.gallery.featureeditor.overlay.StickerAssets
 import nl.atlas.gallery.featureeditor.overlay.StrokeLayer
 import nl.atlas.gallery.featureeditor.overlay.StrokeMode
 import nl.atlas.gallery.featureeditor.overlay.TextLayer
+import nl.atlas.gallery.featureeditor.ui.AtlasEditorScreen
+import nl.atlas.gallery.featureeditor.ui.EditorActions
+import nl.atlas.gallery.featureeditor.ui.EditorShellState
+import nl.atlas.gallery.featureeditor.ui.EditorTool
 import nl.atlas.gallery.saveUiEvidence
 import nl.atlas.gallery.testkit.KeyboardAfter
 import nl.atlas.gallery.testkit.KeyboardRule
@@ -351,5 +355,49 @@ class DecoratePanelTest {
         tap("decorate-error-retry")
         assertEquals(beforeError, overlays())
         assertNotEquals(true, compose.onAllNodesExist("decorate-error"))
+    }
+
+    /** The real shell: the Decorate tab opens this panel in the photo's place; one Undo reverts a Forward. */
+    @Test fun editorDecorateTabOpensPanelAndOneUndoRevertsAReorder() {
+        var shell by mutableStateOf(EditorShellState().opened(EditHistory.start(EditRecipe(srcW, srcH)), canRevertFile = false))
+        val actions = object : EditorActions {
+            override fun undo() { shell = shell.undo() }
+            override fun redo() { shell = shell.redo() }
+            override fun selectTool(tool: EditorTool) { shell = shell.selectTool(tool) }
+        }
+        compose.setContent {
+            AtlasGalleryTheme(dark = false) {
+                val h = shell.history
+                AtlasEditorScreen(shell, render(h!!).asImageBitmap(), actions, toolPanel = { tool ->
+                    if (tool == EditorTool.DECORATE) DecoratePanel(
+                        history = h, onEdit = { ops -> shell = shell.editAll(ops) },
+                        onPreview = { op -> shell = if (op == null) shell.cancelEdit() else shell.previewEdit(op) },
+                    ) { Image(render(h).asImageBitmap(), "Synthetic photo", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
+                })
+            }
+        }
+        compose.waitForIdle()
+        tap("atlas-editor-tool-decorate")
+        compose.onNodeWithTag("decorate-panel").assertExists()
+        compose.onNodeWithTag("atlas-editor-panel-decorate").assertExists()
+        assertTrue("one photo on screen", !compose.onAllNodesExist("atlas-editor-preview-area"))
+        compose.runOnIdle {
+            listOf("a" to 0.3, "b" to 0.7).forEach { (n, x) ->
+                shell = shell.edit(EditOperation.OverlayAdd("seed-$n", DecorationCodec.encode(
+                    EmojiLayer(DecorationPlacement("seed-layer-$n", x, 0.5), "⭐", 0.12))))
+            }
+        }
+        selectRow("seed-layer-a")
+        saveUiEvidence("decorate-917-in-editor-light.png") { compose.waitForIdle() }
+        fun order() = compose.runOnIdle { FoldedRecipe.of(shell.history!!.current).overlays.map { it.layerId } }
+        tap("decorate-forward")
+        assertEquals(listOf("seed-layer-b", "seed-layer-a"), order())
+        tap("atlas-editor-undo")
+        assertEquals(listOf("seed-layer-a", "seed-layer-b"), order())
+        tap("atlas-editor-redo")
+        assertEquals(listOf("seed-layer-b", "seed-layer-a"), order())
+        // Closing the tab brings the shell's own preview back.
+        tap("atlas-editor-tool-decorate")
+        compose.onNodeWithTag("atlas-editor-preview-area").assertExists()
     }
 }

@@ -22,6 +22,8 @@ internal data class EditorShellState(
     val saveMenuOpen: Boolean = false,
     /** The open tool panel (EDIT-15 onward); null shows the photo with only the tool tabs. */
     val tool: EditorTool? = null,
+    /** Multi-operation user actions from [editAll] (EDIT-16), so Undo and Redo move them as one step. */
+    val batches: List<EditBatch> = emptyList(),
 ) {
     val isDirty: Boolean get() = history?.isDirty == true
     val isBusy: Boolean get() = save is EditorSave.Saving || save == EditorSave.Reverting ||
@@ -57,6 +59,24 @@ internal data class EditorShellState(
     }
 
     /**
+     * One user action made of several operations (EDIT-16 Decorate: Forward/Back re-adds layers in
+     * their new order). All apply at once and one [undo] or [redo] moves the whole batch.
+     */
+    fun editAll(ops: List<EditOperation>): EditorShellState {
+        if (ops.size <= 1) return ops.firstOrNull()?.let(::edit) ?: this
+        val h = history ?: return this
+        if (isBusy) return this
+        val next = ops.fold(h) { acc, op -> acc.apply(op) }
+        return copy(history = next, batches = batches + EditBatch(ops.first().id, ops.last().id, ops.size))
+    }
+
+    /** Drops a live change of [previewEdit] (a drag cancelled or about to be committed by [edit]). */
+    fun cancelEdit(): EditorShellState {
+        val h = history ?: return this
+        return copy(history = h.cancelPending())
+    }
+
+    /**
      * A live, uncommitted change (a slider being dragged): it shows on the photo but is no
      * history entry until [commitEdit], so one drag is one Undo step. Ignored while busy.
      */
@@ -82,8 +102,23 @@ internal data class EditorShellState(
         else -> copy(tool = tool, history = history?.commit())
     }
 
-    fun undo() = if (!canUndo) this else copy(history = history!!.undo())
-    fun redo() = if (!canRedo) this else copy(history = history!!.redo())
+    fun undo(): EditorShellState {
+        if (!canUndo) return this
+        val h = history!!
+        val n = if (h.pending != null) 1 else batches.lastOrNull { b ->
+            b.size <= h.applied.size && h.applied.last().id == b.lastId && h.applied[h.applied.size - b.size].id == b.firstId
+        }?.size ?: 1
+        return copy(history = (1..n).fold(h) { acc, _ -> acc.undo() })
+    }
+
+    fun redo(): EditorShellState {
+        if (!canRedo) return this
+        val h = history!!
+        val n = batches.lastOrNull { b ->
+            b.size <= h.redoStack.size && h.redoStack.last().id == b.firstId && h.redoStack[h.redoStack.size - b.size].id == b.lastId
+        }?.size ?: 1
+        return copy(history = (1..n).fold(h) { acc, _ -> acc.redo() })
+    }
 
     /** Press-and-hold compare (preview or the Compare button). Never changes the recipe. */
     fun compare(on: Boolean): EditorShellState {
@@ -127,6 +162,9 @@ internal data class EditorShellState(
 
 internal enum class EditorSaveMode { IN_PLACE, COPY }
 
+/** Operation ids of one [EditorShellState.editAll] action: first and last applied, and how many. */
+internal data class EditBatch(val firstId: String, val lastId: String, val size: Int)
+
 internal sealed interface EditorOpen {
     /** Decoding; the hairline runs and the count reads 00 / 01. */
     data object Opening : EditorOpen
@@ -167,11 +205,17 @@ internal enum class EditorDialog { None, Discard, Revert, RevertChangedOutside }
  * (M2 to M5, AI per EDIT-5) merges; no tab shows controls that do nothing. A panel unit sets its
  * entry's [available] and adds its panel to the host's tool slot; the shell needs no other change.
  */
-internal enum class EditorTool(val label: String, val tag: String, val available: Boolean = false) {
+internal enum class EditorTool(
+    val label: String,
+    val tag: String,
+    val available: Boolean = false,
+    /** The panel draws the photo itself (a stage you draw on) and takes the preview's place. */
+    val ownsStage: Boolean = false,
+) {
     TRANSFORM("Transform", "transform"),
     ADJUST("Adjust", "adjust"),
     FILTERS("Filters", "filters", available = true), // EDIT-15 (#916)
-    DECORATE("Decorate", "decorate"),
+    DECORATE("Decorate", "decorate", available = true, ownsStage = true), // EDIT-16 (#917)
     AI("AI", "ai"),
 }
 
