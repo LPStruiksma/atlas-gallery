@@ -130,6 +130,10 @@ class SceneSearchSession(
             SceneSearchState.Stopped(query, "REVOKED: ${revoked.message}")
         } catch (failure: Exception) {
             SceneSearchState.Failed(query, failure)
+        } catch (broken: LinkageError) {
+            // ExceptionInInitializerError and friends: show the raw reason instead of
+            // leaving "Looking for…" up forever (#2083 emulator run).
+            SceneSearchState.Failed(query, broken)
         }
         if (generation.get() == request) mutableState.value = outcome
     }

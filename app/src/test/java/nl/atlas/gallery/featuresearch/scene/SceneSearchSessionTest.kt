@@ -128,6 +128,21 @@ class SceneSearchSessionTest {
         assertTrue(state is SceneSearchState.Failed && state.cause === boom)
     }
 
+    @Test fun initializerErrorShowsAsFailureNotEndlessSearching() {
+        // On Android a bad regex in a static initializer surfaced as
+        // ExceptionInInitializerError and left "Looking for…" on screen (#2083).
+        val broken = ExceptionInInitializerError(IllegalArgumentException("synthetic bad pattern"))
+        val port = object : SceneSearchPort by Port(Source(version, rows)) {
+            override val encoder = SceneTextEncoder { _, _ -> throw broken }
+        }
+        val state = runBlocking {
+            SceneSearchSession(port, Dispatchers.Unconfined).also {
+                it.search("child on shoulders", Locale.ENGLISH, library)
+            }.state.value
+        }
+        assertTrue(state is SceneSearchState.Failed && state.cause === broken)
+    }
+
     @Test fun revalidateDropsResultsWhenTheScopeGoes() = runBlocking {
         val port = Port(Source(version, rows))
         val session = SceneSearchSession(port, Dispatchers.Unconfined)
