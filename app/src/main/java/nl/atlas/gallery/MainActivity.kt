@@ -824,7 +824,8 @@ class MainActivity : ComponentActivity() {
                 }
                 val galleryVm: GalleryViewModel = viewModel()
                 val inventory by galleryVm.publishedInventory.collectAsIdentityState()
-            CompositionLocalProvider(LocalGalleryPublicationEpoch provides inventory.epoch) {
+            CompositionLocalProvider(LocalGalleryPublicationEpoch provides inventory.epoch,
+                LocalUserEdits provides (application as AtlasApplication).userEdits) {
                 val dark = isSystemInDarkTheme()
                 AtlasSystemBarIcons(dark)
                 AtlasGalleryTheme(dark = dark) {
@@ -1728,6 +1729,20 @@ private fun NavSessionRelease(
     LaunchedEffect(similarKept) { if (!similarKept) clearSimilar() }
 }
 
+/**
+ * Routes app-owned edit results to the live result host. Kept out of [AtlasApp]
+ * so that composable stays under the JVM 64 KB method limit.
+ */
+@Composable
+private fun UserEditFeedbackBinding(selectionResults: SelectionResultMessages) {
+    val context = LocalContext.current
+    val feedback = remember(context) { (context.applicationContext as AtlasApplication).editFeedback }
+    DisposableEffect(selectionResults, feedback) {
+        feedback.attach(selectionResults)
+        onDispose { feedback.detach(selectionResults) }
+    }
+}
+
 @Composable
 private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val context = LocalContext.current
@@ -2603,6 +2618,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         mutableStateOf<PendingViewerReturn?>(null, referentialEqualityPolicy())
     }
     val selectionResults = rememberSaveable(saver = SelectionResultMessages.Saver) { SelectionResultMessages() }
+    UserEditFeedbackBinding(selectionResults)
     // Transient SAF consent only; neither URI nor intent is persisted.
     var peopleCsvReview by remember { mutableStateOf(PeopleCsvReviewState()) }
     // #62: no SAF URI, person names or review payload survives process death.
@@ -2631,6 +2647,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     var completedDeclutterBatch by remember { mutableStateOf<List<MediaRecord>?>(null) }
     val atlasScope = rememberCoroutineScope()
+    // TIDY-1C (#944): filing the current deck card into a folder (Move or Copy).
+    val declutterFiling = rememberDeclutterFilingFlow(atlasScope, vm::refresh) { declutterFolder != null }
     // ORG-2 (#1568): albums are lists in the ledger; folders stay files. The
     // snapshot is fenced to the publication on screen before any record is shown.
     val collectionsSnapshot by vm.collections.snapshot.collectAsState()
@@ -2660,6 +2678,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         trashPreflightPending = false
         declutterTrashError = null
         completedDeclutterBatch = null
+        declutterFiling.reset()
         vm.rotation.declutterReview.clear()
     }
     // ROT-1 (#1192): the deck rides the nav stack through a rotation, only on the grant and
@@ -3370,7 +3389,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         host?.consumeShortcut(key)
     }
     val pickerAlbumCards = rememberAsyncAlbumCards(media, albumSort, AlbumMediaFilter.ALL,
-        accessEpoch = publishedGallery.epoch, enabled = albumPicker != null,
+        accessEpoch = publishedGallery.epoch, enabled = albumPicker != null || declutterFolder != null,
         customOrder = albumCustomOrder, customOrderRevision = albumOrderRevision)
     val albumsPending = shouldWaitForAlbumProjection(
         albumsVisible = tab == 1,
@@ -3758,39 +3777,16 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             vm.refresh()
         }
     }
-    // #568 Copy/Move to album. Each step is tried on its own; one failure
-    // never stops the rest, and the toast says how many did not make it.
+    // #568 Copy/Move to album (runner shared with Declutter filing, TIDY-1C #944).
     suspend fun runAlbumTransfer(plan: AlbumTransferPlan): AlbumTransferResult =
-        withContext(Dispatchers.IO) {
-            var done = 0
-            var locationUnavailable = 0
-            var failed = plan.otherVolume.size
-            for (step in plan.steps) {
-                currentCoroutineContext().ensureActive()
-                val ok = try {
-                    if (plan.mode == AlbumTransferMode.COPY) {
-                        val copied = MediaStoreAlbumTransfer.copy(context, step, plan.target)
-                        if (copied.published && copied.locationUnavailable) locationUnavailable++
-                        copied.published
-                    } else MediaStoreAlbumTransfer.move(context.contentResolver, step, plan.target)
-                } catch (cancel: kotlinx.coroutines.CancellationException) {
-                    throw cancel
-                } catch (failure: Exception) {
-                    // Keep the exception and stack in the local device diagnostic log.
-                    Log.w(TRANSFER_LOG, "step failed ${plan.mode.name}", failure)
-                    false
-                }
-                if (!ok) Log.i(TRANSFER_LOG, "step not done ${plan.mode.name}")
-                if (ok) done++ else failed++
-            }
-            AlbumTransferResult(done, failed, plan.alreadyThere.size, locationUnavailable)
-        }
+        runAlbumTransferSteps(context, plan)
     // Partial photo access: Android refuses ACCESS_MEDIA_LOCATION without asking twice (#1460 probe).
     fun fullPhotoAccessNow(): Boolean = Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(
         context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED
     fun finishAlbumTransfer(plan: AlbumTransferPlan, result: AlbumTransferResult) {
         Log.i(TRANSFER_LOG, "done ${plan.mode.name} ok=${result.done} failed=${result.failed} " +
             "skipped=${result.skipped}")
+        declutterFiling.rememberFolder(plan, result)
         selectionResults.show(albumTransferMessage(plan.mode, plan.target.title, result),
             retryMediaLocation = plan.mode == AlbumTransferMode.COPY && result.locationUnavailable > 0 &&
                 fullPhotoAccessNow())
@@ -4572,16 +4568,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
       // Declutter is a regular themed page, not a forced-dark media viewer.
       Box(Modifier.fillMaxSize().background(AtlasPageColor).pageLayer(pageMotion)) {
         val itemsForReview = declutterItems
-        val scopeForReview = declutterPersistentScope
-        if (itemsForReview == null || scopeForReview == null) {
-            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
-                contentAlignment = Alignment.Center) {
-                Text("Preparing this source-ordered review…")
-            }
-        } else {
-            DeclutterScreen(
+            DeclutterRouteBody(
                 folder = folderForReview,
-                deck = itemsForReview,
+                items = itemsForReview,
+                scopeKey = declutterPersistentScope,
                 validationError = declutterTrashError,
                 verifying = trashPreflightPending || pendingDeclutterTrash != null || completedDeclutterBatch != null,
                 completedBatch = completedDeclutterBatch,
@@ -4590,11 +4580,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     if (finished) closeDeclutter()
                 },
                 retention = vm.rotation.declutterReview,
-                scopeKey = scopeForReview,
-                keepStore = remember {
-                    SharedPreferencesDeclutterKeepStore(
-                        context.getSharedPreferences("atlas_declutter_keeps",
-                            android.content.Context.MODE_PRIVATE))
+                compareSimilar = declutterSourceKind == "photo-dna",
+                filing = declutterFiling,
+                albums = pickerAlbumCards?.albums,
+                emptyFolders = emptyFolders.entries,
+                onFile = { item, mode, target ->
+                    if (!trashPreflightPending && pendingDeclutterTrash == null)
+                        declutterFiling.file(item, mode, target, galleryAccessCurrent())
                 },
                 onExit = ::closeDeclutter,
                 onSearchWholeLibrary = {
@@ -4608,6 +4600,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     tab = 3
                 },
                 onTrashRequest = { selected ->
+                    val ownerDeck = itemsForReview ?: return@DeclutterRouteBody
                     declutterTrashError = null
                     // A left swipe NEVER deletes. Counted Delete requests only Android's approval.
                     if (Build.VERSION.SDK_INT < 30) {
@@ -4627,12 +4620,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         trashPreflightPending = true
                         val grantAtStart = grants
                         val batch = selected.toList()
-                        val owner = DeclutterTrashOwner(itemsForReview, batch, grantAtStart)
+                        val owner = DeclutterTrashOwner(ownerDeck, batch, grantAtStart)
                         atlasScope.launch {
                             try {
+                                // TIDY-1C: a card Moved from the deck is checked where it now is.
+                                val filedAtStart = declutterFiling.filedMoves
                                 val unchanged = withContext(Dispatchers.IO) {
-                                    DeclutterTrashPreflight.unchanged(
-                                        context.contentResolver, batch)
+                                    DeclutterTrashPreflight.unchanged(context.contentResolver,
+                                        batch.map { it.atFiledLocation(filedAtStart) })
                                 }
                                 if (declutterFolder != folderForReview ||
                                     !owner.isCurrent(declutterItems, grants, readGalleryMediaGrant(context)) ||
@@ -4667,7 +4662,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     "Couldn't verify selected files. Nothing was trashed.",
                                     Toast.LENGTH_LONG).show()
                             } finally {
-                                if (declutterItems === itemsForReview) {
+                                if (declutterItems === ownerDeck) {
                                     trashPreflightPending = false
                                 }
                             }
@@ -4675,7 +4670,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     }
                 }
             )
-        }
       } // End Declutter route.
         return
     }
