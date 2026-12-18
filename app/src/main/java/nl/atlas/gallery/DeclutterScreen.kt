@@ -38,6 +38,7 @@ import nl.atlas.gallery.featurecuration.compare.compareDecisions
 import nl.atlas.gallery.featureorganization.AlbumTransferTarget
 import nl.atlas.gallery.featuredesign.AtlasConfirm
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.AtlasHeadline
 import nl.atlas.gallery.featuredesign.AtlasPageColor
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
@@ -74,14 +75,16 @@ internal fun DeclutterScreen(
     compareSimilar: Boolean = false,
     compareAdvisor: CompareQualityAdvisor = UncalibratedQualityAdvisor,
     /** TIDY-1C (#944): filing the current card into a folder; null hides File. */
-    filing: DeclutterFilingHost? = null
+    filing: DeclutterFilingHost? = null,
+    /** TIPS-1 (#1650): a real swipe decision, never inferred. */
+    onSwipePerformed: (() -> Unit)? = null
 ) {
     if (scopeKey == null || keepStore == null) {
         DeclutterReviewScreen(folder, deck, onExit, onSearchWholeLibrary,
             onTrashRequest, verifying, validationError, 0, deck.size, null, null, null,
             completedBatch, onBatchConsumed, retention,
             DeclutterReviewRetention.Key(deck, scopeKey, false, 0),
-            compareSimilar, compareAdvisor, filing)
+            compareSimilar, compareAdvisor, filing, onSwipePerformed)
         return
     }
     val sourceKey = CatalogSourceKey(deck)
@@ -125,6 +128,7 @@ internal fun DeclutterScreen(
                 ) {
                     AtlasGalleryHeader(
                         title = "Keep or delete",
+                        headline = AtlasHeadline.Sub,
                         onBack = onExit,
                         backDescription = "Back"
                     )
@@ -173,7 +177,8 @@ internal fun DeclutterScreen(
         retentionKey = retentionKey,
         compareSimilar = compareSimilar,
         compareAdvisor = compareAdvisor,
-        filing = filing
+        filing = filing,
+        onSwipePerformed = onSwipePerformed
     )
 }
 
@@ -359,7 +364,8 @@ private fun DeclutterReviewScreen(
     retentionKey: DeclutterReviewRetention.Key? = null,
     compareSimilar: Boolean = false,
     compareAdvisor: CompareQualityAdvisor = UncalibratedQualityAdvisor,
-    filing: DeclutterFilingHost? = null
+    filing: DeclutterFilingHost? = null,
+    onSwipePerformed: (() -> Unit)? = null
 ) {
     // ROT-1: the review kept across a rotation, for this very deck/choice only.
     val restored = remember(CatalogSourceKey(deck)) {
@@ -556,6 +562,7 @@ private fun DeclutterReviewScreen(
         AtlasGalleryHeader(
             title = if (reviewing) "Review your choices" else "Keep or delete, one by one",
             wrapTitle = true,
+            headline = AtlasHeadline.Sub,
             onBack = { requestLeave() },
             backDescription = "Back to Gallery",
             actions = {
@@ -809,8 +816,12 @@ private fun DeclutterReviewScreen(
                                     val delta = dragX
                                     dragX = 0f
                                     dragging = false
-                                    if (delta < -threshold) decide(true)
-                                    else if (delta > threshold) decide(false)
+                                    if (delta < -threshold || delta > threshold) {
+                                        if (deck.getOrNull(session.position) != null) {
+                                            decide(delta < 0f)
+                                            onSwipePerformed?.invoke()
+                                        }
+                                    }
                                 },
                                 onHorizontalDrag = { change, amount ->
                                     change.consume()
