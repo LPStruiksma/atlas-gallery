@@ -326,10 +326,11 @@ fun TrashScreen(
                     verticalItemSpacing = 2.dp,
                     modifier = Modifier.weight(1f).testTag("atlas-trash-grid")
                 ) {
-                    if (!selecting) item(key = "trash-head", span = StaggeredGridItemSpan.FullLine) {
+                    // The result line stays visible while a selection is kept (a cancelled consent keeps it).
+                    if (!selecting || message != null || awaitingContinue) item(key = "trash-head", span = StaggeredGridItemSpan.FullLine) {
                         Column(Modifier.fillMaxWidth().padding(top = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            if (l.limited) {
+                            if (!selecting && l.limited) {
                                 Text("Showing Trash only for the photos and videos you allowed Atlas to see.",
                                     style = MaterialTheme.typography.bodyLarge,
                                     modifier = Modifier.testTag("atlas-trash-limited"))
@@ -350,13 +351,13 @@ fun TrashScreen(
                                     Text("Stop here")
                                 }
                             }
-                            leftover?.let { left ->
+                            if (!selecting) leftover?.let { left ->
                                 Button(onClick = { start(left.op, left.uris) }, enabled = idle,
                                     modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-trash-again")) {
                                     Text(TrashPlan.againLabel(left.op, left.uris.size))
                                 }
                             }
-                            if (items.isNotEmpty() && !awaitingContinue) OutlinedButton(
+                            if (!selecting && items.isNotEmpty() && !awaitingContinue) OutlinedButton(
                                 enabled = idle,
                                 onClick = { start(TrashOp.DELETE_FOREVER, items.map { it.uri }) },
                                 modifier = Modifier.heightIn(min = 48.dp)
@@ -366,10 +367,10 @@ fun TrashScreen(
                                             "Empty Trash, delete ${itemCount(items.size)} forever"
                                     }
                             ) { Text(TrashPlan.emptyLabel(items.size)) }
-                            if (items.isEmpty()) Text("No trashed photos or videos are visible to Atlas.",
+                            if (!selecting && items.isEmpty()) Text("No trashed photos or videos are visible to Atlas.",
                                 style = MaterialTheme.typography.bodyLarge,
                                 modifier = Modifier.testTag("atlas-trash-none-visible"))
-                            HorizontalDivider()
+                            if (!selecting) HorizontalDivider()
                         }
                     }
                     sections.forEach { (title, rows) ->

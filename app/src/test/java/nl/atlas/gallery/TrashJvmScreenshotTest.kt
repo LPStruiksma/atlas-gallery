@@ -134,6 +134,10 @@ class TrashJvmScreenshotTest {
         shot("11-bulk-scope") {
             Page(TrashLoad.Items(many, false), TrashSeed(selected = many.map { it.uri }.toSet()))
         }
+        shot("13-cancelled-selected") {
+            Page(TrashLoad.Items(few, false), TrashSeed(selected = sel, message = TrashPlan.outcome(
+                TrashOp.RESTORE, cancelled = true, done = 0, remaining = 2, skipped = 0)))
+        }
         shot("13-cancelled") {
             Page(TrashLoad.Items(few, false), TrashSeed(message = TrashPlan.outcome(TrashOp.DELETE_FOREVER,
                 cancelled = true, done = 0, remaining = 5, skipped = 0)))
