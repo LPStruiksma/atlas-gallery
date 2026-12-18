@@ -1,0 +1,23 @@
+# EDIT-15 (#916): Filters panel in the Atlas Editor shell, synthetic gradient photo and synthetic reference.
+# Light and dark: default, look selected, overflow with Paste unavailable, reference error, name dialog,
+# saved user look, invalid paste, 200% font (Original and selected), thumbnails loading.
+edit15-light-default
+edit15-light-selected
+edit15-light-menu-paste-unavailable
+edit15-light-reference-error
+edit15-light-name-dialog
+edit15-light-saved-look
+edit15-light-paste-error
+edit15-light-font200-original
+edit15-light-font200-selected
+edit15-light-loading
+edit15-dark-default
+edit15-dark-selected
+edit15-dark-menu-paste-unavailable
+edit15-dark-reference-error
+edit15-dark-name-dialog
+edit15-dark-saved-look
+edit15-dark-paste-error
+edit15-dark-font200-original
+edit15-dark-font200-selected
+edit15-dark-loading

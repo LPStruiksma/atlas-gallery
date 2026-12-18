@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import nl.atlas.gallery.featureshare.ShareDerivativeProvider
 
 /**
  * Read-only Android Sharesheet handoff for the *one selected* MediaStore item.
@@ -36,11 +37,36 @@ internal object ViewerShareHandoff {
         }
     }
 
+    /**
+     * SHARE-1A: a verified location-free derivative served by the isolated
+     * share provider. Only that provider's exact URI is accepted; never a
+     * MediaStore original. Exact read grant via ClipData, no write.
+     */
+    fun makeDerivativeSendIntent(context: Context, uri: Uri, mime: String): Intent? {
+        if (uri.scheme != "content" ||
+            uri.authority != ShareDerivativeProvider.authority(context) ||
+            !mime.startsWith("image/")
+        ) return null
+        return Intent(Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newRawUri("Shared ATLAS photo", uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+
+    fun launchDerivative(context: Context, uri: Uri, mime: String): Result {
+        val sendIntent = makeDerivativeSendIntent(context, uri, mime) ?: return Result.NOT_SHAREABLE
+        return startChooser(context, sendIntent, "Share photo")
+    }
+
     fun launch(context: Context, media: MediaRecord): Result {
         val sendIntent = makeSendIntent(media) ?: return Result.NOT_SHAREABLE
-        val chooser = Intent.createChooser(
-            sendIntent, if (media.isVideo) "Share video" else "Share photo"
-        ).apply {
+        return startChooser(context, sendIntent, if (media.isVideo) "Share video" else "Share photo")
+    }
+
+    private fun startChooser(context: Context, sendIntent: Intent, title: String): Result {
+        val chooser = Intent.createChooser(sendIntent, title).apply {
             // Retain the grant on the chooser wrapper as well as ACTION_SEND.
             clipData = sendIntent.clipData
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
