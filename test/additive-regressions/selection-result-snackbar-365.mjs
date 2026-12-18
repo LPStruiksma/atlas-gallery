@@ -54,16 +54,15 @@ test('the honest result copy is kept word for word', () => {
 });
 
 test('one host lives in the Scaffold snackbar slot, above whichever bar is shown', () => {
-  // HIDE-1 (#585) adds the one Undo-carrying result beside it, in a Column; the
-  // selection host itself stays Undo-free and unique.
-  assert.match(main, /snackbarHost = \{\s*Column \{\s*SelectionResultSnackbarHost\(selectionResults,\s*onRetryLocation = \{ retryLocationChoice = true \}\)\s*HiddenUndoSnackbarHost\(hiddenResults\)\s*\}\s*\}/);
-  // PERSON-FEEDBACK (#1649): the one other host is the Details-layer person
-  // line, drawn over the viewer where this Scaffold slot cannot be seen; it
-  // has its own message state, so no result ever shows in both.
-  assert.equal(main.match(/SelectionResultSnackbarHost\(selectionResults/g).length, 1);
-  // ORG-2 (#1568): the viewer's Add to album line is the third, drawn over the
-  // viewer above the filmstrip like Hide's, again with its own message state.
-  assert.equal(main.match(/SelectionResultSnackbarHost\(/g).length, 3);
+  // HIDE-1 (#585) adds the one Undo-carrying result beside it, in a Column; TIPS-1 (#1650)
+  // puts the once-only gesture tip into the same single selection-result slot.
+  assert.match(main, /snackbarHost = \{\s*Column \{\s*GestureTipHost\([\s\S]*?messages = selectionResults, onRetryLocation = \{ retryLocationChoice = true \}[\s\S]*?HiddenUndoSnackbarHost\(hiddenResults\)\s*\}\s*\}/);
+  assert.match(host, /SelectionResultSnackbarHost\(messages, modifier, onRetryLocation\)/);
+  assert.equal(main.match(/messages = selectionResults, onRetryLocation/g).length, 1);
+  assert.equal(main.match(/SelectionResultSnackbarHost\(selectionResults/g), null);
+  // PERSON-FEEDBACK (#1649) and ORG-2 (#1568): the two other hosts are drawn over the viewer,
+  // each with its own message state, so no result ever shows in two places.
+  assert.equal(main.match(/SelectionResultSnackbarHost\(/g).length, 2);
   assert.match(main, /SelectionResultSnackbarHost\(detailsPersonResults,/);
   assert.match(main, /SelectionResultSnackbarHost\(viewerAlbumResults,/);
   assert.equal(main.match(/rememberSaveable\(saver = SelectionResultMessages\.Saver\) \{ SelectionResultMessages\(\) \}/g).length, 1);
