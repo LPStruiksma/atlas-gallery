@@ -824,7 +824,8 @@ class MainActivity : ComponentActivity() {
                 }
                 val galleryVm: GalleryViewModel = viewModel()
                 val inventory by galleryVm.publishedInventory.collectAsIdentityState()
-            CompositionLocalProvider(LocalGalleryPublicationEpoch provides inventory.epoch) {
+            CompositionLocalProvider(LocalGalleryPublicationEpoch provides inventory.epoch,
+                LocalUserEdits provides (application as AtlasApplication).userEdits) {
                 val dark = isSystemInDarkTheme()
                 AtlasSystemBarIcons(dark)
                 AtlasGalleryTheme(dark = dark) {
@@ -1728,6 +1729,20 @@ private fun NavSessionRelease(
     LaunchedEffect(similarKept) { if (!similarKept) clearSimilar() }
 }
 
+/**
+ * Routes app-owned edit results to the live result host. Kept out of [AtlasApp]
+ * so that composable stays under the JVM 64 KB method limit.
+ */
+@Composable
+private fun UserEditFeedbackBinding(selectionResults: SelectionResultMessages) {
+    val context = LocalContext.current
+    val feedback = remember(context) { (context.applicationContext as AtlasApplication).editFeedback }
+    DisposableEffect(selectionResults, feedback) {
+        feedback.attach(selectionResults)
+        onDispose { feedback.detach(selectionResults) }
+    }
+}
+
 @Composable
 private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val context = LocalContext.current
@@ -2603,6 +2618,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         mutableStateOf<PendingViewerReturn?>(null, referentialEqualityPolicy())
     }
     val selectionResults = rememberSaveable(saver = SelectionResultMessages.Saver) { SelectionResultMessages() }
+    UserEditFeedbackBinding(selectionResults)
     // Transient SAF consent only; neither URI nor intent is persisted.
     var peopleCsvReview by remember { mutableStateOf(PeopleCsvReviewState()) }
     // #62: no SAF URI, person names or review payload survives process death.
