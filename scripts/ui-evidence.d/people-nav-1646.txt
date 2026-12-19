@@ -1,0 +1,9 @@
+# PEOPLE-NAV (#1646): People list scroll place and search kept across a person page and Back, light and dark, 48 synthetic named people.
+1646-people-nav-scrolled-light
+1646-people-nav-scrolled-dark
+1646-people-nav-after-back-light
+1646-people-nav-after-back-dark
+1646-people-nav-search-light
+1646-people-nav-search-dark
+1646-people-nav-search-back-light
+1646-people-nav-search-back-dark
