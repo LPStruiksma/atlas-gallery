@@ -2658,32 +2658,32 @@ class FaceIndexStore(
             }
             // #579: unnamed groups. Published membership never holds a
             // confirmed face, so each row here is an unknown face.
-            val unnamed = ArrayList<StoredUnnamedGroup>()
-            meteredStatements++
-            db.rawQuery("""SELECT anchor_uid,COUNT(*) AS n FROM cluster_members
-                GROUP BY anchor_uid HAVING n>=$PEOPLE_HOME_MIN_GROUP
-                ORDER BY n DESC, anchor_uid LIMIT $PEOPLE_HOME_MAX_GROUPS""", null).use { c ->
-                while (c.moveToNext()) unnamed += StoredUnnamedGroup(c.getString(0), c.getInt(1))
-            }
             if (hiddenMediaKeys.isEmpty()) {
-                StoredPeopleHome(PeopleReviewRecords.generation(revision), people, unnamed)
+                StoredPeopleHome(PeopleReviewRecords.generation(revision), people,
+                    unnamedHome(db, PEOPLE_HOME_MAX_GROUPS))
             } else {
                 val (visiblePeople, visibleUnnamed) =
-                    withoutHiddenMedia(db, version, people, unnamed, hiddenMediaKeys)
+                    withoutHiddenMedia(db, version, people, hiddenMediaKeys)
                 StoredPeopleHome(PeopleReviewRecords.generation(revision), visiblePeople,
                     visibleUnnamed)
             }
         }
 
-    /**
-     * HIDE-1 (#585): drop hidden media from a People home read. Only people and
-     * groups that actually own a hidden face are re-counted (one query each),
-     * so the common case costs a few chunked lookups over the hidden keys.
-     */
+    private fun unnamedHome(db: SQLiteDatabase, limit: Int): List<StoredUnnamedGroup> {
+        val unnamed = ArrayList<StoredUnnamedGroup>()
+        meteredStatements++
+        db.rawQuery("""SELECT anchor_uid,COUNT(*) AS n FROM cluster_members
+            GROUP BY anchor_uid HAVING n>=$PEOPLE_HOME_MIN_GROUP
+            ORDER BY n DESC, anchor_uid LIMIT $limit""", null).use { c ->
+            while (c.moveToNext()) unnamed += StoredUnnamedGroup(c.getString(0), c.getInt(1))
+        }
+        return unnamed
+    }
+
+    /** Recount only affected people, batching both media and person keys. */
     private fun withoutHiddenMedia(
         db: SQLiteDatabase, version: String,
         people: LinkedHashMap<PersonKey, StoredPersonSummary>,
-        unnamed: List<StoredUnnamedGroup>,
         hidden: Set<String>
     ): Pair<LinkedHashMap<PersonKey, StoredPersonSummary>, List<StoredUnnamedGroup>> {
         val impacted = HashSet<String>()
@@ -2713,21 +2713,37 @@ class FaceIndexStore(
                 while (c.moveToNext()) hiddenAnchors += c.getString(0)
             }
         }
-        val out = LinkedHashMap<PersonKey, StoredPersonSummary>()
-        for ((person, summary) in people) {
-            if (person.value !in impacted) { out[person] = summary; continue }
-            val faces = ArrayList<PeopleHomeHidden.PersonFace>()
+        for (chunk in impacted.chunked(HIDDEN_KEY_CHUNK)) {
+            val marks = chunk.indices.joinToString(",") { "?${it + 2}" }
             meteredStatements++
-            db.rawQuery("""SELECT face_uid,media_key,taken_ms,is_video,confirmed
-                FROM ($PERSON_FACE_ROWS) WHERE person_key=?2""",
-                arrayOf(version, person.value)).use { c ->
-                while (c.moveToNext()) faces += PeopleHomeHidden.PersonFace(
-                    c.getString(0), c.getString(1), c.getLong(2), c.getInt(3) == 1,
-                    c.getInt(4) == 1)
+            db.rawQuery("""SELECT person_key,face_uid,media_key,taken_ms,is_video,confirmed
+                FROM ($PERSON_FACE_ROWS) WHERE person_key IN ($marks) ORDER BY person_key""",
+                arrayOf(version, *chunk.toTypedArray())).use { c ->
+                val faces = ArrayList<PeopleHomeHidden.PersonFace>()
+                var hasRow = c.moveToFirst()
+                while (hasRow) {
+                    val person = PersonKey(c.getString(0))
+                    do {
+                        faces += PeopleHomeHidden.PersonFace(c.getString(1), c.getString(2),
+                            c.getLong(3), c.getInt(4) == 1, c.getInt(5) == 1)
+                        hasRow = c.moveToNext()
+                    } while (hasRow && c.getString(0) == person.value)
+                    val summary = people[person]
+                    if (summary != null) {
+                        val visible = PeopleHomeHidden.summarize(summary, faces, hidden)
+                        if (visible == null) people.remove(person) else people[person] = visible
+                    }
+                    faces.clear()
+                }
             }
-            PeopleHomeHidden.summarize(summary, faces, hidden)?.let { out[person] = it }
         }
-        return out to PeopleHomeHidden.unnamed(unnamed, hiddenMembers, hiddenAnchors)
+        // Only affected groups can drop in rank. Fetch enough replacements
+        // before applying the home limit to the visible counts.
+        val unnamed = unnamedHome(db, PEOPLE_HOME_MAX_GROUPS + hiddenMembers.size)
+        val visible = PeopleHomeHidden.unnamed(unnamed, hiddenMembers, hiddenAnchors)
+            .sortedWith(compareByDescending<StoredUnnamedGroup> { it.faceCount }.thenBy { it.anchorUid })
+            .take(PEOPLE_HOME_MAX_GROUPS)
+        return people to visible
     }
 
     /**
