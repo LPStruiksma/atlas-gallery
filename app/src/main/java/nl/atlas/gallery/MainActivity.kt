@@ -200,6 +200,8 @@ import nl.atlas.gallery.featuregrid.buildGridTimelineIndex
 import nl.atlas.gallery.featuregrid.AtlasRatioGallery
 import nl.atlas.gallery.featuregrid.isDayStop
 import nl.atlas.gallery.featuregrid.GalleryZoomStop
+import nl.atlas.gallery.featuregrid.DayGridBoundaryAnchor
+import nl.atlas.gallery.featuregrid.DayGridBoundaryHost
 import nl.atlas.gallery.featuregrid.isCurrentFor
 import nl.atlas.gallery.featureorganization.SamsungSelectionBottomBar
 import nl.atlas.gallery.featureorganization.AlbumTransferMode
@@ -2130,6 +2132,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var ratioReturnToTimeline by remember { mutableStateOf(true) }
     // BRAND-L8 (#661): which real-shape day stop Pictures shows (ORIGINAL, LARGE, MEDIUM).
     var ratioDayStop by rememberSaveable { mutableStateOf(GalleryZoomStop.ORIGINAL) }
+    // PINCH-FLOW-1: this is the sole writer for the real-shape ↔ seven-column
+    // handoff, and it outlives either lazy host while HoldLeavingScreen swaps them.
+    val dayGridBoundary = remember { DayGridBoundaryHost() }
     LaunchedEffect(timelineEntryDensity) {
         if (timelineEntryDensity == null) return@LaunchedEffect
         withFrameNanos { }
@@ -6523,6 +6528,16 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             request.isCurrentFor(publishedGallery.epoch,
                                                 visible.size) { visible.getOrNull(it)?.uri }) {
                                             pendingRatioAnchor = null
+                                            if (ratioDayStop == GalleryZoomStop.MEDIUM &&
+                                                request.destination == GalleryZoomStop.SMALL) {
+                                                request.focal?.let { focal ->
+                                                    dayGridBoundary.begin(DayGridBoundaryAnchor(
+                                                        focal.mediaKey, focal.itemIndex,
+                                                        focal.fractionX, focal.fractionY,
+                                                        androidx.compose.ui.geometry.Offset(
+                                                            request.focusXPx, request.focusYPx)), 0f)
+                                                }
+                                            }
                                             pendingRatioReturn = null
                                             // A selection never survives a layout switch.
                                             batchSelection = null
@@ -6575,6 +6590,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         ratioCatalog = visible
                                         ratioEpoch = publishedGallery.epoch
                                         ratioArrived = true
+                                        if (originalProportions) dayGridBoundary.commitDestinationScroll()
                                     }
                                 )
                             }
@@ -6618,7 +6634,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         galleryAccessCurrent() && publishedGallery.epoch == atlasEpoch &&
                                             readGalleryMediaGrant(context) == grants
                                     }) else null,
-                                    onDisplayedSlots = { timelineDisplayed = it },
+                                    onDisplayedSlots = {
+                                        timelineDisplayed = it
+                                        if (!originalProportions) dayGridBoundary.commitDestinationScroll()
+                                    },
                                     header = if (headerScrollsWithGrid) ({
                                         Box(Modifier.fillMaxWidth().background(DeepBg)) {
                                             val selecting = batchSelection
@@ -6655,6 +6674,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             request.isCurrentFor(publishedGallery.epoch,
                                                 visible.size) { visible.getOrNull(it)?.uri }) {
                                             batchSelection = null
+                                            if (dayStop == GalleryZoomStop.MEDIUM) {
+                                                request.focal?.let { focal ->
+                                                    dayGridBoundary.begin(DayGridBoundaryAnchor(
+                                                        focal.mediaKey, focal.itemIndex,
+                                                        focal.fractionX, focal.fractionY,
+                                                        androidx.compose.ui.geometry.Offset(
+                                                            request.focusXPx, request.focusYPx)), 1f)
+                                                }
+                                            }
                                             pendingSelectionRestore = null
                                             pendingRatioReturn = null
                                             // The existing deferred effect re-checks grant,

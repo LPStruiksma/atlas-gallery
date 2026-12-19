@@ -42,7 +42,9 @@ data class GalleryZoomRequest(
     val focusYPx: Float,
     val catalogueEpoch: Long,
     /** Which discrete stop the gesture actually selected. */
-    val destination: GalleryZoomStop? = null
+    val destination: GalleryZoomStop? = null,
+    /** Finger centre retained for the parent-owned mixed-shape boundary host. */
+    val focusXPx: Float = Float.NaN
 )
 
 /**

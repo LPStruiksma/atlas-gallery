@@ -397,7 +397,7 @@ fun AtlasTimelineGallery(
         }.orEmpty()
         originalCurrent?.invoke(GalleryZoomRequest(
             focalGridAnchor(cells, focusX, focusY), focusY, catalogueEpoch,
-            destination = destination
+            destination = destination, focusXPx = focusX
         ))
     }
 

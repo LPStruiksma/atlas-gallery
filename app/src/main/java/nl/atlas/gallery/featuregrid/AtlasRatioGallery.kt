@@ -339,7 +339,7 @@ fun AtlasRatioGallery(
                     ready, visible, focusX, focusY
                 ) { index -> items.getOrNull(index)?.uri }
                 compactCurrent?.invoke(GalleryZoomRequest(
-                    anchor, focusY, catalogueEpoch, destination = destination
+                    anchor, focusY, catalogueEpoch, destination = destination, focusXPx = focusX
                 ))
             }
             fun springBack() {
