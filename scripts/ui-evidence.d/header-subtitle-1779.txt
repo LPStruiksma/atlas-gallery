@@ -1,0 +1,7 @@
+# #1779: actual Pictures, Collections and Search destinations at 200% font
+header-Pictures-font200-dark
+header-Pictures-font200-light
+header-Collections-font200-dark
+header-Collections-font200-light
+header-Search-font200-dark
+header-Search-font200-light

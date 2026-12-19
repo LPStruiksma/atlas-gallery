@@ -912,7 +912,7 @@ private fun AtlasSlimTitle(
                 modifier = Modifier.testTag("atlas-header-subtitle"),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = atlasHeaderSubtitleMaxLines(),
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -1072,13 +1072,18 @@ private fun AtlasHeadlineBlock(
             modifier = Modifier.testTag("atlas-header-subtitle"),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
+            maxLines = atlasHeaderSubtitleMaxLines(),
             overflow = TextOverflow.Ellipsis
         )
     }
 }
 
 /** Measured (so its children stay composed) but takes no space, draws nothing and is not announced. */
+// Keep the normal header compact; larger text can use an extra line.
+@Composable
+private fun atlasHeaderSubtitleMaxLines(): Int =
+    if (LocalDensity.current.fontScale > 1.3f) 2 else 1
+
 private fun Modifier.atlasHeaderRowHidden(): Modifier = this
     .clearAndSetSemantics { }
     .layout { measurable, constraints ->
