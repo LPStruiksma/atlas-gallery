@@ -158,7 +158,7 @@ class PinchAllPeopleEvidenceTest {
 
     private fun person(id: Long) = compose.onNodeWithTag("atlas-people-profile-$id")
     private fun grid() = compose.onNodeWithTag("atlas-people-home")
-    private fun compact() = compose.exists(hasTestTag("atlas-people-compact-cover"))
+    private fun compact() = compose.exists(hasTestTag("atlas-people-compact-cover"), useUnmergedTree = true)
 
     /** Pinches over person [id] and checks the same person's top stays put. */
     private fun pinchOn(id: Long, inward: Boolean) {
@@ -252,7 +252,8 @@ class PinchAllPeopleLandscapeEvidenceTest {
             val first = bounds(compose.onNodeWithTag("atlas-people-profile-1"))
             val grid = bounds(compose.onNodeWithTag("atlas-people-home"))
             assertTrue("first row's name and count visible (tile $first, list $grid)", first.bottom <= grid.bottom)
-            val across = compose.onAllNodesWithTag("atlas-people-compact-cover").fetchSemanticsNodes()
+            val across = compose.onAllNodesWithTag("atlas-people-compact-cover", useUnmergedTree = true)
+                .fetchSemanticsNodes()
                 .map { it.boundsInRoot.top }.count { abs(it - first.top) < 2f }
             assertTrue("more than two across in landscape ($across)", across > 2)
             saveUiEvidence("pinch-1643-people-landscape-compact-${if (theme) "dark" else "light"}.png")

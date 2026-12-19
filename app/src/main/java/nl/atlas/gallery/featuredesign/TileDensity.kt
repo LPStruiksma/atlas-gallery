@@ -51,8 +51,8 @@ import kotlin.math.sign
  * screen along its own ladder; the View sheet offers the same stops.
  *
  * The ladder follows the Pictures zoom ladder (GalleryZoomGesture): one
- * stop per 1.5x of finger span, at most one capped step per sample, and
- * Samsung's release rule (commit past 20 % of the next stop, 80 % when the
+ * stop per 1.5x of finger span, at most one capped step per sample, at
+ * most one stop per gesture, and Samsung's release rule (commit past 20 % of the next stop, 80 % when the
  * fingers were last moving back).
  */
 class TileDensityLadder(private val stops: Int, private val initial: Int) {
@@ -68,7 +68,9 @@ class TileDensityLadder(private val stops: Int, private val initial: Int) {
         val maxStep = if (factor < 0.5f || factor > 2f) 0.2f else 0.5f
         val step = (-ln(factor.toDouble()) / ln(1.5)).toFloat().coerceIn(-maxStep, maxStep)
         val before = progress
-        progress = (progress + step).coerceIn(-initial.toFloat(), (stops - 1 - initial).toFloat())
+        // One stop per gesture (frames 02, 14): a strong pinch never skips Medium.
+        progress = (progress + step).coerceIn(-minOf(initial, 1).toFloat(),
+            minOf(stops - 1 - initial, 1).toFloat())
         if (progress != before) lastDirection = (progress - before).sign.toInt()
     }
 

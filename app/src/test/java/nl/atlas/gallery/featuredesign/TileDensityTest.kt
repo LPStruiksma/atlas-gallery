@@ -41,6 +41,12 @@ class TileDensityTest {
         assertEquals(0, pinch(3, ALBUMS_MEDIUM, ramp(190f, 300f)).destination())
     }
 
+    @Test fun aStrongPinchStillMovesOnlyOneStop() {
+        // Large to Small would be two stops: one gesture lands on Medium (frame 14).
+        assertEquals(1, pinch(3, 0, ramp(400f, 60f, 40)).destination())
+        assertEquals(1, pinch(3, 2, ramp(60f, 400f, 40)).destination())
+    }
+
     @Test fun movementWithinSlopIsNoPinchAndConsumesNothing() {
         val tracker = TileDensityPinchTracker(3, 1, slop)
         assertFalse(tracker.onSample(2, 200f, 0f, 0f))
