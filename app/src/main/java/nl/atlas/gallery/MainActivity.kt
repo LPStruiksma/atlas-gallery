@@ -24,6 +24,12 @@ import java.io.File
 import androidx.activity.result.IntentSenderRequest
 import android.content.pm.PackageManager
 import android.os.Build
+import nl.atlas.gallery.featuretrash.TrashOp
+import nl.atlas.gallery.featuretrash.TrashPlan
+import nl.atlas.gallery.featuretrash.TrashRepository
+import nl.atlas.gallery.featuretrash.TrashRowState
+import nl.atlas.gallery.featuretrash.TrashScreen
+import nl.atlas.gallery.featuretrash.asPreviewRecord
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
@@ -252,6 +258,7 @@ import nl.atlas.gallery.featurecollections.albumsHomeLeadingCount
 import nl.atlas.gallery.featurecollections.albumsHomeLeadingItems
 import nl.atlas.gallery.featurecollections.collectionRoutePath
 import nl.atlas.gallery.featurecollections.collectionUidOfRoute
+import nl.atlas.gallery.featureorganization.SelectionResultAction
 import nl.atlas.gallery.featureorganization.SelectionResultDuration
 import nl.atlas.gallery.featureorganization.SelectionResultMessages
 import nl.atlas.gallery.featureorganization.SelectionResultSnackbarHost
@@ -1981,6 +1988,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // HIDE-1 (#585): the Hidden collection route, and whether the open viewer
     // belongs to it (More then offers Unhide instead of Hide).
     var hiddenOpen by navFlags.hiddenOpen
+    // TRASH-1 (#1188): Android's Trash screen (API 30+ only).
+    var trashOpen by rememberSaveable { mutableStateOf(false) }
+    var trashOwnBar by remember { mutableStateOf(false) }
+    val trashSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+    // The viewer's result host is created later; Undo from the viewer reports there.
+    val viewerAlbumResultsHolder = remember { mutableStateOf<SelectionResultMessages?>(null) }
     // ROT-1 (#1192): a recreated Activity (rotation) reopens the viewer it had, only on
     // the grant and publication that opened it. Nothing is restored after process death.
     val restoredViewer = remember(vm) {
@@ -3774,15 +3787,75 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // pill (Scaffold snackbarHost). A new result replaces the old; no Undo.
     // Batch Trash is always Android's own consent dialog (createTrashRequest);
     // ATLAS never deletes directly. Only RESULT_OK means anything changed.
+    // TRASH-1 (#1188): Undo restores exactly the items the provider confirms are
+    // still trashed from that action, through Android's own consent dialog.
+    var pendingUndoUris by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    var undoInViewer by rememberSaveable { mutableStateOf(false) }
+    var pendingBatchTrashUris by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    val undoTrashLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val uris = pendingUndoUris
+        pendingUndoUris = emptyList()
+        val host = if (undoInViewer) viewerAlbumResultsHolder.value else selectionResults
+        atlasScope.launch {
+            val restored = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) withContext(Dispatchers.IO) {
+                TrashPlan.succeeded(TrashOp.RESTORE, uris, TrashRepository(context).states(uris)).size
+            } else 0
+            vm.refresh()
+            host?.show(when {
+                restored > 0 -> if (restored == 1) "Restored 1 item" else "Restored $restored items"
+                result.resultCode != Activity.RESULT_OK -> "Undo cancelled. The items are in Trash."
+                else -> "Nothing was restored. The items are in Trash."
+            }, SelectionResultDuration.SHORT)
+        }
+    }
+    fun undoTrash(uris: List<String>, inViewer: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || pendingUndoUris.isNotEmpty()) return
+        val host = if (inViewer) viewerAlbumResultsHolder.value else selectionResults
+        atlasScope.launch {
+            try {
+                val repo = TrashRepository(context)
+                val valid = withContext(Dispatchers.IO) { TrashPlan.submittable(uris, repo.states(uris)) }
+                if (valid.isEmpty()) {
+                    host?.show("Nothing to undo. These items are no longer in Trash.")
+                    return@launch
+                }
+                pendingUndoUris = valid
+                undoInViewer = inViewer
+                undoTrashLauncher.launch(IntentSenderRequest.Builder(repo.request(TrashOp.RESTORE, valid).intentSender).build())
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (e: Exception) {
+                Log.w("AtlasTrash", "undo restore request failed for ${uris.size} items", e)
+                pendingUndoUris = emptyList()
+                host?.show("Couldn't open Android's restore dialog. The items are in Trash.")
+            }
+        }
+    }
+    /** Shows the moved-to-Trash result with Undo for the confirmed trashed survivors. */
+    fun showTrashedWithUndo(uris: List<String>, inViewer: Boolean, text: String) {
+        val host = if (inViewer) viewerAlbumResultsHolder.value else selectionResults
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || uris.isEmpty()) { host?.show(text); return }
+        atlasScope.launch {
+            val trashed = withContext(Dispatchers.IO) {
+                TrashRepository(context).states(uris).filterValues { it == TrashRowState.TRASHED }.keys.toList()
+            }
+            host?.show(text, action = if (trashed.isEmpty()) null else
+                SelectionResultAction("Undo", "atlas-trash-undo") { undoTrash(trashed, inViewer) })
+        }
+    }
     val batchTrashLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
         batchOperating = false
+        val trashedUris = pendingBatchTrashUris
+        pendingBatchTrashUris = emptyList()
         if (result.resultCode == Activity.RESULT_OK) {
             batchSelection = null
             pendingSelectionRestore = null
             vm.refresh()
-            selectionResults.show("Moved selected items to Android Trash")
+            showTrashedWithUndo(trashedUris, inViewer = false, text = "Moved selected items to Android Trash")
         } else {
             selectionResults.show("Trash canceled · your photos are unchanged",
                 SelectionResultDuration.SHORT)
@@ -4138,6 +4211,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 }
                 val request = MediaStore.createTrashRequest(
                     context.contentResolver, records.map { Uri.parse(it.uri) }, true)
+                pendingBatchTrashUris = records.map { it.uri }
                 batchTrashLauncher.launch(
                     IntentSenderRequest.Builder(request.intentSender).build())
                 launched = true
@@ -4986,6 +5060,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // Its message line is drawn above the viewer, like Hide's (HIDE-1).
     var viewerAlbumUri by rememberSaveable { mutableStateOf<String?>(null) }
     val viewerAlbumResults = remember { SelectionResultMessages() }
+    viewerAlbumResultsHolder.value = viewerAlbumResults
     val viewerAlbumActions = remember(vm) { AlbumActions(vm.collections, atlasScope, viewerAlbumResults) }
     val latestViewerLibrary = rememberUpdatedState(media)
     val viewerAlbums = remember(currentListAlbums) {
@@ -5242,6 +5317,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     }
                 }
                 vm.refresh()
+                showTrashedWithUndo(listOf(gone.uri), inViewer = viewerUri != null,
+                    text = "Moved to Trash")
             },
             onAiEdit = { photo -> openAiEdit(photo) },
             onHideToggle = { photo ->
@@ -5856,7 +5933,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         SelectionMoreAction("Hide", "atlas-selection-hide") { hideBatch() }
                     )
                 )
-            } else {
+            } else if (!(trashOpen && trashOwnBar && tab == 1)) {
+                // TRASH-1 (#1188): Trash's own Restore / Delete forever bar (selection, preview) takes the slab's place.
                 AtlasGalleryNavigation(
                 // NAV-1: the place the shown entry belongs to (a Collections
                 // album lights Collections, not Pictures).
@@ -5889,6 +5967,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     photoDnaOpen = false
                     hideAlbumsOpen = false
                     hiddenOpen = false
+                    trashOpen = false
+                    trashOwnBar = false
                     personFilter = null
                     nativePersonAlbum = null
                     hiddenPeopleOpen = false
@@ -6790,6 +6870,21 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             perfA1PhotosContent() // Hosts without an Activity witness
                         }
                     }
+                    tab == 1 && trashOpen && trashSupported -> {
+                        TrashScreen(
+                            onClose = { trashOpen = false; trashOwnBar = false },
+                            onOwnBarChange = { trashOwnBar = it },
+                            onChanged = { vm.refresh() },
+                            onChooseMore = { permissionLauncher.launch(necessaryPermissions()) },
+                            refreshSignal = grants,
+                            tileRenderer = { item, modifier ->
+                                MediaPreview(item.asPreviewRecord(), modifier, ContentScale.Crop, 256)
+                            },
+                            previewRenderer = { item, modifier ->
+                                MediaPreview(item.asPreviewRecord(), modifier, ContentScale.Fit, 1600)
+                            }
+                        )
+                    }
                     tab == 1 && hiddenOpen -> {
                         HiddenMediaScreen(
                             items = hiddenItems,
@@ -7021,6 +7116,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             onHideAlbums = { hideAlbumsOpen = true },
                             hiddenCount = hiddenKeys?.let { allMedia.size - media.size },
                             onOpenHidden = { hiddenOpen = true },
+                            onOpenTrash = if (trashSupported) ({ trashOpen = true }) else null,
                             onRetry = {
                                 if (collectionsGrant == null) requestScopedRefresh(grants)
                                 else albumRetryEpoch++
@@ -7066,6 +7162,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             onOpenHideAlbums = { hideAlbumsOpen = true },
                             onOpenHidden = { hiddenOpen = true },
                             hiddenCount = hiddenKeys?.let { allMedia.size - media.size },
+                            onOpenTrash = if (trashSupported) ({ trashOpen = true }) else null,
                             onSearchWholeLibrary = { vm.jumpNav(); tab = 3 },
                             onOpenAlbum = { route ->
                                 album = route.relativePath
