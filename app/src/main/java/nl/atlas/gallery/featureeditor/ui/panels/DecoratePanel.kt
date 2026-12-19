@@ -1,6 +1,11 @@
 package nl.atlas.gallery.featureeditor.ui.panels
 
+import android.app.Activity
+import android.content.ContextWrapper
 import android.util.Log
+import android.view.WindowManager
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -334,6 +339,7 @@ internal fun DecoratePanel(
     onPreview: (EditOperation?) -> Unit = {},
     photo: @Composable BoxScope.() -> Unit = {},
 ) {
+    DecorateResizeWindowForIme()
     val entries = DecorateEdits.entries(history)
     val srcW = history.base.sourceWidth
     val srcH = history.base.sourceHeight
@@ -949,5 +955,32 @@ private fun ToolRow(tool: DecorateTool?, onPick: (DecorateTool) -> Unit) {
     Row(Modifier.fillMaxWidth().horizontalScroll(scroll).semantics { contentDescription = "Decorate tools, swipe for more" }
         .testTag("decorate-tools"), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         DecorateTool.entries.forEach { t -> Chip(t.label, "decorate-tool-${t.tag}", t == tool) { onPick(t) } }
+    }
+}
+
+/**
+ * Review of #2089: the default soft-input mode pans the whole window up when the text field
+ * takes focus, and the host's safe-drawing inset then pads for the keyboard as well, so the
+ * photo slid under the status bar with an empty band above the keyboard. While Decorate is
+ * mounted the window resizes for the IME instead (same pattern as AI Edit), and the previous
+ * mode comes back on exit.
+ */
+@Suppress("DEPRECATION")
+@Composable
+private fun DecorateResizeWindowForIme() {
+    val window = generateSequence(LocalContext.current) { (it as? ContextWrapper)?.baseContext }
+        .filterIsInstance<Activity>().firstOrNull()?.window
+    DisposableEffect(window) {
+        if (window == null) {
+            Log.w(DECORATE_LOG_TAG, "no activity window: keyboard may pan the decorate stage")
+            onDispose { }
+        } else {
+            val previous = window.attributes.softInputMode
+            window.setSoftInputMode(
+                (previous and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or
+                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            )
+            onDispose { window.setSoftInputMode(previous) }
+        }
     }
 }

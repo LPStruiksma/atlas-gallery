@@ -206,6 +206,16 @@ class DecoratePanelTest {
             .let { androidx.compose.ui.geometry.Rect(it.positionInWindow, it.size.toSize()) }
         val panel = box("decorate-panel"); val stage = box("decorate-stage"); val handle = box("decorate-handle-move")
         assertTrue("stage $stage starts inside the panel $panel", stage.top >= panel.top - 1f)
+        // A panned window keeps window-relative bounds intact, so check the screen: the stage
+        // starts below the status bar.
+        val stageOnScreen = compose.onNodeWithTag("decorate-stage", useUnmergedTree = true)
+            .fetchSemanticsNode().positionOnScreen.y
+        val statusBar = compose.runOnUiThread {
+            androidx.core.view.ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
+                ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars())?.top ?: 0
+        }
+        assertTrue("stage top $stageOnScreen px on screen is below the $statusBar px status bar (window panned?)",
+            stageOnScreen >= statusBar - 1f)
         assertTrue("stage is ${stage.height / density} dp tall with the keyboard open", stage.height / density >= 120f)
         assertTrue("selected layer centre ${handle.center} inside the stage $stage", stage.contains(handle.center))
         compose.assertAboveKeyboard(hasTestTag("decorate-handle-move"))
