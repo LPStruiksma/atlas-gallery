@@ -3826,7 +3826,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 undoTrashLauncher.launch(IntentSenderRequest.Builder(repo.request(TrashOp.RESTORE, valid).intentSender).build())
             } catch (cancel: kotlinx.coroutines.CancellationException) {
                 throw cancel
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.w("AtlasTrash", "undo restore request failed for ${uris.size} items", e)
                 pendingUndoUris = emptyList()
                 host?.show("Couldn't open Android's restore dialog. The items are in Trash.")
             }
