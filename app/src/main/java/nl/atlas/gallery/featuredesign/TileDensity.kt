@@ -36,7 +36,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
 import kotlinx.coroutines.launch
 import nl.atlas.gallery.featuregrid.PinchEventMeasurement
 import nl.atlas.gallery.featuregrid.PointerChangePointers
@@ -265,13 +268,33 @@ fun Modifier.tileDensityPinch(
 data class TileDensityAnchor(val index: Int, val top: Int)
 
 /**
- * The item under [focus] (grid coordinates), else the first visible item at
- * or after [firstEligible] (the View sheet's anchor: the top visible person
- * or album). Item offsets start after the top content padding.
+ * Key for a grid item that is never a size-change anchor (a heading, a help
+ * card, a "New album" card). Anything else under the fingers, a person or an
+ * album of either kind, can anchor.
  */
-fun LazyGridState.tileDensityAnchor(focus: Offset?, firstEligible: Int = 0): TileDensityAnchor? {
-    val items = layoutInfo.visibleItemsInfo.filter { it.index >= firstEligible }
-    val at = focus?.let { it - Offset(0f, layoutInfo.beforeContentPadding.toFloat()) }
+@Suppress("FunctionName")
+fun TileDensitySkip(id: String): String = TILE_DENSITY_SKIP_PREFIX + id
+
+/** A string key, because lazy keys must be saveable in a Bundle. */
+private const val TILE_DENSITY_SKIP_PREFIX = "atlas-tile-skip:"
+
+/** Default anchor rule: every item but those keyed [TileDensitySkip]. */
+val TileDensityAnchorable: (LazyGridItemInfo) -> Boolean =
+    { (it.key as? String)?.startsWith(TILE_DENSITY_SKIP_PREFIX) != true }
+
+/**
+ * The item under [focus] (grid coordinates, padding included), else the first
+ * visible anchorable item (the View sheet's anchor: the top visible person or
+ * album). Item offsets exclude the content padding on both axes, so the
+ * pointer is moved into item space by the top padding and [startPaddingPx].
+ */
+fun LazyGridState.tileDensityAnchor(
+    focus: Offset?,
+    startPaddingPx: Int = 0,
+    eligible: (LazyGridItemInfo) -> Boolean = TileDensityAnchorable,
+): TileDensityAnchor? {
+    val items = layoutInfo.visibleItemsInfo.filter(eligible)
+    val at = focus?.let { it - Offset(startPaddingPx.toFloat(), layoutInfo.beforeContentPadding.toFloat()) }
     val hit = at?.let { p ->
         items.firstOrNull {
             p.x >= it.offset.x && p.x < it.offset.x + it.size.width &&
@@ -281,10 +304,19 @@ fun LazyGridState.tileDensityAnchor(focus: Offset?, firstEligible: Int = 0): Til
     return hit?.let { TileDensityAnchor(it.index, it.offset.y) }
 }
 
-/** Puts [anchor]'s item back at its old top after the columns changed. */
+/**
+ * Puts [anchor]'s item back at its old top after the columns changed, moved
+ * up just enough that a taller tile still ends above the bottom padding (the
+ * nav bar). Near the end of the grid scrollToItem stops short of putting the
+ * item at the top, so the correction is measured from where it actually landed.
+ */
 suspend fun LazyGridState.restoreTileDensityAnchor(anchor: TileDensityAnchor) {
     scrollToItem(anchor.index)
-    if (anchor.top != 0) scrollBy(-anchor.top.toFloat())
+    val item = layoutInfo.visibleItemsInfo.firstOrNull { it.index == anchor.index } ?: return
+    val bottom = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
+    val wanted = anchor.top.coerceAtMost(bottom - item.size.height).coerceAtLeast(0)
+    val delta = item.offset.y - wanted
+    if (delta != 0) scrollBy(delta.toFloat())
 }
 
 /** Live pinch feedback: the grid's scale and pivot while the fingers move. */
@@ -320,9 +352,11 @@ class TileDensityMotion(
 fun rememberTileDensityMotion(
     control: TileDensityControl?,
     gridState: LazyGridState,
-    firstEligible: Int = 1,
+    startPadding: Dp = 0.dp,
+    eligible: (LazyGridItemInfo) -> Boolean = TileDensityAnchorable,
     canStart: () -> Boolean = { true }
 ): TileDensityMotion {
+    val startPaddingPx = with(LocalDensity.current) { startPadding.roundToPx() }
     val reduced = AtlasMotion.animationsDisabled(LocalContext.current)
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -331,9 +365,9 @@ fun rememberTileDensityMotion(
     val imeOpen by rememberUpdatedState(WindowInsets.isImeVisible)
     val extra by rememberUpdatedState(canStart)
     var pending by remember { mutableStateOf<TileDensityAnchor?>(null) }
-    val select: (Int, Offset?) -> Unit = remember(control, gridState) {
+    val select: (Int, Offset?) -> Unit = remember(control, gridState, startPaddingPx, eligible) {
         { next, focus ->
-            val anchor = gridState.tileDensityAnchor(focus, firstEligible)
+            val anchor = gridState.tileDensityAnchor(focus, startPaddingPx, eligible)
             if (control != null && control.select(next)) {
                 haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 pending = anchor

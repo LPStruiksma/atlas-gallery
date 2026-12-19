@@ -454,8 +454,10 @@ fun AtlasAlbumsScreen(
     // One grid state for every size, so the View sheet can anchor on the top album.
     val gridState = rememberLazyGridState()
     var holding by remember { mutableStateOf(false) }
-    val motion = rememberTileDensityMotion(tileDensity, gridState,
-        firstEligible = if (leadingItems == null) 0 else leadingCount, canStart = { !holding })
+    // Leading albums (lists) anchor like folders; headings and the New album
+    // card are keyed TileDensitySkip so they never do.
+    val motion = rememberTileDensityMotion(tileDensity, gridState, startPadding = AtlasSpace.Gutter,
+        canStart = { !holding })
     if (viewOpen && tileDensity != null) AtlasViewSheet(
         listOf(tileDensitySection(tileDensity) { motion.select(it, null) }),
         onDismiss = { viewOpen = false })

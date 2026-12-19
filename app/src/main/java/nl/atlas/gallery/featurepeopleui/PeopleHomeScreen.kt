@@ -100,6 +100,7 @@ import nl.atlas.gallery.featuredesign.TileDensityControl
 import nl.atlas.gallery.featuredesign.rememberTileDensity
 import nl.atlas.gallery.featuredesign.tileDensitySection
 import nl.atlas.gallery.featuredesign.rememberTileDensityMotion
+import nl.atlas.gallery.featuredesign.TileDensitySkip
 
 /**
  * The People page's review queues (ONE-6A #1806, ONE_ATLAS §2.4 and §6), shown
@@ -303,7 +304,7 @@ fun PeopleHomeScreen(
     val helpRows = peopleHelpRows(helpQueues, discovery.unknownObservations, scan.review)
     var viewOpen by rememberSaveable { mutableStateOf(false) }
     val gridState = rememberLazyGridState()
-    val density = rememberTileDensityMotion(tileDensity, gridState)
+    val density = rememberTileDensityMotion(tileDensity, gridState, startPadding = 16.dp)
     Column(modifier.fillMaxSize().testTag("atlas-people-screen")) {
         AtlasGalleryHeader(
             title = "People",
@@ -367,7 +368,7 @@ fun PeopleHomeScreen(
             // would land above the viewport (the list keeps the first row
             // as its scroll anchor). Review of #1816. Gaps are each item's own
             // bottom padding, so the empty head adds no space.
-            item(key = "people-head", span = { GridItemSpan(maxLineSpan) }) {
+            item(key = TileDensitySkip("people-head"), span = { GridItemSpan(maxLineSpan) }) {
                 if (searchText.isBlank() && helpRows.isNotEmpty()) {
                     Box(Modifier.padding(bottom = 20.dp)) { PeopleHelpCard(helpRows, locale) }
                 }

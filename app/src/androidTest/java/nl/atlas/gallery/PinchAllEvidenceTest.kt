@@ -295,6 +295,12 @@ class PinchAllAlbumsEvidenceTest {
         assertTrue("Family keeps its top (${before.top} -> ${after.top})", abs(after.top - before.top) <= 3f)
     }
 
+    private fun pinchOnFamilyAfterScroll(inward: Boolean, expectColumns: Int) {
+        grid().performScrollToIndex(FAMILY)
+        compose.waitForIdle()
+        pinchOnFamily(inward, expectColumns)
+    }
+
     @Test fun pinchStepsLargeMediumSmallAroundFamilyAndHoldNeverPinches() {
         var dark by mutableStateOf(false)
         var issue by mutableStateOf<AlbumLoadIssue?>(null)
@@ -336,6 +342,24 @@ class PinchAllAlbumsEvidenceTest {
             pinchOnFamily(inward = true, expectColumns = 4)
             assertEquals(2, storedStop("albums"))
             saveUiEvidence("pinch-1643-albums-small-$look.png")
+
+            // Review of 07d652b: a pinch on the last album, near the right edge, keeps that
+            // album on screen even though the grid can't scroll it to its old top.
+            val lastIndex = ALBUM_TITLES.lastIndex
+            grid().performScrollToIndex(lastIndex)
+            compose.waitForIdle()
+            val last = compose.onNode(hasTestTag("atlas-album-card") and
+                hasContentDescription(ALBUM_TITLES[lastIndex], substring = true))
+            val lastBefore = bounds(last)
+            val gridBox = bounds(grid())
+            grid().pinchAt(Offset(lastBefore.right - 12f, lastBefore.center.y) - gridBox.topLeft, inward = false)
+            compose.awaitThat("3 across after the last-row pinch") { columns() == 3 }
+            compose.waitForIdle()
+            val lastAfter = bounds(last)
+            assertTrue("the last album stays fully in the grid ($lastAfter in $gridBox)",
+                lastAfter.top >= gridBox.top - 1f && lastAfter.bottom <= gridBox.bottom + 1f)
+            assertEquals(1, storedStop("albums"))
+            pinchOnFamilyAfterScroll(inward = true, expectColumns = 4)
 
             compose.onNodeWithTag("atlas-albums-view").performClick()
             compose.awaitThat("View sheet open") { compose.exists(hasTestTag("atlas-view-albums-0")) }
