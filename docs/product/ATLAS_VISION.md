@@ -29,6 +29,8 @@ R1 is an acceptance gate that combines existing goals. Milestones M0–M4 still 
 
 **R2: towards a personal memory (long-term direction).** R2 builds on M5/M6 and visions B, C, D and F: events and trips from time, place and visual evidence, verifiable links between People, Places and Events, proactive rediscovery, and travel stories. Its acceptance rule: never present invented facts as fact, keep source images traceable, keep on-device privacy where required, and keep things controllable and undoable. R2 does not block R1. Feasibility work for events may start as long as it doesn't hold up R1.
 
+**EVENTS-0 foundation (2026-12-13).** A pure-Kotlin, in-memory segmenter now provides deterministic event/trip/commute hypotheses from caller-provided synthetic metadata, with conservative home/work anchors, negative filtering, explanations and uncertainty. It has JVM synthetic coverage and a reproducible 150k-item measurement, but no UI, persistence, personal-library validation, correction loop or product integration; see [EVENTS-0](EVENTS_0.md).
+
 **AI exploration lives in AutoDev.** AutoDev explores, compares objectively, prototypes safely and reviews independently. Only proven improvements enter through the normal product goals. There is no research lane on the phone.
 
 ### Reconciliation with the existing plan

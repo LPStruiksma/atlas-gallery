@@ -1,0 +1,3 @@
+# EVENTS-0 task (#670)
+
+Implement the offline deterministic pure-Kotlin event/trip segmenter and JVM tests, using caller-provided capture time, optional GPS, confirmed people and visual metadata. Conservative home/work/commute, screenshot/download/hidden/trash negatives; explain uncertainty, no invented memories. Seeded synthetic timeline and reproducible measured 150k-item cost benchmark. Document rules, aggregate-only owner check and follow-ups in docs/product/EVENTS_0.md; update ATLAS_VISION.md truthfully. No UI, network, new model/dependency, personal media, exact home-coordinate export or persistence. See issue #670 and Strategy route. This file is task preparation only, not implementation evidence.
