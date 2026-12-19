@@ -16,6 +16,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -61,7 +63,8 @@ import java.util.zip.CRC32
  * - A PNG without metadata reads "No location found" (the remembered On choice is reused).
  * - A JPEG reads "can't be removed safely" with no Share button: the merged sanitizer (#1514)
  *   declines JPEG, and nothing starts.
- * Renders: off, ready, nolocation, unsupported per theme and font size, declared in
+ * Renders: off, ready, nolocation, unsupported per theme and font size here; preparing, failed,
+ * unknown and every phase in landscape from Share1aStates*EvidenceTest (#2094), all declared in
  * scripts/ui-evidence.d/1123-share-1a.txt.
  * Not proven: a real recipient app, TalkBack traversal, the provider's expiry (provider tests).
  */
@@ -329,5 +332,97 @@ internal class Share1aFixtures : TestRule {
         val crc = CRC32().apply { update(type); update(exif) }.value.toInt()
         val chunk = ByteBuffer.allocate(12 + exif.size).putInt(exif.size).put(type).put(exif).putInt(crc).array()
         return png.copyOfRange(0, 33) + chunk + png.copyOfRange(33, png.size)
+    }
+}
+
+/*
+ * SHARE-1A-R (#2094): every phase of the same sheet over the dark viewer route, portrait and
+ * landscape, 100 % and 200 % text. The sheet is stateless, so the phase is set directly here;
+ * the journey above proves the real transitions. On failed, unknown and unsupported the alert
+ * must hold focus as soon as it appears.
+ */
+@RunWith(AndroidJUnit4::class)
+class Share1aStatesPortraitLight100EvidenceTest : Share1aStatesJourney(false, 1f, false)
+
+@RunWith(AndroidJUnit4::class)
+class Share1aStatesPortraitDark200EvidenceTest : Share1aStatesJourney(true, 2f, false)
+
+@RunWith(AndroidJUnit4::class)
+class Share1aStatesPortraitDark100EvidenceTest : Share1aStatesJourney(true, 1f, false)
+
+@RunWith(AndroidJUnit4::class)
+class Share1aStatesPortraitLight200EvidenceTest : Share1aStatesJourney(false, 2f, false)
+
+@RunWith(AndroidJUnit4::class)
+class Share1aStatesLandscapeLight100EvidenceTest : Share1aStatesJourney(false, 1f, true)
+
+@RunWith(AndroidJUnit4::class)
+class Share1aStatesLandscapeDark100EvidenceTest : Share1aStatesJourney(true, 1f, true)
+
+@RunWith(AndroidJUnit4::class)
+class Share1aStatesLandscapeLight200EvidenceTest : Share1aStatesJourney(false, 2f, true)
+
+@RunWith(AndroidJUnit4::class)
+class Share1aStatesLandscapeDark200EvidenceTest : Share1aStatesJourney(true, 2f, true)
+
+abstract class Share1aStatesJourney(
+    private val dark: Boolean, private val fontScale: Float, private val landscape: Boolean,
+) {
+    private val fixtures = Share1aFixtures()
+    private val compose = createComposeRule()
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(HangWatchdogRule()).around(S24DisplayRule(landscape))
+        .around(DisplayPrefsRule(dark, fontScale)).around(fixtures).around(compose)
+
+    private val suffix get() =
+        "${if (dark) "dark" else "light"}-${(fontScale * 100).toInt()}${if (landscape) "-landscape" else ""}"
+
+    /** Portrait adds the phases the journey can't reach; landscape renders all seven. */
+    private val phases get() = if (landscape) ShareLocationPhase.entries.toList()
+        else listOf(ShareLocationPhase.PREPARING, ShareLocationPhase.FAILED, ShareLocationPhase.UNKNOWN)
+
+    private fun nameOf(p: ShareLocationPhase) = if (p == ShareLocationPhase.NO_LOCATION) "nolocation" else p.name.lowercase()
+
+    @Test fun everyPhaseRendersAndAlertsTakeFocus() {
+        val f = fixtures.gpsPng
+        val record = MediaRecord(ContentUris.parseId(f.uri), f.uri.toString(), f.name, "Pictures/ATLAS-SHARE-1123/",
+            1L, System.currentTimeMillis() - 60_000L, isVideo = false)
+        var phase by mutableStateOf(phases.first())
+        compose.setContent {
+            AtlasGalleryTheme(dark = dark) {
+                AtlasDarkRoute(pageColor = androidx.compose.ui.graphics.Color.Transparent) {
+                    GalleryViewer(items = listOf(record), startUri = record.uri, access = ViewerAccess.LIBRARY, onBack = {})
+                    ShareLocationSheetDialog(onDismiss = {}) {
+                        ShareLocationSheetContent(
+                            media = record, phase = phase, remove = phase != ShareLocationPhase.OFF,
+                            dispatching = false,
+                            shareEnabled = ShareLocationModel.action(phase) == ShareLocationAction.SHARE,
+                            onToggle = {}, onCancel = {}, onShare = {}, onRetry = {},
+                        )
+                    }
+                }
+            }
+        }
+        for (p in phases) {
+            phase = p
+            val tag = "atlas-share-location-status-${p.name.lowercase()}"
+            compose.waitForNode(hasTestTag(tag), 30_000L)
+            val metrics = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics
+            assertEquals("orientation (${metrics.widthPixels}x${metrics.heightPixels})", landscape,
+                metrics.widthPixels > metrics.heightPixels)
+            if (ShareLocationModel.isError(p)) {
+                compose.awaitThat("the $p alert holds focus", 10_000L) {
+                    compose.onAllNodes(hasTestTag(tag) and SemanticsMatcher.expectValue(SemanticsProperties.Focused, true))
+                        .fetchSemanticsNodes().isNotEmpty()
+                }
+            }
+            val badge = compose.exists(hasTestTag("atlas-share-location-badge"), useUnmergedTree = true)
+            assertEquals("badge only while Remove location can't be flipped ($p)", !ShareLocationModel.toggleable(p), badge)
+            assertEquals("Share only when it may dispatch ($p)",
+                p != ShareLocationPhase.UNSUPPORTED && ShareLocationModel.action(p) != ShareLocationAction.RETRY,
+                compose.exists(hasTestTag("atlas-share-location-share")))
+            val name = "share-1123-${nameOf(p)}-$suffix"
+            compose.awaitScreenStill(name)
+            saveUiEvidence("$name.png") { compose.waitForNode(hasTestTag(tag), 30_000L) }
+        }
     }
 }

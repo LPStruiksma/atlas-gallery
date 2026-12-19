@@ -8,7 +8,23 @@ import android.provider.MediaStore
 import android.util.Log
 import android.util.Size
 import android.widget.Toast
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -109,15 +125,37 @@ internal object ShareLocationModel {
         ShareLocationPhase.PREPARING, ShareLocationPhase.UNSUPPORTED -> ShareLocationAction.NONE
     }
 
-    fun status(phase: ShareLocationPhase): String = when (phase) {
-        ShareLocationPhase.OFF -> "The original photo is shared as is, including any location it contains."
-        ShareLocationPhase.PREPARING -> "Preparing a copy without location…"
-        ShareLocationPhase.READY -> "Location removed. A verified copy will be shared; your original is unchanged."
-        ShareLocationPhase.NO_LOCATION -> "No location found. A verified copy without location data will be shared; your original is unchanged."
-        ShareLocationPhase.UNKNOWN -> "Couldn't confirm this photo's location data. Nothing will be shared until it's checked again."
-        ShareLocationPhase.FAILED -> "Couldn't prepare a copy without location. Try again, or cancel."
-        ShareLocationPhase.UNSUPPORTED -> "Location can't be removed safely from this file type or size. Turn removal off to share the original, or cancel."
+    /** The bold status line above the switch (share-584-a target); Off has none. */
+    fun headline(phase: ShareLocationPhase): String? = when (phase) {
+        ShareLocationPhase.OFF -> null
+        ShareLocationPhase.PREPARING -> "Preparing a copy without location"
+        ShareLocationPhase.READY -> "Copy without location is ready"
+        ShareLocationPhase.NO_LOCATION -> "No location found"
+        ShareLocationPhase.UNKNOWN -> "Couldn't check the location"
+        ShareLocationPhase.FAILED -> "Couldn't prepare a copy without location"
+        ShareLocationPhase.UNSUPPORTED -> "Can't make a copy without location"
     }
+
+    fun status(phase: ShareLocationPhase): String = when (phase) {
+        ShareLocationPhase.OFF -> "Off: the original file is shared, including any location stored in it."
+        ShareLocationPhase.PREPARING -> "Step 1 of 2, removing location. Share stays unavailable until the copy is checked."
+        ShareLocationPhase.READY -> "Location was removed and the copy was checked. Your original is unchanged."
+        ShareLocationPhase.NO_LOCATION -> "This photo has no location. A checked copy is still shared, not the original."
+        ShareLocationPhase.UNKNOWN -> "Location data is unreadable and may still be there. Nothing was shared."
+        ShareLocationPhase.FAILED -> "Nothing was shared. Try again, or cancel."
+        // Deviation from the target (README): the switch stays usable here, because
+        // camera JPEG/HEIC are declined today (#2092) and Off is the only way to share them.
+        ShareLocationPhase.UNSUPPORTED ->
+            "This file is too large or its format is not supported. Nothing was shared. Turn removal off to share the original."
+    }
+
+    /**
+     * Whether the Remove location switch can be flipped. Preparing, failed and
+     * unknown show the "Stays on for this share" badge instead (target);
+     * unsupported keeps the switch (deviation, see [status]).
+     */
+    fun toggleable(phase: ShareLocationPhase): Boolean = phase != ShareLocationPhase.PREPARING &&
+        phase != ShareLocationPhase.FAILED && phase != ShareLocationPhase.UNKNOWN
 
     fun isError(phase: ShareLocationPhase) =
         phase == ShareLocationPhase.UNKNOWN || phase == ShareLocationPhase.FAILED || phase == ShareLocationPhase.UNSUPPORTED
@@ -258,66 +296,103 @@ internal fun ViewerShareLocationSheet(media: MediaRecord, onDismiss: () -> Unit)
         }
     }
 
+    ShareLocationSheetDialog(onDismiss) {
+        ShareLocationSheetContent(
+            media = media,
+            phase = phase,
+            remove = remove,
+            dispatching = dispatching,
+            shareEnabled = ShareLocationModel.action(phase) == ShareLocationAction.SHARE && !dispatching &&
+                (!remove || verified != null),
+            onToggle = { remove = it; ShareLocationModel.rememberRemove(context, it) },
+            onCancel = onDismiss,
+            onShare = ::share,
+            onRetry = { attempt++ },
+        )
+    }
+}
+
+/**
+ * Bottom-anchored modal for the share sheet (share-584-a target): the viewer
+ * behind is inert, a tap on the visible scrim, Back or Cancel dismisses.
+ */
+@Composable
+internal fun ShareLocationSheetDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(
+            Modifier.fillMaxSize().pointerInput(onDismiss) { detectTapGestures { onDismiss() } },
+            contentAlignment = Alignment.BottomCenter,
+        ) { content() }
+    }
+}
+
+/**
+ * The sheet itself, stateless so every phase renders the same way in the
+ * viewer and in evidence. Three zones: pinned identity (title, 102 dp fitted
+ * thumbnail, name and date), a scroll region (status first, then the Remove
+ * location row) and pinned actions. Landscape puts the identity in a left column.
+ */
+@Composable
+internal fun ShareLocationSheetContent(
+    media: MediaRecord,
+    phase: ShareLocationPhase,
+    remove: Boolean,
+    dispatching: Boolean,
+    shareEnabled: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onCancel: () -> Unit,
+    onShare: () -> Unit,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val alert = ShareLocationModel.isError(phase)
+    val alertFocus = remember { FocusRequester() }
+    LaunchedEffect(phase) { if (alert) runCatching { alertFocus.requestFocus() } }
+    BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+        val landscape = maxWidth > maxHeight
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surface,
-            border = if (ShareLocationModel.isError(phase)) BorderStroke(2.dp, MaterialTheme.colorScheme.error) else null,
-            modifier = Modifier.safeDrawingPadding().padding(16.dp).widthIn(max = 560.dp).fillMaxWidth()
+            modifier = Modifier.padding(12.dp).widthIn(max = if (landscape) 920.dp else 560.dp).fillMaxWidth()
+                // The sheet consumes its own taps so only the scrim dismisses.
+                .pointerInput(Unit) { detectTapGestures { } }
+                .semantics { isTraversalGroup = true }
                 .testTag("atlas-share-location-sheet"),
         ) {
-            Column(Modifier.padding(vertical = 16.dp)) {
-                ShareSheetHeader(media)
-                val scroll = rememberScrollState()
+            val scrollRegion: @Composable (Modifier) -> Unit = { m ->
                 Column(
-                    Modifier.weight(1f, fill = false).verticalScroll(scroll).padding(horizontal = 20.dp, vertical = 8.dp)
-                        .testTag("atlas-share-location-body")
+                    m.verticalScroll(rememberScrollState()).padding(vertical = 4.dp)
+                        .testTag("atlas-share-location-body"),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            .toggleable(value = remove, enabled = !dispatching, role = Role.Switch) {
-                                remove = it; ShareLocationModel.rememberRemove(context, it)
-                            }.testTag("atlas-share-remove-location"),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("Remove location", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        Switch(checked = remove, onCheckedChange = null)
+                    val status = @Composable { ShareStatusBlock(phase, alertFocus) }
+                    val row = @Composable { RemoveLocationRow(phase, remove, enabled = !dispatching, onToggle) }
+                    if (phase == ShareLocationPhase.OFF) { row(); status() } else { status(); row() }
+                }
+            }
+            val actions = @Composable { ShareSheetActions(phase, shareEnabled, onCancel, onShare, onRetry) }
+            if (landscape) {
+                Row(Modifier.padding(20.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                    Column(Modifier.widthIn(max = 260.dp).fillMaxWidth(0.34f)) {
+                        ShareSheetTitle()
+                        Spacer(Modifier.height(12.dp))
+                        ShareSheetIdentity(media, stacked = true)
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (phase == ShareLocationPhase.PREPARING || dispatching) {
-                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                            Spacer(Modifier.width(12.dp))
-                        }
-                        Text(
-                            ShareLocationModel.status(phase),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (ShareLocationModel.isError(phase)) MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                                .testTag("atlas-share-location-status-${phase.name.lowercase()}"),
-                        )
+                    Column(Modifier.weight(1f)) {
+                        scrollRegion(Modifier.weight(1f, fill = false))
+                        Spacer(Modifier.height(12.dp))
+                        actions()
                     }
                 }
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-share-location-cancel")) {
-                        Text("Cancel")
-                    }
-                    when (ShareLocationModel.action(phase)) {
-                        ShareLocationAction.RETRY -> Button(
-                            onClick = { attempt++ },
-                            modifier = Modifier.padding(start = 8.dp).heightIn(min = 48.dp).testTag("atlas-share-location-retry"),
-                        ) { Text("Retry") }
-                        ShareLocationAction.SHARE, ShareLocationAction.NONE -> if (phase != ShareLocationPhase.UNSUPPORTED) Button(
-                            onClick = ::share,
-                            enabled = ShareLocationModel.action(phase) == ShareLocationAction.SHARE && !dispatching &&
-                                (!remove || verified != null),
-                            modifier = Modifier.padding(start = 8.dp).heightIn(min = 48.dp).testTag("atlas-share-location-share"),
-                        ) { Text("Share") }
-                    }
+            } else {
+                Column(Modifier.padding(20.dp)) {
+                    ShareSheetTitle()
+                    Spacer(Modifier.height(12.dp))
+                    ShareSheetIdentity(media, stacked = false)
+                    Spacer(Modifier.height(12.dp))
+                    scrollRegion(Modifier.weight(1f, fill = false))
+                    Spacer(Modifier.height(12.dp))
+                    actions()
                 }
             }
         }
@@ -325,28 +400,163 @@ internal fun ViewerShareLocationSheet(media: MediaRecord, onDismiss: () -> Unit)
 }
 
 @Composable
-private fun ShareSheetHeader(media: MediaRecord) {
+private fun ShareSheetTitle() {
+    Text(
+        "Share photo", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.primary, modifier = Modifier.semantics { heading() },
+    )
+}
+
+@Composable
+private fun ShareSheetIdentity(media: MediaRecord, stacked: Boolean) {
     val context = LocalContext.current
     val thumb by produceState<Bitmap?>(null, media.uri) {
         value = withContext(Dispatchers.IO) {
-            runCatching { context.contentResolver.loadThumbnail(Uri.parse(media.uri), Size(256, 256), null) }.getOrNull()
+            runCatching { context.contentResolver.loadThumbnail(Uri.parse(media.uri), Size(320, 320), null) }.getOrNull()
         }
     }
-    Row(Modifier.padding(horizontal = 20.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    val box = @Composable {
+        // Fitted whole, never centre-cropped, so the user can tell which item goes out.
         Box(
-            Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+            Modifier.size(102.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+                .padding(3.dp).testTag("atlas-share-location-thumbnail"),
             contentAlignment = Alignment.Center,
         ) {
             thumb?.let { Image(it.asImageBitmap(), null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
         }
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text("Share photo", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            Text(media.name, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+    val text = @Composable { m: Modifier ->
+        Column(m) {
+            Text(media.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (media.takenAtMillis > 0L) Text(
-                DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(media.takenAtMillis)),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(media.takenAtMillis)),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+    if (stacked) Column(Modifier.semantics(mergeDescendants = true) {}) {
+        box(); Spacer(Modifier.height(10.dp)); text(Modifier)
+    } else Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+        box(); Spacer(Modifier.width(14.dp)); text(Modifier.weight(1f).padding(top = 4.dp))
+    }
+}
+
+/**
+ * Status first in the scroll region. An alert (failed, unknown, unsupported)
+ * is outlined, never colour-only, announced assertively and takes focus first.
+ */
+@Composable
+private fun ShareStatusBlock(phase: ShareLocationPhase, alertFocus: FocusRequester) {
+    val alert = ShareLocationModel.isError(phase)
+    val headline = ShareLocationModel.headline(phase)
+    val ink = MaterialTheme.colorScheme.onSurface
+    Column(
+        Modifier.fillMaxWidth()
+            .then(if (alert) Modifier.border(2.dp, ink, RoundedCornerShape(16.dp)) else Modifier)
+            .then(if (alert) Modifier.focusRequester(alertFocus).focusable() else Modifier)
+            .semantics(mergeDescendants = true) {
+                liveRegion = if (alert) LiveRegionMode.Assertive else LiveRegionMode.Polite
+                if (alert) traversalIndex = -1f
+            }
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("atlas-share-location-status-${phase.name.lowercase()}"),
+    ) {
+        if (headline != null) Row(verticalAlignment = Alignment.Top) {
+            ShareStatusGlyph(phase, Modifier.padding(top = 1.dp).size(22.dp))
+            Spacer(Modifier.width(10.dp))
+            Text(headline, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = ink)
+        }
+        if (headline != null) Spacer(Modifier.height(4.dp))
+        Text(ShareLocationModel.status(phase), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun ShareStatusGlyph(phase: ShareLocationPhase, modifier: Modifier) {
+    val ink = MaterialTheme.colorScheme.onSurface
+    when (phase) {
+        ShareLocationPhase.PREPARING -> {
+            // Quiet Frame loading vocabulary: the held sphere on its arc (still, so evidence settles).
+            val arc = MaterialTheme.colorScheme.onSurfaceVariant
+            val sphere = MaterialTheme.colorScheme.primary
+            Canvas(modifier) {
+                val stroke = size.minDimension * 0.13f
+                val r = size.minDimension / 2 - stroke
+                val c = Offset(size.width / 2, size.height / 2 + stroke)
+                drawArc(arc, startAngle = 160f, sweepAngle = 220f, useCenter = false,
+                    topLeft = Offset(c.x - r, c.y - r), size = androidx.compose.ui.geometry.Size(2 * r, 2 * r),
+                    style = Stroke(stroke, cap = StrokeCap.Round))
+                val a = Math.toRadians(-60.0)
+                drawCircle(sphere, r * 0.38f, Offset(c.x + r * kotlin.math.cos(a).toFloat(), c.y + r * kotlin.math.sin(a).toFloat()))
+            }
+        }
+        ShareLocationPhase.READY, ShareLocationPhase.NO_LOCATION -> Icon(Icons.Outlined.CheckCircle, null, modifier, tint = ink)
+        ShareLocationPhase.UNKNOWN -> Icon(Icons.AutoMirrored.Outlined.HelpOutline, null, modifier, tint = ink)
+        ShareLocationPhase.FAILED, ShareLocationPhase.UNSUPPORTED -> Icon(Icons.Outlined.ErrorOutline, null, modifier, tint = ink)
+        ShareLocationPhase.OFF -> Unit
+    }
+}
+
+@Composable
+private fun RemoveLocationRow(phase: ShareLocationPhase, remove: Boolean, enabled: Boolean, onToggle: (Boolean) -> Unit) {
+    val interactive = ShareLocationModel.toggleable(phase)
+    val sub = if (interactive) (if (remove) "On" else "Off") else "Stays on for this share"
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .then(
+                if (interactive) Modifier.toggleable(value = remove, enabled = enabled, role = Role.Switch, onValueChange = onToggle)
+                else Modifier.semantics(mergeDescendants = true) {}
+            )
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .testTag("atlas-share-remove-location"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Remove location", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(12.dp))
+        if (interactive) Switch(checked = remove, onCheckedChange = null, enabled = enabled)
+        else Box(
+            Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primary)
+                .padding(horizontal = 16.dp, vertical = 6.dp).testTag("atlas-share-location-badge"),
+        ) {
+            Text("On", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimary)
+        }
+    }
+}
+
+@Composable
+private fun ShareSheetActions(
+    phase: ShareLocationPhase,
+    shareEnabled: Boolean,
+    onCancel: () -> Unit,
+    onShare: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    val pill = RoundedCornerShape(50)
+    val quiet = ButtonDefaults.buttonColors(
+        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    )
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Button(onClick = onCancel, shape = pill, colors = quiet,
+            modifier = Modifier.weight(1f).heightIn(min = 56.dp).testTag("atlas-share-location-cancel")) {
+            Text("Cancel", fontWeight = FontWeight.Bold)
+        }
+        when (ShareLocationModel.action(phase)) {
+            ShareLocationAction.RETRY -> Button(onClick = onRetry, shape = pill,
+                modifier = Modifier.weight(1f).heightIn(min = 56.dp).testTag("atlas-share-location-retry")) {
+                Text("Retry", fontWeight = FontWeight.Bold)
+            }
+            ShareLocationAction.SHARE, ShareLocationAction.NONE -> if (phase != ShareLocationPhase.UNSUPPORTED) Button(
+                onClick = onShare, enabled = shareEnabled, shape = pill,
+                modifier = Modifier.weight(1f).heightIn(min = 56.dp).testTag("atlas-share-location-share"),
+            ) { Text("Share", fontWeight = FontWeight.Bold) }
         }
     }
 }
