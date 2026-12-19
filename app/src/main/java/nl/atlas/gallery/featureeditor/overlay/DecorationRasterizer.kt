@@ -143,6 +143,30 @@ object DecorationRasterizer {
         }
     }
 
+    /** Inner margin of a text box, per side, as a share of the text size. */
+    internal const val TEXT_PAD = 0.25
+
+    private fun textPaint(face: TextFace, size: Double, argb: Int = Color.WHITE) =
+        inkPaint(argb, 0.0, fill = true).apply {
+            textSize = size.toFloat() * GLYPH_SCALE
+            typeface = when (face) {
+                TextFace.SANS -> Typeface.create("sans-serif", Typeface.NORMAL)
+                TextFace.SERIF -> Typeface.create("serif", Typeface.NORMAL)
+                TextFace.MONO -> Typeface.create("monospace", Typeface.NORMAL)
+                TextFace.SYSTEM -> Typeface.DEFAULT
+            }
+        }
+
+    /**
+     * Advance of the widest line of [text] in local units, measured with the typeface the
+     * rasterizer draws with. 0 when nothing can be measured (plain JVM tests stub Paint).
+     */
+    fun measureText(text: String, face: TextFace, size: Double): Double {
+        val paint = textPaint(face, size)
+        val widest = text.split('\n').maxOfOrNull { paint.measureText(it).toDouble() } ?: 0.0
+        return if (widest.isFinite() && widest > 0) widest / GLYPH_SCALE else 0.0
+    }
+
     private fun text(canvas: Canvas, layer: TextLayer) {
         val lines = layer.text.split('\n')
         val left = -layer.boxWidth / 2
@@ -159,25 +183,20 @@ object DecorationRasterizer {
                 canvas.drawRect(rect, background)
             }
         }
-        val paint = inkPaint(layer.colorArgb, 0.0, fill = true).apply {
-            textSize = layer.size.toFloat() * GLYPH_SCALE
-            typeface = when (layer.face) {
-                TextFace.SANS -> Typeface.create("sans-serif", Typeface.NORMAL)
-                TextFace.SERIF -> Typeface.create("serif", Typeface.NORMAL)
-                TextFace.MONO -> Typeface.create("monospace", Typeface.NORMAL)
-                TextFace.SYSTEM -> Typeface.DEFAULT
-            }
+        val paint = textPaint(layer.face, layer.size, layer.colorArgb).apply {
             textAlign = when (layer.align) {
                 TextAlign.LEFT -> Paint.Align.LEFT
                 TextAlign.CENTER -> Paint.Align.CENTER
                 TextAlign.RIGHT -> Paint.Align.RIGHT
             }
         }
+        val pad = (layer.size * TEXT_PAD).coerceAtMost(layer.boxWidth / 4)
+        val inner = (layer.boxWidth - 2 * pad) * GLYPH_SCALE
         val x = when (layer.align) {
-            TextAlign.LEFT -> left
+            TextAlign.LEFT -> left + pad
             TextAlign.CENTER -> 0.0
-            TextAlign.RIGHT -> right
-        }
+            TextAlign.RIGHT -> right - pad
+        } * GLYPH_SCALE
         val saved = canvas.save()
         try {
             canvas.clipRect(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
@@ -185,8 +204,18 @@ object DecorationRasterizer {
             // tiny (about 0.06), and Android lays out such sizes with broken advances.
             canvas.scale(1f / GLYPH_SCALE, 1f / GLYPH_SCALE)
             lines.forEachIndexed { index, line ->
-                canvas.drawText(line, (x * GLYPH_SCALE).toFloat(),
-                    ((top + (index + 1) * layer.size * 1.25 - layer.size * 0.2) * GLYPH_SCALE).toFloat(), paint)
+                val baseline = ((top + (index + 1) * layer.size * 1.25 - layer.size * 0.2) * GLYPH_SCALE).toFloat()
+                // A line wider than the box (another device's font, an older recipe) is narrowed
+                // to fit around its anchor instead of losing characters to the clip (#2089 review).
+                val advance = paint.measureText(line).toDouble()
+                val fit = if (advance > inner && inner > 0) (inner / advance).toFloat() else 1f
+                val lineSave = canvas.save()
+                try {
+                    if (fit < 1f) canvas.scale(fit, 1f, x.toFloat(), baseline)
+                    canvas.drawText(line, x.toFloat(), baseline, paint)
+                } finally {
+                    canvas.restoreToCount(lineSave)
+                }
             }
         } finally {
             canvas.restoreToCount(saved)

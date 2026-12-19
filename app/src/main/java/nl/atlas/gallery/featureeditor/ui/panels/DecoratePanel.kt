@@ -1,6 +1,7 @@
 package nl.atlas.gallery.featureeditor.ui.panels
 
 import android.app.Activity
+import nl.atlas.gallery.featureeditor.ui.LocalStageCompare
 import android.content.ContextWrapper
 import android.util.Log
 import android.view.WindowManager
@@ -110,6 +111,7 @@ import nl.atlas.gallery.featureeditor.overlay.StrokeMode
 import nl.atlas.gallery.featureeditor.overlay.TextAlign
 import nl.atlas.gallery.featureeditor.overlay.TextBackground
 import nl.atlas.gallery.featureeditor.overlay.TextFace
+import nl.atlas.gallery.featureeditor.overlay.DecorationRasterizer
 import nl.atlas.gallery.featureeditor.overlay.TextLayer
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -188,6 +190,9 @@ internal val DECORATE_COLOURS = listOf(
 
 private const val MAX_POINTS = 10_000
 private const val TEXT_SIZE = 0.06
+
+/** Widest new text box: 90 % of the photo's short side, so a new caption stays on the photo. */
+private const val MAX_TEXT_BOX = 0.9
 
 /** Pure, testable builders for the operation batches the panel emits. */
 internal object DecorateEdits {
@@ -268,11 +273,26 @@ internal object DecorateEdits {
         layerId: String, text: String, style: TextStyleChoice, at: DecorationPlacement? = null,
         centre: Point2 = Point2(0.5, 0.5),
     ): TextLayer {
-        val longest = text.split('\n').maxOf { it.length }.coerceAtLeast(1)
-        val box = (TEXT_SIZE * 0.62 * longest).coerceIn(0.12, 1.8)
+        val (size, box) = textFit(text, style.face)
         val p = at ?: DecorationPlacement(layerId, centre.x, centre.y)
-        return TextLayer(p, text, style.face, TEXT_SIZE, style.colour, style.align, box,
+        return TextLayer(p, text, style.face, size, style.colour, style.align, box,
             style.background, if (style.background == TextBackground.NONE) 0 else 0xCC000000.toInt())
+    }
+
+    /**
+     * Text size and box width (local units) from the measured advance of the widest line in the
+     * typeface the rasterizer draws with (#2089 review: wide glyphs such as "WWWW" overflowed the
+     * old 0.62-per-character estimate and were clipped). A caption wider than [MAX_TEXT_BOX] keeps
+     * every character by shrinking to fit; the resize handle makes it larger again.
+     */
+    fun textFit(text: String, face: TextFace, size: Double = TEXT_SIZE): Pair<Double, Double> {
+        val measured = DecorationRasterizer.measureText(text, face, size).takeIf { it > 0 }
+            ?: (size * 0.62 * text.split('\n').maxOf { it.length }.coerceAtLeast(1)) // JVM tests: Paint is stubbed
+        val pad = 2 * size * DecorationRasterizer.TEXT_PAD
+        val wanted = measured * 1.02 + pad
+        if (wanted <= MAX_TEXT_BOX) return size to wanted.coerceAtLeast(0.12)
+        val k = MAX_TEXT_BOX / wanted
+        return (size * k).coerceAtLeast(0.005) to MAX_TEXT_BOX
     }
 
     fun withPlacement(layer: DecorationLayer, p: DecorationPlacement): DecorationLayer = when (layer) {
@@ -333,6 +353,7 @@ internal fun DecoratePanel(
     onEdit: (List<EditOperation>) -> Unit,
     modifier: Modifier = Modifier,
     stickers: List<DecorateSticker> = emptyList(),
+    onImportSticker: (() -> Unit)? = null,
     error: String? = null,
     onRetry: (() -> Unit)? = null,
     onDismissError: () -> Unit = {},
@@ -420,11 +441,15 @@ internal fun DecoratePanel(
     // The host pads for the keyboard (the editor shell's safeDrawing insets include the IME):
     // padding here too counted it twice and squeezed the stage to nothing while typing (#2089 review).
     Column(modifier.fillMaxSize().testTag("decorate-panel")) {
+        // Compare shows the original (no crop, no layers): the stage takes its shape, and the
+        // handles and gestures step aside until release brings the selection back.
+        val comparing = history.comparing
+        val aspectMap = if (comparing) remember(history.displayed) { DecorateStageMap.of(history.displayed) } else stageMap
         Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().padding(8.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.aspectRatio(stageMap.outputWidth.toFloat() / stageMap.outputHeight, matchHeightConstraintsFirst = false)
+            Box(Modifier.aspectRatio(aspectMap.outputWidth.toFloat() / aspectMap.outputHeight, matchHeightConstraintsFirst = false)
                 .testTag("decorate-stage")) {
                 photo()
-                DecorateStage(
+                if (!comparing) DecorateStage(
                     entries = entries, selected = selected, tool = tool, srcW = srcW, srcH = srcH, stageMap = stageMap,
                     inkColour = inkColour, inkWidth = inkWidth.toDouble(), shapeType = shapeType,
                     onSelect = { selectedId = it },
@@ -433,6 +458,7 @@ internal fun DecoratePanel(
                     history = history,
                     onError = { localError = it },
                 )
+                LocalStageCompare.current?.invoke(Modifier.align(Alignment.BottomStart).padding(8.dp))
             }
         }
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
@@ -455,6 +481,7 @@ internal fun DecoratePanel(
                     inkWidth = inkWidth, onInkWidth = { inkWidth = it },
                     shapeType = shapeType, onShapeType = { shapeType = it },
                     stickers = stickers,
+                    onImportSticker = onImportSticker,
                     onSticker = { s ->
                         safely("This sticker could not be added") {
                             val h = 0.3; val w = (h * s.aspect).coerceIn(0.01, 4.0)
@@ -847,6 +874,7 @@ private fun Chip(label: String, tag: String, selected: Boolean = false, onClick:
 private fun ToolOptions(
     tool: DecorateTool?, inkColour: Int, onInkColour: (Int) -> Unit, inkWidth: Float, onInkWidth: (Float) -> Unit,
     shapeType: ShapeType, onShapeType: (ShapeType) -> Unit, stickers: List<DecorateSticker>, onSticker: (DecorateSticker) -> Unit,
+    onImportSticker: (() -> Unit)?,
 ) {
     when (tool) {
         DecorateTool.PEN, DecorateTool.HIGHLIGHTER, DecorateTool.ERASER, DecorateTool.SHAPE -> {
@@ -875,9 +903,11 @@ private fun ToolOptions(
             }
         }
         DecorateTool.STICKER -> {
-            if (stickers.isEmpty()) Text("No stickers yet. Stickers you make or import appear here.",
+            if (stickers.isEmpty() && onImportSticker == null) Text("No stickers yet. Stickers you make or import appear here.",
                 style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp).testTag("decorate-stickers-empty"))
             else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                // EDIT-16 review: the user's own image becomes a sticker (stored by its SHA-256).
+                if (onImportSticker != null) Chip("+ Your image", "decorate-sticker-import") { onImportSticker() }
                 stickers.forEachIndexed { i, s -> Chip(s.label, "decorate-sticker-$i") { onSticker(s) } }
             }
         }

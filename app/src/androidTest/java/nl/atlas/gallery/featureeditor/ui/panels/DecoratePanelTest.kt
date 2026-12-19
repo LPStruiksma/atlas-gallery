@@ -125,7 +125,7 @@ class DecoratePanelTest {
 
     private fun render(h: EditHistory): Bitmap {
         val out = basePhoto()
-        val layers = FoldedRecipe.of(h.current).overlays
+        val layers = FoldedRecipe.of(h.displayed).overlays
         if (layers.isNotEmpty()) DecorationRasterizer.draw(Canvas(out),
             RenderStage.Overlays(layers, Matrix3.scale(800.0 / srcW, 600.0 / srcH)), srcW, srcH, 800, 600) {
             if (it == sticker.sha256) stickerBitmap else null
@@ -385,6 +385,45 @@ class DecoratePanelTest {
         assertNotEquals(true, compose.onAllNodesExist("decorate-error"))
     }
 
+    /**
+     * #2089 review, finding 4: text is measured in the typeface it is drawn with. Wide glyphs and
+     * a long caption keep every character: the ink stays inside the box's inner margin instead of
+     * running into the clip, and a too-narrow box from an older recipe is narrowed to fit.
+     */
+    @Test fun wideGlyphsAndLongCaptionsKeepEveryCharacter() {
+        val w = 1200; val h = 900
+        fun inkColumns(layer: TextLayer): Pair<Int, Int> {
+            val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            DecorationRasterizer.draw(Canvas(out), RenderStage.Overlays(listOf(DecorationCodec.encode(layer)), Matrix3.IDENTITY),
+                w, h, w, h) { null }
+            var left = w; var right = -1
+            for (x in 0 until w) for (y in 0 until h) if (android.graphics.Color.alpha(out.getPixel(x, y)) > 40) {
+                left = minOf(left, x); right = maxOf(right, x); break
+            }
+            out.recycle()
+            return left to right
+        }
+        val short = minOf(w, h).toDouble()
+        val style = TextStyleChoice(colour = android.graphics.Color.WHITE)
+        for (caption in listOf("WWWWWWWW", "MMMMWWWW@@", "A long caption for a day at the beach with everyone together")) {
+            val layer = DecorateEdits.text("t", caption, style, centre = nl.atlas.gallery.featureeditor.engine.Point2(0.5, 0.5))
+            val (left, right) = inkColumns(layer)
+            val boxLeft = w / 2.0 - layer.boxWidth * short / 2; val boxRight = w / 2.0 + layer.boxWidth * short / 2
+            val pad = layer.size * DecorationRasterizer.TEXT_PAD * short
+            android.util.Log.i("ATLAS_EDIT16_TEXT", "caption=\"$caption\" size=${layer.size} box=${layer.boxWidth} ink=$left..$right box=${boxLeft.toInt()}..${boxRight.toInt()}")
+            assertTrue("\"$caption\" has ink", right > left)
+            assertTrue("\"$caption\" ink $left..$right clipped at box ${boxLeft.toInt()}..${boxRight.toInt()}",
+                left > boxLeft + pad * 0.4 && right < boxRight - pad * 0.4)
+            assertTrue("\"$caption\" box ${layer.boxWidth} stays on the photo", layer.boxWidth <= 0.9 + 1e-9)
+        }
+        // An older recipe's box (0.62 per character) too narrow for wide glyphs: narrowed, not cut.
+        val old = DecorateEdits.text("o", "WWWWWWWW", style, centre = nl.atlas.gallery.featureeditor.engine.Point2(0.5, 0.5)).let { it.copy(boxWidth = it.size * 0.62 * 8) }
+        val (left, right) = inkColumns(old)
+        val boxLeft = w / 2.0 - old.boxWidth * short / 2; val boxRight = w / 2.0 + old.boxWidth * short / 2
+        assertTrue("narrow box ink $left..$right inside ${boxLeft.toInt()}..${boxRight.toInt()}", left > boxLeft && right < boxRight)
+        assertTrue("narrow box keeps most of its width inked", (right - left) > (boxRight - boxLeft) * 0.6)
+    }
+
     /** The real shell: the Decorate tab opens this panel in the photo's place; one Undo reverts a Forward. */
     @Test fun editorDecorateTabOpensPanelAndOneUndoRevertsAReorder() {
         var shell by mutableStateOf(EditorShellState().opened(EditHistory.start(EditRecipe(srcW, srcH)), canRevertFile = false))
@@ -392,6 +431,7 @@ class DecoratePanelTest {
             override fun undo() { shell = shell.undo() }
             override fun redo() { shell = shell.redo() }
             override fun selectTool(tool: EditorTool) { shell = shell.selectTool(tool) }
+            override fun compare(on: Boolean) { shell = shell.compare(on) }
         }
         compose.setContent {
             AtlasGalleryTheme(dark = false) {
@@ -424,6 +464,20 @@ class DecoratePanelTest {
         assertEquals(listOf("seed-layer-a", "seed-layer-b"), order())
         tap("atlas-editor-redo")
         assertEquals(listOf("seed-layer-b", "seed-layer-a"), order())
+        // #2089 review: the shared press-and-hold Compare works on the Decorate stage; the
+        // handles step aside while held and the selection comes back on release.
+        selectRow("seed-layer-a")
+        compose.onNodeWithTag("decorate-handle-move", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("atlas-editor-compare").performTouchInput { down(center) }
+        compose.waitForIdle()
+        assertTrue("comparing while held", compose.runOnIdle { shell.history!!.comparing })
+        assertTrue("handles hidden while comparing", !compose.onAllNodesExist("decorate-handle-move"))
+        saveUiEvidence("decorate-917-compare-held-light.png") { compose.waitForIdle() }
+        compose.onNodeWithTag("atlas-editor-compare").performTouchInput { up() }
+        compose.waitForIdle()
+        assertTrue("released", compose.runOnIdle { !shell.history!!.comparing })
+        compose.onNodeWithTag("decorate-handle-move", useUnmergedTree = true).assertExists()
+        saveUiEvidence("decorate-917-compare-released-light.png") { compose.waitForIdle() }
         // Closing the tab brings the shell's own preview back.
         tap("atlas-editor-tool-decorate")
         compose.onNodeWithTag("atlas-editor-preview-area").assertExists()

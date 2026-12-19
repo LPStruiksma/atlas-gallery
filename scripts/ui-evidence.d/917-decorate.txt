@@ -9,3 +9,7 @@ decorate-917-long-list-light
 decorate-917-focus-dark
 decorate-917-error-light
 decorate-917-in-editor-light
+decorate-917-compare-held-light
+decorate-917-compare-released-light
+decorate-917-host-sticker-light
+decorate-917-host-reopened-light

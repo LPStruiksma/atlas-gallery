@@ -23,7 +23,6 @@ internal data class EditorShellState(
     /** The open tool panel (EDIT-15 onward); null shows the photo with only the tool tabs. */
     val tool: EditorTool? = null,
     /** Multi-operation user actions from [editAll] (EDIT-16), so Undo and Redo move them as one step. */
-    val batches: List<EditBatch> = emptyList(),
 ) {
     val isDirty: Boolean get() = history?.isDirty == true
     val isBusy: Boolean get() = save is EditorSave.Saving || save == EditorSave.Reverting ||
@@ -60,14 +59,15 @@ internal data class EditorShellState(
 
     /**
      * One user action made of several operations (EDIT-16 Decorate: Forward/Back re-adds layers in
-     * their new order). All apply at once and one [undo] or [redo] moves the whole batch.
+     * their new order). All apply at once and one [undo] or [redo] moves the whole batch. The batch
+     * is read from the operation ids ([batchAtTop]), which travel with the history through
+     * rotation and a reopened recipe, so it needs no state of its own.
      */
     fun editAll(ops: List<EditOperation>): EditorShellState {
         if (ops.size <= 1) return ops.firstOrNull()?.let(::edit) ?: this
         val h = history ?: return this
         if (isBusy) return this
-        val next = ops.fold(h) { acc, op -> acc.apply(op) }
-        return copy(history = next, batches = batches + EditBatch(ops.first().id, ops.last().id, ops.size))
+        return copy(history = ops.fold(h) { acc, op -> acc.apply(op) })
     }
 
     /** Drops a live change of [previewEdit] (a drag cancelled or about to be committed by [edit]). */
@@ -105,18 +105,14 @@ internal data class EditorShellState(
     fun undo(): EditorShellState {
         if (!canUndo) return this
         val h = history!!
-        val n = if (h.pending != null) 1 else batches.lastOrNull { b ->
-            b.size <= h.applied.size && h.applied.last().id == b.lastId && h.applied[h.applied.size - b.size].id == b.firstId
-        }?.size ?: 1
+        val n = if (h.pending != null) 1 else batchAtTop(h.applied)
         return copy(history = (1..n).fold(h) { acc, _ -> acc.undo() })
     }
 
     fun redo(): EditorShellState {
         if (!canRedo) return this
         val h = history!!
-        val n = batches.lastOrNull { b ->
-            b.size <= h.redoStack.size && h.redoStack.last().id == b.firstId && h.redoStack[h.redoStack.size - b.size].id == b.lastId
-        }?.size ?: 1
+        val n = batchAtTop(h.redoStack)
         return copy(history = (1..n).fold(h) { acc, _ -> acc.redo() })
     }
 
@@ -163,7 +159,21 @@ internal data class EditorShellState(
 internal enum class EditorSaveMode { IN_PLACE, COPY }
 
 /** Operation ids of one [EditorShellState.editAll] action: first and last applied, and how many. */
-internal data class EditBatch(val firstId: String, val lastId: String, val size: Int)
+/**
+ * Decorate gives every operation of one user action the same base id (`deco-7`, `deco-7.1`,
+ * `deco-7.2`, ...; DecorateEdits.Ids) and every action a fresh base. The batch on top of [stack]
+ * (applied or redo; both end with the next step) is the run of operations sharing that base.
+ */
+private val BATCH_ID = Regex("""^(deco-\d+)(?:\.\d+)?$""")
+
+internal fun batchAtTop(stack: List<EditOperation>): Int {
+    val base = stack.lastOrNull()?.id?.let { BATCH_ID.matchEntire(it)?.groupValues?.get(1) } ?: return 1
+    var n = 0
+    for (op in stack.asReversed()) {
+        if (BATCH_ID.matchEntire(op.id)?.groupValues?.get(1) == base) n++ else break
+    }
+    return n.coerceAtLeast(1)
+}
 
 internal sealed interface EditorOpen {
     /** Decoding; the hairline runs and the count reads 00 / 01. */
