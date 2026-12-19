@@ -1,40 +1,35 @@
-# DNA-B1 synthetic preflight (#1259, parent #1198)
+# DNA-B1 editorial pre-build redraw
 
-Docs-only correction of [the four review findings](https://github.com/LPStruiksma/atlas-gallery/pull/1265#issuecomment-7268446833). These are proposed static screen viewports, not Android execution or real media. No actual Trash requests.
+Docs-only design evidence for [DNA-B1 #1198](https://github.com/LPStruiksma/atlas-gallery/issues/1198), responding to its [independent blocking preflight](https://github.com/LPStruiksma/atlas-gallery/issues/1198#issuecomment-7569416903) and [Strategy direction](https://github.com/LPStruiksma/atlas-gallery/issues/1198#issuecomment-7569810113). **These are synthetic proposed layouts, not implemented Android behaviour, runtime renders, an independent Design: PASS, or evidence that files were moved to Trash.**
 
-## Rendered frames (1080 × 2340)
-| State | Actual SVG | What to inspect |
+## Committed frames
+
+All **44** SVGs are committed in this folder: `header`, `review`, `expanded`, `empty`, `checking`, `progress`, `first-stop`, `later-stop`, `verify-stop`, `unknown`, `done`, each in light/dark at 100% and 200% text size. File names use `<state>-<light|dark>-<100|200>.svg`. A 1080 × 2340 phone is followed by a separate 880 px notes column. Open these reference examples:
+
+| Step | 100% light | 200% dark |
 |---|---|---|
-| Header, light and dark | [01](01-header-light-100.svg), [02](02-header-dark-100.svg) | 248 eligible copies, 496 MB to Trash, keeper/protected/selected cues |
-| No eligible copies | [03](03-all-protected-empty.svg) | Disabled action; only kept and protected members |
-| Frozen Atlas review | [04](04-review-light-100.svg), [05](05-review-scroll-end.svg) | Start/end scroll positions of one review list, stable identities and photo cues; bottom Cancel and Move to Trash |
-| Checking | [06](06-checking.svg) | Held sphere, no moves yet, cancel |
-| Between rounds | [07](07-progress.svg) | 200 verified moved; 48 to move |
-| First stop | [08](08-first-stop.svg) | Nothing moved; Done |
-| Later denial | [09](09-later-denial.svg) | Round 2 request launched and declined; 200 moved, 48 verified remaining |
-| Later verification stop | [10](10-verification-stop.svg) | Round 2 not launched; 200 moved, 48 verified remaining in this scenario |
-| Unknown outcome | [11](11-unknown.svg) | 200 verified moved, 48 unknown, no automatic continuation |
-| Completion | [12](12-completion-100.svg) | 248 verified moved; kept/protected stay |
-| 200% populated and review | [13](13-header-200.svg), [14](14-review-200.svg), [16](16-review-scroll-end-200.svg) | Wrapped title/body, start/end of frozen review, both actions in view |
-| 200% completion | [15](15-completion-200.svg) | Doubled title/body/button fonts, Done |
+| Header | [header-light-100.svg](header-light-100.svg) | [header-dark-200.svg](header-dark-200.svg) |
+| One Atlas review | [review-light-100.svg](review-light-100.svg) | [review-dark-200.svg](review-dark-200.svg) |
+| Inspect members | [expanded-light-100.svg](expanded-light-100.svg) | [expanded-dark-200.svg](expanded-dark-200.svg) |
+| Empty/protected | [empty-light-100.svg](empty-light-100.svg) | [empty-dark-200.svg](empty-dark-200.svg) |
+| Verification | [checking-light-100.svg](checking-light-100.svg) | [checking-dark-200.svg](checking-dark-200.svg) |
+| Verified partial | [progress-light-100.svg](progress-light-100.svg) | [progress-dark-200.svg](progress-dark-200.svg) |
+| First cancellation | [first-stop-light-100.svg](first-stop-light-100.svg) | [first-stop-dark-200.svg](first-stop-dark-200.svg) |
+| Later denial | [later-stop-light-100.svg](later-stop-light-100.svg) | [later-stop-dark-200.svg](later-stop-dark-200.svg) |
+| Changed before round | [verify-stop-light-100.svg](verify-stop-light-100.svg) | [verify-stop-dark-200.svg](verify-stop-dark-200.svg) |
+| Unknown outcome | [unknown-light-100.svg](unknown-light-100.svg) | [unknown-dark-200.svg](unknown-dark-200.svg) |
+| Complete | [done-light-100.svg](done-light-100.svg) | [done-dark-200.svg](done-dark-200.svg) |
 
-[Generator](generate.js) writes the SVGs and [synthetic frozen manifest](manifest.json). Run with `node generate.js` from any working directory; output is next to the generator. No runtime tests were run by this seat. Rendered locally with CairoSVG and visually inspected at reduced viewport scale; system sans-serif fallback used, not the bundled Funnel fonts. SVG files specify their actual 1080 × 2340 dimensions and logical 384 × 832 viewBox. This is static design evidence, not proof of actual Compose text layout or scrolling.
+## Reproduce / inspect
 
-## Reference decision and manifest
-- [Quiet Frame v3](../QUIET_FRAME.md) and [One Atlas](../ONE_ATLAS.md) on main: lapis, sentence case, photos carry content, selected sphere with 2dp white halo, one review, no extra confirmation. Existing Photo DNA review/selection and IO verification pattern as documented by [parent #1198 rev 2](https://github.com/LPStruiksma/atlas-gallery/issues/1198); Samsung's exact layout is unknown, not asserted. [Android MediaStore](https://developer.android.com/reference/android/provider/MediaStore) owns the actual consent UI, not Atlas. No mock Android dialog.
-- Synthetic group A has 250 identical 2 MB copies: A001 kept, A002 protected, A003–A250 selected (248 unique copies). Group B contains two identical 2.4 MB copies, one kept and one protected, neither selected. 248 × 2 MB = 496 MB estimated going to Trash, **not freed storage**. Atlas's conservative per-request limit is 200 unique URIs (not Android's limit), so 200 then 48, even across a single large group. Similar/hidden items are excluded. Frame 03 is a different fixture containing only B.
-- The selected sphere and labels are repeated for every reviewed identity in the proposed scrollable list; the rendered beginning/end viewports illustrate the frozen list, not a second confirmation. The manifest file enumerates the middle identities so the fixture is inspectable. A real manifest also freezes exact URI, digest, revision, members, keeper, protection and permission/scope snapshot; the synthetic IDs are only display evidence.
-- The sole Atlas review precedes IO; only after fresh full-byte/member/keeper/protection/scope checks may Atlas hand one round to the system-owned consent boundary. No app content pretends to be that OS dialog. OS deny/Back in the first round has zero changes. Later deny occurs after the second request launches; later failed verification stops before launch. The examples distinguish known remaining from unknown; no success or rollback inferred from a result code. Exit/restart/stale callback stops the flow; parent implements binding and verification.
+Run `node make_editorial_frames.js [output-directory]` from the repository with Node available; generated SVGs use the committed relative photos in [WORLD-START](../world-start-1777/photos/) and the existing [render.js](../world-start-1777/render.js) pipeline to capture with bundled Funnel fonts. The prior `make_editorial_frames.py` was superseded by this single source of truth. The 44 committed SVG strings were emitted by the same generator function in this Dev turn; DOM overflow, font loading, photo display and actual 200% Compose behavior still require independent browser/device visual inspection. No local Node/Playwright or Android tests ran in this ChatGPT seat; require exact-head CI and visual Review.
 
-## Annotated dimensions and interaction matrix
-Annotations here are outside app content. Logical dp units use 2.8125 px/dp. Top status inset 36dp, bottom gesture inset 24dp (content ends at y808), side content/back zone 24dp. Back has proposed 48 × 48dp target around arrow; review buttons at 100% are 130 × 56 and 194 × 56dp (y738); at 200% stacked 336 × 68 and 336 × 58dp (y656,734). Completion Done is 336 × 56dp / 336 × 80dp. Header action 336 × 72 / 104dp. Rows 64 × 58dp thumbnails within full-width row targets of at least 58dp. Insets and hit boxes are design annotations, not tested Android touch regions. App text uses the same base sizes at both scales (38 title, 18 section, 15 body/action, 14 secondary); 200% multiplies all by 2, wraps manually, and stacks the review actions. Status bar is system-owned, not scaled here.
+## Editorial design and safety
 
-| Step | Taps | Scroll | Back / Cancel |
-|---|---:|---|---|
-| Header to review | 1 | 0 required; optional group inspection | Back returns to Collections |
-| Inspect frozen manifest | 0 | Scroll as needed; start/end viewports at both sizes | Cancel/Back exits with zero changes |
-| Move to Trash | 1 | 0 to reach sticky bottom action at both sizes | Cancel before consent stops |
-| Android consent | 1 each round | OS-controlled | Deny first: zero changes; later: stop and show verified outcome |
-| Result Done | 1 | 0 | Return to updated Exact copies; unknown explicitly advises checking Trash |
+- [Atlas Editorial](../EDITORIAL.md): paper/ink typography, photo-first composition, lapis only for selected cues and primary action. Group rows use a committed licence-clean photograph, plus distinct keeper/protected/selected status. No fixture identifiers are visible in app panels.
+- One header action prepares the **eligible, unprotected, non-keeper** copies, and one Atlas review freezes the manifest. The example is 248 distinct copies of 2 MB (496 MB estimated going to Trash, **not freed storage**); all keeper and protected copies remain, including in an all-protected collection. Similar/hidden items are excluded.
+- Fresh full-byte, revision, all-members, keeper, protection, scope and permission checks happen before each **Android-owned consent** request. The app's 200-URI request cap stays unchanged; Android may ask again. No mock Android dialog.
+- Before first consent, cancellation means no change. After verified rounds, later denial/verification change stops without undoing earlier moves; confirmed MediaStore outcomes only count as moved. Unknown stops with no guessed success, retry, rollback or automatic continuation.
+- Back/Cancel and actions are presented above a 24 dp gesture inset with 48 dp target intent; 200% synthetic scaling uses an Android-14-inspired nonlinear curve, not a claim about exact Android font metrics. Any apparent clipping or overlap requires a corrected head before `Design: PASS`.
 
-For 248 eligible copies: two Atlas taps and two OS consent taps, optional list scrolling, then Done. At 200%, review controls stay within lower 166dp; title and list occupy the scroll region. Parent must independently verify real 100/200% font, light/dark, target semantics, reach, runtime screenshots, state transitions and actual MediaStore results on exact-head emulator. The static proof does not grant parent design PASS or runtime acceptance.
+The existing older numbered SVGs and `generate.js`/manifest are historical #1259 evidence, not replacements for these 44 proposals. App implementation and exact-head Android/MediaStore tests remain future work after independent pre-build `Design: PASS` on #1198.
