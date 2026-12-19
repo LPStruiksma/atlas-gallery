@@ -59,6 +59,12 @@ test('splash: static Lapis on both API families, no branding image, no animation
   assert.ok(!existsSync(join(root, res, 'drawable/ic_launcher_foreground_animated.xml')));
 });
 
+test('platform splash keeps light glyphs until the light page takes over (#997)', () => {
+  const activity = read('app/src/main/java/nl/atlas/gallery/MainActivity.kt');
+  assert.match(activity, /if \(Build\.VERSION\.SDK_INT < 31 \|\| resources\.configuration\.isNightMode\(\)\) \{\s*applyAtlasSystemBars\(window,/);
+  assert.match(activity, /val dark = isSystemInDarkTheme\(\)\s*AtlasSystemBarIcons\(dark\)/);
+});
+
 test('no splash-screen library dependency was added', () => {
   assert.doesNotMatch(read('app/build.gradle.kts'), /core-splashscreen/);
 });

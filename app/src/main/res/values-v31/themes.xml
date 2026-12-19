@@ -7,8 +7,7 @@
     <style name="Theme.Atlas.Launch" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowSplashScreenBackground">@color/atlas_lapis</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
-        <!-- #997: keep the navigation surface and its light glyphs explicitly on Lapis. The
-             platform's light-mode contrast scrim otherwise washes out three-button glyphs. -->
+        <!-- #997: request light glyphs on Lapis without a navigation contrast scrim. -->
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
         <item name="android:navigationBarColor">@color/atlas_lapis</item>

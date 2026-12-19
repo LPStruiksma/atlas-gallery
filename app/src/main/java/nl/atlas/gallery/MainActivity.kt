@@ -825,7 +825,11 @@ class MainActivity : ComponentActivity() {
                 android.os.Build.FINGERPRINT.contains("emulator")) &&
             File(noBackupFilesDir, "atlas-perf-a1-enabled").isFile
         perfA1Probe = PerfA1FrameProbe(window, debugWitness)
-        applyAtlasSystemBars(window, resources.configuration.isNightMode())
+        // #997: Keep light glyphs over the platform splash. In light mode the first
+        // composition sets page bars via AtlasSystemBarIcons (also in ExternalViewerHost).
+        if (Build.VERSION.SDK_INT < 31 || resources.configuration.isNightMode()) {
+            applyAtlasSystemBars(window, resources.configuration.isNightMode())
+        }
         // FLOW-6 (#1938): before the first frame, so the first video never relayouts the window.
         prepareViewerVideoWindow(window)
         android.os.Trace.beginSection("atlas_activity_content")
