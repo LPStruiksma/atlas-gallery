@@ -161,6 +161,55 @@ class PeopleClusterReviewStateTest {
             changed(a, PeopleReviewAction.Undo).clusters.reviews)
     }
 
+    @Test fun batchMergeIsOneReviewWithExactUndoForTwoNamedAndUnnamed() {
+        val initial = start(face(1, 1f, 0f), face(2, 0f, 1f),
+            face(3, -1f, 0f), face(4, 0f, -1f))
+        val first = changed(initial, PeopleReviewAction.NameCluster(
+            initial.clusters.unknownClusters.first { id(1) in it.members }.id,
+            alice, "Alice"))
+        val second = changed(first, PeopleReviewAction.NameCluster(
+            first.clusters.unknownClusters.first { id(2) in it.members }.id,
+            bob, "Bob"))
+        val another = PersonKey("synthetic-charlie")
+        val third = changed(second, PeopleReviewAction.NameCluster(
+            second.clusters.unknownClusters.first { id(3) in it.members }.id,
+            another, "Charlie"))
+        val unnamed = third.clusters.unknownClusters.first { id(4) in it.members }.id
+        val batch = PeopleReviewAction.MergeGroups(alice, setOf(
+            PersonPageTarget.Named(bob), PersonPageTarget.Named(another),
+            PersonPageTarget.Unnamed(unnamed)), "Alice and friends")
+        val merged = changed(third, batch)
+        assertEquals(1, merged.undoHistory.size - third.undoHistory.size)
+        assertEquals(setOf(alice), merged.names.keys)
+        assertEquals("Alice and friends", merged.names[alice])
+        assertEquals(setOf(alice), merged.clusters.reviews.confirmed.values.toSet())
+        val restored = changed(merged, PeopleReviewAction.Undo)
+        assertEquals(third.names, restored.names)
+        assertEquals(third.hidden, restored.hidden)
+        assertEquals(third.clusters.reviews, restored.clusters.reviews)
+    }
+
+    @Test fun batchMergeRejectsDuplicateSourcesAndExistingNameCollisionAtomically() {
+        val initial = start(face(1, 1f, 0f), face(2, 0f, 1f),
+            face(3, -1f, 0f))
+        val first = changed(initial, PeopleReviewAction.NameCluster(
+            initial.clusters.unknownClusters.first { id(1) in it.members }.id,
+            alice, "Alice"))
+        val second = changed(first, PeopleReviewAction.NameCluster(
+            first.clusters.unknownClusters.first { id(2) in it.members }.id,
+            bob, "Bob"))
+        val last = second.clusters.unknownClusters.first { id(3) in it.members }.id
+        assertNull(reviewPeopleCluster(second, PeopleReviewAction.MergeGroups(alice,
+            setOf(PersonPageTarget.Named(alice), PersonPageTarget.Unnamed(last)), "Merged")))
+        assertNull(reviewPeopleCluster(second, PeopleReviewAction.MergeGroups(alice,
+            setOf(PersonPageTarget.Unnamed(last)), "bOb")))
+        assertNull(reviewPeopleCluster(second, PeopleReviewAction.MergeGroups(alice,
+            setOf(PersonPageTarget.Unnamed(last)), " ")))
+        assertNull(reviewPeopleCluster(second, PeopleReviewAction.MergeGroups(alice,
+            setOf(PersonPageTarget.Named(PersonKey("missing"))), "Merged")))
+        assertEquals(setOf(alice, bob), second.names.keys)
+    }
+
     @Test fun albumsAndSearchOnlyReturnConfirmedGrantVisibleMedia() {
         val s0 = start(face(1, 1f, 0f), face(2, 0f, 1f))
         val named = changed(s0, PeopleReviewAction.NameCluster(

@@ -21,7 +21,7 @@ test('People review refusals keep original throwable and expose typed outcomes',
 test('one durable inverse is fenced inside the same People write transaction', () => {
   assert.match(store, /CREATE TABLE IF NOT EXISTS people_undo_journal/);
   assert.match(store, /WHERE singleton=1 AND epoch=\? AND generation=\? AND operation_id=\?/);
-  assert.match(store, /persistPeopleUndo\(db, epoch, committedGeneration, pendingUndo\)/);
+  assert.match(store, /persistPeopleUndo\(db, epoch, committedGeneration, pendingUndo, oldCovers\)/);
   assert.match(store, /val committedGeneration = PeopleReviewRecords\.generation\(revision \+ 1\)/);
   assert.match(host, /PeopleUndoToken\(epoch, generation, it\.id\)/);
   assert.match(host, /requiredUndoId = token\.id/);
