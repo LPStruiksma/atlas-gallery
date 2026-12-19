@@ -37,6 +37,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.toSize
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nl.atlas.gallery.S24DisplayRule
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
@@ -194,6 +195,22 @@ class DecoratePanelTest {
         assertTrue("$tag is ${w}x$h dp, needs 48", w >= 47.5f && h >= 47.5f)
     }
 
+    /**
+     * Review of #2089: with the keyboard open the whole photo stage stays inside the panel (not
+     * squeezed under the status bar), is tall enough to read, and the selected layer's centre
+     * handle lies inside it, above the keyboard.
+     */
+    private fun assertStageShowsSelection() {
+        val density = compose.activity.resources.displayMetrics.density
+        fun box(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
+            .let { androidx.compose.ui.geometry.Rect(it.positionInWindow, it.size.toSize()) }
+        val panel = box("decorate-panel"); val stage = box("decorate-stage"); val handle = box("decorate-handle-move")
+        assertTrue("stage $stage starts inside the panel $panel", stage.top >= panel.top - 1f)
+        assertTrue("stage is ${stage.height / density} dp tall with the keyboard open", stage.height / density >= 120f)
+        assertTrue("selected layer centre ${handle.center} inside the stage $stage", stage.contains(handle.center))
+        compose.assertAboveKeyboard(hasTestTag("decorate-handle-move"))
+    }
+
     @Test fun textImeDoneMoveReorderUndoReloadAndReEdit() {
         show()
         tap("decorate-empty-text")
@@ -326,6 +343,7 @@ class DecoratePanelTest {
             compose.assertAboveKeyboard(hasTestTag("decorate-done"))
             compose.assertAboveKeyboard(hasTestTag("decorate-text-field"))
             compose.assertAboveKeyboard(hasTestTag("decorate-stage"))
+            assertStageShowsSelection()
             saveUiEvidence("decorate-917-keyboard-${if (theme) "dark" else "light"}.png") { compose.waitForIdle() }
             compose.onNodeWithTag("decorate-text-field").performImeAction()
             compose.hideKeyboard()

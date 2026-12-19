@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -54,6 +53,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
@@ -188,7 +188,9 @@ private const val TEXT_SIZE = 0.06
 internal object DecorateEdits {
     fun entries(history: EditHistory): List<DecorateEntry> =
         FoldedRecipe.of(history.current).overlays.map { raw ->
-            DecorateEntry(raw, runCatching { DecorationCodec.decode(raw) }.getOrNull())
+            DecorateEntry(raw, runCatching { DecorationCodec.decode(raw) }
+                .onFailure { Log.w(DECORATE_LOG_TAG, "overlay decode failed: layer ${raw.layerId} kind ${raw.kind}", it) }
+                .getOrNull())
         }
 
     /** Operation ids unique in [history] for one batch: base, base.1, base.2, ... */
@@ -409,8 +411,10 @@ internal fun DecoratePanel(
     // layer selected; then Back clears the active tool before the shell sees it.
     BackHandler(enabled = tool != null) { if (textEditing) { draft = ""; tool = null } else tool = null }
 
-    Column(modifier.fillMaxSize().imePadding().testTag("decorate-panel")) {
-        Box(Modifier.weight(1f).fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
+    // The host pads for the keyboard (the editor shell's safeDrawing insets include the IME):
+    // padding here too counted it twice and squeezed the stage to nothing while typing (#2089 review).
+    Column(modifier.fillMaxSize().testTag("decorate-panel")) {
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().padding(8.dp), contentAlignment = Alignment.Center) {
             Box(Modifier.aspectRatio(stageMap.outputWidth.toFloat() / stageMap.outputHeight, matchHeightConstraintsFirst = false)
                 .testTag("decorate-stage")) {
                 photo()
