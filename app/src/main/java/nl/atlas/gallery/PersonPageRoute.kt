@@ -719,7 +719,8 @@ internal fun NativePersonAlbumRoute(
                     else editFeedback?.show("Automatic person cover wasn't saved: stale or rejected cover choice")
                 })
             }) else null,
-            onDismiss = { choosingCover = false }
+            onDismiss = { choosingCover = false },
+            personName = request.name
         )
     }
 }
