@@ -27,6 +27,9 @@ fun interface DecorationBitmapResolver {
  * Missing sticker pixels are an error, not silently omitted from a saved export.
  */
 object DecorationRasterizer {
+    /** Local units to glyph layout units (see text()): 1 local unit = 1000 layout px. */
+    private const val GLYPH_SCALE = 1000f
+
     fun draw(
         canvas: Canvas,
         stage: RenderStage.Overlays,
@@ -157,7 +160,7 @@ object DecorationRasterizer {
             }
         }
         val paint = inkPaint(layer.colorArgb, 0.0, fill = true).apply {
-            textSize = layer.size.toFloat()
+            textSize = layer.size.toFloat() * GLYPH_SCALE
             typeface = when (layer.face) {
                 TextFace.SANS -> Typeface.create("sans-serif", Typeface.NORMAL)
                 TextFace.SERIF -> Typeface.create("serif", Typeface.NORMAL)
@@ -178,9 +181,12 @@ object DecorationRasterizer {
         val saved = canvas.save()
         try {
             canvas.clipRect(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
+            // Glyphs are laid out at GLYPH_SCALE and scaled back: text sizes in local units are
+            // tiny (about 0.06), and Android lays out such sizes with broken advances.
+            canvas.scale(1f / GLYPH_SCALE, 1f / GLYPH_SCALE)
             lines.forEachIndexed { index, line ->
-                canvas.drawText(line, x.toFloat(),
-                    (top + (index + 1) * layer.size * 1.25 - layer.size * 0.2).toFloat(), paint)
+                canvas.drawText(line, (x * GLYPH_SCALE).toFloat(),
+                    ((top + (index + 1) * layer.size * 1.25 - layer.size * 0.2) * GLYPH_SCALE).toFloat(), paint)
             }
         } finally {
             canvas.restoreToCount(saved)
@@ -189,11 +195,17 @@ object DecorationRasterizer {
 
     private fun emoji(canvas: Canvas, layer: EmojiLayer) {
         val paint = inkPaint(Color.WHITE, 0.0, fill = true).apply {
-            textSize = layer.size.toFloat()
+            textSize = layer.size.toFloat() * GLYPH_SCALE
             typeface = Typeface.DEFAULT
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText(layer.glyph, 0f, (layer.size * 0.33).toFloat(), paint)
+        val saved = canvas.save()
+        try {
+            canvas.scale(1f / GLYPH_SCALE, 1f / GLYPH_SCALE)
+            canvas.drawText(layer.glyph, 0f, (layer.size * 0.33 * GLYPH_SCALE).toFloat(), paint)
+        } finally {
+            canvas.restoreToCount(saved)
+        }
     }
 
     private fun sticker(canvas: Canvas, layer: StickerLayer, bitmaps: DecorationBitmapResolver) {

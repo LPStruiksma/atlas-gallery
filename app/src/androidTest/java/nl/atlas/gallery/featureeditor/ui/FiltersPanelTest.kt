@@ -215,8 +215,8 @@ class FiltersPanelTest {
     @Test fun lutPickChangesTheStageStrengthZeroEqualsOriginalAndUndoRestores() {
         open()
         val source = photo()
-        // Only Filters is enabled; the other tabs stay disabled exactly as before.
-        for (t in EditorTool.entries - EditorTool.FILTERS) compose.onNodeWithTag("atlas-editor-tool-${t.tag}").assertIsNotEnabled()
+        // Tools without a merged panel stay disabled exactly as before (EDIT-16 made Decorate available).
+        for (t in EditorTool.entries.filter { !it.available }) compose.onNodeWithTag("atlas-editor-tool-${t.tag}").assertIsNotEnabled()
         compose.onNodeWithTag("atlas-filters-hint").assertExists()
 
         tap("atlas-filters-tile-atlas-coast")
