@@ -193,9 +193,13 @@ class PinchAllPeopleEvidenceTest {
             pinchOn(7, inward = true)
             assertNull("a claimed pinch never opens the person under it", opened)
             assertEquals(1, storedStop("people"))
-            grid().performScrollToIndex(0)
+            // The unnamed person (grid item 11, after the head) is below the fold at the top;
+            // the lazy grid only composes what is on screen, so bring it in first.
+            grid().performScrollToIndex(11)
             compose.waitForIdle()
             compose.onNodeWithTag("atlas-people-add-name").assertIsDisplayedSomewhere()
+            grid().performScrollToIndex(0)
+            compose.waitForIdle()
             saveUiEvidence("pinch-1643-people-compact-$look.png")
 
             // Pinch out returns to Expanded around the same person.
