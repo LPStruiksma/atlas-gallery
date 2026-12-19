@@ -79,9 +79,14 @@ test('the host replaces instead of stacking, auto-dismisses and offers Undo only
   assert.doesNotMatch(host, /\bSnackbarHostState\b|\bactionLabel\b|onAction/);
   // ORG-2 (#1568): a button is drawn only from a message's own action, and the
   // only actions are the exact Undo of album list changes (no file is touched).
-  // File operations (Trash, Copy, Move, Share, Favourite) still offer none.
+  // Copy, Move, Share and Favourite still offer none. TRASH-1 (#1188, spec rev 3
+  // with design PASS) adds the one exception: Undo of a move to Trash, which
+  // restores only provider-confirmed trashed survivors through Android's own
+  // createTrashRequest(false) consent; Atlas still touches no file itself.
   assert.match(host, /message\.action\?\.let/);
-  assert.doesNotMatch(main, /SelectionResultAction\(/);
+  const mainActions = main.match(/SelectionResultAction\([^)]*\)/g) ?? [];
+  assert.deepEqual(mainActions, ['SelectionResultAction("Undo", "atlas-trash-undo")']);
+  assert.match(main, /repo\.request\(TrashOp\.RESTORE, valid\)/);
   for (const header of flows) assert.doesNotMatch(block(main, header), /action\s*=/, `${header} offers an action`);
   const albums = read('app/src/main/java/nl/atlas/gallery/featurecollections/AlbumActions.kt');
   assert.match(albums, /SelectionResultAction\("Undo", "atlas-album-undo"\)/);
