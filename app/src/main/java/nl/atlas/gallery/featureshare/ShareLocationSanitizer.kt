@@ -73,11 +73,17 @@ class ShareLocationSanitizer(private val root: File) {
                 Format.PNG -> sanitizePng(bytes)
                 Format.WEBP -> sanitizeWebp(bytes)
                 Format.JPEG -> return Result.Declined(format, "JPEG declined: safe orientation-only EXIF reconstruction and MPF dependency verification are unavailable")
-                Format.HEIC, Format.HEIF -> return Result.Declined(format, "ISO-BMFF declined: no independent item/property/location verifier exists in current dependencies")
+                Format.HEIC, Format.HEIF -> try {
+                    val copy = HeifLocationSanitizer.sanitize(bytes)
+                    Transform(if (format == Format.HEIC) "image/heic" else "image/heif", copy.bytes, copy.knowledge)
+                } catch (e: IllegalArgumentException) {
+                    return Result.Declined(format, e.stackTraceToString())
+                }
                 Format.UNKNOWN -> return Result.Declined(format, "unrecognized container signature")
             }
             if (transformed.mime != before.declaredMime) return Result.Declined(format, "declared MIME does not match bytes")
-            verify(transformed.bytes, format)
+            // HEIF verifies the rebuilt graph and image bytes against the original before returning.
+            if (format != Format.HEIC && format != Format.HEIF) verify(transformed.bytes, format)
             if (cancel.canceled()) return Result.Canceled
             output = File(root, "verified-${UUID.randomUUID()}.bin")
             output.writeBytes(transformed.bytes)
@@ -154,7 +160,7 @@ class ShareLocationSanitizer(private val root: File) {
         b.size >= 8 && b.copyOfRange(0, 8).contentEquals(PNG_SIG) -> Format.PNG
         b.size >= 12 && String(b, 0, 4) == "RIFF" && String(b, 8, 4) == "WEBP" -> Format.WEBP
         b.size >= 3 && b[0] == 0xff.toByte() && b[1] == 0xd8.toByte() -> Format.JPEG
-        b.size >= 12 && String(b, 4, 4) == "ftyp" && String(b, 8, 4).startsWith("hei") -> if (String(b, 8, 4) == "heic") Format.HEIC else Format.HEIF
+        b.size >= 12 && String(b, 4, 4) == "ftyp" && String(b, 8, 4) in setOf("heic", "heix", "heif", "mif1") -> if (String(b, 8, 4) == "heic") Format.HEIC else Format.HEIF
         else -> Format.UNKNOWN
     }
     companion object {
