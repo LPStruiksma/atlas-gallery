@@ -9,6 +9,61 @@ import org.junit.Test
 class ThumbnailPrefetchPlanTest {
     private val cols = 4
 
+    @Test fun visibleTilesKeepMicroOwnershipAt12And28Columns() {
+        for (columns in listOf(12, 28)) {
+            val neighbours = ThumbnailPrefetchPlan.slots(
+                1100, 1871, 5000, columns, direction = 0, rowsPerSecond = 0f)
+            val queued = ThumbnailPrefetchPlan.microSlots(
+                1100, 1871, 5000, intArrayOf(1100, 1500, 1871) + neighbours)
+            assertArrayEquals(neighbours, queued)
+            assertEquals(queued.size, queued.toSet().size)
+        }
+    }
+
+    @Test fun handleScrubDropsSpeculationEvenWithAnUnchangedLayout() {
+        val neighbours = intArrayOf(81, 39)
+        assertArrayEquals(neighbours, ThumbnailPrefetchPlan.microSlots(40, 80, 5_000, neighbours))
+        assertArrayEquals(intArrayOf(), ThumbnailPrefetchPlan.microSlots(
+            40, 80, 5_000, neighbours, scrubbing = true))
+        assertArrayEquals(neighbours, ThumbnailPrefetchPlan.microSlots(
+            40, 80, 5_000, neighbours, scrubbing = false))
+    }
+
+    @Test fun visibleMicroSlotsClampToLibraryAndRejectInvalidRange() {
+        // Valid speculative neighbour 4997 remains eligible after the clipped visible range.
+        assertArrayEquals(intArrayOf(4997), ThumbnailPrefetchPlan.microSlots(
+            4998, 5050, 5000, intArrayOf(4997, 4999, -1, 5000)))
+        // An invalid transient layout range cannot describe visible tiles, but
+        // in-range neighbours may still be warmed while layout catches up.
+        assertArrayEquals(intArrayOf(10), ThumbnailPrefetchPlan.microSlots(
+            5, 2, 5000, intArrayOf(10)))
+        assertArrayEquals(intArrayOf(), ThumbnailPrefetchPlan.microSlots(
+            0, 4, 0, intArrayOf(6)))
+    }
+
+    @Test fun visibleMicroSlotsRecoverWhenLayoutStillReportsStaleIndices() {
+        // A shrinking dataset can leave a lazy-grid layout one pass behind its count.
+        // Valid neighbours still need warming instead of suppressing the entire queue.
+        assertArrayEquals(intArrayOf(3, 0), ThumbnailPrefetchPlan.microSlots(
+            8, 12, 4, intArrayOf(3, 0, 3, 8, -1)))
+    }
+
+    @Test fun partiallyStaleVisibleWindowStillKeepsValidNeighboursOnce() {
+        // Layout can report its old tail after a catalogue shrink. Keep only
+        // the off-screen candidates, without duplicates.
+        assertArrayEquals(intArrayOf(2, 1),
+            ThumbnailPrefetchPlan.microSlots(3, 20, 5,
+                intArrayOf(4, 2, -1, 5, 2, 1)))
+    }
+
+    @Test fun visibleMicroSlotsRecoverWhenEveryVisibleIndexIsStale() {
+        // Shrinking a catalogue may leave the whole observed visible range stale.
+        // Keep only valid neighbour slots, in order, until layout reports new indices.
+        assertArrayEquals(intArrayOf(2, 0, 1),
+            ThumbnailPrefetchPlan.microSlots(30, 42, 3,
+                intArrayOf(2, -1, 0, 3, 2, 1)))
+    }
+
     @Test fun idleWindowWarmsTwoRowsEachSideNearestFirst() {
         val slots = ThumbnailPrefetchPlan.slots(firstVisible = 40, lastVisible = 75,
             slotCount = 1000, columns = cols, direction = 0, rowsPerSecond = 0f)

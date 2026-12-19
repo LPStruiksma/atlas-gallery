@@ -65,6 +65,10 @@ internal object MicroThumbnails {
      */
     val memory = MicroThumbnailMemory(MICRO_MEMORY_BYTES)
 
+    /** Benchmark-only actual decoder samples; no identifiers or pixels. */
+    @Volatile var decodeStartProbe: ((MicroDecodeKind, startNanos: Long) -> Unit)? = null
+    @Volatile var decodeProbe: ((MicroDecodeKind, startNanos: Long, elapsedNanos: Long) -> Unit)? = null
+
     fun install(context: Context) {
         if (store != null) return
         resolver = context.applicationContext.contentResolver
@@ -111,10 +115,17 @@ internal object MicroThumbnails {
      * ([generateDispatcher]) and stored. Null when the tier is off, the
      * revision is unknown or the photo cannot be read. Cancellable.
      */
-    suspend fun load(media: MediaRecord, epoch: Long, generate: Boolean = true): Bitmap? {
+    suspend fun load(
+        media: MediaRecord, epoch: Long, generate: Boolean = true,
+        preserveWarmHeadroom: Boolean = false
+    ): Bitmap? {
         if (!active) return null
         val memoryKey = microThumbnailMemoryKey(media, epoch) ?: return null
         memory.get(memoryKey)?.let { return it }
+        if (preserveWarmHeadroom && !memory.hasWarmRoom()) return null
+        fun publish(bitmap: Bitmap): Bitmap? =
+            if (preserveWarmHeadroom) memory.putIfWarmRoom(memoryKey, bitmap)
+            else bitmap.also { memory.put(memoryKey, it) }
         val diskKey = microThumbnailDiskKey(media) ?: return null
         val currentStore = store ?: return null
         val stats = ThumbnailPipeline.stats
@@ -124,8 +135,7 @@ internal object MicroThumbnails {
             if (cached != null) {
                 stats.diskHits.incrementAndGet()
                 stats.diskHitNanos.addAndGet(System.nanoTime() - started)
-                memory.put(memoryKey, cached)
-                return cached
+                return publish(cached)
             }
             if (!generate) return null
             val currentResolver = resolver ?: return null
@@ -148,8 +158,7 @@ internal object MicroThumbnails {
             }
             stats.generated.incrementAndGet()
             stats.generateNanos.addAndGet(System.nanoTime() - generatedAt)
-            memory.put(memoryKey, made)
-            return made
+            return publish(made)
         } catch (e: CancellationException) {
             stats.cancels.incrementAndGet()
             throw e
@@ -158,7 +167,7 @@ internal object MicroThumbnails {
 
     private fun readCached(store: MicroThumbnailStore, diskKey: String): Bitmap? {
         val bytes = store.read(diskKey) ?: return null
-        val bitmap = decodeMicro(bytes)
+        val bitmap = sampleMicroDecode(MicroDecodeKind.DISK_BITMAP) { decodeMicro(bytes) }
         if (bitmap == null) store.remove(diskKey) // corrupt: make it again
         return bitmap
     }
@@ -173,8 +182,36 @@ internal class MicroThumbnailMemory(maxBytes: Int) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
     fun get(key: String): Bitmap? = lru.get(key)
-    fun put(key: String, bitmap: Bitmap) { lru.put(key, bitmap) }
-    fun clear() = lru.evictAll()
+    @Synchronized fun put(key: String, bitmap: Bitmap) { lru.put(key, bitmap) }
+    @Synchronized fun clear() = lru.evictAll()
+
+    /** Read-only evidence snapshot; unlike get(), does not change LRU order. */
+    @Synchronized fun evidenceKeys(): Set<String> = lru.snapshot().keys
+
+    @Synchronized fun hasWarmRoom(): Boolean = microWarmFits(lru.size(), lru.maxSize(), 1)
+
+    @Synchronized fun warmSlots(estimatedBytes: Int): Int =
+        microWarmSlots(lru.size(), lru.maxSize(), estimatedBytes)
+
+    /** Check actual allocation under the same lock as normal writes. Warming
+     * never uses LRU eviction as admission, even with concurrent completions. */
+    @Synchronized fun putIfWarmRoom(key: String, bitmap: Bitmap): Bitmap? {
+        lru.get(key)?.let { return it }
+        if (!microWarmFits(lru.size(), lru.maxSize(), bitmap.allocationByteCount)) return null
+        lru.put(key, bitmap)
+        return bitmap
+    }
+}
+
+/** Speculative work keeps at least one quarter of the micro cache available. */
+internal fun microWarmFits(usedBytes: Int, maxBytes: Int, allocationBytes: Int): Boolean =
+    allocationBytes > 0 && usedBytes >= 0 && maxBytes > 0 &&
+        usedBytes.toLong() + allocationBytes <= maxBytes.toLong() * 3 / 4
+
+/** Estimation bounds scheduled jobs; actual allocations still decide insertion. */
+internal fun microWarmSlots(usedBytes: Int, maxBytes: Int, estimatedBytes: Int): Int {
+    if (usedBytes < 0 || maxBytes <= 0 || estimatedBytes <= 0) return 0
+    return ((maxBytes.toLong() * 3 / 4 - usedBytes).coerceAtLeast(0L) / estimatedBytes).toInt()
 }
 
 /**
@@ -193,6 +230,17 @@ internal fun microThumbnailMemoryKey(media: MediaRecord, epoch: Long): String? =
 /** One micro thumbnail to make: the photo and its durable key. */
 internal data class MicroThumbnailData(val media: MediaRecord, val diskKey: String)
 
+internal enum class MicroDecodeKind { DISK_BITMAP, SOURCE_BITMAP }
+
+private inline fun <T> sampleMicroDecode(kind: MicroDecodeKind, read: () -> T): T {
+    val begin = MicroThumbnails.decodeStartProbe
+    val record = MicroThumbnails.decodeProbe
+    if (begin == null && record == null) return read()
+    val start = System.nanoTime()
+    begin?.invoke(kind, start)
+    return try { read() } finally { record?.invoke(kind, start, System.nanoTime() - start) }
+}
+
 private fun decodeMicro(bytes: ByteArray): Bitmap? = BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
     BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 })
 
@@ -206,7 +254,9 @@ internal fun makeAndStore(
     signal: CancellationSignal? = null
 ): Bitmap? {
     val bitmap = try {
-        makeMicroThumbnail(resolver, data.media, signal)
+        sampleMicroDecode(MicroDecodeKind.SOURCE_BITMAP) {
+            makeMicroThumbnail(resolver, data.media, signal)
+        }
     } catch (e: OperationCanceledException) {
         throw CancellationException("micro thumbnail cancelled")
     } catch (e: Exception) {
