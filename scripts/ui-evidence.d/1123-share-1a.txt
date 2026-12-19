@@ -1,0 +1,18 @@
+# SHARE-1A (#1123): "Remove location" sheet on the viewer's Share. Share1aLocation*EvidenceTest hosts GalleryViewer
+# at S24+ size with synthetic MediaStore media: a PNG with GPS in eXIf, a plain PNG and a JPEG (declined by #1514).
+share-1123-off-light-100
+share-1123-ready-light-100
+share-1123-nolocation-light-100
+share-1123-unsupported-light-100
+share-1123-off-dark-100
+share-1123-ready-dark-100
+share-1123-nolocation-dark-100
+share-1123-unsupported-dark-100
+share-1123-off-light-200
+share-1123-ready-light-200
+share-1123-nolocation-light-200
+share-1123-unsupported-light-200
+share-1123-off-dark-200
+share-1123-ready-dark-200
+share-1123-nolocation-dark-200
+share-1123-unsupported-dark-200
