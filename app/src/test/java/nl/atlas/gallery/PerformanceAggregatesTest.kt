@@ -63,6 +63,22 @@ class PerformanceAggregatesTest {
         assertEquals(22, samples.metricNames().size)
     }
 
+    @Test fun aRegularRefreshClockRoundedToNanosecondsNeverReportsMissedFrames() {
+        for (hz in listOf(60.0, 90.0, 120.0)) {
+            val samples = PerformanceAggregates()
+            val budget = 1000.0 / hz
+            var previous = 0L
+            for (i in 1..120) {
+                val tick = Math.round(i * 1e9 / hz)
+                samples.recordGridFrame((tick - previous) / 1e6, budget)
+                previous = tick
+            }
+            assertEquals(0.0, samples.positiveFraction("grid_frame_over_budget")!!, 0.0)
+            samples.recordGridFrame(2 * budget, budget)
+            assertEquals(1.0 / 121, samples.positiveFraction("grid_frame_over_budget")!!, 0.0)
+        }
+    }
+
     @Test fun frameBudgetRatioUsesOnlyBoundedValidatedSamples() {
         val samples = PerformanceAggregates(capacity = 4)
         assertEquals(null, samples.positiveFraction("grid_frame_over_budget"))
