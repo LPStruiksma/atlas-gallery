@@ -223,7 +223,9 @@ class PinchAllPeopleEvidenceTest {
         val actions = grid().fetchSemanticsNode().config
             .getOrNull(SemanticsActions.CustomActions).orEmpty().map { it.label }
         assertEquals(listOf("Make tiles larger"), actions)
-        compose.runOnIdle { assertTrue(compose.exists(hasTestTag("atlas-tile-density-announce"))) }
+        compose.waitForIdle()
+        assertTrue("live region for the stop change",
+            compose.exists(hasTestTag("atlas-tile-density-announce"), useUnmergedTree = true))
     }
 
     private fun SemanticsNodeInteraction.assertIsDisplayedSomewhere() = also {
