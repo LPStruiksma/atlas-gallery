@@ -51,6 +51,8 @@ internal fun CollectionsLanding(
     /** HIDE-1 (#585): visible hidden count (null while unknown) and its collection. */
     hiddenCount: Int? = null,
     onOpenHidden: (() -> Unit)? = null,
+    /** TRASH-1 (#1188): Android's Trash; null on API 29. */
+    onOpenTrash: (() -> Unit)? = null,
     onRequestAccess: (() -> Unit)? = null,
     albumsState: CollectionSourceState = CollectionSourceState.READY,
     peopleState: CollectionSourceState = CollectionSourceState.READY,
@@ -167,6 +169,19 @@ internal fun CollectionsLanding(
                     if (hiddenCount != null) Text(hiddenCount.toString(),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (onOpenTrash != null && access != CollectionAccess.OFF) item {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .heightIn(min = AtlasSpace.MinimumTarget)
+                        .clickable(role = Role.Button, onClickLabel = "Open Trash", onClick = onOpenTrash)
+                        .padding(vertical = 12.dp)
+                        .testTag("atlas-collections-trash-row"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Trash", style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f))
                 }
             }
         }
