@@ -353,7 +353,14 @@ class PinchAllAlbumsEvidenceTest {
             val lastBefore = bounds(last)
             val gridBox = bounds(grid())
             grid().pinchAt(Offset(lastBefore.right - 12f, lastBefore.center.y) - gridBox.topLeft, inward = false)
-            compose.awaitThat("3 across after the last-row pinch") { columns() == 3 }
+            // Count across on the last album's own row: mid-list, clipped cards at the
+            // top edge (and items still leaving) share a top and over-count columns().
+            fun acrossOnLastRow(): Int {
+                val top = bounds(last).top
+                return compose.onAllNodesWithTag("atlas-album-card").fetchSemanticsNodes()
+                    .count { abs(it.boundsInRoot.top - top) < 2f }
+            }
+            compose.awaitThat("3 across after the last-row pinch") { acrossOnLastRow() == 3 }
             compose.waitForIdle()
             val lastAfter = bounds(last)
             assertTrue("the last album stays fully in the grid ($lastAfter in $gridBox)",
