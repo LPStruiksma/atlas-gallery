@@ -27,7 +27,7 @@ Three structural findings:
 2. **"Album" means "folder", so grouping costs bytes.** One file has one folder. Android's shared storage offers no links: in MediaProvider's `FuseDaemon.cpp` the `link` and `symlink` operations are commented out. No app can show one file in two Samsung albums without a real copy.
 3. **Membership mechanisms are multiplying.** Hidden albums, Hidden items (#1177), Favourites (#1333), Saved searches (#578), Photo DNA keeps, Shared albums (#1305 contract) and Stories each define their own "set of photos" and their own route type in the host.
 
-Verified versus assumed: the table and findings 1 to 3 are read from source and Android's published code. Not yet verified on a device: that MediaStore keeps the row id when another app renames or moves a file; that Samsung Gallery honours `IS_FAVORITE` both ways; what bytes Atlas reads for a photo with location tags before and after `ACCESS_MEDIA_LOCATION`. Units ORG-P1 and ORG-P2 settle these.
+Verified versus assumed: the table and findings 1 to 3 are read from source and Android's published code. **ORG-P1 is observed** on a hosted Android 15/API 35 emulator using synthetic external/shell-owned JPEG and MP4 files (table in §4). Row IDs persisted through rename, folder move, byte overwrite, and trash/restore; strikingly, **delete followed by recreation at the same path reused the row ID** without changing `MediaStore.getVersion`. A GPS-tagged JPEG read through the ordinary content URI had the same byte count but a different SHA-256. These observations are emulator-specific, not a guarantee for other Android versions/OEMs or a proof of which GPS bytes were transformed. Still unverified: Samsung Gallery's two-way `IS_FAVORITE` behavior (ORG-P2) and the original-byte view with `ACCESS_MEDIA_LOCATION` granted.
 
 ## 2. Alternatives
 
@@ -82,6 +82,37 @@ Readers ignore unknown object fields. An unknown collection `kind` is skipped as
 Canonical, synthetic, independently parseable golden files live in [`test-fixtures/collections-v1/`](../../test-fixtures/collections-v1/). Consumers can use `minimal-v1.json` as a reference without running Atlas or opening its SQLite database. Imports should never be used to delete media or infer that a missing photo is gone.
 ## 4. Identity and reconciliation
 
+### ORG-P1 observed MediaStore behavior — Android 15/API 35 emulator
+
+Evidence: [Actions run 47921964793](https://github.com/LPStruiksma/atlas-gallery/actions/runs/47921964793), artifact [ATLAS-android-UI-evidence-shard-0 (16110646100)](https://github.com/LPStruiksma/atlas-gallery/actions/runs/47921964793/artifacts/16110646100), `ui-evidence/org-p1-probe.json`, produced at head `ad1b4d713344dc6aa67ffea74ab7c6f837b2f0ae`. One instrumented test passed. The table transcribes the **post-scan** row from that exact artifact; names are prefixed by synthetic run tag `orgp1_d6efb5df_`. All observed rows use `VOLUME_NAME=external_primary`. `—` means a default query found no row, not a missing artifact.
+
+| Media and operation | `_ID` | `RELATIVE_PATH` | `DISPLAY_NAME` (without tag) | `SIZE` | `GENERATION_MODIFIED` | `IS_TRASHED` |
+|---|---:|---|---|---:|---:|---:|
+| JPEG baseline | 1000003049 | `Pictures/OrgP1ProbeA/` | `plain.jpg` | 779 | 29957 | 0 |
+| JPEG rename | 1000003049 | `Pictures/OrgP1ProbeA/` | `plain_renamed.jpg` | 779 | 29963 | 0 |
+| JPEG folder move | 1000003049 | `Pictures/OrgP1ProbeB/` | `plain_renamed.jpg` | 779 | 29964 | 0 |
+| JPEG overwrite | 1000003049 | `Pictures/OrgP1ProbeB/` | `plain_renamed.jpg` | 792 | 29965 | 0 |
+| JPEG trashed (include-trashed query) | 1000003049 | `Pictures/OrgP1ProbeB/` | `plain_renamed.jpg` | 792 | 29967 | 1 |
+| JPEG restored | 1000003049 | `Pictures/OrgP1ProbeB/` | `plain_renamed.jpg` | 792 | 29970 | 0 |
+| JPEG deleted and scanned | — | — | — | — | — | — |
+| JPEG recreated, different bytes | **1000003049** | `Pictures/OrgP1ProbeB/` | `plain_renamed.jpg` | 775 | 29978 | 0 |
+| MP4 baseline | 1000003052 | `Movies/OrgP1ProbeA/` | `clip.mp4` | 3317 | 29983 | 0 |
+| MP4 rename | 1000003052 | `Movies/OrgP1ProbeA/` | `clip_renamed.mp4` | 3317 | 29989 | 0 |
+| MP4 folder move | 1000003052 | `Movies/OrgP1ProbeB/` | `clip_renamed.mp4` | 3317 | 29990 | 0 |
+| MP4 overwrite | 1000003052 | `Movies/OrgP1ProbeB/` | `clip_renamed.mp4` | 3358 | 29991 | 0 |
+| MP4 trashed (include-trashed query) | 1000003052 | `Movies/OrgP1ProbeB/` | `clip_renamed.mp4` | 3358 | 29993 | 1 |
+| MP4 restored | 1000003052 | `Movies/OrgP1ProbeB/` | `clip_renamed.mp4` | 3358 | 29996 | 0 |
+| MP4 deleted and scanned | — | — | — | — | — | — |
+| MP4 recreated, different bytes | **1000003052** | `Movies/OrgP1ProbeB/` | `clip_renamed.mp4` | 3295 | 30004 | 0 |
+
+For both types, default queries by name/ID returned no row while trashed, while an include-trashed query found the original ID. Restoring made the ID visible again. After delete-and-scan, neither name nor ID was found; subsequent recreation **reused** the ID even though the bytes and sizes changed. The primary/external `MediaStore.getVersion` remained `1409:0640c53c-7ea0-42d0-b6fb-660798ee0f84` at baseline, all steps, and recreation. This disproves treating `volume + row ID + unchanged provider version` alone as sufficient identity proof after deletion. A row accepted without a new fingerprint or signature check can accidentally attach an old album membership to replacement bytes.
+
+**GPS JPEG byte-view probe (no `ACCESS_MEDIA_LOCATION` grant).** Original file and plain content-URI read were both **1034 bytes** but differed: original SHA-256 `f0b464f6dcc1a24d2a7cb19f7518dc3223c817d37b82616c1342ad6010e80719`, URI SHA-256 `c2bc6e2ee3ea5dd048d0c9f8c1d16e95e0920aeea784875c9b1fcc7872a8ee6c`. Exactly **16 differing bytes in 14 contiguous ranges** (offsets from 149 through 228) were observed. The old probe called this `same_length_with_blanked_ranges` without testing whether the new values were blank; that label is not justified by this artifact. The corrected probe uses `same_length_different_bytes` and retains offsets/counts. Requesting the original via `MediaStore.setRequireOriginal` raised `java.lang.UnsupportedOperationException: Caller must hold ACCESS_MEDIA_LOCATION permission to access original`. No granted-permission comparison is claimed.
+
+**Design implication:** Keep the sampled fingerprint and byte-view distinction, but guard against replacement even while the provider version stays constant; the seemingly stable row ID is a locator, not unconditional evidence of same media. Results here apply only to this tested emulator image.
+
+
+
 A reference attaches to a photo only with one of these proofs, strongest and cheapest first:
 
 | Proof | Meaning | Reads a file? |
@@ -106,7 +137,7 @@ Anything less is reported, never attached: several look-alikes, a weak match on 
 | Trashed | Missing; live again on restore |
 | SD card out, or "selected photos" access | Inaccessible |
 
-Limits stated plainly. The fingerprint samples the file, so it tells photos apart but is not proof against a crafted file, and it never authorizes Trash: Photo DNA's full SHA-256 keeps that job. Android blanks location tags in the bytes of photos Atlas does not own until the media-location permission is held, so each fingerprint records which view it saw and views are never compared. A cloud app that removes a local file and later restores a recompressed one yields a different file; Atlas reports it for a choice.
+Limits stated plainly. The fingerprint samples the file, so it tells photos apart but is not proof against a crafted file, and it never authorizes Trash: Photo DNA's full SHA-256 keeps that job. The ORG-P1 no-permission GPS probe observed same-length but unequal bytes (not proven blanking). Each fingerprint therefore records the byte view observed, and fingerprints from different byte views are never compared without proof of equivalence. An unchanged provider version also cannot by itself rule out a delete/recreate replacement that reuses the row ID. A cloud app that removes a local file and later restores a recompressed one yields a different file; Atlas reports it for a choice.
 
 ### List import (`ReferenceListMatcher`)
 
