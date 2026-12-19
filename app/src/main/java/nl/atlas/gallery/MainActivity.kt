@@ -5732,7 +5732,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
         },
         bottomBar = {
-            if (!settingsOpen && !statusOpen) {
+            // #1826: Only the active Story player is full-screen. Closing it
+            // clears the playback position, restoring the slab on the Stories grid.
+            // Use the live/restored position so rotation doesn't flash the slab.
+            if (!settingsOpen && !statusOpen &&
+                !(tab == 1 && storiesOpen &&
+                    storyPlayback.resolvedOrNull(storyDeck,
+                        storyTokens?.grantEpoch, storyTokens?.catalogRevision) != null)) {
             val photosSelection = batchSelection?.takeIf {
                 ((tab == 0 && personFilter == null) ||
                     (personPageOpening != null && selectionPersonOpening == personPageOpening)) &&
