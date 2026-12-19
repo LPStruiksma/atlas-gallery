@@ -5,6 +5,10 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.database.sqlite.SQLiteException
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
 import nl.atlas.gallery.featurepersistence.PeopleBackupCodec
 import nl.atlas.gallery.featurepersistence.PeopleBackupRow
 import nl.atlas.gallery.featurepersistence.PeopleMergePlanner
@@ -33,35 +37,95 @@ data class PersonEntry(val id: Long, val name: String, val imagePaths: Set<Strin
     val count: Int get() = imagePaths.size
 }
 
+/**
+ * Starts a potentially expensive open exactly once on the shared IO executor, never on the
+ * thread asking for the value. The first caller may wait for admission, but cannot perform it.
+ */
+internal class LazyStoreAdmission<T>(
+    private val executor: Executor = IO,
+    private val initializer: () -> T
+) {
+    private val startLock = Any()
+    private var task: FutureTask<T>? = null
+
+    fun get(): T {
+        val running = synchronized(startLock) {
+            task ?: FutureTask(initializer).also {
+                task = it
+                executor.execute(it)
+            }
+        }
+        return await(running)
+    }
+
+    fun getIfStarted(): T? {
+        val running = synchronized(startLock) { task } ?: return null
+        return await(running)
+    }
+
+    /** A failed admission is dropped so a later call retries; concurrent callers still share one run. */
+    private fun await(running: FutureTask<T>): T = try {
+        running.get()
+    } catch (error: ExecutionException) {
+        synchronized(startLock) { if (task === running) task = null }
+        throw error.cause ?: error
+    }
+
+    companion object {
+        private val IO = Executors.newCachedThreadPool { work ->
+            Thread(work, "atlas-lazy-store").apply { isDaemon = true }
+        }
+    }
+}
+
 /** Private read/write copy of V4's EXPORTED CONFIRMED labels; V4 database remains untouched. */
-class PeopleRepository(private val storageContext: Context) :
-    SQLiteOpenHelper(storageContext, "atlas_native_people.db", null, 2) {
-    override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("""CREATE TABLE assignments(
+class PeopleRepository(private val storageContext: Context) : java.io.Closeable {
+    private val store = LazyStoreAdmission {
+        PeopleStore(storageContext).also { it.writableDatabase }
+    }
+
+    private class PeopleStore(context: Context) :
+        SQLiteOpenHelper(context, "atlas_native_people.db", null, 2) {
+        override fun onCreate(db: SQLiteDatabase) {
+            db.execSQL("""CREATE TABLE assignments(
           face_id INTEGER PRIMARY KEY, person_id INTEGER NOT NULL,
           person_name TEXT NOT NULL, image_path TEXT NOT NULL)""")
-        db.execSQL("CREATE INDEX path_assignments ON assignments(image_path)")
-        db.execSQL("CREATE INDEX person_assignments ON assignments(person_id)")
-        createV2Metadata(db)
-    }
-
-    private fun createV2Metadata(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE people_metadata(key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
-        db.execSQL("INSERT INTO people_metadata(key, value) VALUES('schema_version', '2')")
-    }
-
-    /** SQLiteOpenHelper invokes onUpgrade in a transaction; v1 assignments remain intact. */
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        require(oldVersion == 1 && newVersion == 2) {
-            "Unsupported People database migration; existing data not intentionally modified"
+            db.execSQL("CREATE INDEX path_assignments ON assignments(image_path)")
+            db.execSQL("CREATE INDEX person_assignments ON assignments(person_id)")
+            createV2Metadata(db)
         }
-        createV2Metadata(db)
+
+        private fun createV2Metadata(db: SQLiteDatabase) {
+            db.execSQL("CREATE TABLE people_metadata(key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
+            db.execSQL("INSERT INTO people_metadata(key, value) VALUES('schema_version', '2')")
+        }
+
+        /** SQLiteOpenHelper invokes onUpgrade in a transaction; v1 assignments remain intact. */
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            require(oldVersion == 1 && newVersion == 2) {
+                "Unsupported People database migration; existing data not intentionally modified"
+            }
+            createV2Metadata(db)
+        }
+
+        /** Fail closed without silently dropping data; integrator owns safe-mode UI. */
+        override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            throw SQLiteException("People database is newer than ATLAS; downgrade refused, data preserved")
+        }
     }
 
-    /** Fail closed without silently dropping data; integrator owns safe-mode UI. */
-    override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+    /** Kept on the repository (as before the lazy store) so the downgrade refusal stays testable. */
+    internal fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         throw SQLiteException("People database is newer than ATLAS; downgrade refused, data preserved")
     }
+
+    /** Closes the database only if it was ever opened; never starts a lazy open just to close. */
+    override fun close() {
+        store.getIfStarted()?.close()
+    }
+
+    internal val writableDatabase: SQLiteDatabase get() = store.get().writableDatabase
+    internal val readableDatabase: SQLiteDatabase get() = store.get().readableDatabase
 
     /** Fully transactional replacement of a previous import, including failed-import rollback. */
     fun replaceFromV4Export(csv: String): Int {
