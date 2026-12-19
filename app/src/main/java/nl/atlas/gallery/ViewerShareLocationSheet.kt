@@ -373,7 +373,8 @@ internal fun ShareLocationSheetContent(
             val actions = @Composable { ShareSheetActions(phase, shareEnabled, onCancel, onShare, onRetry) }
             if (landscape) {
                 Row(Modifier.padding(20.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                    Column(Modifier.widthIn(max = 260.dp).fillMaxWidth(0.34f)) {
+                    // Fixed left column; it scrolls on its own if 200 % text outgrows the height.
+                    Column(Modifier.width(220.dp).verticalScroll(rememberScrollState())) {
                         ShareSheetTitle()
                         Spacer(Modifier.height(12.dp))
                         ShareSheetIdentity(media, stacked = true)
@@ -418,7 +419,7 @@ private fun ShareSheetIdentity(media: MediaRecord, stacked: Boolean) {
     val box = @Composable {
         // Fitted whole, never centre-cropped, so the user can tell which item goes out.
         Box(
-            Modifier.size(102.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+            Modifier.size(102.dp).clip(RoundedCornerShape(8.dp)).background(shareSheetRaised())
                 .padding(3.dp).testTag("atlas-share-location-thumbnail"),
             contentAlignment = Alignment.Center,
         ) {
@@ -505,7 +506,7 @@ private fun RemoveLocationRow(phase: ShareLocationPhase, remove: Boolean, enable
     val sub = if (interactive) (if (remove) "On" else "Off") else "Stays on for this share"
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .background(shareSheetRaised())
             .then(
                 if (interactive) Modifier.toggleable(value = remove, enabled = enabled, role = Role.Switch, onValueChange = onToggle)
                 else Modifier.semantics(mergeDescendants = true) {}
@@ -540,7 +541,7 @@ private fun ShareSheetActions(
 ) {
     val pill = RoundedCornerShape(50)
     val quiet = ButtonDefaults.buttonColors(
-        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        containerColor = shareSheetRaised(),
         contentColor = MaterialTheme.colorScheme.onSurface,
     )
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -560,3 +561,7 @@ private fun ShareSheetActions(
         }
     }
 }
+
+/** Raised fill for the row, thumbnail box and Cancel: a tint of the ink, visible on light and dark sheets. */
+@Composable
+private fun shareSheetRaised() = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
