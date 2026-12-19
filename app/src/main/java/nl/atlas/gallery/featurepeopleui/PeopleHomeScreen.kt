@@ -24,8 +24,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -90,6 +88,18 @@ import nl.atlas.gallery.featurepeopleui.PeopleSortStats
 import nl.atlas.gallery.featurepeopleui.orderPeopleEntries
 import nl.atlas.gallery.featurepeopleui.PeopleSortEntry
 import java.util.Locale
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material.icons.outlined.GridView
+import nl.atlas.gallery.featuredesign.AtlasSpace
+import nl.atlas.gallery.featuredesign.AtlasViewSheet
+import nl.atlas.gallery.featuredesign.TileDensityControl
+import nl.atlas.gallery.featuredesign.rememberTileDensity
+import nl.atlas.gallery.featuredesign.tileDensitySection
+import nl.atlas.gallery.featuredesign.rememberTileDensityMotion
 
 /**
  * The People page's review queues (ONE-6A #1806, ONE_ATLAS §2.4 and §6), shown
@@ -198,8 +208,17 @@ fun PeopleHomeScreen(
     nativePortrait: @Composable (NativeFaceObservationId) -> Unit = { DefaultPortrait() },
     importedPhotoRows: Map<Long, List<MediaRecord>> = emptyMap(),
     nativePhotoRows: Map<PersonKey, List<MediaRecord>> = emptyMap(),
-    photoPreview: @Composable (MediaRecord, Modifier) -> Unit = { _, _ -> }
+    photoPreview: @Composable (MediaRecord, Modifier) -> Unit = { _, _ -> },
+    /**
+     * PINCH-ALL (#1643): People's own tile size (Expanded, Compact), changed by
+     * pinch or the View sheet. Null: no View icon and no pinch (callers that
+     * do not offer it, such as pickers, keep today's rows).
+     */
+    tileDensity: TileDensityControl? = null,
+    /** Compact's square cover (cropped); defaults to [photoPreview]. */
+    compactCover: (@Composable (MediaRecord, Modifier) -> Unit)? = null
 ) {
+    val coverPreview = compactCover ?: photoPreview
     val discovery = state.discovery.restrictedToGrant(currentPermissionEpoch)
     val locale = LocalConfiguration.current.locales[0]
     var searchText by remember(currentPermissionEpoch) { mutableStateOf("") }
@@ -282,6 +301,9 @@ fun PeopleHomeScreen(
         // #664: pause/resume have one home, under Settings > People.
     }
     val helpRows = peopleHelpRows(helpQueues, discovery.unknownObservations, scan.review)
+    var viewOpen by rememberSaveable { mutableStateOf(false) }
+    val gridState = rememberLazyGridState()
+    val density = rememberTileDensityMotion(tileDensity, gridState)
     Column(modifier.fillMaxSize().testTag("atlas-people-screen")) {
         AtlasGalleryHeader(
             title = "People",
@@ -291,6 +313,11 @@ fun PeopleHomeScreen(
             // SORT-UI #1797: the shared order line under the title, not a sheet.
             orderLine = { PeopleOrderLine(sortChoice, onSortChoice) },
             actions = {
+                // ONE_ATLAS §3: the one View icon beside Search; More stays last.
+                if (tileDensity != null) IconButton(onClick = { viewOpen = true },
+                    modifier = Modifier.size(AtlasSpace.MinimumTarget).testTag("atlas-people-view")) {
+                    Icon(Icons.Outlined.GridView, contentDescription = "View")
+                }
                 AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                     historyScope = SearchHistoryScope.PEOPLE,
                     onScopeChange = { scope ->
@@ -321,16 +348,26 @@ fun PeopleHomeScreen(
             }
             return@Column
         }
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().testTag("atlas-people-home"),
+        val compact = tileDensity?.stop == PEOPLE_COMPACT
+        Box(Modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            // Compact: as many 120 dp covers as fit (two on S24+ portrait, five in
+            // landscape so the first row's names stay above the fold); Expanded
+            // is today's one full-width row per person.
+            columns = if (compact) GridCells.Adaptive(120.dp) else GridCells.Fixed(1),
+            state = gridState,
+            modifier = Modifier.fillMaxSize()
+                .then(density.modifier)
+                .testTag("atlas-people-home"),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)
         ) {
             // Always the first item, even while it is empty: the queue counts
             // arrive after the rows, and a card inserted above keyed rows
-            // would land above the viewport (LazyColumn keeps the first row
+            // would land above the viewport (the list keeps the first row
             // as its scroll anchor). Review of #1816. Gaps are each item's own
             // bottom padding, so the empty head adds no space.
-            item(key = "people-head") {
+            item(key = "people-head", span = { GridItemSpan(maxLineSpan) }) {
                 if (searchText.isBlank() && helpRows.isNotEmpty()) {
                     Box(Modifier.padding(bottom = 20.dp)) { PeopleHelpCard(helpRows, locale) }
                 }
@@ -340,7 +377,50 @@ fun PeopleHomeScreen(
                 is PeopleGridTile.Native -> "native-${tile.tile.person.value}"
                 is PeopleGridTile.Unnamed -> "unnamed-${unnamedTiles.indexOf(tile)}"
             } }) { tile ->
-                Box(Modifier.padding(bottom = 20.dp)) { when (tile) {
+                if (compact) Box(Modifier.padding(bottom = 16.dp)) { when (tile) {
+                    is PeopleGridTile.Imported -> {
+                        val first = importedPhotoRows[tile.profile.personId].orEmpty().firstOrNull()
+                        CompactPersonTile(tile.profile.name,
+                            if (tile.profile.name.isBlank()) null
+                            else peopleMediaCountLabel(tile.profile.accessiblePhotos, 0, locale),
+                            description = tile.profile.name.takeIf { it.isNotBlank() }?.let {
+                                peopleMediaCountContentDescription(it, tile.profile.accessiblePhotos, 0, locale)
+                            },
+                            tag = "atlas-people-profile-${tile.profile.personId}",
+                            onOpen = { onOpenProfile(tile.profile.personId) },
+                            onAddName = { onOpenProfile(tile.profile.personId) }) { m ->
+                            if (first != null) coverPreview(first, m) else Box(m) { portrait(tile.profile) }
+                        }
+                    }
+                    is PeopleGridTile.Native -> {
+                        val counts = currentNative?.people?.get(tile.tile.person)
+                        val photos = counts?.photoCount ?: 0
+                        val videos = counts?.videoCount ?: 0
+                        val canOpen = currentNative != null && onOpenNativePersonAlbum != null &&
+                            liveNativePeopleAtAction != null
+                        val first = nativePhotoRows[tile.tile.person].orEmpty().firstOrNull()
+                        CompactPersonTile(tile.tile.name, peopleMediaCountLabel(photos, videos, locale),
+                            description = peopleMediaCountContentDescription(tile.tile.name, photos, videos, locale),
+                            tag = "atlas-native-person-album",
+                            onOpen = if (!canOpen) null else {
+                                {
+                                    if (liveNativePeopleAtAction?.invoke() === currentNative)
+                                        onOpenNativePersonAlbum?.invoke(tile.tile.person)
+                                }
+                            }, onAddName = null) { m ->
+                            when {
+                                first != null -> coverPreview(first, m)
+                                tile.tile.face != null -> Box(m) { nativePortrait(tile.tile.face) }
+                                else -> Box(m, contentAlignment = Alignment.Center) { DefaultPortrait() }
+                            }
+                        }
+                    }
+                    is PeopleGridTile.Unnamed ->
+                        CompactPersonTile("", null, description = null, tag = "atlas-people-unnamed",
+                            onOpen = onOpenReview, onAddName = onOpenReview) { m ->
+                            Box(m) { nativePortrait(tile.face) }
+                        }
+                } } else Box(Modifier.padding(bottom = 20.dp)) { when (tile) {
                     is PeopleGridTile.Imported ->
                         ProfileTile(tile.profile, onOpenProfile, portrait, locale,
                             importedPhotoRows[tile.profile.personId].orEmpty(), photoPreview,
@@ -355,6 +435,65 @@ fun PeopleHomeScreen(
                         UnnamedGroupTile(tile, onOpenReview, nativePortrait,
                             Modifier.fillMaxWidth())
                 } }
+            }
+        }
+        density.Announcement()
+        }
+    }
+    if (viewOpen && tileDensity != null) AtlasViewSheet(
+        listOf(tileDensitySection(tileDensity, PEOPLE_TILE_HINTS) { density.select(it, null) }),
+        onDismiss = { viewOpen = false })
+}
+
+/** People's stops, largest first (brief r3b): today's rows, then the photo-first roster. */
+val PEOPLE_TILE_LABELS = listOf("Expanded", "Compact")
+const val PEOPLE_EXPANDED = 0
+const val PEOPLE_COMPACT = 1
+/** "Several", never "two across": Compact is responsive (r3a item 2). */
+internal val PEOPLE_TILE_HINTS = listOf("Name, count and three photos per person",
+    "Several people side by side, photo first")
+
+/** The host's People tile size, stored for People only (Expanded by default). */
+@Composable
+fun rememberPeopleTileDensity(): TileDensityControl =
+    rememberTileDensity("people", PEOPLE_TILE_LABELS, PEOPLE_EXPANDED)
+
+/**
+ * PINCH-ALL Compact (frames 04, 06, 10): a rounded-square real photo, then
+ * the name (wrapping, never shrunk) and count. An unnamed person shows a
+ * lapis "Add name" as its own 48 dp target.
+ */
+@Composable
+private fun CompactPersonTile(
+    name: String,
+    count: String?,
+    description: String?,
+    tag: String,
+    onOpen: (() -> Unit)?,
+    onAddName: (() -> Unit)?,
+    cover: @Composable (Modifier) -> Unit
+) {
+    Column(Modifier.fillMaxWidth()
+        .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
+        .then(if (description != null) Modifier.semantics(mergeDescendants = true) {
+            contentDescription = description } else Modifier)
+        .testTag(tag)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(AtlasSpace.CoverCorner))
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .testTag("atlas-people-compact-cover")) { cover(Modifier.fillMaxSize()) }
+        if (name.isBlank()) {
+            TextButton(onClick = { onAddName?.invoke() }, enabled = onAddName != null,
+                modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget).testTag("atlas-people-add-name"),
+                contentPadding = PaddingValues(horizontal = 0.dp)) {
+                Text("Add name", style = MaterialTheme.typography.titleMedium)
+            }
+        } else {
+            Spacer(Modifier.height(8.dp))
+            Text(name, Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleMedium)
+            count?.let {
+                Text(it, Modifier.fillMaxWidth().testTag("atlas-people-count"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
