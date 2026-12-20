@@ -1,6 +1,10 @@
 package nl.atlas.gallery
 
 import android.Manifest
+import android.app.Activity
+import android.app.Application
+import android.content.res.Configuration
+import android.os.Bundle
 import android.content.ContentUris
 import android.content.ContentValues
 import android.graphics.Bitmap
@@ -22,6 +26,11 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 import nl.atlas.gallery.testkit.ConfigurationRule
 import nl.atlas.gallery.testkit.awaitWindowSettled
 import nl.atlas.gallery.testkit.exists
@@ -196,6 +205,7 @@ abstract class GestureTipsJourney(private val dark: Boolean) {
         awaitLibrary()
         config.animatorScale(0f)
         config.fontScale(2f)
+        awaitActivityWith("font scale 2") { abs(it.fontScale - 2f) < 0.01f }
         compose.awaitWindowSettled()
         awaitLibrary()
         startAgedSession()
@@ -211,6 +221,9 @@ abstract class GestureTipsJourney(private val dark: Boolean) {
 
         config.fontScale(1f)
         config.rotate(landscape = true)
+        awaitActivityWith("font scale 1 in landscape") {
+            abs(it.fontScale - 1f) < 0.01f && it.orientation == Configuration.ORIENTATION_LANDSCAPE
+        }
         compose.awaitWindowSettled()
         awaitLibrary()
         newForegroundSession()
@@ -230,12 +243,52 @@ abstract class GestureTipsJourney(private val dark: Boolean) {
         if (!themed) {
             themed = true
             config.night(dark)
+            awaitActivityWith(if (dark) "night mode" else "day mode") {
+                (it.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES) == dark
+            }
             compose.awaitWindowSettled()
         }
         compose.waitForNode(hasTestTag("atlas-nav-photos"))
         compose.waitForNode(hasTestTag("atlas-timeline-media-${fixtures.ids[0]}"))
         compose.waitForNode(hasTestTag("atlas-timeline-media-${fixtures.ids[1]}"))
         compose.waitForIdle()
+    }
+
+    /**
+     * After a change that recreates the Activity: waits, without touching Compose, until a
+     * resumed Activity has the new configuration. A Compose call made while the old window
+     * detaches can post its frame wait to a view that never draws again, and the test then
+     * spins until the shard limit (#2123). Only lifecycle callbacks; nothing waits for a time.
+     */
+    private fun awaitActivityWith(label: String, timeoutMs: Long = 15_000L, matches: (Configuration) -> Boolean) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val app = instrumentation.targetContext.applicationContext as Application
+        val ready = CountDownLatch(1)
+        val seen = mutableListOf<String>()
+        fun check(activity: Activity) {
+            val configuration = activity.resources.configuration
+            synchronized(seen) { seen += "${activity.javaClass.simpleName}@${activity.hashCode()} $configuration" }
+            if (!activity.isFinishing && matches(configuration)) ready.countDown()
+        }
+        val callbacks = object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityResumed(activity: Activity) = check(activity)
+            override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        }
+        instrumentation.runOnMainSync {
+            app.registerActivityLifecycleCallbacks(callbacks)
+            ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).forEach(::check)
+        }
+        try {
+            assertTrue("no resumed Activity with $label within $timeoutMs ms; resumed: " +
+                synchronized(seen) { seen.toList() }, ready.await(timeoutMs, TimeUnit.MILLISECONDS))
+        } finally {
+            instrumentation.runOnMainSync { app.unregisterActivityLifecycleCallbacks(callbacks) }
+        }
     }
 
     private fun startAgedSession() {
