@@ -1633,6 +1633,38 @@ if [[ "$run_upgrade" == "1" ]]; then
   adb shell pm clear nl.atlas.gallery
   echo "PASS: #1021 real pause and separate-process performance restoration"
 
+  # #1788 ORG-LIVE: living albums (category rule, saved search with a removal
+  # and a pin, folder rule) survive a real process restart. Seed writes the
+  # albums over invented PNGs and sees them in MainActivity; verify runs in a
+  # new target process and opens every album. Cleanup runs even when verify
+  # fails, then the phase failure fails the shard.
+  run_living_relaunch_phase() {
+    local phase="$1" method="$2"
+    local capture="/tmp/atlas-living-relaunch-$phase.txt"
+    adb shell am instrument -w -r -e atlasLivingRelaunchPhase "$phase" \
+      -e class "nl.atlas.gallery.featurecollections.LivingAlbumsProcessRelaunchTest#$method" "$RUNNER" \
+      > "$capture" 2>&1 || true
+    cat "$capture"
+    if ! grep -Fq 'OK (1 test)' "$capture"; then
+      echo "::error::#1788 $phase living-album process restart failed"
+      timeout 30 adb logcat -d -b crash -t 500 || true
+      timeout 30 adb logcat -d -v time -s ATLAS_ORGLIVE_RELAUNCH:I || true
+      return 1
+    fi
+  }
+  adb shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_IMAGES
+  adb shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_VIDEO
+  living_status=0
+  run_living_relaunch_phase seed seedBeforeForceStop || living_status=1
+  if [[ "$living_status" == 0 ]]; then
+    adb shell am force-stop nl.atlas.gallery
+    run_living_relaunch_phase verify verifyAfterForceStop || living_status=1
+  fi
+  run_living_relaunch_phase cleanup cleanupAfterForceStop || true
+  adb shell pm clear nl.atlas.gallery
+  [[ "$living_status" == 0 ]] || exit 1
+  echo "PASS: #1788 living albums survive a separate-process restart"
+
   # #620: a true Android photo-grant loss. Revoking a runtime permission kills
   # the app process, so seed and verify are separate instrumentation runs with
   # a real `pm revoke` between them. Invented PNGs and app-private data only.

@@ -610,9 +610,12 @@ fun LocalSearchControls(
             }
         }
         if (filters.hasActiveFilterFacets()) {
-            Row(
+            // #1788 review: a FlowRow, so at 200% text "Clear filters" moves to its own line
+            // instead of being squeezed beside "Save as living album" one letter per line.
+            FlowRow(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.End
+                horizontalArrangement = Arrangement.End,
+                verticalArrangement = Arrangement.Center
             ) {
                 if (onSaveAsLivingAlbum != null) SaveAsLivingAlbumButton(onSaveAsLivingAlbum)
                 TextButton(
@@ -623,12 +626,15 @@ fun LocalSearchControls(
         }
         if (filters.albumPaths.isNotEmpty() || filters.albumLocations.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Selected albums · any", style = MaterialTheme.typography.labelMedium)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                // The label takes what the button leaves, so at 200% "Clear albums" keeps its words.
+                Text("Selected albums · any", style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.weight(1f))
                 TextButton(onClick = {
                     onFiltersChange(filters.copy(albumPaths = emptySet(),
                         albumLocations = emptySet()))
-                }) { Text("Clear albums") }
+                }, modifier = Modifier.testTag("atlas-search-albums-clear")) { Text("Clear albums") }
             }
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
