@@ -7221,7 +7221,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             },
                             onNewAlbum = { newAlbumOpen = true },
                             onNewFolder = if (Build.VERSION.SDK_INT >= 30) ({ newFolderOpen = true }) else null,
-                            columnsMinSize = albumsHomeColumnsMinSize()
+                            columnsMinSize = albumsHomeColumnsMinSize(),
+                            tileDensity = nl.atlas.gallery.featurealbums.rememberAlbumsTileDensity()
                         )
                     }
                     tab == 3 -> {
@@ -7565,6 +7566,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             val currentNativeRows = discoveryHost.displayedNativeCollectionsRows(
                                 nativeProjection, roster, collectionsGrant, hiddenAlbums)
                             PeopleHomeScreen(
+                                tileDensity = nl.atlas.gallery.featurepeopleui.rememberPeopleTileDensity(),
+                                compactCover = { photo, coverModifier ->
+                                    MediaPreview(photo, coverModifier, ContentScale.Crop, 400)
+                                },
                                 importedPhotoRows = currentImportedRows.orEmpty()
                                     .associate { it.personId to it.photos },
                                 nativePhotoRows = currentNativeRows.orEmpty()
