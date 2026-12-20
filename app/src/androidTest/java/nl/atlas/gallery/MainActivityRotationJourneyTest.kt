@@ -61,7 +61,7 @@ class MainActivityRotationJourneyTest {
     private val compose = createAndroidComposeRule<MainActivity>()
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(KeyboardRule())
-        .around(S24DisplayRule()).around(fixtures).around(compose)
+        .around(S24DisplayRule()).around(VideoAutoplayRule(on = true)).around(fixtures).around(compose)
 
     @After
     fun unfreezeRotation() {
@@ -105,7 +105,7 @@ class MainActivityRotationJourneyTest {
             compose.exists(hasTestTag("atlas-viewer-video-player")) &&
                 compose.exists(hasTestTag("atlas-video-play-pause"))
         }
-        compose.tap(hasTestTag("atlas-video-play-pause"))
+        // VIDEO-AUTO (#1652): "Play videos automatically" (default ON) starts it; no tap.
         compose.awaitThat("video is playing and past 3 s", timeoutMs = 30_000L) {
             compose.exists(hasContentDescription("Pause video")) && (videoSeconds() ?: 0) >= 3
         }
@@ -145,7 +145,7 @@ class MainActivityRotationJourneyTest {
         compose.awaitThat("paused at about the same place ($paused s)", timeoutMs = 10_000L) {
             videoSeconds()?.let { kotlin.math.abs(it - paused) <= 1 } == true
         }
-        compose.awaitThat("and still paused", timeoutMs = 5_000L) {
+        compose.awaitThat("and still paused: the restored entry is not a new autoplay (#1652)", timeoutMs = 5_000L) {
             compose.exists(hasContentDescription("Play video"))
         }
     }

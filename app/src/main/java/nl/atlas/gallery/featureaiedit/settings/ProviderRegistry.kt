@@ -10,13 +10,18 @@ import nl.atlas.gallery.featureaiedit.provider.hosted.fal.FalResolution
 import nl.atlas.gallery.featureaiedit.provider.hosted.fal.UnavailableFalProvider
 import nl.atlas.gallery.featureaiedit.provider.hosted.gemini.GeminiImageEditProvider
 import nl.atlas.gallery.featureaiedit.provider.hosted.gemini.GeminiModel
+import nl.atlas.gallery.featureaiedit.provider.selfhost.RunPodProvider
+import nl.atlas.gallery.featureaiedit.provider.selfhost.RunPodWire
+import nl.atlas.gallery.featureaiedit.provider.selfhost.RunPodWorkflowCatalog
+import nl.atlas.gallery.featureaiedit.provider.selfhost.RunPodWorkflowResolution
+import nl.atlas.gallery.featureaiedit.provider.selfhost.UnavailableRunPodProvider
 import java.io.File
 
 /**
  * AIE-19 (#430): the kinds of service a stored profile can point at. A profile stored by a
  * build that knew a kind this build does not is kept as an [UnavailableProfile], never used.
  */
-enum class ProviderKind { ATLAS_PROTOCOL, GEMINI, FAL }
+enum class ProviderKind { ATLAS_PROTOCOL, GEMINI, FAL, RUNPOD }
 
 data class ProviderModel(val id: String, val label: String)
 
@@ -35,8 +40,9 @@ enum class PresetIcon { HOSTED, CUSTOM }
 
 /**
  * What "Add service" offers for one kind. Fixed order (brief rev 2): Google Gemini first
- * (owner's first choice, #432, needs only a key), fal.ai, then Custom server under Advanced
- * because it needs a URL. Hosted presets carry their fixed base URL, so nobody types one.
+ * (owner's first choice, #432, needs only a key), fal.ai, then RunPod own GPU and Custom server
+ * under Advanced because they need an endpoint ID or URL. Hosted presets carry their fixed base URL,
+ * so nobody types one.
  */
 data class ProviderPreset(
     val kind: ProviderKind,
@@ -59,8 +65,9 @@ sealed interface ProviderRuntime {
     data object AtlasJobRunner : ProviderRuntime
 
     /**
-     * A hosted adapter (#192 Gemini, #429 fal) builds an [ImageEditProvider] for a profile. The key
-     * is read through [HostedInputs.apiKey] on the worker, never captured in the provider's state.
+     * A hosted adapter (#192 Gemini, #429 fal, #1847 RunPod) builds an [ImageEditProvider] for a
+     * profile. The key is read through [HostedInputs.apiKey] on the worker, never captured in the
+     * provider's state.
      */
     class Adapter(
         val create: (profile: ProviderProfile, inputs: HostedInputs) -> ImageEditProvider
@@ -72,7 +79,9 @@ class HostedInputs(
     val apiKey: () -> String?,
     val images: SourceImageLoader,
     val outputDirectory: File,
-    val falCatalog: FalCatalog = FalCatalog(File(outputDirectory.parentFile ?: outputDirectory, "fal-catalog"), key = apiKey)
+    val falCatalog: FalCatalog = FalCatalog(File(outputDirectory.parentFile ?: outputDirectory, "fal-catalog"), key = apiKey),
+    val workflowAsset: (String) -> String? = { null },
+    val customWorkflow: () -> String? = { null }
 ) {
     override fun toString(): String = "HostedInputs(${outputDirectory.name})"
 }
@@ -131,6 +140,26 @@ class ProviderRegistry(private val runtimes: Map<ProviderKind, ProviderRuntime>)
             getKeyUrl = "https://fal.ai/dashboard/keys"
         )
 
+        /**
+         * RunPod serverless worker-comfyui (#1847): `GET /v2/{endpoint_id}/health` is documented as
+         * free, authenticated and upload-free (docs.runpod.io/serverless/endpoints/operation-reference,
+         * verified 2026-12-13). Auth is pinned to `Authorization: Bearer <key>` on `api.runpod.ai`.
+         */
+        val RUNPOD_PRESET = ProviderPreset(
+            kind = ProviderKind.RUNPOD,
+            title = "Your own GPU (RunPod)",
+            summary = "Open models on your own RunPod GPU.",
+            icon = PresetIcon.CUSTOM,
+            baseUrl = null,
+            authType = ProviderAuthType.BEARER,
+            headerName = "Authorization",
+            keyCheck = KeyCheckRule("health",
+                setOf(FailureCode.AUTH, FailureCode.INVALID_REQUEST)),
+            getKeyUrl = "https://console.runpod.io/user/settings",
+            models = RunPodWorkflowCatalog.ALL.map { ProviderModel(it.id, it.displayName) },
+            advanced = true
+        )
+
         /** ATLAS protocol v1: `GET capabilities` is authenticated (docs/ai-edit/PROTOCOL.md). */
         val CUSTOM_PRESET = ProviderPreset(
             kind = ProviderKind.ATLAS_PROTOCOL,
@@ -145,7 +174,7 @@ class ProviderRegistry(private val runtimes: Map<ProviderKind, ProviderRuntime>)
             advanced = true
         )
 
-        val PRESETS: List<ProviderPreset> = listOf(GEMINI_PRESET, FAL_PRESET, CUSTOM_PRESET)
+        val PRESETS: List<ProviderPreset> = listOf(GEMINI_PRESET, FAL_PRESET, RUNPOD_PRESET, CUSTOM_PRESET)
 
         /** Gemini with the profile's model, or Nano Banana 2 when none (or an unknown one) is stored. */
         val GEMINI_RUNTIME = ProviderRuntime.Adapter { profile, inputs ->
@@ -168,13 +197,42 @@ class ProviderRegistry(private val runtimes: Map<ProviderKind, ProviderRuntime>)
             }
         }
 
+        /** RunPod worker-comfyui v5: resolve the selected workflow and sidecar without silent swap. */
+        val RUNPOD_RUNTIME = ProviderRuntime.Adapter { profile, inputs ->
+            val endpoint = RunPodWire.endpointFromBase(profile.baseUrl)
+                ?: return@Adapter UnavailableRunPodProvider(
+                    endpointId = "invalid",
+                    modelId = profile.modelId ?: RunPodWorkflowCatalog.DEFAULT.id,
+                    reason = "RUNPOD_ENDPOINT_INVALID: Stored profile URL is not a valid RunPod endpoint."
+                )
+            when (val resolved = RunPodWorkflowCatalog.resolve(
+                profile.modelId, inputs.workflowAsset, inputs.customWorkflow()
+            )) {
+                is RunPodWorkflowResolution.Found -> RunPodProvider(
+                    endpointId = endpoint,
+                    apiKey = inputs.apiKey,
+                    workflowJson = resolved.workflowJson,
+                    images = inputs.images,
+                    outputDirectory = inputs.outputDirectory,
+                    modelId = resolved.modelId,
+                    sidecar = resolved.schema
+                )
+                is RunPodWorkflowResolution.Unavailable -> UnavailableRunPodProvider(
+                    endpointId = endpoint,
+                    modelId = resolved.modelId,
+                    reason = resolved.reason
+                )
+            }
+        }
+
         /**
-         * What this build ships (#431): both hosted adapters run in the AI Edit editor; the custom
-         * ATLAS server keeps its EditJobRunner runtime.
+         * What this build ships (#431, #1847): Gemini, fal.ai and RunPod run in the AI Edit editor;
+         * the custom ATLAS server keeps its EditJobRunner runtime.
          */
         val DEFAULT = ProviderRegistry(mapOf(
             ProviderKind.GEMINI to GEMINI_RUNTIME,
             ProviderKind.FAL to FAL_RUNTIME,
+            ProviderKind.RUNPOD to RUNPOD_RUNTIME,
             ProviderKind.ATLAS_PROTOCOL to ProviderRuntime.AtlasJobRunner
         ))
     }

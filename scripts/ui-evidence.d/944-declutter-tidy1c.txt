@@ -1,0 +1,10 @@
+# TIDY-1C (#944) compare similar photos and file to folders (DeclutterCompareFilingEvidenceTest), light/dark/light at 200%.
+declutter-944-compare-light
+declutter-944-compare-dark
+declutter-944-compare-light-large
+declutter-944-flip-light
+declutter-944-flip-dark
+declutter-944-flip-light-large
+declutter-944-filing-light
+declutter-944-filing-dark
+declutter-944-filing-light-large
