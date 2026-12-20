@@ -32,7 +32,8 @@ test('every gesture has a Gestures-page row and one tip sentence', () => {
 
 test('a gesture without a button twin is reference-only, never a contextual tip', () => {
   const candidates = main.slice(main.indexOf('fun scaffoldTipCandidates()'), main.indexOf('Box(Modifier.fillMaxSize()) {\n    if (currentUri == null || returnAuthorized)')) +
-    main.slice(main.indexOf('fun viewerTipCandidates()'), main.indexOf('val renderViewer'));
+    main.slice(main.indexOf('fun viewerTipCandidates()'), main.indexOf('val renderViewer')) +
+    catalog.slice(catalog.indexOf('fun viewerTipKinds'));
   assert.doesNotMatch(candidates, /GestureTips\.Kind\.ALBUM_REORDER\)/);
   assert.doesNotMatch(candidates, /ALBUM_REORDER,/);
   for (const kind of kinds.filter((k) => !['ALBUM_REORDER', 'CLEAN_UP'].includes(k))) {
@@ -42,17 +43,24 @@ test('a gesture without a button twin is reference-only, never a contextual tip'
   assert.match(main, /GestureTipHost\(\s*tipSession,\s*candidates = \{ if \(declutterItems != null\) listOf\(GestureTips\.Kind\.CLEAN_UP\)/);
 });
 
-test('a video-only tip is offered only while the focused item is a video', () => {
+test('a video-only tip is offered only while the focused item is a video, and zoom only on photos', () => {
   const candidates = main.slice(main.indexOf('fun viewerTipCandidates()'), main.indexOf('val renderViewer'));
-  assert.match(candidates, /viewerItems\?\.firstOrNull \{ it\.uri == viewerUri \}\?\.isVideo == true/);
+  assert.match(candidates, /viewerTipKinds\(viewerItems\?\.firstOrNull \{ it\.uri == \(viewerFocusedUri \?: viewerUri\) \}\?\.isVideo\)/);
+  const kindsFn = catalog.slice(catalog.indexOf('fun viewerTipKinds'));
+  const videoBranch = kindsFn.match(/true -> listOf\(([^)]*)\)/)[1];
+  const photoBranch = kindsFn.match(/false -> listOf\(([^)]*)\)/)[1];
+  assert.match(videoBranch, /^\s*GestureTips\.Kind\.VIDEO_SCRUB/);
+  assert.doesNotMatch(videoBranch, /VIEWER_ZOOM/);
+  assert.match(photoBranch, /VIEWER_ZOOM/);
+  assert.doesNotMatch(photoBranch, /VIDEO_SCRUB/);
 });
 
 test('viewer tips are mounted above the viewer and only while its slab shows; the scaffold never offers them', () => {
   const scaffold = main.slice(main.indexOf('fun scaffoldTipCandidates()'), main.indexOf('Box(Modifier.fillMaxSize()) {\n    if (currentUri == null || returnAuthorized)'));
-  assert.match(scaffold, /currentUri != null \|\| viewerUri != null \|\| declutterFolder != null -> emptyList\(\)/);
+  assert.match(scaffold, /tipCurrentUri != null \|\| viewerUri != null \|\| declutterFolder != null -> emptyList\(\)/);
   assert.doesNotMatch(scaffold, /VIEWER_/);
   assert.match(main, /tipOverlay = \{ slotModifier ->\s*GestureTipHost\(/);
-  assert.match(viewer, /if \(tipOverlay != null && chromeVisible && !detailsShown && scrubOverlayState\.value == null\)/);
+  assert.match(viewer, /if \(tipOverlay != null && chromeVisible && !detailsShown && scrubOverlayState\.value == null &&\s*!landscapeChrome\)/);
 });
 
 test('the tip lives in the one shared result slot, never a second overlay', () => {
@@ -72,18 +80,36 @@ test('shown state is written only when the cue was painted, never when it was en
   assert.equal((host.match(/tips\.rendered\(/g) || []).length, 1);
 });
 
-test('tips yield to dialogs, IME and TalkBack, and wait for a 60 s foreground session', () => {
-  assert.match(host, /ime\(\)/);
-  assert.match(host, /isTouchExplorationEnabled/);
+test('tips yield to dialogs and IME, wait for TalkBack to settle, and wait for a 60 s foreground session', () => {
+  const obstructed = host.slice(host.indexOf('fun obstructed()'), host.indexOf('LaunchedEffect(session.tick)'));
+  assert.match(obstructed, /ime\(\)/);
+  assert.match(obstructed, /latestBlocked\(\)/);
+  // #1650 item 1: a screen reader is not an obstruction; its users get the hint after a settle.
+  assert.doesNotMatch(obstructed, /isTouchExplorationEnabled/);
+  assert.match(host, /if \(screenReader\(\)\) delay\(SCREEN_READER_SETTLE_MS\)/);
+  assert.match(host, /tipCopyFor\(it, screenReader\(\)\)/);
   assert.match(main.slice(main.indexOf('fun scaffoldTipBlocked()')), /addToAlbumOpen/);
-  assert.match(tips, /nowElapsedMs - foregroundStartedAt >= 60_000L/);
-  assert.match(tips, /!sessionShown/);
+  assert.match(tips, /nowElapsedMs - session\.startedAt >= 60_000L/);
+  assert.match(tips, /!session\.shown/);
 });
 
-test('reset clears shown flags only; real completions stay', () => {
-  const reset = tips.slice(tips.indexOf('fun resetShown'));
-  assert.match(reset, /remove\("shown_/);
-  assert.doesNotMatch(reset.slice(0, reset.indexOf('companion')), /done_/);
+test('reset waits for the next foreground session, clears shown flags only; real completions stay', () => {
+  const reset = tips.slice(tips.indexOf('fun resetShown'), tips.indexOf('val resetPending'));
+  assert.match(reset, /putBoolean\(RESET_PENDING, true\)/);
+  assert.doesNotMatch(reset, /remove\("shown_/);
+  const foreground = tips.slice(tips.indexOf('fun foreground('), tips.indexOf('fun background()'));
+  assert.match(foreground, /if \(session\.active\) return/);
+  assert.match(foreground, /remove\("shown_/);
+  assert.doesNotMatch(foreground, /done_/);
+});
+
+test('the cue has a static glyph and a deferred cue consumes nothing', () => {
+  const tip = slot.slice(slot.indexOf('fun GestureTipInSelectionSlot'));
+  assert.match(tip, /Icon\(glyph, contentDescription = null/);
+  assert.doesNotMatch(tip, /animate|infiniteTransition|AnimatedVisibility/);
+  assert.match(tip, /if \(!ok\) \{\s*if \(fits\) fits = false\s*layout\(0, 0\) \{\}/);
+  assert.match(host, /onDoesNotFit = \{[^}]*unfit\.add/);
+  assert.doesNotMatch(host.slice(host.indexOf('onDoesNotFit')), /^[^\n]*rendered/);
 });
 
 test('a square-grid pinch records GRID_SIZE from the committed resize, not the layout switch only', () => {
@@ -130,6 +156,8 @@ test('the Gestures page is reachable from Settings About and never advertises a 
   assert.match(catalog, /Zoom in/); assert.match(viewer, /CustomAccessibilityAction\("Zoom in"\)/);
   assert.match(catalog, /Set aside/); assert.match(declutter, /Text\("Set aside"\)/);
   assert.match(catalog, /info button/); assert.match(viewer, /"Photo or video details"/);
+  assert.match(catalog, /Video position/); assert.match(scrubber, /contentDescription = "Video position"/);
+  assert.match(catalog, /frame strip/); assert.match(scrubber, /testTag\("atlas-video-frame-strip"\)/);
 });
 
 test('a first touch dismisses a visible tip without consuming it; the Pictures entry count ignores viewer returns', () => {
@@ -138,4 +166,13 @@ test('a first touch dismisses a visible tip without consuming it; the Pictures e
   const entries = main.slice(main.indexOf('Not keyed on viewerUri'), main.indexOf('Not keyed on viewerUri') + 400);
   assert.match(entries, /LaunchedEffect\(tab, settingsOpen, albumRoute\)/);
   assert.doesNotMatch(entries.split('\n').slice(0, 3).join('\n'), /LaunchedEffect\([^)]*viewerUri/);
+});
+
+test('tip candidates read live state, never a plain value frozen at the first composition', () => {
+  const scaffold = main.slice(main.indexOf('fun scaffoldTipCandidates()'), main.indexOf('Box(Modifier.fillMaxSize()) {\n    if (currentUri == null || returnAuthorized)'));
+  const viewerFn = main.slice(main.indexOf('fun viewerTipCandidates()'), main.indexOf('val renderViewer'));
+  for (const body of [scaffold, viewerFn]) {
+    assert.doesNotMatch(body, /\bvisible\.isNotEmpty\(\)|!access\b|\bcurrentUri != null/);
+  }
+  assert.match(main, /val tipHasPictures by rememberUpdatedState\(visible\.isNotEmpty\(\)\)/);
 });
