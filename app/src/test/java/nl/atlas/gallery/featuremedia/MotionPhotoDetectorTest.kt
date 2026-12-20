@@ -152,6 +152,25 @@ class MotionPhotoDetectorTest {
         assertSame(boom, (failed as MotionPhotoDetectionResult.Failure).cause)
     }
 
+    @Test fun detectWithDiagnosticsDoesNotSwallowJvmError() {
+        val head = xmp("GCamera:MicroVideo=\"1\" GCamera:MicroVideoOffset=\"240\"")
+        val fatal = Error("simulated fatal JVM error")
+        var caught: Error? = null
+        try {
+            MotionPhotoDetector.detectWithDiagnostics(head, 1_000) { _, _ -> throw fatal }
+        } catch (error: Error) {
+            caught = error
+        }
+        assertSame(fatal, caught)
+    }
+
+    @Test fun largeMalformedXmpHeadReturnsNullWithoutThrowing() {
+        val prefix = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF><rdf:Description ".toByteArray()
+        val head = ByteArray(256 * 1024) { 'a'.code.toByte() }
+        prefix.copyInto(head)
+        assertNull(MotionPhotoDetector.detect(head, 512L * 1024L))
+    }
+
     @Test fun randomInputNeverThrows() {
         val random = Random(1980)
         repeat(1_000) {

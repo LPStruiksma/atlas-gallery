@@ -56,7 +56,7 @@ object MotionPhotoDetector {
         return try {
             val range = parse(head, totalLength)
             range?.let(MotionPhotoDetectionResult::Found) ?: MotionPhotoDetectionResult.NotFound
-        } catch (cause: Throwable) {
+        } catch (cause: Exception) {
             MotionPhotoDetectionResult.Failure(cause)
         }
     }
