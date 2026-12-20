@@ -350,6 +350,8 @@
   "nl.atlas.gallery.featureeditor.save.EditorSaverAndroidTest": 5062,
   "nl.atlas.gallery.featureeditor.ui.AtlasEditorJourneyTest": 83000,
   "nl.atlas.gallery.featureeditor.ui.FiltersPanelTest": 60000,
+  "nl.atlas.gallery.featureeditor.ui.panels.DecorateHostJourneyTest": 45000,
+  "nl.atlas.gallery.featureeditor.ui.panels.DecoratePanelTest": 40000,
   "nl.atlas.gallery.featureeditor.video.Media3TransformerSmokeTest": 2872,
   "nl.atlas.gallery.featureface.onnx.OnnxFaceDetectorTest": 256,
   "nl.atlas.gallery.featureface.onnx.OnnxFaceEmbedderTest": 6250,
