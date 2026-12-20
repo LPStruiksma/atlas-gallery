@@ -24,6 +24,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.testkit.ConfigurationRule
 import nl.atlas.gallery.testkit.awaitWindowSettled
+import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -68,11 +69,18 @@ abstract class GestureTipsJourney(private val dark: Boolean) {
         awaitLibrary()
         startAgedSession()
         // Entries count real Pictures entries; three round trips through Collections.
-        repeat(3) {
-            compose.tap(hasTestTag("atlas-nav-albums"))
-            compose.waitForIdle()
-            compose.tap(hasTestTag("atlas-nav-photos"))
-            compose.waitForNode(hasTestTag("atlas-timeline-media-${fixtures.ids[0]}"))
+        // Each tap must land (Collections really opens, Pictures really returns), or the
+        // entry count never reaches three and the failure would only say "no tip".
+        repeat(3) { round ->
+            compose.tap(hasTestTag("atlas-nav-albums"), timeoutMs = 20_000L) {
+                compose.exists(hasTestTag("atlas-collections-landing")) ||
+                    compose.exists(hasTestTag("atlas-album-grid"))
+            }
+            compose.tap(hasTestTag("atlas-nav-photos"), timeoutMs = 20_000L) {
+                !compose.exists(hasTestTag("atlas-collections-landing")) &&
+                    compose.exists(hasTestTag("atlas-timeline-media-${fixtures.ids[0]}"))
+            }
+            android.util.Log.i("ATLAS_TIPS_1650", "Pictures entry round ${round + 1} landed")
         }
         awaitTip("Pinch to change the size")
         assertGlyph()
@@ -243,7 +251,12 @@ abstract class GestureTipsJourney(private val dark: Boolean) {
     }
 
     private fun awaitTip(text: String) {
-        compose.waitForNode(hasTestTag("atlas-gesture-tip-text") and hasText(text), useUnmergedTree = true)
+        try {
+            compose.waitForNode(hasTestTag("atlas-gesture-tip-text") and hasText(text), useUnmergedTree = true)
+        } catch (missing: AssertionError) {
+            // Raw state for the next seat: which tips were painted (shown_), done, or pending reset.
+            throw AssertionError("cue \"$text\" never appeared; tip store=${prefs.all.toSortedMap()}", missing)
+        }
         compose.waitForIdle()
     }
 

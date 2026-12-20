@@ -81,6 +81,9 @@ internal fun GestureTipHost(
                 // TalkBack reads the new screen's title or pane first; a polite hint waits its turn.
                 if (screenReader()) delay(SCREEN_READER_SETTLE_MS)
                 displayed = tips.choose(kinds, SystemClock.elapsedRealtime(), true, obstructed())
+                // Raw record of every scheduling decision (no photo data): why a cue did or did not show.
+                android.util.Log.i("ATLAS_TIPS", "candidates=${input.kinds} unfit=${input.unfit} " +
+                    "entries=${session.entries} screenReader=${screenReader()} chosen=$displayed")
             }
     }
     val shown = displayed?.takeIf { it in latestCandidates() && it !in unfit && !obstructed() }
