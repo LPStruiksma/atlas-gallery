@@ -60,6 +60,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -623,10 +624,22 @@ class PeopleVisualResumeRetentionTest {
             hasAnyAncestor(hasTestTag("atlas-native-person-album"))
         fun hasPreview() = compose.onAllNodes(preview, useUnmergedTree = true)
             .fetchSemanticsNodes().isNotEmpty()
+        // Raw state for a failure: aggregates, epochs and screen tags only.
+        fun state(): String {
+            val held = ViewModelProvider(compose.activity)[PeopleDisplayModel::class.java].frame
+            val status = host?.status(vm.publishedInventory.value.epoch.toString())
+            return "${snapshot()} held_epoch=${held?.roster?.permissionEpoch} " +
+                "held_people=${held?.roster?.people?.size} held_strips=${held?.strips?.size} " +
+                "status_people_epoch=${status?.people?.permissionEpoch} " +
+                "status_pending=${status?.peoplePending} status_phase=${status?.ui?.phase} " +
+                "status_display=${status?.displayEpoch} " +
+                "restoring=${has("atlas-people-restoring")} screen=${has("atlas-people-screen")}"
+        }
         fun checkFrame() {
-            assertTrue("named person disappeared", has("atlas-native-person-album"))
-            assertTrue("named person's strip disappeared", hasPreview())
-            assertTrue(compose.onAllNodesWithText("No photo previews").fetchSemanticsNodes().isEmpty())
+            if (!has("atlas-native-person-album")) fail("named person disappeared: ${state()}")
+            if (!hasPreview()) fail("named person's strip disappeared: ${state()}")
+            if (compose.onAllNodesWithText("No photo previews").fetchSemanticsNodes().isNotEmpty())
+                fail("No photo previews shown: ${state()}")
         }
         fun awaitDrawnPreview() {
             compose.awaitThat("synthetic face drawn in the named strip") {

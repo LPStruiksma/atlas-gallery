@@ -1773,6 +1773,34 @@ internal class PeopleDisplayModel : androidx.lifecycle.ViewModel() {
         val strips: Map<PersonKey, List<MediaRecord>>
     )
     var frame: Frame? = null
+
+    /**
+     * The last frame, shown again only under the same full-library grant,
+     * Hidden set and hidden albums while the host still holds the opt-in.
+     * Every library publication restages the face catalogue under a new random
+     * epoch, so the face epoch is not part of this check: under an unchanged
+     * full grant the same people and photos stay permitted. An authoritative
+     * roster always replaces the frame (see [keep]).
+     */
+    fun held(grant: GalleryMediaGrant, hidden: Set<String>?, albums: Set<AlbumBucketKey>,
+             hostRetains: () -> Boolean): Frame? = frame?.takeIf {
+        retainable(grant) && hidden != null && it.grant == grant && it.hidden == hidden &&
+            it.albums == albums && hostRetains()
+    }
+
+    /**
+     * Store what People showed. A transient gap (no roster, no gallery ticket,
+     * Hidden keys re-read) keeps the last frame instead of wiping it; a lost or
+     * narrowed grant, or a turned-off opt-in, drops it at once.
+     */
+    fun keep(grant: GalleryMediaGrant, hidden: Set<String>?, albums: Set<AlbumBucketKey>,
+             roster: PeopleHomeSummary?, strips: Map<PersonKey, List<MediaRecord>>,
+             optedIn: Boolean) {
+        if (!retainable(grant) || !optedIn) frame = null
+        else if (hidden != null && roster != null) frame = Frame(grant, hidden, albums, roster, strips)
+    }
+
+    private fun retainable(grant: GalleryMediaGrant) = grant.images && !grant.selectionScoped
 }
 
 @Composable
@@ -2395,13 +2423,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val reviewDisplay = remember(discoveryHost, collectionsGrant, grants, hiddenKeys, hiddenAlbums) {
         ReviewDisplay(discoveryHost::scopeCurrent)
     }
-    val canRetain = collectionsGrant != null && grants.images && !grants.selectionScoped &&
-        hiddenKeys != null
-    val previousFrame = peopleDisplay.frame?.takeIf {
-        canRetain && it.grant == grants && it.hidden == hiddenKeys && it.albums == hiddenAlbums &&
-            (roster == null || roster.permissionEpoch == it.roster.permissionEpoch) &&
-            discoveryHost.scopeCurrent(it.roster.permissionEpoch)
-    }
+    val previousFrame = peopleDisplay.held(grants, hiddenKeys, hiddenAlbums,
+        discoveryHost::retainsPeopleDisplay)
     // Hidden keys are reapplied asynchronously on every publication. Bridge
     // only that pending read, never an authoritative empty or removed person.
     val shownRoster = roster ?: previousFrame?.roster?.takeIf {
@@ -2417,10 +2440,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         else previousFrame.strips.filterKeys { it in shownRoster.people } + fresh
     }
     SideEffect {
-        peopleDisplay.frame = if (canRetain && shownRoster != null)
-            PeopleDisplayModel.Frame(grants, requireNotNull(hiddenKeys), hiddenAlbums,
-                shownRoster, shownStrips)
-        else null
+        peopleDisplay.keep(grants, hiddenKeys, hiddenAlbums, shownRoster, shownStrips,
+            discoveryHost.discoveryOptedIn())
     }
     val diagnosticPeople = discovery.status?.ui
     LaunchedEffect(diagnosticPeople?.phase, diagnosticPeople?.processed,
