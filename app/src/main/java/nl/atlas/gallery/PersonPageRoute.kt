@@ -68,6 +68,7 @@ import nl.atlas.gallery.featuresearch.currentScopedMediaSearchOrNull
 import nl.atlas.gallery.featuresearch.scopedMediaMatches
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
 import nl.atlas.gallery.featuresearch.ScopedFacetPanel
+import nl.atlas.gallery.featurecollections.LivingRulePerson
 import nl.atlas.gallery.featuresearch.hasScopedChips
 import nl.atlas.gallery.featuresearch.rememberScopedFacetSuggestions
 import nl.atlas.gallery.featuresearch.withSuggestion
@@ -211,6 +212,8 @@ internal fun NativePersonAlbumRoute(
     onBack: () -> Unit,
     onOpen: (List<MediaRecord>, MediaRecord) -> Unit,
     facetPeople: List<PersonEntry> = emptyList(),
+    /** ORG-LIVE slice 3 (#1788): opens Save as living album with this sheet value. */
+    onSaveAsLivingAlbum: ((String) -> Unit)? = null,
     onSearchWholeLibrary: (() -> Unit)? = null,
     onRetarget: (NativePersonAlbumRequest) -> Unit = {},
     /** SELECT-P1 (#1747): set by the app; null keeps the page's own Remove-only selection. */
@@ -669,7 +672,14 @@ internal fun NativePersonAlbumRoute(
                     ScopedFacetPanel(searchFacets, facetPeople, facetSuggestions,
                         onFacetsChange = { searchFacets = it },
                         onPick = { searchFacets = searchFacets.withSuggestion(it); searchText = "" },
-                        typed = searchText, onTypedChange = { searchText = it })
+                        typed = searchText, onTypedChange = { searchText = it },
+                        // A named person's page: the person joins the rule, as the page holds only their photos.
+                        onSaveAsLivingAlbum = request.person?.let { person ->
+                            onSaveAsLivingAlbum?.let { open ->
+                                livingSaveAction(searchFacets.copy(text = searchText),
+                                    LivingRulePerson(person.value, request.name), open)
+                            }
+                        })
                 })
         },
         onRemoveSelected = if (hosted != null) null else run {

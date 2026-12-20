@@ -29,6 +29,8 @@ import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Label
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -70,13 +72,48 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuredesign.AtlasSpace
+import nl.atlas.gallery.featurealbums.albumDisplayName
+import nl.atlas.gallery.featuresearch.SearchMediaKind
 import nl.atlas.gallery.featuresearch.SearchPeopleModeSwitch
+import nl.atlas.gallery.featuresearch.SearchQuickFacet
+import nl.atlas.gallery.featuresearch.SearchStartChoice
+import nl.atlas.gallery.featuresearch.planSearchStart
 import nl.atlas.gallery.featuresearch.localSearchDateOptions
 import nl.atlas.gallery.featuresearch.parseSearchDatePhrase
 import java.text.NumberFormat
 
 /** A person the rule sheet can offer: a confirmed People key, its name and photo count. */
 data class LivingPersonOption(val key: String, val name: String, val photoCount: Int)
+
+/** Slice 2: a folder the rule sheet can offer, with the photos Atlas can see in it. */
+data class LivingFolderOption(val folder: LivingRuleFolder, val title: String, val photoCount: Int)
+
+/** The folders of [catalogue], most photos first. One pass; call it off the main thread. */
+fun livingFolderOptions(catalogue: List<MediaRecord>, checkpoint: () -> Unit = {}): List<LivingFolderOption> {
+    val counts = HashMap<LivingRuleFolder, Int>()
+    catalogue.forEachIndexed { index, record ->
+        if ((index and 4095) == 0) checkpoint()
+        if (record.relativePath.isBlank() || record.volumeName.isBlank()) return@forEachIndexed
+        val folder = LivingRuleFolder(record.relativePath, record.volumeName)
+        counts[folder] = (counts[folder] ?: 0) + 1
+    }
+    return counts.entries.map { LivingFolderOption(it.key, albumDisplayName(it.key.relativePath), it.value) }
+        .sortedWith(compareByDescending<LivingFolderOption> { it.photoCount }.thenBy { it.title.lowercase() }
+            .thenBy { it.folder.relativePath }.thenBy { it.folder.volumeName })
+}
+
+/** The categories Search start would offer for [catalogue] (only ones with photos), in Search's order. */
+fun livingCategoryOptions(catalogue: List<MediaRecord>, nowMillis: Long, checkpoint: () -> Unit = {}): List<SearchQuickFacet> {
+    val available = planSearchStart(catalogue, nowMillis, checkpoint = checkpoint).available
+    return SearchQuickFacet.entries.filter { category ->
+        when (category) {
+            SearchQuickFacet.FAVOURITES -> SearchStartChoice.FAVOURITES in available
+            SearchQuickFacet.SCREENSHOTS -> SearchStartChoice.SCREENSHOTS in available
+            SearchQuickFacet.THIS_MONTH_EARLIER_YEARS -> SearchStartChoice.THIS_MONTH_EARLIER_YEARS in available
+            SearchQuickFacet.LARGEST_FILES -> SearchStartChoice.LARGEST_FILES in available
+        }
+    }
+}
 
 /** Which kind of album New album makes. */
 enum class NewAlbumKind { ALBUM, LIVING }
@@ -92,12 +129,15 @@ fun NewAlbumSheet(
     existing: List<AtlasCollection>,
     onCreateAlbum: (String) -> Unit,
     onChooseRules: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    initialName: String = "",
+    livingOnly: Boolean = false
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state,
         modifier = Modifier.testTag("atlas-album-name-sheet")) {
-        NewAlbumSheetContent(existing, onCreateAlbum, onChooseRules, onDismiss)
+        NewAlbumSheetContent(existing, onCreateAlbum, onChooseRules, onDismiss, initialName = initialName,
+            initialKind = if (livingOnly) NewAlbumKind.LIVING else NewAlbumKind.ALBUM, livingOnly = livingOnly)
     }
 }
 
@@ -110,7 +150,9 @@ fun NewAlbumSheetContent(
     onCancel: () -> Unit,
     initialName: String = "",
     initialKind: NewAlbumKind = NewAlbumKind.ALBUM,
-    autoFocus: Boolean = true
+    autoFocus: Boolean = true,
+    /** Slice 3: from a search there is only one kind to make, so the choice is not shown. */
+    livingOnly: Boolean = false
 ) {
     var typed by rememberSaveable { mutableStateOf(initialName) }
     var kind by rememberSaveable { mutableStateOf(initialKind) }
@@ -138,7 +180,9 @@ fun NewAlbumSheetContent(
             )
             if (check is AlbumNameCheck.Problem) Text(check.text, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("atlas-album-name-problem"))
-            Column(Modifier.selectableGroup()) {
+            if (livingOnly) Text("Living album · fills itself from your search", style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("atlas-new-album-living-only"))
+            else Column(Modifier.selectableGroup()) {
                 KindRow("Album", "You add the photos", kind == NewAlbumKind.ALBUM, "atlas-new-album-kind-album") {
                     kind = NewAlbumKind.ALBUM
                 }
@@ -195,12 +239,15 @@ fun LivingRuleSheet(
     onSave: (LivingRule) -> Unit,
     onDismiss: () -> Unit,
     personAvatar: (@Composable (LivingPersonOption, Modifier) -> Unit)? = null,
-    nowMillis: Long = System.currentTimeMillis()
+    nowMillis: Long = System.currentTimeMillis(),
+    folders: List<LivingFolderOption> = emptyList(),
+    categories: List<SearchQuickFacet> = emptyList()
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state,
         modifier = Modifier.testTag("atlas-living-rule-sheet")) {
-        LivingRuleSheetContent(title, saveLabel, initial, people, countOf, onDraftChange, onSave, personAvatar, nowMillis)
+        LivingRuleSheetContent(title, saveLabel, initial, people, countOf, onDraftChange, onSave, personAvatar, nowMillis,
+            folders = folders, categories = categories)
     }
 }
 
@@ -218,7 +265,11 @@ fun LivingRuleSheetContent(
     personAvatar: (@Composable (LivingPersonOption, Modifier) -> Unit)? = null,
     nowMillis: Long = System.currentTimeMillis(),
     initialTyped: String = "",
-    initialAllPeople: Boolean = false
+    initialAllPeople: Boolean = false,
+    /** Slice 2: folders with photos, most first (the place a photo lives). */
+    folders: List<LivingFolderOption> = emptyList(),
+    /** Slice 2: categories Search offers for this library. */
+    categories: List<SearchQuickFacet> = emptyList()
 ) {
     var rule by remember { mutableStateOf(initial) }
     var typed by rememberSaveable { mutableStateOf(initialTyped) }
@@ -234,6 +285,24 @@ fun LivingRuleSheetContent(
             it.key !in rule.personKeys && it.name.contains(words, ignoreCase = true)
         }.sortedByDescending { it.photoCount }.take(8)
     }
+    val typedFolders = remember(typed, folders, rule) {
+        val words = typed.trim()
+        if (words.isEmpty()) emptyList() else folders.filter {
+            it.folder !in rule.folders && it.title.contains(words, ignoreCase = true)
+        }.take(6)
+    }
+    val typedCategories = remember(typed, categories, rule) {
+        val words = typed.trim()
+        if (words.isEmpty()) emptyList() else categories.filter {
+            it != rule.category && livingCategoryLabel(it).contains(words, ignoreCase = true)
+        }
+    }
+    val typedKinds = remember(typed, rule) {
+        val words = typed.trim()
+        if (words.isEmpty()) emptyList() else listOf(SearchMediaKind.PHOTOS, SearchMediaKind.VIDEOS).filter {
+            it != rule.mediaKind && livingMediaKindLabel(it).startsWith(words, ignoreCase = true)
+        }
+    }
     val count = countOf(rule)
     run {
         Column(Modifier.fillMaxWidth().imePadding()) {
@@ -248,7 +317,7 @@ fun LivingRuleSheetContent(
                         Icon(Icons.Outlined.Close, contentDescription = "Clear")
                     }
                 }),
-                placeholder = { Text("Find a person or date") },
+                placeholder = { Text("Find a person, date, folder or category") },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).testTag("atlas-living-rule-search")
             )
@@ -267,8 +336,27 @@ fun LivingRuleSheetContent(
                             change(rule.withPerson(LivingRulePerson(person.key, person.name))); typed = ""
                         }
                     }
-                    if (datePhrase == null && typedPeople.isEmpty()) item(key = "typed-none") {
-                        Text("No person or date matches “${typed.trim()}”", style = MaterialTheme.typography.bodyMedium,
+                    items(typedFolders, key = { "typed-folder-" + it.folder.volumeName + it.folder.relativePath }) { option ->
+                        SuggestionRow(option.title, "Folder · " + photosWord(option.photoCount),
+                            "atlas-living-rule-suggestion-folder", icon = Icons.Outlined.Folder) {
+                            change(rule.withFolder(option.folder)); typed = ""
+                        }
+                    }
+                    items(typedCategories, key = { "typed-category-" + it.name }) { category ->
+                        SuggestionRow(livingCategoryLabel(category), "Category",
+                            "atlas-living-rule-suggestion-category", icon = Icons.Outlined.Label) {
+                            change(rule.copy(category = category)); typed = ""
+                        }
+                    }
+                    items(typedKinds, key = { "typed-kind-" + it.name }) { kind ->
+                        SuggestionRow(livingMediaKindLabel(kind), "Type",
+                            "atlas-living-rule-suggestion-kind", icon = Icons.Outlined.Label) {
+                            change(rule.copy(mediaKind = kind)); typed = ""
+                        }
+                    }
+                    if (datePhrase == null && typedPeople.isEmpty() && typedFolders.isEmpty() &&
+                        typedCategories.isEmpty() && typedKinds.isEmpty()) item(key = "typed-none") {
+                        Text("Nothing matches “${typed.trim()}”", style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(vertical = 12.dp).testTag("atlas-living-rule-no-suggestion"))
                     }
@@ -279,6 +367,9 @@ fun LivingRuleSheetContent(
                                 change(when (chip.kind) {
                                     LivingRuleChip.Kind.DATE -> rule.copy(dateWindow = null)
                                     LivingRuleChip.Kind.PERSON -> rule.withoutPerson(chip.key!!)
+                                    LivingRuleChip.Kind.FOLDER -> rule.withoutFolder(chip.folder!!)
+                                    LivingRuleChip.Kind.CATEGORY -> rule.copy(category = null)
+                                    LivingRuleChip.Kind.MEDIA -> rule.copy(mediaKind = SearchMediaKind.ALL)
                                     else -> rule
                                 })
                             })
@@ -320,6 +411,44 @@ fun LivingRuleSheetContent(
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 4.dp))
                     }
+                    // Slice 2: the other Search chips. Folders OR among themselves;
+                    // one category and one type, as Search holds them.
+                    val shownFolders = folders.filter { it.folder !in rule.folders }.take(FOLDERS_FIRST)
+                    if (shownFolders.isNotEmpty()) {
+                        item(key = "folders-heading") { SheetLabel("Folders · most photos") }
+                        item(key = "folders") {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                shownFolders.forEach { option ->
+                                    OptionChip(option.title, "atlas-living-rule-folder", icon = Icons.Outlined.Folder) {
+                                        change(rule.withFolder(option.folder))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    val shownCategories = categories.filter { it != rule.category }
+                    if (shownCategories.isNotEmpty()) {
+                        item(key = "categories-heading") { SheetLabel("Categories") }
+                        item(key = "categories") {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                shownCategories.forEach { category ->
+                                    OptionChip(livingCategoryLabel(category), "atlas-living-rule-category") {
+                                        change(rule.copy(category = category))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    item(key = "kinds-heading") { SheetLabel("Type") }
+                    item(key = "kinds") {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf(SearchMediaKind.PHOTOS, SearchMediaKind.VIDEOS).filter { it != rule.mediaKind }.forEach { kind ->
+                                OptionChip(livingMediaKindLabel(kind), "atlas-living-rule-kind-" + kind.name.lowercase()) {
+                                    change(rule.copy(mediaKind = kind))
+                                }
+                            }
+                        }
+                    }
                 }
                 item(key = "end") { Spacer(Modifier.height(8.dp)) }
             }
@@ -328,7 +457,7 @@ fun LivingRuleSheetContent(
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     when {
-                        !rule.hasCondition -> "Choose a person or a date"
+                        !rule.hasCondition -> "Choose a rule"
                         count == null -> "Counting photos"
                         else -> photosWord(count)
                     },
@@ -345,6 +474,7 @@ fun LivingRuleSheetContent(
 }
 
 private const val PEOPLE_FIRST = 8
+private const val FOLDERS_FIRST = 8
 
 @Composable
 private fun SheetLabel(text: String) {
@@ -358,6 +488,7 @@ private fun SuggestionRow(
     sub: String,
     tag: String,
     avatar: (@Composable (Modifier) -> Unit)? = null,
+    icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Outlined.CalendarMonth,
     onClick: () -> Unit
 ) {
     Row(
@@ -369,7 +500,7 @@ private fun SuggestionRow(
         Box(Modifier.size(40.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center) {
             if (avatar != null) avatar(Modifier.size(40.dp))
-            else Icon(Icons.Outlined.CalendarMonth, contentDescription = null,
+            else Icon(icon, contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.width(12.dp))
@@ -386,14 +517,15 @@ private fun OptionChip(
     tag: String,
     leadingIcon: Boolean = false,
     leading: (@Composable (Modifier) -> Unit)? = null,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     onClick: () -> Unit
 ) {
     InputChip(
         selected = false, onClick = onClick,
         label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         avatar = leading?.let { l -> { Box(Modifier.size(InputChipDefaults.AvatarSize).clip(RoundedCornerShape(4.dp))) { l(Modifier.size(InputChipDefaults.AvatarSize)) } } },
-        leadingIcon = if (leadingIcon) ({
-            Icon(Icons.Outlined.CalendarMonth, contentDescription = null, modifier = Modifier.size(InputChipDefaults.IconSize))
+        leadingIcon = if (leadingIcon || icon != null) ({
+            Icon(icon ?: Icons.Outlined.CalendarMonth, contentDescription = null, modifier = Modifier.size(InputChipDefaults.IconSize))
         }) else null,
         modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget).widthIn(max = 220.dp)
             .semantics { contentDescription = "$label, add to rule" }.testTag(tag)
@@ -432,6 +564,8 @@ fun RuleChipsRow(
                     unavailable -> ({ Icon(Icons.Outlined.ErrorOutline, contentDescription = null,
                         modifier = Modifier.size(InputChipDefaults.IconSize)) })
                     chip.kind == LivingRuleChip.Kind.DATE -> ({ Icon(Icons.Outlined.CalendarMonth, contentDescription = null,
+                        modifier = Modifier.size(InputChipDefaults.IconSize)) })
+                    chip.kind == LivingRuleChip.Kind.FOLDER -> ({ Icon(Icons.Outlined.Folder, contentDescription = null,
                         modifier = Modifier.size(InputChipDefaults.IconSize)) })
                     else -> null
                 },
