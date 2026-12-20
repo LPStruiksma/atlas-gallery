@@ -30,7 +30,7 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Label
+import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -344,13 +344,13 @@ fun LivingRuleSheetContent(
                     }
                     items(typedCategories, key = { "typed-category-" + it.name }) { category ->
                         SuggestionRow(livingCategoryLabel(category), "Category",
-                            "atlas-living-rule-suggestion-category", icon = Icons.Outlined.Label) {
+                            "atlas-living-rule-suggestion-category", icon = Icons.AutoMirrored.Outlined.Label) {
                             change(rule.copy(category = category)); typed = ""
                         }
                     }
                     items(typedKinds, key = { "typed-kind-" + it.name }) { kind ->
                         SuggestionRow(livingMediaKindLabel(kind), "Type",
-                            "atlas-living-rule-suggestion-kind", icon = Icons.Outlined.Label) {
+                            "atlas-living-rule-suggestion-kind", icon = Icons.AutoMirrored.Outlined.Label) {
                             change(rule.copy(mediaKind = kind)); typed = ""
                         }
                     }
