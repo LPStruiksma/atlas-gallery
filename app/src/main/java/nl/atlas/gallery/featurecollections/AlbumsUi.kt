@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuredesign.AtlasSpace
+import nl.atlas.gallery.featuredesign.TileDensitySkip
 
 /** Large type (font scale 1.5 and up) drops the Albums home to two columns (preflight A4). */
 @Composable
@@ -79,19 +80,19 @@ fun LazyGridScope.albumsHomeLeadingItems(
     coverRenderer: (@Composable (MediaRecord, Modifier) -> Unit)?
 ): Int {
     var emitted = 0
-    item(key = "org2-albums-heading", span = { GridItemSpan(maxLineSpan) }) {
+    item(key = TileDensitySkip("org2-albums-heading"), span = { GridItemSpan(maxLineSpan) }) {
         SectionHeading("Albums", "atlas-albums-section-albums")
     }
     emitted++
     if (albums.isEmpty()) {
-        item(key = "org2-new-album-card") { NewAlbumCard(onNewAlbum) }
+        item(key = TileDensitySkip("org2-new-album-card")) { NewAlbumCard(onNewAlbum) }
         emitted++
     }
     albums.forEach { entry ->
         item(key = "org2-album-" + entry.uid) { ListAlbumCard(entry, onOpen, coverRenderer) }
         emitted++
     }
-    item(key = "org2-folders-heading", span = { GridItemSpan(maxLineSpan) }) {
+    item(key = TileDensitySkip("org2-folders-heading"), span = { GridItemSpan(maxLineSpan) }) {
         SectionHeading("Folders", "atlas-albums-section-folders")
     }
     emitted++

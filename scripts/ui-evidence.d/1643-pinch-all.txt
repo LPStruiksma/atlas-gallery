@@ -1,0 +1,25 @@
+#1643 PINCH-ALL: People Expanded/Compact and Albums Large/Medium/Small by pinch and View sheet, anchored; synthetic, S24+
+pinch-1643-people-expanded-light-100
+pinch-1643-people-expanded-light-200
+pinch-1643-people-expanded-dark-100
+pinch-1643-people-expanded-dark-200
+pinch-1643-people-compact-light-100
+pinch-1643-people-compact-light-200
+pinch-1643-people-compact-dark-100
+pinch-1643-people-compact-dark-200
+pinch-1643-people-view-sheet-light-100
+pinch-1643-people-view-sheet-light-200
+pinch-1643-people-view-sheet-dark-100
+pinch-1643-people-view-sheet-dark-200
+pinch-1643-people-landscape-compact-light
+pinch-1643-people-landscape-compact-dark
+pinch-1643-albums-medium-light
+pinch-1643-albums-medium-dark
+pinch-1643-albums-large-light
+pinch-1643-albums-large-dark
+pinch-1643-albums-small-light
+pinch-1643-albums-small-dark
+pinch-1643-albums-view-sheet-light
+pinch-1643-albums-view-sheet-dark
+pinch-1643-albums-error-light
+pinch-1643-albums-error-dark
