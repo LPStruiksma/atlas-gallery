@@ -5241,16 +5241,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             provenanceDetailsOpen || peopleNumbersOpen || peopleReviewOpen ||
             hiddenPeopleOpen || needsSplittingOpen || hiddenNeedsSplittingOpen ||
             trashPreflightPending || aiEditSourceUri != null || swapPersonSourceUri != null
+    // The hosts read these from a long-lived flow, so plain values computed in this
+    // composition would be frozen at the first one (an empty library): read them as state.
+    val tipAccess by rememberUpdatedState(access)
+    val tipHasPictures by rememberUpdatedState(visible.isNotEmpty())
+    val tipCurrentUri by rememberUpdatedState(currentUri)
     fun viewerTipCandidates(): List<GestureTips.Kind> = when {
-        settingsOpen || statusOpen || !access || busy || error != null -> emptyList()
-        viewerUri != null && viewerItems != null -> listOf(
-            GestureTips.Kind.VIEWER_DETAILS,
-            GestureTips.Kind.VIEWER_CLOSE,
-            GestureTips.Kind.VIEWER_ZOOM) + if (viewerItems?.firstOrNull { it.uri == viewerUri }?.isVideo == true) {
-                listOf(GestureTips.Kind.VIDEO_SCRUB)
-            } else {
-                emptyList()
-            }
+        settingsOpen || statusOpen || !tipAccess || busy || error != null -> emptyList()
+        viewerUri != null && viewerItems != null ->
+            viewerTipKinds(viewerItems?.firstOrNull { it.uri == (viewerFocusedUri ?: viewerUri) }?.isVideo)
         else -> emptyList()
     }
     val renderViewer: @Composable () -> Unit = {
@@ -5772,12 +5771,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // inline, and AtlasApp is already at the JVM 64 KB method limit (TIPS-1 #1650).
     // Pictures and Albums only: the photo viewer and Clean up mount their own hosts above themselves.
     fun scaffoldTipCandidates(): List<GestureTips.Kind> = when {
-        settingsOpen || statusOpen || !access || busy || error != null -> emptyList()
-        currentUri != null || viewerUri != null || declutterFolder != null -> emptyList()
+        settingsOpen || statusOpen || !tipAccess || busy || error != null -> emptyList()
+        tipCurrentUri != null || viewerUri != null || declutterFolder != null -> emptyList()
         // ALBUM_REORDER stays reference-only: dragging has no button twin yet (brief rev 2 item 3).
         tab == 0 && batchSelection != null -> listOf(
             GestureTips.Kind.RANGE_SELECT, GestureTips.Kind.DAY_SELECT)
-        tab == 0 && visible.isNotEmpty() && tipSession.entries >= 3 -> listOf(
+        tab == 0 && tipHasPictures && tipSession.entries >= 3 -> listOf(
             GestureTips.Kind.GRID_SIZE, GestureTips.Kind.ORIGINAL_PROPORTIONS)
         else -> emptyList()
     }

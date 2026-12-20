@@ -32,8 +32,9 @@ internal class GestureTipSession(val tips: GestureTips) {
     }
 
     fun foregrounded(resetEntries: Boolean) {
-        startMs = SystemClock.elapsedRealtime()
-        tips.foreground(startMs)
+        tips.foreground(SystemClock.elapsedRealtime())
+        // The session (and its 60-second guard) carries over a recreated activity.
+        startMs = tips.sessionStartedAt
         if (resetEntries) entries = 0
         tick++
     }
@@ -53,7 +54,9 @@ internal fun rememberGestureTipSession(): GestureTipSession {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> session.foregrounded(resetEntries = true)
-                Lifecycle.Event.ON_STOP -> session.backgrounded()
+                // A rotation or theme change stops the activity too; it is not a background.
+                Lifecycle.Event.ON_STOP ->
+                    if (context.findActivity()?.isChangingConfigurations != true) session.backgrounded()
                 else -> Unit
             }
         }
