@@ -48,7 +48,7 @@ object StrangerSelection {
     private fun PhotoFace.hasValidBox(): Boolean =
         left.isFinite() && top.isFinite() && right.isFinite() && bottom.isFinite() &&
             left >= 0f && top >= 0f && right <= 1f && bottom <= 1f &&
-            right > left && bottom > top
+            right > left && bottom > top && area > 0f
 
     private fun PhotoFace.overlapFractionOfSmaller(other: PhotoFace): Float {
         val overlapWidth = (minOf(right, other.right) - maxOf(left, other.left)).coerceAtLeast(0f)
