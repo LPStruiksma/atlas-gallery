@@ -5243,14 +5243,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             trashPreflightPending || aiEditSourceUri != null || swapPersonSourceUri != null
     fun viewerTipCandidates(): List<GestureTips.Kind> = when {
         settingsOpen || statusOpen || !access || busy || error != null -> emptyList()
-        viewerUri != null && viewerItems != null -> listOf(
-            GestureTips.Kind.VIEWER_DETAILS,
-            GestureTips.Kind.VIEWER_CLOSE,
-            GestureTips.Kind.VIEWER_ZOOM) + if (viewerItems?.firstOrNull { it.uri == viewerUri }?.isVideo == true) {
-                listOf(GestureTips.Kind.VIDEO_SCRUB)
-            } else {
-                emptyList()
-            }
+        viewerUri != null && viewerItems != null ->
+            viewerTipKinds(viewerItems?.firstOrNull { it.uri == (viewerFocusedUri ?: viewerUri) }?.isVideo)
         else -> emptyList()
     }
     val renderViewer: @Composable () -> Unit = {
