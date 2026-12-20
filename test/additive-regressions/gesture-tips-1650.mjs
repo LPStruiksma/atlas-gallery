@@ -60,7 +60,7 @@ test('viewer tips are mounted above the viewer and only while its slab shows; th
   assert.match(scaffold, /tipCurrentUri != null \|\| viewerUri != null \|\| declutterFolder != null -> emptyList\(\)/);
   assert.doesNotMatch(scaffold, /VIEWER_/);
   assert.match(main, /tipOverlay = \{ slotModifier ->\s*GestureTipHost\(/);
-  assert.match(viewer, /if \(tipOverlay != null && chromeVisible && !detailsShown && scrubOverlayState\.value == null\)/);
+  assert.match(viewer, /if \(tipOverlay != null && chromeVisible && !detailsShown && scrubOverlayState\.value == null &&\s*!landscapeChrome\)/);
 });
 
 test('the tip lives in the one shared result slot, never a second overlay', () => {

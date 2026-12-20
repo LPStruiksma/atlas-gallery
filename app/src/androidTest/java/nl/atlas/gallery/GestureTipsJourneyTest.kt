@@ -191,7 +191,7 @@ abstract class GestureTipsJourney(private val dark: Boolean) {
         saveUiEvidence("tips-1650-$theme-viewer-after-reset.png")
     }
 
-    /** 200 % text with animations off, then landscape: the cue fits or is deferred unspent. */
+    /** 200 % text with animations off, then landscape: the viewer cue is deferred unspent. */
     @Test fun largeTextReducedMotionAndLandscape() {
         awaitLibrary()
         config.animatorScale(0f)
@@ -215,16 +215,12 @@ abstract class GestureTipsJourney(private val dark: Boolean) {
         awaitLibrary()
         newForegroundSession()
         compose.tap(hasTestTag("atlas-timeline-media-${fixtures.ids[1]}"))
-        // Either a cue that fits above the viewer slab, or none at all with nothing spent.
-        val shown = runCatching {
-            compose.waitForNode(hasTestTag("atlas-gesture-tip"), 10_000L)
-        }.isSuccess
-        if (!shown) {
-            for (kind in listOf("VIEWER_DETAILS", "VIEWER_CLOSE", "VIEWER_ZOOM")) {
-                assertFalse("$kind marked shown without a cue", prefs.getBoolean("shown_$kind", false))
-            }
+        // Landscape has no free band above the viewer slab: no cue over the photo, nothing spent.
+        compose.waitForNode(hasTestTag("atlas-viewer-bottom-chrome"))
+        assertNoTipFor(10_000L)
+        for (kind in listOf("VIEWER_DETAILS", "VIEWER_CLOSE", "VIEWER_ZOOM")) {
+            assertFalse("$kind marked shown in landscape", prefs.getBoolean("shown_$kind", false))
         }
-        android.util.Log.i("ATLAS_TIPS_1650", "landscape viewer cue shown=$shown")
         saveUiEvidence("tips-1650-$theme-viewer-landscape.png")
     }
 
