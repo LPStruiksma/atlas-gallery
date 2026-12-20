@@ -85,3 +85,24 @@ test('S24 display rule retains full throwables from diagnostic snapshot failures
   assert.match(diagTest, /fun diagnosticSnapshotFailuresRetainFullThrowableCauseAndSuppressed\(\)/);
 });
 
+test('only the two AI Edit methods arm a passive sample before potentially blocking window reads', () => {
+  const service = read('app/src/androidTest/java/nl/atlas/gallery/AiEditServiceJourneyTest.kt');
+  const provenance = read('app/src/androidTest/java/nl/atlas/gallery/AiEditProvenanceJourneyTest.kt');
+  assert.match(service, /createAndroidComposeRule<ComponentActivity>\(\)/);
+  assert.match(service, /KeyboardRule\(TestKeyboard.Fixed\)/);
+  assert.match(provenance, /createComposeRule\(\)/);
+  assert.match(provenance, /around\(fixtures\).around\(compose\)/);
+  for (const id of [
+    'AiEditServiceJourneyTest#generateSaveCancelAndRestoreAgainstAFakeService',
+    'AiEditProvenanceJourneyTest#originalAndTwoSavedEditsRenderSeparatelyAndOpenTheirOwnDetails',
+  ]) assert.ok(rule.includes('nl.atlas.gallery.' + id), id);
+  const record = rule.slice(rule.indexOf('fun record('), rule.indexOf('val callbacks'));
+  assert.match(record, /observer\?\.transition[\s\S]*snapshot\(event, activity\)/);
+  assert.match(rule, /finally\s*\{\s*observer\?\.close\(\)/);
+  const observer = rule.slice(rule.indexOf('internal class FinishingPauseObserver'));
+  assert.match(observer, /Looper\.getMainLooper\(\).thread/);
+  assert.match(observer, /Thread\.currentThread\(\)/);
+  assert.match(observer, /System\.currentTimeMillis\(\)/);
+  assert.match(observer, /SystemClock\.elapsedRealtime\(\)/);
+  assert.doesNotMatch(observer, /runOnMainSync|waitForIdleSync|Thread\.sleep|interactiveUiAutomation|executeShellCommand/);
+});
