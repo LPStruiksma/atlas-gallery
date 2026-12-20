@@ -71,7 +71,12 @@ abstract class GestureTipsJourney(private val dark: Boolean) {
         // Entries count real Pictures entries; three round trips through Collections.
         // Each tap must land (Collections really opens, Pictures really returns), or the
         // entry count never reaches three and the failure would only say "no tip".
-        repeat(3) { round ->
+        // Stop at the first entry that brings the cue: the next tap on Collections would
+        // (correctly) dismiss it as navigation. The launch and theme change already count.
+        for (round in 0 until 3) {
+            if (runCatching {
+                    compose.waitForNode(hasTestTag("atlas-gesture-tip"), 5_000L)
+                }.isSuccess) break
             compose.tap(hasTestTag("atlas-nav-albums"), timeoutMs = 20_000L) {
                 compose.exists(hasTestTag("atlas-collections-landing")) ||
                     compose.exists(hasTestTag("atlas-album-grid"))
