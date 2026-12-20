@@ -20,6 +20,17 @@ object MotionPhotoDetector {
     private const val CONTAINER_NS = "http://ns.google.com/photos/1.0/container/"
     private const val ITEM_NS = "http://ns.google.com/photos/1.0/container/item/"
 
+    private val SAMSUNG_MARKER_BYTES = SAMSUNG_MARKER.toByteArray(Charsets.US_ASCII)
+    private val MPV2_BYTES = "mpv2".toByteArray(Charsets.US_ASCII)
+    private val FTYP_BYTES = "ftyp".toByteArray(Charsets.US_ASCII)
+
+    private val XMP_OPEN_REGEX =
+        Regex("<([A-Za-z_][\\w.-]*:)?(xmpmeta|RDF)\\b", RegexOption.IGNORE_CASE)
+    private val XMLNS_REGEX =
+        Regex("(?<![A-Za-z0-9_.:-])xmlns:([A-Za-z_][\\w.-]*)\\s*=\\s*(['\"])(.*?)\\2", RegexOption.IGNORE_CASE)
+    private val ITEM_OPEN_REGEX =
+        Regex("<([A-Za-z_][\\w.-]*):Item\\b([^>]*)>", RegexOption.IGNORE_CASE)
+
     fun detect(head: ByteArray, totalLength: Long): MotionVideoRange? =
         when (val result = detectWithDiagnostics(head, totalLength)) {
             is MotionPhotoDetectionResult.Found -> result.range
@@ -30,11 +41,20 @@ object MotionPhotoDetector {
      * Detects a range while retaining the original exception and stack trace when parsing fails.
      * [detect] remains the convenience API for callers that only distinguish found/not-found.
      */
-    fun detectWithDiagnostics(head: ByteArray, totalLength: Long): MotionPhotoDetectionResult {
+    fun detectWithDiagnostics(head: ByteArray, totalLength: Long): MotionPhotoDetectionResult =
+        detectWithDiagnostics(head, totalLength) { bytes, length ->
+            val text = bytes.toString(Charsets.ISO_8859_1)
+            detectXmp(text, length) ?: detectSamsung(bytes, length)
+        }
+
+    internal fun detectWithDiagnostics(
+        head: ByteArray,
+        totalLength: Long,
+        parse: (ByteArray, Long) -> MotionVideoRange?,
+    ): MotionPhotoDetectionResult {
         if (totalLength <= 0L) return MotionPhotoDetectionResult.NotFound
         return try {
-            val text = head.toString(Charsets.ISO_8859_1)
-            val range = detectXmp(text, totalLength) ?: detectSamsung(head, totalLength)
+            val range = parse(head, totalLength)
             range?.let(MotionPhotoDetectionResult::Found) ?: MotionPhotoDetectionResult.NotFound
         } catch (cause: Throwable) {
             MotionPhotoDetectionResult.Failure(cause)
@@ -51,13 +71,11 @@ object MotionPhotoDetector {
             if (offset != null) return rangeFromEnd(totalLength, offset, offset)
         }
 
-        val item = Regex("<([A-Za-z_][\\w.-]*):Item\\b[^>]*>", RegexOption.IGNORE_CASE)
-            .findAll(xmp)
-            .filter { namespaces[it.groupValues[1]] == CONTAINER_NS }
-            .firstOrNull { match ->
-                value(match.value, namespaces, ITEM_NS, "Mime")?.equals("video/mp4", true) == true
+        val item = containerItems(xmp, namespaces)
+            .firstOrNull { block ->
+                value(block, namespaces, ITEM_NS, "Mime")?.equals("video/mp4", true) == true
             }
-            ?.value ?: return null
+            ?: return null
         val length = positiveLong(value(item, namespaces, ITEM_NS, "Length")) ?: return null
         val paddingText = value(item, namespaces, ITEM_NS, "Padding")
         val padding = if (paddingText == null) 0L else nonNegativeLong(paddingText) ?: return null
@@ -65,9 +83,26 @@ object MotionPhotoDetector {
         return MotionVideoRange(totalLength - padding - length, length)
     }
 
+    private fun containerItems(xmp: String, namespaces: Map<String, Set<String>>): Sequence<String> {
+        val containerPrefixes = namespaces[CONTAINER_NS].orEmpty()
+        if (containerPrefixes.isEmpty()) return emptySequence()
+        return ITEM_OPEN_REGEX.findAll(xmp)
+            .filter { it.groupValues[1] in containerPrefixes }
+            .mapNotNull { open ->
+                val prefix = open.groupValues[1]
+                val attrs = open.groupValues[2]
+                if (attrs.trimEnd().endsWith("/")) {
+                    open.value
+                } else {
+                    val close = Regex("</${Regex.escape(prefix)}:Item\\s*>", RegexOption.IGNORE_CASE)
+                        .find(xmp, open.range.last + 1) ?: return@mapNotNull null
+                    xmp.substring(open.range.first, close.range.last + 1)
+                }
+            }
+    }
+
     private fun xmpPacket(text: String): String? {
-        val opening = Regex("<([A-Za-z_][\\w.-]*:)?(xmpmeta|RDF)\\b", RegexOption.IGNORE_CASE)
-            .find(text) ?: return null
+        val opening = XMP_OPEN_REGEX.find(text) ?: return null
         val prefix = opening.groupValues[1]
         val localName = opening.groupValues[2]
         val closing = Regex("</${Regex.escape(prefix + localName)}\\s*>", RegexOption.IGNORE_CASE)
@@ -75,25 +110,35 @@ object MotionPhotoDetector {
         return text.substring(opening.range.first, closing.range.last + 1)
     }
 
-    private fun namespaceBindings(text: String): Map<String, String> =
-        Regex("\\bxmlns:([A-Za-z_][\\w.-]*)\\s*=\\s*(['\"])(.*?)\\2", RegexOption.IGNORE_CASE)
-            .findAll(text)
-            .associate { it.groupValues[1] to it.groupValues[3] }
+    private fun namespaceBindings(text: String): Map<String, Set<String>> {
+        val byUri = LinkedHashMap<String, MutableSet<String>>()
+        for (match in XMLNS_REGEX.findAll(text)) {
+            val prefix = match.groupValues[1]
+            val uri = match.groupValues[3]
+            byUri.getOrPut(uri) { LinkedHashSet() }.add(prefix)
+        }
+        return byUri
+    }
 
     private fun value(
         text: String,
-        namespaces: Map<String, String>,
+        namespaces: Map<String, Set<String>>,
         namespace: String,
         localName: String,
     ): String? {
-        val qualifiedNames = namespaces.filterValues { it == namespace }.keys
-            .map { "${Regex.escape(it)}:${Regex.escape(localName)}" }
-        for (name in qualifiedNames) {
-            val attribute = Regex("\\b$name\\s*=\\s*(['\"])(.*?)\\1", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-                .find(text)?.groupValues?.get(2)
+        val prefixes = namespaces[namespace] ?: return null
+        val escapedLocal = Regex.escape(localName)
+        for (prefix in prefixes) {
+            val name = "${Regex.escape(prefix)}:$escapedLocal"
+            val attribute = Regex(
+                "(?<![A-Za-z0-9_.:-])$name\\s*=\\s*(['\"])(.*?)\\1",
+                setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+            ).find(text)?.groupValues?.get(2)
             if (attribute != null) return attribute.trim()
-            val element = Regex("<$name\\b[^>]*>\\s*([^<]*?)\\s*</$name\\s*>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-                .find(text)?.groupValues?.get(1)
+            val element = Regex(
+                "<$name\\b[^>]*>\\s*([^<]*?)\\s*</$name\\s*>",
+                setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+            ).find(text)?.groupValues?.get(1)
             if (element != null) return element.trim()
         }
         return null
@@ -108,13 +153,12 @@ object MotionPhotoDetector {
     }
 
     private fun detectSamsung(head: ByteArray, totalLength: Long): MotionVideoRange? {
-        val marker = SAMSUNG_MARKER.toByteArray(Charsets.US_ASCII)
-        val at = head.indexOf(marker)
+        val at = head.indexOf(SAMSUNG_MARKER_BYTES)
         if (at < 0) return null
-        val after = at + marker.size
+        val after = at + SAMSUNG_MARKER_BYTES.size
 
         // Newer Samsung metadata: "mpv2", then absolute start and video length (big endian).
-        if (head.matches(after, byteArrayOf('m'.code.toByte(), 'p'.code.toByte(), 'v'.code.toByte(), '2'.code.toByte()))) {
+        if (head.matches(after, MPV2_BYTES)) {
             val start = head.uint32Be(after + 4) ?: return null
             val length = head.uint32Be(after + 8) ?: return null
             if (start <= 0L || length <= 0L || start > totalLength || length > totalLength - start) return null
@@ -123,7 +167,7 @@ object MotionPhotoDetector {
 
         // Versionless Samsung files place the MP4 directly after the marker. Its range extends to EOF.
         val firstBoxSize = head.uint32Be(after)
-        if (firstBoxSize != null && firstBoxSize >= 8L && head.matches(after + 4, "ftyp".toByteArray(Charsets.US_ASCII))) {
+        if (firstBoxSize != null && firstBoxSize >= 8L && head.matches(after + 4, FTYP_BYTES)) {
             val length = totalLength - after
             if (length <= 0L) return null
             return MotionVideoRange(after.toLong(), length)
