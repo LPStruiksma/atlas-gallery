@@ -99,6 +99,11 @@ class DecorateHostJourneyTest {
         shown("decorate-sticker-0")
         compose.tap(hasTestTag("decorate-sticker-0"))
         shown("decorate-handle-move")
+        // The host's live preview (PlanRenderer + the sticker store) draws the new layer.
+        compose.awaitThat("the live preview to show the sticker", 30_000L) {
+            val stage = compose.onNodeWithTag("decorate-stage", useUnmergedTree = true).captureWhole().asAndroidBitmap()
+            isHeartRed(stage.getPixel(stage.width / 2, stage.height / 2))
+        }
         saveUiEvidence("decorate-917-host-sticker-light.png") { compose.waitForIdle() }
 
         compose.tap(hasTestTag("atlas-editor-save"))
