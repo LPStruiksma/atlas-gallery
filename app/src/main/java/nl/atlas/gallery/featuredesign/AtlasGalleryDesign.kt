@@ -776,6 +776,8 @@ fun AtlasGalleryHeader(
     subtitle: String? = null,
     onBack: (() -> Unit)? = null,
     backDescription: String = "Back",
+    /** TRASH-1 (#1188): an abandonable task (selection) shows a cross instead of the Back arrow. */
+    backIcon: androidx.compose.ui.graphics.vector.ImageVector = Icons.AutoMirrored.Filled.ArrowBack,
     onOpenLibraryStatus: (() -> Unit)? = null,
     menuItems: List<AtlasHeaderMenuItem> = emptyList(),
     /** EDITORIAL-0B (#2044): a screen that adopted the shared header keeps its own Back tag. */
@@ -827,7 +829,7 @@ fun AtlasGalleryHeader(
                 onClick = onBack,
                 modifier = Modifier.size(AtlasSpace.MinimumTarget).testTag(backTag)
             ) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = backDescription)
+                Icon(backIcon, contentDescription = backDescription)
             }
             Spacer(Modifier.width(4.dp))
         }

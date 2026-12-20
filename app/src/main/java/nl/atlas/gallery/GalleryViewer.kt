@@ -1256,6 +1256,22 @@ private fun GalleryViewerSnapshot(
         // lookup or rebuild the pills on every frame. Details resolves the
         // photo the held scrub overlay shows at tap time instead.
         val current = items[pagerState.currentPage.coerceIn(items.indices)]
+        // SHARE-1A (#1123): still photos open "Remove location" before the
+        // chooser; videos keep the existing direct single-item handoff.
+        var shareLocationFor by remember { mutableStateOf<MediaRecord?>(null) }
+        val startShare: (MediaRecord) -> Unit = { media ->
+            if (media.isVideo) {
+                if (ViewerShareHandoff.launch(context, media) != ViewerShareHandoff.Result.STARTED)
+                    Toast.makeText(context, "Sharing unavailable for this item", Toast.LENGTH_SHORT).show()
+            } else shareLocationFor = media
+        }
+        // Bound to the item it was opened for: a different page closes it.
+        LaunchedEffect(current.uri) {
+            if (shareLocationFor?.hasSameUri(current) == false) shareLocationFor = null
+        }
+        shareLocationFor?.takeIf { it.hasSameUri(current) }?.let { pending ->
+            ViewerShareLocationSheet(pending) { shareLocationFor = null }
+        }
         // SAME-SPOT (#1774): earlier visits at this photo's spot, asked off
         // main once the page settles and again whenever more positions are known.
         val sameSpotAnswer by produceState<SameSpotResult?>(null, current.uri, sameSpot) {
@@ -1730,14 +1746,7 @@ private fun GalleryViewerSnapshot(
                 // A selected MediaStore photo or video can be shared without copying
                 // files or granting album-wide access. The OS owns target selection.
                 if (showShare && !overflowOnly && (!compactActions || (!showFavourite && !showEdit))) IconButton(
-                    onClick = {
-                        if (ViewerShareHandoff.launch(context, current) !=
-                            ViewerShareHandoff.Result.STARTED
-                        ) {
-                            Toast.makeText(context, "Sharing unavailable for this item",
-                                Toast.LENGTH_SHORT).show()
-                        }
-                    },
+                    onClick = { startShare(current) },
                     modifier = Modifier.padding(horizontal = VIEWER_TARGET_GAP / 2).size(VIEWER_TARGET).testTag("atlas-share-media")
                 ) {
                     Icon(Icons.Outlined.Share, "Share selected photo or video",
@@ -1807,8 +1816,7 @@ private fun GalleryViewerSnapshot(
                 })
                 if (showFallbackShare) add(ViewerMoreRow("atlas-viewer-landscape-menu-share", "Share") {
                     landscapeActionMenuOpen = false
-                    if (ViewerShareHandoff.launch(context, current) != ViewerShareHandoff.Result.STARTED)
-                        Toast.makeText(context, "Sharing unavailable for this item", Toast.LENGTH_SHORT).show()
+                    startShare(current)
                 })
                 if (showFallbackTrash) add(ViewerMoreRow("atlas-viewer-landscape-menu-trash", "Move to Trash") {
                     landscapeActionMenuOpen = false
