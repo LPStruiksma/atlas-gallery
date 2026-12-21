@@ -990,6 +990,10 @@ internal class PeopleDiscoveryHost(
         val hidden: Set<String>?, val hiddenGeneration: Any?
     )
     @Volatile private var liveHome: LiveHome? = null
+    /** #2157: set by a quality-only write after [liveHome] was built; guarded by [reviewLock]. */
+    private var homeCoversStaleSinceMs: Long? = null
+    /** #2157: aggregate counts and times of People reads (numbers only). */
+    internal val readStats = PeopleReadStats()
     /**
      * HIDE-1 (#585): canonical face-index keys of hidden media. People home
      * counts and covers skip them; the index itself keeps its full inventory.
@@ -2140,8 +2144,12 @@ internal class PeopleDiscoveryHost(
                         store = { source, scores ->
                             store.backfillQualityIfNull(owned.epoch, source, scores).also { written ->
                                 // The review revision does not change for quality-only writes.
-                                // Evict the home projection before the next Compose refresh.
-                                if (written > 0) synchronized(reviewLock) { liveHome = null }
+                                // #2157: one write per photo used to evict the whole home, so
+                                // every People read while the backfill ran rebuilt the
+                                // whole-library summary (seconds at 300k faces). The home
+                                // now keeps its covers and refreshes them at most every
+                                // HOME_COVER_REFRESH_MS.
+                                if (written > 0) markHomeCoversStale()
                             }
                         },
                         reader = scanReader,
@@ -2557,8 +2565,10 @@ internal class PeopleDiscoveryHost(
             kept = visualDataKept
             running = optedIn && faceEpoch != null && scope?.epoch == faceEpoch
         }
-        val read = if (enabled && failure == null && faceEpoch != null)
-            authorizedVisualProgress(store, faceEpoch) else null
+        val read = if (enabled && failure == null && faceEpoch != null) {
+            val started = clockElapsedMs()
+            authorizedVisualProgress(store, faceEpoch).also { readStats.visualCounts(clockElapsedMs() - started) }
+        } else null
         val mayDelete = !enabled && (kept || try { visualModelCopyExists() }
             catch (_: RuntimeException) { false })
         return VisualIndexStatus(
@@ -2628,6 +2638,18 @@ internal class PeopleDiscoveryHost(
         return null
     }
 
+    /**
+     * #2157: a quality-only write landed after the home was built. Its covers
+     * may improve; nothing else in it changed.
+     */
+    private fun markHomeCoversStale() {
+        val now = clockElapsedMs()
+        synchronized(reviewLock) { if (homeCoversStaleSinceMs == null) homeCoversStaleSinceMs = now }
+    }
+
+    /** True when the held home's covers have waited for a refresh long enough. Caller holds [reviewLock]. */
+    private fun homeCoversDue(): Boolean = !heldHomeCoversCurrent(homeCoversStaleSinceMs, clockElapsedMs())
+
     /** No vector decode or full clustering on the People home path. */
     private fun currentHome(epoch: String): PeopleHomeSummary? = synchronized(reviewLock) {
         if (!scopeCurrent(epoch)) return null
@@ -2638,12 +2660,15 @@ internal class PeopleDiscoveryHost(
         val hidden = hiddenMediaKeys ?: return null
         liveHome?.takeIf {
             it.state.permissionEpoch == epoch && it.storeGeneration == generation &&
-                it.hidden == hidden && it.hiddenGeneration === hiddenGeneration
-        }?.let { return it.state }
+                it.hidden == hidden && it.hiddenGeneration === hiddenGeneration && !homeCoversDue()
+        }?.let { readStats.homeServed(); return it.state }
+        val buildStarted = clockElapsedMs()
+        homeCoversStaleSinceMs = null
         val stored = store.peopleHome(epoch, hidden) ?: run {
             liveHome = null
             return null
         }
+        readStats.homeBuilt(clockElapsedMs() - buildStarted)
         PeopleHomeSummary(epoch, "$epoch|${stored.generation}",
             stored.people.mapValues { (_, person) ->
                 PeopleHomePerson(person.name, person.faceCount, person.coverFaceUid,
@@ -3070,12 +3095,11 @@ internal class PeopleDiscoveryHost(
             scope?.takeIf { optedIn && it.galleryGrant == galleryGrant }
         } ?: return null
         if (!scopeCurrent(s.epoch)) return null
-        val uris = HashSet<String>()
-        for (m in store.personMedia(s.epoch, person)) {
-            try { uris += s.directory.authorizedUri(FaceMediaKey(m.key, m.revision)) }
-            catch (_: SecurityException) { if (!scopeCurrent(s.epoch)) return null }
-        }
-        return uris
+        val media = store.personMedia(s.epoch, person)
+        // #2157: one grant window for the whole album, not two checks per photo.
+        val uris = try { s.directory.authorizedUris(media.map { FaceMediaKey(it.key, it.revision) }) }
+            catch (_: SecurityException) { return null }
+        return uris.filterNotNullTo(HashSet())
     }
 
     /**
@@ -3093,13 +3117,13 @@ internal class PeopleDiscoveryHost(
         } ?: return null
         if (!scopeCurrent(s.epoch)) return null
         val media = store.faceMedia(s.epoch, faces.map { it.localHex })
-        return facesByAuthorizedUri(media) { key ->
-            try { s.directory.authorizedUri(FaceMediaKey(key.key, key.revision)) }
-            catch (_: SecurityException) {
-                if (!scopeCurrent(s.epoch)) return null
-                null
-            }
-        }
+        // #2157: resolve each medium once, under one grant window.
+        val distinct = media.values.distinct()
+        val resolved = try { s.directory.authorizedUris(distinct.map { FaceMediaKey(it.key, it.revision) }) }
+            catch (_: SecurityException) { return null }
+        val byMedia = HashMap<IndexedMedia, String?>(distinct.size * 2)
+        for ((i, m) in distinct.withIndex()) byMedia[m] = resolved[i]
+        return facesByAuthorizedUri(media) { byMedia[it] }
     }
 
     /**
