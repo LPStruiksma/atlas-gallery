@@ -6098,7 +6098,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     if (destination == AtlasDestination.SEARCH) searchTabStartNs = entryNs
                     // HABIT-1: re-tapping Pictures keeps an album open and moves the
                     // active grid to its first item; other destinations still navigate.
-                    if (destination == AtlasDestination.PHOTOS && tab == 0 &&
+                    // The selected place decides (slabTab): a Collections album also
+                    // has tab 0, and Pictures from there must navigate to Pictures.
+                    if (destination == AtlasDestination.PHOTOS && navigation.state.slabTab == 0 &&
                         !statusOpen && !settingsOpen && !storiesOpen &&
                         !photoDnaOpen && !hideAlbumsOpen && !hiddenOpen && !trashOpen &&
                         personFilter == null && nativePersonAlbum == null && !hiddenPeopleOpen &&

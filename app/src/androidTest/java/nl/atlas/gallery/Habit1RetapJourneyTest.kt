@@ -154,8 +154,15 @@ abstract class Habit1RetapJourney(private val dark: Boolean, fontScale: Float) {
         saveUiEvidence("habit1-album-middle-$mode.png")
         // Collections remains selected in this nested route; returning to Pictures
         // uses ordinary navigation, while repeating Collections returns to landing.
-        compose.tap(hasTestTag("atlas-nav-photos"))
-        compose.waitForNode(hasTestTag("atlas-nav-photos"))
+        // Review (pull-e12637e2): the album has tab 0 too, so prove Pictures really
+        // navigates to its own root instead of scrolling the Collections album.
+        compose.tap(hasTestTag("atlas-nav-photos")) {
+            !compose.exists(hasTestTag("atlas-header-title") and hasText(folder))
+        }
+        compose.awaitThat("Pictures root after leaving a Collections album", timeoutMs = 15_000L) {
+            compose.exists(hasTestTag("atlas-header-title") and hasText("Pictures")) &&
+                !compose.exists(hasTestTag("atlas-header-title") and hasText(folder))
+        }
         compose.tap(hasTestTag("atlas-nav-albums")) {
             compose.exists(hasTestTag("atlas-collections-landing"))
         }
