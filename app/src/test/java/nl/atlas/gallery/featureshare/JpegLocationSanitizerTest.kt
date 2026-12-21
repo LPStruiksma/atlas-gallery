@@ -6,21 +6,29 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import javax.imageio.ImageIO
-import java.awt.image.BufferedImage
-import java.io.ByteArrayOutputStream
-import javax.imageio.IIOImage
-import javax.imageio.ImageWriteParam
 
 class JpegLocationSanitizerTest {
     @get:Rule val folder = TemporaryFolder()
 
-    private val jpeg = ByteArrayOutputStream().also {
-        ImageIO.write(BufferedImage(4, 3, BufferedImage.TYPE_INT_RGB), "jpeg", it)
-    }.toByteArray()
-
+    // Hand-built structural JPEGs: android.jar has no javax.imageio on the unit-test classpath, and
+    // the sanitizer only validates marker structure, never decodes pixels.
     private fun segment(marker: Int, bytes: ByteArray) = ByteBuffer.allocate(bytes.size + 4)
         .put(-1).put(marker.toByte()).putShort((bytes.size + 2).toShort()).put(bytes).array()
+
+    private fun syntheticJpeg(progressive: Boolean): ByteArray {
+        val soi = byteArrayOf(-1, 0xd8.toByte())
+        val dqt = segment(0xdb, byteArrayOf(0) + ByteArray(64) { 1 })
+        val sof = segment(
+            if (progressive) 0xc2 else 0xc0,
+            byteArrayOf(8, 0, 3, 0, 4, 1, 1, 0x11, 0),
+        )
+        val dht = segment(0xc4, byteArrayOf(0) + byteArrayOf(1) + ByteArray(15) + byteArrayOf(0))
+        val scan = segment(0xda, byteArrayOf(1, 1, 0, 0, 0x3f, 0)) + byteArrayOf(0x12, 0x34)
+        val eoi = byteArrayOf(-1, 0xd9.toByte())
+        return soi + dqt + sof + dht + scan + (if (progressive) scan else byteArrayOf()) + eoi
+    }
+
+    private val jpeg = syntheticJpeg(progressive = false)
 
     private fun inject(metadata: ByteArray) = jpeg.copyOf(2) + metadata + jpeg.copyOfRange(2, jpeg.size)
 
@@ -73,18 +81,7 @@ class JpegLocationSanitizerTest {
     }
 
     @Test fun progressiveImageKeepsAllScansAndDropsMetadataBetweenScans() {
-        val writer = ImageIO.getImageWritersByFormatName("jpeg").next()
-        val output = ByteArrayOutputStream()
-        try {
-            ImageIO.createImageOutputStream(output).use { stream ->
-                writer.output = stream
-                val params = writer.defaultWriteParam.apply { progressiveMode = ImageWriteParam.MODE_DEFAULT }
-                writer.write(null, IIOImage(BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB), null, null), params)
-            }
-        } finally {
-            writer.dispose()
-        }
-        val clean = output.toByteArray()
+        val clean = syntheticJpeg(progressive = true)
         val second = (1 until clean.size).filter { clean[it - 1] == (-1).toByte() && clean[it] == 0xda.toByte() }[1] - 1
         val input = clean.copyOf(second) + segment(0xed, "IPTC City".toByteArray()) + clean.copyOfRange(second, clean.size)
         val result = sanitize(input) as ShareLocationSanitizer.Result.Verified
