@@ -132,6 +132,11 @@ abstract class Habit1RetapJourney(private val dark: Boolean, fontScale: Float) {
         compose.tap(hasTestTag("atlas-nav-albums")) {
             compose.exists(hasTestTag("atlas-collections-landing"))
         }
+        // The landing's own rows differ by display size (at 200% the folder shows as
+        // a landing row, not a card); the Albums category always lists it as a card.
+        compose.tap(hasTestTag("atlas-collections-category-albums")) {
+            compose.exists(hasTestTag("atlas-album-grid"))
+        }
         compose.waitForNode(hasTestTag("atlas-album-card") and hasText(folder, substring = true))
         compose.tap(hasTestTag("atlas-album-card") and hasText(folder, substring = true)) {
             compose.exists(hasTestTag("atlas-header-title") and hasText(folder))
