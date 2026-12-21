@@ -1,6 +1,6 @@
 package nl.atlas.gallery
 
-// U6 #991 carry-forward proof: a test-only change on a throwaway branch (run B).
+// U6 #991 carry-forward proof: a test-only change on a throwaway branch (run B2).
 
 import androidx.lifecycle.ViewModelProvider
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
