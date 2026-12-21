@@ -116,6 +116,9 @@ data class IndexedFaceProgress(
     val failed: Int, val observations: Int
 )
 
+/** Counts of the last committed membership, including singletons. No vectors or identities. */
+internal data class PublishedPeopleCounts(val faces: Int, val clusters: Int, val namedFaces: Int)
+
 /** Grant-scoped review counters; never confirmed People identities. */
 data class IndexedFaceReviewCounts(
     val totalDetections: Int,
@@ -1332,14 +1335,16 @@ class FaceIndexStore(
             ).use { c -> check(c.moveToFirst()); c.getInt(0) }
             var totalCount = currentCount
             var consistent = validInput
-            if (consistent) {
+            // Compile once for the batch. Binding every column also handles undated rows
+            // without a ContentValues, SQL string and statement wrapper per photo.
+            if (consistent) db.compileStatement(
+                "INSERT OR IGNORE INTO stage(media_key,revision,taken_ms) VALUES(?,?,?)"
+            ).use { insert ->
                 for ((index, media) in rows.withIndex()) {
-                    val values = ContentValues().apply {
-                        put("media_key", media.key); put("revision", media.revision)
-                        if (takenAtMillis != null) put("taken_ms", takenAtMillis[index])
-                    }
-                    if (db.insertWithOnConflict("stage", null, values,
-                            SQLiteDatabase.CONFLICT_IGNORE) == -1L) {
+                    insert.bindString(1, media.key)
+                    insert.bindString(2, media.revision)
+                    if (takenAtMillis == null) insert.bindNull(3) else insert.bindLong(3, takenAtMillis[index])
+                    if (insert.executeInsert() == -1L) {
                         val previous = db.rawQuery(
                             "SELECT revision FROM stage WHERE media_key=?", arrayOf(media.key)
                         ).use { c -> check(c.moveToFirst()); c.getString(0) }
@@ -1785,41 +1790,69 @@ class FaceIndexStore(
             if (it.moveToFirst()) it.getString(0) else null
         }
 
+    private enum class ClusterRows(val filter: String) {
+        ALL(""),
+        // Confirmations have no membership row. They feed the person's centroid.
+        PUBLISHED("""AND (m.face_uid IS NOT NULL OR EXISTS
+            (SELECT 1 FROM people_confirmed p WHERE p.face_uid=e.face_uid))"""),
+        PENDING("""AND m.face_uid IS NULL AND NOT EXISTS
+            (SELECT 1 FROM people_confirmed p WHERE p.face_uid=e.face_uid)""")
+    }
+
     /**
-     * Rebuild incremental clustering from persisted vectors and memberships.
-     * With [onlyMaterialized], only faces that already have a published
-     * membership row: the seed of the next publication.
+     * Within the caller's single SQLite snapshot, seek in face UID order. An unbounded
+     * Android cursor can redo the join and vector sort on every window refill. CROSS
+     * JOIN keeps the embeddings primary key as the driving index for each short page.
+     * Check membership first so pending reads skip published faces before looking
+     * up their media. The algorithm still receives one ordered batch across pages.
      */
+    private fun readClusterFaces(
+        db: SQLiteDatabase, version: String, rows: ClusterRows, limit: Int = Int.MAX_VALUE,
+        accept: (FaceEmbedding, String?) -> Unit
+    ) {
+        val prior = sharedFaces.prior(version)
+        val sql = """SELECT e.face_uid,e.vector,m.anchor_uid,f.media_key,f.frame_ms
+            FROM embeddings e
+            LEFT JOIN cluster_members m ON m.face_uid=e.face_uid
+            CROSS JOIN faces f ON f.face_uid=e.face_uid
+            CROSS JOIN catalog c ON c.media_key=f.media_key AND c.state='processed'
+                AND c.revision=e.source_revision
+            WHERE e.face_uid>? AND e.model_version=? ${rows.filter}
+            ORDER BY e.face_uid LIMIT ?"""
+        var after = ""
+        var remaining = limit
+        while (remaining > 0) {
+            val pageSize = minOf(256, remaining)
+            var seen = 0
+            meteredStatements++
+            db.rawQuery(sql, arrayOf(after, version, pageSize.toString())).use { c ->
+                while (c.moveToNext()) {
+                    meteredRowsRead++
+                    val uid = c.getString(0)
+                    val frame = ClusterFrameKey.of(c.getString(3), if (c.isNull(4)) null else c.getLong(4))
+                    val face = SharedClusterFaces.reuse(prior, uid, frame)
+                        ?: ClusterPolicy.DEFAULT.embedding(NativeFaceObservationId(uid),
+                            version, FaceEmbeddingVectorCodec.decode(c.getBlob(1)), frame)
+                    accept(face, if (c.isNull(2)) null else c.getString(2))
+                    after = uid
+                    seen++
+                }
+            }
+            if (seen < pageSize) break
+            remaining -= seen
+        }
+    }
+
+    /** Restore the entire review or only the last committed seed for publication. */
     private fun buildClusterState(db: SQLiteDatabase, version: String,
                                   onlyMaterialized: Boolean = false): FaceClusterState {
-        // OOM fix (264k faces): reuse the immutable embeddings of the last
-        // state this store built while anything (a People snapshot, a
-        // publication seed) still holds it, so those share one decoded copy
-        // instead of each decoding every vector again.
-        val prior = sharedFaces.prior(version)
         val embeddings = ArrayList<FaceEmbedding>()
         val groups = LinkedHashMap<String, MutableList<NativeFaceObservationId>>()
         val facts = reviewFacts(db)
-        meteredStatements++
-        // A confirmed face has no membership row but is part of the seed:
-        // it feeds its person's centroid and is never re-placed as unknown.
-        db.rawQuery("""SELECT e.face_uid,e.vector,m.anchor_uid,f.media_key,f.frame_ms FROM embeddings e
-            JOIN faces f ON f.face_uid=e.face_uid
-            JOIN catalog c ON c.media_key=f.media_key AND c.state='processed'
-                AND c.revision=e.source_revision
-            LEFT JOIN cluster_members m ON m.face_uid=e.face_uid
-            WHERE e.model_version=? ${if (onlyMaterialized) """AND (m.face_uid IS NOT NULL
-                OR EXISTS (SELECT 1 FROM people_confirmed p WHERE p.face_uid=e.face_uid))"""
-                else ""} ORDER BY e.face_uid""", arrayOf(version)).use { c ->
-            while (c.moveToNext()) {
-                meteredRowsRead++
-                val frame = ClusterFrameKey.of(c.getString(3), if (c.isNull(4)) null else c.getLong(4))
-                val face = SharedClusterFaces.reuse(prior, c.getString(0), frame)
-                    ?: ClusterPolicy.DEFAULT.embedding(NativeFaceObservationId(c.getString(0)),
-                        version, FaceEmbeddingVectorCodec.decode(c.getBlob(1)), frame)
-                embeddings += face
-                if (!c.isNull(2)) groups.getOrPut(c.getString(2)) { ArrayList() }.add(face.observation)
-            }
+        val rows = if (onlyMaterialized) ClusterRows.PUBLISHED else ClusterRows.ALL
+        readClusterFaces(db, version, rows) { face, anchor ->
+            embeddings += face
+            if (anchor != null) groups.getOrPut(anchor) { ArrayList() }.add(face.observation)
         }
         if (embeddings.isEmpty()) return FaceClusterState.empty(
             version, SFaceModel.DIMENSION, ClusterPolicy.DEFAULT)
@@ -2123,28 +2156,9 @@ class FaceIndexStore(
                 ?: buildClusterState(db, version, onlyMaterialized = true)
             val old = cached?.membership ?: membershipRows(db, canonical = seed)
             val pending = ArrayList<FaceEmbedding>()
-            meteredStatements++
-            // #508: at most publicationFaceLimit pending faces per transaction
-            // (lowest face uid first), so one publication of a whole-library
-            // scan stays a bounded step. More pending faces keep the
-            // generation dirty and due: the next call publishes the next part.
-            db.rawQuery("""SELECT e.face_uid,e.vector,f.media_key,f.frame_ms FROM embeddings e
-                JOIN faces f ON f.face_uid=e.face_uid
-                JOIN catalog c ON c.media_key=f.media_key
-                    AND c.state='processed' AND c.revision=e.source_revision
-                WHERE e.model_version=? AND NOT EXISTS
-                    (SELECT 1 FROM cluster_members m WHERE m.face_uid=e.face_uid)
-                AND NOT EXISTS
-                    (SELECT 1 FROM people_confirmed p WHERE p.face_uid=e.face_uid)
-                ORDER BY e.face_uid LIMIT ${publicationFaceLimit + 1}""",
-                arrayOf(version)).use { c ->
-                while (c.moveToNext()) {
-                    meteredRowsRead++
-                    pending += ClusterPolicy.DEFAULT.embedding(
-                        NativeFaceObservationId(c.getString(0)), version,
-                        FaceEmbeddingVectorCodec.decode(c.getBlob(1)),
-                        ClusterFrameKey.of(c.getString(2), if (c.isNull(3)) null else c.getLong(3)))
-                }
+            // One extra face determines whether a further publication part is due.
+            readClusterFaces(db, version, ClusterRows.PENDING, publicationFaceLimit + 1) { face, _ ->
+                pending += face
             }
             val more = pending.size > publicationFaceLimit
             if (more) pending.removeAt(pending.size - 1)
@@ -2307,6 +2321,30 @@ class FaceIndexStore(
         }
         if (anyPublished) markMatchedCurrent(db)
     }
+
+    /**
+     * Same epoch and publication gates as peopleReview. Count the committed rows directly:
+     * ClusterPublication.membership gives every automatic match its own singleton anchor.
+     * Subtract those anchors before adding the distinct named people. Pending embeddings
+     * have no membership and do not belong to this snapshot.
+     */
+    internal fun publishedPeopleCounts(epoch: String): PublishedPeopleCounts? =
+        authorizedEmbeddingRead(epoch, null) { db, _ ->
+            if (!servable(db)) return@authorizedEmbeddingRead null
+            db.rawQuery("""SELECT
+                (SELECT COUNT(*) FROM cluster_members),
+                (SELECT COUNT(*) FROM people_confirmed),
+                (SELECT COUNT(*) FROM people_matched),
+                (SELECT COUNT(*) FROM (SELECT DISTINCT anchor_uid FROM cluster_members)),
+                (SELECT COUNT(*) FROM (SELECT person_key FROM people_confirmed
+                    UNION SELECT person_key FROM people_matched))""", null).use { c ->
+                check(c.moveToFirst())
+                val confirmed = c.getInt(1)
+                val matched = c.getInt(2)
+                PublishedPeopleCounts(c.getInt(0) + confirmed, c.getInt(3) - matched + c.getInt(4),
+                    confirmed + matched)
+            }
+        }
 
     /**
      * Published clusters with the durable review facts and names, read in one
@@ -3164,6 +3202,20 @@ class FaceIndexStore(
         }
     }
 
+    /** Search needs only a count. Keep the epoch, revision and model check in one read. */
+    internal fun embeddingCount(epoch: String, key: String, revision: String): Int {
+        validEpoch(epoch)
+        return readableDatabase.rawQuery("""SELECT COUNT(*) FROM control p
+            JOIN catalog c ON c.media_key=? AND c.revision=? AND c.state='processed'
+            JOIN faces f ON f.media_key=c.media_key
+            JOIN embeddings e ON e.face_uid=f.face_uid AND e.source_revision=c.revision
+                AND e.model_version=p.embedder_version
+            WHERE p.singleton=1 AND p.active_epoch=?""", arrayOf(key, revision, epoch)).use { c ->
+            check(c.moveToFirst())
+            c.getInt(0)
+        }
+    }
+
     /** Return only vectors matching a processed media revision and active model. */
     fun embeddingRecords(epoch: String, key: String): List<IndexedFaceEmbedding> =
         authorizedEmbeddingRead(epoch, emptyList()) { db, version ->
@@ -3361,21 +3413,28 @@ class FaceIndexStore(
      */
     fun reviewCounts(epoch: String): IndexedFaceReviewCounts? {
         validEpoch(epoch)
+        // SQLite can count the faces index directly. Probe the usually much smaller
+        // non-processed queue and review table instead of joining every processed face.
+        // Reviews have a cascading FK to (media_key, ordinal), one decision per face.
         return readableDatabase.rawQuery(
-            """SELECT COUNT(f.face_uid),
-                COUNT(CASE WHEN r.decision IS NULL THEN f.face_uid END),
-                COUNT(CASE WHEN r.decision='LATER' THEN f.face_uid END),
-                COUNT(CASE WHEN r.decision='NOT_A_FACE' THEN f.face_uid END)
-                FROM control c
-                LEFT JOIN catalog m ON m.state='processed'
-                LEFT JOIN faces f ON f.media_key=m.media_key
-                LEFT JOIN face_reviews r ON r.media_key=f.media_key AND r.ordinal=f.ordinal
-                WHERE c.singleton=1 AND c.active_epoch=?
-                GROUP BY c.singleton""",
+            """SELECT (SELECT COUNT(*) FROM faces) - (
+                    SELECT COUNT(*) FROM catalog m JOIN faces f ON f.media_key=m.media_key
+                    WHERE m.state IN ('queued','running','failed')),
+                decisions.later, decisions.rejected
+                FROM control c CROSS JOIN (
+                    SELECT COUNT(CASE WHEN r.decision='LATER' THEN 1 END) AS later,
+                        COUNT(CASE WHEN r.decision='NOT_A_FACE' THEN 1 END) AS rejected
+                    FROM face_reviews r CROSS JOIN catalog m
+                    ON m.media_key=r.media_key AND m.state='processed'
+                ) decisions
+                WHERE c.singleton=1 AND c.active_epoch=?""",
             arrayOf(epoch)
         ).use { c ->
-            if (!c.moveToFirst()) null else IndexedFaceReviewCounts(
-                c.getInt(0), c.getInt(1), c.getInt(2), c.getInt(3))
+            if (!c.moveToFirst()) return null
+            val total = c.getInt(0)
+            val later = c.getInt(1)
+            val rejected = c.getInt(2)
+            IndexedFaceReviewCounts(total, total - later - rejected, later, rejected)
         }
     }
 

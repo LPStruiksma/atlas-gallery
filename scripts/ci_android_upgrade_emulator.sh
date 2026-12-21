@@ -265,6 +265,14 @@ if [[ "$run_upgrade" == "1" ]]; then
 gradle -p upgrade-baseline :app:assembleDebug --no-daemon --stacktrace
 gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace
 
+# PRIV-4 #1239: once per run, on the fresh emulator before anything of ATLAS is
+# installed, check whether a D2D transfer carries baseline/candidate app data.
+# The probe restores the backup transport/settings and uninstalls ATLAS again,
+# so the People upgrade proof below starts from the same clean state.
+if [[ "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" ]]; then
+  bash scripts/ci_d2d_transfer_probe.sh "$BASE" "$NEW"
+fi
+
 adb install -r "$BASE"
 adb install -r "$TEST"
 
@@ -1248,8 +1256,11 @@ if [[ "$connected_status" != "0" ]]; then
     done
   fi
 fi
-# Retain the first Gradle result regardless of the diagnostic retry.
-if [[ "$connected_status" != "0" ]]; then exit "$connected_status"; fi
+# Defer the connected-test failure until the PRIV-3 lifecycle evidence has run.
+# The suite failure remains blocking; it must not suppress the independent
+# saved-task and avatar lifecycle acceptance below.
+# The first Gradle result is retained; shard 0 exits after the PRIV-3 lifecycle evidence below, other shards exit now.
+if [[ "$connected_status" != "0" && ( "$SHARD_INDEX" != "0" || "$run_upgrade" != "1" ) ]]; then exit "$connected_status"; fi
 if [[ "$isolated_1040_status" != "0" ]]; then echo "::error::#1040 isolated heavy native tests failed (exit $isolated_1040_status); results in app/build/outputs/androidTest-results/connected-isolated-1040"; exit "$isolated_1040_status"; fi
 if [[ "$probe_status" != "0" ]]; then exit "$probe_status"; fi
 # #1051: positive evidence that the platform frame reporter stalled, from the
@@ -1622,6 +1633,38 @@ if [[ "$run_upgrade" == "1" ]]; then
   adb shell pm clear nl.atlas.gallery
   echo "PASS: #1021 real pause and separate-process performance restoration"
 
+  # #1788 ORG-LIVE: living albums (category rule, saved search with a removal
+  # and a pin, folder rule) survive a real process restart. Seed writes the
+  # albums over invented PNGs and sees them in MainActivity; verify runs in a
+  # new target process and opens every album. Cleanup runs even when verify
+  # fails, then the phase failure fails the shard.
+  run_living_relaunch_phase() {
+    local phase="$1" method="$2"
+    local capture="/tmp/atlas-living-relaunch-$phase.txt"
+    adb shell am instrument -w -r -e atlasLivingRelaunchPhase "$phase" \
+      -e class "nl.atlas.gallery.featurecollections.LivingAlbumsProcessRelaunchTest#$method" "$RUNNER" \
+      > "$capture" 2>&1 || true
+    cat "$capture"
+    if ! grep -Fq 'OK (1 test)' "$capture"; then
+      echo "::error::#1788 $phase living-album process restart failed"
+      timeout 30 adb logcat -d -b crash -t 500 || true
+      timeout 30 adb logcat -d -v time -s ATLAS_ORGLIVE_RELAUNCH:I || true
+      return 1
+    fi
+  }
+  adb shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_IMAGES
+  adb shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_VIDEO
+  living_status=0
+  run_living_relaunch_phase seed seedBeforeForceStop || living_status=1
+  if [[ "$living_status" == 0 ]]; then
+    adb shell am force-stop nl.atlas.gallery
+    run_living_relaunch_phase verify verifyAfterForceStop || living_status=1
+  fi
+  run_living_relaunch_phase cleanup cleanupAfterForceStop || true
+  adb shell pm clear nl.atlas.gallery
+  [[ "$living_status" == 0 ]] || exit 1
+  echo "PASS: #1788 living albums survive a separate-process restart"
+
   # #620: a true Android photo-grant loss. Revoking a runtime permission kills
   # the app process, so seed and verify are separate instrumentation runs with
   # a real `pm revoke` between them. Invented PNGs and app-private data only.
@@ -1662,6 +1705,17 @@ if [[ "$run_upgrade" == "1" ]]; then
     echo "::error::#620 true grant-loss phases failed"; exit 1
   fi
   echo "PASS: #620 a real photo-grant revoke hides prior People, visual and gallery data"
+
+  # PRIV-3 (#1238): saved-task process death for the private-work sweep (AI Edit and Swap person).
+  # shellcheck source=scripts/ci/private_work_lifecycle.sh
+  source "$(dirname "${BASH_SOURCE[0]}")/ci/private_work_lifecycle.sh"
+  private_work_status=0
+  private_work_lifecycle || private_work_status=$?
+  if [[ "$connected_status" != "0" || "$private_work_status" != "0" ]]; then
+    echo "::error::Emulator acceptance failed (connectedDebugAndroidTest=$connected_status, PRIV-3=$private_work_status)"
+    if [[ "$connected_status" != "0" ]]; then exit "$connected_status"; fi
+    exit "$private_work_status"
+  fi
 
   # #43: real process death mid-scan. The seed opts in through the app's own
   # host while unplugged (chain enqueued, nothing scanned). Charging lets

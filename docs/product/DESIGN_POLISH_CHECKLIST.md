@@ -42,6 +42,7 @@ For each applicable question, Review records yes/no with evidence from the candi
 7. Does every hold, pinch or swipe have a visible button or menu twin?
 8. Is every Settings row one of the four kinds (go somewhere, switch, choose, do it now), with status on the second line rather than a tappable value?
 9. Does user-facing copy use the vocabulary table's applicable terms, British spelling and full sentences, with no middle dots?
+10. Does the PR name the [conformance map](../design/CONFORMANCE.md) row(s) it touches, leave each touched component at least as conformant to One Atlas structure and the Editorial look as before, and add a row for any new component?
 
 A verified no is a Review finding: it blocks only when the candidate introduces the problem. Record pre-existing debt against its corresponding ONE unit instead. Mark inapplicable questions with a reason and unknowns with the missing evidence, not as verified no or yes. Existing required evidence and parity obligations still apply. These questions are a separate Review check, not additional weighted audit cells or an automated gate.
 
