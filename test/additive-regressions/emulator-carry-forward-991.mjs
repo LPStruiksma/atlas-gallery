@@ -5,17 +5,25 @@ import { spawnSync } from 'node:child_process';
 
 const read = path => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
 
-test('U6 #991: dispatch input, carry job and one-shard matrix are wired, full suite otherwise', () => {
+test('U6 #991 / U6b #2166: every emulator run plans a carry itself, one-shard matrix, full suite otherwise', () => {
   const wf = read('.github/workflows/build-apk.yml');
   assert.match(wf, /carry_from_run:\n(?:.*\n)*?\s+type: string/);
-  assert.match(wf, /emulator-carry:\n(?:.*\n)*?\s+if: \$\{\{ github\.event_name == 'workflow_dispatch' && inputs\.run_ui_tests && inputs\.carry_from_run != '' \}\}/);
+  // U6b: the carry job runs wherever the emulator suite runs, not only on an explicit dispatch input.
+  const carryIf = wf.match(/emulator-carry:\n(?:.*\n)*?\s+if: (.*)\n/)[1];
+  const shardIf = wf.match(/emulator-ui-shard:\n(?:.*\n)*?\s+if: (.*)\n/)[1];
+  assert.equal(carryIf, shardIf);
+  assert.match(wf, /emulator-carry:\n(?:.*\n)*?\s+run: bash scripts\/ci_emulator_carry_plan\.sh\n/);
+  assert.match(wf, /PRIOR_RUN: \$\{\{ needs\.emulator-carry\.outputs\.prior_run \}\}/);
+  assert.match(wf, /FULL_SUITE: \$\{\{ contains\(github\.event\.pull_request\.labels\.\*\.name, 'emulator:full-suite'\) \}\}/);
   assert.match(wf, /shards: \$\{\{ steps\.plan\.outputs\.carry == 'true' && '\[0\]' \|\| '\[0,1,2,3\]' \}\}/);
   assert.match(wf, /shard: \$\{\{ fromJSON\(needs\.emulator-carry\.outputs\.shards \|\| '\[0,1,2,3\]'\) \}\}/);
   assert.match(wf, /ci_emulator_carry_forward\.py verify prior shards\/ATLAS-android-UI-evidence-shard-0 carry-plan/);
   assert.match(wf, /ci_ui_evidence\.sh merge --declared-only prior\/\*\/ui-evidence\n\s+bash scripts\/ci_ui_evidence\.sh merge shards\/\*\/ui-evidence/);
   assert.match(wf, /CARRIED from run \$PRIOR_RUN head \$PRIOR_HEAD/);
   // Refusals never fail the run: they print the reason and fall through to the full suite.
-  assert.match(wf, /refuse\(\) \{\n\s+echo "carry=false" >> "\$GITHUB_OUTPUT"/);
+  const plan = read('scripts/ci_emulator_carry_plan.sh');
+  assert.match(plan, /refuse\(\) \{\n\s+echo "carry=false" >> "\$out"/);
+  assert.doesNotMatch(plan, /exit [1-9]/);
 });
 
 test('U6 #991: the carry shard never runs Gradle with an empty class filter', () => {
@@ -24,8 +32,10 @@ test('U6 #991: the carry shard never runs Gradle with an empty class filter', ()
   assert.match(shell, /ci_emulator_carry_forward\.py rerun ui-evidence\/suite-discovery\.txt "\$ATLAS_CARRY_PLAN" > ui-evidence\/carry-selector\.txt/);
 });
 
-test('U6 #991: host tests of the carry helper pass', () => {
-  const run = spawnSync('python3', ['-m', 'unittest', 'discover', '-s', 'scripts', '-p', 'test_ci_emulator_carry_forward.py'],
-    { cwd: new URL('../../', import.meta.url), encoding: 'utf8' });
-  assert.equal(run.status, 0, run.stderr);
-});
+for (const file of ['test_ci_emulator_carry_forward.py', 'test_ci_emulator_carry_plan.py']) {
+  test(`U6 #991: host tests ${file} pass`, () => {
+    const run = spawnSync('python3', ['-m', 'unittest', 'discover', '-s', 'scripts', '-p', file],
+      { cwd: new URL('../../', import.meta.url), encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+  });
+}
