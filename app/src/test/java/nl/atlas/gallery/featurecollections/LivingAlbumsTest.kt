@@ -5,8 +5,14 @@ import android.database.sqlite.SQLiteOpenHelper
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featurecollections.CollectionsFixtures.FULL
 import nl.atlas.gallery.featurecollections.CollectionsFixtures.photo
+import nl.atlas.gallery.featuresearch.LocalSearchFacets
+import nl.atlas.gallery.featuresearch.SearchAlbumLocation
 import nl.atlas.gallery.featuresearch.SearchDateWindow
+import nl.atlas.gallery.featuresearch.SearchMediaKind
 import nl.atlas.gallery.featuresearch.SearchPeopleMode
+import nl.atlas.gallery.featuresearch.SearchQuickFacet
+import nl.atlas.gallery.featuresearch.planSearchStart
+import nl.atlas.gallery.featuresearch.searchWithFacets
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -173,6 +179,162 @@ class LivingAlbumsTest {
             // Generous ceiling for a shared CI runner; a phone search budget is checked on the emulator.
             assertTrue("median $median ms at $size items", median < 4_000)
         }
+    }
+
+    // Slice 2 and 3: folder, category and media-kind rules, and rules made from a search
+
+    private fun mixedLibrary(size: Int): List<MediaRecord> = (1L..size.toLong()).map { id ->
+        val folder = when ((id % 5).toInt()) {
+            0 -> "DCIM/Camera/"
+            1 -> "Pictures/Beach/"
+            2 -> "Pictures/Screenshots/"
+            3 -> "Download/"
+            else -> "WhatsApp/Media/"
+        }
+        val record = photo(id, folder = folder, video = id % 9 == 0L, size = 1_000L + (id * 7919L) % 100_000L)
+        if (id % 4 == 0L) MediaRecord(record.id, record.uri, record.name, record.relativePath, record.sizeBytes,
+            record.takenAtMillis, record.isVideo, record.durationMillis, volumeName = record.volumeName,
+            providerVersion = record.providerVersion, isFavorite = true, favoriteKnown = true,
+            dateSource = record.dateSource) else record
+    }
+
+    @Test
+    fun slice2RuleRoundTripsAndOldRulesStillDecode() {
+        val rule = LivingRule(listOf(mila), folders = listOf(LivingRuleFolder("Pictures/Beach/", "external_primary"),
+            LivingRuleFolder("Download/", null)), category = SearchQuickFacet.FAVOURITES, mediaKind = SearchMediaKind.VIDEOS)
+        assertEquals(rule, LivingRuleCodec.decodeText(LivingRuleCodec.encodeText(rule)))
+        // A slice-1 rule (people + dates only) reads exactly as before.
+        val old = """{"v":1,"conditions":[{"kind":"people","mode":"either","people":[{"key":"person-mila","name":"Mila"}]},
+            {"kind":"dates","startMillis":1000,"endMillis":2000}]}"""
+        assertEquals(LivingRule(listOf(mila), SearchPeopleMode.EITHER, SearchDateWindow(1000L, 2000L)),
+            LivingRuleCodec.decodeText(old))
+        // Still version 1: older readers keep a new condition as unsupported (rule unavailable, never "everything").
+        assertEquals(1, LivingRuleCodec.encode(rule).getInt("v"))
+        // A category or media kind from a newer Atlas is kept whole, not guessed.
+        val newer = LivingRuleCodec.decodeText("""{"v":1,"conditions":[{"kind":"category","id":"pets"},{"kind":"media","media":"motion"}]}""")
+        assertEquals(2, newer.unsupported.size)
+        assertNull(newer.category)
+        assertFalse(newer.hasCondition)
+    }
+
+    @Test
+    fun slice2ChipsNameEveryKind() {
+        val rule = LivingRule(folders = listOf(LivingRuleFolder("Pictures/Beach/", "external_primary")),
+            category = SearchQuickFacet.SCREENSHOTS, mediaKind = SearchMediaKind.PHOTOS)
+        assertTrue(rule.hasCondition)
+        assertEquals(listOf("Beach", "Screenshots", "Photos"), livingRuleChips(rule, { null }, combinePeople = true).map { it.label })
+        assertEquals("Beach · Screenshots · Photos", livingAlbumNameFor(rule, { null }))
+    }
+
+    /** The heart of slice 2: the same chips give the same photos in Search and in a living album. */
+    @Test
+    fun aRuleAndASearchWithTheSameChipsReturnTheSameSet() {
+        val library = mixedLibrary(3_000)
+        val milaUris = library.filterIndexed { i, _ -> i % 3 == 0 }.mapTo(HashSet()) { it.uri }
+        val daanUris = library.filterIndexed { i, _ -> i % 4 == 1 }.mapTo(HashSet()) { it.uri }
+        val uris = mapOf(mila.key to milaUris, daan.key to daanUris)
+        val beach = SearchAlbumLocation(library[1].volumeName, "Pictures/Beach/")
+        val camera = SearchAlbumLocation(library[0].volumeName, "DCIM/Camera/")
+        val searches = listOf(
+            LocalSearchFacets(albumLocations = setOf(beach)),
+            LocalSearchFacets(albumLocations = setOf(beach, camera), kind = SearchMediaKind.PHOTOS),
+            LocalSearchFacets(albumPaths = setOf("Download/"), kind = SearchMediaKind.VIDEOS),
+            LocalSearchFacets(quickFacet = SearchQuickFacet.FAVOURITES),
+            LocalSearchFacets(quickFacet = SearchQuickFacet.SCREENSHOTS, kind = SearchMediaKind.PHOTOS),
+            LocalSearchFacets(quickFacet = SearchQuickFacet.LARGEST_FILES),
+            LocalSearchFacets(nativePersonKeys = setOf(mila.key), albumLocations = setOf(beach)),
+            LocalSearchFacets(nativePersonKeys = setOf(mila.key, daan.key), peopleMode = SearchPeopleMode.EITHER,
+                quickFacet = SearchQuickFacet.FAVOURITES),
+            LocalSearchFacets(nativePersonKeys = setOf(mila.key, daan.key), kind = SearchMediaKind.PHOTOS,
+                dateWindow = SearchDateWindow(library[500].takenAtMillis, library[2500].takenAtMillis))
+        )
+        val floor = planSearchStart(library, System.currentTimeMillis()).largestFileFloorBytes
+        searches.forEach { facets ->
+            val searched = searchWithFacets(library, emptyList(), facets, mediaVolumeOf = { it.volumeName },
+                nativePersonUris = uris, largestFileFloorBytes = floor)
+            val rule = livingRuleFromSearch(facets, { null })!!
+            val ruled = LivingAlbumEvaluator.evaluate(library, rule, uris, emptyList(), emptyList())
+            assertNull(ruled.unavailableReason)
+            assertTrue("search $facets found nothing; the test would prove nothing", searched.isNotEmpty())
+            assertEquals("same photos for $facets", searched.map { it.uri }, ruled.shown.map { it.uri })
+            // And it survives storage: the decoded rule means the same.
+            val stored = LivingRuleCodec.decodeText(LivingRuleCodec.encodeText(rule))
+            assertEquals(searched.map { it.uri },
+                LivingAlbumEvaluator.evaluate(library, stored, uris, emptyList(), emptyList()).shown.map { it.uri })
+        }
+    }
+
+    @Test
+    fun aSearchBecomesARuleOnlyWhenTheRuleCanMeanExactlyIt() {
+        assertNull("no chips", livingRuleFromSearch(LocalSearchFacets(), { null }))
+        assertNull("typed words are not chips",
+            livingRuleFromSearch(LocalSearchFacets(text = "beach", kind = SearchMediaKind.PHOTOS), { null }))
+        assertNull("older reviewed catalogue people",
+            livingRuleFromSearch(LocalSearchFacets(confirmedPersonIds = setOf(4L)), { null }))
+        assertNull("face count", livingRuleFromSearch(LocalSearchFacets(onlyTheseIndexedFaces = true,
+            kind = SearchMediaKind.PHOTOS), { null }))
+        // On Daan's page, a folder chip: Daan AND that folder.
+        val onPage = livingRuleFromSearch(LocalSearchFacets(albumLocations = setOf(SearchAlbumLocation("external_primary",
+            "Pictures/Beach/"))), { null }, scope = daan)!!
+        assertEquals(listOf(daan), onPage.people)
+        assertEquals(listOf(LivingRuleFolder("Pictures/Beach/", "external_primary")), onPage.folders)
+        // Daan AND (Mila OR Bo) can't be one rule: not offered.
+        assertNull(livingRuleFromSearch(LocalSearchFacets(nativePersonKeys = setOf(mila.key, "person-bo"),
+            peopleMode = SearchPeopleMode.EITHER), { null }, scope = daan))
+        val either = livingRuleFromSearch(LocalSearchFacets(nativePersonKeys = setOf(mila.key, daan.key),
+            peopleMode = SearchPeopleMode.EITHER), { if (it == mila.key) "Mila" else "Daan" })!!
+        assertEquals(SearchPeopleMode.EITHER, either.peopleMode)
+        assertEquals("Daan or Mila", livingAlbumNameFor(either, { if (it == mila.key) "Mila" else "Daan" }))
+    }
+
+    @Test
+    fun folderAndCategoryOptionsComeFromTheLibrary() {
+        val library = mixedLibrary(50)
+        val folders = livingFolderOptions(library)
+        assertEquals(5, folders.size)
+        assertEquals(50, folders.sumOf { it.photoCount })
+        assertTrue(folders.zipWithNext().all { (a, b) -> a.photoCount >= b.photoCount })
+        val categories = livingCategoryOptions(library, System.currentTimeMillis())
+        assertTrue(SearchQuickFacet.FAVOURITES in categories)
+        assertTrue(SearchQuickFacet.SCREENSHOTS in categories)
+        assertFalse("no favourites, no Favourites chip", SearchQuickFacet.FAVOURITES in
+            livingCategoryOptions(library.filterNot { it.isFavorite }, System.currentTimeMillis()))
+    }
+
+    @Test
+    fun slice2RulesStayWithinTheSearchTimeAt150k() {
+        val size = 150_000
+        val library = mixedLibrary(size)
+        val milaUris = library.filterIndexed { i, _ -> i % 7 == 0 }.mapTo(HashSet()) { it.uri }
+        val uris = mapOf(mila.key to milaUris)
+        val facets = LocalSearchFacets(nativePersonKeys = setOf(mila.key),
+            albumLocations = setOf(SearchAlbumLocation(library[1].volumeName, "Pictures/Beach/"),
+                SearchAlbumLocation(library[0].volumeName, "DCIM/Camera/")),
+            quickFacet = SearchQuickFacet.FAVOURITES, kind = SearchMediaKind.PHOTOS)
+        val rule = livingRuleFromSearch(facets, { null })!!
+        val searchMs = ArrayList<Long>()
+        val ruleMs = ArrayList<Long>()
+        var searched = 0
+        var shown = 0
+        repeat(5) {
+            var started = System.nanoTime()
+            searched = searchWithFacets(library, emptyList(), facets, mediaVolumeOf = { it.volumeName },
+                nativePersonUris = uris).size
+            searchMs.add((System.nanoTime() - started) / 1_000_000)
+            started = System.nanoTime()
+            shown = LivingAlbumEvaluator.evaluate(library, rule, uris, emptyList(), emptyList()).shown.size
+            ruleMs.add((System.nanoTime() - started) / 1_000_000)
+        }
+        val searchMedian = searchMs.sorted()[2]
+        val ruleMedian = ruleMs.sorted()[2]
+        // Raw timing line for the PR record (JVM on the CI runner, not a phone).
+        println("ORG-LIVE slice2 size=$size matches=$shown searchRunsMs=$searchMs ruleRunsMs=$ruleMs " +
+            "searchMedianMs=$searchMedian ruleMedianMs=$ruleMedian")
+        assertEquals(searched, shown)
+        assertTrue(shown > 0)
+        // The rule is the search plus a hash pass for pins and removals: within the search's time, with room for noise.
+        assertTrue("rule median $ruleMedian ms vs search median $searchMedian ms", ruleMedian <= searchMedian * 2 + 50)
+        assertTrue("rule median $ruleMedian ms at $size items", ruleMedian < 4_000)
     }
 
     // Ledger
