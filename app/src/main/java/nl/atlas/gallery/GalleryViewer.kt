@@ -2255,6 +2255,18 @@ private fun ViewerVideoPage(
             videoSettled = true
         }
     }
+    // #2037: one poster image for both the page's still and the player's
+    // first-frame poster. Mounting the player moves this composition (and its
+    // already decoded picture) into VideoPage instead of starting a second
+    // image load. A media item without a provider version has no memory-cache
+    // key, so a second load decoded the frame again and the mount showed the
+    // bare black page for one or more frames.
+    val posterImage = remember(media) {
+        movableContentOf {
+            MediaPreview(media, Modifier.fillMaxSize().clearAndSetSemantics {},
+                ContentScale.Fit, 700)
+        }
+    }
     // TalkBack gets a surface action to reveal gallery chrome; the player
     // itself has no native controller children to intercept playback focus.
     Box(Modifier.fillMaxSize().testTag("atlas-video-surface")
@@ -2277,11 +2289,8 @@ private fun ViewerVideoPage(
             Box(Modifier.fillMaxSize().testTag("atlas-viewer-video-player")) {
                 VideoPage(media.uri, resumePositionMs, onSavePosition, onLivePosition,
                     chromeVisible = chromeVisible, onToggleChrome = onSurfaceTap,
-                    // Same 700px request as the poster below: a memory-cache hit.
-                    poster = {
-                        MediaPreview(media, Modifier.fillMaxSize().clearAndSetSemantics {},
-                            ContentScale.Fit, 700)
-                    },
+                    // The still poster below, moved here with its picture (#2037).
+                    poster = { posterImage() },
                     playerHost = playerHost,
                     scrubBridge = scrubBridge,
                     onSaveFrame = onSaveFrame,
@@ -2292,8 +2301,7 @@ private fun ViewerVideoPage(
         } else {
             Box(Modifier.fillMaxSize().testTag("atlas-viewer-video-poster"),
                 contentAlignment = Alignment.Center) {
-                MediaPreview(media, Modifier.fillMaxSize().clearAndSetSemantics {},
-                    ContentScale.Fit, 700)
+                posterImage()
                 Icon(Icons.Filled.PlayArrow, null, Modifier.size(72.dp),
                     tint = Color.White)
             }
