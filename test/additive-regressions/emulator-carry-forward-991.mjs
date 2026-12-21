@@ -12,7 +12,7 @@ test('U6 #991: dispatch input, carry job and one-shard matrix are wired, full su
   assert.match(wf, /shards: \$\{\{ steps\.plan\.outputs\.carry == 'true' && '\[0\]' \|\| '\[0,1,2,3\]' \}\}/);
   assert.match(wf, /shard: \$\{\{ fromJSON\(needs\.emulator-carry\.outputs\.shards \|\| '\[0,1,2,3\]'\) \}\}/);
   assert.match(wf, /ci_emulator_carry_forward\.py verify prior shards\/ATLAS-android-UI-evidence-shard-0 carry-plan/);
-  assert.match(wf, /ci_ui_evidence\.sh merge prior\/\*\/ui-evidence shards\/\*\/ui-evidence/);
+  assert.match(wf, /ci_ui_evidence\.sh merge --declared-only prior\/\*\/ui-evidence\n\s+bash scripts\/ci_ui_evidence\.sh merge shards\/\*\/ui-evidence/);
   assert.match(wf, /CARRIED from run \$PRIOR_RUN head \$PRIOR_HEAD/);
   // Refusals never fail the run: they print the reason and fall through to the full suite.
   assert.match(wf, /refuse\(\) \{\n\s+echo "carry=false" >> "\$GITHUB_OUTPUT"/);

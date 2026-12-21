@@ -111,7 +111,7 @@ class CarryTest(unittest.TestCase):
         self.repo.commit("main change")
         eligible, reason = self.plan()
         self.assertFalse(eligible)
-        self.assertIn("ineligible path: app/src/main/java/nl/atlas/gallery/App.kt", reason)
+        self.assertIn("ineligible paths: app/src/main/java/nl/atlas/gallery/App.kt", reason)
 
     def test_non_ancestor_runs_full_suite(self):
         run("git", "checkout", "-q", "--orphan", "other", cwd=self.repo.root)

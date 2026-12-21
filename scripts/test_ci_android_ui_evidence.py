@@ -310,6 +310,23 @@ class EvidenceCollectionTest(unittest.TestCase):
             self.assertEqual(b"new", (work / "ui-evidence/same.png").read_bytes())
             self.assertEqual(b"kept", (work / "ui-evidence/old-only.png").read_bytes())
 
+    def test_merge_declared_only_skips_undeclared_carried_shot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            old, decl, work = root / "old", root / "decl", root / "work"
+            for directory in (old, decl, work):
+                directory.mkdir()
+            (decl / "a.txt").write_text("kept-shot  # comment\n")
+            (old / "kept-shot.png").write_bytes(b"kept")
+            (old / "diag-only.png").write_bytes(b"diag")
+            proc = subprocess.run(["bash", str(SCRIPT), "merge", "--declared-only", str(old)],
+                                  cwd=work, text=True, capture_output=True,
+                                  env={**os.environ, "ATLAS_UI_EVIDENCE_DECLARED_DIR": str(decl)})
+            self.assertEqual(0, proc.returncode, proc.stderr)
+            self.assertEqual(b"kept", (work / "ui-evidence/kept-shot.png").read_bytes())
+            self.assertFalse((work / "ui-evidence/diag-only.png").exists())
+            self.assertIn("Not carried (undeclared)", proc.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
