@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import android.util.Log
 import android.Manifest
 import android.app.Activity
 import android.app.Application
@@ -32,6 +33,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import nl.atlas.gallery.testkit.ConfigurationRule
+import nl.atlas.gallery.testkit.testShell
 import nl.atlas.gallery.testkit.awaitWindowSettled
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
@@ -235,6 +237,21 @@ abstract class GestureTipsJourney(private val dark: Boolean) {
             assertFalse("$kind marked shown in landscape", prefs.getBoolean("shown_$kind", false))
         }
         saveUiEvidence("tips-1650-$theme-viewer-landscape.png")
+
+        // #2126: end in portrait with a resumed portrait Activity, so this
+        // MainActivity never closes in landscape while the rule's restore turns
+        // the display back. When that race ran with ~0.4 s to the next test,
+        // every later MainActivity in the shard opened at ROTATION_90 although
+        // user_rotation read 0 (27 unrelated failures); with ~1 s it did not.
+        config.rotate(landscape = false)
+        awaitActivityWith("portrait after the landscape viewer") {
+            it.orientation == Configuration.ORIENTATION_PORTRAIT
+        }
+        compose.awaitWindowSettled()
+        Log.i("ATLAS_TIPS", "landscape journey ended: " +
+            testShell("dumpsys window displays").lineSequence()
+                .filter { "mRotation" in it || "mUserRotation" in it || "mFixedToUserRotation" in it }
+                .joinToString(" | ") { it.trim() })
     }
 
     private var themed = false
