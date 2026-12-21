@@ -13,6 +13,11 @@ import android.os.Build
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Log
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -23,7 +28,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.io.ByteArrayOutputStream
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import nl.atlas.gallery.featureface.AndroidBitmapFaceFrame
 import nl.atlas.gallery.featureface.FaceBatchStop
@@ -43,11 +53,14 @@ import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurevisual.ImageEmbedder
 import nl.atlas.gallery.featurevisual.store.VisualIndexStore
 import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.captureWhole
+import nl.atlas.gallery.testkit.tap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -118,7 +131,8 @@ class PeopleVisualResumeRetentionTest {
         override fun apply(base: Statement, description: Description) = object : Statement() {
             override fun evaluate() {
                 val resumeTest = phase == null &&
-                    description.methodName == "recentsResumeKeepsPeopleVisualAndLibrary"
+                    description.methodName in setOf("recentsResumeKeepsPeopleVisualAndLibrary",
+                        "busyLibraryKeepsPeopleAndPreviews")
                 val grantPhase = phase != null && description.methodName == mapOf(
                     "seed" to "grantLossSeed", "verify" to "grantLossVerify",
                     "cleanup" to "grantLossCleanup")[phase]
@@ -600,6 +614,102 @@ class PeopleVisualResumeRetentionTest {
         assertEquals("(b2) a delete queues no visual row", afterB1.visualQueued, b2.visualQueued)
         assertEquals("(b2) only the deleted visual row goes", afterB1.visualDone - 1, b2.visualDone)
         assertLibraryReadable("(b2)")
+    }
+
+    @Test fun busyLibraryKeepsPeopleAndPreviews() {
+        assumeTrue(phase == null)
+        seedNamedPeopleAndVisual()
+        awaitGalleryQuiet()
+        val preview = hasContentDescription("IMG_RESUME620_", substring = true) and
+            hasAnyAncestor(hasTestTag("atlas-native-person-album"))
+        fun hasPreview() = compose.onAllNodes(preview, useUnmergedTree = true)
+            .fetchSemanticsNodes().isNotEmpty()
+        // Raw state for a failure: aggregates, epochs and screen tags only.
+        fun state(): String {
+            val held = ViewModelProvider(compose.activity)[PeopleDisplayModel::class.java].frame
+            val status = host?.status(vm.publishedInventory.value.epoch.toString())
+            return "${snapshot()} held_epoch=${held?.roster?.permissionEpoch} " +
+                "held_people=${held?.roster?.people?.size} held_strips=${held?.strips?.size} " +
+                "status_people_epoch=${status?.people?.permissionEpoch} " +
+                "status_pending=${status?.peoplePending} status_phase=${status?.ui?.phase} " +
+                "status_display=${status?.displayEpoch} " +
+                "restoring=${has("atlas-people-restoring")} screen=${has("atlas-people-screen")}"
+        }
+        fun checkFrame() {
+            if (!has("atlas-native-person-album")) fail("named person disappeared: ${state()}")
+            if (!hasPreview()) fail("named person's strip disappeared: ${state()}")
+            if (compose.onAllNodesWithText("No photo previews").fetchSemanticsNodes().isNotEmpty())
+                fail("No photo previews shown: ${state()}")
+        }
+        fun awaitDrawnPreview() {
+            compose.awaitThat("synthetic face drawn in the named strip") {
+                checkFrame()
+                val bitmap = compose.onAllNodes(preview, useUnmergedTree = true)
+                    .onFirst().captureWhole().asAndroidBitmap()
+                // The invented portrait has a warm centre. A neutral loading
+                // tile has the same semantics, but cannot satisfy this check.
+                val pixel = bitmap.getPixel(bitmap.width / 2, bitmap.height / 2)
+                Color.red(pixel) - Color.blue(pixel) > 40
+            }
+        }
+        compose.awaitThat("seeded People strip") { hasPreview() }
+        awaitDrawnPreview()
+        val baseline = vm.publishedInventory.value.epoch
+        compose.tap(hasTestTag("atlas-nav-photos")) { has("atlas-timeline-grid") }
+        runBlocking {
+            val returning = CompletableDeferred<Unit>()
+            val writes = launch(Dispatchers.IO) {
+                val rows = ArrayDeque<Uri>()
+                repeat(120) { i ->
+                    rows.addLast(insertPlain("BUSY_$i.png", System.currentTimeMillis()))
+                    if (i % 20 == 19) delay(250)
+                }
+                returning.await()
+                repeat(20) { i ->
+                    val old = rows.removeFirst()
+                    assertEquals(1, target.contentResolver.delete(old, null, null))
+                    disposable.remove(old)
+                    rows.addLast(insertPlain("CHURN_$i.png", System.currentTimeMillis()))
+                    delay(250)
+                }
+            }
+            compose.awaitThat("new publication with work queued", 60_000L) {
+                val store = requireNotNull(faces)
+                vm.publishedInventory.value.epoch > baseline &&
+                    (store.activeEpoch()?.let { store.progress(it)?.pending } ?: 0) > 0
+            }
+            compose.tap(hasTestTag("atlas-nav-albums")) { has("atlas-collections-landing") }
+            returning.complete(Unit)
+            val scan = launch(Dispatchers.IO) {
+                do {
+                    val result = runPeopleScanBatch(target) { false }
+                    if (result == null || result.stepsAttempted == 0) delay(100)
+                } while (writes.isActive)
+            }
+            compose.openCollectionsCategory("people", hasTestTag("atlas-people-screen"))
+            awaitDrawnPreview()
+            val png = ByteArrayOutputStream()
+            check(compose.onRoot().captureWhole().asAndroidBitmap()
+                .compress(Bitmap.CompressFormat.PNG, 100, png))
+            writeUiEvidenceFile(uiEvidenceDisplayName("people-busy-return.png"), png.toByteArray())
+            compose.activityRule.scenario.recreate()
+            compose.awaitThat("People after recreation") { has("atlas-people-screen") }
+            awaitDrawnPreview()
+            compose.awaitThat("library churn and scan complete", 60_000L) {
+                checkFrame()
+                writes.isCompleted && scan.isCompleted
+            }
+        }
+        // The last churn write still publishes after the writer ends. Its
+        // restage runs in a non-cancellable IO block that outlives the
+        // Activity and reinstalls the worker provider after the fixture's
+        // clear() (run 50715067954, shard 3: "cleanup left a worker
+        // provider"; its logcat shows publication_done published=true 47 ms
+        // after the failure, each restage taking 2.2-2.5 s). No gallery
+        // publication for longer than one restage, then drain under its epoch.
+        awaitGalleryQuiet(quietMs = 5_000L)
+        drainScan()
+        checkFrame()
     }
 
     // (c) True Android grant loss across `adb shell pm revoke` (see class doc).
