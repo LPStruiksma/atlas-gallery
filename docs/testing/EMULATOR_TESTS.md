@@ -227,3 +227,15 @@ Two gaps recur. Compose can be idle while Android is still changing focus, inset
 **Proposed pattern for follow-up work** — establish readiness, act once, then observe the named effect. After a window change use `awaitWindowSettled()`. Type with `typeText` and its hidden keyboard default, or request `KeyboardAfter.Shown` and check clearance when the IME is part of the claim. Use the kit's real `tap(matcher) { effect }` for delivery checks. For Save, require the services screen. For a fling, keep synchronization outside the timed gesture and require actual directional movement afterward.
 
 On failure preserve the original assertion, device state and input trace before teardown, then retain close and observer errors separately. Keep the [#1430](https://github.com/LPStruiksma/atlas-gallery/issues/1430) two-failure stop. [Observer exit 127](https://github.com/LPStruiksma/atlas-gallery/actions/runs/47072869472/job/144136479388) concerns log collection and cannot explain a missed tap by itself.
+
+### R-MERGE-11 disposition for [#1965](https://github.com/LPStruiksma/atlas-gallery/issues/1965)
+
+Track only `UnknownFacesKeyboardInsetsTest#keyboardOpenListEndsAtKeyboardTopAndNameFormStaysVisible` failing in `captureOpening` with `java.lang.IllegalStateException: dark intermediate opening inset not delivered; peak=918` as an intermittent capture failure. The [first shard report and device logs](https://github.com/LPStruiksma/atlas-gallery/actions/runs/49009476329/artifacts/16633492373) show no inset in the 229–688 px capture range within 15 s. At 18:42:41.343 cleanup still saw activity focus and a 918 px IME. ATLAS was focused at pause, then the activity was destroyed at 18:42:42.204 before the outer rule sampled Home. Neither Home nor a ColorBuffer error identifies this failure or establishes a shared cause with [#1938](https://github.com/LPStruiksma/atlas-gallery/issues/1938).
+
+On `5fb8ae161c445493d486d7a6dd334a7fb0a04f7a` the [method replay](https://github.com/LPStruiksma/atlas-gallery/actions/runs/49009476329/job/150744993959) passed. The [full shard rerun](https://github.com/LPStruiksma/atlas-gallery/actions/runs/49009476329/job/150758375891) also passed with [dark capture bracketed at 246 and 440 px](https://github.com/LPStruiksma/atlas-gallery/actions/runs/49009476329/artifacts/16634643219). No waiver was needed. For a future red, require the exact cause in both full attempts, an untouched test file, an open matching issue or valid listing, and no other unexplained reds. Link the issue in the merge record. Layout assertions remain separate failures.
+
+Isolation on current main remains pending. Use the [stress lane](#stress-a-test) on API 35 with this single line in the throwaway branch's stress file.
+
+```text
+8 nl.atlas.gallery.UnknownFacesKeyboardInsetsTest#keyboardOpenListEndsAtKeyboardTopAndNameFormStaysVisible
+```
