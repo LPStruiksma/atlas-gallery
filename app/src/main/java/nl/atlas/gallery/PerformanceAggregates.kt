@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import nl.atlas.gallery.featurevisual.nls.ScenePhaseTimings
 import kotlin.math.ceil
 
 // Choreographer timestamps have whole-nanosecond precision. At 120 Hz a single
@@ -50,7 +51,7 @@ class PerformanceAggregates(
         // PERF-FLING-2 (#2158): per scroll, blocking GC and named frame-path totals.
         "grid_scroll_gc_ms", "grid_scroll_tile_ms", "grid_scroll_header_ms",
         "face_photos_min", "visual_photos_min", "heap_fraction") +
-        (1..22).map { "action_a${it}_ms" } + SWAP_KEYS
+        (1..22).map { "action_a${it}_ms" } + SWAP_KEYS + ScenePhaseTimings.KEYS
     private class Ring(capacity: Int) {
         private val values = DoubleArray(capacity)
         private var next = 0
@@ -341,6 +342,10 @@ internal object PerformanceSession {
     /** SWAP-L1 (#1531): one Swap person step ([PerformanceAggregates.SWAP_KEYS]). */
     fun recordSwapMs(metric: String, elapsedMs: Double): Boolean =
         metric in PerformanceAggregates.SWAP_KEYS && aggregate.record(metric, elapsedMs)
+
+    /** PERF-SEARCH-1 (#2155): one scene search phase ([ScenePhaseTimings.KEYS]). */
+    fun recordSceneMs(metric: String, elapsedMs: Double): Boolean =
+        metric in ScenePhaseTimings.KEYS && aggregate.record(metric, elapsedMs)
 
     fun recordActionElapsedNs(action: Int, beganNs: Long): Boolean {
         if (action !in 1..11 || beganNs <= 0L) return false

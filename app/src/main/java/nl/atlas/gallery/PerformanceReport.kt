@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import nl.atlas.gallery.featurevisual.nls.ScenePhaseTimings
 import java.util.Locale
 
 /**
@@ -81,6 +82,17 @@ internal object PerformanceReport {
 
     fun swap(p: PerformanceAggregates): List<Row> =
         PerformanceAggregates.SWAP_KEYS.zip(swapLabels) { key, label -> metric(p, key, label, ::ms) }
+
+    /** PERF-SEARCH-1 (#2155): "Scene search: …" rows, keys from [ScenePhaseTimings.KEYS]. */
+    val sceneLabels = listOf(
+        "Scene search: whole query", "Scene search: photos allowed by the chips",
+        "Scene search: language file", "Scene search: check the text model",
+        "Scene search: start the text model", "Scene search: read the words",
+        "Scene search: compare with indexed photos"
+    )
+
+    fun scene(p: PerformanceAggregates): List<Row> =
+        ScenePhaseTimings.KEYS.zip(sceneLabels) { key, label -> metric(p, key, label, ::ms) }
 
     private fun metric(
         p: PerformanceAggregates, key: String, label: String, unit: (Double) -> String
