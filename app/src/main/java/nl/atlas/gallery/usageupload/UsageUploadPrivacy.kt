@@ -45,7 +45,7 @@ internal object UsageUploadPrivacy {
     }
 
     private val TRACE = Regex(
-        "content://media|/storage/(?:emulated|[0-9A-F]{4}-)|/sdcard/|" +
+        "content://media|/storage/(?:emulated|[0-9A-F]{4}-)|/sdcard/|" + // guard: allow-public (the pattern itself)
             // Six readable characters first: random binary almost never spells a file name.
             "[ -~]{6}\\.(?:$MEDIA)(?![A-Za-z0-9])", RegexOption.IGNORE_CASE)
 
