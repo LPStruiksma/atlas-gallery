@@ -202,8 +202,14 @@ internal suspend fun captureAtlasDiagnostics(
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (error: Throwable) {
-        Whole1Metrics.empty(
-            "unexpected_failure:${error.javaClass.simpleName}:${error.message ?: "no_message"}"
+        Whole1DiagnosticsRunner.recordUnexpectedFailure(
+            context = context,
+            error = error,
+            state = mapOf(
+                "grant_current" to current,
+                "authorized_count" to authorized.size,
+                "people_opted_in" to peopleDiagnostics?.optedIn
+            )
         )
     }
     if (!grantStillValid()) {

@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featurepeople.attire
 
+import java.time.Instant
 import java.time.ZoneId
 import kotlin.random.Random
 import nl.atlas.gallery.featurepeople.cluster.FaceMetric
@@ -35,6 +36,13 @@ data class SampledFacePair(
     val faceScore: Float
 )
 
+/** Outcome of bounded same-session pair sampling. */
+data class Whole1SampleResult(
+    val pairs: List<SampledFacePair>,
+    val budgetExceeded: Boolean,
+    val pairsInspected: Long
+)
+
 /**
  * Deterministic sliding-window sampler for WHOLE-1 same-session confirmed-face pairs.
  *
@@ -44,12 +52,14 @@ data class SampledFacePair(
  *   ([SamePersonHypothesis.MEAN_PAIR_FLOOR] = 0.30, using [FaceMetric.SFACE] crowd-corrected
  *   cosine for 128-d SFace vectors, or plain cosine otherwise).
  * - Samples at most [maxPairs] (default 3,000) via deterministic stratified reservoir sampling
- *   (up to 50% negatives, 25% hard positives, 25% regular positives, redistributing unused quota).
+ *   (up to 50% negatives, 25% hard positives, 25% regular positives, redistributing unused quota),
+ *   honoring both cooperative cancellation and the caller's deadline throughout sampling.
  */
 object Whole1PairSampler {
     const val DEFAULT_MAX_PAIRS = 3_000
     const val DEFAULT_SEED = 0x57484F4C4531L // "WHOLE1"
     const val HARD_POS_FACE_FLOOR = SamePersonHypothesis.MEAN_PAIR_FLOOR
+    const val DEFAULT_CHECK_INTERVAL = 256
 
     fun sample(
         faces: List<ConfirmedFaceCandidate>,
@@ -57,24 +67,59 @@ object Whole1PairSampler {
         zone: ZoneId = ZoneId.systemDefault(),
         seed: Long = DEFAULT_SEED,
         faceMetric: FaceMetric? = FaceMetric.SFACE
-    ): List<SampledFacePair> {
+    ): List<SampledFacePair> = sampleWithBudget(
+        faces = faces,
+        maxPairs = maxPairs,
+        zone = zone,
+        seed = seed,
+        faceMetric = faceMetric
+    ).pairs
+
+    fun sampleWithBudget(
+        faces: List<ConfirmedFaceCandidate>,
+        maxPairs: Int = DEFAULT_MAX_PAIRS,
+        zone: ZoneId = ZoneId.systemDefault(),
+        seed: Long = DEFAULT_SEED,
+        faceMetric: FaceMetric? = FaceMetric.SFACE,
+        isDeadlineExceeded: () -> Boolean = { false },
+        checkCancelled: () -> Unit = {},
+        checkInterval: Int = DEFAULT_CHECK_INTERVAL
+    ): Whole1SampleResult {
         require(maxPairs in 1..100_000) { "Invalid maxPairs: $maxPairs" }
-        if (faces.size < 2) return emptyList()
+        require(checkInterval >= 1) { "Invalid checkInterval: $checkInterval" }
+
+        checkCancelled()
+        if (isDeadlineExceeded()) {
+            return Whole1SampleResult(emptyList(), budgetExceeded = true, pairsInspected = 0L)
+        }
+        if (faces.size < 2) {
+            return Whole1SampleResult(emptyList(), budgetExceeded = false, pairsInspected = 0L)
+        }
 
         val sorted = faces
             .filter { it.capturedAtMs > 0L }
             .sortedWith(compareBy<ConfirmedFaceCandidate> { it.capturedAtMs }
                 .thenBy { it.mediaKey }
                 .thenBy { it.faceUid })
-        if (sorted.size < 2) return emptyList()
+        if (sorted.size < 2) {
+            return Whole1SampleResult(emptyList(), budgetExceeded = false, pairsInspected = 0L)
+        }
 
-        // Precompute transformed face vectors once so pair scoring is fast O(d).
-        val transformed = Array(sorted.size) { idx ->
-            val raw = sorted[idx].rawVector()
+        val n = sorted.size
+        val localDays = arrayOfNulls<java.time.LocalDate>(n)
+        val transformed = arrayOfNulls<FaceMetric.Face>(n)
+        for (idx in 0 until n) {
+            if (idx % checkInterval == 0) {
+                checkCancelled()
+                if (isDeadlineExceeded()) {
+                    return Whole1SampleResult(emptyList(), budgetExceeded = true, pairsInspected = 0L)
+                }
+            }
+            val face = sorted[idx]
+            localDays[idx] = Instant.ofEpochMilli(face.capturedAtMs).atZone(zone).toLocalDate()
+            val raw = face.rawVector()
             if (faceMetric != null && raw.size == faceMetric.dimension) {
-                faceMetric.apply(raw)
-            } else {
-                null
+                transformed[idx] = faceMetric.apply(raw)
             }
         }
 
@@ -88,22 +133,46 @@ object Whole1PairSampler {
         val hardRes = Reservoir<SampledFacePair>(maxPairs, Random(seed xor 0x2222L))
         val easyRes = Reservoir<SampledFacePair>(maxPairs, Random(seed xor 0x3333L))
 
-        val n = sorted.size
-        for (i in 0 until n) {
+        var pairsInspected = 0L
+        var checksUntilPoll = checkInterval
+        var budgetExceeded = false
+
+        outer@ for (i in 0 until n) {
+            checkCancelled()
+            if (isDeadlineExceeded()) {
+                budgetExceeded = true
+                break@outer
+            }
             val a = sorted[i]
-            val ma = a.moment
+            val dayA = localDays[i]
+            val timeA = a.capturedAtMs
             for (j in i + 1 until n) {
+                if (--checksUntilPoll <= 0) {
+                    checksUntilPoll = checkInterval
+                    checkCancelled()
+                    if (isDeadlineExceeded()) {
+                        budgetExceeded = true
+                        break@outer
+                    }
+                }
                 val b = sorted[j]
-                if (b.capturedAtMs - a.capturedAtMs > AttireSessionGate.MAX_SESSION_GAP_MS) break
-                if (AttireSessionGate.check(ma, b.moment, zone) != AttireSessionVerdict.ELIGIBLE) continue
+                if (b.capturedAtMs - timeA > AttireSessionGate.MAX_SESSION_GAP_MS) break
+                if (localDays[j] != dayA) continue
+                if (a.mediaKey.isNotEmpty() && a.mediaKey == b.mediaKey && a.frameMs == b.frameMs) continue
+
+                pairsInspected++
                 val positive = a.personKey == b.personKey
-                val faceScore = pairFaceScore(a, transformed[i], b, transformed[j])
-                val hardPositive = positive && faceScore < HARD_POS_FACE_FLOOR
-                val pair = SampledFacePair(a, b, positive, hardPositive, faceScore)
-                when {
-                    !positive -> negRes.offer(pair)
-                    hardPositive -> hardRes.offer(pair)
-                    else -> easyRes.offer(pair)
+                if (!positive) {
+                    // Skip vector dot product and pair allocation when the negative reservoir rejects.
+                    negRes.offerLazy {
+                        val faceScore = pairFaceScore(a, transformed[i], b, transformed[j])
+                        SampledFacePair(a, b, positive = false, hardPositive = false, faceScore = faceScore)
+                    }
+                } else {
+                    val faceScore = pairFaceScore(a, transformed[i], b, transformed[j])
+                    val hardPositive = faceScore < HARD_POS_FACE_FLOOR
+                    val pair = SampledFacePair(a, b, positive = true, hardPositive = hardPositive, faceScore = faceScore)
+                    if (hardPositive) hardRes.offer(pair) else easyRes.offer(pair)
                 }
             }
         }
@@ -146,7 +215,11 @@ object Whole1PairSampler {
             .thenBy { it.second.mediaKey }
             .thenBy { it.first.faceUid }
             .thenBy { it.second.faceUid })
-        return out
+        return Whole1SampleResult(
+            pairs = out,
+            budgetExceeded = budgetExceeded,
+            pairsInspected = pairsInspected
+        )
     }
 
     internal fun pairFaceScore(
@@ -176,6 +249,16 @@ object Whole1PairSampler {
             } else {
                 val slot = rng.nextLong(seen)
                 if (slot < cap) buf[slot.toInt()] = item
+            }
+        }
+
+        inline fun offerLazy(build: () -> T) {
+            seen++
+            if (buf.size < cap) {
+                buf += build()
+            } else {
+                val slot = rng.nextLong(seen)
+                if (slot < cap) buf[slot.toInt()] = build()
             }
         }
 

@@ -57,4 +57,16 @@ test('WHOLE-1 (#735): attire package exists, stays dormant, and appends aggregat
   assert.match(wholeDoc, /150 ms/);
   assert.match(wholeDoc, /whole1:/);
   assert.match(visionDoc, /Whole-person identity \(body, attire, context\).*#735/);
+
+  // Raw diagnostics preservation, partial decode failure reporting, and sampling budget/cancellation.
+  const sampler = read('app/src/main/java/nl/atlas/gallery/featurepeople/attire/Whole1PairSampler.kt');
+  assert.match(metrics, /class Whole1DiagnosticStore\b/);
+  assert.doesNotMatch(metrics, /0x20\.\.0x7E/,
+    'Whole1Metrics must not strip non-ASCII Unicode details from diagnostic reasons');
+  assert.match(metrics, /\[truncated \$\{cleaned\.length\}c; full=\$ref\]/);
+  assert.match(runner, /partial_decode_failures\(/);
+  assert.match(runner, /sampling_budget_exceeded\(/);
+  assert.match(sampler, /fun sampleWithBudget\b/);
+  assert.match(sampler, /isDeadlineExceeded/);
+  assert.match(sampler, /checkCancelled/);
 });

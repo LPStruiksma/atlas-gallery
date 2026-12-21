@@ -35,7 +35,7 @@ whole1: v=1 pos=<n> neg=<n> hard_pos=<n> | S1 auc=<0..1|na> S2 auc=<0..1|na> S3 
 - `at neg-1%: ... rescued=<k>/<hard_pos>`: count of `hard_pos` pairs whose attire score strictly beats the 99th percentile of negative pairs for that signal (missing `crop_b` on a hard positive counts as not rescued).
 - `crop_b_found=<found>/<total>`: unique faces where crop (b) succeeded out of evaluated faces.
 - `ms p50/p95`: per-crop median and 95th-percentile runtime in milliseconds for S1, S2 and S3.
-- `stop=<exact reason>`: `ok`, `time_budget_300s`, `no_photo_access`, `people_not_opted_in`, `no_face_db`, `no_confirmed_faces`, `no_qualifying_pairs`, `grant_changed`, or the exact model/DB/decode exception reason (never a generic label).
+- `stop=<exact reason>`: `ok` (only when zero decode/evaluation failures occurred), `time_budget_300s` (including `time_budget_300s:sampling_budget_exceeded(...)` if the shared 5-minute deadline expires during DB read or sampling), `no_photo_access`, `people_not_opted_in`, `no_face_db`, `no_confirmed_faces`, `no_qualifying_pairs`, `grant_changed`, `partial_decode_failures(...)` (reported alongside surviving aggregate results whenever any sampled photo fails to decode or evaluate), or the exact model/DB/decode exception reason (never a generic label). Full failure records (every failure's exception class, untruncated UTF-8 message, stack trace, and state, omitting only embedded private paths/URIs) are written to `files/diagnostics/whole1-last-failure.txt` and logged under `ATLAS_WHOLE1`, with `[full=files/diagnostics/whole1-last-failure.txt]` (and `[truncated <N>c; full=...]` when shortened) printed on the `whole1:` line.
 
 ### Go/no-go rule (applied to the owner's `whole1:` line)
 

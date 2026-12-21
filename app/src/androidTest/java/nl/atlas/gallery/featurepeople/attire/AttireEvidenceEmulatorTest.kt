@@ -238,6 +238,24 @@ class AttireEvidenceEmulatorTest {
             assertEquals("no_qualifying_pairs", result.stopReason)
             assertEquals(0, result.pos)
             assertEquals(0, result.neg)
+
+            // Shared deadline started before DB read / sampling stops cleanly without loading models.
+            var tick = 0L
+            val budgetResult = Whole1DiagnosticsRunner.measure(
+                context = context,
+                authorized = records,
+                grantCurrent = true,
+                peopleOptedIn = true,
+                grantStillCurrent = { true },
+                timeBudgetMs = 1_000L,
+                zone = utc,
+                dbFileOverride = tmpDb,
+                clockMs = { tick.also { tick += 2_000L } }
+            )
+            assertTrue(
+                "Expected time_budget_1s stop before model load, got ${budgetResult.stopReason}",
+                budgetResult.stopReason.startsWith("time_budget_1s:")
+            )
         } finally {
             tmpDb.delete()
         }

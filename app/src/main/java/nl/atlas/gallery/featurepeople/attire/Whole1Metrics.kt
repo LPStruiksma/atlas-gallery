@@ -1,7 +1,107 @@
 package nl.atlas.gallery.featurepeople.attire
 
+import java.io.File
+import java.io.FileOutputStream
 import java.util.Locale
 import kotlin.math.ceil
+
+/** One raw diagnostic failure captured during a WHOLE-1 run. */
+data class Whole1FailureEntry(
+    val stage: String,
+    val exceptionClass: String,
+    val message: String,
+    val stackTrace: String
+) {
+    companion object {
+        fun fromThrowable(stage: String, error: Throwable): Whole1FailureEntry =
+            Whole1FailureEntry(
+                stage = stage,
+                exceptionClass = error.javaClass.name,
+                message = error.message ?: "no_message",
+                stackTrace = error.stackTraceToString()
+            )
+
+        fun fromReason(stage: String, reason: String): Whole1FailureEntry =
+            Whole1FailureEntry(
+                stage = stage,
+                exceptionClass = "none",
+                message = reason,
+                stackTrace = ""
+            )
+    }
+}
+
+/**
+ * File-backed full diagnostic record for WHOLE-1 failures.
+ *
+ * Keeps every failure's exact stage, exception class, full untruncated UTF-8 message,
+ * cause chain, stack trace, and aggregate run state; omits only embedded filesystem paths
+ * or content URIs judged by content.
+ */
+class Whole1DiagnosticStore(private val recordFile: File) {
+    fun write(
+        timestampUtc: String,
+        stage: String,
+        stopReason: String,
+        state: Map<String, Any?>,
+        failures: List<Whole1FailureEntry>
+    ): Boolean {
+        val body = formatRecord(timestampUtc, stage, stopReason, state, failures)
+        return runCatching {
+            val parent = recordFile.parentFile
+            if (parent != null && !parent.exists()) parent.mkdirs()
+            val temp = File(parent ?: File("."), "${recordFile.name}.tmp")
+            FileOutputStream(temp).use { out ->
+                out.write(body.toByteArray(Charsets.UTF_8))
+                runCatching { out.fd.sync() }
+            }
+            if (!temp.renameTo(recordFile)) {
+                recordFile.writeBytes(body.toByteArray(Charsets.UTF_8))
+                temp.delete()
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    fun read(): String? = runCatching {
+        recordFile.takeIf { it.isFile }?.readText(Charsets.UTF_8)
+    }.getOrNull()
+
+    companion object {
+        const val RELATIVE_PATH = "diagnostics/whole1-last-failure.txt"
+        const val DISPLAY_PATH = "files/$RELATIVE_PATH"
+
+        fun formatRecord(
+            timestampUtc: String,
+            stage: String,
+            stopReason: String,
+            state: Map<String, Any?>,
+            failures: List<Whole1FailureEntry>
+        ): String = buildString(1024) {
+            append("whole1_diagnostic_record v=1\n")
+            append("timestamp_utc=").append(timestampUtc).append('\n')
+            append("stage=").append(Whole1Metrics.sanitizeSingleLine(stage)).append('\n')
+            append("stop_reason=").append(Whole1Metrics.sanitizeStopReason(stopReason)).append('\n')
+            append("state=")
+            append(state.entries.joinToString(" ") { (k, v) ->
+                "$k=${Whole1Metrics.sanitizeSingleLine(v?.toString() ?: "null")}"
+            })
+            append('\n')
+            append("failure_count=").append(failures.size).append('\n')
+            failures.forEachIndexed { idx, entry ->
+                append("--- failure #").append(idx + 1)
+                    .append(" stage=").append(Whole1Metrics.sanitizeSingleLine(entry.stage))
+                    .append(" ---\n")
+                append("exception=").append(Whole1Metrics.sanitizeSingleLine(entry.exceptionClass)).append('\n')
+                append("message=").append(Whole1Metrics.sanitizeMultilineRecord(entry.message)).append('\n')
+                if (entry.stackTrace.isNotEmpty()) {
+                    append("stack_trace:\n")
+                    append(Whole1Metrics.sanitizeMultilineRecord(entry.stackTrace).trimEnd()).append('\n')
+                }
+            }
+        }
+    }
+}
 
 /** One evaluated same-session pair observation (aggregate metrics only; no IDs or names). */
 data class Whole1PairObservation(
@@ -35,7 +135,8 @@ data class Whole1Summary(
     val s3: Whole1SignalSummary,
     val cropBFound: Int,
     val cropBTotal: Int,
-    val stopReason: String
+    val stopReason: String,
+    val fullRecordRef: String? = null
 )
 
 /**
@@ -46,6 +147,7 @@ data class Whole1Summary(
  */
 object Whole1Metrics {
     const val VERSION = 1
+    const val EXPORT_STOP_MAX_CHARS = 240
 
     private val PATH_OR_URI = Regex(
         """(?:content://\S+|file://\S+|/(?:storage|data|sdcard|mnt|emulated|proc|sys|tmp|var|home|Users)/\S+)"""
@@ -120,7 +222,8 @@ object Whole1Metrics {
         s3Ms: List<Double>,
         cropBFound: Int,
         cropBTotal: Int,
-        stopReason: String
+        stopReason: String,
+        fullRecordRef: String? = null
     ): Whole1Summary {
         val posObs = observations.filter { it.positive }
         val negObs = observations.filter { !it.positive }
@@ -150,18 +253,20 @@ object Whole1Metrics {
             s3 = signalSummary({ it.s3 }, s3Ms),
             cropBFound = cropBFound.coerceAtLeast(0),
             cropBTotal = cropBTotal.coerceAtLeast(0),
-            stopReason = sanitizeStopReason(stopReason)
+            stopReason = sanitizeStopReason(stopReason),
+            fullRecordRef = fullRecordRef?.trim()?.takeIf { it.isNotEmpty() }?.let(::sanitizeSingleLine)
         )
     }
 
-    fun empty(stopReason: String): Whole1Summary = summarize(
+    fun empty(stopReason: String, fullRecordRef: String? = null): Whole1Summary = summarize(
         observations = emptyList(),
         s1Ms = emptyList(),
         s2Ms = emptyList(),
         s3Ms = emptyList(),
         cropBFound = 0,
         cropBTotal = 0,
-        stopReason = stopReason
+        stopReason = stopReason,
+        fullRecordRef = fullRecordRef
     )
 
     /**
@@ -196,24 +301,88 @@ object Whole1Metrics {
             append(" | ms p50/p95 S1 ").append(fmtMs(s.s1))
             append(" S2 ").append(fmtMs(s.s2))
             append(" S3 ").append(fmtMs(s.s3))
-            append(" | stop=").append(sanitizeStopReason(s.stopReason))
+            append(" | stop=").append(formatStopReason(s.stopReason, s.fullRecordRef))
         }
     }
 
     /**
-     * Preserves the exact stop reason (never swaps for a generic label), collapsing newlines
-     * to a single printable line and stripping only embedded filesystem paths or content URIs.
+     * Preserves full multiline diagnostic text (including non-ASCII Unicode details and stack traces),
+     * omitting only embedded filesystem paths or content URIs and non-whitespace control characters.
+     */
+    fun sanitizeMultilineRecord(raw: String): String {
+        val noPaths = PATH_OR_URI.replace(raw, "<path>")
+        return buildString(noPaths.length) {
+            for (ch in noPaths) {
+                append(
+                    if (ch == '\n' || ch == '\r' || ch == '\t' || !Character.isISOControl(ch)) ch
+                    else ' '
+                )
+            }
+        }
+    }
+
+    /**
+     * Collapses newlines and control characters to a single line while preserving all printable
+     * Unicode characters (never ASCII-only) and stripping only embedded filesystem paths / URIs.
+     * Never truncates.
+     */
+    fun sanitizeSingleLine(raw: String): String {
+        val noPaths = PATH_OR_URI.replace(raw, "<path>")
+        return buildString(noPaths.length) {
+            var prevSpace = false
+            for (ch in noPaths) {
+                val out = if (ch == '\r' || ch == '\n' || ch == '\t' || Character.isISOControl(ch)) ' ' else ch
+                if (out == ' ') {
+                    if (!prevSpace) {
+                        append(' ')
+                        prevSpace = true
+                    }
+                } else {
+                    append(out)
+                    prevSpace = false
+                }
+            }
+        }.trim()
+    }
+
+    /**
+     * Preserves the full exact stop reason on a single line (including non-ASCII error details,
+     * never truncating and never swapping for a generic label), stripping only embedded filesystem
+     * paths or content URIs.
      */
     fun sanitizeStopReason(raw: String): String {
-        val oneLine = raw.replace('\r', ' ').replace('\n', ' ').trim()
-        require(oneLine.isNotEmpty()) { "Stop reason must not be blank" }
-        val noPaths = PATH_OR_URI.replace(oneLine, "<path>")
-        val printable = buildString(noPaths.length) {
-            for (ch in noPaths) {
-                append(if (ch.code in 0x20..0x7E) ch else ' ')
-            }
-        }.replace(Regex(" {2,}"), " ").trim()
-        return if (printable.length <= 240) printable else printable.substring(0, 237) + "..."
+        val cleaned = sanitizeSingleLine(raw)
+        require(cleaned.isNotEmpty()) { "Stop reason must not be blank" }
+        return cleaned
+    }
+
+    /**
+     * Formats the `stop=` value for the single-line `whole1:` export.
+     *
+     * - When [fullRecordRef] is null, never truncates (the export is the only copy).
+     * - When [fullRecordRef] points to a persisted full diagnostic record, appends `[full=<ref>]`,
+     *   and if [raw] exceeds [maxExportChars], marks the shortened copy with its original length
+     *   and pointer to the full record.
+     */
+    fun formatStopReason(
+        raw: String,
+        fullRecordRef: String? = null,
+        maxExportChars: Int = EXPORT_STOP_MAX_CHARS
+    ): String {
+        val cleaned = sanitizeStopReason(raw)
+        val ref = fullRecordRef?.trim()?.takeIf { it.isNotEmpty() }?.let(::sanitizeSingleLine)
+            ?: return cleaned
+        val pointer = "[full=$ref]"
+        if (cleaned.length <= maxExportChars) {
+            return "$cleaned $pointer"
+        }
+        val marker = "... [truncated ${cleaned.length}c; full=$ref]"
+        val prefixLen = (maxExportChars - marker.length).coerceAtLeast(32)
+        var cut = prefixLen.coerceAtMost(cleaned.length)
+        if (cut > 0 && cut < cleaned.length && Character.isHighSurrogate(cleaned[cut - 1])) {
+            cut--
+        }
+        return cleaned.substring(0, cut).trimEnd() + marker
     }
 
     private class ScoredLabel(val score: Float, val positive: Boolean)

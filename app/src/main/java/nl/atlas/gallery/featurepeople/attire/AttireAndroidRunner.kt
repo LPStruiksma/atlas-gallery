@@ -11,9 +11,11 @@ import android.database.sqlite.SQLiteDatabase
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.SystemClock
+import android.util.Log
 import java.io.Closeable
 import java.io.File
 import java.nio.FloatBuffer
+import java.time.Instant
 import java.time.ZoneId
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -290,12 +292,49 @@ class AttirePhotoEvaluator(
  *
  * Reads ONLY human-confirmed faces (`people_confirmed`) strictly read-only from
  * `atlas_face_discovery.db`, never auto-added (`people_matched`) rows, never mutates any DB,
- * and emits only aggregate counts, AUCs, rescue rates, crop-b rate, timings, and exact stop reason.
+ * enforces one shared deadline and cooperative cancellation across DB read, sampling, and
+ * evaluation, persists full raw failure records to [Whole1DiagnosticStore] + `ATLAS_WHOLE1`
+ * logcat, and emits only aggregate counts, AUCs, rescue rates, crop-b rate, timings, and
+ * exact stop reason.
  */
 object Whole1DiagnosticsRunner {
     const val DEFAULT_MAX_PAIRS = Whole1PairSampler.DEFAULT_MAX_PAIRS
     const val DEFAULT_TIME_BUDGET_MS = 5L * 60L * 1000L
+    const val LOG_TAG = "ATLAS_WHOLE1"
     private const val FACE_DB_NAME = "atlas_face_discovery.db"
+    private const val DB_POLL_INTERVAL = 256
+
+    internal fun diagnosticFile(context: Context): File =
+        File(context.filesDir, Whole1DiagnosticStore.RELATIVE_PATH)
+
+    private fun logWarning(message: String, error: Throwable?) {
+        runCatching {
+            if (error != null) Log.w(LOG_TAG, message, error) else Log.w(LOG_TAG, message)
+        }
+    }
+
+    internal fun recordUnexpectedFailure(
+        context: Context,
+        error: Throwable,
+        state: Map<String, Any?>,
+        diagnosticFileOverride: File? = null
+    ): Whole1Summary {
+        val stopReason = "unexpected_failure:${error.javaClass.simpleName}:${error.message ?: "no_message"}"
+        val store = Whole1DiagnosticStore(diagnosticFileOverride ?: diagnosticFile(context))
+        val entry = Whole1FailureEntry.fromThrowable("unexpected_failure", error)
+        logWarning("whole1 unexpected failure; full record=${Whole1DiagnosticStore.DISPLAY_PATH}", error)
+        val persisted = store.write(
+            timestampUtc = Instant.now().toString(),
+            stage = "unexpected_failure",
+            stopReason = stopReason,
+            state = state,
+            failures = listOf(entry)
+        )
+        return Whole1Metrics.empty(
+            stopReason = stopReason,
+            fullRecordRef = if (persisted) Whole1DiagnosticStore.DISPLAY_PATH else null
+        )
+    }
 
     suspend fun measure(
         context: Context,
@@ -306,36 +345,96 @@ object Whole1DiagnosticsRunner {
         maxPairs: Int = DEFAULT_MAX_PAIRS,
         timeBudgetMs: Long = DEFAULT_TIME_BUDGET_MS,
         zone: ZoneId = ZoneId.systemDefault(),
-        dbFileOverride: File? = null
+        dbFileOverride: File? = null,
+        diagnosticFileOverride: File? = null,
+        clockMs: () -> Long = { SystemClock.elapsedRealtime() }
     ): Whole1Summary {
+        val coroutineContext = currentCoroutineContext()
+        val checkCancelled: () -> Unit = { coroutineContext.ensureActive() }
+        checkCancelled()
+
         if (!grantCurrent) return Whole1Metrics.empty("no_photo_access")
         if (peopleOptedIn != true) return Whole1Metrics.empty("people_not_opted_in")
         val dbFile = dbFileOverride ?: context.getDatabasePath(FACE_DB_NAME)
         if (!dbFile.isFile) return Whole1Metrics.empty("no_face_db")
 
+        // One shared deadline covering DB read, pair sampling, model load, and photo evaluation.
+        val startMs = clockMs()
+        val isDeadlineExceeded: () -> Boolean = { clockMs() - startMs >= timeBudgetMs }
+        val diagnosticStore = Whole1DiagnosticStore(diagnosticFileOverride ?: diagnosticFile(context))
+
         val photoByKey = indexAuthorizedPhotos(authorized)
+        checkCancelled()
+        if (!grantStillCurrent()) return Whole1Metrics.empty("grant_changed")
+        if (isDeadlineExceeded()) {
+            return Whole1Metrics.empty("time_budget_${timeBudgetMs / 1000L}s:index_budget_exceeded")
+        }
         if (photoByKey.isEmpty()) return Whole1Metrics.empty("no_dated_authorized_photos")
 
-        val confirmed = try {
-            readConfirmedFacesReadOnly(dbFile, photoByKey)
+        val readResult = try {
+            readConfirmedFacesReadOnly(
+                dbFile = dbFile,
+                photoByKey = photoByKey,
+                checkCancelled = checkCancelled,
+                isDeadlineExceeded = isDeadlineExceeded,
+                grantStillCurrent = grantStillCurrent
+            )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Throwable) {
+            val stopReason = "db_read_failed:${error.javaClass.simpleName}:${error.message ?: "no_message"}"
+            logWarning("whole1 confirmed-face DB read failed; full record=${Whole1DiagnosticStore.DISPLAY_PATH}", error)
+            val persisted = diagnosticStore.write(
+                timestampUtc = Instant.now().toString(),
+                stage = "db_read",
+                stopReason = stopReason,
+                state = mapOf(
+                    "authorized_dated_photos" to photoByKey.size,
+                    "elapsed_ms" to (clockMs() - startMs),
+                    "time_budget_ms" to timeBudgetMs
+                ),
+                failures = listOf(Whole1FailureEntry.fromThrowable("db_read", error))
+            )
             return Whole1Metrics.empty(
-                "db_read_failed:${error.javaClass.simpleName}:${error.message ?: "no_message"}"
+                stopReason = stopReason,
+                fullRecordRef = if (persisted) Whole1DiagnosticStore.DISPLAY_PATH else null
             )
         }
-        if (confirmed.isEmpty()) return Whole1Metrics.empty("no_confirmed_faces")
+        if (readResult.grantChanged || !grantStillCurrent()) {
+            return Whole1Metrics.empty("grant_changed")
+        }
+        if (readResult.budgetExceeded || isDeadlineExceeded()) {
+            return Whole1Metrics.empty(
+                "time_budget_${timeBudgetMs / 1000L}s:db_read_budget_exceeded(faces=${readResult.faces.size})"
+            )
+        }
+        if (readResult.faces.isEmpty()) return Whole1Metrics.empty("no_confirmed_faces")
 
-        val sampled = Whole1PairSampler.sample(confirmed, maxPairs = maxPairs, zone = zone)
-        if (sampled.isEmpty()) return Whole1Metrics.empty("no_qualifying_pairs")
+        val sampleResult = Whole1PairSampler.sampleWithBudget(
+            faces = readResult.faces,
+            maxPairs = maxPairs,
+            zone = zone,
+            isDeadlineExceeded = isDeadlineExceeded,
+            checkCancelled = checkCancelled
+        )
+        if (!grantStillCurrent()) return Whole1Metrics.empty("grant_changed")
+        if (sampleResult.budgetExceeded || isDeadlineExceeded()) {
+            return Whole1Metrics.empty(
+                "time_budget_${timeBudgetMs / 1000L}s:sampling_budget_exceeded(" +
+                    "sampled=${sampleResult.pairs.size},inspected=${sampleResult.pairsInspected})"
+            )
+        }
+        if (sampleResult.pairs.isEmpty()) return Whole1Metrics.empty("no_qualifying_pairs")
 
         return evaluateSampledPairs(
             context = context,
-            sampled = sampled,
+            sampled = sampleResult.pairs,
             photoByKey = photoByKey,
             grantStillCurrent = grantStillCurrent,
-            timeBudgetMs = timeBudgetMs
+            timeBudgetMs = timeBudgetMs,
+            startMs = startMs,
+            diagnosticFileOverride = diagnosticFileOverride,
+            clockMs = clockMs
         )
     }
 
@@ -345,38 +444,125 @@ object Whole1DiagnosticsRunner {
         photoByKey: Map<String, AuthorizedPhotoEntry>,
         grantStillCurrent: () -> Boolean,
         timeBudgetMs: Long = DEFAULT_TIME_BUDGET_MS,
-        decodePhoto: ((AuthorizedPhotoEntry) -> DecodedFrame?)? = null
+        decodePhoto: ((AuthorizedPhotoEntry) -> DecodedFrame?)? = null,
+        startMs: Long? = null,
+        diagnosticFileOverride: File? = null,
+        clockMs: () -> Long = { SystemClock.elapsedRealtime() }
     ): Whole1Summary {
-        val startMs = SystemClock.elapsedRealtime()
+        currentCoroutineContext().ensureActive()
+        val effectiveStartMs = startMs ?: clockMs()
+        if (!grantStillCurrent()) return Whole1Metrics.empty("grant_changed")
+        if (clockMs() - effectiveStartMs >= timeBudgetMs) {
+            return Whole1Metrics.empty("time_budget_${timeBudgetMs / 1000L}s")
+        }
+
+        val diagnosticStore = Whole1DiagnosticStore(diagnosticFileOverride ?: diagnosticFile(context))
         val poseCropper: AttirePoseCropper
         val embedder: SiglipImageEmbedder
         try {
             poseCropper = AttirePoseCropper.open(context)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Throwable) {
-            return Whole1Metrics.empty(
+            val stopReason =
                 "model_load_failed:blazepose:${error.javaClass.simpleName}:${error.message ?: "no_message"}"
+            logWarning("whole1 blazepose load failed; full record=${Whole1DiagnosticStore.DISPLAY_PATH}", error)
+            val persisted = diagnosticStore.write(
+                timestampUtc = Instant.now().toString(),
+                stage = "model_load:blazepose",
+                stopReason = stopReason,
+                state = mapOf(
+                    "sampled_pairs" to sampled.size,
+                    "elapsed_ms" to (clockMs() - effectiveStartMs),
+                    "time_budget_ms" to timeBudgetMs
+                ),
+                failures = listOf(Whole1FailureEntry.fromThrowable("model_load:blazepose", error))
+            )
+            return Whole1Metrics.empty(
+                stopReason = stopReason,
+                fullRecordRef = if (persisted) Whole1DiagnosticStore.DISPLAY_PATH else null
             )
         }
         try {
             embedder = SiglipImageEmbedder.open(context)
+        } catch (cancelled: CancellationException) {
+            runCatching { poseCropper.close() }
+            throw cancelled
         } catch (error: Throwable) {
             runCatching { poseCropper.close() }
-            return Whole1Metrics.empty(
+            val stopReason =
                 "model_load_failed:siglip2:${error.javaClass.simpleName}:${error.message ?: "no_message"}"
+            logWarning("whole1 siglip2 load failed; full record=${Whole1DiagnosticStore.DISPLAY_PATH}", error)
+            val persisted = diagnosticStore.write(
+                timestampUtc = Instant.now().toString(),
+                stage = "model_load:siglip2",
+                stopReason = stopReason,
+                state = mapOf(
+                    "sampled_pairs" to sampled.size,
+                    "elapsed_ms" to (clockMs() - effectiveStartMs),
+                    "time_budget_ms" to timeBudgetMs
+                ),
+                failures = listOf(Whole1FailureEntry.fromThrowable("model_load:siglip2", error))
+            )
+            return Whole1Metrics.empty(
+                stopReason = stopReason,
+                fullRecordRef = if (persisted) Whole1DiagnosticStore.DISPLAY_PATH else null
             )
         }
 
         val evaluator = AttirePhotoEvaluator(poseCropper, embedder)
+        return try {
+            evaluateSampledPairsCore(
+                sampled = sampled,
+                photoByKey = photoByKey,
+                grantStillCurrent = grantStillCurrent,
+                timeBudgetMs = timeBudgetMs,
+                startMs = effectiveStartMs,
+                clockMs = clockMs,
+                decodePhoto = { entry ->
+                    if (decodePhoto != null) decodePhoto(entry)
+                    else decodePhotoFromUri(context, entry.uri)
+                },
+                evaluatePhoto = { frame, inputs ->
+                    evaluator.evaluatePhoto(frame.argb, frame.width, frame.height, inputs)
+                },
+                diagnosticStore = diagnosticStore,
+                logFailure = ::logWarning
+            )
+        } finally {
+            runCatching { embedder.close() }
+            runCatching { poseCropper.close() }
+        }
+    }
+
+    /**
+     * Pure Kotlin pair-evaluation loop with per-photo caching, shared budget/cancellation checks,
+     * and full raw failure retention (partial and total decode/evaluation failures).
+     */
+    internal suspend fun evaluateSampledPairsCore(
+        sampled: List<SampledFacePair>,
+        photoByKey: Map<String, AuthorizedPhotoEntry>,
+        grantStillCurrent: () -> Boolean,
+        timeBudgetMs: Long = DEFAULT_TIME_BUDGET_MS,
+        startMs: Long = 0L,
+        clockMs: () -> Long,
+        decodePhoto: (AuthorizedPhotoEntry) -> DecodedFrame?,
+        evaluatePhoto: (DecodedFrame, List<AttirePhotoFaceInput>) -> List<AttirePhotoFaceResult>,
+        diagnosticStore: Whole1DiagnosticStore? = null,
+        logFailure: (String, Throwable?) -> Unit = ::logWarning
+    ): Whole1Summary {
+        val coroutineContext = currentCoroutineContext()
         val featuresByFace = HashMap<String, AttireFaceFeature>()
-        val failedMedia = HashSet<String>()
+        val failedMedia = LinkedHashSet<String>()
+        val failureRecords = ArrayList<Whole1FailureEntry>()
         val s1Ms = ArrayList<Double>()
         val s2Ms = ArrayList<Double>()
         val s3Ms = ArrayList<Double>()
         var cropBFound = 0
         var cropBTotal = 0
         var stopReason = "ok"
-        var decodeErrors = 0
-        var lastDecodeError: String? = null
+        var skippedPairsFromFailures = 0
+        var fatalVmError = false
 
         // Pre-group needed faces per photo so each photo is decoded and run through the detector once.
         val facesByMedia = HashMap<String, LinkedHashMap<String, ConfirmedFaceCandidate>>()
@@ -390,25 +576,45 @@ object Whole1DiagnosticsRunner {
             val needed = facesByMedia[mediaKey] ?: return false
             if (needed.keys.all { it in featuresByFace }) return true
             val entry = photoByKey[mediaKey] ?: run {
+                val failure = Whole1FailureEntry.fromReason(
+                    stage = "missing_authorized_photo",
+                    reason = "authorized photo entry missing for sampled face"
+                )
+                failureRecords += failure
+                logFailure("whole1 missing authorized photo entry (#${failureRecords.size})", null)
                 failedMedia += mediaKey
                 return false
             }
             val frame = try {
-                if (decodePhoto != null) decodePhoto(entry)
-                else decodePhotoFromUri(context, entry.uri)
+                decodePhoto(entry)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Throwable) {
-                decodeErrors++
-                lastDecodeError = "${error.javaClass.simpleName}:${error.message ?: "no_message"}"
+                failureRecords += Whole1FailureEntry.fromThrowable("decode_photo", error)
+                logFailure("whole1 photo decode failed (#${failureRecords.size})", error)
                 failedMedia += mediaKey
+                if (error is VirtualMachineError) fatalVmError = true
                 return false
             } ?: run {
+                failureRecords += Whole1FailureEntry.fromReason("decode_photo_null", "decoder returned null frame")
+                logFailure("whole1 photo decode returned null frame (#${failureRecords.size})", null)
                 failedMedia += mediaKey
                 return false
             }
             val inputs = needed.values.map { f ->
                 AttirePhotoFaceInput(f.faceUid, f.moment, f.box)
             }
-            val results = evaluator.evaluatePhoto(frame.argb, frame.width, frame.height, inputs)
+            val results = try {
+                evaluatePhoto(frame, inputs)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                failureRecords += Whole1FailureEntry.fromThrowable("evaluate_photo", error)
+                logFailure("whole1 photo evaluation failed (#${failureRecords.size})", error)
+                failedMedia += mediaKey
+                if (error is VirtualMachineError) fatalVmError = true
+                return false
+            }
             for (r in results) {
                 featuresByFace[r.faceUid] = r.feature
                 r.s1Ms?.let { s1Ms += it }
@@ -421,52 +627,95 @@ object Whole1DiagnosticsRunner {
         }
 
         val observations = ArrayList<Whole1PairObservation>(sampled.size)
-        try {
-            for (pair in sampled) {
-                currentCoroutineContext().ensureActive()
-                if (!grantStillCurrent()) {
-                    return Whole1Metrics.empty("grant_changed")
-                }
-                if (SystemClock.elapsedRealtime() - startMs >= timeBudgetMs) {
-                    stopReason = "time_budget_${timeBudgetMs / 1000L}s"
-                    break
-                }
-                ensurePhotoEvaluated(pair.first.mediaKey)
-                if (SystemClock.elapsedRealtime() - startMs >= timeBudgetMs) {
-                    stopReason = "time_budget_${timeBudgetMs / 1000L}s"
-                    break
-                }
-                ensurePhotoEvaluated(pair.second.mediaKey)
-
-                val fa = featuresByFace[pair.first.faceUid] ?: continue
-                val fb = featuresByFace[pair.second.faceUid] ?: continue
-                val s1Score = if (fa.s1Histogram != null && fb.s1Histogram != null) {
-                    AttireHistogramExtractor.similarity(fa.s1Histogram, fb.s1Histogram)
-                } else null
-                val s2Score = if (fa.s2Raw() != null && fb.s2Raw() != null) {
-                    AttireCosine.cosine(fa.s2Raw()!!, fb.s2Raw()!!)
-                } else null
-                val s3Score = if (fa.s3Raw() != null && fb.s3Raw() != null) {
-                    AttireCosine.cosine(fa.s3Raw()!!, fb.s3Raw()!!)
-                } else null
-                observations += Whole1PairObservation(
-                    positive = pair.positive,
-                    hardPositive = pair.hardPositive,
-                    s1 = s1Score,
-                    s2 = s2Score,
-                    s3 = s3Score
-                )
+        for (pair in sampled) {
+            coroutineContext.ensureActive()
+            if (!grantStillCurrent()) {
+                return Whole1Metrics.empty("grant_changed")
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } finally {
-            runCatching { embedder.close() }
-            runCatching { poseCropper.close() }
+            if (clockMs() - startMs >= timeBudgetMs) {
+                stopReason = "time_budget_${timeBudgetMs / 1000L}s"
+                break
+            }
+            ensurePhotoEvaluated(pair.first.mediaKey)
+            if (fatalVmError) {
+                stopReason = "fatal_vm_error"
+                break
+            }
+            if (clockMs() - startMs >= timeBudgetMs) {
+                stopReason = "time_budget_${timeBudgetMs / 1000L}s"
+                break
+            }
+            ensurePhotoEvaluated(pair.second.mediaKey)
+            if (fatalVmError) {
+                stopReason = "fatal_vm_error"
+                break
+            }
+
+            val fa = featuresByFace[pair.first.faceUid]
+            val fb = featuresByFace[pair.second.faceUid]
+            if (fa == null || fb == null) {
+                if (pair.first.mediaKey in failedMedia || pair.second.mediaKey in failedMedia) {
+                    skippedPairsFromFailures++
+                }
+                continue
+            }
+            val s1Score = if (fa.s1Histogram != null && fb.s1Histogram != null) {
+                AttireHistogramExtractor.similarity(fa.s1Histogram, fb.s1Histogram)
+            } else null
+            val s2Score = if (fa.s2Raw() != null && fb.s2Raw() != null) {
+                AttireCosine.cosine(fa.s2Raw()!!, fb.s2Raw()!!)
+            } else null
+            val s3Score = if (fa.s3Raw() != null && fb.s3Raw() != null) {
+                AttireCosine.cosine(fa.s3Raw()!!, fb.s3Raw()!!)
+            } else null
+            observations += Whole1PairObservation(
+                positive = pair.positive,
+                hardPositive = pair.hardPositive,
+                s1 = s1Score,
+                s2 = s2Score,
+                s3 = s3Score
+            )
         }
 
-        if (observations.isEmpty() && stopReason == "ok" && decodeErrors > 0) {
-            stopReason = "decode_failed_${decodeErrors}:${lastDecodeError ?: "no_frames"}"
+        var fullRecordRef: String? = null
+        if (failureRecords.isNotEmpty()) {
+            val distinctReasons = failureRecords
+                .map { entry ->
+                    val shortClass = entry.exceptionClass.substringAfterLast('.')
+                    if (shortClass == "none") "${entry.stage}:${entry.message}"
+                    else "${entry.stage}:$shortClass:${entry.message}"
+                }
+                .distinct()
+                .joinToString(" | ")
+            val detail = "photos=${failedMedia.size},errors=${failureRecords.size}," +
+                "skipped_pairs=$skippedPairsFromFailures:$distinctReasons"
+            stopReason = when {
+                stopReason == "ok" && observations.isEmpty() -> "decode_failed($detail)"
+                stopReason == "ok" -> "partial_decode_failures($detail)"
+                else -> "$stopReason;partial_decode_failures($detail)"
+            }
+            if (diagnosticStore != null) {
+                val persisted = diagnosticStore.write(
+                    timestampUtc = Instant.now().toString(),
+                    stage = if (observations.isEmpty()) "decode_failed" else "partial_decode_failures",
+                    stopReason = stopReason,
+                    state = mapOf(
+                        "sampled_pairs" to sampled.size,
+                        "observations" to observations.size,
+                        "failed_photos" to failedMedia.size,
+                        "failure_count" to failureRecords.size,
+                        "skipped_pairs" to skippedPairsFromFailures,
+                        "crop_b_found" to cropBFound,
+                        "crop_b_total" to cropBTotal,
+                        "elapsed_ms" to (clockMs() - startMs),
+                        "time_budget_ms" to timeBudgetMs
+                    ),
+                    failures = failureRecords
+                )
+                if (persisted) fullRecordRef = Whole1DiagnosticStore.DISPLAY_PATH
+            }
         }
+
         return Whole1Metrics.summarize(
             observations = observations,
             s1Ms = s1Ms,
@@ -474,7 +723,8 @@ object Whole1DiagnosticsRunner {
             s3Ms = s3Ms,
             cropBFound = cropBFound,
             cropBTotal = cropBTotal,
-            stopReason = stopReason
+            stopReason = stopReason,
+            fullRecordRef = fullRecordRef
         )
     }
 
@@ -486,6 +736,12 @@ object Whole1DiagnosticsRunner {
     )
 
     internal class DecodedFrame(val argb: IntArray, val width: Int, val height: Int)
+
+    private class ReadConfirmedResult(
+        val faces: List<ConfirmedFaceCandidate>,
+        val grantChanged: Boolean = false,
+        val budgetExceeded: Boolean = false
+    )
 
     private fun indexAuthorizedPhotos(authorized: List<MediaRecord>): Map<String, AuthorizedPhotoEntry> {
         val map = HashMap<String, AuthorizedPhotoEntry>()
@@ -509,14 +765,22 @@ object Whole1DiagnosticsRunner {
     /**
      * Reads confirmed faces strictly read-only from `atlas_face_discovery.db`.
      * Queries `people_confirmed` ONLY (never auto-added `people_matched`), matching active
-     * embedder version and current authorized photo revisions.
+     * embedder version and current authorized photo revisions, while checking cooperative
+     * cancellation, grant validity, and the shared time budget.
      */
     private fun readConfirmedFacesReadOnly(
         dbFile: File,
-        photoByKey: Map<String, AuthorizedPhotoEntry>
-    ): List<ConfirmedFaceCandidate> {
+        photoByKey: Map<String, AuthorizedPhotoEntry>,
+        checkCancelled: () -> Unit,
+        isDeadlineExceeded: () -> Boolean,
+        grantStillCurrent: () -> Boolean
+    ): ReadConfirmedResult {
         val db = SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY)
         db.use {
+            checkCancelled()
+            if (!grantStillCurrent()) return ReadConfirmedResult(emptyList(), grantChanged = true)
+            if (isDeadlineExceeded()) return ReadConfirmedResult(emptyList(), budgetExceeded = true)
+
             val activeModel = db.rawQuery(
                 "SELECT embedder_version FROM control WHERE singleton=1", null
             ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null }
@@ -536,8 +800,14 @@ object Whole1DiagnosticsRunner {
             }
             val args = if (activeModel != null) arrayOf(activeModel) else null
             val out = ArrayList<ConfirmedFaceCandidate>()
+            var rowsRead = 0
             db.rawQuery(sql, args).use { c ->
                 while (c.moveToNext()) {
+                    if (rowsRead++ % DB_POLL_INTERVAL == 0) {
+                        checkCancelled()
+                        if (!grantStillCurrent()) return ReadConfirmedResult(emptyList(), grantChanged = true)
+                        if (isDeadlineExceeded()) return ReadConfirmedResult(out, budgetExceeded = true)
+                    }
                     val mediaKey = c.getString(2)
                     val revision = c.getString(8)
                     val photo = photoByKey[mediaKey] ?: continue
@@ -560,7 +830,7 @@ object Whole1DiagnosticsRunner {
                     )
                 }
             }
-            return out
+            return ReadConfirmedResult(out)
         }
     }
 
