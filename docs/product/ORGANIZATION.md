@@ -165,7 +165,7 @@ ORG-2 as built (first part, `featurecollections/AlbumsModel.kt`, `AlbumsUi.kt`, 
 - Album page: the normal grid, scoped by membership, with the count in words and "N photos are not on this phone" in the subtitle. More: Select, Rename album, Delete album ("Photos stay on your phone"). Inside an album the pill's direct action is Remove.
 - Every change writes ledger rows only and says so in the one message line, with an exact Undo (Add undoes only what it added; Remove restores the original times; Delete restores the album and its members). No dialog.
 - Proof: the emulator journey asserts the MediaStore row count and total bytes are unchanged after Add, Remove, Undo, Delete and Undo.
-- Still to come in ORG-2b: Add to album in the viewer's More, and "In albums" in Details (both in the viewer, which other open work is changing now).
+- Viewer (ORG-2b): More starts with Add to album whenever the QUICK-1 policy offers it for a library photo or video. It opens the same sheet with the albums only (Move and Copy to folder stay on the selection), and the message line with Undo shows above the filmstrip. Details gets one "In albums" row, absent when the item is in no album, with each album's name as tappable text; a name opens that album as a layer above the viewer, so Back returns to the same photo. Proof: the viewer journey asserts the MediaStore rows and bytes are unchanged after each Add.
 
 ## 7. Open owner choices
 
