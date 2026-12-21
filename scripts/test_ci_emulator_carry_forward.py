@@ -244,6 +244,15 @@ class SourceTest(unittest.TestCase):
         self.assertEqual(carry.top_level("package a.b;\nimport x.Y;\npublic final class JTest {\n}\n", "J.java"),
                          ("a.b", [("class", "JTest", False)]))
 
+    def test_every_android_test_source_in_the_repository_parses(self):
+        # A source the parser cannot read would force the full suite for every change to it.
+        root = Path(__file__).resolve().parent.parent / "app/src/androidTest"
+        sources = sorted(root.rglob("*.kt")) + sorted(root.rglob("*.java"))
+        self.assertTrue(sources)
+        for path in sources:
+            with self.subTest(path=str(path)):
+                carry.top_level(path.read_text(), str(path))
+
     def test_unrecognized_top_level_code_fails_closed(self):
         with self.assertRaisesRegex(ValueError, "unrecognized top-level code"):
             carry.top_level("package a\nwhat ever\n", "W.kt")

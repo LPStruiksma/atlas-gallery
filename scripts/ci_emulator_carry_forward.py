@@ -158,7 +158,8 @@ PACKAGE = re.compile(r"package\s+([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*;?")
 ANNOTATION = re.compile(r"@[\w.:]+(?:\([^()]*\))?\s*")
 MODIFIERS = {"public", "internal", "private", "protected", "abstract", "open", "final",
              "data", "sealed", "inline", "value", "annotation", "enum", "static", "const",
-             "lateinit", "suspend", "inner", "fun", "expect", "actual", "strictfp"}
+             "lateinit", "suspend", "inner", "fun", "expect", "actual", "strictfp",
+             "tailrec", "operator", "infix", "override", "external", "reified"}
 DECLARATION = re.compile(r"((?:[a-z]+\s+)*)(class|object|interface|fun|val|var|typealias|record)\b\s*"
                          r"(?:<[^>]*>\s*)?(?:[\w.<>?, ]+\.)?([A-Za-z_]\w*)?")
 
