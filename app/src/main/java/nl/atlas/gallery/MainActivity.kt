@@ -3407,36 +3407,24 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
         }.collectLatest { scrolling ->
             if (!scrolling) return@collectLatest
-            // Adaptive refresh can change between scrolls without a recomposition.
-            val scrollFrameBudgetMs = 1000.0 /
-                (scrollView.display?.refreshRate?.toDouble()?.takeIf { it > 0.0 } ?: 60.0)
-            // A pending withFrameNanos on every frame keeps Compose's test clock
-            // non-idle during a held drag. Choreographer samples the same
-            // display frame timestamps without scheduling Compose animations.
-            val choreographer = android.view.Choreographer.getInstance()
-            var previousFrameNs = 0L
+            // PERF-FLING-2 (#2158): each interval is judged against the app's own
+            // vsync period (frame timelines), not the panel's top rate; the
+            // scroll's blocking GC and named frame-path parts are kept too.
             val usageAction = usageScrollAction(tab, personFilter != null, album != null)
-            val callback = object : android.view.Choreographer.FrameCallback {
-                override fun doFrame(frameTimeNanos: Long) {
-                    if (previousFrameNs != 0L && frameTimeNanos > previousFrameNs) {
-                        val frameMs = (frameTimeNanos - previousFrameNs) / 1_000_000.0
-                        // Usage counts only the grid actually scrolled (#119: A2 Pictures, A10 person).
-                        PerformanceSession.recordGridFrame(frameMs, scrollFrameBudgetMs,
-                            usageA2 = usageAction == UsageAction.A2, person = usageAction == UsageAction.A10)
-                        if (usageAction == UsageAction.A10) {
-                            UsageRecorder.scrollFrame(10, frameMs, gridFrameOverBudget(frameMs, scrollFrameBudgetMs))
-                        }
-                    }
-                    previousFrameNs = frameTimeNanos
-                    choreographer.postFrameCallback(this)
+            val counter = nl.atlas.gallery.featureperf.GridScrollFrameCounter({ scrollView.display }) { frameMs, budgetMs ->
+                // Usage counts only the grid actually scrolled (#119: A2 Pictures, A10 person).
+                PerformanceSession.recordGridFrame(frameMs, budgetMs,
+                    usageA2 = usageAction == UsageAction.A2, person = usageAction == UsageAction.A10)
+                if (usageAction == UsageAction.A10) {
+                    UsageRecorder.scrollFrame(10, frameMs, gridFrameOverBudget(frameMs, budgetMs))
                 }
             }
             android.os.Trace.beginSection("atlas_grid_scroll")
             try {
-                choreographer.postFrameCallback(callback)
+                counter.start()
                 kotlinx.coroutines.awaitCancellation()
             } finally {
-                choreographer.removeFrameCallback(callback)
+                PerformanceSession.recordGridScrollCost(counter.stop())
                 android.os.Trace.endSection()
                 PerformanceSession.scrollEnded()
             }

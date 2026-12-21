@@ -5,8 +5,13 @@ import kotlin.math.ceil
 
 // Choreographer timestamps have whole-nanosecond precision. At 120 Hz a single
 // refresh can take either 8,333,333 or 8,333,334 ns. Count both as one refresh.
+// #2158: a real panel's vsync timestamps also jitter by tens of microseconds, so
+// an interval counts as a missed refresh only past 1.2 budgets (a missed vsync is
+// at least 2 budgets).
 internal fun gridFrameOverBudget(frameMs: Double, budgetMs: Double): Boolean =
-    frameMs > ceil(budgetMs * 1_000_000.0) / 1_000_000.0
+    frameMs > maxOf(ceil(budgetMs * 1_000_000.0) / 1_000_000.0, budgetMs * GRID_FRAME_JITTER)
+
+private const val GRID_FRAME_JITTER = 1.2
 
 /**
  * Numeric-only performance samples. No IDs, paths, URIs, names, file access or
@@ -42,7 +47,9 @@ class PerformanceAggregates(
         val max: Double? = null
     )
     private val keys = setOf("cold_start_ms", "warm_resume_ms", "viewer_ms", "grid_frame_ms",
-        "grid_frame_over_budget",
+        "grid_frame_over_budget", "grid_frame_budget_ms",
+        // PERF-FLING-2 (#2158): per scroll, blocking GC and named frame-path totals.
+        "grid_scroll_gc_ms", "grid_scroll_tile_ms", "grid_scroll_header_ms",
         "face_photos_min", "visual_photos_min", "heap_fraction") +
         (1..22).map { "action_a${it}_ms" } + SWAP_KEYS + ScenePhaseTimings.KEYS
     private class Ring(capacity: Int) {
@@ -132,6 +139,7 @@ class PerformanceAggregates(
             !budgetMs.isFinite() || budgetMs <= 0.0) return false
         appendLocked("grid_frame_ms", frameMs)
         appendLocked("grid_frame_over_budget", if (gridFrameOverBudget(frameMs, budgetMs)) 1.0 else 0.0)
+        appendLocked("grid_frame_budget_ms", budgetMs)
         appendLocked("action_a2_ms", frameMs)
         if (person) appendLocked("action_a10_ms", frameMs)
         return true
@@ -198,7 +206,8 @@ class PerformanceAggregates(
          */
         val SWAP_KEYS = listOf("swap_people_ms", "swap_refs_ms", "swap_target_ms",
             "swap_first_version_ms", "swap_version_ms")
-        private val FRAME_KEYS = setOf("grid_frame_ms", "grid_frame_over_budget", "action_a2_ms", "action_a10_ms")
+        private val FRAME_KEYS = setOf("grid_frame_ms", "grid_frame_over_budget", "grid_frame_budget_ms",
+            "action_a2_ms", "action_a10_ms")
         /** Non-frame metrics retain periodic saves; frame metrics flush at scroll end/pause. */
         const val SAVE_EVERY = 16
     }
@@ -343,6 +352,16 @@ internal object PerformanceSession {
         val elapsed = android.os.SystemClock.elapsedRealtimeNanos() - beganNs
         if (elapsed <= 0L) return false
         return recordActionMs(action, elapsed / 1_000_000.0)
+    }
+
+    /**
+     * PERF-FLING-2 (#2158): one finished grid scroll's blocking GC time and the
+     * time its tiles and date headers took to compose. Milliseconds only.
+     */
+    fun recordGridScrollCost(cost: nl.atlas.gallery.featureperf.GridScrollCost) {
+        cost.blockingGcMs?.let { aggregate.record("grid_scroll_gc_ms", it.toDouble()) }
+        if (cost.path.tiles > 0) aggregate.record("grid_scroll_tile_ms", cost.path.tileMs)
+        if (cost.path.headers > 0) aggregate.record("grid_scroll_header_ms", cost.path.headerMs)
     }
 
     /** Only while a grid is actively scrolling; consecutive Compose/Choreographer frames. */
