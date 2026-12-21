@@ -13,7 +13,7 @@ test('only active Story playback hides ordinary slab navigation while retaining 
     'Only a live Story player (not its grid or after close) hides the Scaffold bottomBar');
   assert.match(scaffold, /if \(photosSelection != null\) \{/,
     'the existing selection bar remains available outside Stories');
-  assert.match(scaffold, /\} else \{\s*AtlasGalleryNavigation\(/,
+  assert.match(scaffold, /\} else if \(!\(trashOpen && trashOwnBar && tab == 1\)\) \{(?:\s|\/\/[^\n]*\n)*AtlasGalleryNavigation\(/,
     'the ordinary slab must retain its original branch');
 });
 
