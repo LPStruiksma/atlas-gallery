@@ -301,6 +301,8 @@ internal fun AtlasSettingsScreen(
                     actions.forEach { SettingsMetricRow(it) }
                     remember(performanceReadVersion) { PerformanceReport.swap(performance) }
                         .forEach { SettingsMetricRow(it) }
+                    remember(performanceReadVersion) { PerformanceReport.gridScroll(performance) }
+                        .forEach { SettingsMetricRow(it) }
                 }
                 SettingsActionRow("Diagnostics", "atlas-settings-diagnostics", onDiagnostics)
                 SettingsActionRow("Last crash", "atlas-settings-last-crash",
