@@ -6,6 +6,9 @@ import android.net.Uri
 import android.view.View
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import nl.atlas.gallery.featureeditor.ui.AtlasEditorHost
+import nl.atlas.gallery.featureeditor.ui.EditorExit
+import nl.atlas.gallery.featureeditor.ui.editorOpenStart
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.core.spring
@@ -213,12 +216,23 @@ internal fun GalleryViewer(
     onOpenDetailsFolder: ((MediaRecord) -> Unit)? = null,
     /** #1653 rev 2: the Details date headline opens that day (library viewers only). */
     onOpenDetailsDay: ((MediaRecord) -> Unit)? = null,
+    onFileRenamed: ((MediaRecord, String) -> Unit)? = null,
     /** SAME-SPOT (#1774): earlier visits at this photo's spot; null hides it. */
     sameSpot: ViewerSameSpot? = null,
     /** SAME-SPOT (#1774): a quiet two-line label beside Back ("Same spot", "August 2019"). */
     topLabel: ((MediaRecord) -> Pair<String, String>?)? = null,
+    /** TIPS-1 (#1650): a real, completed viewer gesture; the tip store never infers one. */
+    onGesturePerformed: ((GestureTips.Kind) -> Unit)? = null,
+    /** TIPS-1 (#1650): the contextual tip, drawn above the viewer's action slab while the chrome shows. */
+    tipOverlay: (@Composable (Modifier) -> Unit)? = null,
     // ROT-1 (#1192): video positions and play intent kept across a rotation.
     rotationPlayback: ViewerRotationPlayback? = null,
+    /** ORG-2 (#1568): More → Add to album and Details "In albums"; null hides both. */
+    albums: ViewerAlbums? = null,
+    // EDIT-4 (#634): Atlas Editor saved a copy or changed a photo; the host rescans.
+    onLibraryChanged: (() -> Unit)? = null,
+    // VIDEO-AUTO (#1652): Settings → "Play videos automatically"; null keeps tap-to-play.
+    videoAutoplay: ViewerVideoAutoplay? = null,
     /** Recreated MainActivity's retained Details sheet, never a saved-instance state. */
     restoredDetailsOpen: Boolean = false,
     onDetailsOpenChanged: ((Boolean) -> Unit)? = null,
@@ -229,13 +243,19 @@ internal fun GalleryViewer(
     // Favourite results outlive a remount (a Trash rebuilds the list), keyed by URI,
     // until the next library refresh brings fresh isFavorite values.
     val favouriteOverrides = remember { mutableStateMapOf<String, Boolean>() }
+    // VIDEO-AUTO (#1652): the last settled page, kept across an Activity
+    // recreation by every host (main, Details-layer and external viewers), so a
+    // restored viewer never treats its entry page as a new autoplay activation.
+    // An index, never a content URI, enters saved state.
+    val autoplayActivatedPage = rememberSaveable { mutableIntStateOf(VIEWER_NO_AUTOPLAY_PAGE) }
     key(CatalogSourceKey(items), startUri) {
         GalleryViewerSnapshot(items, startUri, timingProbe, onEdit, onAiEdit, onPrint, onExitSettledUri,
             faceSearch, faceHighlights, findSimilar, videoStartPositions, onTrashed,
             favouriteOverrides, photoPeople, swapPerson, access, onHideToggle, hiddenMode, motionProbe,
             onPrepareSettledUri, returnRevealUri, onCommitGestureFrame, onViewerTimingUpdated,
-            onFocusedUriChanged, onOpenDetailsFolder, onOpenDetailsDay, sameSpot, topLabel,
-            rotationPlayback, restoredDetailsOpen, onDetailsOpenChanged, onBack)
+            onFocusedUriChanged, onOpenDetailsFolder, onOpenDetailsDay, onFileRenamed, sameSpot, topLabel,
+            rotationPlayback, albums, onLibraryChanged, videoAutoplay, autoplayActivatedPage, onGesturePerformed, tipOverlay,
+            restoredDetailsOpen, onDetailsOpenChanged, onBack)
     }
 }
 
@@ -267,9 +287,16 @@ private fun GalleryViewerSnapshot(
     onFocusedUriChanged: ((String) -> Unit)?,
     onOpenDetailsFolder: ((MediaRecord) -> Unit)?,
     onOpenDetailsDay: ((MediaRecord) -> Unit)?,
+    onFileRenamed: ((MediaRecord, String) -> Unit)?,
     sameSpot: ViewerSameSpot?,
     topLabel: ((MediaRecord) -> Pair<String, String>?)?,
     rotationPlayback: ViewerRotationPlayback?,
+    albums: ViewerAlbums?,
+    onLibraryChanged: (() -> Unit)?,
+    videoAutoplay: ViewerVideoAutoplay?,
+    autoplayActivatedPage: MutableIntState,
+    onGesturePerformed: ((GestureTips.Kind) -> Unit)?,
+    tipOverlay: (@Composable (Modifier) -> Unit)?,
     restoredDetailsOpen: Boolean,
     onDetailsOpenChanged: ((Boolean) -> Unit)?,
     onBack: () -> Unit
@@ -344,20 +371,20 @@ private fun GalleryViewerSnapshot(
     // off composition on first settled video landing and released on close or ON_STOP.
     // VIDEO-V2 (#961): links the bound player to the filmstrip scrubber.
     val videoScrubBridge = remember(CatalogSourceKey(items)) { ViewerVideoScrubBridge() }
-    val frameSaveScope = rememberCoroutineScope()
+    val latestGesturePerformed by rememberUpdatedState(onGesturePerformed)
+    SideEffect {
+        videoScrubBridge.onScrubMoved = { latestGesturePerformed?.invoke(GestureTips.Kind.VIDEO_SCRUB) }
+    }
+    val userEdits = LocalUserEdits.current
     var frameSaveBusy by remember { mutableStateOf(false) }
     // VIDEO-V3 (#961): Save frame. Off main; the full reason on failure.
     fun saveVideoFrame(media: MediaRecord, positionMs: Long) {
         if (frameSaveBusy) return
         frameSaveBusy = true
-        frameSaveScope.launch {
-            val result = try {
-                withContext(Dispatchers.IO) {
-                    saveViewerVideoFrame(context.applicationContext, media, positionMs)
-                }
-            } finally {
-                frameSaveBusy = false
-            }
+        userEdits.submit("Save video frame", {
+            saveViewerVideoFrame(context.applicationContext, media, positionMs)
+        }, completed = { result ->
+            frameSaveBusy = false
             val text = when (result) {
                 is ViewerSavedFrame.Saved ->
                     "Frame saved · ${result.width} × ${result.height}"
@@ -367,8 +394,10 @@ private fun GalleryViewerSnapshot(
                     "Couldn't save the frame: ${result.reason()}"
                 }
             }
-            Toast.makeText(context, text, Toast.LENGTH_LONG).show()
-        }
+            // The viewer draws above the scaffold's result host, so a Toast is the only message visible here (and after Back).
+            Toast.makeText(context.applicationContext, text, Toast.LENGTH_LONG).show()
+        }, failed = { frameSaveBusy = false })
+
     }
     val videoPlayerHost = remember(CatalogSourceKey(items)) {
         createAndroidViewerVideoPlayerHost(context.applicationContext, videoTimingProbe)
@@ -407,6 +436,28 @@ private fun GalleryViewerSnapshot(
     // Gesture callbacks read the holder directly; composition observes only
     // whether the pager is allowed to scroll, not every pinch-frame scale.
     val currentZoom = remember { mutableFloatStateOf(1f) }
+    // VIDEO-AUTO (#1652): each new settled page is one activation; an armed
+    // video page starts once its player has loaded, then is disarmed. Closing
+    // Details or returning from the background is not a new activation.
+    var videoAutoplayPage by remember(CatalogSourceKey(items)) {
+        mutableIntStateOf(VIEWER_NO_AUTOPLAY_PAGE)
+    }
+    val latestVideoAutoplay by rememberUpdatedState(videoAutoplay)
+    LaunchedEffect(pagerState) {
+        val rotationRestored = rotationPlayback?.takeRestoredEntry() == true
+        val restoredEntry = rotationRestored ||
+            autoplayActivatedPage.intValue != VIEWER_NO_AUTOPLAY_PAGE
+        var previousSettled = VIEWER_NO_AUTOPLAY_PAGE
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            val newActivation = page != previousSettled
+            videoAutoplayPage = viewerVideoAutoplayArm(previousSettled, page, videoAutoplayPage,
+                enabled = newActivation && latestVideoAutoplay?.enabled() == true &&
+                    latestItemsState.value.getOrNull(page)?.isVideo == true,
+                access = access, restoredEntry = restoredEntry)
+            previousSettled = page
+            autoplayActivatedPage.intValue = page
+        }
+    }
     val zoomAllowsPaging by remember { derivedStateOf { currentZoom.floatValue <= 1.01f } }
     val bodyProbe = LocalViewerBodyRecompositionProbe.current
     // Test-only legacy arm restores the old composition subscription on the same head.
@@ -470,6 +521,10 @@ private fun GalleryViewerSnapshot(
     imageActionError?.let { error ->
         ViewerImageActionErrorDialog(error) { imageActionError = null }
     }
+    // EDIT-4 (#634): the photo open in Atlas Editor (drawn over the viewer) and its tap time.
+    // Saveable: a rotation or other activity recreation keeps the editor open (#2000 review).
+    var atlasEditorUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var atlasEditorTapNs by rememberSaveable { mutableLongStateOf(0L) }
     // Pending consent requests survive activity recreation while Android's dialog is open.
     var pendingFavouriteUri by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingFavouriteValue by rememberSaveable { mutableStateOf(false) }
@@ -481,6 +536,8 @@ private fun GalleryViewerSnapshot(
         if (result.resultCode == android.app.Activity.RESULT_OK && uri != null)
             favouriteOverrides[uri] = pendingFavouriteValue
     }
+    val renameController = rememberViewerFileRename(items, access, onFileRenamed)
+
     var pendingTrashUri by rememberSaveable { mutableStateOf<String?>(null) }
     val latestTrashed by rememberUpdatedState(onTrashed)
     val trashLauncher = rememberLauncherForActivityResult(
@@ -715,6 +772,9 @@ private fun GalleryViewerSnapshot(
     }
     // Samsung hides the status and navigation bars together with its chrome.
     ViewerSystemBars(visible = chromeVisible)
+    // FLOW-6 (#1938): the window already has the format a video surface
+    // needs, so mounting the player never relayouts it into a black frame.
+    ViewerVideoWindowFormat()
     // BENCH-1 (#572): window HDR only while the focused photo's current
     // revision proved a gain map and no filmstrip scrub preview covers it.
     // Read inside the HDR effect's own scope (a lambda), never here, so a
@@ -819,6 +879,12 @@ private fun GalleryViewerSnapshot(
             if (!open) detailsShownMedia = null
         }
     }
+    /** TIPS-1 (#1650): a drag that really lands open counts as the swipe-up gesture. */
+    fun settleDetailsByDrag(open: Boolean, velocityPerSecond: Float) {
+        val wasOpen = detailsShownMedia != null && detailsProgress.floatValue >= 1f
+        settleDetails(open, velocityPerSecond)
+        if (open && !wasOpen && access.details) onGesturePerformed?.invoke(GestureTips.Kind.VIEWER_DETAILS)
+    }
     fun openDetails() {
         if (!access.details) return
         detailsShownMedia = items[viewerVisibleActionIndex(scrubOverlayState.value,
@@ -859,7 +925,7 @@ private fun GalleryViewerSnapshot(
                 val p = detailsProgress.floatValue
                 val panel = detailsPanelPx()
                 if (p >= 1f || panel <= 0f) return Velocity.Zero
-                settleDetails(viewerDetailsSettleOpen(p, -available.y, panel, detailsFlingPx),
+                settleDetailsByDrag(viewerDetailsSettleOpen(p, -available.y, panel, detailsFlingPx),
                     -available.y / panel)
                 return available
             }
@@ -870,6 +936,7 @@ private fun GalleryViewerSnapshot(
                 flingThresholdPx, currentZoom.floatValue, gateOpen)) {
             recordGestureFrame(viewerDownExitPose(dragOffset.floatValue,
                 viewerHeightPx.intValue.toFloat()))
+            onGesturePerformed?.invoke(GestureTips.Kind.VIEWER_CLOSE)
             returnToGallery()
         } else {
             // Once owned by dismissal, reversing is cancellation, never Details.
@@ -1020,7 +1087,7 @@ private fun GalleryViewerSnapshot(
                         if (released && tracking && detailsGesture) {
                             val velocityUp = -tracker.calculateVelocity().y
                             val panel = viewerDetailsPanelPx(size.height.toFloat())
-                            settleDetails(viewerDetailsSettleOpen(detailsProgress.floatValue,
+                            settleDetailsByDrag(viewerDetailsSettleOpen(detailsProgress.floatValue,
                                 velocityUp, panel, detailsFlingPx),
                                 if (panel > 0f) velocityUp / panel else 0f)
                         } else if (released && tracking) {
@@ -1112,8 +1179,18 @@ private fun GalleryViewerSnapshot(
                     playerHost = videoPlayerHost,
                     scrubBridge = videoScrubBridge,
                     onSaveFrame = { positionMs -> saveVideoFrame(media, positionMs) },
-                    autoPlayOnLoad = rotationPlayback?.autoPlayUri == media.uri,
-                    onAutoPlayConsumed = { rotationPlayback?.consumeAutoPlay(media.uri) }
+                    autoPlayOnLoad = rotationPlayback?.autoPlayUri == media.uri ||
+                        videoAutoplayPage == page,
+                    onAutoPlayConsumed = {
+                        rotationPlayback?.consumeAutoPlay(media.uri)
+                        if (videoAutoplayPage == page) videoAutoplayPage = VIEWER_NO_AUTOPLAY_PAGE
+                    },
+                    autoPlayMayStart = {
+                        viewerVideoAutoplayMayStart(
+                            scrubbing = videoScrubBridge.scrubbing,
+                            zoomed = currentZoom.floatValue > 1.01f,
+                            detailsOpen = detailsMedia != null)
+                    }
                 )
             } else {
                 PhotoPage(media, page, items.size, focused, focused && !rapidlyChanging,
@@ -1126,6 +1203,9 @@ private fun GalleryViewerSnapshot(
                     quickScale = quickScaleOwner,
                     onZoomChanged = { level ->
                         if (focused) currentZoom.floatValue = level
+                    },
+                    onZoomGesturePerformed = {
+                        if (focused) onGesturePerformed?.invoke(GestureTips.Kind.VIEWER_ZOOM)
                     },
                     onToggleChrome = {
                         if (detailsShownMedia != null) settleDetails(false)
@@ -1184,6 +1264,22 @@ private fun GalleryViewerSnapshot(
         // lookup or rebuild the pills on every frame. Details resolves the
         // photo the held scrub overlay shows at tap time instead.
         val current = items[pagerState.currentPage.coerceIn(items.indices)]
+        // SHARE-1A (#1123): still photos open "Remove location" before the
+        // chooser; videos keep the existing direct single-item handoff.
+        var shareLocationFor by remember { mutableStateOf<MediaRecord?>(null) }
+        val startShare: (MediaRecord) -> Unit = { media ->
+            if (media.isVideo) {
+                if (ViewerShareHandoff.launch(context, media) != ViewerShareHandoff.Result.STARTED)
+                    Toast.makeText(context, "Sharing unavailable for this item", Toast.LENGTH_SHORT).show()
+            } else shareLocationFor = media
+        }
+        // Bound to the item it was opened for: a different page closes it.
+        LaunchedEffect(current.uri) {
+            if (shareLocationFor?.hasSameUri(current) == false) shareLocationFor = null
+        }
+        shareLocationFor?.takeIf { it.hasSameUri(current) }?.let { pending ->
+            ViewerShareLocationSheet(pending) { shareLocationFor = null }
+        }
         // SAME-SPOT (#1774): earlier visits at this photo's spot, asked off
         // main once the page settles and again whenever more positions are known.
         val sameSpotAnswer by produceState<SameSpotResult?>(null, current.uri, sameSpot) {
@@ -1277,9 +1373,22 @@ private fun GalleryViewerSnapshot(
                 // HIDE-1 (#585): Hide/Unhide for a LIBRARY still; a video shows no Hide.
                 val hideOk = onHideToggle != null && access == ViewerAccess.LIBRARY && !current.isVideo
                 val imageActions by rememberViewerImageActions(current, access, moreOpens)
+                // ORG-2 (#1568) on QUICK-1 (#1799): the shared policy decides whether
+                // Add to album is offered for this item; the ORG-2 brief places it
+                // first in More (More, Add to album, album: three taps). A list
+                // album never copies or moves the file, so photos and videos both qualify.
+                val albumPort = albums
+                val addToAlbumOk = albumPort != null && access == ViewerAccess.LIBRARY &&
+                    mediaActionSet(MediaActionContext(MediaActionPlace.VIEWER,
+                        if (current.isVideo) MediaActionKind.VIDEO else MediaActionKind.PHOTO),
+                        setOf(MediaAction.ADD_TO_ALBUM)).let { set ->
+                        MediaAction.ADD_TO_ALBUM in set.visible + set.more
+                    }
                 // An item or access change closes the menu with no action.
                 LaunchedEffect(current.uri, access) { aiEditMenuOpen = false }
-                if (aiEditOk || printOk || hideOk || imageActions.any) Box {
+                // EDIT-4 (#634): Samsung's editor lives here now that the pencil opens Atlas Editor.
+                val samsungEditOk = onEdit != null && !current.isVideo && PhotoEditorHandoff.eligible(current)
+                if (addToAlbumOk || aiEditOk || samsungEditOk || printOk || hideOk || imageActions.any) Box {
                     IconButton(onClick = { moreOpens++; aiEditMenuOpen = true },
                         modifier = Modifier.size(VIEWER_TARGET).focusRequester(moreFocus)
                             .testTag("atlas-viewer-more")) {
@@ -1299,11 +1408,20 @@ private fun GalleryViewerSnapshot(
                     if (aiEditMenuOpen) {
                         val latestCurrent by rememberUpdatedState(current)
                         val rows = buildList {
+                            if (addToAlbumOk && albumPort != null)
+                                add(ViewerMoreRow("atlas-viewer-add-to-album", "Add to album") {
+                                    aiEditMenuOpen = false; albumPort.onAddToAlbum(latestCurrent) })
                             if (aiEditOk) add(ViewerMoreRow("atlas-viewer-ai-edit", "AI Edit") {
                                 aiEditMenuOpen = false; onAiEdit(current) })
                             if (aiEditOk && swapPort != null && swapOk)
                                 add(ViewerMoreRow("atlas-viewer-swap-person", "Swap person") {
                                     aiEditMenuOpen = false; swapPort.open(current) })
+                            // Today's public ACTION_EDIT handoff, unchanged (SAMSUNG_EDITOR_HANDOFF.md).
+                            if (samsungEditOk && onEdit != null) add(ViewerMoreRow("atlas-viewer-samsung-editor", "Open in Samsung editor") {
+                                aiEditMenuOpen = false
+                                val launched = onEdit(latestCurrent)
+                                editorReturn = editorReturn.launched(latestCurrent.uri, launched)
+                            })
                             if (printOk && onPrint != null) add(ViewerMoreRow("atlas-viewer-print", "Print") {
                                 aiEditMenuOpen = false; onPrint(current) })
                             if (hideOk && onHideToggle != null) add(ViewerMoreRow(
@@ -1356,6 +1474,12 @@ private fun GalleryViewerSnapshot(
             ViewerTopLabel(topLabelText, Modifier.padding(start = 8.dp, top = 4.dp))
         }
         } }
+        // Only while the slab is up and nothing covers the photo: the cue never sits over the image.
+        // Landscape leaves no free band above the slab, so the cue waits for portrait, unspent.
+        if (tipOverlay != null && chromeVisible && !detailsShown && scrubOverlayState.value == null &&
+            !landscapeChrome) {
+            tipOverlay(Modifier.align(Alignment.BottomCenter).padding(bottom = 188.dp))
+        }
         AnimatedVisibility(chromeVisible && !detailsShown, Modifier.align(Alignment.BottomCenter)
             .graphicsLayer { alpha = exitBackdropAlpha() },
             enter = CHROME_ENTER, exit = CHROME_EXIT) { BoxWithConstraints(
@@ -1619,26 +1743,20 @@ private fun GalleryViewerSnapshot(
                             tint = AtlasTokens.Colors.Viewer.FilmstripRing)
                     }
                 }
+                // EDIT-4 (#634): the pencil opens Atlas Editor on the focused photo.
                 if (showEdit && !overflowOnly && (!compactActions || !showFavourite)) IconButton(
                     onClick = {
-                        val launched = onEdit!!(current)
-                        editorReturn = editorReturn.launched(current.uri, launched)
+                        atlasEditorTapNs = editorOpenStart()
+                        atlasEditorUri = current.uri
                     },
                     modifier = Modifier.padding(horizontal = VIEWER_TARGET_GAP / 2).size(VIEWER_TARGET).testTag("atlas-edit-photo")
                 ) {
-                    Icon(Icons.Outlined.Edit, "Edit in Samsung Gallery", tint = Color.White)
+                    Icon(Icons.Outlined.Edit, "Edit", tint = Color.White)
                 }
                 // A selected MediaStore photo or video can be shared without copying
                 // files or granting album-wide access. The OS owns target selection.
                 if (showShare && !overflowOnly && (!compactActions || (!showFavourite && !showEdit))) IconButton(
-                    onClick = {
-                        if (ViewerShareHandoff.launch(context, current) !=
-                            ViewerShareHandoff.Result.STARTED
-                        ) {
-                            Toast.makeText(context, "Sharing unavailable for this item",
-                                Toast.LENGTH_SHORT).show()
-                        }
-                    },
+                    onClick = { startShare(current) },
                     modifier = Modifier.padding(horizontal = VIEWER_TARGET_GAP / 2).size(VIEWER_TARGET).testTag("atlas-share-media")
                 ) {
                     Icon(Icons.Outlined.Share, "Share selected photo or video",
@@ -1702,13 +1820,13 @@ private fun GalleryViewerSnapshot(
                 })
                 if (showFallbackEdit) add(ViewerMoreRow("atlas-viewer-landscape-menu-edit", "Edit") {
                     landscapeActionMenuOpen = false
-                    val launched = onEdit!!(current)
-                    editorReturn = editorReturn.launched(current.uri, launched)
+                    // EDIT-4 (#634): same as the pencil: Atlas Editor on this photo.
+                    atlasEditorTapNs = editorOpenStart()
+                    atlasEditorUri = current.uri
                 })
                 if (showFallbackShare) add(ViewerMoreRow("atlas-viewer-landscape-menu-share", "Share") {
                     landscapeActionMenuOpen = false
-                    if (ViewerShareHandoff.launch(context, current) != ViewerShareHandoff.Result.STARTED)
-                        Toast.makeText(context, "Sharing unavailable for this item", Toast.LENGTH_SHORT).show()
+                    startShare(current)
                 })
                 if (showFallbackTrash) add(ViewerMoreRow("atlas-viewer-landscape-menu-trash", "Move to Trash") {
                     landscapeActionMenuOpen = false
@@ -1733,8 +1851,12 @@ private fun GalleryViewerSnapshot(
         // the user committed (provider reads run) or is still dragging.
         detailsShownMedia?.let { shown ->
             val panelDp = with(density) { detailsPanelPx().toDp() }
+            // ORG-2 (#1568): re-read whenever the albums change (an Add or its Undo).
+            val shownAlbums = remember(shown, albums) {
+                if (access == ViewerAccess.LIBRARY) albums?.inAlbums?.invoke(shown).orEmpty() else emptyList()
+            }
             ViewerDetailsSurface(
-                shown,
+                shown.let { file -> renameController.names[file.uri]?.let { file.copy(name = it) } ?: file },
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(panelDp)
                     .graphicsLayer {
                         translationY = size.height * (1f - detailsProgress.floatValue)
@@ -1748,13 +1870,39 @@ private fun GalleryViewerSnapshot(
                 actionsEnabled = access == ViewerAccess.LIBRARY,
                 onOpenFolder = if (access == ViewerAccess.LIBRARY) onOpenDetailsFolder else null,
                 onOpenDay = if (access == ViewerAccess.LIBRARY) onOpenDetailsDay else null,
+                onRename = if (access == ViewerAccess.LIBRARY && onFileRenamed != null &&
+                    Build.VERSION.SDK_INT >= 29 &&
+                    viewerCanChangeInMediaStore(shown.uri, Build.VERSION.SDK_INT))
+                    renameController.open else null,
                 sameSpot = detailsSameSpot,
                 onOpenSameSpotVisit = sameSpot?.takeIf { access == ViewerAccess.LIBRARY }
-                    ?.let { port -> { result, visit -> port.openVisit(result, visit) } }
+                    ?.let { port -> { result, visit -> port.openVisit(result, visit) } },
+                inAlbums = shownAlbums,
+                onOpenAlbum = albums?.takeIf { access == ViewerAccess.LIBRARY }?.onOpenAlbum
             )
         }
+        renameController.dialog()
         // Registered after the viewer's own Back, so it wins while shown.
         BackHandler(enabled = detailsShown) { settleDetails(false) }
+        // EDIT-4 (#634): Atlas Editor over the viewer, so closing it lands on the same photo and
+        // filmstrip position. Composed last: it is on top and its Back wins.
+        atlasEditorUri?.let { editing ->
+            AtlasEditorHost(
+                uri = editing,
+                tapNanos = atlasEditorTapNs,
+                onPhotoChanged = { changed -> editorReturn = editorReturn.savedInPlace(changed) },
+                onLibraryChanged = { onLibraryChanged?.invoke() },
+                onExit = { exit ->
+                    atlasEditorUri = null
+                    when (exit) {
+                        is EditorExit.SavedInPlace -> editorReturn = editorReturn.savedInPlace(exit.uri)
+                        is EditorExit.SavedCopy ->
+                            Toast.makeText(context, "Saved as copy", Toast.LENGTH_SHORT).show()
+                        EditorExit.Cancelled -> Unit
+                    }
+                },
+            )
+        }
     }
 }
 
@@ -2103,7 +2251,8 @@ private fun ViewerVideoPage(
     onSaveFrame: ((Long) -> Unit)? = null,
     onSurfaceTap: () -> Unit = onToggleChrome,
     autoPlayOnLoad: Boolean = false,
-    onAutoPlayConsumed: () -> Unit = {}
+    onAutoPlayConsumed: () -> Unit = {},
+    autoPlayMayStart: () -> Boolean = { true }
 ) {
     var videoSettled by remember(media.uri, focused, rapidlyChanging) {
         mutableStateOf(false)
@@ -2145,7 +2294,8 @@ private fun ViewerVideoPage(
                     scrubBridge = scrubBridge,
                     onSaveFrame = onSaveFrame,
                     autoPlayOnLoad = autoPlayOnLoad,
-                    onAutoPlayConsumed = onAutoPlayConsumed)
+                    onAutoPlayConsumed = onAutoPlayConsumed,
+                    autoPlayMayStart = autoPlayMayStart)
             }
         } else {
             Box(Modifier.fillMaxSize().testTag("atlas-viewer-video-poster"),
@@ -2203,6 +2353,7 @@ private fun PhotoPage(
     takeDragExitPose: () -> ViewerPinchExitPose?,
     focusedPinchExitPose: MutableState<ViewerPinchExitPose>?,
     focusedReturnSize: MutableState<IntSize>?,
+    onZoomGesturePerformed: (() -> Unit)? = null,
     onEdgePageRequested: (Int) -> Unit,
     onPreviewReady: (() -> Unit)?,
     openingPage: Boolean = false,
@@ -2214,6 +2365,7 @@ private fun PhotoPage(
     // Gesture loops below are deliberately NOT restarted by recomposition,
     // so they must call the latest callbacks rather than captured ones.
     val latestZoomChanged by rememberUpdatedState(onZoomChanged)
+    val latestZoomGesturePerformed by rememberUpdatedState(onZoomGesturePerformed)
     val latestToggleChrome by rememberUpdatedState(onToggleChrome)
     val latestCanPinchDismiss by rememberUpdatedState(canPinchDismiss)
     val latestPinchDismiss by rememberUpdatedState(onPinchDismiss)
@@ -2507,6 +2659,7 @@ private fun PhotoPage(
                                 val to = viewerDoubleTapZoom(from, tap.x, tap.y,
                                     viewport.width, viewport.height,
                                     decodedSize.width, decodedSize.height)
+                                if (to != from) latestZoomGesturePerformed?.invoke()
                                 if (to == from || AtlasMotion.animationsDisabled(context)) {
                                     // Reduced motion: cut straight to the end pose.
                                     zoomPose = to
@@ -3511,7 +3664,9 @@ internal fun VideoPage(
     onSaveFrame: ((Long) -> Unit)? = null,
     /** ROT-1 (#1192): a video that was playing when the phone turned plays again on its first load. */
     autoPlayOnLoad: Boolean = false,
-    onAutoPlayConsumed: () -> Unit = {}
+    onAutoPlayConsumed: () -> Unit = {},
+    /** VIDEO-AUTO (#1652): read at load; false consumes the start without playing. */
+    autoPlayMayStart: () -> Boolean = { true }
 ) {
     val timingProbe = LocalViewerVideoTimingProbe.current
     val composeStartNanos = if (timingProbe != null) System.nanoTime() else 0L
@@ -3722,7 +3877,7 @@ internal fun VideoPage(
         actuallyPlaying = result.player.isPlaying
         if (autoPlayOnLoad && activeHost.isOwner(result.token)) {
             onAutoPlayConsumed()
-            result.player.play()
+            if (autoPlayMayStart()) result.player.play()
         }
     }
 
@@ -4205,3 +4360,221 @@ private fun ViewerTopLabel(label: Pair<String, String>, modifier: Modifier = Mod
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp))
     }
 }
+
+@Composable
+private fun rememberViewerFileRename(
+    items: List<MediaRecord>,
+    access: ViewerAccess,
+    onFileRenamed: ((MediaRecord, String) -> Unit)?
+): ViewerFileRenameController {
+    val context = LocalContext.current
+    // ALBUM-M1d: keep the file rename state out of the large viewer composable.
+    // The pending exact URI and target survive Activity recreation around Android consent.
+    // The consent UI is owned by Android and may outlive this Activity. Preserve
+    // the selected row snapshot as well as the request fields, so the result
+    // callback does not depend on the gallery list having finished reloading.
+    var renameSource by rememberSaveable(
+        stateSaver = androidx.compose.runtime.saveable.listSaver<MediaRecord?, Any>(
+            save = { source ->
+                if (source == null) emptyList()
+                else listOf(source.id, source.uri, source.name, source.relativePath,
+                    source.sizeBytes, source.takenAtMillis, source.isVideo,
+                    source.durationMillis, source.volumeName)
+            },
+            restore = { saved ->
+                if (saved.isEmpty()) null else MediaRecord(
+                    id = saved[0] as Long,
+                    uri = saved[1] as String,
+                    name = saved[2] as String,
+                    relativePath = saved[3] as String,
+                    sizeBytes = saved[4] as Long,
+                    takenAtMillis = saved[5] as Long,
+                    isVideo = saved[6] as Boolean,
+                    durationMillis = saved[7] as Long,
+                    volumeName = saved[8] as String
+                )
+            }
+        )
+    ) { mutableStateOf<MediaRecord?>(null) }
+    var renameBase by rememberSaveable { mutableStateOf("") }
+    var renameBusy by rememberSaveable { mutableStateOf(false) }
+    var renameError by rememberSaveable { mutableStateOf<String?>(null) }
+    var renamedNames by rememberSaveable(
+        stateSaver = androidx.compose.runtime.saveable.listSaver<Map<String, String>, String>(
+            save = { names -> names.entries.flatMap { listOf(it.key, it.value) } },
+            restore = { pairs ->
+                pairs.chunked(2).mapNotNull { pair ->
+                    if (pair.size == 2) pair[0] to pair[1] else null
+                }.toMap()
+            }
+        )
+    ) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    val renameScope = rememberCoroutineScope()
+    val latestFileRenamed by rememberUpdatedState(onFileRenamed)
+    var pendingRenameUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingRenameOriginal by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingRenameTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    // A restored busy flag with no pending Android consent means the prepare/apply job
+    // died with the old composition (recreation): free the dialog instead of locking it.
+    LaunchedEffect(Unit) {
+        if (renameBusy && pendingRenameUri == null) {
+            renameBusy = false
+            renameError = "Rename was interrupted; check the name in Details and try again"
+            android.util.Log.w("AtlasFileRename", "Rename job interrupted by recreation; busy flag reset")
+        }
+    }
+
+    fun completeRename(result: FileRenameOutcome) {
+        renameBusy = false
+        when (result) {
+            is FileRenameOutcome.Confirmed -> {
+                val uri = result.source.uri
+                renamedNames = renamedNames + (uri to result.actualName)
+                renameSource = null
+                renameError = null
+                latestFileRenamed?.invoke(result.source, result.actualName)
+                Toast.makeText(context, "File renamed", Toast.LENGTH_SHORT).show()
+            }
+            is FileRenameOutcome.Refused -> {
+                renameError = result.reason
+                android.util.Log.w("AtlasFileRename", result.reason, result.error)
+                Toast.makeText(context, "Couldn't rename file: ${result.reason}",
+                    Toast.LENGTH_LONG).show()
+            }
+            is FileRenameOutcome.Consent -> {
+                renameError = "Android consent is required again"
+                android.util.Log.w("AtlasFileRename", "Android consent is required again")
+            }
+        }
+    }
+
+    val renameLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val uri = pendingRenameUri
+        val oldName = pendingRenameOriginal
+        val target = pendingRenameTarget
+        pendingRenameUri = null
+        pendingRenameOriginal = null
+        pendingRenameTarget = null
+        val source = uri?.let { exact ->
+            (renameSource?.takeIf { it.uri == exact } ?: items.firstOrNull { it.uri == exact })
+                ?.let { original ->
+                    if (oldName == null || (original.name != oldName &&
+                        renamedNames[original.uri] != oldName)) null
+                    else original.copy(name = oldName)
+                }
+        }
+        if (result.resultCode != android.app.Activity.RESULT_OK) {
+            renameBusy = false
+            renameSource = null
+            renameError = "Android rename consent was canceled"
+            Toast.makeText(context, "Rename canceled", Toast.LENGTH_SHORT).show()
+            android.util.Log.i("AtlasFileRename", "Android rename consent was canceled")
+        } else if (source == null || oldName == null || target == null ||
+            !viewerCanChangeInMediaStore(source.uri, Build.VERSION.SDK_INT)) {
+            renameBusy = false
+            renameSource = null
+            renameError = "Selected file changed while Android consent was open"
+            Toast.makeText(context, "Couldn't rename file: $renameError", Toast.LENGTH_LONG).show()
+            android.util.Log.w("AtlasFileRename", renameError!!)
+        } else {
+            renameScope.launch {
+                val outcome = withContext(Dispatchers.IO) {
+                    MediaStoreFileRename.apply(context, source, target)
+                }
+                completeRename(outcome)
+            }
+        }
+    }
+
+    fun startRename(source: MediaRecord, typedBase: String) {
+        val knownName = renamedNames[source.uri] ?: source.name
+        val current = if (knownName == source.name) source else source.copy(name = knownName)
+        if (renameBusy || access != ViewerAccess.LIBRARY || onFileRenamed == null ||
+            !viewerCanChangeInMediaStore(source.uri, Build.VERSION.SDK_INT)) return
+        val draft = planFileNameRename(knownName, typedBase, emptySet())
+        if (draft !is FileNameRenameDecision.Ready) {
+            renameError = (draft as FileNameRenameDecision.Refused).reason
+            return
+        }
+        renameSource = current
+        renameBusy = true
+        renameError = null
+        renameScope.launch {
+            val prepared = withContext(Dispatchers.IO) {
+                MediaStoreFileRename.prepare(context, current, draft.targetName)
+            }
+            when (prepared) {
+                is FileRenameOutcome.Consent -> {
+                    pendingRenameUri = source.uri
+                    pendingRenameOriginal = knownName
+                    pendingRenameTarget = draft.targetName
+                    try {
+                        renameLauncher.launch(IntentSenderRequest.Builder(prepared.sender).build())
+                    } catch (failure: Exception) {
+                        pendingRenameUri = null
+                        pendingRenameOriginal = null
+                        pendingRenameTarget = null
+                        completeRename(FileRenameOutcome.Refused(
+                            "Android rename consent could not open: ${failure.message}", failure))
+                    }
+                }
+                is FileRenameOutcome.Confirmed -> completeRename(prepared)
+                is FileRenameOutcome.Refused -> completeRename(prepared)
+            }
+        }
+    }
+
+
+    return ViewerFileRenameController(
+        names = renamedNames,
+        open = { photo ->
+            if (!renameBusy) {
+                renameSource = photo
+                renameBase = fileRenameStem(renamedNames[photo.uri] ?: photo.name)
+                renameError = null
+            }
+        },
+        dialog = {
+                    val sourceToRename = renameSource
+                    if (sourceToRename != null) {
+                        val currentName = renamedNames[sourceToRename.uri] ?: sourceToRename.name
+                        val draft = planFileNameRename(currentName, renameBase, emptySet())
+                        AlertDialog(
+                            onDismissRequest = { if (!renameBusy) renameSource = null },
+                            title = { Text("Rename file") },
+                            text = {
+                                Column {
+                                    OutlinedTextField(
+                                        value = renameBase, onValueChange = { renameBase = it; renameError = null },
+                                        label = { Text("File name") }, singleLine = true,
+                                        suffix = { Text(fileRenameExtension(currentName)) },
+                                        modifier = Modifier.fillMaxWidth().testTag("atlas-file-rename-input")
+                                    )
+                                    val problem = renameError ?: (draft as? FileNameRenameDecision.Refused)?.reason
+                                    if (problem != null) Text(problem,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.testTag("atlas-file-rename-error"))
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(onClick = { startRename(sourceToRename, renameBase) },
+                                    enabled = !renameBusy && draft is FileNameRenameDecision.Ready,
+                                    modifier = Modifier.testTag("atlas-file-rename-save")) { Text("Save") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { renameSource = null }, enabled = !renameBusy) { Text("Cancel") }
+                            },
+                            modifier = Modifier.testTag("atlas-file-rename-dialog")
+                        )
+                    }
+        }
+    )
+}
+
+private class ViewerFileRenameController(
+    val names: Map<String, String>,
+    val open: (MediaRecord) -> Unit,
+    val dialog: @Composable () -> Unit
+)

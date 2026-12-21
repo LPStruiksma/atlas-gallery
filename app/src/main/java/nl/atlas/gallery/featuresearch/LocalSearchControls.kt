@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -59,6 +62,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.PersonEntry
+import nl.atlas.gallery.featuredesign.AtlasPageHeadline
 import nl.atlas.gallery.CatalogSourceKey
 
 /**
@@ -115,7 +119,12 @@ fun LocalSearchControls(
     personPhotoCounts: Map<String, Int> = emptyMap(),
     /** Grant-bound, previously computed quick choices; never scan media in Compose. */
     quickMedia: Set<SearchStartChoice> = emptySet(),
-    onAllPeople: (() -> Unit)? = null
+    onAllPeople: (() -> Unit)? = null,
+    /**
+     * ORG-LIVE slice 3 (#1788): saves this search's chips as a living album.
+     * Null when the search holds something a living rule cannot mean exactly.
+     */
+    onSaveAsLivingAlbum: (() -> Unit)? = null
 ) {
     // #1919: Either resets to Together once fewer than two people are picked,
     // on every path that changes the facets (chip ✕, Clear people, recents).
@@ -145,6 +154,10 @@ fun LocalSearchControls(
         modifier = modifier.fillMaxWidth().testTag("atlas-local-search"),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        // EDITORIAL-0B (#2044): Search start opens with the 52 sp headline;
+        // it folds away once a word, person, date or filter is picked, and
+        // while the keyboard is up, so recents stay above the keyboard.
+        if (filters == LocalSearchFacets() && !hasResults) AtlasPageHeadline("Search")
         // Samsung Search: one rounded field with ⋮ beside it; × resets.
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -597,10 +610,14 @@ fun LocalSearchControls(
             }
         }
         if (filters.hasActiveFilterFacets()) {
-            Row(
+            // #1788 review: a FlowRow, so at 200% text "Clear filters" moves to its own line
+            // instead of being squeezed beside "Save as living album" one letter per line.
+            FlowRow(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.End
+                horizontalArrangement = Arrangement.End,
+                verticalArrangement = Arrangement.Center
             ) {
+                if (onSaveAsLivingAlbum != null) SaveAsLivingAlbumButton(onSaveAsLivingAlbum)
                 TextButton(
                     onClick = { onFiltersChange(filters.clearFiltersKeepingQuery()) },
                     modifier = Modifier.testTag("atlas-search-clear-filters")
@@ -609,12 +626,15 @@ fun LocalSearchControls(
         }
         if (filters.albumPaths.isNotEmpty() || filters.albumLocations.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Selected albums · any", style = MaterialTheme.typography.labelMedium)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                // The label takes what the button leaves, so at 200% "Clear albums" keeps its words.
+                Text("Selected albums · any", style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.weight(1f))
                 TextButton(onClick = {
                     onFiltersChange(filters.copy(albumPaths = emptySet(),
                         albumLocations = emptySet()))
-                }) { Text("Clear albums") }
+                }, modifier = Modifier.testTag("atlas-search-albums-clear")) { Text("Clear albums") }
             }
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -803,4 +823,21 @@ private fun SearchChipFlow(content: @Composable () -> Unit) {
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) { content() }
+}
+
+/**
+ * ORG-LIVE slice 3 (#1788): the one "Save as living album" action of a search
+ * with chips, in Search and in the scoped search bars. Quiet text action (the
+ * Search page keeps its own primary), 48 dp target.
+ */
+@Composable
+internal fun SaveAsLivingAlbumButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    TextButton(onClick = onClick,
+        modifier = modifier.heightIn(min = 48.dp).semantics {
+            contentDescription = "Save as living album: an album that fills itself from these chips"
+        }.testTag("atlas-search-save-living")) {
+        Icon(Icons.Outlined.Autorenew, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("Save as living album", maxLines = 1)
+    }
 }

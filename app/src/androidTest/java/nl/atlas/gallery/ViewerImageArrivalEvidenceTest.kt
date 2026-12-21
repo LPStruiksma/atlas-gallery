@@ -60,7 +60,11 @@ class ViewerImageArrivalEvidenceTest {
     private val rule = createComposeRule()
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(rule)
 
-    private class Frame(val ms: Long, val arrival: String, val bounds: Rect?, val lum: Double, var bitmap: Bitmap?)
+    private class Frame(
+        val ms: Long, val arrival: String, val bounds: Rect?, val lum: Double, var bitmap: Bitmap?,
+        /** #1938: share of the whole screen that is black, to tell a window blank from a photo-area gap. */
+        val black: Double = -1.0
+    )
 
     // CI emulators run at animator scale 0; the fade is only drawn with animations on.
     @Test fun warmPhotoSharpensWithoutABlinkOrSizePopLight() = withAnimatorScale("1") { warmPhoto(dark = false) }
@@ -157,9 +161,15 @@ class ViewerImageArrivalEvidenceTest {
     }
 
     private fun videoShots(video: MediaRecord) {
+        // #1938: the host window's pixel format before the viewer and while it
+        // plays (a SurfaceView's first attach used to switch it, with a relayout).
+        var hostView: android.view.View? = null
+        fun windowFormat() = hostView?.context?.viewerHostActivity()?.window?.attributes?.format
         rule.setContent {
+            hostView = androidx.compose.ui.platform.LocalView.current
             AtlasGalleryTheme(dark = true) { GalleryViewer(listOf(video), video.uri, onBack = {}) }
         }
+        val formats = mutableListOf("open=${windowFormat()}")
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         val shots = mutableListOf<Frame>()
         val start = SystemClock.uptimeMillis()
@@ -185,7 +195,8 @@ class ViewerImageArrivalEvidenceTest {
                 posterGoneAt < 0 -> "player-poster"
                 else -> "live"
             }
-            shots += Frame(ms, phase, photoBounds(copy), centreLum(copy), copy)
+            if (phase == "player-poster" && formats.size == 1) formats += "mount=${windowFormat()}"
+            shots += Frame(ms, phase, photoBounds(copy), centreLum(copy), copy, blackShare(copy))
             if (posterGoneAt >= 0 && ms - posterGoneAt > 600) break
             // Keep pixels for the last 40 shots only (a full frame is ~10 MB).
             shots.getOrNull(shots.size - 41)?.let { it.bitmap?.recycle(); it.bitmap = null }
@@ -199,28 +210,49 @@ class ViewerImageArrivalEvidenceTest {
         val lit = shots.dropWhile { it.bounds == null || it.lum < posterLum * 0.6 }
         assertTrue("video: the poster never showed", lit.isNotEmpty())
         Log.i("ATLAS_FLOW6", "video: player poster from +$posterSeenAt ms, removed at +$posterGoneAt ms; " +
-            "per shot ms/phase/bounds/lum: " +
-            lit.joinToString { "${it.ms}/${it.arrival}/${it.bounds?.toShortString()}/" + "%.1f".format(it.lum) })
-        // V0/V1: the still and the player's poster stay at full strength until
-        // Media3's first frame; the first dimmed shot is the dissolve's start.
-        val fading = lit.indexOfFirst { it.lum < posterLum * 0.97 }
-        assertTrue("video: the poster never gave way", fading > 0)
-        assertTrue("video: the poster dimmed before the player mounted (+${lit[fading].ms} ms)",
-            lit[fading].arrival != "still")
-        // V3: a dissolve, not a cut: the drop from full poster to the live
-        // frame takes at least two intermediate shots (one per test frame).
+            "window format ${formats.joinToString()}; per shot ms/phase/bounds/lum/screen-black: " +
+            lit.joinToString { "${it.ms}/${it.arrival}/${it.bounds?.toShortString()}/" + "%.1f/%.2f".format(it.lum, it.black) })
+        // #1939 (chatgpt/dev): the old first-dimmed-shot heuristic took a black
+        // frame during player mounting for the dissolve's start. Keep the two
+        // apart: first prove the poster stays painted from the first lit still
+        // through the mount, then measure only the fade after it.
+        val firstMounted = lit.indexOfFirst { it.arrival == "player-poster" }
+        val lastOpaqueMounted = lit.indexOfLast {
+            it.arrival == "player-poster" && it.bounds != null && it.lum >= posterLum * 0.97
+        }
         val live = lit.last().lum
-        val between = lit.drop(fading).takeWhile { abs(it.lum - live) > 3.0 }
-        assertTrue("video: the poster cut instead of dissolving: ${between.map { "%.0f".format(it.lum) }}",
-            between.size >= 2 || abs(posterLum - live) <= 3.0)
+        val between = lit.drop(lastOpaqueMounted + 1).takeWhile {
+            it.arrival == "player-poster" && abs(it.lum - live) > 3.0
+        }
+        // Save the first mounted frame (a black gap included) and the fade
+        // BEFORE asserting, so a failure keeps its frame evidence.
+        val strip = (listOfNotNull(lit.getOrNull(firstMounted), lit.getOrNull(lastOpaqueMounted)) +
+            lit.drop((lastOpaqueMounted - 1).coerceAtLeast(0)).take(9) + listOf(lit.last())).distinct()
+        saveStrip("flow6-715-video-dark", strip, requireNotNull(lit.first().bounds))
         // The live frame itself: on a phone it is the video's first picture.
         // The hosted emulator's software H.264 decoder renders a paused first
         // frame black (main's viewer-video-dark-still shows the same), so its
         // brightness is logged here, not asserted; the phone canary owns it.
         Log.i("ATLAS_FLOW6", "video: poster lum %.1f, live lum %.1f, dissolve shots %d".format(
             posterLum, live, between.size))
-        val strip = (lit.subList((fading - 2).coerceAtLeast(0), lit.size).take(9) + listOf(lit.last())).distinct()
-        saveStrip("flow6-715-video-dark", strip, requireNotNull(lit.first().bounds))
+        assertTrue("video: no lit still poster was captured", posterLum > 3.0)
+        assertTrue("video: the player's poster never mounted", firstMounted >= 0)
+        assertTrue("video: no fully painted poster after mounting", lastOpaqueMounted >= firstMounted)
+        // V0/V1: from the first lit still through the player's mount, every
+        // shot shows the poster (#1938: a blank here is the window relayout).
+        val mountGaps = lit.subList(0, lastOpaqueMounted + 1)
+            .filter { it.bounds == null || it.lum < posterLum * 0.6 }
+        assertTrue("video: blank frame before or during player mount at " +
+            "${mountGaps.map { "+${it.ms} ms ${it.arrival} screen-black %.2f".format(it.black) }}; " +
+            "window format ${formats.joinToString()}", mountGaps.isEmpty())
+        // Once the still reached full strength it stays there until the player mounts.
+        val stillFull = lit.indexOfFirst { it.lum >= posterLum * 0.97 }
+        assertTrue("video: the poster dimmed before the player mounted",
+            lit.subList(stillFull.coerceIn(0, firstMounted), firstMounted).none { it.lum < posterLum * 0.97 })
+        // V3: a dissolve, not a cut: at least two intermediate shots, even when
+        // the hosted emulator renders the final live frame black.
+        assertTrue("video: the poster cut instead of dissolving: ${between.map { "%.0f".format(it.lum) }}",
+            between.size >= 2 || abs(posterLum - live) <= 3.0)
         shots.forEach { it.bitmap?.recycle() }
     }
 
@@ -296,6 +328,18 @@ class ViewerImageArrivalEvidenceTest {
             return if (dx != 0) x else y
         }
         return Rect(walk(-1, 0), walk(0, -1), walk(1, 0), walk(0, 1))
+    }
+
+    /** Share (0-1) of the whole screen, sampled every 20 px, that is black (#1938). */
+    private fun blackShare(b: Bitmap): Double {
+        var black = 0
+        var n = 0
+        for (y in 0 until b.height step 20) for (x in 0 until b.width step 20) {
+            val c = b.getPixel(x, y)
+            if (Color.red(c) + Color.green(c) + Color.blue(c) <= 24) black++
+            n++
+        }
+        return black.toDouble() / n
     }
 
     /** Mean brightness (0-255) of the middle third of the screen. */

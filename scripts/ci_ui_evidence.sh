@@ -84,6 +84,15 @@ pull_discovered() {
     python3 -m json.tool "ui-evidence/feel1-frame-budget.json" >/dev/null
     echo "Pulled FEEL-1 frame-budget report"
   fi
+  # J1 (#2133): the daily-use journey's per-step report (one JSON line per step
+  # and a final "journey: atlas-daily passed N/M" line). Printed into the job log.
+  if adb shell test -f "$remote_dir/acceptance-daily-journey.jsonl"; then
+    adb exec-out cat "$remote_dir/acceptance-daily-journey.jsonl" > "ui-evidence/acceptance-daily-journey.jsonl"
+    echo "::group::acceptance-daily-journey.jsonl"
+    cat "ui-evidence/acceptance-daily-journey.jsonl"
+    echo "::endgroup::"
+    grep '^journey: atlas-daily passed ' "ui-evidence/acceptance-daily-journey.jsonl" || true
+  fi
   local clip
   for clip in grid-fling grid-pinch viewer-swipe details-open-close filmstrip-scrub; do
     if adb shell test -f "$remote_dir/feel1-$clip.mp4"; then

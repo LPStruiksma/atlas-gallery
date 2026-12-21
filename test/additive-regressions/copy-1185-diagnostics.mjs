@@ -12,7 +12,10 @@ test('COPY-1 records distinct failed operations and preserves unexpected excepti
   assert.ok(copy.includes('return failedCopy(checkNotNull(failure.failureReason))'));
   assert.ok(copy.includes('Log.w("ATLAS_TRANSFER", reason)'));
   assert.ok(copy.includes('if (!published) withContext(NonCancellable)'));
-  const step = activity.slice(activity.indexOf('suspend fun runAlbumTransfer('), activity.indexOf('fun finishAlbumTransfer('));
+  // TIDY-1C (#944): the step runner is shared with Declutter filing, outside AtlasApp.
+  assert.ok(activity.includes('runAlbumTransferSteps(context, plan)'));
+  const runner = read('DeclutterFilingFlow.kt');
+  const step = runner.slice(runner.indexOf('suspend fun runAlbumTransferSteps('), runner.indexOf('class DeclutterFilingFlow('));
   assert.ok(step.includes('Log.w(TRANSFER_LOG, "step failed ${plan.mode.name}", failure)'));
   assert.ok(step.includes('throw cancel'));
 });
