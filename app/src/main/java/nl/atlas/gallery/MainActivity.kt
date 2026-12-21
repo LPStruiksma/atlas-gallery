@@ -5076,6 +5076,17 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         else pendingViewerReturn = request
         returnPreparation = MeasuredViewerReturn(request)
     }
+    // VIEW-R1: a committed measured return whose publication changed under the
+    // viewer closes plainly, then restores by URI/neighbour on the same grant and scope.
+    fun closeViewerWithPlainReturn(request: PendingViewerReturn) {
+        closeViewer()
+        if (!viewerReturnGrantLive(readGalleryMediaGrant(context)) ||
+            request.grant != grants || request.scope != viewerReturnScope) return
+        val plain = PendingViewerReturn(request.source, request.uri, request.route,
+            request.grant, request.scope)
+        if (request.route == 0 && originalProportions) pendingRatioReturn = plain
+        else pendingViewerReturn = plain
+    }
     fun canKeepReturnAnchor(): Boolean {
         val request = returnPreparation?.request ?: return false
         return request.uri == lastSettledViewerUri && viewerAllowed &&
@@ -5096,7 +5107,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             pendingViewerReturn = null
             pendingRatioReturn = null
             pendingRatioAnchor = null
-            if (returnCommitted) closeViewer() else returnPreparation = null
+            if (returnCommitted) closeViewerWithPlainReturn(preparation.request)
+            else returnPreparation = null
             return@LaunchedEffect
         }
         if (!returnCommitted) return@LaunchedEffect
@@ -5117,7 +5129,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             pendingRatioAnchor = null
             if (readGalleryMediaGrant(context) != grants ||
                 vm.publishedInventory.value.epoch != preparation.request.accessEpoch) {
-                closeViewer()
+                closeViewerWithPlainReturn(preparation.request)
             } else {
                 measuredReturnOrigin = target
                 viewerExitShared = true
