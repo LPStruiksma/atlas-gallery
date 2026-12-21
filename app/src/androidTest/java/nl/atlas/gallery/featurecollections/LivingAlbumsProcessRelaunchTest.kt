@@ -110,8 +110,8 @@ class LivingAlbumsProcessRelaunchTest {
      * Seed has just inserted three rows and the media scanner keeps touching
      * them for a moment, so a scan may see the provider move under it and
      * refuse itself (GalleryProviderSnapshotChanged, upgrade job on PR #1840,
-     * run 50746468788 job 156618774032). Scan again, logging each refusal,
-     * as CollectionsRuntimeJourneyTest does.
+     * run 50746468788 job 156618774032). Scan again (each scan takes real
+     * time), logging each refusal, as CollectionsRuntimeJourneyTest does.
      */
     private fun settledLoad(repository: GalleryRepository): List<MediaRecord> {
         repeat(SCAN_RETRIES) { attempt ->
@@ -119,7 +119,6 @@ class LivingAlbumsProcessRelaunchTest {
                 return repository.load()
             } catch (changed: GalleryProviderSnapshotChanged) {
                 Log.i(TAG, "seed scan refused attempt=${attempt + 1}: $changed", changed)
-                Thread.sleep(500)
             }
         }
         return repository.load()
