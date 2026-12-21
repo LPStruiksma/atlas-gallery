@@ -5,7 +5,7 @@
 #   bash scripts/ci_ui_evidence.sh pull-some    # every screenshot on the device; none is fine
 #   bash scripts/ci_ui_evidence.sh pull-on-exit # for EXIT trap; 300 s timeout, warns with exact exit code, exits 0
 #   bash scripts/ci_ui_evidence.sh verify       # declared set present + base64 log groups
-#   bash scripts/ci_ui_evidence.sh merge OLD NEW... # merge artifacts; newer input wins
+#   bash scripts/ci_ui_evidence.sh merge [--declared-only] OLD NEW... # merge artifacts; newer input wins
 #
 # Pulling discovers the screenshots by listing the device's evidence directory,
 # so no shared name list has to be edited by every UI PR. The expected set is
@@ -126,9 +126,17 @@ case "$mode" in
     ;;
   merge)
     shift
+    # --declared-only (U6 carry, #991): copy only declared screenshots, so a
+    # failure-only diagnostic shot of an earlier red run is not carried.
+    declared_only=0
+    if [[ "${1:-}" == "--declared-only" ]]; then declared_only=1; shift; fi
     if [[ "$#" -lt 1 ]]; then
-      echo "usage: $0 merge EVIDENCE_DIR [EVIDENCE_DIR ...]" >&2
+      echo "usage: $0 merge [--declared-only] EVIDENCE_DIR [EVIDENCE_DIR ...]" >&2
       exit 2
+    fi
+    declared_names=" "
+    if [[ "$declared_only" == 1 ]]; then
+      declared_names+="$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$declared_dir"/*.txt | grep -v '^$' | tr '\n' ' ')"
     fi
     # Inputs are ordered oldest to newest. Copy only known evidence names and
     # never follow symlinks supplied by an artifact.
@@ -139,6 +147,10 @@ case "$mode" in
         base="$(basename "$file")"
         if [[ "$base" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*\.png$ ||
               "$base" == viewer-609-photo.json || "$base" == viewer-609-video.json ]]; then
+          if [[ "$declared_only" == 1 && "$base" == *.png && "$declared_names" != *" ${base%.png} "* ]]; then
+            echo "Not carried (undeclared): $file"
+            continue
+          fi
           cp -- "$file" "ui-evidence/$base"
         fi
       done < <(find "$source" -maxdepth 1 -type f -print0)

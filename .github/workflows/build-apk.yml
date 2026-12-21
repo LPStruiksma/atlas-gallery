@@ -556,7 +556,9 @@ jobs:
           mkdir -p ui-evidence
           if [[ "$CARRY" == "true" ]]; then
             # Earlier run first, then this run: a screenshot captured now replaces the carried one.
-            bash scripts/ci_ui_evidence.sh merge prior/*/ui-evidence shards/*/ui-evidence
+            # Only declared shots carry; a failure-only diagnostic of a red earlier run does not.
+            bash scripts/ci_ui_evidence.sh merge --declared-only prior/*/ui-evidence
+            bash scripts/ci_ui_evidence.sh merge shards/*/ui-evidence
           else
             for dir in shards/*/ui-evidence; do
               [[ -d "$dir" ]] && cp -n "$dir"/*.png ui-evidence/ 2>/dev/null || true

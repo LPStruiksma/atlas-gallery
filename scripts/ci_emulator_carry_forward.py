@@ -72,7 +72,7 @@ def classify(parent: str, head: str) -> tuple[bool, list[str], str]:
         return False, paths, f"full suite: duplicate changed paths: {paths!r}"
     ineligible = [path for path in paths if not path.startswith(ELIGIBLE_PREFIXES)]
     if ineligible:
-        return False, paths, f"full suite: ineligible path: {ineligible[0]}"
+        return False, paths, f"full suite: ineligible paths: {', '.join(ineligible)}"
     status = git("diff", "--name-status", "--no-renames", "-z", parent, head, "--")
     if status.returncode:
         detail = status.stderr.strip() or status.stdout.strip() or f"exit {status.returncode}"
