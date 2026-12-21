@@ -70,8 +70,8 @@ internal class SpeedTestRunner(
             if (entry.key in SpeedTestSteps.feelSteps) continue
             withContext(Dispatchers.Main) { onProgress(i + 1, steps.size, entry.value) }
             val before = background()
-            val result = step(entry.key, entry.value, photos, sample)
-            results += result.withBackground(before, background())
+            // The step runs first; background() after it is read when it ends.
+            results += step(entry.key, entry.value, photos, sample).withBackground(before, background())
             PerformanceSession.sampleHeap(recordAction = false)
         }
         val cancelled = stopRequested()
