@@ -292,16 +292,6 @@ abstract class FolderRenameJourney(private val dark: Boolean, private val fontSc
                     "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?",
                     arrayOf(SYSTEM_PATH, "IMG_%_atlas_rename_shot%"))
             }
-            // Deleting rows leaves their now-empty directories on disk, and Rename folder
-            // treats an on-disk directory as a taken name. Remove the empty test folders so
-            // the light and dark journeys can run one after the other in the same shard
-            // (#2062: the dark run's Holidays folder made the light run's rename refuse).
-            listOf(FIXTURE_PATH, TAKEN_PATH, NEW_PATH).forEach { path ->
-                val dir = "/sdcard/${path.trimEnd('/')}"
-                val pfd = InstrumentationRegistry.getInstrumentation().uiAutomation
-                    .executeShellCommand("rmdir $dir")
-                ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes() }
-            }
         }
 
         /** Rows in [path] keyed by MediaStore id, with each file's SHA-256. */
