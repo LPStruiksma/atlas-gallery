@@ -221,9 +221,10 @@ fun AtlasRatioGallery(
         // ticks on ACTION_TIMEZONE_CHANGED) drops every cached day plan and
         // re-plans the shown one, so a day the new zone splits never keeps the
         // old grouping under a refreshed heading.
+        // Keyed on the zone itself, never on the stop, so moving between stops
+        // keeps the cache exactly as before (a pinch reuses its planned stops).
         val planZone = remember(relativeDayRevision) { java.time.ZoneId.systemDefault() }
-        val dayPlanZone = if (dayMode) planZone else null
-        val dayPlans = remember(catalogEpoch, widthPx, density.density, headerPx, learnedGeneration, dayPlanZone) {
+        val dayPlans = remember(catalogEpoch, widthPx, density.density, headerPx, learnedGeneration, planZone) {
             mutableStateMapOf<GalleryZoomStop, RatioLayout>()
         }
         LaunchedEffect(catalogEpoch) {
@@ -232,7 +233,7 @@ fun AtlasRatioGallery(
             relearnWhenIdle(snapshotFlow { learned.size },
                 snapshotFlow { dayCross == null && dayCommit == null }) { learnedGeneration = it }
         }
-        LaunchedEffect(catalogEpoch, planInputs, learnedGeneration, dayPlanZone) {
+        LaunchedEffect(catalogEpoch, planInputs, learnedGeneration, planZone) {
             // #1912: a day stop a pinch already planned (and committed) is reused as is.
             val cached = dayOptions?.let { o -> dayPlans[o.stop]?.takeIf { it.options == o.asRatioOptions() } }
             if (cached != null) {
