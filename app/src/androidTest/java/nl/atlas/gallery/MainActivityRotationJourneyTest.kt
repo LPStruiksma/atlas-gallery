@@ -307,6 +307,17 @@ class MainActivityRotationJourneyTest {
             compose.exists(hasTestTag("atlas-nav-photos")) &&
                 fixtures.photoIds.all { compose.exists(hasTestTag("atlas-timeline-media-$it")) }
         }
+        // The fixture inserts publish one by one (9 publications in ~2 s on the hosted
+        // emulator). A viewer opened on a publication that is then replaced closes at
+        // the access boundary, so tap only once the catalogue has stopped republishing.
+        val vm = androidx.lifecycle.ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
+        var epoch = vm.publishedInventory.value.epoch
+        var stableSince = android.os.SystemClock.uptimeMillis()
+        compose.awaitThat("the Photos catalogue stops republishing", timeoutMs = 60_000L) {
+            val now = vm.publishedInventory.value.epoch
+            if (now != epoch) { epoch = now; stableSince = android.os.SystemClock.uptimeMillis() }
+            !vm.busy.value && android.os.SystemClock.uptimeMillis() - stableSince >= 1_500L
+        }
     }
 
     private fun awaitViewerPhoto() {
