@@ -37,6 +37,7 @@ import nl.atlas.gallery.featureaiedit.prompt.PromptImproveResult
 import nl.atlas.gallery.featureaiedit.prompt.PromptImprover
 import nl.atlas.gallery.featureaiedit.settings.ProviderKind
 import nl.atlas.gallery.featureaiedit.provider.hosted.fal.FalCatalog
+import nl.atlas.gallery.featureaiedit.provider.selfhost.RunPodWorkflowCatalog
 import nl.atlas.gallery.featureaiedit.provider.Admission
 import nl.atlas.gallery.featureaiedit.provider.CostDisclosure
 import nl.atlas.gallery.featureaiedit.provider.EditJob
@@ -83,8 +84,13 @@ internal class AiEditEnvironment(
     val registry: ProviderRegistry
 )
 
-/** One service the chip can offer. */
-internal data class AiEditServiceChoice(val profileId: String, val serviceName: String, val modelName: String?)
+/** One service (and optional model) the chip can offer. */
+internal data class AiEditServiceChoice(
+    val profileId: String,
+    val serviceName: String,
+    val modelName: String?,
+    val modelId: String? = null
+)
 
 /**
  * Real-service AI Edit (#431). SavedStateHandle holds only a small snapshot; the paid request's
@@ -190,8 +196,14 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
     }
 
     private fun refreshServices() {
-        services = usableProfiles().map {
-            AiEditServiceChoice(it.id, AiEditServices.serviceName(it), AiEditServices.modelName(it))
+        services = usableProfiles().flatMap { profile ->
+            if (profile.kind == ProviderKind.RUNPOD) {
+                RunPodWorkflowCatalog.ALL.map { spec ->
+                    AiEditServiceChoice(profile.id, AiEditServices.serviceName(profile), spec.displayName, spec.id)
+                }
+            } else {
+                listOf(AiEditServiceChoice(profile.id, AiEditServices.serviceName(profile), AiEditServices.modelName(profile)))
+            }
         }
     }
 
@@ -352,8 +364,15 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
     fun dismissToast() { toast = null }
 
     /** Provider changes never dispatch work; the user must tap Generate again. */
-    fun chooseService(profileId: String) {
-        val p = usableProfiles().firstOrNull { it.id == profileId } ?: return
+    fun chooseService(profileId: String, modelId: String? = null) {
+        val e = env ?: return
+        var p = usableProfiles().firstOrNull { it.id == profileId } ?: return
+        if (modelId != null && p.modelId != modelId) {
+            val updated = p.copy(modelId = modelId)
+            e.settings.save(updated)
+            p = updated
+            refreshServices()
+        }
         if (choose(p)) {
             chargeAgainConfirmed = false
             publish()
@@ -366,7 +385,14 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
         AiEditServices.create(p, e.registry, HostedInputs(
             apiKey = { e.vault.get(p.id) }, images = loader, outputDirectory = e.store.resultsDirectory(),
             falCatalog = FalCatalog(File(e.store.resultsDirectory().parentFile ?: e.store.resultsDirectory(), "fal-catalog"),
-                key = { e.vault.get(p.id) }, diagnostics = { Log.w("AiEditViewModel", it) })))
+                key = { e.vault.get(p.id) }, diagnostics = { Log.w("AiEditViewModel", it) }),
+            workflowAsset = { name ->
+                runCatching {
+                    e.context.assets.open("${RunPodWorkflowCatalog.ASSET_DIR}/$name")
+                        .bufferedReader(Charsets.UTF_8).use { it.readText() }
+                }.onFailure { Log.w("AiEditViewModel", "Failed reading workflow asset $name", it) }.getOrNull()
+            },
+            customWorkflow = { e.settings.customWorkflow(p.id) }))
 
     /**
      * The one photo the next request may read: the chosen result's private file when refining
@@ -569,7 +595,7 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
         while (!done && kotlinx.coroutines.currentCoroutineContext().isActive) {
             when (val polled = withContext(Dispatchers.IO) { job.poll() }) {
                 is JobSnapshot.Pending -> {
-                    if (machine.onProgress(token, polled.progress?.toFloat())) publish()
+                    if (machine.onProgress(token, polled.progress?.toFloat(), polled.startingGpu)) publish()
                     delay(250)
                 }
                 is JobSnapshot.Completed -> {
@@ -613,7 +639,13 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
                         if (issue == AiEditIssue.CANCELLED) {
                             if (machine.cancel()) publish()
                         } else {
+                            if (outcome is EditOutcome.Failed && outcome.message.isNotBlank()) {
+                                Log.w("AiEditViewModel", "Edit failed (${p.kind}/${outcome.kind}): ${outcome.message}")
+                            }
                             val detail = (outcome as? EditOutcome.Refused)?.providerMessage
+                                ?: (outcome as? EditOutcome.Failed)?.message?.takeIf {
+                                    it.isNotBlank() && issue == AiEditIssue.FAILED
+                                }
                             if (machine.onIssue(token, issue, detail)) publish()
                         }
                     }

@@ -1,0 +1,4 @@
+# J1 (#2133): AcceptanceDailyJourneyTest, the Atlas daily-use journey on the real MainActivity.
+# Two renders at S24+ size: the Photos grid at the start and the Stories grid after closing a story.
+acceptance-daily-grid
+acceptance-daily-story-close

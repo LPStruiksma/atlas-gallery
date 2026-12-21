@@ -24,7 +24,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -69,6 +68,7 @@ import nl.atlas.gallery.featuresearch.currentScopedMediaSearchOrNull
 import nl.atlas.gallery.featuresearch.scopedMediaMatches
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
 import nl.atlas.gallery.featuresearch.ScopedFacetPanel
+import nl.atlas.gallery.featurecollections.LivingRulePerson
 import nl.atlas.gallery.featuresearch.hasScopedChips
 import nl.atlas.gallery.featuresearch.rememberScopedFacetSuggestions
 import nl.atlas.gallery.featuresearch.withSuggestion
@@ -212,6 +212,8 @@ internal fun NativePersonAlbumRoute(
     onBack: () -> Unit,
     onOpen: (List<MediaRecord>, MediaRecord) -> Unit,
     facetPeople: List<PersonEntry> = emptyList(),
+    /** ORG-LIVE slice 3 (#1788): opens Save as living album with this sheet value. */
+    onSaveAsLivingAlbum: ((String) -> Unit)? = null,
     onSearchWholeLibrary: (() -> Unit)? = null,
     onRetarget: (NativePersonAlbumRequest) -> Unit = {},
     /** SELECT-P1 (#1747): set by the app; null keeps the page's own Remove-only selection. */
@@ -295,7 +297,8 @@ internal fun NativePersonAlbumRoute(
             withContext(Dispatchers.IO) { host.currentPersonDisplayCover(galleryGrant, person) }
         }
     }
-    val scope = rememberCoroutineScope()
+    val userEdits = LocalUserEdits.current
+    val editFeedback = (androidx.compose.ui.platform.LocalContext.current.applicationContext as? AtlasApplication)?.editFeedback
     val localMessages = remember { SelectionResultMessages() }
     val feedback = messages ?: localMessages
     // The line outlives the page (Hide closes it), so Undo must too.
@@ -356,13 +359,14 @@ internal fun NativePersonAlbumRoute(
             return
         }
         val change = describe(action)
-        scope.launch {
-            val outcome = withContext(Dispatchers.IO) {
-                host.reviewWithResult(PeopleClusterReviewCommand(live, action))
-            }
-            if (outcome is PeopleReviewOutcome.Accepted) after(action)
+        // The write is process-owned (it finishes after Back); route callbacks (retarget,
+        // reopen) only run while the page opening that started the edit is still active.
+        userEdits.submit("People review", {
+            host.reviewWithResult(PeopleClusterReviewCommand(live, action))
+        }, completed = { outcome ->
+            if (outcome is PeopleReviewOutcome.Accepted && pageActive.get()) after(action)
             show(personPageFeedback(outcome, change, returnTo))
-        }
+        })
     }
     fun mergeInto(into: NativePersonAlbum) {
         dialog = null
@@ -668,7 +672,14 @@ internal fun NativePersonAlbumRoute(
                     ScopedFacetPanel(searchFacets, facetPeople, facetSuggestions,
                         onFacetsChange = { searchFacets = it },
                         onPick = { searchFacets = searchFacets.withSuggestion(it); searchText = "" },
-                        typed = searchText, onTypedChange = { searchText = it })
+                        typed = searchText, onTypedChange = { searchText = it },
+                        // A named person's page: the person joins the rule, as the page holds only their photos.
+                        onSaveAsLivingAlbum = request.person?.let { person ->
+                            onSaveAsLivingAlbum?.let { open ->
+                                livingSaveAction(searchFacets.copy(text = searchText),
+                                    LivingRulePerson(person.value, request.name), open)
+                            }
+                        })
                 })
         },
         onRemoveSelected = if (hosted != null) null else run {
@@ -703,20 +714,20 @@ internal fun NativePersonAlbumRoute(
             selectedUid = chosenCover,
             portrait = { portrait(it) },
             onChoose = { face ->
-                scope.launch {
-                    val saved = withContext(Dispatchers.IO) {
-                        host.choosePersonCover(galleryGrant, coverPerson, face.localHex)
-                    }
-                    if (saved) choosingCover = false
-                }
+                userEdits.submit("Person cover", {
+                    host.choosePersonCover(galleryGrant, coverPerson, face.localHex)
+                }, completed = { saved ->
+                    if (saved) { if (pageActive.get()) choosingCover = false }
+                    else editFeedback?.show("Person cover wasn't saved: stale or rejected cover choice")
+                })
             },
             onAutomatic = if (chosenCover != null) ({
-                scope.launch {
-                    val cleared = withContext(Dispatchers.IO) {
-                        host.choosePersonCover(galleryGrant, coverPerson, null)
-                    }
-                    if (cleared) choosingCover = false
-                }
+                userEdits.submit("Automatic person cover", {
+                    host.choosePersonCover(galleryGrant, coverPerson, null)
+                }, completed = { cleared ->
+                    if (cleared) { if (pageActive.get()) choosingCover = false }
+                    else editFeedback?.show("Automatic person cover wasn't saved: stale or rejected cover choice")
+                })
             }) else null,
             onDismiss = { choosingCover = false }
         )
