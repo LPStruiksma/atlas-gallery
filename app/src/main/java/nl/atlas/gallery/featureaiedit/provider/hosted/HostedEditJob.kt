@@ -19,6 +19,7 @@ interface HostedWorkContext {
     val cancellation: EditRequestCancellation
     val isCancelled: Boolean get() = cancellation.isCancelled
     fun reportProgress(fraction: Double?)
+    fun reportStartingGpu(starting: Boolean) {}
     /** Sleeps up to [millis]; returns false when the job was cancelled meanwhile. */
     fun pause(millis: Long): Boolean
 }
@@ -44,6 +45,7 @@ class HostedEditJob(
     private val cancelRequested = AtomicBoolean(false)
     private val cancelSignal = CountDownLatch(1)
     @Volatile private var progress: Double? = null
+    @Volatile private var startingGpu: Boolean = false
     @Volatile private var result: EditOutcome? = null
     @Volatile private var terminal: JobSnapshot.Completed? = null
 
@@ -59,6 +61,9 @@ class HostedEditJob(
             override val cancellation get() = this@HostedEditJob.cancellation
             override fun reportProgress(fraction: Double?) {
                 progress = fraction?.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)
+            }
+            override fun reportStartingGpu(starting: Boolean) {
+                startingGpu = starting
             }
             override fun pause(millis: Long): Boolean {
                 if (millis > 0) try {
@@ -94,7 +99,7 @@ class HostedEditJob(
             if (cancelRequested.get()) return finish(EditOutcome.Cancelled)
             if (done.count == 0L) return finish(result ?: EditOutcome.Cancelled)
         }
-        return JobSnapshot.Pending(progress)
+        return JobSnapshot.Pending(progress, startingGpu)
     }
 
     private fun finish(outcome: EditOutcome): JobSnapshot.Completed =

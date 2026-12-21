@@ -188,7 +188,9 @@ internal fun ScopedFacetPanel(
     /** Called with the words left after a Date pick. */
     onTypedChange: (String) -> Unit = {},
     /** Testable clock for "last May" / "vorig jaar"; the stored window is absolute. */
-    nowMillis: Long = System.currentTimeMillis()
+    nowMillis: Long = System.currentTimeMillis(),
+    /** ORG-LIVE slice 3: saves these chips as a living album; null hides it. */
+    onSaveAsLivingAlbum: (() -> Unit)? = null
 ) {
     val chips = scopedFacetChips(facets, people)
     val dateSuggestion = remember(facets.dateWindow, typed, nowMillis / 60_000L) {
@@ -223,6 +225,7 @@ internal fun ScopedFacetPanel(
         if (facets.offersPeopleModeSwitch()) {
             SearchPeopleModeSwitch(facets.peopleMode) { change(facets.withPeopleMode(it)) }
         }
+        if (onSaveAsLivingAlbum != null && facets.hasScopedChips()) SaveAsLivingAlbumButton(onSaveAsLivingAlbum)
         dateSuggestion?.let { phrase ->
             Column(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp)

@@ -81,9 +81,9 @@ class FrameStatsTest {
         assertTrue(SpeedTestReport.problems(listOf(r))!!.contains(trace.trimEnd()))
     }
 
-    @Test fun theFiveJourneysRunLastInFeel1Order() {
+    @Test fun theFiveJourneysRunFirstInFeel1Order() {
         val ids = SpeedTestSteps.labels.keys.toList()
-        assertEquals(SpeedTestSteps.feelSteps, ids.takeLast(5))
+        assertEquals(SpeedTestSteps.feelSteps, ids.take(5))
         assertEquals(listOf("feel_grid_fling", "feel_grid_pinch", "feel_viewer_swipe", "feel_details",
             "feel_filmstrip"), SpeedTestSteps.feelSteps)
     }

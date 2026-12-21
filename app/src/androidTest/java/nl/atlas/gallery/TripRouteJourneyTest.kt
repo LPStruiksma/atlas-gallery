@@ -10,8 +10,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
@@ -172,7 +174,11 @@ class TripRouteLandscapeTest {
 
     private fun landscape(mode: String, dark: Boolean) {
         trip.mount(compose, dark)
-        compose.tap(hasTestTag("atlas-story-trip"))
+        // #1934: in landscape the whole tile (220 dp cover + title + caption) is taller
+        // than the grid's viewport, so tap() refuses it whole. Tap its cover label
+        // instead, which lies inside the clickable tile and fits on screen.
+        compose.tap(hasText("${trip.card.items.size} moments") and
+            hasAnyAncestor(hasTestTag("atlas-story-trip")), useUnmergedTree = true)
         compose.awaitThat("route page", 15_000L) {
             compose.onAllNodes(hasTestTag("atlas-trip-route")).fetchSemanticsNodes().isNotEmpty()
         }

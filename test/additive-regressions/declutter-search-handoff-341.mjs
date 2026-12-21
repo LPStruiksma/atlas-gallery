@@ -39,7 +39,7 @@ assert.match(reviewLayout, /Modifier\.fillMaxWidth\(\)\.heightIn\(min = 56\.dp\)
 assert.match(reviewLayout, /TextButton\(onClick = \{ reviewing = false \}, enabled = !verifying\)/);
 assert.match(declutter, /onSearchWholeLibrary: \(\) -> Unit/,
   'Declutter needs a dedicated host callback');
-assert.match(host, /DeclutterScreen\([\s\S]*?onSearchWholeLibrary = \{[\s\S]*?closeDeclutter\(\)[\s\S]*?tab = 3/,
+assert.match(host, /DeclutterRouteBody\([\s\S]*?onSearchWholeLibrary = \{[\s\S]*?closeDeclutter\(\)[\s\S]*?tab = 3/,
   'whole-library escape must close Declutter and route to the Search tab');
 assert.match(declutter, /onTrashRequest\(batch\)/,
   'search must not replace the staged selection used for explicit Trash approval');
