@@ -1078,6 +1078,14 @@ internal class PeopleDiscoveryHost(
         stagingEpoch == epoch && liveEpoch != null && restageReadGap(liveEpoch) &&
             try { store.activeEpoch() == epoch } catch (_: SQLException) { false }
 
+    /**
+     * PEOPLE-OPEN-1 (#1805): People may show its last frame again while a
+     * restage publishes. Only for an opted-in run with no failure and the
+     * photo grant current; the face epoch itself changes with every publication.
+     */
+    fun retainsPeopleDisplay(): Boolean =
+        synchronized(lock) { optedIn && failure == null } && photoGrantCurrent()
+
     /** True while [epoch] is the live, granted scope of an opted-in run. */
     fun scopeCurrent(epoch: String): Boolean =
         liveEpoch == epoch && synchronized(lock) { optedIn } && photoGrantCurrent()
