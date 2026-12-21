@@ -66,6 +66,8 @@ internal data class AtlasDiagnosticsSnapshot(
     val publicationDurationMs: Long? = null,
     /** #1546: the last long People step, kept across process death. */
     val peopleStep: PeopleStepRecord? = null,
+    /** #2157: People home served vs rebuilt and visual-count times, numbers only. */
+    val peopleReads: PeopleReadStats.Snapshot? = null,
     /** SWAP-L1 (#1531): Swap person step timings by [PerformanceAggregates.SWAP_KEYS] key. */
     val swapTimings: Map<String, PerformanceAggregates.Summary> = emptyMap(),
     val visualOptIn: Boolean? = null,
@@ -194,6 +196,7 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     line("People last step epoch ms", count(s.peopleStep?.atMs))
     line("People last step duration ms", count(s.peopleStep?.durationMs))
     line("People last step failure", stepFailure(s.peopleStep?.failure))
+    line("People reads this session", s.peopleReads?.line() ?: "not read")
     // SWAP-L1 (#1531): p50 / p90 / max in ms, then the sample count; numbers only.
     for (key in PerformanceAggregates.SWAP_KEYS) {
         val t = s.swapTimings[key]
