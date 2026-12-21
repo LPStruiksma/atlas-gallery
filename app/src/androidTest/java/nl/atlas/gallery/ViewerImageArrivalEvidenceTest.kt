@@ -63,7 +63,14 @@ class ViewerImageArrivalEvidenceTest {
     private class Frame(
         val ms: Long, val arrival: String, val bounds: Rect?, val lum: Double, var bitmap: Bitmap?,
         /** #1938: share of the whole screen that is black, to tell a window blank from a photo-area gap. */
-        val black: Double = -1.0
+        val black: Double = -1.0,
+        /**
+         * #2037: for a blank display shot, the same moment read from the app
+         * window's own layers (PixelCopy, SurfaceView included): its centre
+         * brightness and lit bounds, or null when not read.
+         */
+        val window: String? = null,
+        val windowLit: Boolean = false
     )
 
     // CI emulators run at animator scale 0; the fade is only drawn with animations on.
@@ -177,7 +184,6 @@ class ViewerImageArrivalEvidenceTest {
         // player's first-frame poster (V0-V3, tag below), then live (V4).
         var posterSeenAt = -1L
         var posterGoneAt = -1L
-        var mountDiag: String? = null
         // Compose's clock only moves when the test moves it: one frame per shot,
         // so the page's 180 ms settle and the 200 ms dissolve run, while
         // Media3 decodes in real time between shots.
@@ -186,7 +192,6 @@ class ViewerImageArrivalEvidenceTest {
             rule.mainClock.advanceTimeByFrame()
             rule.waitForIdle()
             val shot = automation.takeScreenshot() ?: continue
-            val mainStack = android.os.Looper.getMainLooper().thread.stackTrace
             val copy = shot.copy(Bitmap.Config.ARGB_8888, false).also { shot.recycle() }
             val ms = SystemClock.uptimeMillis() - start
             val posterNode = rule.onAllNodes(posterMatcher, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
@@ -199,16 +204,19 @@ class ViewerImageArrivalEvidenceTest {
             }
             if (phase == "player-poster" && formats.size == 1) formats += "mount=${windowFormat()}"
             val bounds = photoBounds(copy)
-            // #2037: a blank shot once the poster was lit. Record, while it may
-            // still be on screen, whether the app window itself holds the
-            // poster (PixelCopy of the window) or only the composed display is
-            // black, which layers SurfaceFlinger showed, and what the main
-            // thread was doing. Full record in the UI evidence and the failure.
-            if (bounds == null && posterSeenAt >= 0 && mountDiag == null &&
-                shots.any { it.bounds != null }) {
-                mountDiag = diagnoseBlankShot(ms, mainStack)
-            }
-            shots += Frame(ms, phase, bounds, centreLum(copy), copy, blackShare(copy))
+            val lum = centreLum(copy)
+            // #2037: the hosted emulator's display capture cannot read the
+            // video decoder's buffers ("Failed to find ColorBuffer" on every
+            // shot once the player mounts; the teal test video always reads
+            // black there). So a blank display shot before the poster is gone
+            // is read again from the app window's own layers. Lit there means
+            // the app showed the poster and only the display capture was black.
+            val stillLum = shots.filter { it.arrival == "still" }.maxOfOrNull { it.lum } ?: 0.0
+            val window = if (phase != "live" && stillLum > 3.0 && (bounds == null || lum < stillLum * 0.6))
+                windowRead() else null
+            shots += Frame(ms, phase, bounds, lum, copy, blackShare(copy),
+                window = window?.first, windowLit = window != null &&
+                    window.second != null && window.third >= stillLum * 0.6)
             if (posterGoneAt >= 0 && ms - posterGoneAt > 600) break
             // Keep pixels for the last 40 shots only (a full frame is ~10 MB).
             shots.getOrNull(shots.size - 41)?.let { it.bitmap?.recycle(); it.bitmap = null }
@@ -252,12 +260,23 @@ class ViewerImageArrivalEvidenceTest {
         assertTrue("video: no fully painted poster after mounting", lastOpaqueMounted >= firstMounted)
         // V0/V1: from the first lit still through the player's mount, every
         // shot shows the poster (#1938: a blank here is the window relayout).
-        val mountGaps = lit.subList(0, lastOpaqueMounted + 1)
+        val displayGaps = lit.subList(0, lastOpaqueMounted + 1)
             .filter { it.bounds == null || it.lum < posterLum * 0.6 }
+        // #2037: display-only blanks (window lit) are the emulator's capture,
+        // logged in full; a blank the window shows too fails.
+        displayGaps.filter { it.windowLit }.forEach {
+            Log.w("ATLAS_FLOW6", "video: display capture blank at +${it.ms} ms ${it.arrival} " +
+                "screen-black ${"%.2f".format(it.black)}, app window lit (${it.window}); not a gap (#2037)")
+        }
+        val mountGaps = displayGaps.filter { !it.windowLit }
         assertTrue("video: blank frame before or during player mount at " +
-            "${mountGaps.map { "+${it.ms} ms ${it.arrival} screen-black %.2f".format(it.black) }}; " +
-            "window format ${formats.joinToString()}; ${mountDiag ?: "no blank-shot record"}",
+            "${mountGaps.map { "+${it.ms} ms ${it.arrival} screen-black ${"%.2f".format(it.black)} " +
+                "window ${it.window ?: "not read"}" }}; window format ${formats.joinToString()}",
             mountGaps.isEmpty())
+        // #1938 guard, independent of capture: mounting the player keeps the
+        // window's pixel format (a switch relayouts the window with a blank frame).
+        assertEquals("video: the window format changed at player mount (#1938)",
+            formats.first().substringAfter('='), formats.getOrNull(1)?.substringAfter('='))
         // Once the still reached full strength it stays there until the player mounts.
         val stillFull = lit.indexOfFirst { it.lum >= posterLum * 0.97 }
         assertTrue("video: the poster dimmed before the player mounted",
@@ -270,36 +289,17 @@ class ViewerImageArrivalEvidenceTest {
     }
 
     /**
-     * #2037: what lies behind a black display shot at player mount. The
-     * window's own pixels (PixelCopy through Compose), SurfaceFlinger's layer
-     * state and the main thread's stack at the shot go to
-     * `flow6-2037-blank-shot-*` in the UI evidence; the returned line names
-     * the files and the window's centre brightness.
+     * #2037: the app window's own pixels now (PixelCopy of its layers, the
+     * video SurfaceView included): a description, the lit bounds and the
+     * centre brightness; the description names a failed read.
      */
-    private fun diagnoseBlankShot(ms: Long, mainStack: Array<StackTraceElement>): String {
-        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        fun shell(cmd: String): String = runCatching {
-            android.os.ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(cmd))
-                .use { it.readBytes().toString(Charsets.UTF_8) }
-        }.getOrElse { "shell '$cmd' failed: ${it.stackTraceToString()}" }
-        val layers = shell("dumpsys SurfaceFlinger")
-        val stack = mainStack.joinToString("\n") { "\tat $it" }
-        val window = runCatching {
-            val image = rule.onRoot().captureWhole().asAndroidBitmap()
-            val copy = image.copy(Bitmap.Config.ARGB_8888, false)
-            val png = ByteArrayOutputStream().also { copy.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            writeUiEvidenceFile(uiEvidenceDisplayName("flow6-2037-blank-shot-window.png"), png.toByteArray())
-            "window centre lum %.1f, bounds %s".format(centreLum(copy), photoBounds(copy)?.toShortString())
-                .also { copy.recycle() }
-        }.getOrElse { "window capture failed: ${it.stackTraceToString()}" }
-        val record = "blank shot at +$ms ms\n$window\nmain thread at the shot:\n$stack\n\n" +
-            "dumpsys SurfaceFlinger:\n$layers"
-        writeUiEvidenceFile(uiEvidenceDisplayName("flow6-2037-blank-shot.txt"), record.toByteArray())
-        Log.i("ATLAS_FLOW6", "video: blank shot at +$ms ms: $window; main thread: " +
-            mainStack.take(25).joinToString(" <- "))
-        return "blank shot record (flow6-2037-blank-shot.txt): $window; main thread top " +
-            mainStack.take(12).joinToString(" <- ")
-    }
+    private fun windowRead(): Triple<String, Rect?, Double> = runCatching {
+        val copy = rule.onRoot().captureWhole().asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, false)
+        val b = photoBounds(copy)
+        val l = centreLum(copy)
+        copy.recycle()
+        Triple("centre lum %.1f bounds %s".format(l, b?.toShortString()), b, l)
+    }.getOrElse { Triple("window read failed: ${it.stackTraceToString()}", null, 0.0) }
 
     private val posterMatcher = SemanticsMatcher("video first-frame poster") {
         it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag) ==
