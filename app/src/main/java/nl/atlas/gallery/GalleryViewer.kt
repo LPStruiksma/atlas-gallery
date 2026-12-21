@@ -1467,7 +1467,9 @@ private fun GalleryViewerSnapshot(
         }
         } }
         // Only while the slab is up and nothing covers the photo: the cue never sits over the image.
-        if (tipOverlay != null && chromeVisible && !detailsShown && scrubOverlayState.value == null) {
+        // Landscape leaves no free band above the slab, so the cue waits for portrait, unspent.
+        if (tipOverlay != null && chromeVisible && !detailsShown && scrubOverlayState.value == null &&
+            !landscapeChrome) {
             tipOverlay(Modifier.align(Alignment.BottomCenter).padding(bottom = 188.dp))
         }
         AnimatedVisibility(chromeVisible && !detailsShown, Modifier.align(Alignment.BottomCenter)

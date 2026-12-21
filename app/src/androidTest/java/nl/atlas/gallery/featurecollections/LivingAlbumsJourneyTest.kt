@@ -88,7 +88,7 @@ abstract class LivingAlbumsJourneyBase(private val theme: String) {
 
         // Choose a rule (frame 03): Save stays off until there is a condition.
         compose.waitForNode(hasTestTag("atlas-living-rule-sheet"))
-        compose.waitForNode(hasTestTag("atlas-living-rule-count") and hasText("Choose a person or a date"))
+        compose.waitForNode(hasTestTag("atlas-living-rule-count") and hasText("Choose a rule"))
         compose.waitForIdle()
         saveUiEvidence("orglive-1788-rule-sheet-empty-$theme.png")
         // Typed dates are offered as one Date row, with the keyboard open (frame 04).
@@ -238,7 +238,10 @@ class LivingAlbumsJourneyDarkTest : LivingAlbumsJourneyBase("dark")
  * ago in January. The app's album ledger starts empty and is removed
  * afterwards with the fixture rows.
  */
-private class LivingFixtures : TestRule {
+private class LivingFixtures(
+    /** Slice 2/3 journey: its own rows (screenshots and a plain photo); null seeds the slice-1 rows. */
+    private val seed: (LivingFixtures.() -> Unit)? = null
+) : TestRule {
     private val uris = mutableListOf<Uri>()
     val ids: List<Long> get() = uris.map { ContentUris.parseId(it) }
     private lateinit var context: Context
@@ -254,6 +257,7 @@ private class LivingFixtures : TestRule {
             context.deleteDatabase(CollectionLedger.DATABASE_NAME)
             deleteRows()
             try {
+                if (seed != null) { seed.invoke(this@LivingFixtures); base.evaluate(); return }
                 val hourAgo = System.currentTimeMillis() - 60 * 60_000L
                 repeat(3) { i -> insert("orglive-$i.png", hourAgo - i * 60_000L, i) }
                 val old = Calendar.getInstance().apply {
@@ -291,6 +295,12 @@ private class LivingFixtures : TestRule {
         return rows to bytes
     }
 
+    /** Living albums on disk: title to stored rule JSON. */
+    fun livingRules(): Map<String, String> = CollectionLedger(context).use { ledger ->
+        ledger.collections().filter { it.kind == CollectionKind.LIVING }
+            .associate { it.title to LivingRuleCodec.encodeText(ledger.livingRule(it.id)!!.rule!!) }
+    }
+
     /** The living album's pins and removals as stored on disk, by MediaStore row id. */
     fun ledgerRows(): Pair<List<Long>, List<Long>> = CollectionLedger(context).use { ledger ->
         val album = ledger.collections().single { it.kind == CollectionKind.LIVING }
@@ -298,11 +308,11 @@ private class LivingFixtures : TestRule {
             ledger.exclusions(album.id).map { it.stored.ref.row.mediaId }
     }
 
-    fun insert(name: String, taken: Long, shade: Int, exifDate: String? = null): Long {
+    fun insert(name: String, taken: Long, shade: Int, exifDate: String? = null, path: String = PATH): Long {
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, name)
             put(MediaStore.Images.Media.MIME_TYPE, if (exifDate != null) "image/jpeg" else "image/png")
-            put(MediaStore.Images.Media.RELATIVE_PATH, PATH)
+            put(MediaStore.Images.Media.RELATIVE_PATH, path)
             put(MediaStore.Images.Media.DATE_TAKEN, taken)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
@@ -343,11 +353,159 @@ private class LivingFixtures : TestRule {
     }
 
     private fun deleteRows() {
-        runCatching {
-            context.contentResolver.delete(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                "${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(PATH))
+        listOf(PATH, SHOTS_PATH, PLAIN_PATH).forEach { path ->
+            runCatching {
+                context.contentResolver.delete(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    "${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(path))
+            }
         }
     }
 
-    private companion object { const val PATH = "Pictures/ATLAS-ORGLIVE-Fixture/" }
+    companion object {
+        const val PATH = "Pictures/ATLAS-ORGLIVE-Fixture/"
+        /** Search's Screenshots category is any folder named Screenshots on the way. */
+        const val SHOTS_PATH = "Pictures/Screenshots/ATLAS-ORGLIVE-S23/"
+        const val PLAIN_PATH = "Pictures/ATLAS-ORGLIVE-S23-Plain/"
+    }
 }
+
+/**
+ * ORG-LIVE slices 2 and 3 (#1788) in the real Activity on invented PNGs:
+ * (2) New album → Living album → Choose a rule → the Screenshots category →
+ * Save: the album holds the screenshots, not the plain photo; a new
+ * screenshot inserted through MediaStore appears after the rescan.
+ * (3) Search → Screenshots → Photos → Save as living album → name → the rule
+ * sheet already holds the search's chips → Save: a second living album whose
+ * stored rule equals the search's chips. Both survive the Activity being
+ * recreated. MediaStore rows and bytes are unchanged by every album step.
+ */
+abstract class LivingAlbumsSearchJourneyBase(private val theme: String) {
+    private val fixtures = LivingFixtures {
+        val hourAgo = System.currentTimeMillis() - 60 * 60_000L
+        repeat(2) { i -> insert("orglive-shot-$i.png", hourAgo - i * 60_000L, i, path = LivingFixtures.SHOTS_PATH) }
+        insert("orglive-plain.png", hourAgo - 5 * 60_000L, 3, path = LivingFixtures.PLAIN_PATH)
+    }
+    private val compose = createAndroidComposeRule<MainActivity>()
+
+    @get:Rule val chain: RuleChain =
+        RuleChain.outerRule(KeyboardRule(TestKeyboard.Fixed)).around(DisplayPrefsRule(dark = theme == "dark"))
+            .around(S24DisplayRule()).around(fixtures).around(compose)
+
+    @Test fun categoryRuleAndSavedSearchFillThemselvesWithoutTouchingAFile() {
+        val (shot0, shot1, plain) = fixtures.ids
+        var storage = fixtures.storage()
+        Log.i(TAG, "theme=$theme storage-before rows=${storage.first} bytes=${storage.second}")
+
+        // Slice 2: a category rule from the rule sheet.
+        compose.openAlbumsSection()
+        compose.waitForNode(hasTestTag("atlas-albums-new-album-card"))
+        compose.onNodeWithTag("atlas-albums-new-album-card").performClick()
+        compose.waitForNode(hasTestTag("atlas-new-album-kind-living"))
+        compose.typeText(hasTestTag("atlas-album-name-field"), CATEGORY_ALBUM, KeyboardAfter.Shown)
+        compose.onNodeWithTag("atlas-new-album-kind-living").performClick()
+        compose.waitForNode(hasTestTag("atlas-album-name-confirm") and hasText("Choose rules"))
+        compose.onNodeWithTag("atlas-album-name-confirm").performClick()
+        compose.waitForNode(hasTestTag("atlas-living-rule-sheet"))
+        compose.typeText(hasTestTag("atlas-living-rule-search"), "screen", KeyboardAfter.Shown)
+        compose.waitForNode(hasTestTag("atlas-living-rule-suggestion-category") and hasText("Screenshots"), 60_000L)
+        compose.assertAboveKeyboard(hasTestTag("atlas-living-rule-save"))
+        compose.waitForIdle()
+        saveUiEvidence("orglive-1788-category-search-keyboard-$theme.png")
+        compose.onNode(hasTestTag("atlas-living-rule-suggestion-category") and hasText("Screenshots")).performClick()
+        compose.waitForNode(hasTestTag("atlas-living-rule-chip") and hasText("Screenshots"))
+        compose.waitUntil(60_000L) {
+            compose.exists(hasTestTag("atlas-living-rule-count") and hasText("photo", substring = true))
+        }
+        compose.waitForIdle()
+        saveUiEvidence("orglive-1788-category-rule-sheet-$theme.png")
+        compose.onNodeWithTag("atlas-living-rule-save").performClick()
+        compose.waitForNode(hasText("Made $CATEGORY_ALBUM"))
+        compose.waitForNode(hasTestTag("atlas-living-rule-block"))
+        compose.waitForNode(hasTestTag("atlas-timeline-media-$shot0"))
+        compose.waitForNode(hasTestTag("atlas-timeline-media-$shot1"))
+        assertFalse("the plain photo is no screenshot", compose.exists(hasTestTag("atlas-timeline-media-$plain")))
+        compose.waitForIdle()
+        saveUiEvidence("orglive-1788-category-album-$theme.png")
+        assertStorage(storage, "after category create")
+
+        // A new screenshot arrives: after the rescan it is in.
+        val added = fixtures.insert("orglive-shot-new.png", System.currentTimeMillis() - 10 * 60_000L, 2,
+            path = LivingFixtures.SHOTS_PATH)
+        storage = fixtures.storage()
+        compose.waitForNode(hasTestTag("atlas-timeline-media-$added"), 120_000L)
+        compose.waitForIdle()
+        saveUiEvidence("orglive-1788-category-after-rescan-$theme.png")
+
+        // Slice 3: the same chips in Search, saved as a living album.
+        back()
+        compose.waitForNode(hasTestTag("atlas-nav-search"))
+        compose.onNodeWithTag("atlas-nav-search").performClick()
+        compose.waitForNode(hasTestTag("atlas-search-start-SCREENSHOTS"), 60_000L, useUnmergedTree = true)
+        compose.onNodeWithTag("atlas-search-start-SCREENSHOTS", useUnmergedTree = true).performClick()
+        compose.waitForNode(hasTestTag("atlas-search-kind-PHOTOS"), 60_000L)
+        compose.onNodeWithTag("atlas-search-kind-PHOTOS").performClick()
+        compose.waitForNode(hasTestTag("atlas-search-save-living"), 60_000L)
+        compose.waitForIdle()
+        saveUiEvidence("orglive-1788-search-save-living-$theme.png")
+        compose.onNodeWithTag("atlas-search-save-living").performClick()
+        compose.waitForNode(hasTestTag("atlas-new-album-living-only"))
+        compose.waitForNode(hasTestTag("atlas-album-name-field") and hasText("Screenshots · Photos"))
+        compose.waitForIdle()
+        saveUiEvidence("orglive-1788-save-from-search-name-$theme.png")
+        compose.onNodeWithTag("atlas-album-name-confirm").performClick()
+        compose.waitForNode(hasTestTag("atlas-living-rule-sheet"))
+        compose.waitForNode(hasTestTag("atlas-living-rule-chip") and hasText("Screenshots"))
+        compose.waitForNode(hasTestTag("atlas-living-rule-chip") and hasText("Photos"))
+        compose.waitUntil(60_000L) {
+            compose.exists(hasTestTag("atlas-living-rule-count") and hasText("photo", substring = true))
+        }
+        compose.waitForIdle()
+        saveUiEvidence("orglive-1788-save-from-search-rule-$theme.png")
+        compose.onNodeWithTag("atlas-living-rule-save").performClick()
+        compose.waitForNode(hasText("Made $SEARCH_ALBUM"))
+        compose.waitForNode(hasTestTag("atlas-timeline-media-$added"))
+        compose.waitForNode(hasTestTag("atlas-timeline-media-$shot0"))
+        assertFalse(compose.exists(hasTestTag("atlas-timeline-media-$plain")))
+        compose.waitForIdle()
+        saveUiEvidence("orglive-1788-saved-search-album-$theme.png")
+        assertStorage(storage, "after saved search")
+        val rules = fixtures.livingRules()
+        Log.i(TAG, "theme=$theme rules=$rules")
+        assertEquals("""{"v":1,"conditions":[{"kind":"category","id":"screenshots"},{"kind":"media","media":"photos"}]}""",
+            rules[SEARCH_ALBUM])
+
+        // Recreate: both albums come back from the ledger and still fill themselves.
+        compose.activityRule.scenario.recreate()
+        compose.openAlbumsSection()
+        compose.waitForNode(hasTestTag("atlas-list-album-card") and hasContentDescription(SEARCH_ALBUM, substring = true))
+        compose.onNode(hasTestTag("atlas-list-album-card") and hasContentDescription(SEARCH_ALBUM, substring = true))
+            .performClick()
+        compose.waitForNode(hasTestTag("atlas-living-rule-block"))
+        compose.waitForNode(hasTestTag("atlas-timeline-media-$added"))
+        assertEquals(2, fixtures.livingRules().size)
+        assertStorage(storage, "after recreate")
+    }
+
+    private fun back() {
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+    }
+
+    private fun assertStorage(before: Pair<Int, Long>, step: String) {
+        val now = fixtures.storage()
+        Log.i(TAG, "theme=$theme storage-$step rows=${now.first} bytes=${now.second}")
+        assertEquals("MediaStore rows and bytes unchanged $step", before, now)
+    }
+
+    private companion object {
+        const val TAG = "ATLAS_ORGLIVE"
+        const val CATEGORY_ALBUM = "Screens rule"
+        const val SEARCH_ALBUM = "Screenshots · Photos"
+    }
+}
+
+@RunWith(AndroidJUnit4::class)
+class LivingAlbumsSearchJourneyLightTest : LivingAlbumsSearchJourneyBase("light")
+
+@RunWith(AndroidJUnit4::class)
+class LivingAlbumsSearchJourneyDarkTest : LivingAlbumsSearchJourneyBase("dark")

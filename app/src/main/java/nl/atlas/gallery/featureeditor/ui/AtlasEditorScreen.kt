@@ -46,6 +46,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -128,7 +130,18 @@ internal fun AtlasEditorScreen(
     Surface(modifier.fillMaxSize().testTag("atlas-editor"), color = colors.background, contentColor = colors.onBackground) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             EditorTopBar(state, actions)
-            Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().testTag("atlas-editor-preview-area")) {
+            val stageTool = state.tool?.takeIf { it.ownsStage && state.open == EditorOpen.Ready }
+            // EDIT-16: a tool that draws on the photo (Decorate) shows the photo in its own stage,
+            // in the preview's place, so there is one photo on screen and the Saving scrim stays on it.
+            if (stageTool != null) Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()
+                .testTag("atlas-editor-panel-${stageTool.tag}")) {
+                // The shared press-and-hold Compare, drawn by the tool on its own photo stage.
+                val compare: @Composable (Modifier) -> Unit = { m ->
+                    if (state.showCompare) CompareButton(state.comparing, actions, m)
+                }
+                CompositionLocalProvider(LocalStageCompare provides compare) { toolPanel(stageTool) }
+                if (state.isBusy) BusyScrim(if (state.save == EditorSave.Reverting) "Reverting…" else "Saving…")
+            } else Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().testTag("atlas-editor-preview-area")) {
                 when (state.open) {
                     EditorOpen.Opening -> OpeningIndicator()
                     EditorOpen.Ready -> if (preview != null) EditorPreview(state, preview, actions, onFirstPixel)
@@ -140,7 +153,7 @@ internal fun AtlasEditorScreen(
                 if (state.isBusy) BusyScrim(if (state.save == EditorSave.Reverting) "Reverting…" else "Saving…")
             }
             val tool = state.tool
-            if (tool != null && state.open == EditorOpen.Ready) {
+            if (tool != null && !tool.ownsStage && state.open == EditorOpen.Ready) {
                 Box(Modifier.fillMaxWidth().testTag("atlas-editor-panel-${tool.tag}")) { toolPanel(tool) }
             }
             ToolTabs(state, actions)
@@ -148,6 +161,12 @@ internal fun AtlasEditorScreen(
     }
     EditorDialogs(state, actions)
 }
+
+/**
+ * EDIT-16: a tool that owns the stage ([EditorTool.ownsStage]) draws the shell's Compare button on
+ * its photo with this, so Compare works the same in every tool. Null outside such a tool.
+ */
+internal val LocalStageCompare = compositionLocalOf<(@Composable (Modifier) -> Unit)?> { null }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
