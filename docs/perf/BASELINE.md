@@ -44,6 +44,8 @@ Every wired action records milliseconds under `action_aN_ms`. Only measurements 
 
 ## Targets versus measured device baseline
 
+The latest owner-phone numbers live in [DEVICE_BASELINE.md](DEVICE_BASELINE.md) (Atlas 0.37.10, 2026-12-21). Read that page first; the table below is the original #119 frame.
+
 | Metric | Target (#119) | Real S24+ device baseline |
 |---|---|---|
 | Cold start → cached grid | p50 ≤ 500 ms | Pending device runs |
