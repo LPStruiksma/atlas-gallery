@@ -413,6 +413,9 @@ jobs:
         run: bash scripts/ci_install_emulator_image.sh
       - name: Emulator Compose interactions
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # U6 (#991): set only on a carry run; the suite script then reruns what the plan names.
+          ATLAS_CARRY_PLAN: ${{ needs.emulator-carry.outputs.carry == 'true' && 'carry-plan' || '' }}
         with:
           # PR checks default to API35; manual dispatch supports a separate
           # API34 acceptance run without doubling every PR's emulator minutes.
@@ -441,7 +444,7 @@ jobs:
           # whole suite on run 49052824256 its 15 s dumpsys snapshots made shard 0's tests
           # 12-19 % slower than two recent baselines and the job hit its 45 min timeout. The
           # timer's output and stop exit go to window-stop.log; the suite's exit is unchanged.
-          script: (sleep 60; bash scripts/ci_emulator_startup_observer.sh stop "$RUNNER_TEMP/atlas-startup-observer"; echo "startup window stop exit=$?") >> "$RUNNER_TEMP/atlas-startup-observer/window-stop.log" 2>&1 < /dev/null & env ATLAS_CARRY_PLAN=${{ needs.emulator-carry.outputs.carry == 'true' && 'carry-plan' || '' }} ATLAS_PHASES=suite ATLAS_SHARD_INDEX=${{ matrix.shard }} ATLAS_SHARD_COUNT=4 bash scripts/ci_android_upgrade_emulator.sh
+          script: (sleep 60; bash scripts/ci_emulator_startup_observer.sh stop "$RUNNER_TEMP/atlas-startup-observer"; echo "startup window stop exit=$?") >> "$RUNNER_TEMP/atlas-startup-observer/window-stop.log" 2>&1 < /dev/null & env ATLAS_PHASES=suite ATLAS_SHARD_INDEX=${{ matrix.shard }} ATLAS_SHARD_COUNT=4 bash scripts/ci_android_upgrade_emulator.sh
       - name: Stop the launcher startup observer (own status, never the suite's)
         # Always, also after a failed or cancelled suite and when the emulator never launched
         # (then there is no directory and nothing to stop). Usually the 60 s window timer has

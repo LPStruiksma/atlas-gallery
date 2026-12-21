@@ -54,7 +54,8 @@ test('every suite shard starts the observer from the runner pre-launch hook, bef
   // The suite command and its shard configuration are unchanged and it is the script's last,
   // foreground command, so its exit stays the step's exit.
   assert.ok(script.endsWith(' & ' + SUITE_COMMAND), script);
-  assert.ok(shard.includes('shard: [0, 1, 2, 3]'), 'four shards unchanged');
+  // Four shards unless a U6 carry run (#991) plans one.
+  assert.ok(shard.includes("shard: ${{ fromJSON(needs.emulator-carry.outputs.shards || '[0,1,2,3]') }}"), 'four shards by default');
   // The upgrade lane is not an ordinary suite shard and stays as it was.
   assert.doesNotMatch(job('emulator-upgrade'), /startup_observer/);
 });

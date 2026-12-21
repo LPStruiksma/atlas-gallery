@@ -617,6 +617,18 @@ if [[ "$PHASES" == "suite" ]]; then
     selector="$(sed -n 's/^main=//p' ui-evidence/carry-selector.txt)"
     carry_isolated_1040="$(sed -n 's/^isolated=//p' ui-evidence/carry-selector.txt)"
     echo "ATLAS_CARRY rerun main=${selector:-(none)} isolated=${carry_isolated_1040:-(none)}"
+    if [[ -z "$selector" ]]; then
+      # An empty class filter would run every test. Skip only the next connected
+      # Gradle call, the main suite below, once; every other Gradle call runs.
+      gradle() {
+        if [[ "${1:-}" == ":app:connectedDebugAndroidTest" ]]; then
+          unset -f gradle
+          echo "ATLAS_CARRY no main-suite class to rerun; Gradle not started"
+          return 0
+        fi
+        command gradle "$@"
+      }
+    fi
   else
     selector="$(python3 scripts/ci_suite_partition.py select ui-evidence/suite-discovery.txt "$SHARD_INDEX")"
     [[ -n "$selector" ]] || { echo "::error::Empty class selector"; exit 1; }
@@ -892,14 +904,9 @@ display_startup_1354 before-set
 s24_display_968 set
 wm_cutout_1635
 display_startup_1354 after-set
-if [[ -n "${ATLAS_CARRY_PLAN:-}" && -z "$selector" ]]; then
-  # An empty class argument would run every test; nothing in the main suite needs a rerun.
-  echo "ATLAS_CARRY no main-suite class to rerun"
-else
 gradle :app:connectedDebugAndroidTest "${shard_args[@]}" \
   -Pandroid.testInstrumentationRunnerArguments.notClass="$isolated_1040_classes" \
   --no-daemon --stacktrace || connected_status=$?
-fi
 launcher_anr_report_1110 "after the suite"
 display_boundary_1354_stop
 s24_display_968 reset
@@ -910,11 +917,11 @@ fresh_process_1040() {
   # (same artifact paths), and put the main results back. Its failure fails the
   # shard like any other test (exit status checked at the end of this script).
   local results=app/build/outputs/androidTest-results reports=app/build/reports/androidTests
-  local park=/tmp/atlas-1040-main moved=0 status=0 classes="$isolated_1040_classes"
+  local park=/tmp/atlas-1040-main moved=0 status=0
   if [[ -n "${ATLAS_CARRY_PLAN:-}" ]]; then
     # U6 carry run: only the isolated classes the carry plan reruns, on shard 0.
-    classes="$carry_isolated_1040"
-    [[ -n "$classes" ]] || { echo "#1040 carry run: no isolated class to rerun"; return 0; }
+    local isolated_1040_classes="$carry_isolated_1040"
+    [[ -n "$isolated_1040_classes" ]] || { echo "#1040 carry run: no isolated class to rerun"; return 0; }
   elif [[ "$SHARD_INDEX" != "$((SHARD_COUNT - 1))" ]]; then
     echo "#1040 isolated heavy native tests run on shard $((SHARD_COUNT - 1)), not here"
     return 0
@@ -924,7 +931,7 @@ fresh_process_1040() {
   [[ -d "$reports/connected" ]] && mv "$reports/connected" "$park/reports"
   echo "::group::#1040 isolated heavy native tests (fresh app process, shard $SHARD_INDEX)"
   gradle :app:connectedDebugAndroidTest \
-    -Pandroid.testInstrumentationRunnerArguments.class="$classes" \
+    -Pandroid.testInstrumentationRunnerArguments.class="$isolated_1040_classes" \
     --no-daemon --stacktrace || status=$?
   echo "#1040 isolated run exit=$status"
   echo "::endgroup::"

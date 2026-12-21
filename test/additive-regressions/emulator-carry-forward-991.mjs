@@ -20,7 +20,7 @@ test('U6 #991: dispatch input, carry job and one-shard matrix are wired, full su
 
 test('U6 #991: the carry shard never runs Gradle with an empty class filter', () => {
   const shell = read('scripts/ci_android_upgrade_emulator.sh');
-  assert.match(shell, /ATLAS_CARRY_PLAN:-.*&& -z "\$selector" \]\]; then\n\s+# An empty class argument would run every test/);
+  assert.match(shell, /if \[\[ -z "\$selector" \]\]; then\n\s+# An empty class filter would run every test(?:.*\n){2}\s+gradle\(\) \{\n\s+if \[\[ "\$\{1:-\}" == ":app:connectedDebugAndroidTest" \]\]; then\n\s+unset -f gradle/);
   assert.match(shell, /ci_emulator_carry_forward\.py rerun ui-evidence\/suite-discovery\.txt "\$ATLAS_CARRY_PLAN" > ui-evidence\/carry-selector\.txt/);
 });
 
