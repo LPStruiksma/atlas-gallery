@@ -3655,13 +3655,16 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             // The mounted count is measured from the ACTUAL G grid; the
             // model's matching count alone is never a permission check.
             val ready = withTimeoutOrNull(5000L) {
+                // After a republication a matching item count can belong to the
+                // previous timeline while the new one is still being mounted, so wait
+                // for the displayed plan of this list. On the same list (pinch, view
+                // switch) seek as soon as the count matches, inside the handover.
+                val republished = request.source !== visible
                 snapshotFlow {
-                    // A matching item count can belong to the previous timeline
-                    // while its new publication is still being mounted.
                     val displayed = timelineDisplayed
                     val mounted = timelineGridState.layoutInfo.totalItemsCount
-                    displayed?.source === visible &&
-                        displayed.catalogueEpoch == publishedGallery.epoch &&
+                    (!republished || (displayed?.source === visible &&
+                        displayed.catalogueEpoch == publishedGallery.epoch)) &&
                         mounted == timeline.slots.size && mounted > slot
                 }.first { it }
             } != null
