@@ -3,10 +3,14 @@ package nl.atlas.gallery
 import android.content.Context
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -175,6 +179,47 @@ abstract class Habit1RetapJourney(private val dark: Boolean, fontScale: Float) {
         }
         compose.awaitScreenStill("habit1-collections-landing-$mode")
         saveUiEvidence("habit1-collections-landing-$mode.png")
+    }
+
+    /**
+     * Design brief frame C: an album that belongs to Pictures stays open on a
+     * Pictures re-tap and its grid returns to the first item. Such an album
+     * opens from Settings → Library insights (a folder row keeps Pictures
+     * selected, NavPageState.slabTab == 0).
+     */
+    @Test fun picturesOwnedAlbumRetapKeepsAlbumAndReturnsToTop() {
+        compose.waitForNode(hasTestTag("atlas-nav-photos"))
+        compose.tap(hasTestTag("atlas-header-more")) {
+            compose.exists(hasTestTag("atlas-library-status"))
+        }
+        compose.tap(hasTestTag("atlas-library-status")) {
+            compose.exists(hasTestTag("atlas-settings-screen"))
+        }
+        compose.onNodeWithTag("atlas-settings-library-insights").performScrollTo().performClick()
+        compose.awaitThat("Library insights rows", timeoutMs = 60_000L) {
+            compose.exists(hasTestTag("atlas-insights-list")) &&
+                compose.exists(hasTestTag("atlas-insights-row"))
+        }
+        val row = hasTestTag("atlas-insights-row") and hasContentDescription(folder, substring = true)
+        if (!compose.exists(row) && compose.exists(hasTestTag("atlas-insights-all-folders"))) {
+            compose.onNodeWithTag("atlas-insights-list").performScrollToNode(hasTestTag("atlas-insights-all-folders"))
+            compose.onNodeWithTag("atlas-insights-all-folders").performClick()
+        }
+        compose.onNodeWithTag("atlas-insights-list").performScrollToNode(row)
+        compose.onNode(row).performSemanticsAction(SemanticsActions.OnClick)
+        val albumTitle = hasTestTag("atlas-header-title") and hasText(folder, substring = true)
+        compose.awaitThat("Pictures-owned album opened from Library insights", timeoutMs = 15_000L) {
+            compose.exists(albumTitle)
+        }
+        val albumGrid = gridTag()
+        scrollDown(albumGrid)
+        compose.awaitScreenStill("habit1-insights-album-middle-$mode")
+        saveUiEvidence("habit1-insights-album-middle-$mode.png")
+        // Re-tap Pictures: the same album stays open and its grid is back at the top.
+        assertRetapTop(albumGrid)
+        compose.awaitThat("the same album is still open after the re-tap") { compose.exists(albumTitle) }
+        compose.awaitScreenStill("habit1-insights-album-retap-$mode")
+        saveUiEvidence("habit1-insights-album-retap-$mode.png")
     }
 
     @Test fun reducedMotionRetapReturnsToTopWithoutChangingDestination() =

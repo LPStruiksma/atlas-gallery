@@ -13,3 +13,7 @@ habit1-collections-landing-light
 habit1-collections-landing-dark-font200
 habit1-reduced-motion-light
 habit1-reduced-motion-dark-font200
+habit1-insights-album-middle-light
+habit1-insights-album-middle-dark-font200
+habit1-insights-album-retap-light
+habit1-insights-album-retap-dark-font200
