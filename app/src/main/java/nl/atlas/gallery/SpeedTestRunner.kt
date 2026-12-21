@@ -71,7 +71,8 @@ internal class SpeedTestRunner(
         val passive = runCatching {
             val p = PerformanceSession.aggregate
             PerformanceReport.overview(p) + PerformanceReport.actions(p).filter { it.hasData } +
-                PerformanceReport.swap(p).filter { it.hasData }
+                PerformanceReport.swap(p).filter { it.hasData } +
+                PerformanceReport.scene(p).filter { it.hasData }
         }.onFailure { android.util.Log.w("ATLAS_PERF", "Performance rows unavailable", it) }
             .getOrDefault(emptyList())
         SpeedTestReport.format(contextLines(photos.size, media.size - photos.size, results) +
