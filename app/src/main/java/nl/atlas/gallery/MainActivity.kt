@@ -1,4 +1,5 @@
 package nl.atlas.gallery
+// U6 #991 proof run C: an app/src/main change on a throwaway branch must run the full suite.
 
 import nl.atlas.gallery.featurecreate.CollagePage
 import nl.atlas.gallery.featurecreate.CreateEligibility
