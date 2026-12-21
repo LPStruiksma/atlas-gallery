@@ -82,7 +82,7 @@ internal fun UsageSharingRows(sharing: UsageSharing, onTurnedOn: () -> Unit) {
     ) {
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
             Text("Upload usage daily", style = MaterialTheme.typography.bodyLarge)
-            Text("Once a day on Wi-Fi while charging, to your private AutoDev repo. No photos, names or places.",
+            Text("Once a day on Wi-Fi while charging, to your private atlas-usage repo. No photos, names or places.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

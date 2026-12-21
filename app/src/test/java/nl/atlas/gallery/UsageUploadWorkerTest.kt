@@ -80,7 +80,7 @@ class UsageUploadWorkerTest {
         // Every padding length: the declared body size must match for all of them.
         for (content in listOf("{}", "{} ", "{}  ", "").map { it.toByteArray() }) FakeGitHub("201 Created", "{}").use { g ->
             assertEquals(UploadOutcome.Done, g.client.put("2026-12-21", "usage-031204.json", content, key))
-            assertEquals("https://api.github.com/repos/LPStruiksma/autodev-private/contents/atlas/usage/2026-12-21/usage-031204.json",
+            assertEquals("https://api.github.com/repos/LPStruiksma/atlas-usage/contents/usage/2026-12-21/usage-031204.json",
                 g.asked.single().toString())
             val r = g.requests.single()
             assertTrue(r.line, r.line.startsWith("PUT "))

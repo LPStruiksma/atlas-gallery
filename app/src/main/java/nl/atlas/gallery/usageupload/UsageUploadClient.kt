@@ -68,7 +68,7 @@ internal class UsageUploadClient(
 
     companion object {
         const val CONTENTS =
-            "https://api.github.com/repos/LPStruiksma/autodev-private/contents/atlas/usage/"
+            "https://api.github.com/repos/LPStruiksma/atlas-usage/contents/usage/"
         private val DAY = Regex("\\d{4}-\\d{2}-\\d{2}")
         private val NAME = Regex("[a-z-]+-\\d{6}\\.(json|txt|perfetto-trace\\.gz)")
         private val MESSAGE = Regex("\"message\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")

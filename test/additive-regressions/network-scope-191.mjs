@@ -13,7 +13,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const SRC = join(root, 'app/src/main/java');
 const ALLOWED_DIR = 'nl/atlas/gallery/featureaiedit/';
 const UPLOAD_DIR = 'nl/atlas/gallery/usageupload/';
-const UPLOAD_URL = 'https://api.github.com/repos/LPStruiksma/autodev-private/contents/atlas/usage/';
+const UPLOAD_URL = 'https://api.github.com/repos/LPStruiksma/atlas-usage/contents/usage/';
 const SAFE_JAVA_NET = new Set(['URI', 'URLEncoder', 'URLDecoder', 'URISyntaxException']);
 
 // Any java.net use other than the pure string/URI helpers, including wildcard
