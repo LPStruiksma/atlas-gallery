@@ -355,6 +355,14 @@ internal class FrameBudgetJourneys(
 
     /** Pictures with its grid on screen, from wherever the app is (Settings, the viewer). */
     private suspend fun showPictures(act: Activity): Node {
+        // HABIT-1 (#1825): tapping Pictures while it is showing now scrolls the
+        // grid back to the top with an animation, and a tile tapped while that
+        // scroll runs only stops it (the viewer never opens). Already on the
+        // grid: use it as it is, as every journey did before HABIT-1.
+        if (node(TAG_PAGER) == null) nodeOf(GRID_TAGS)?.let { grid ->
+            closePicturesAtlas()
+            return grid
+        }
         repeat(6) {
             val nav = node(TAG_NAV_PHOTOS)
             if (nav != null) {
