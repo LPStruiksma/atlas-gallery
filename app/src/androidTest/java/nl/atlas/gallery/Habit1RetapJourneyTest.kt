@@ -1,12 +1,14 @@
 package nl.atlas.gallery
 
 import android.content.Context
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.testkit.DisplayPrefsRule
@@ -137,8 +139,13 @@ abstract class Habit1RetapJourney(private val dark: Boolean, fontScale: Float) {
         compose.tap(hasTestTag("atlas-collections-category-albums")) {
             compose.exists(hasTestTag("atlas-album-grid"))
         }
-        compose.waitForNode(hasTestTag("atlas-album-card") and hasText(folder, substring = true))
-        compose.tap(hasTestTag("atlas-album-card") and hasText(folder, substring = true)) {
+        val card = hasTestTag("atlas-album-card") and hasText(folder, substring = true)
+        compose.waitForNode(card)
+        // At 200% the card can sit under the floating nav pill (run 50738202477: the
+        // pointer at 284,1910 hit "Pictures"). Open it through its click action; the
+        // re-tap behaviour below is what this journey proves.
+        compose.onNode(card).performSemanticsAction(SemanticsActions.OnClick)
+        compose.awaitThat("synthetic album opened", timeoutMs = 15_000L) {
             compose.exists(hasTestTag("atlas-header-title") and hasText(folder))
         }
         val albumGrid = gridTag()
