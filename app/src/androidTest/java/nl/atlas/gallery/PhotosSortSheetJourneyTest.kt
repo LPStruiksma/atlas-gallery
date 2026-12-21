@@ -2,7 +2,9 @@ package nl.atlas.gallery
 
 import android.accessibilityservice.AccessibilityService
 import android.os.ParcelFileDescriptor
+import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -22,9 +24,10 @@ import org.junit.runner.RunWith
 import org.junit.runners.model.Statement
 
 /**
- * #19, Samsung parity spec §2: the real Photos action opens a bottom choice
- * sheet. These two emulator journeys use invented media, both phone themes
- * and S24+ screenshots. No production/personal MediaStore content is needed.
+ * SORT-UI #1797 (was #19): Pictures sorts on the shared order line under the
+ * headline. The key opens an anchored dropdown; the direction flips in place;
+ * Random reshuffles. These emulator journeys use invented media, both phone
+ * themes and S24+ screenshots. No production/personal MediaStore content.
  */
 @RunWith(AndroidJUnit4::class)
 class PhotosSortLightJourneyTest : PhotosSortSheetJourneyTest(dark = false)
@@ -44,33 +47,35 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
         compose.waitForNode(hasTestTag("atlas-photos-sort"))
         compose.waitForNode(hasText("photos & videos", substring = true))
         // A previous journey can leave Pictures persisted in any sort mode.
-        // Set the desired mode explicitly and verify what the sheet renders.
+        // Set the desired mode explicitly and verify what the dropdown renders.
         for (choice in MediaSortKey.entries) {
             open()
             compose.tap(hasTestTag(choice.tag()))
             closed()
             compose.waitForNode(hasText("photos & videos", substring = true))
             compose.onNodeWithTag("atlas-nav-photos").assertIsSelected()
+            // The line itself reads the chosen key: no window needed to see it.
+            compose.onNodeWithTag("atlas-photos-sort").assertContentDescriptionContains(
+                "Sort: " + mediaSortOptionLabel(choice), substring = true)
 
             open()
             compose.onNodeWithTag(choice.tag()).assertIsSelected()
             MediaSortKey.entries.forEach { entry ->
                 compose.onNodeWithTag(entry.tag()).assertExists()
             }
-            // Each of the five new choices has a rendered
-            // light/dark sheet with its active radio indicator.
             compose.waitForIdle()
             saveUiEvidence("sort-12-${choice.name.lowercase()}-$mode.png")
             back()
             closed()
         }
 
-        open()
-        compose.onNodeWithTag(MediaSortKey.RANDOM.tag()).assertIsSelected()
-        compose.onNodeWithTag("atlas-photos-reshuffle").assertExists()
-        compose.tap(hasTestTag("atlas-photos-reshuffle"))
-        closed()
+        // Random: the direction part reads "Shuffled" and reshuffles in place.
+        compose.onNodeWithTag("atlas-photos-sort-direction")
+            .assertContentDescriptionContains("Shuffled", substring = true)
+        compose.tap(hasTestTag("atlas-photos-sort-direction"))
         compose.onNodeWithTag("atlas-nav-photos").assertIsSelected()
+        compose.waitForIdle()
+        saveUiEvidence("sort-1797-line-random-$mode.png")
 
         // Android Back dismisses without applying another order.
         open()
@@ -79,17 +84,36 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
         closed()
         open()
         compose.onNodeWithTag(MediaSortKey.RANDOM.tag()).assertIsSelected()
-        back()
+        compose.tap(hasTestTag(MediaSortKey.DATE_CREATED.tag()))
         closed()
+
+        // The direction flips in one tap and keeps the key.
+        val line = compose.onNodeWithTag("atlas-photos-sort-direction")
+        val before = if (compose.exists(hasContentDescription("Newest first", substring = true)))
+            "Newest first" else "Oldest first"
+        val after = if (before == "Newest first") "Oldest first" else "Newest first"
+        compose.tap(hasTestTag("atlas-photos-sort-direction"))
+        compose.waitUntil(10_000L) {
+            compose.exists(hasTestTag("atlas-photos-sort-direction") and
+                hasContentDescription(after, substring = true))
+        }
+        line.assertContentDescriptionContains(after, substring = true)
+        compose.onNodeWithTag("atlas-photos-sort")
+            .assertContentDescriptionContains(
+                "Sort: Date taken, " + after.replaceFirstChar { it.lowercase() }, substring = true)
+        compose.waitForIdle()
+        saveUiEvidence("sort-1797-line-date-$mode.png")
+        // Leave Newest first, the default, for later journeys.
+        if (after != "Newest first") compose.tap(hasTestTag("atlas-photos-sort-direction"))
     }
 
     /**
-     * Opens the sheet and returns once its first and last choice exist (rule 5):
-     * the sheet is a separate window that attaches a moment after the tap.
+     * Opens the dropdown and returns once its first and last choice exist (rule 5):
+     * the dropdown is a separate popup window that attaches a moment after the tap.
      */
     private fun open() {
         compose.tap(hasTestTag("atlas-photos-sort"))
-        compose.awaitThat("the sort sheet open with all choices") {
+        compose.awaitThat("the sort dropdown open with all choices") {
             compose.exists(hasTestTag(MediaSortKey.entries.first().tag())) &&
                 compose.exists(hasTestTag(MediaSortKey.entries.last().tag()))
         }
@@ -97,7 +121,7 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
 
     private fun closed() {
         compose.waitUntil(10_000L) {
-            compose.onAllNodes(hasTestTag("atlas-photos-sort-sheet"))
+            compose.onAllNodes(hasTestTag("atlas-photos-sort-menu"))
                 .fetchSemanticsNodes().isEmpty()
         }
     }
@@ -126,7 +150,7 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
         compose.waitForIdle()
         val after = describeFocus()
         if (after.contains("Application Not Responding: com.android.launcher3") &&
-            compose.onAllNodes(hasTestTag("atlas-photos-sort-sheet"))
+            compose.onAllNodes(hasTestTag("atlas-photos-sort-menu"))
                 .fetchSemanticsNodes().isNotEmpty()) {
             clearSystemAnrDialogs(attempts = 1)
             awaitAppFocus()

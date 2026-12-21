@@ -57,12 +57,12 @@ class AiEditMarkerEvidenceTest {
         shown = records
         showGallery(records)
 
-        // C, light: the original tile is "Original"; each saved edit reads "Edited with AI".
+        // C, light: tiles announce "Open Original photo" and "Open Edited with AI photo".
         photoDnaFamily()
         compose.onNode(hasTestTag("photo-dna-provenance-original") and
-            hasContentDescription("Original")).assertIsDisplayed()
+            hasContentDescription("Open Original photo")).assertIsDisplayed()
         compose.onNode(hasTestTag("photo-dna-provenance-edit-${editOne.id}") and
-            hasContentDescription(AI_EDITED_LABEL)).assertIsDisplayed()
+            hasContentDescription("Open $AI_EDITED_LABEL photo")).assertIsDisplayed()
         assertTrue(compose.onAllNodesWithText(AI_EDITED_LABEL).fetchSemanticsNodes().size >= 1)
         saveUiEvidence("aie-26-photo-dna-light.png")
 

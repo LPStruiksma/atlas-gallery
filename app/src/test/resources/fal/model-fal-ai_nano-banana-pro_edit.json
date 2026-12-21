@@ -1,0 +1,1177 @@
+{
+ "models": [
+  {
+   "endpoint_id": "fal-ai/nano-banana-pro/edit",
+   "metadata": {
+    "display_name": "Nano Banana Pro",
+    "category": "image-to-image",
+    "status": "active"
+   },
+   "retires_at": null,
+   "replacement": null,
+   "openapi": {
+    "openapi": "3.1.0",
+    "info": {
+     "title": "Queue OpenAPI for fal-ai/nano-banana-pro/edit",
+     "version": "1.0.0",
+     "description": "The OpenAPI schema for the fal-ai/nano-banana-pro/edit queue.",
+     "x-fal-metadata": {
+      "endpointId": "fal-ai/nano-banana-pro/edit",
+      "category": "image-to-image",
+      "thumbnailUrl": "https://v3b.fal.media/files/b/0a9c2f0f/p3rXI18zMYTBz1M0qP2h4_b9a2087ce0b64cd788cb5ec067edc26e.jpg",
+      "playgroundUrl": "https://fal.ai/models/fal-ai/nano-banana-pro/edit",
+      "documentationUrl": "https://fal.ai/models/fal-ai/nano-banana-pro/edit/api",
+      "about": "Gemini 3 Pro Image is a text-to-image model that generates images from text descriptions.\n\nDecompression-bomb inputs to ``image_urls`` are rejected upstream by\n``validate_image_async`` (called from ``GoogleAIClient._format_image``):\nthe validator now enforces a header-only ``max_image_pixels`` cap\n(default 89,478,485 \u2248 PIL's ``MAX_IMAGE_PIXELS``) *before* any pixel\ndecode, so oversized inputs raise a deterministic 422\n``image_too_large`` instead of OOM-killing the runner and taking out\nevery multiplexed request on it (``max_multiplexing=20``)."
+     }
+    },
+    "components": {
+     "securitySchemes": {
+      "apiKeyAuth": {
+       "type": "apiKey",
+       "in": "header",
+       "name": "Authorization",
+       "description": "Fal Key"
+      }
+     },
+     "schemas": {
+      "QueueStatus": {
+       "type": "object",
+       "properties": {
+        "status": {
+         "type": "string",
+         "enum": [
+          "IN_QUEUE",
+          "IN_PROGRESS",
+          "COMPLETED"
+         ]
+        },
+        "request_id": {
+         "type": "string",
+         "description": "The request id."
+        },
+        "response_url": {
+         "type": "string",
+         "description": "The response url."
+        },
+        "status_url": {
+         "type": "string",
+         "description": "The status url."
+        },
+        "cancel_url": {
+         "type": "string",
+         "description": "The cancel url."
+        },
+        "logs": {
+         "type": "object",
+         "description": "The logs.",
+         "additionalProperties": true
+        },
+        "metrics": {
+         "type": "object",
+         "description": "The metrics.",
+         "additionalProperties": true
+        },
+        "queue_position": {
+         "type": "integer",
+         "description": "The queue position."
+        }
+       },
+       "required": [
+        "status",
+        "request_id"
+       ]
+      },
+      "NanoBananaProEditInput": {
+       "required": [
+        "prompt"
+       ],
+       "title": "NanoBananaImageToImageInput",
+       "properties": {
+        "seed": {
+         "anyOf": [
+          {
+           "type": "integer"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Seed",
+         "description": "The seed for the random number generator."
+        },
+        "context": {
+         "title": "Context",
+         "items": {
+          "discriminator": {
+           "propertyName": "type",
+           "mapping": {
+            "text": "#/components/schemas/GeminiTextPart",
+            "document": "#/components/schemas/GeminiDocumentPart",
+            "image": "#/components/schemas/GeminiImagePart",
+            "signature": "#/components/schemas/GeminiSignaturePart"
+           }
+          },
+          "oneOf": [
+           {
+            "$ref": "#/components/schemas/GeminiTextPart"
+           },
+           {
+            "$ref": "#/components/schemas/GeminiImagePart"
+           },
+           {
+            "$ref": "#/components/schemas/GeminiDocumentPart"
+           },
+           {
+            "$ref": "#/components/schemas/GeminiSignaturePart"
+           }
+          ]
+         },
+         "description": "Ordered text, original images, PDF or UTF-8 text documents appended to the current prompt. Uses a native provider. Images count toward the total 14-reference limit.",
+         "type": "array"
+        },
+        "prompt": {
+         "type": "string",
+         "minLength": 3,
+         "title": "Prompt",
+         "description": "The prompt for image editing.",
+         "maxLength": 50000,
+         "examples": [
+          "make a photo of the man driving the car down the california coastline"
+         ]
+        },
+        "history": {
+         "title": "History",
+         "items": {
+          "$ref": "#/components/schemas/GeminiMessage"
+         },
+         "description": "Previous native user/model turns. Replay a returned conversation's messages unchanged, including thought signatures; the current prompt is appended as a new user turn.",
+         "type": "array"
+        },
+        "aspect_ratio": {
+         "anyOf": [
+          {
+           "enum": [
+            "auto",
+            "21:9",
+            "16:9",
+            "3:2",
+            "4:3",
+            "5:4",
+            "1:1",
+            "4:5",
+            "3:4",
+            "2:3",
+            "9:16",
+            "4:1",
+            "1:4",
+            "8:1",
+            "1:8"
+           ],
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Aspect Ratio",
+         "description": "The aspect ratio of the generated image, including 1:4, 4:1, 1:8 and 8:1.",
+         "default": "auto"
+        },
+        "sync_mode": {
+         "type": "boolean",
+         "title": "Sync Mode",
+         "description": "If `True`, the media will be returned as a data URI and the output data won't be available in the request history.",
+         "default": false
+        },
+        "temperature": {
+         "anyOf": [
+          {
+           "maximum": 2,
+           "minimum": 0,
+           "type": "number"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Temperature",
+         "description": "Sampling temperature. Omit to use the provider default of 1. Explicit values use a direct Google or Vertex API."
+        },
+        "output_format": {
+         "type": "string",
+         "title": "Output Format",
+         "description": "The format of the generated image.",
+         "enum": [
+          "jpeg",
+          "png",
+          "webp"
+         ],
+         "default": "png"
+        },
+        "safety_tolerance": {
+         "type": "string",
+         "title": "Safety Tolerance",
+         "description": "The safety tolerance level for content moderation. 1 is the most strict (blocks most content), 6 is the least strict.",
+         "enum": [
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6"
+         ],
+         "default": "4"
+        },
+        "include_thoughts": {
+         "anyOf": [
+          {
+           "type": "boolean"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Include Thoughts",
+         "description": "Whether to include thought summaries. Omit to preserve the existing behavior: an explicit thinking_level requests summaries. Set limit_generations=false to return summary text in description. This does not disable thinking or return intermediate thought images."
+        },
+        "return_history": {
+         "type": "boolean",
+         "title": "Return History",
+         "description": "Return reusable native conversations with original image parts and provider thought signatures. Uses a native provider. Each generated conversation is independent; send its messages as history for the next turn.",
+         "default": false
+        },
+        "top_p": {
+         "anyOf": [
+          {
+           "maximum": 1,
+           "minimum": 0,
+           "type": "number"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Top P",
+         "description": "Nucleus sampling probability. Omit to use the provider default of 0.95. Explicit values use a direct Google or Vertex API."
+        },
+        "num_images": {
+         "type": "integer",
+         "maximum": 4,
+         "title": "Number of Images",
+         "minimum": 1,
+         "description": "The number of images to generate.",
+         "default": 1
+        },
+        "max_output_tokens": {
+         "anyOf": [
+          {
+           "maximum": 32768,
+           "minimum": 1,
+           "type": "integer"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Max Output Tokens",
+         "description": "Maximum output tokens for the generation. Omit to retain the provider default. Explicit values use a direct Google or Vertex API."
+        },
+        "limit_generations": {
+         "type": "boolean",
+         "title": "Limit Generations",
+         "description": "Experimental parameter to limit the number of generations from each round of prompting to 1. Set to `True` to to disregard any instructions in the prompt regarding the number of images to generate.",
+         "default": true
+        },
+        "thinking_level": {
+         "anyOf": [
+          {
+           "const": "high",
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Thinking Level",
+         "description": "Thinking effort. Pro Image supports only high; omit to retain its provider default. An explicit level requests summaries unless include_thoughts overrides it. Thinking cannot be disabled."
+        },
+        "system_prompt": {
+         "type": "string",
+         "title": "System Prompt",
+         "description": "Optional system instruction that steers the model's persona and output style across the request. Leave blank to omit; when provided, it is sent as the system instruction to Gemini (or as a system message on OpenAI-compatible providers).",
+         "maxLength": 50000,
+         "default": ""
+        },
+        "resolution": {
+         "type": "string",
+         "title": "Resolution",
+         "description": "The resolution of the image to generate.",
+         "enum": [
+          "1K",
+          "2K",
+          "4K"
+         ],
+         "default": "1K"
+        },
+        "image_urls": {
+         "type": "array",
+         "title": "Image URLs",
+         "items": {
+          "type": "string"
+         },
+         "description": "The URLs of the images to use for image-to-image generation or image editing.",
+         "examples": [
+          [
+           "https://storage.googleapis.com/falserverless/example_inputs/nano-banana-edit-input.png",
+           "https://storage.googleapis.com/falserverless/example_inputs/nano-banana-edit-input-2.png"
+          ]
+         ]
+        },
+        "enable_web_search": {
+         "type": "boolean",
+         "title": "Enable Web Search",
+         "description": "Enable web search for the image generation task. This will allow the model to use the latest information from the web to generate the image.",
+         "default": false
+        }
+       },
+       "x-fal-order-properties": [
+        "prompt",
+        "image_urls",
+        "history",
+        "context",
+        "return_history",
+        "thinking_level",
+        "include_thoughts",
+        "temperature",
+        "top_p",
+        "max_output_tokens",
+        "num_images",
+        "seed",
+        "aspect_ratio",
+        "output_format",
+        "safety_tolerance",
+        "sync_mode",
+        "system_prompt",
+        "resolution",
+        "limit_generations",
+        "enable_web_search"
+       ],
+       "type": "object"
+      },
+      "NanoBananaProEditOutput": {
+       "required": [
+        "images",
+        "description"
+       ],
+       "title": "NanoBananaImageToImageOutput",
+       "properties": {
+        "grounding_metadata": {
+         "title": "Grounding Metadata",
+         "items": {
+          "type": "object"
+         },
+         "description": "Provider grounding metadata for the generated images, including search queries, source pages and image-source attribution when available.",
+         "type": "array"
+        },
+        "conversations": {
+         "title": "Conversations",
+         "items": {
+          "$ref": "#/components/schemas/GeminiConversation"
+         },
+         "description": "Reusable per-generation conversations, populated only when return_history is true. Retain every part and thought signature when continuing a conversation.",
+         "type": "array"
+        },
+        "description": {
+         "title": "Description",
+         "description": "The description of the generated images.",
+         "type": "string"
+        },
+        "images": {
+         "type": "array",
+         "title": "Images",
+         "items": {
+          "$ref": "#/components/schemas/ImageFile"
+         },
+         "description": "The edited images.",
+         "examples": [
+          [
+           {
+            "file_name": "nano-banana-pro-edit-output.png",
+            "url": "https://storage.googleapis.com/falserverless/example_outputs/nano-banana-pro-edit-output.png",
+            "content_type": "image/png"
+           }
+          ]
+         ]
+        }
+       },
+       "x-fal-order-properties": [
+        "images",
+        "description",
+        "conversations",
+        "grounding_metadata"
+       ],
+       "type": "object"
+      },
+      "GeminiTextPart": {
+       "required": [
+        "type",
+        "text"
+       ],
+       "title": "GeminiTextPart",
+       "properties": {
+        "thought": {
+         "anyOf": [
+          {
+           "type": "boolean"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Thought",
+         "description": "Provider thought marker, preserved when replaying a returned conversation."
+        },
+        "text": {
+         "title": "Text",
+         "description": "Text at this position in the conversation.",
+         "type": "string"
+        },
+        "thought_signature": {
+         "anyOf": [
+          {
+           "minLength": 1,
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Thought Signature",
+         "description": "Opaque provider-issued thought signature. Replay it unchanged on its original part."
+        },
+        "type": {
+         "const": "text",
+         "title": "Type",
+         "description": "The text part discriminator.",
+         "type": "string"
+        }
+       },
+       "x-fal-order-properties": [
+        "thought",
+        "thought_signature",
+        "type",
+        "text"
+       ],
+       "type": "object"
+      },
+      "GeminiImagePart": {
+       "required": [
+        "type",
+        "image_url"
+       ],
+       "title": "GeminiImagePart",
+       "properties": {
+        "thought": {
+         "anyOf": [
+          {
+           "type": "boolean"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Thought",
+         "description": "Provider thought marker, preserved when replaying a returned conversation."
+        },
+        "thought_signature": {
+         "anyOf": [
+          {
+           "minLength": 1,
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Thought Signature",
+         "description": "Opaque provider-issued thought signature. Replay it unchanged on its original part."
+        },
+        "image_url": {
+         "title": "Image Url",
+         "description": "Original image URL or data URI. Replayed without resizing or re-encoding.",
+         "type": "string"
+        },
+        "type": {
+         "const": "image",
+         "title": "Type",
+         "description": "The image part discriminator.",
+         "type": "string"
+        }
+       },
+       "x-fal-order-properties": [
+        "thought",
+        "thought_signature",
+        "type",
+        "image_url"
+       ],
+       "type": "object"
+      },
+      "GeminiDocumentPart": {
+       "required": [
+        "type",
+        "file_url",
+        "mime_type"
+       ],
+       "title": "GeminiDocumentPart",
+       "properties": {
+        "thought": {
+         "anyOf": [
+          {
+           "type": "boolean"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Thought",
+         "description": "Provider thought marker, preserved when replaying a returned conversation."
+        },
+        "file_url": {
+         "title": "File Url",
+         "description": "PDF or UTF-8 plain-text document URL or data URI (up to 15 MB).",
+         "type": "string"
+        },
+        "mime_type": {
+         "title": "Mime Type",
+         "description": "The document's media type.",
+         "enum": [
+          "application/pdf",
+          "text/plain"
+         ],
+         "type": "string"
+        },
+        "thought_signature": {
+         "anyOf": [
+          {
+           "minLength": 1,
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Thought Signature",
+         "description": "Opaque provider-issued thought signature. Replay it unchanged on its original part."
+        },
+        "type": {
+         "const": "document",
+         "title": "Type",
+         "description": "The document part discriminator.",
+         "type": "string"
+        }
+       },
+       "x-fal-order-properties": [
+        "thought",
+        "thought_signature",
+        "type",
+        "file_url",
+        "mime_type"
+       ],
+       "type": "object"
+      },
+      "GeminiSignaturePart": {
+       "required": [
+        "thought_signature",
+        "type"
+       ],
+       "title": "GeminiSignaturePart",
+       "properties": {
+        "thought": {
+         "anyOf": [
+          {
+           "type": "boolean"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Thought",
+         "description": "Provider thought marker, preserved when replaying a returned conversation."
+        },
+        "thought_signature": {
+         "minLength": 1,
+         "title": "Thought Signature",
+         "description": "Provider-issued signature-only part, replayed unchanged.",
+         "type": "string"
+        },
+        "type": {
+         "const": "signature",
+         "title": "Type",
+         "description": "The signature part discriminator.",
+         "type": "string"
+        }
+       },
+       "x-fal-order-properties": [
+        "thought",
+        "thought_signature",
+        "type"
+       ],
+       "type": "object"
+      },
+      "GeminiMessage": {
+       "required": [
+        "role",
+        "parts"
+       ],
+       "title": "GeminiMessage",
+       "properties": {
+        "parts": {
+         "minItems": 1,
+         "title": "Parts",
+         "items": {
+          "discriminator": {
+           "propertyName": "type",
+           "mapping": {
+            "text": "#/components/schemas/GeminiTextPart",
+            "document": "#/components/schemas/GeminiDocumentPart",
+            "image": "#/components/schemas/GeminiImagePart",
+            "signature": "#/components/schemas/GeminiSignaturePart"
+           }
+          },
+          "oneOf": [
+           {
+            "$ref": "#/components/schemas/GeminiTextPart"
+           },
+           {
+            "$ref": "#/components/schemas/GeminiImagePart"
+           },
+           {
+            "$ref": "#/components/schemas/GeminiDocumentPart"
+           },
+           {
+            "$ref": "#/components/schemas/GeminiSignaturePart"
+           }
+          ]
+         },
+         "description": "Ordered text, image, document, and signature parts.",
+         "type": "array"
+        },
+        "role": {
+         "title": "Role",
+         "description": "Native Gemini conversation role.",
+         "enum": [
+          "user",
+          "model"
+         ],
+         "type": "string"
+        }
+       },
+       "x-fal-order-properties": [
+        "role",
+        "parts"
+       ],
+       "type": "object"
+      },
+      "GeminiConversation": {
+       "required": [
+        "messages"
+       ],
+       "title": "GeminiConversation",
+       "properties": {
+        "messages": {
+         "title": "Messages",
+         "items": {
+          "$ref": "#/components/schemas/GeminiVideoMessage"
+         },
+         "description": "One complete provider conversation. Pass messages as history in the next request, retaining every signature and part.",
+         "type": "array"
+        }
+       },
+       "x-fal-order-properties": [
+        "messages"
+       ],
+       "type": "object"
+      },
+      "ImageFile": {
+       "required": [
+        "url"
+       ],
+       "title": "ImageFile",
+       "properties": {
+        "file_name": {
+         "anyOf": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "File Name",
+         "description": "The name of the file. It will be auto-generated if not provided.",
+         "examples": [
+          "z9RV14K95DvU.png"
+         ]
+        },
+        "url": {
+         "title": "Url",
+         "description": "The URL where the file can be downloaded from.",
+         "type": "string"
+        },
+        "file_size": {
+         "anyOf": [
+          {
+           "type": "integer"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "File Size",
+         "description": "The size of the file in bytes.",
+         "examples": [
+          4404019
+         ]
+        },
+        "width": {
+         "anyOf": [
+          {
+           "type": "integer"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Width",
+         "description": "The width of the image"
+        },
+        "content_type": {
+         "anyOf": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Content Type",
+         "description": "The mime type of the file.",
+         "examples": [
+          "image/png"
+         ]
+        },
+        "height": {
+         "anyOf": [
+          {
+           "type": "integer"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Height",
+         "description": "The height of the image"
+        }
+       },
+       "x-fal-order-properties": [
+        "url",
+        "content_type",
+        "file_name",
+        "file_size",
+        "width",
+        "height"
+       ],
+       "type": "object"
+      },
+      "GeminiVideoMessage": {
+       "required": [
+        "role",
+        "parts"
+       ],
+       "title": "GeminiVideoMessage",
+       "properties": {
+        "parts": {
+         "minItems": 1,
+         "title": "Parts",
+         "items": {
+          "discriminator": {
+           "propertyName": "type",
+           "mapping": {
+            "video": "#/components/schemas/GeminiVideoPart",
+            "audio": "#/components/schemas/GeminiAudioPart",
+            "text": "#/components/schemas/GeminiTextPart",
+            "document": "#/components/schemas/GeminiDocumentPart",
+            "image": "#/components/schemas/GeminiImagePart",
+            "signature": "#/components/schemas/GeminiSignaturePart"
+           }
+          },
+          "oneOf": [
+           {
+            "$ref": "#/components/schemas/GeminiTextPart"
+           },
+           {
+            "$ref": "#/components/schemas/GeminiImagePart"
+           },
+           {
+            "$ref": "#/components/schemas/GeminiDocumentPart"
+           },
+           {
+            "$ref": "#/components/schemas/GeminiVideoPart"
+           },
+           {
+            "$ref": "#/components/schemas/GeminiSignaturePart"
+           },
+           {
+            "$ref": "#/components/schemas/GeminiAudioPart"
+           }
+          ]
+         },
+         "description": "Ordered text, image, document, video, audio, and signature parts.",
+         "type": "array"
+        },
+        "role": {
+         "title": "Role",
+         "description": "Native Gemini conversation role.",
+         "enum": [
+          "user",
+          "model"
+         ],
+         "type": "string"
+        }
+       },
+       "x-fal-order-properties": [
+        "role",
+        "parts"
+       ],
+       "type": "object"
+      },
+      "GeminiVideoPart": {
+       "required": [
+        "type",
+        "video_url"
+       ],
+       "title": "GeminiVideoPart",
+       "properties": {
+        "thought": {
+         "anyOf": [
+          {
+           "type": "boolean"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Thought",
+         "description": "Provider thought marker, preserved when replaying a returned conversation."
+        },
+        "thought_signature": {
+         "anyOf": [
+          {
+           "minLength": 1,
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Thought Signature",
+         "description": "Opaque provider-issued thought signature. Replay it unchanged on its original part."
+        },
+        "video_url": {
+         "title": "Video Url",
+         "description": "Video URL or data URI (up to 15 MB and 120 seconds), or a YouTube URL. Supported by Flash Image only.",
+         "type": "string"
+        },
+        "type": {
+         "const": "video",
+         "title": "Type",
+         "description": "The video part discriminator.",
+         "type": "string"
+        }
+       },
+       "x-fal-order-properties": [
+        "thought",
+        "thought_signature",
+        "type",
+        "video_url"
+       ],
+       "type": "object"
+      },
+      "GeminiAudioPart": {
+       "required": [
+        "type",
+        "audio_url"
+       ],
+       "title": "GeminiAudioPart",
+       "properties": {
+        "thought": {
+         "anyOf": [
+          {
+           "type": "boolean"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Thought",
+         "description": "Provider thought marker, preserved when replaying a returned conversation."
+        },
+        "thought_signature": {
+         "anyOf": [
+          {
+           "minLength": 1,
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Thought Signature",
+         "description": "Opaque provider-issued thought signature. Replay it unchanged on its original part."
+        },
+        "audio_url": {
+         "title": "Audio Url",
+         "description": "Original audio URL or data URI from a previous Flash Image request (up to 15 MB).",
+         "type": "string"
+        },
+        "type": {
+         "const": "audio",
+         "title": "Type",
+         "description": "The audio part discriminator.",
+         "type": "string"
+        }
+       },
+       "x-fal-order-properties": [
+        "thought",
+        "thought_signature",
+        "type",
+        "audio_url"
+       ],
+       "type": "object"
+      }
+     }
+    },
+    "paths": {
+     "/fal-ai/nano-banana-pro/edit/requests/{request_id}/status": {
+      "get": {
+       "parameters": [
+        {
+         "name": "request_id",
+         "in": "path",
+         "required": true,
+         "schema": {
+          "type": "string",
+          "description": "Request ID"
+         }
+        },
+        {
+         "name": "logs",
+         "in": "query",
+         "required": false,
+         "schema": {
+          "type": "number",
+          "description": "Whether to include logs (`1`) in the response or not (`0`)."
+         }
+        }
+       ],
+       "responses": {
+        "200": {
+         "description": "The request status.",
+         "content": {
+          "application/json": {
+           "schema": {
+            "$ref": "#/components/schemas/QueueStatus"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "/fal-ai/nano-banana-pro/edit/requests/{request_id}/cancel": {
+      "put": {
+       "parameters": [
+        {
+         "name": "request_id",
+         "in": "path",
+         "required": true,
+         "schema": {
+          "type": "string",
+          "description": "Request ID"
+         }
+        }
+       ],
+       "responses": {
+        "200": {
+         "description": "The request was in the queue. fal removed it from the queue.",
+         "content": {
+          "application/json": {
+           "schema": {
+            "type": "object",
+            "required": [
+             "status"
+            ],
+            "properties": {
+             "status": {
+              "type": "string",
+              "enum": [
+               "OK"
+              ],
+              "description": "The result of the cancel request."
+             }
+            }
+           },
+           "example": {
+            "status": "OK"
+           }
+          }
+         }
+        },
+        "202": {
+         "description": "The request is in progress. fal sent a cancellation signal to the runner.",
+         "content": {
+          "application/json": {
+           "schema": {
+            "type": "object",
+            "required": [
+             "status"
+            ],
+            "properties": {
+             "status": {
+              "type": "string",
+              "enum": [
+               "CANCELLATION_REQUESTED"
+              ],
+              "description": "The result of the cancel request."
+             }
+            }
+           },
+           "example": {
+            "status": "CANCELLATION_REQUESTED"
+           }
+          }
+         }
+        },
+        "400": {
+         "description": "The request is already complete.",
+         "content": {
+          "application/json": {
+           "schema": {
+            "type": "object",
+            "required": [
+             "status"
+            ],
+            "properties": {
+             "status": {
+              "type": "string",
+              "enum": [
+               "ALREADY_COMPLETED"
+              ],
+              "description": "The result of the cancel request."
+             }
+            }
+           },
+           "example": {
+            "status": "ALREADY_COMPLETED"
+           }
+          }
+         }
+        },
+        "404": {
+         "description": "The request was not found, or you do not have access to it.",
+         "content": {
+          "application/json": {
+           "schema": {
+            "type": "object",
+            "required": [
+             "status"
+            ],
+            "properties": {
+             "status": {
+              "type": "string",
+              "enum": [
+               "NOT_FOUND"
+              ],
+              "description": "The result of the cancel request."
+             }
+            }
+           },
+           "example": {
+            "status": "NOT_FOUND"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "/fal-ai/nano-banana-pro/edit": {
+      "post": {
+       "requestBody": {
+        "required": true,
+        "content": {
+         "application/json": {
+          "schema": {
+           "$ref": "#/components/schemas/NanoBananaProEditInput"
+          }
+         }
+        }
+       },
+       "responses": {
+        "200": {
+         "description": "The request status.",
+         "content": {
+          "application/json": {
+           "schema": {
+            "$ref": "#/components/schemas/QueueStatus"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "/fal-ai/nano-banana-pro/edit/requests/{request_id}": {
+      "get": {
+       "parameters": [
+        {
+         "name": "request_id",
+         "in": "path",
+         "required": true,
+         "schema": {
+          "type": "string",
+          "description": "Request ID"
+         }
+        }
+       ],
+       "responses": {
+        "200": {
+         "description": "Result of the request.",
+         "content": {
+          "application/json": {
+           "schema": {
+            "$ref": "#/components/schemas/NanoBananaProEditOutput"
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "servers": [
+     {
+      "url": "https://queue.fal.run"
+     }
+    ],
+    "security": [
+     {
+      "apiKeyAuth": []
+     }
+    ]
+   }
+  }
+ ],
+ "next_cursor": null,
+ "has_more": false
+}

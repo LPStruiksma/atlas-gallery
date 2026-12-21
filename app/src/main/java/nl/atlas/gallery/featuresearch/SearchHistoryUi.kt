@@ -28,6 +28,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
@@ -173,7 +174,7 @@ fun RecentSearchPills(
                 InputChip(
                     selected = false,
                     onClick = { onPick(entry) },
-                    label = { Text(label, maxLines = 1) },
+                    label = { Text(label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                     trailingIcon = {
                         // The ✕ fills the chip height so it is easy to hit
                         // without the chip growing past #134's 32 dp.

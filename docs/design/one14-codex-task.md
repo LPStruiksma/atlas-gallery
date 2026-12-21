@@ -1,0 +1,9 @@
+# ONE-14 Codex source-inventory task
+
+Refs #1800. This draft PR is an input shell for a Codex Cloud implementation; the task is not yet implemented.
+
+Read issue #1800 and its latest Strategy replan comment, plus `docs/design/ONE_ATLAS.md`, `docs/design/EDITORIAL.md`, `docs/design/QUIET_FRAME.md`, and any relevant Samsung RE signature frames in the repository. Work only with synthetic or licensed photos. Deliver an exhaustive, reproducible per-callsite census (not just file counts) of `AlertDialog`, `ModalBottomSheet`, `DropdownMenu`, `Popup`, `Dialog`, `Toast.makeText`, `SnackbarHost` and equivalent loose overlays throughout `app/src/main`. Separate definitions from invocations and inspect wrapped or qualified calls. Each actual occurrence needs file:line, screen, trigger, purpose, preserve/fold/merge verdict and rationale. Record the precise source command and coverage method in `docs/design/FOLD_INVENTORY.md`, and add one link row to `docs/design/ONE_ATLAS.md`.
+
+Every fold needs a one-paragraph proposed target, retaining functionality and discoverable access; link #1797 for sort or existing relevant units where appropriate. New follow-up units must have design briefs: Codex cannot create issues in its reply, so supply ready-to-file unit briefs in the inventory and mark which remain unfiled for the relaying Dev. Render five actual Editorial before/after comparison frames with synthetic/licensed media, recording exact sources and reproducible rendering procedure. Never claim rendered evidence for unrendered mocks. The raw-format patch must fit the documented single-comment limit; if exhaustive inventory and frames exceed it, report the size limitation rather than truncating or calling a partial inventory complete.
+
+No Android runtime behavior change or function removal in this unit. No test claim without actually running the command. Do not read, search or print `eval/held-out/**`.

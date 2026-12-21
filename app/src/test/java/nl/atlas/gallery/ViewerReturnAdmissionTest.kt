@@ -1,5 +1,10 @@
 package nl.atlas.gallery
 
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -72,6 +77,74 @@ class ViewerReturnAdmissionTest {
         val request = PendingViewerReturn(opened, opened.last().uri, 0, grant, "photos")
         assertEquals(current.lastIndex, resolveViewerReturnIndexOrNull(
             request, current, 0, grant, true, "photos"))
+    }
+
+    @Test fun measuredReturnUsesSettledUriNotOpeningTileAndRejectsInvalidBounds() {
+        val source = listOf(media(1), media(2))
+        val pending = PendingViewerReturn(source, source[1].uri, 0, grant, "photos", 42L)
+        val bounds = androidx.compose.ui.geometry.Rect(10f, 20f, 100f, 110f)
+        val target = MeasuredViewerReturn(pending)
+        target.offer(source[0], 42L, bounds, 1L)
+        assertTrue(target.measured == null)
+        target.offer(source[1], 41L, bounds, 2L)
+        assertTrue(target.measured == null)
+        target.offer(source[1], 42L, androidx.compose.ui.geometry.Rect.Zero, 3L)
+        assertTrue(target.measured == null)
+        target.offer(source[1], 42L, bounds, 4L)
+        assertTrue(target.measured?.media?.uri == source[1].uri)
+        assertTrue(target.measured?.bounds == bounds)
+        assertFalse(viewerReturnMatchesSamePublication(pending, source, 0, grant, false, "photos", 42L))
+        assertFalse(viewerReturnMatchesSamePublication(pending, source, 1, grant, true, "photos", 42L))
+        target.offer(source[1], 42L, androidx.compose.ui.geometry.Rect.Zero, 5L)
+        assertTrue(target.measured == null)
+        target.offer(source[1].copy(isVideo = true), 42L, bounds, 6L)
+        assertTrue(target.measured == null)
+        target.offer(source[1], 42L, bounds, 7L)
+        target.clear()
+        assertTrue(target.measured == null)
+    }
+
+    @Test fun measuredTileReturnNeedsTheSameListAndPublicationButPlainReturnDoesNot() {
+        val opened = listOf(media(1), media(2))
+        val republished = opened.toList()
+        val pending = PendingViewerReturn(opened, opened[1].uri, 0, grant, "photos", 42L)
+        assertTrue(viewerReturnMatchesSamePublication(pending, opened, 0, grant, true, "photos", 42L))
+        assertFalse(viewerReturnMatchesSamePublication(pending, opened, 0, grant, true, "photos", 43L))
+        assertFalse(viewerReturnMatchesSamePublication(pending, republished, 0, grant, true, "photos", 42L))
+        // A plain return (no epoch) never animates, but still resolves after republication.
+        val plain = PendingViewerReturn(opened, opened[1].uri, 0, grant, "photos")
+        assertFalse(viewerReturnMatchesSamePublication(plain, opened, 0, grant, true, "photos", 42L))
+        assertEquals(1, resolveViewerReturnIndexOrNull(plain, republished, 0, grant, true, "photos"))
+    }
+
+    @Test fun unmeasuredGridReturnExpiresWithoutAnOpeningTileFallback() = runBlocking {
+        val candidates = MutableStateFlow<SharedPhotoOrigin?>(null)
+        // The same bounded wait as the committed host; no real media or grid required.
+        assertNull(awaitMeasuredViewerReturn(candidates, timeoutMillis = 30L))
+    }
+
+    @Test fun aMeasuredTargetBeforeDeadlineIsReturnedUnchanged() = runBlocking {
+        val target = SharedPhotoOrigin(media(2), 42L,
+            androidx.compose.ui.geometry.Rect(10f, 20f, 100f, 110f), 1L)
+        val candidates = MutableStateFlow<SharedPhotoOrigin?>(null)
+        var actual: SharedPhotoOrigin? = null
+        val waiter = launch(start = CoroutineStart.UNDISPATCHED) {
+            actual = awaitMeasuredViewerReturn(candidates)
+        }
+        candidates.value = target
+        waiter.join()
+        assertEquals(target, actual)
+    }
+
+    @Test fun cancelledPreparationDoesNotReturnAnOriginToTheOldHost() = runBlocking {
+        val candidates = MutableStateFlow<SharedPhotoOrigin?>(null)
+        var completed = false
+        val waiter = launch(start = CoroutineStart.UNDISPATCHED) {
+            awaitMeasuredViewerReturn(candidates)
+            completed = true
+        }
+        waiter.cancelAndJoin()
+        assertFalse(completed)
     }
 
     @Test fun visibleItemKeepsScrollOffsetOffscreenItemSeeks() {

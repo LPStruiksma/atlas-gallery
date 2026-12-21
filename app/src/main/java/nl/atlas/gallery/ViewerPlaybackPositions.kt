@@ -27,4 +27,5 @@ internal class ViewerPlaybackPositions(private val capacity: Int = 32) {
         if (uri.isNotEmpty() && positionMs >= 0) positions[uri] = positionMs
     }
     fun size(): Int = positions.size
+    fun clear() = positions.clear()
 }

@@ -37,6 +37,9 @@ ALWAYS_UI_FILES = {
     ".github/workflows/review-emulator-trigger.yml",
     "scripts/ci_emulator_scope.py",
     "scripts/test_ci_emulator_scope.py",
+    "scripts/ci_suite_partition.py",
+    "scripts/ci_suite_weights.json",
+    "scripts/test_ci_suite_partition.py",
 }
 
 

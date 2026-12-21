@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
+import android.provider.MediaStore
 import androidx.work.WorkManager
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -14,7 +15,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featureface.work.PeopleScanWorkScheduler
 import nl.atlas.gallery.featuremedia.MicroThumbnails
-import nl.atlas.gallery.featurepeople.identity.PeopleNumbers
 import nl.atlas.gallery.featurevisual.onnx.SiglipImageEmbedder
 import nl.atlas.gallery.featurevisual.onnx.SiglipModel
 import nl.atlas.gallery.featurevisual.onnx.SiglipModelFile
@@ -38,11 +38,34 @@ internal suspend fun captureAtlasDiagnostics(
     val current = grantedAtStart == expectedGrant && expectedGrant.hasAny
     // No names, paths, URIs, epochs, vectors or file contents cross to the DTO.
     val authorized = if (current) published else emptyList()
+    // Aggregate-only read, no rows or identifiers. Both queries run in IO.
+    // Restricted grants can expose a subset, so report unavailable instead of
+    // pretending the provider's global total is the visible catalogue total.
+    val providerCounts = if (current && expectedGrant.images && expectedGrant.videos) {
+        try {
+            fun countRows(uri: android.net.Uri): Int {
+                val cursor = context.contentResolver.query(
+                    uri, arrayOf(MediaStore.MediaColumns._ID), null, null, null)
+                    ?: throw IllegalStateException("MediaStore returned null inventory cursor")
+                return cursor.use { it.count }
+            }
+            countRows(MediaStore.Images.Media.EXTERNAL_CONTENT_URI) to
+                countRows(MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+        } catch (e: Exception) {
+            android.util.Log.w("ATLAS_SCAN", "event=diagnostics_provider_count_failed", e)
+            null
+        }
+    } else null
     val volumeCount = authorized.asSequence().map { it.volumeName }.distinct().count()
     val folderCount = authorized.asSequence()
         .map { it.volumeName to it.relativePath }.distinct().count()
     val people = if (current && faceGrantEpoch != null) {
-        runCatching { faceHost.peopleNumbers(faceGrantEpoch) }.getOrNull()
+        try {
+            faceHost.publishedPeopleCounts(faceGrantEpoch)
+        } catch (failure: android.database.SQLException) {
+            android.util.Log.w("ATLAS_FACE", "diagnostics published membership read failed", failure)
+            null
+        }
     } else null
     val info = runCatching {
         context.packageManager.getPackageInfo(context.packageName, 0)
@@ -59,7 +82,7 @@ internal suspend fun captureAtlasDiagnostics(
     val charging = battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1)
         ?.takeIf { it >= 0 }?.let { it != 0 }
     val work = buildMap {
-        queryUniqueWork(context, PeopleScanWorkScheduler.UNIQUE_NAME)?.let { put("people", it) }
+        peopleWorkDiagnostic(context)?.let { put("people", it) }
         queryUniqueWork(context, "atlas-micro-warm-charging-v1")?.let { put("thumbnail", it) }
         // Visual shares People's single worker; there is no third unique job.
     }
@@ -106,6 +129,8 @@ internal suspend fun captureAtlasDiagnostics(
         freeStorageBytes = context.filesDir.usableSpace,
         images = authorized.count { !it.isVideo },
         videos = authorized.count { it.isVideo },
+        mediaStoreImages = providerCounts?.first,
+        mediaStoreVideos = providerCounts?.second,
         volumes = volumeCount,
         folders = folderCount,
         photoAccess = when {
@@ -115,10 +140,10 @@ internal suspend fun captureAtlasDiagnostics(
             else -> "PARTIAL"
         },
         peoplePhase = ui?.phase?.name ?: "UNAVAILABLE",
-        peopleEligible = ui?.eligible ?: 0,
-        peopleProcessed = ui?.processed ?: 0,
+        peopleEligible = ui?.eligible,
+        peopleProcessed = ui?.processed,
         peopleFaces = people?.faces,
-        peopleClusters = people?.let { it.groupsOf3 + it.pairs + it.singletons + it.namedPeople },
+        peopleClusters = people?.clusters,
         peopleDirty = peopleDiagnostics?.dirty,
         peoplePending = peopleDiagnostics?.pending,
         peopleOptIn = peopleDiagnostics?.optedIn,
@@ -150,8 +175,9 @@ internal suspend fun captureAtlasDiagnostics(
     // stale permission-scoped count. In that case restart without scoped data.
     if (runCatching { readGalleryMediaGrant(context) }.getOrNull() != grantedAtStart) {
         formatAtlasDiagnostics(snapshot.copy(
-            images = 0, videos = 0, volumes = 0, folders = 0, photoAccess = "NONE",
-            peoplePhase = "UNAVAILABLE", peopleEligible = 0, peopleProcessed = 0,
+            images = 0, videos = 0, mediaStoreImages = null, mediaStoreVideos = null,
+            volumes = 0, folders = 0, photoAccess = "NONE",
+            peoplePhase = "UNAVAILABLE", peopleEligible = null, peopleProcessed = null,
             peopleFaces = null, peopleClusters = null, peopleDirty = null,
             peoplePending = null, peopleOptIn = null, lastPublicationMs = null,
             publicationDurationMs = null, visualOptIn = null,
@@ -160,6 +186,9 @@ internal suspend fun captureAtlasDiagnostics(
     } else formatAtlasDiagnostics(snapshot)
 }
 
+internal fun peopleWorkDiagnostic(context: Context): AtlasWorkDiagnostic? =
+    queryUniqueWork(context, PeopleScanWorkScheduler.UNIQUE_NAME)
+
 private fun queryUniqueWork(context: Context, name: String): AtlasWorkDiagnostic? =
     runCatching {
         val jobs = WorkManager.getInstance(context).getWorkInfosForUniqueWork(name)
@@ -167,4 +196,6 @@ private fun queryUniqueWork(context: Context, name: String): AtlasWorkDiagnostic
         jobs.lastOrNull()?.let {
             AtlasWorkDiagnostic(it.state.name, it.runAttemptCount, it.stopReason)
         }
+    }.onFailure {
+        android.util.Log.w("ATLAS_PERF", "WorkManager diagnostic failed for $name", it)
     }.getOrNull()

@@ -33,7 +33,12 @@ internal class PendingViewerReturn(
     val route: Int,
     val grant: GalleryMediaGrant,
     /** Stable screen/scope identity, independent of catalogue publication. */
-    val scope: String
+    val scope: String,
+    /**
+     * FLOW-3 (#1605) only: the publication a measured shared-element return was
+     * prepared on. -1 for a plain return, which never animates toward a tile.
+     */
+    val accessEpoch: Long = -1L
 )
 
 internal fun viewerReturnMatchesCurrentRoute(
@@ -46,6 +51,23 @@ internal fun viewerReturnMatchesCurrentRoute(
     pending.grant == currentGrant &&
     pending.route == route &&
     pending.scope == currentScope
+
+/**
+ * FLOW-3's measured tile return animates toward a tile of the exact list and
+ * publication the viewer was opened on. A republished catalogue still gets the
+ * plain URI return above, but never a shared-element contraction.
+ */
+internal fun viewerReturnMatchesSamePublication(
+    pending: PendingViewerReturn,
+    current: List<MediaRecord>,
+    route: Int,
+    currentGrant: GalleryMediaGrant,
+    grantAuthorized: Boolean,
+    currentScope: String,
+    currentAccessEpoch: Long
+): Boolean = currentAccessEpoch >= 0L && pending.accessEpoch == currentAccessEpoch &&
+    pending.source === current &&
+    viewerReturnMatchesCurrentRoute(pending, route, currentGrant, grantAuthorized, currentScope)
 
 /**
  * Resolve the ended-on URI in the currently published, already-authorized
