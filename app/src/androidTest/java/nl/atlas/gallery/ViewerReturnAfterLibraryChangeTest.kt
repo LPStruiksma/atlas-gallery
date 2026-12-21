@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -56,8 +57,7 @@ class ViewerReturnAfterLibraryChangeTest {
         assertEquals(FIXTURES, source.size)
 
         // Fix the order independently of preferences left by another test.
-        pickSort("atlas-media-sort-date_created")
-        pickSort("atlas-media-sort-direction-descending")
+        pickDateTakenNewestFirst()
         val ordered = sortMedia(
             source,
             MediaSort(MediaSortKey.DATE_CREATED, SortDirection.DESCENDING),
@@ -122,14 +122,25 @@ class ViewerReturnAfterLibraryChangeTest {
         )
     }
 
-    private fun pickSort(tag: String) {
+    // Current main: Date taken is picked in the sort menu; the direction is the
+    // order line's own toggle (same steps as GalleryMediaStoreObserverJourneyTest).
+    private fun pickDateTakenNewestFirst() {
         compose.tap(hasTestTag("atlas-photos-sort"))
-        compose.awaitThat("sort sheet contains $tag", timeoutMs = 15_000L) {
-            compose.exists(hasTestTag(tag))
+        compose.awaitThat("Date taken in the sort menu", timeoutMs = 15_000L) {
+            compose.exists(hasTestTag("atlas-media-sort-date_created"))
         }
-        compose.tap(hasTestTag(tag))
-        compose.awaitThat("sort sheet closes after $tag", timeoutMs = 15_000L) {
-            !compose.exists(hasTestTag("atlas-photos-sort-sheet"))
+        compose.tap(hasTestTag("atlas-media-sort-date_created"))
+        compose.awaitThat("sort menu closed", timeoutMs = 15_000L) {
+            !compose.exists(hasTestTag("atlas-photos-sort-menu")) &&
+                !compose.exists(hasTestTag("atlas-photos-sort-sheet"))
+        }
+        if (compose.exists(hasTestTag("atlas-photos-sort-direction") and
+                hasContentDescription("Oldest first", substring = true))) {
+            compose.tap(hasTestTag("atlas-photos-sort-direction"))
+        }
+        compose.awaitThat("order line reads Newest first", timeoutMs = 15_000L) {
+            compose.exists(hasTestTag("atlas-photos-sort-direction") and
+                hasContentDescription("Newest first", substring = true))
         }
     }
 
