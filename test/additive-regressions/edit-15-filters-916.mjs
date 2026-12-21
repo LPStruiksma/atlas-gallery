@@ -15,9 +15,10 @@ test('the loader renders and exports with the verified Atlas and user looks', ()
   assert.match(host, /EditorPhotoLoader\(appContext, saver, filterAssets\)/);
 });
 
-test('only Filters is an available tool; the slot is generic', () => {
+test('Filters is an available tool; unbuilt tools stay disabled; the slot is generic', () => {
   assert.match(shell, /FILTERS\("Filters", "filters", available = true\)/);
-  for (const t of ['TRANSFORM\\("Transform", "transform"\\)', 'ADJUST\\("Adjust", "adjust"\\)', 'DECORATE\\("Decorate", "decorate"\\)', 'AI\\("AI", "ai"\\)']) {
+  // EDIT-16 (#917) made Decorate available too (edit-16-decorate-917.mjs).
+  for (const t of ['TRANSFORM\\("Transform", "transform"\\)', 'ADJUST\\("Adjust", "adjust"\\)', 'AI\\("AI", "ai"\\)']) {
     assert.match(shell, new RegExp(t + ','));
   }
   assert.match(screen, /toolPanel: @Composable \(EditorTool\) -> Unit = \{\}/);

@@ -173,6 +173,7 @@ import nl.atlas.gallery.featuredesign.CollectionSourceState
 import nl.atlas.gallery.featuredesign.collectionsLoadView
 import nl.atlas.gallery.featuredesign.nativePeopleSourceState
 import nl.atlas.gallery.featurepeopleui.sameRosterGeneration
+import nl.atlas.gallery.featurepeopleui.NativePersonCollectionRow
 import nl.atlas.gallery.featuredesign.CollectionLandingMember
 import nl.atlas.gallery.featuredesign.CollectionAccess
 import nl.atlas.gallery.featuredesign.CollectionLoad
@@ -243,6 +244,13 @@ import nl.atlas.gallery.featurecollections.LivingAlbumRuleBlock
 import nl.atlas.gallery.featurecollections.LivingPersonOption
 import nl.atlas.gallery.featurecollections.LivingRule
 import nl.atlas.gallery.featurecollections.LivingRuleSheet
+import nl.atlas.gallery.featurecollections.LivingRuleCodec
+import nl.atlas.gallery.featurecollections.LivingFolderOption
+import nl.atlas.gallery.featurecollections.livingFolderOptions
+import nl.atlas.gallery.featurecollections.livingCategoryOptions
+import nl.atlas.gallery.featurecollections.livingAlbumNameFor
+import nl.atlas.gallery.featurecollections.livingRuleFromSearch
+import nl.atlas.gallery.featurecollections.LivingRulePerson
 import nl.atlas.gallery.featurecollections.NewAlbumSheet
 import nl.atlas.gallery.featurecollections.livingAlbumSubtitle
 import nl.atlas.gallery.featurecollections.rememberLivingAlbumEntries
@@ -282,6 +290,8 @@ import nl.atlas.gallery.featureorganization.resolveBatchSelection
 import nl.atlas.gallery.featuregrid.RatioLayout
 import nl.atlas.gallery.featurepeopleui.FaceDiscoveryUiState
 import nl.atlas.gallery.featurepeopleui.PeopleActionAvailability
+import nl.atlas.gallery.featurepeopleui.LocalReviewDisplay
+import nl.atlas.gallery.featurepeopleui.ReviewDisplay
 import nl.atlas.gallery.featurepeopleui.PeopleHomeScreen
 import nl.atlas.gallery.featurepeopleui.PeopleHelpQueues
 import nl.atlas.gallery.featurepeopleui.PeopleSortChoice
@@ -1460,15 +1470,41 @@ private fun LivingRuleSheetHost(
 ) {
     val editing = sheet.removePrefix("edit:").takeIf { sheet.startsWith("edit:") }
         ?.let { uid -> living.albums.firstOrNull { it.uid == uid } }
-    val newName = sheet.removePrefix("new:").takeIf { sheet.startsWith("new:") }
+    // ORG-LIVE slice 3: "search:<rule>" comes from Save as living album. The name
+    // comes first (New album, living only), then the same rule sheet, filled in.
+    val fromSearch = remember(sheet) {
+        sheet.removePrefix(LIVING_FROM_SEARCH).takeIf { sheet.startsWith(LIVING_FROM_SEARCH) }
+            ?.let { runCatching { LivingRuleCodec.decodeText(it) }.getOrNull() }
+    }
+    var searchName by rememberSaveable(sheet) { mutableStateOf<String?>(null) }
+    val newName = sheet.removePrefix("new:").takeIf { sheet.startsWith("new:") } ?: searchName
     // The album went away meanwhile (Undo of its create, deleted elsewhere): close the sheet.
-    if (editing == null && newName == null) { LaunchedEffect(sheet) { onClose() }; return }
+    if (editing == null && newName == null && fromSearch == null) { LaunchedEffect(sheet) { onClose() }; return }
     val summary = discovery.status?.people
     fun close() { living.setDraftKeys(emptySet()); onClose() }
+    // The names were left out of the saved sheet state; fill them in from People.
+    val searchRule = fromSearch?.let { rule ->
+        rule.copy(people = rule.people.map { it.copy(nameWhenPicked = living.nameOf(it.key) ?: it.nameWhenPicked) })
+    }
+    if (searchRule != null && newName == null) {
+        LaunchedEffect(searchRule) { living.setDraftKeys(searchRule.personKeys) }
+        NewAlbumSheet(existing = living.albums.map { it.collection },
+            onCreateAlbum = {}, onChooseRules = { searchName = it }, onDismiss = { close() },
+            initialName = livingAlbumNameFor(searchRule, living.nameOf), livingOnly = true)
+        return
+    }
+    val options by produceState<Pair<List<LivingFolderOption>, List<SearchQuickFacet>>?>(null, living.catalogue) {
+        val records = living.catalogue ?: return@produceState
+        val worker = currentCoroutineContext()
+        value = withContext(Dispatchers.Default) {
+            livingFolderOptions(records) { worker.ensureActive() } to
+                livingCategoryOptions(records, System.currentTimeMillis()) { worker.ensureActive() }
+        }
+    }
     LivingRuleSheet(
         title = if (editing != null) "Edit rules" else "Choose a rule",
         saveLabel = if (editing != null) "Save rules" else "Save",
-        initial = editing?.living?.rule ?: LivingRule(),
+        initial = editing?.living?.rule ?: searchRule ?: LivingRule(),
         people = living.people,
         countOf = { draft -> rememberLivingRuleCount(draft, living.catalogue, living.personUris) },
         onDraftChange = { draft -> living.setDraftKeys(draft.personKeys) },
@@ -1478,6 +1514,8 @@ private fun LivingRuleSheetHost(
             else if (newName != null) albumActions.createLiving(newName, rule, onOpenAlbum)
         },
         onDismiss = { close() },
+        folders = options?.first.orEmpty(),
+        categories = options?.second.orEmpty(),
         personAvatar = { person, modifier ->
             val face = summary?.people?.entries?.firstOrNull { it.key.value == person.key }
                 ?.value?.coverFaceUid?.let { uid -> runCatching { NativeFaceObservationId(uid) }.getOrNull() }
@@ -1489,6 +1527,29 @@ private fun LivingRuleSheetHost(
         }
     )
 }
+
+/** livingRuleSheet value prefix for Save as living album: the rule JSON follows, without names. */
+internal const val LIVING_FROM_SEARCH = "search:"
+
+/**
+ * ORG-LIVE slice 3: the sheet value that opens Save as living album for
+ * [rule], or null when there is no rule. People's names are left out: the
+ * value lives in saved state, and names come back from People when shown.
+ */
+internal fun livingFromSearchSheet(rule: LivingRule?): String? = rule?.let { r ->
+    LIVING_FROM_SEARCH + LivingRuleCodec.encodeText(r.copy(people = r.people.map { it.copy(nameWhenPicked = "") }))
+}
+
+/**
+ * ORG-LIVE slice 3: the Save as living album action for a search with
+ * [facets] (inside [scope]'s person page, if any), or null when the search
+ * holds something a living rule cannot mean exactly. Kept out of AtlasApp.
+ */
+internal fun livingSaveAction(
+    facets: LocalSearchFacets,
+    scope: LivingRulePerson? = null,
+    open: (String) -> Unit
+): (() -> Unit)? = livingFromSearchSheet(livingRuleFromSearch(facets, { null }, scope))?.let { sheet -> { open(sheet) } }
 
 /** Exact, testable route matching; never substitute a filename or folder display name. */
 internal fun matchesAlbumRoute(record: MediaRecord, route: AlbumRoute): Boolean {
@@ -1757,6 +1818,66 @@ private fun UserEditFeedbackBinding(selectionResults: SelectionResultMessages) {
         feedback.attach(selectionResults)
         onDispose { feedback.detach(selectionResults) }
     }
+}
+
+// Display only. Keep the bounded strips across navigation and rotation, never the
+// inventory or action callbacks. An observer publication changes the gallery
+// ticket even when the photo permission and the face epoch are unchanged.
+internal class PeopleDisplayModel : androidx.lifecycle.ViewModel() {
+    class Frame(
+        val grant: GalleryMediaGrant,
+        val hidden: Set<String>,
+        val albums: Set<AlbumBucketKey>,
+        val roster: PeopleHomeSummary,
+        val strips: Map<PersonKey, List<MediaRecord>>
+    )
+    var frame: Frame? = null
+
+    /**
+     * The last frame, shown again only under the same full-library grant,
+     * Hidden set and hidden albums while the host still holds the opt-in.
+     * Every library publication restages the face catalogue under a new random
+     * epoch, so the face epoch is not part of this check: under an unchanged
+     * full grant the same people and photos stay permitted. An authoritative
+     * roster always replaces the frame (see [keep]).
+     */
+    fun held(grant: GalleryMediaGrant, hidden: Set<String>?, albums: Set<AlbumBucketKey>,
+             hostRetains: () -> Boolean): Frame? = frame?.takeIf {
+        retainable(grant) && hidden != null && it.grant == grant && it.hidden == hidden &&
+            it.albums == albums && hostRetains()
+    }
+
+    /**
+     * Store what People showed. A transient gap (no roster, no gallery ticket,
+     * Hidden keys re-read) keeps the last frame instead of wiping it; a lost or
+     * narrowed grant, or a turned-off opt-in, drops it at once.
+     */
+    fun keep(grant: GalleryMediaGrant, hidden: Set<String>?, albums: Set<AlbumBucketKey>,
+             roster: PeopleHomeSummary?, strips: Map<PersonKey, List<MediaRecord>>,
+             optedIn: Boolean) {
+        if (!retainable(grant) || !optedIn) { frame = null; landingRows = null }
+        else if (hidden != null && roster != null) frame = Frame(grant, hidden, albums, roster, strips)
+    }
+
+    /** The last People rows the Collections landing showed. */
+    private var landingRows: List<NativePersonCollectionRow>? = null
+
+    /**
+     * Collections landing rows: the current [rows], or while those wait for a
+     * reload under a restaged face epoch, the last shown rows for people still
+     * in [roster], under their current names. Only while [held] gave a frame,
+     * so the same grant, Hidden set, hidden albums and opt-in still hold.
+     */
+    fun landing(rows: List<NativePersonCollectionRow>?, held: Frame?,
+                roster: PeopleHomeSummary?): List<NativePersonCollectionRow>? {
+        if (rows != null) { landingRows = rows; return rows }
+        if (held == null || roster == null) return null
+        return landingRows?.mapNotNull { row ->
+            roster.people[row.person]?.let { row.copy(name = it.name) }
+        }
+    }
+
+    private fun retainable(grant: GalleryMediaGrant) = grant.images && !grant.selectionScoped
 }
 
 @Composable
@@ -2298,7 +2419,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         active = collectionProjectionActive,
         collectionHiddenAlbums = hiddenAlbums)
     val roster = discovery.status?.people
-    var nativeProjection by remember {
+    var nativeProjection by remember(grants, hiddenKeys) {
         mutableStateOf<NativePeopleCollectionProjection?>(null,
             referentialEqualityPolicy())
     }
@@ -2374,6 +2495,30 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             worker.ensureActive()
             nativeFailed = true
         }
+    }
+    val peopleDisplay: PeopleDisplayModel = viewModel()
+    val reviewDisplay = remember(discoveryHost, collectionsGrant, grants, hiddenKeys, hiddenAlbums) {
+        ReviewDisplay(discoveryHost::scopeCurrent)
+    }
+    val previousFrame = peopleDisplay.held(grants, hiddenKeys, hiddenAlbums,
+        discoveryHost::retainsPeopleDisplay)
+    // Hidden keys are reapplied asynchronously on every publication. Bridge
+    // only that pending read, never an authoritative empty or removed person.
+    val shownRoster = roster ?: previousFrame?.roster?.takeIf {
+        discovery.status?.peoplePending != false
+    }
+    val shownStrips = remember(nativeProjection, shownRoster, collectionsGrant, hiddenAlbums,
+        previousFrame?.strips, previousFrame?.roster?.permissionEpoch) {
+        val rows = discoveryHost.displayedNativeCollectionsRows(
+            nativeProjection, shownRoster, collectionsGrant, hiddenAlbums)
+        val fresh = rows.orEmpty().associate { it.person to it.photos }
+        if (previousFrame == null || shownRoster == null ||
+            (rows != null && nativeProjection?.complete == true)) fresh
+        else previousFrame.strips.filterKeys { it in shownRoster.people } + fresh
+    }
+    SideEffect {
+        peopleDisplay.keep(grants, hiddenKeys, hiddenAlbums, shownRoster, shownStrips,
+            discoveryHost.discoveryOptedIn())
     }
     val diagnosticPeople = discovery.status?.ui
     LaunchedEffect(diagnosticPeople?.phase, diagnosticPeople?.processed,
@@ -5241,16 +5386,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             provenanceDetailsOpen || peopleNumbersOpen || peopleReviewOpen ||
             hiddenPeopleOpen || needsSplittingOpen || hiddenNeedsSplittingOpen ||
             trashPreflightPending || aiEditSourceUri != null || swapPersonSourceUri != null
+    // The hosts read these from a long-lived flow, so plain values computed in this
+    // composition would be frozen at the first one (an empty library): read them as state.
+    val tipAccess by rememberUpdatedState(access)
+    val tipHasPictures by rememberUpdatedState(visible.isNotEmpty())
+    val tipCurrentUri by rememberUpdatedState(currentUri)
     fun viewerTipCandidates(): List<GestureTips.Kind> = when {
-        settingsOpen || statusOpen || !access || busy || error != null -> emptyList()
-        viewerUri != null && viewerItems != null -> listOf(
-            GestureTips.Kind.VIEWER_DETAILS,
-            GestureTips.Kind.VIEWER_CLOSE,
-            GestureTips.Kind.VIEWER_ZOOM) + if (viewerItems?.firstOrNull { it.uri == viewerUri }?.isVideo == true) {
-                listOf(GestureTips.Kind.VIDEO_SCRUB)
-            } else {
-                emptyList()
-            }
+        settingsOpen || statusOpen || !tipAccess || busy || error != null -> emptyList()
+        viewerUri != null && viewerItems != null ->
+            viewerTipKinds(viewerItems?.firstOrNull { it.uri == (viewerFocusedUri ?: viewerUri) }?.isVideo)
         else -> emptyList()
     }
     val renderViewer: @Composable () -> Unit = {
@@ -5772,12 +5916,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // inline, and AtlasApp is already at the JVM 64 KB method limit (TIPS-1 #1650).
     // Pictures and Albums only: the photo viewer and Clean up mount their own hosts above themselves.
     fun scaffoldTipCandidates(): List<GestureTips.Kind> = when {
-        settingsOpen || statusOpen || !access || busy || error != null -> emptyList()
-        currentUri != null || viewerUri != null || declutterFolder != null -> emptyList()
+        settingsOpen || statusOpen || !tipAccess || busy || error != null -> emptyList()
+        tipCurrentUri != null || viewerUri != null || declutterFolder != null -> emptyList()
         // ALBUM_REORDER stays reference-only: dragging has no button twin yet (brief rev 2 item 3).
         tab == 0 && batchSelection != null -> listOf(
             GestureTips.Kind.RANGE_SELECT, GestureTips.Kind.DAY_SELECT)
-        tab == 0 && visible.isNotEmpty() && tipSession.entries >= 3 -> listOf(
+        tab == 0 && tipHasPictures && tipSession.entries >= 3 -> listOf(
             GestureTips.Kind.GRID_SIZE, GestureTips.Kind.ORIGINAL_PROPORTIONS)
         else -> emptyList()
     }
@@ -6986,8 +7130,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         val reviewedRows = currentReviewedPeopleCollectionRowsOrNull(
                             collectionCards?.projection, media, renderedPeople,
                             collectionsGrant, renderedHidden)
-                        val nativeRows = discoveryHost.displayedNativeCollectionsRows(
-                            nativeProjection, roster, collectionsGrant, renderedHidden)
+                        // PEOPLE-OPEN-1 (#1805): a busy library restages faces under a
+                        // new epoch on every publication; keep the named people's rows.
+                        val nativeRows = peopleDisplay.landing(
+                            discoveryHost.displayedNativeCollectionsRows(
+                                nativeProjection, roster, collectionsGrant, renderedHidden),
+                            previousFrame, shownRoster)
                         val refuse: (String) -> Unit = { reason ->
                             Log.w("AtlasCollections", "Collections member open refused: $reason")
                         }
@@ -7053,9 +7201,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 onOpen = {
                                     if (actionCurrent() &&
                                         collectionsActionCheck("nativeMemberPresent",
-                                            discoveryHost.displayedNativeCollectionsRows(
-                                                nativeProjection, roster, collectionsGrant,
-                                                latestHiddenAlbums.value)?.any { it.person == row.person } == true,
+                                            peopleDisplay.landing(
+                                                discoveryHost.displayedNativeCollectionsRows(
+                                                    nativeProjection, roster, collectionsGrant,
+                                                    latestHiddenAlbums.value),
+                                                previousFrame, shownRoster
+                                            )?.any { it.person == row.person } == true,
                                             refuse)) {
                                         nativePersonAlbum = NativePersonAlbumRequest(row.person, row.name)
                                         tab = 2
@@ -7221,7 +7372,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             },
                             onNewAlbum = { newAlbumOpen = true },
                             onNewFolder = if (Build.VERSION.SDK_INT >= 30) ({ newFolderOpen = true }) else null,
-                            columnsMinSize = albumsHomeColumnsMinSize()
+                            columnsMinSize = albumsHomeColumnsMinSize(),
+                            tileDensity = nl.atlas.gallery.featurealbums.rememberAlbumsTileDensity()
                         )
                     }
                     tab == 3 -> {
@@ -7256,6 +7408,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             currentPermissionEpoch = searchGrant,
                             hasResults = searchActive && !searched.isNullOrEmpty(),
                             onOpenLibraryStatus = { settingsOpen = true },
+                            onSaveAsLivingAlbum = livingSaveAction(searchFacets) { livingRuleSheet = it },
                             onFiltersChange = filters@{ incoming ->
                                 val addedNative = incoming.nativePersonKeys - searchFacets.nativePersonKeys
                                 if (addedNative.isNotEmpty()) {
@@ -7392,13 +7545,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         // inventory. The async cover projection is the sole 150k scan;
                         // Compose never builds an all-media lookup here.
                         val peopleEpoch = publishedGallery.epoch.toString()
-                        val permittedCovers = rememberAsyncReviewedPeopleCards(
-                            media, people, peopleEpoch, active = true)
+                        val permittedCovers = collectionCards?.takeIf { collectionsGrant == peopleEpoch }
                         val nativeAlbum = nativePersonAlbum
                         if (peopleReviewOpen) {
-                            PeopleReviewRoute(discoveryHost, searchGrant,
-                                onClose = { peopleReviewOpen = false },
-                                scanState = discovery.status?.ui)
+                            CompositionLocalProvider(LocalReviewDisplay provides reviewDisplay) {
+                                PeopleReviewRoute(discoveryHost, searchGrant,
+                                    onClose = { peopleReviewOpen = false },
+                                    scanState = discovery.status?.ui)
+                            }
                         } else if (nativeAlbum != null) {
                             fun closeNativeAlbum() {
                                 nativePersonAlbum = null
@@ -7417,6 +7571,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 onBack = ::closeNativeAlbum,
                                 onOpen = { items, record -> openViewer(items, record.uri) },
                                 facetPeople = people,
+                                onSaveAsLivingAlbum = { livingRuleSheet = it },
                                 onSearchWholeLibrary = { vm.jumpNav(); nativePersonAlbum = null; tab = 3 },
                                 // #551: a merge or first name follows the surviving person.
                                 onRetarget = { nativePersonAlbum = it },
@@ -7510,7 +7665,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 onSearchWholeLibrary = { vm.jumpNav(); hiddenPeopleOpen = false; tab = 3 },
                                 onOpenNeedsSplitting = { hiddenNeedsSplittingOpen = true }
                             )
-                        } else if (people.isNotEmpty() && permittedCovers == null) {
+                        } else if (people.isNotEmpty() && permittedCovers == null && shownRoster == null) {
                             Text("Matching your reviewed People to accessible photos…",
                                 Modifier.padding(24.dp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -7562,13 +7717,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             val currentImportedRows = currentReviewedPeopleCollectionRowsOrNull(
                                 collectionCards?.projection, media, people,
                                 collectionsGrant, hiddenAlbums)
-                            val currentNativeRows = discoveryHost.displayedNativeCollectionsRows(
-                                nativeProjection, roster, collectionsGrant, hiddenAlbums)
                             PeopleHomeScreen(
+                                tileDensity = nl.atlas.gallery.featurepeopleui.rememberPeopleTileDensity(),
+                                compactCover = { photo, coverModifier ->
+                                    MediaPreview(photo, coverModifier, ContentScale.Crop, 400)
+                                },
                                 importedPhotoRows = currentImportedRows.orEmpty()
                                     .associate { it.personId to it.photos },
-                                nativePhotoRows = currentNativeRows.orEmpty()
-                                    .associate { it.person to it.photos },
+                                nativePhotoRows = shownStrips,
                                 photoPreview = { photo, previewModifier ->
                                     MediaPreview(photo, previewModifier, ContentScale.Fit, 400)
                                 },
@@ -7592,7 +7748,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 },
                                 // The host's own single-use face epoch, never the gallery
                                 // refresh: a refresh is not face discovery.
-                                currentPermissionEpoch = discovery.status?.displayEpoch,
+                                currentPermissionEpoch = shownRoster?.permissionEpoch ?: discovery.status?.displayEpoch,
                                 onStartDiscovery = discovery.onStart,
                                 onScanNow = discovery.onScanNow.takeIf { access },
                                 manualScanActive = discovery.status?.manualScanActive == true,
@@ -7605,9 +7761,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 // Native reviewed people (#434): the host's snapshot of
                                 // names that still hold a confirmed face, opened as a
                                 // grant-resolved person album.
-                                nativePeopleReview = discovery.status?.people,
-                                nativePeopleSourceGeneration =
-                                    discovery.status?.people?.sourceGeneration,
+                                nativePeopleReview = shownRoster,
+                                nativePeopleSourceGeneration = shownRoster?.sourceGeneration,
                                 onOpenNativePersonAlbum = { person ->
                                     if (peopleHiddenCurrent()) {
                                         discoveryHost.liveHomePeopleForHidden(discovery.status?.displayEpoch,

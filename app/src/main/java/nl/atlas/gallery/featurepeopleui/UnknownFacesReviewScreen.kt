@@ -36,6 +36,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.NonSkippableComposable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,6 +78,13 @@ import nl.atlas.gallery.featurepeople.cluster.UnknownFaceCluster
 // Diagnostic semantics use a synthetic-only scope token; no private IDs are exposed.
 internal val ReviewRowDiagnosticKey = SemanticsPropertyKey<String>("ReviewRowDiagnostic")
 internal var SemanticsPropertyReceiver.reviewRowDiagnostic by ReviewRowDiagnosticKey
+
+// Owned above the route. Never save a review page or its callbacks in a Bundle.
+internal class ReviewDisplay(val scopeCurrent: (String) -> Boolean) {
+    var page: Pair<NativeFaceReviewQueue, PeopleClusterReviewState?>? = null
+}
+
+internal val LocalReviewDisplay = staticCompositionLocalOf<ReviewDisplay?> { null }
 
 /**
  * Separate native face-DETECTION review route; NOT an identity picker.
@@ -130,24 +139,36 @@ fun UnknownFacesReviewScreen(
     refreshing: Boolean = false
 ) {
     // Suppress a whole stale page; never briefly render old private previews.
-    val current = currentNativeFaceReviewQueueOrNull(
+    val display = LocalReviewDisplay.current
+    val committed = currentNativeFaceReviewQueueOrNull(
         queue, currentPermissionEpoch, currentSourceGeneration
     )
+    // Only bridge the initial IO read. A rejected queue or a changed scope
+    // must never fall back to an older page. Retained rows are view-only.
+    val held = display?.page?.takeIf {
+        refreshing && !reviewBackendReady && queue == null && currentSourceGeneration == null &&
+            it.first.permissionEpoch == currentPermissionEpoch && display.scopeCurrent(it.first.permissionEpoch)
+    }
+    val current = committed ?: held?.first
+    val displayedGeneration = currentSourceGeneration ?: held?.first?.sourceGeneration
     // Reset *all* remembered previews and row UI state on a new committed
     // page object, including a regrant that keeps the same native face UID.
     // Never use that private UID as a LazyColumn saveable-item key: Compose
     // may persist lazy keys into Android saved-instance-state Bundles.
     // The review page object is identity-based and is NOT a saveable key.
-    val visiblePeople = clusterReview?.takeIf {
+    val visiblePeople = (held?.second ?: clusterReview)?.takeIf {
         it.permissionEpoch == currentPermissionEpoch &&
-            it.sourceGeneration == currentSourceGeneration
+            it.sourceGeneration == displayedGeneration
+    }
+    SideEffect {
+        display?.page = current?.let { it to visiblePeople }
     }
     // Use snapshot identity, not data-class equality, as the lifecycle of row UI state.
     // An equal-valued committed copy is still a new review transaction.
     val selectionScope = ReviewReferenceKey(visiblePeople)
     val albums = remember(selectionScope) {
         // Hidden people (#551) are still people you can assign faces to.
-        peopleAlbumsForGrant(visiblePeople, currentPermissionEpoch, currentSourceGeneration,
+        peopleAlbumsForGrant(visiblePeople, currentPermissionEpoch, displayedGeneration,
             includeHidden = true)
     }
     // #579: like Samsung, groups with fewer than PEOPLE_MIN_GROUP_FACES faces

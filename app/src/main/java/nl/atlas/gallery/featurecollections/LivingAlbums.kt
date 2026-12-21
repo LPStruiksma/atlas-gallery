@@ -11,6 +11,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featuresearch.SearchQuickFacet
+import nl.atlas.gallery.featuresearch.planSearchStart
 import nl.atlas.gallery.featuresearch.searchWithFacets
 
 /**
@@ -83,7 +85,9 @@ object LivingAlbumEvaluator {
         excluded: List<MediaRecord>,
         nameOf: (String) -> String? = { null },
         checkpoint: () -> Unit = {},
-        clock: () -> Long = System::nanoTime
+        clock: () -> Long = System::nanoTime,
+        /** Wall clock for "This month in earlier years" and the Largest files floor, as in Search. */
+        nowMillis: Long = System.currentTimeMillis()
     ): LivingEvaluation {
         val started = clock()
         val missing = rule.people.filter { it.key !in personUris }.map { nameOf(it.key) ?: it.nameWhenPicked }
@@ -99,7 +103,10 @@ object LivingAlbumEvaluator {
             filters = rule.toSearchFacets(),
             mediaVolumeOf = { it.volumeName },
             cancellationCheckpoint = checkpoint,
-            nativePersonUris = personUris
+            nativePersonUris = personUris,
+            // Largest files: the same floor Search start computes from the same catalogue.
+            largestFileFloorBytes = if (rule.category == SearchQuickFacet.LARGEST_FILES)
+                planSearchStart(catalogue, nowMillis, checkpoint = checkpoint).largestFileFloorBytes else null
         )
         val excludedKeys = excluded.mapTo(HashSet(excluded.size * 2)) { MediaKey(it.volumeName, it.id) }
         val pinKeys = pins.mapTo(HashSet(pins.size * 2)) { MediaKey(it.volumeName, it.id) }
