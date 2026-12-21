@@ -700,6 +700,14 @@ class PeopleVisualResumeRetentionTest {
                 writes.isCompleted && scan.isCompleted
             }
         }
+        // The last churn write still publishes after the writer ends. Its
+        // restage runs in a non-cancellable IO block that outlives the
+        // Activity and reinstalls the worker provider after the fixture's
+        // clear() (run 50715067954, shard 3: "cleanup left a worker
+        // provider"; its logcat shows publication_done published=true 47 ms
+        // after the failure, each restage taking 2.2-2.5 s). No gallery
+        // publication for longer than one restage, then drain under its epoch.
+        awaitGalleryQuiet(quietMs = 5_000L)
         drainScan()
         checkFrame()
     }
