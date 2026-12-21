@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import nl.atlas.gallery.featurepeopleui.FaceDiscoveryPhase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -32,6 +33,26 @@ class AtlasDiagnosticsReportTest {
         assertTrue(text.contains("Crash exception: java.lang.IllegalStateException"))
         assertTrue(text.contains("ATLAS_SCAN rows=5 outcome=SNAPSHOT_CHANGED"))
         assertEquals(1, text.lines().count { it.startsWith("Log: ATLAS_") })
+    }
+
+    @Test fun everyPeoplePhaseSurvivesTheReportAndRing() {
+        for (phase in FaceDiscoveryPhase.entries) {
+            AtlasDiagnosticsRing.people(phase.name, 1, 2)
+            val text = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
+                peoplePhase = phase.name, logLines = AtlasDiagnosticsRing.logs().takeLast(1)))
+            assertTrue(phase.name, "People phase: ${phase.name}\n" in text)
+            assertTrue(phase.name, "Log: ATLAS_PEOPLE phase=${phase.name} processed=1 eligible=2" in text)
+        }
+    }
+
+    @Test fun groupingWithoutProgressDoesNotReportAnEmptyLibrary() {
+        AtlasDiagnosticsRing.people("GROUPING", 0, 0)
+        val text = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
+            peoplePhase = "GROUPING", peopleEligible = 0, peopleProcessed = 0,
+            logLines = AtlasDiagnosticsRing.logs().takeLast(1)))
+        assertTrue("People eligible: unavailable\n" in text)
+        assertTrue("People processed: unavailable\n" in text)
+        assertTrue("Log: ATLAS_PEOPLE phase=GROUPING\n" in text)
     }
 
     @Test fun historicalCrashTimeAndVersionAreNotReportedAsCurrent() {
@@ -114,6 +135,20 @@ class AtlasDiagnosticsReportTest {
         assertTrue(text.contains("People clusters: unavailable"))
         assertTrue(text.contains("Background visual: unavailable"))
     }
+    @Test fun freshnessDiagnosticsShowBothCountsAndSignedDrift() {
+        val text = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
+            images = 263_331, videos = 6_695,
+            mediaStoreImages = 264_805, mediaStoreVideos = 6_695
+        ))
+        assertTrue(text.contains("Published library items: 270026"))
+        assertTrue(text.contains("MediaStore items: 271500"))
+        assertTrue(text.contains("Library minus MediaStore: -1474"))
+        val unavailable = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
+            images = 3, videos = 2))
+        assertTrue(unavailable.contains("MediaStore items: unavailable"))
+        assertTrue(unavailable.contains("Library minus MediaStore: unavailable"))
+    }
+
 
     /** #1546: which long People step a kill cut off, with the raw failure. */
     @Test fun peopleLastStepIsReportedWithItsRawFailure() {

@@ -1,0 +1,25 @@
+# SAME-SPOT #1774: "You stood here before" in the viewer chrome and Details, light/dark 100 % and light 200 %.
+same-spot-1774-light-100-viewer-3-visits
+same-spot-1774-light-100-details-3-visits
+same-spot-1774-light-100-visit-open
+same-spot-1774-light-100-back-restored
+same-spot-1774-light-100-chrome-hidden
+same-spot-1774-light-100-zoomed
+same-spot-1774-light-100-details-2-visits
+same-spot-1774-light-100-no-match
+same-spot-1774-dark-100-viewer-3-visits
+same-spot-1774-dark-100-details-3-visits
+same-spot-1774-dark-100-visit-open
+same-spot-1774-dark-100-back-restored
+same-spot-1774-dark-100-chrome-hidden
+same-spot-1774-dark-100-zoomed
+same-spot-1774-dark-100-details-2-visits
+same-spot-1774-dark-100-no-match
+same-spot-1774-light-200-viewer-3-visits
+same-spot-1774-light-200-details-3-visits
+same-spot-1774-light-200-visit-open
+same-spot-1774-light-200-back-restored
+same-spot-1774-light-200-chrome-hidden
+same-spot-1774-light-200-zoomed
+same-spot-1774-light-200-details-2-visits
+same-spot-1774-light-200-no-match

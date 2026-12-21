@@ -186,12 +186,14 @@ abstract class LapisSlabJourney(private val dark: Boolean) {
         systemBack()
         compose.waitForNode(hasTestTag("atlas-nav-pill"))
 
-        // Viewer: filmstrip ring + sphere on the current item, lapis action slab.
+        // Viewer: filmstrip ring on the current item (no sphere since #961,
+        // Lukas 2026-12-10: "I prefer the outline"), lapis action slab.
         compose.tap(hasTestTag(tiles[1])) {
-            compose.exists(hasTestTag("atlas-filmstrip-sphere"), useUnmergedTree = true)
+            compose.exists(hasTestTag("atlas-filmstrip-ring"), useUnmergedTree = true)
         }
-        compose.waitForNode(hasTestTag("atlas-filmstrip-ring"), useUnmergedTree = true)
-        assertEquals(1, compose.onAllNodesWithTag("atlas-filmstrip-sphere", useUnmergedTree = true)
+        assertEquals(1, compose.onAllNodesWithTag("atlas-filmstrip-ring", useUnmergedTree = true)
+            .fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithTag("atlas-filmstrip-sphere", useUnmergedTree = true)
             .fetchSemanticsNodes().size)
         compose.awaitScreenStill("l4-657-viewer-$mode")
         saveUiEvidence("l4-657-viewer-$mode.png")
@@ -375,7 +377,7 @@ abstract class LapisSlabJourney(private val dark: Boolean) {
         compose.awaitThat("the tapped neighbour to become the current item") {
             compose.exists(hasTestTag(tag) and isSelected())
         }
-        compose.waitForNode(hasTestTag("atlas-filmstrip-sphere"), useUnmergedTree = true)
+        compose.waitForNode(hasTestTag("atlas-filmstrip-ring"), useUnmergedTree = true)
     }
 
     /** Slab text meets WCAG 4.5:1: white on the lapis fill, lapis on the white pill. */

@@ -1,6 +1,6 @@
 # ATLAS → Samsung Gallery editing (More-menu fallback)
 
-**Intent (legacy and fallback):** This document records the existing public-Android handoff to Samsung Gallery. Under [Goal #629](https://github.com/LPStruiksma/atlas-gallery/issues/629), the viewer pencil will instead open ATLAS's central editor. The Samsung path remains available from **More → Open in Samsung editor** for proprietary features and other unsupported cases. See [EDIT-0 parity ledger](editor/PARITY.md) and [performance budgets](editor/BUDGETS.md) for the new in-app editor contract.
+**Intent (fallback):** This document records the public-Android handoff to Samsung Gallery. Since EDIT-4 ([#634](https://github.com/LPStruiksma/atlas-gallery/issues/634)) the viewer pencil opens ATLAS's own editor ([shell contract](editor/EDIT4_SHELL.md)). The Samsung path below is unchanged and lives in the viewer's **More → Open in Samsung editor** for proprietary features and other unsupported cases. Videos have no pencil and are not offered this item (unchanged until M6). See [EDIT-0 parity ledger](editor/PARITY.md) and [performance budgets](editor/BUDGETS.md) for the new in-app editor contract.
 This is **not an embedded Samsung SDK**: Samsung's editor is proprietary and
 an externally exposed activity is not guaranteed. Android's public
 `ACTION_EDIT` intent does not promise a result URI or specific save behavior.
@@ -8,7 +8,7 @@ an externally exposed activity is not guaranteed. Android's public
 ## Native viewer flow
 
 For an eligible MediaStore **photo** (not video or a private file URI),
-ATLAS shows an **Edit** pencil in the viewer toolbar and uses only the
+ATLAS shows **Open in Samsung editor** in the viewer's More menu and uses only the
 currently focused media item's `content://media/...` URI:
 
 1. Try `ACTION_EDIT` scoped to the installed Samsung Gallery package

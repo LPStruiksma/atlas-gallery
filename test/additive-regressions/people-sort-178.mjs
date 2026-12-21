@@ -14,7 +14,9 @@ for (const key of ['MEDIA_COUNT', 'NAME', 'MOST_RECENT', 'FIRST_APPEARANCE', 'RA
   assert.match(screen, new RegExp('PeopleSortKey\\.' + key));
 }
 assert.match(screen, /atlas-people-sort-open/);
-assert.match(screen, /ModalBottomSheet/);
+// SORT-UI #1797: People sorts on the shared order line, not a sheet.
+assert.match(screen, /AtlasOrderLine\(/);
+assert.doesNotMatch(screen, /PeopleSortSheet/);
 assert.match(screen, /sortChoice: PeopleSortChoice/);
 assert.match(screen, /PeopleGridTile\.Native/);
 assert.match(screen, /PeopleGridTile\.Imported/);

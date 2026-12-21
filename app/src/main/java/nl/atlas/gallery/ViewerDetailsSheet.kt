@@ -2,18 +2,33 @@ package nl.atlas.gallery
 
 import android.content.Context
 import android.net.Uri
+import android.os.Build
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.widget.Toast
 import android.provider.MediaStore
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -25,6 +40,8 @@ import nl.atlas.gallery.featureaiedit.save.AiEditLineageStore
 import nl.atlas.gallery.featureaiedit.save.AiEditDetails
 import nl.atlas.gallery.featureaiedit.save.aiEditDetailsFor
 import nl.atlas.gallery.featuredesign.darkGalleryColors
+import nl.atlas.gallery.featuredesign.AtlasTokens
+import nl.atlas.gallery.featuredesign.AtlasLoadingArc
 
 internal data class ViewerDimensions(val width: Int, val height: Int)
 
@@ -122,13 +139,36 @@ internal fun ViewerDetailsContent(
     loadMetadata: Boolean = true,
     scrollState: ScrollState = rememberScrollState(),
     modifier: Modifier = Modifier,
+    actionsEnabled: Boolean = true,
+    onOpenFolder: ((MediaRecord) -> Unit)? = null,
     /** Only the settled full-screen details evidence surface needs the top inset. */
-    fullScreen: Boolean = false
+    fullScreen: Boolean = false,
+    /** #1653 rev 2: the date headline opens that day; null keeps it plain text. */
+    onOpenDay: ((MediaRecord) -> Unit)? = null,
+    onRename: ((MediaRecord) -> Unit)? = null,
+    /** SAME-SPOT (#1774): earlier visits known when Details opened; null shows nothing. */
+    sameSpot: nl.atlas.gallery.featureplaces.SameSpotResult? = null,
+    onOpenSameSpotVisit: ((nl.atlas.gallery.featureplaces.SameSpotResult, MediaRecord) -> Unit)? = null,
+    /** ORG-2 (#1568): the albums (lists) this item is in; empty hides "In albums". */
+    inAlbums: List<ViewerAlbumLink> = emptyList(),
+    onOpenAlbum: ((ViewerAlbumLink) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val dimensionsReader = LocalViewerDimensionsReader.current
     val metadataReader = LocalViewerMetadataReader.current
     val facts = remember(media) { viewerDetailsFacts(media) }
+    val haptics = LocalHapticFeedback.current
+    fun copyValue(value: String) {
+        if (!actionsEnabled || value.isBlank()) return
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        try {
+            clipboard.setPrimaryClip(ClipData.newPlainText("Photo detail", value))
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+        } catch (failure: RuntimeException) {
+            android.util.Log.w("AtlasViewerDetails", "Clipboard write failed", failure)
+        }
+    }
     // #458: ordinary Details render at once; the AI marker is added in place
     // once app-private lineage confirms it. Any failure means no marker.
     val aiEditReader = LocalAiEditDetailsReader.current
@@ -170,7 +210,6 @@ internal fun ViewerDetailsContent(
     val displayedDimensions = dimensions ?: media.takeIf {
         it.widthPixels > 0 && it.heightPixels > 0
     }?.let { ViewerDimensions(it.widthPixels, it.heightPixels) }
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val capture = viewerCaptureDateMillis(facts, metadata)
     val cameraRows = if (media.isVideo) emptyList() else viewerCameraRows(metadata)
     val videoRows = if (media.isVideo) {
@@ -184,38 +223,75 @@ internal fun ViewerDetailsContent(
                     .only(WindowInsetsSides.Top)) else Modifier)
             .padding(top = 20.dp, bottom = 36.dp)
     ) {
-            Text("Details", color = muted, style = MaterialTheme.typography.labelLarge)
+            Text("Details", color = AtlasTokens.Colors.Dark.BrandText,
+                style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(12.dp))
             capture?.let {
-                Text(
-                    remember(it) {
-                        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-                            .format(Date(it))
-                    },
-                    style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.testTag("atlas-details-capture-date")
-                )
+                val headline = remember(it) {
+                    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                        .format(Date(it))
+                }
+                // #1653 rev 2: the day opens only when Pictures files this
+                // item under a day (a capture time), never for "modified".
+                val openDay = if (actionsEnabled && onOpenDay != null &&
+                    media.takenAtMillis > 0L) { { onOpenDay(media) } } else null
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        headline,
+                        style = MaterialTheme.typography.headlineSmall,
+                        // Copies exactly the text on screen.
+                        modifier = Modifier.weight(1f, fill = false)
+                            .testTag("atlas-details-capture-date")
+                            .copyOnLongPress(actionsEnabled, headline, ::copyValue, onTap = openDay)
+                    )
+                    if (openDay != null) {
+                        DetailsOpenChevron("Open this day", "atlas-details-open-day", openDay)
+                    }
+                }
                 Spacer(Modifier.height(16.dp))
             }
-            ViewerDetailRow("Name", facts.filename)
+            // SAME-SPOT (#1774): straight under the date, above the file rows.
+            if (sameSpot != null && sameSpot.currentUri == media.uri && onOpenSameSpotVisit != null) {
+                SameSpotDetailsSection(sameSpot, { visit -> onOpenSameSpotVisit(sameSpot, visit) },
+                    enabled = actionsEnabled)
+            }
+            ViewerDetailRow("Name", facts.filename, actionsEnabled, ::copyValue,
+                onOpen = if (actionsEnabled && onRename != null) { { onRename(media) } } else null,
+                openLabel = "Rename file", openTag = "atlas-details-rename-file")
             if (aiEdit?.editedWithAi == true) ViewerAiEditedRow()
             aiEdit?.group?.let { group ->
                 if (group.originalUri == media.uri) {
-                    ViewerDetailRow("AI versions (${group.editedUris.size})", "Saved AI edits")
+                    ViewerDetailRow("AI versions (${group.editedUris.size})", "Saved AI edits", actionsEnabled, ::copyValue)
                 } else {
-                    ViewerDetailRow("Edited from…", "Original photo (AI edit)")
+                    ViewerDetailRow("Edited from…", "Original photo (AI edit)", actionsEnabled, ::copyValue)
                 }
             }
-            facts.relativeFolder?.let { ViewerDetailRow("Path", it) }
-            facts.fileSize?.let { ViewerDetailRow("Size", it) }
+            facts.relativeFolder?.let { folder ->
+                ViewerDetailRow("Path", folder, actionsEnabled, ::copyValue,
+                    onOpen = if (actionsEnabled && onOpenFolder != null) {
+                        { onOpenFolder(media) }
+                    } else null, openLabel = "Open folder",
+                    openTag = "atlas-details-open-folder", folderIcon = true)
+            }
+            facts.fileSize?.let { ViewerDetailRow("Size", it, actionsEnabled, ::copyValue) }
             val resolution = when {
                 displayedDimensions != null ->
                     "${displayedDimensions.width} × ${displayedDimensions.height}"
                 !queryFinished -> "Reading…"
                 else -> "Unavailable"
             }
-            ViewerDetailRow("Resolution", resolution)
-            viewerMegapixels(displayedDimensions)?.let { ViewerDetailRow("Megapixels", it) }
+            // The loading arc sits in the value line, so the row's divider stays below it.
+            val resolutionLoading: (@Composable () -> Unit)? =
+                if (resolution != "Reading…") null else {
+                    {
+                        AtlasLoadingArc(progress = null, tag = "atlas-details-resolution-loading")
+                        Spacer(Modifier.width(8.dp))
+                    }
+                }
+            ViewerDetailRow("Resolution", resolution,
+                actionsEnabled && displayedDimensions != null, ::copyValue,
+                leading = resolutionLoading)
+            viewerMegapixels(displayedDimensions)?.let { ViewerDetailRow("Megapixels", it, actionsEnabled, ::copyValue) }
 
             // #553 preserved: the same interactive People section and callbacks.
             photoPeople?.let { ViewerPhotoPeopleSection(media, it) }
@@ -224,22 +300,31 @@ internal fun ViewerDetailsContent(
                 Spacer(Modifier.height(12.dp))
                 Text("Camera details", style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.testTag("atlas-details-camera"))
-                cameraRows.forEach { ViewerDetailRow(it.label, it.value) }
+                cameraRows.forEach { ViewerDetailRow(it.label, it.value, actionsEnabled, ::copyValue) }
             }
             if (videoRows.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
                 Text("Video details", style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.testTag("atlas-details-video"))
-                videoRows.forEach { ViewerDetailRow(it.label, it.value) }
+                videoRows.forEach { ViewerDetailRow(it.label, it.value, actionsEnabled, ::copyValue) }
             }
             Spacer(Modifier.height(12.dp))
-            ViewerDetailRow("Type", facts.kind)
-            ViewerDetailRow("Album", facts.album)
+            ViewerDetailRow("Type", facts.kind, actionsEnabled, ::copyValue)
+            // #1653 rev 2: on Android an album is its folder (bucket), so it
+            // opens the same album page as Path.
+            ViewerDetailRow("Album", facts.album, actionsEnabled, ::copyValue,
+                onOpen = if (actionsEnabled && onOpenFolder != null &&
+                    facts.relativeFolder != null && facts.album.isNotBlank()) {
+                    { onOpenFolder(media) }
+                } else null, openLabel = "Open album", openTag = "atlas-details-open-album")
+            // ORG-2 (#1568): one row, absent when the item is in no album.
+            if (inAlbums.isNotEmpty()) ViewerInAlbumsRow(inAlbums,
+                onOpen = if (actionsEnabled) onOpenAlbum else null)
             facts.modifiedAtMillis?.let {
                 ViewerDetailRow("Date modified", remember(it) {
                     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
                         .format(Date(it))
-                })
+                }, actionsEnabled, ::copyValue)
             }
     }
 }
@@ -260,7 +345,15 @@ internal fun ViewerDetailsSurface(
     photoPeople: ViewerPhotoPeople? = null,
     loadMetadata: Boolean = true,
     contentAlpha: () -> Float = { 1f },
-    fullScreen: Boolean = false
+    actionsEnabled: Boolean = true,
+    onOpenFolder: ((MediaRecord) -> Unit)? = null,
+    fullScreen: Boolean = false,
+    onOpenDay: ((MediaRecord) -> Unit)? = null,
+    onRename: ((MediaRecord) -> Unit)? = null,
+    sameSpot: nl.atlas.gallery.featureplaces.SameSpotResult? = null,
+    onOpenSameSpotVisit: ((nl.atlas.gallery.featureplaces.SameSpotResult, MediaRecord) -> Unit)? = null,
+    inAlbums: List<ViewerAlbumLink> = emptyList(),
+    onOpenAlbum: ((ViewerAlbumLink) -> Unit)? = null
 ) {
     MaterialTheme(colorScheme = darkGalleryColors, typography = MaterialTheme.typography,
         shapes = MaterialTheme.shapes) {
@@ -270,7 +363,10 @@ internal fun ViewerDetailsSurface(
                 ViewerDetailsContent(media, photoPeople, loadMetadata,
                     modifier = Modifier.graphicsLayer { alpha = contentAlpha() }
                         .testTag("atlas-details-content"),
-                    fullScreen = fullScreen)
+                    actionsEnabled = actionsEnabled, onOpenFolder = onOpenFolder,
+                    fullScreen = fullScreen, onOpenDay = onOpenDay, onRename = onRename,
+                    sameSpot = sameSpot, onOpenSameSpotVisit = onOpenSameSpotVisit,
+                    inAlbums = inAlbums, onOpenAlbum = onOpenAlbum)
             }
         }
     }
@@ -279,14 +375,95 @@ internal fun ViewerDetailsSurface(
 /** Quiet Frame viewer ground: the details continue the viewer's black. */
 internal val VIEWER_DETAILS_GROUND = Color.Black
 
+/**
+ * Long-press copy that leaves the value plain text: no click action, so TalkBack
+ * does not announce a button with a do-nothing double-tap. The custom "Copy"
+ * action is the non-gesture route.
+ */
+private fun Modifier.copyOnLongPress(
+    enabled: Boolean, value: String, onCopy: (String) -> Unit,
+    /** #1653 rev 2: a tappable value also opens its place on a plain tap. */
+    onTap: (() -> Unit)? = null
+): Modifier = if (!enabled) this else this
+    .pointerInput(value, onTap) {
+        detectTapGestures(onTap = onTap?.let { open -> { _ -> open() } },
+            onLongPress = { onCopy(value) })
+    }
+    .semantics { onLongClick(label = "Copy") { onCopy(value); true } }
+
+/**
+ * #1653 rev 2: the one look for every tappable Details value (EDITORIAL: ink
+ * text, a quiet chevron, no link blue). The chevron is a 48 dp target of its
+ * own, so TalkBack offers the open action by name next to the value's Copy.
+ */
 @Composable
-private fun ViewerDetailRow(label: String, value: String) {
+private fun DetailsOpenChevron(label: String, tag: String, onOpen: () -> Unit) {
+    IconButton(onClick = onOpen, modifier = Modifier
+        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+        .semantics { contentDescription = label }
+        .testTag(tag)) {
+        Icon(Icons.AutoMirrored.Filled.ArrowForwardIos, contentDescription = null,
+            modifier = Modifier.size(14.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun ViewerDetailRow(
+    label: String, value: String, actionsEnabled: Boolean = false,
+    onCopy: (String) -> Unit = {}, onOpen: (() -> Unit)? = null,
+    openLabel: String = "Open", openTag: String = "atlas-details-open-$label",
+    folderIcon: Boolean = false,
+    leading: (@Composable () -> Unit)? = null
+) {
+    val copy = actionsEnabled && value.isNotBlank()
     Column(Modifier.fillMaxWidth().padding(vertical = 9.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(3.dp))
-        Text(value, style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            leading?.invoke()
+            if (onOpen != null && folderIcon) {
+                Icon(Icons.Outlined.Folder, contentDescription = null,
+                    modifier = Modifier.padding(end = 8.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(value, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f, fill = false)
+                    .copyOnLongPress(copy, value, onCopy, onTap = onOpen)
+                    .testTag("atlas-details-value-$label"))
+            if (onOpen != null) DetailsOpenChevron(openLabel, openTag, onOpen)
+        }
+    }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+/**
+ * ORG-2 (#1568): "In albums", one label over each album's name. Every name is
+ * tappable text in the Details look (ink text and a quiet 48 dp chevron, no
+ * link blue) and opens that album above the viewer.
+ */
+@Composable
+private fun ViewerInAlbumsRow(albums: List<ViewerAlbumLink>, onOpen: ((ViewerAlbumLink) -> Unit)?) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 9.dp).testTag("atlas-details-in-albums")) {
+        Text("In albums", style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(3.dp))
+        albums.forEach { album ->
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.heightIn(min = if (onOpen != null) 48.dp else 0.dp)) {
+                Text(album.title, style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f, fill = false)
+                        .then(if (onOpen != null) Modifier.pointerInput(album) {
+                            detectTapGestures(onTap = { onOpen(album) })
+                        } else Modifier)
+                        .testTag("atlas-details-in-album-name"))
+                if (onOpen != null) DetailsOpenChevron("Open ${album.title}",
+                    "atlas-details-open-in-album") { onOpen(album) }
+            }
+        }
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 }

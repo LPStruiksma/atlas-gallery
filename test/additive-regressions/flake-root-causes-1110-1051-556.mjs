@@ -46,8 +46,11 @@ test('the launcher record keeps every command\'s full output, stderr and exit st
 });
 
 // The predicate is run for real, on lines copied from hosted run logs (job 137345187407).
-const predicate = shell.slice(shell.indexOf('perf_a1_read_fatal_events() {'),
-  shell.indexOf('# PERF-A1A #546: run only on shard 0'));
+const predicateStart = shell.indexOf('perf_a1_read_fatal_events() {');
+const predicateEnd = shell.indexOf('run_perf_a1_cached_frame() (', predicateStart);
+assert.ok(predicateStart >= 0, 'fatal-event predicate exists');
+assert.ok(predicateEnd > predicateStart, 'cached-frame function follows predicate');
+const predicate = shell.slice(predicateStart, predicateEnd);
 const diag = (pid, choreo, metric, extra = {}) => {
   const f = { eligible_draws: 1, cached_draws: 1, choreo_cb: choreo, metric_cb: metric, ledger: 1,
     max_ledger: 1, evicted: 0, exact: 0, metric_dropped: 0, delta_seen: 1,
@@ -216,11 +219,11 @@ test('#968: one display for the suite; the rule changes it only when it must, an
   assert.ok(set > 0 && set < suite && suite < reset);
   assert.match(script, /adb shell wm size 1080x2340 && adb shell wm density 450/);
   // A display that did not take is said out loud, with the commands' own output.
-  // Extract only the definition, not later host setup or executable commands.
-  const fnStart = script.indexOf('s24_display_968() {');
-  const fnEnd = script.indexOf('\n}\n', fnStart);
-  assert.ok(fnStart >= 0 && fnEnd > fnStart && fnEnd < set);
-  const fn = script.slice(fnStart, fnEnd + 2);
+  const displayFunctionStart = script.indexOf('s24_display_968() {');
+  const displayFunctionEnd = script.indexOf('\n# #1354: observe the exact JUnit order', displayFunctionStart);
+  assert.ok(displayFunctionStart >= 0 && displayFunctionEnd > displayFunctionStart,
+    'extract only the #968 display function; #1354 startup instrumentation has separate shard dependencies');
+  const fn = script.slice(displayFunctionStart, displayFunctionEnd);
   const dir = mkdtempSync(join(tmpdir(), 'atlas-968-display-'));
   mkdirSync(join(dir, 'bin'));
   const stub = (body) => writeFileSync(join(dir, 'bin', 'adb'), '#!/bin/bash\n' + body + '\n', { mode: 0o755 });
