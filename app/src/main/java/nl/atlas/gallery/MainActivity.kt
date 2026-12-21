@@ -173,6 +173,7 @@ import nl.atlas.gallery.featuredesign.CollectionSourceState
 import nl.atlas.gallery.featuredesign.collectionsLoadView
 import nl.atlas.gallery.featuredesign.nativePeopleSourceState
 import nl.atlas.gallery.featurepeopleui.sameRosterGeneration
+import nl.atlas.gallery.featurepeopleui.NativePersonCollectionRow
 import nl.atlas.gallery.featuredesign.CollectionLandingMember
 import nl.atlas.gallery.featuredesign.CollectionAccess
 import nl.atlas.gallery.featuredesign.CollectionLoad
@@ -1796,8 +1797,26 @@ internal class PeopleDisplayModel : androidx.lifecycle.ViewModel() {
     fun keep(grant: GalleryMediaGrant, hidden: Set<String>?, albums: Set<AlbumBucketKey>,
              roster: PeopleHomeSummary?, strips: Map<PersonKey, List<MediaRecord>>,
              optedIn: Boolean) {
-        if (!retainable(grant) || !optedIn) frame = null
+        if (!retainable(grant) || !optedIn) { frame = null; landingRows = null }
         else if (hidden != null && roster != null) frame = Frame(grant, hidden, albums, roster, strips)
+    }
+
+    /** The last People rows the Collections landing showed. */
+    private var landingRows: List<NativePersonCollectionRow>? = null
+
+    /**
+     * Collections landing rows: the current [rows], or while those wait for a
+     * reload under a restaged face epoch, the last shown rows for people still
+     * in [roster], under their current names. Only while [held] gave a frame,
+     * so the same grant, Hidden set, hidden albums and opt-in still hold.
+     */
+    fun landing(rows: List<NativePersonCollectionRow>?, held: Frame?,
+                roster: PeopleHomeSummary?): List<NativePersonCollectionRow>? {
+        if (rows != null) { landingRows = rows; return rows }
+        if (held == null || roster == null) return null
+        return landingRows?.mapNotNull { row ->
+            roster.people[row.person]?.let { row.copy(name = it.name) }
+        }
     }
 
     private fun retainable(grant: GalleryMediaGrant) = grant.images && !grant.selectionScoped
@@ -7053,8 +7072,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         val reviewedRows = currentReviewedPeopleCollectionRowsOrNull(
                             collectionCards?.projection, media, renderedPeople,
                             collectionsGrant, renderedHidden)
-                        val nativeRows = discoveryHost.displayedNativeCollectionsRows(
-                            nativeProjection, roster, collectionsGrant, renderedHidden)
+                        // PEOPLE-OPEN-1 (#1805): a busy library restages faces under a
+                        // new epoch on every publication; keep the named people's rows.
+                        val nativeRows = peopleDisplay.landing(
+                            discoveryHost.displayedNativeCollectionsRows(
+                                nativeProjection, roster, collectionsGrant, renderedHidden),
+                            previousFrame, shownRoster)
                         val refuse: (String) -> Unit = { reason ->
                             Log.w("AtlasCollections", "Collections member open refused: $reason")
                         }
@@ -7120,9 +7143,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 onOpen = {
                                     if (actionCurrent() &&
                                         collectionsActionCheck("nativeMemberPresent",
-                                            discoveryHost.displayedNativeCollectionsRows(
-                                                nativeProjection, roster, collectionsGrant,
-                                                latestHiddenAlbums.value)?.any { it.person == row.person } == true,
+                                            peopleDisplay.landing(
+                                                discoveryHost.displayedNativeCollectionsRows(
+                                                    nativeProjection, roster, collectionsGrant,
+                                                    latestHiddenAlbums.value),
+                                                previousFrame, shownRoster
+                                            )?.any { it.person == row.person } == true,
                                             refuse)) {
                                         nativePersonAlbum = NativePersonAlbumRequest(row.person, row.name)
                                         tab = 2

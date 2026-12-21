@@ -2,8 +2,10 @@ package nl.atlas.gallery
 
 import nl.atlas.gallery.featurealbums.AlbumBucketKey
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featurepeopleui.NativePersonCollectionRow
 import nl.atlas.gallery.featurepeopleui.PeopleHomePerson
 import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -65,5 +67,26 @@ class PeopleDisplayModelTest {
         assertNull(narrowed.frame)
         val optedOut = kept().apply { keep(full, hidden, albums, null, emptyMap(), optedIn = false) }
         assertNull(optedOut.frame)
+    }
+
+    private val row = NativePersonCollectionRow(person, "Old name", 3, 1L, emptyList())
+
+    @Test fun collectionsKeepsTheLastRowsWhileANewEpochReloads() {
+        val model = kept()
+        assertEquals(listOf(row), model.landing(listOf(row), model.frame, roster("atlas-face-old")))
+        // The new epoch's projection is not loaded yet: the row stays, renamed.
+        val bridged = model.landing(null, model.held(full, hidden, albums) { true },
+            PeopleHomeSummary("atlas-face-new", "x|1",
+                mapOf(person to PeopleHomePerson("Synthetic", 3, "cover", 3))))
+        assertEquals(listOf(row.copy(name = "Synthetic")), bridged)
+    }
+
+    @Test fun collectionsDropsRowsWithoutAFrameOrForRemovedPeople() {
+        val model = kept()
+        model.landing(listOf(row), model.frame, roster("atlas-face-old"))
+        assertNull(model.landing(null, null, roster("atlas-face-new")))
+        assertNull(model.landing(null, model.frame, null))
+        assertEquals(emptyList<NativePersonCollectionRow>(), model.landing(null, model.frame,
+            PeopleHomeSummary("atlas-face-new", "x|1", emptyMap())))
     }
 }
