@@ -58,13 +58,20 @@ class HeifLocationSanitizerTest {
         })
 
     @Test fun removesMetadataAndRetainsGridTileThumbnailAndProperties() {
-        for ((brand, mime) in listOf("heic" to "image/heic", "mif1" to "image/heif")) {
+        for ((brand, mime, sniffed) in listOf(
+            Triple("heic", "image/heic", "image/heic"),
+            Triple("mif1", "image/heif", "image/heif"),
+            Triple("mif1", "image/heic", "image/heif"),
+            Triple("heix", "image/heic", "image/heic"),
+            Triple("heic", "image/heif", "image/heic"),
+        )) {
             val input = fixture(brand)
             val snapshot = input.clone()
             val result = sanitize(input, mime)
             assertTrue(result.toString(), result is Result.Verified)
             result as Result.Verified
-            assertEquals(mime, result.mime)
+            assertEquals(sniffed, result.mime)
+            assertEquals(mime, result.source.identity.declaredMime)
             assertEquals(ShareLocationSanitizer.OriginalLocation.PRESENT, result.originalLocation)
             assertArrayEquals(snapshot, input)
             val bytes = result.handle.use { it.file.readBytes() }
@@ -98,6 +105,13 @@ class HeifLocationSanitizerTest {
             assertEquals(ShareLocationSanitizer.OriginalLocation.UNKNOWN, again.originalLocation)
             again.handle.use { assertArrayEquals(bytes, it.file.readBytes()) }
         }
+    }
+
+    @Test fun crossFormatMismatchDeclinesWithBothMimeTypes() {
+        val result = sanitize(fixture("heic"), "image/jpeg") as Result.Declined
+        assertTrue(result.reason, result.reason.contains("declared=image/jpeg"))
+        assertTrue(result.reason, result.reason.contains("sniffed=image/heic"))
+        assertTrue(folder.root.listFiles()!!.isEmpty())
     }
 
     @Test fun malformedOrUnverifiableStructuresDeclineWithContext() {
