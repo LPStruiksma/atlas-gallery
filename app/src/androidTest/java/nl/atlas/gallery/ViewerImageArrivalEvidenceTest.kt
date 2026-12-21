@@ -23,7 +23,6 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -286,7 +285,7 @@ class ViewerImageArrivalEvidenceTest {
         val layers = shell("dumpsys SurfaceFlinger")
         val stack = mainStack.joinToString("\n") { "\tat $it" }
         val window = runCatching {
-            val image = rule.onRoot().captureToImage().asAndroidBitmap()
+            val image = rule.onRoot().captureWhole().asAndroidBitmap()
             val copy = image.copy(Bitmap.Config.ARGB_8888, false)
             val png = ByteArrayOutputStream().also { copy.compress(Bitmap.CompressFormat.PNG, 100, it) }
             writeUiEvidenceFile(uiEvidenceDisplayName("flow6-2037-blank-shot-window.png"), png.toByteArray())
