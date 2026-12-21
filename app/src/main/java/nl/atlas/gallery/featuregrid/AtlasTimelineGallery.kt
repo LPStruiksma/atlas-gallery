@@ -1089,7 +1089,9 @@ fun AtlasTimelineGallery(
                         }
                     ) { _, slot ->
                         when (slot) {
-                            is TimelineSlot.Header -> {
+                            // PERF-FLING-2 (#2158): a named, timed frame-path part while a grid scrolls.
+                            is TimelineSlot.Header -> nl.atlas.gallery.featureperf.GridFramePath.measureComposition(
+                                nl.atlas.gallery.featureperf.GridFramePath.HEADER) {
                                 val selectingNow = selectedMediaUris != null && onSelectionChange != null
                                 val reviewableMonth = !selectingNow && onDeclutterMonth != null &&
                                     slot.stableKey.startsWith("header:MONTH:")
@@ -1155,7 +1157,9 @@ fun AtlasTimelineGallery(
                                     }
                                 }
                             }
-                            is TimelineSlot.Media -> {
+                            // PERF-FLING-2 (#2158): a named, timed frame-path part while a grid scrolls.
+                            is TimelineSlot.Media -> nl.atlas.gallery.featureperf.GridFramePath.measureComposition(
+                                nl.atlas.gallery.featureperf.GridFramePath.TILE) {
                                 val media = items[slot.mediaIndex]
                                 val mediaUri = remember(media) { media.uri }
                                 val selecting = selectedMediaUris != null && onMediaToggle != null
