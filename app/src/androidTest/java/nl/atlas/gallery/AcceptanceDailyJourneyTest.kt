@@ -54,18 +54,23 @@ class AcceptanceDailyJourneyTest {
     private val fixtures = SyntheticHeaderFixtures(
         sizes = List(LIBRARY) { 120 to 90 },
         folderOf = { step -> if (step % 3 == 0) BEACH else CITY },
-        nameOf = { step, _ -> "JOURNEYPIC_$step.png" },
+        // The story photos carry their date in a camera-style name too: the emulator's
+        // media scanner can drop DATE_TAKEN on a PNG without EXIF (as StoriesJourneyTest).
+        nameOf = { step, _ ->
+            if (step <= 4) "IMG_${onThisDay(step).format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE)}_10000$step.png"
+            else "JOURNEYPIC_$step.png"
+        },
         takenOf = { step, now ->
-            if (step <= 4) {
-                // Multiples of four years keep a Feb 29 run on a real leap day.
-                LocalDate.now(zone).minusYears(4L * step).atTime(10, 0).atZone(zone)
-                    .toInstant().toEpochMilli()
-            } else now - step * 86_400_000L
+            if (step <= 4) onThisDay(step).atTime(10, 0).atZone(zone).toInstant().toEpochMilli()
+            else now - step * 86_400_000L
         })
     private val compose = createAndroidComposeRule<MainActivity>()
 
     @get:Rule val chain: RuleChain =
         RuleChain.outerRule(S24DisplayRule()).around(fixtures).around(compose)
+
+    /** Multiples of four years keep a Feb 29 run on a real leap day. */
+    private fun onThisDay(step: Int): LocalDate = LocalDate.now(zone).minusYears(4L * step)
 
     private class Outcome(val step: Int, val name: String, val pass: Boolean, val reason: String)
 
@@ -106,16 +111,21 @@ class AcceptanceDailyJourneyTest {
             }
         }
         step(4, "Pinch to zoom the photo") {
-            val hasPose = SemanticsMatcher.keyIsDefined(ViewerZoomPoseKey)
-            compose.awaitThat("the zoomable photo") { compose.exists(hasPose) }
-            val start = compose.onNode(hasPose).fetchSemanticsNode().config[ViewerZoomPoseKey].scale
-            compose.onNode(hasPose).performTouchInput {
+            // The zoom pose is a test-only probe the real app does not publish, so the
+            // observable is the viewer's own rule: a zoomed photo pans instead of paging.
+            val before = viewerIndex()
+            compose.onNodeWithTag("atlas-main-pager").performTouchInput {
                 pinch(center - Offset(40f, 0f), center - Offset(240f, 0f),
                     center + Offset(40f, 0f), center + Offset(240f, 0f), 400L)
             }
-            compose.awaitThat("the photo to be magnified from $start", 10_000L) {
-                compose.onNode(hasPose).fetchSemanticsNode().config[ViewerZoomPoseKey].scale >
-                    start + 0.25f
+            compose.waitForIdle()
+            compose.onNodeWithTag("atlas-main-pager").performTouchInput {
+                swipeLeft(startX = right * .8f, endX = right * .6f, durationMillis = 200)
+            }
+            compose.waitForIdle()
+            check(viewerIndex() == before) {
+                "after a pinch out a short swipe still paged from photo ${before + 1} to " +
+                    "${viewerIndex() + 1}: the photo did not zoom"
             }
         }
         step(5, "Share the photo") {
