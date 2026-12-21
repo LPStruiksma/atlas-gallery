@@ -461,3 +461,4 @@ class MainActivityRotationJourneyTest {
         }
     }
 }
+// U6b #2166 proof: test-only change, throwaway branch.
