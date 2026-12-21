@@ -30,6 +30,14 @@ class StackSelectionModelTest {
         )
     }
 
+    @Test fun groupedStackKeepsMemberOrderAndUserPickedCover() {
+        val grouped = StackTile.Stack(StackReason.BURST, listOf(9L, 3L, 7L), 3L, userPicked = true)
+        val view = StackView("burst", grouped)
+
+        assertEquals(StackView("burst", listOf("9", "3", "7"), "3"), view)
+        assertEquals(setOf("9", "3", "7"), StackSelectionModel.expandSelection(setOf("3"), listOf(view)))
+    }
+
     @Test fun overlappingCoverAndMemberSelectionIsDeduplicated() {
         val stack = StackView("burst", listOf("cover", "middle", "last"), "cover")
 

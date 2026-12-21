@@ -5,7 +5,13 @@ data class StackView(
     val stackId: String,
     val memberKeys: List<String>,
     val coverKey: String
-)
+) {
+    constructor(stackId: String, stack: StackTile.Stack) : this(
+        stackId,
+        stack.memberIds.map { it.toString() },
+        stack.coverId.toString()
+    )
+}
 
 /** A candidate used to choose the best shot shown as a stack's cover. */
 data class StackMember(
