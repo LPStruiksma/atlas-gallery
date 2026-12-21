@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.PhotoAlbum
@@ -61,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuredesign.AtlasSpace
+import nl.atlas.gallery.featuredesign.TileDensitySkip
 
 /** Large type (font scale 1.5 and up) drops the Albums home to two columns (preflight A4). */
 @Composable
@@ -78,19 +80,19 @@ fun LazyGridScope.albumsHomeLeadingItems(
     coverRenderer: (@Composable (MediaRecord, Modifier) -> Unit)?
 ): Int {
     var emitted = 0
-    item(key = "org2-albums-heading", span = { GridItemSpan(maxLineSpan) }) {
+    item(key = TileDensitySkip("org2-albums-heading"), span = { GridItemSpan(maxLineSpan) }) {
         SectionHeading("Albums", "atlas-albums-section-albums")
     }
     emitted++
     if (albums.isEmpty()) {
-        item(key = "org2-new-album-card") { NewAlbumCard(onNewAlbum) }
+        item(key = TileDensitySkip("org2-new-album-card")) { NewAlbumCard(onNewAlbum) }
         emitted++
     }
     albums.forEach { entry ->
         item(key = "org2-album-" + entry.uid) { ListAlbumCard(entry, onOpen, coverRenderer) }
         emitted++
     }
-    item(key = "org2-folders-heading", span = { GridItemSpan(maxLineSpan) }) {
+    item(key = TileDensitySkip("org2-folders-heading"), span = { GridItemSpan(maxLineSpan) }) {
         SectionHeading("Folders", "atlas-albums-section-folders")
     }
     emitted++
@@ -144,7 +146,7 @@ private fun ListAlbumCard(
     val large = LocalDensity.current.fontScale >= 1.5f
     Column(
         Modifier.fillMaxWidth().clip(corner)
-            .semantics { contentDescription = entry.title + ", " + count }
+            .semantics { contentDescription = entry.title + ", " + count + (entry.living?.let { ", " + livingCardWords(it) } ?: "") }
             .clickable(role = Role.Button, onClickLabel = "Open album") { onOpen(entry) }
             .testTag("atlas-list-album-card")
             .padding(bottom = 8.dp)
@@ -167,6 +169,17 @@ private fun ListAlbumCard(
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (large) 3 else 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 2.dp))
+        // ORG-LIVE (#1788) frame 19: a living album is an ordinary card with one quiet kind line.
+        entry.living?.let { living ->
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 3.dp).testTag("atlas-living-card-mark")) {
+                Icon(Icons.Outlined.Autorenew, contentDescription = null, modifier = Modifier.size(14.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(4.dp))
+                Text(livingCardWords(living), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }
 
@@ -298,6 +311,7 @@ fun AlbumNameField(
     onValueChange: (String) -> Unit,
     check: AlbumNameCheck,
     confirmLabel: String,
+    placeholder: String = "New album",
     onConfirm: () -> Unit
 ) {
     val focus = remember { FocusRequester() }
@@ -307,7 +321,7 @@ fun AlbumNameField(
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = value, onValueChange = onValueChange, singleLine = true,
-                placeholder = { Text("New album") },
+                placeholder = { Text(placeholder) },
                 isError = check is AlbumNameCheck.Problem,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences,
                     imeAction = ImeAction.Done),
@@ -328,7 +342,6 @@ fun AlbumNameField(
 }
 
 /** New album (Albums More, empty-state card) and Rename album: one field in a sheet, no dialog. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AlbumNameSheet(
     title: String,
@@ -336,6 +349,24 @@ fun AlbumNameSheet(
     confirmLabel: String,
     existing: List<AtlasCollection>,
     renaming: AtlasCollection?,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit
+) = NameSheet(title, initial, confirmLabel, "New album",
+    check = { checkAlbumName(it, existing, renaming) }, onConfirm = onConfirm, onDismiss = onDismiss)
+
+/**
+ * The one name sheet (#1853 reuses it for Rename folder): a title, one field
+ * and one confirm button that stays above the keyboard. [check] runs on every
+ * keystroke; Back or a tap outside cancels.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun NameSheet(
+    title: String,
+    initial: String,
+    confirmLabel: String,
+    placeholder: String,
+    check: (String) -> AlbumNameCheck,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -347,7 +378,7 @@ fun AlbumNameSheet(
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(horizontal = 24.dp).semantics { heading() })
-            AlbumNameField(typed, { typed = it }, checkAlbumName(typed, existing, renaming), confirmLabel) {
+            AlbumNameField(typed, { typed = it }, check(typed), confirmLabel, placeholder) {
                 onConfirm(typed.trim())
             }
         }

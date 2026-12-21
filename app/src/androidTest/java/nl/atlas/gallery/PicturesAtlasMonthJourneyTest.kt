@@ -130,6 +130,18 @@ abstract class PicturesAtlasMonthJourney(dark: Boolean, fontScale: Float) {
             .filter { it.width > 1f && it.height > 1f }
     }
 
+    /**
+     * EDITORIAL-0 (#2027): the Editorial headline block makes the header taller, and its
+     * order-line buttons take touches. A pull starts on grid content below the header
+     * (as a person's thumb does), measured in the grid's own coordinates.
+     */
+    private fun belowHeader(fraction: Float): Float {
+        val grid = compose.onNodeWithTag("atlas-timeline-grid").fetchSemanticsNode().boundsInRoot
+        val header = compose.onNodeWithTag("atlas-scrolling-header").fetchSemanticsNode().boundsInRoot
+        val clear = header.bottom - grid.top + with(compose.density) { 24.dp.toPx() }
+        return maxOf(grid.height * fraction, clear)
+    }
+
     private data class GridAnchor(val tag: String, val bounds: Rect)
 
     private fun gridAnchor(): GridAnchor {
@@ -161,9 +173,10 @@ abstract class PicturesAtlasMonthJourney(dark: Boolean, fontScale: Float) {
 
         val recorder = FastScrollRecorder(description = "ATLAS #659 Pictures atlas pull/reverse")
         recorder.capture()
+        val pullStart = belowHeader(.23f)
         grid.performTouchInput {
-            down(Offset(width * .45f, height * .23f))
-            moveTo(Offset(width * .45f, height * .35f))
+            down(Offset(width * .45f, pullStart))
+            moveTo(Offset(width * .45f, pullStart + height * .12f))
         }
         await("pictures-atlas-months")
         compose.waitForIdle()
@@ -195,9 +208,10 @@ abstract class PicturesAtlasMonthJourney(dark: Boolean, fontScale: Float) {
         recorder.capture()
 
         // Reverse the same panel using physical coordinates in the unchanged grid.
+        val reverseStart = belowHeader(.30f)
         grid.performTouchInput {
-            down(Offset(width * .45f, height * .30f))
-            moveTo(Offset(width * .45f, height * .22f))
+            down(Offset(width * .45f, reverseStart))
+            moveTo(Offset(width * .45f, reverseStart - height * .08f))
         }
         compose.waitForIdle()
         recorder.capture()
@@ -218,8 +232,9 @@ abstract class PicturesAtlasMonthJourney(dark: Boolean, fontScale: Float) {
         assertTrue("July must be visible before the month jump", visibleBounds(julyTile).isNotEmpty())
         assertTrue("January target must start offscreen", visibleBounds(januaryTarget).isEmpty())
         val beforeJump = gridAnchor()
+        val reopenStart = belowHeader(.23f)
         grid.performTouchInput {
-            down(Offset(width * .45f, height * .23f))
+            down(Offset(width * .45f, reopenStart))
             moveTo(Offset(width * .45f, height * .74f))
             up()
         }

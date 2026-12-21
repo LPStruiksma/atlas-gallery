@@ -78,6 +78,29 @@ pull_discovered() {
       echo "Pulled DESIGN-8M measurement report: $report"
     fi
   done
+  # FEEL-1 (#1803): the frame-budget report and the five journey recordings
+  # (screenrecord MP4s; fixed name pattern, shell-owned scratch folder).
+  if adb shell test -f "$remote_dir/feel1-frame-budget.json"; then
+    adb exec-out cat "$remote_dir/feel1-frame-budget.json" > "ui-evidence/feel1-frame-budget.json"
+    python3 -m json.tool "ui-evidence/feel1-frame-budget.json" >/dev/null
+    echo "Pulled FEEL-1 frame-budget report"
+  fi
+  # J1 (#2133): the daily-use journey's per-step report (one JSON line per step
+  # and a final "journey: atlas-daily passed N/M" line). Printed into the job log.
+  if adb shell test -f "$remote_dir/acceptance-daily-journey.jsonl"; then
+    adb exec-out cat "$remote_dir/acceptance-daily-journey.jsonl" > "ui-evidence/acceptance-daily-journey.jsonl"
+    echo "::group::acceptance-daily-journey.jsonl"
+    cat "ui-evidence/acceptance-daily-journey.jsonl"
+    echo "::endgroup::"
+    grep '^journey: atlas-daily passed ' "ui-evidence/acceptance-daily-journey.jsonl" || true
+  fi
+  local clip
+  for clip in grid-fling grid-pinch viewer-swipe details-open-close filmstrip-scrub; do
+    if adb shell test -f "$remote_dir/feel1-$clip.mp4"; then
+      adb exec-out cat "$remote_dir/feel1-$clip.mp4" > "ui-evidence/feel1-$clip.mp4"
+      echo "Pulled FEEL-1 recording feel1-$clip.mp4 ($(wc -c < "ui-evidence/feel1-$clip.mp4") bytes)"
+    fi
+  done
   if [[ "$require_any" == 1 && "$pulled" == "0" ]]; then
     echo "::error::No ATLAS UI screenshot evidence found on the device"
     exit 1

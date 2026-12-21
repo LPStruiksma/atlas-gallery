@@ -64,7 +64,11 @@ fun VisualSearchResultsScreen(
     onSearchQueryChange: ((String) -> Unit)? = null,
     onSearchWholeLibrary: (() -> Unit)? = null,
     visibleMedia: Set<VisualMedia>? = null,
-    filtering: Boolean = false
+    filtering: Boolean = false,
+    /** FIND-COMBO: caller-owned album/person chips, shown inside the shared search bar. */
+    searchSuggestionsTool: (@Composable () -> Unit)? = null,
+    onSearchClosed: () -> Unit = {},
+    facetsActive: Boolean = false
 ) {
     Column(modifier.fillMaxSize().padding(16.dp).testTag("atlas-visual-search")) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -77,7 +81,9 @@ fun VisualSearchResultsScreen(
                 AtlasSearch(query = searchQuery, onQueryChange = onSearchQueryChange,
                     onScopeChange = { next ->
                         if (next == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
-                    })
+                    },
+                    onClosed = onSearchClosed,
+                    suggestionsTool = searchSuggestionsTool)
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -99,7 +105,7 @@ fun VisualSearchResultsScreen(
                     CircularProgressIndicator(Modifier.testTag("atlas-visual-scoped-searching"))
                 } else {
                     // The route has already filtered this authorized, ranked hit set.
-                    val result = if (searchQuery.isBlank()) state.result
+                    val result = if (searchQuery.isBlank() && !facetsActive) state.result
                         else state.result.copy(hits = state.result.hits.filter {
                             it.media in visibleMedia.orEmpty()
                         })

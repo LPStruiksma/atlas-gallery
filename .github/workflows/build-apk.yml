@@ -61,7 +61,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: atlas-android-${{ github.workflow }}-${{ github.ref }}
+  group: atlas-android-${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 jobs:
   emulator-scope:
@@ -269,7 +269,9 @@ jobs:
     if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.emulator-scope.result == 'success' && needs.emulator-scope.outputs.ui != 'false')) }}
     name: emulator-ui shard ${{ matrix.shard }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # #2005: balanced shards run ~38 min and slow hosted emulators add 15-20%;
+    # 45 cancelled finished suites. Costs nothing on green runs.
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
@@ -323,8 +325,46 @@ jobs:
           # runs 48357597172 and 48436034915). The hosted runner has 16 GB.
           ram-size: 4096M
           disable-animations: true
+          # U12e-B (#1417, #1110): passive launcher startup capture. Runner v2 (resolved
+          # a421e438, v2.38.0) runs this hook with `sh -c` after creating the AVD and BEFORE
+          # launching the emulator; launchEmulator then waits for sys.boot_completed and sends
+          # `input keyevent 82`, so the observer (#1416, scripts/ci_emulator_startup_observer.sh)
+          # is already polling adb when the guest first appears and records logcat -b all from
+          # its buffers, host/guest clock pairs, read-only dumpsys snapshots and every gap raw.
+          # It never unlocks, injects input, clears logs or changes the guest. It detaches in its
+          # own process group, so this hook returns at once. A failed start is an evidence gap
+          # (exit printed, raw record in observer.log), never a suite failure.
+          pre-emulator-launch-script: bash scripts/ci_emulator_startup_observer.sh start "$RUNNER_TEMP/atlas-startup-observer" || echo "::warning::Startup observer start exit=$? (raw record in observer.log); suite continues"
           # Run one shell command; the runner would otherwise execute each line separately.
-          script: env ATLAS_PHASES=suite ATLAS_SHARD_INDEX=${{ matrix.shard }} ATLAS_SHARD_COUNT=4 bash scripts/ci_android_upgrade_emulator.sh
+          # The observer covers STARTUP only: a detached timer stops it 60 s after this script
+          # begins (boot, unlock and its 5 s input-dispatch window are long over; the suite's
+          # first test starts minutes later, after Gradle installs). Left running through the
+          # whole suite on run 49052824256 its 15 s dumpsys snapshots made shard 0's tests
+          # 12-19 % slower than two recent baselines and the job hit its 45 min timeout. The
+          # timer's output and stop exit go to window-stop.log; the suite's exit is unchanged.
+          script: (sleep 60; bash scripts/ci_emulator_startup_observer.sh stop "$RUNNER_TEMP/atlas-startup-observer"; echo "startup window stop exit=$?") >> "$RUNNER_TEMP/atlas-startup-observer/window-stop.log" 2>&1 < /dev/null & env ATLAS_PHASES=suite ATLAS_SHARD_INDEX=${{ matrix.shard }} ATLAS_SHARD_COUNT=4 bash scripts/ci_android_upgrade_emulator.sh
+      - name: Stop the launcher startup observer (own status, never the suite's)
+        # Always, also after a failed or cancelled suite and when the emulator never launched
+        # (then there is no directory and nothing to stop). Usually the 60 s window timer has
+        # stopped it already ("already stopped" in observer.log); this is the backstop. The stop status goes to the log, a
+        # warning and observer-stop.status; the step itself always passes so the job result
+        # stays the suite's. Stop is bounded (TERM, 10 s, then KILL of the observer's own group).
+        if: always()
+        shell: bash
+        run: |
+          dir="$RUNNER_TEMP/atlas-startup-observer"
+          rc=0
+          bash scripts/ci_emulator_startup_observer.sh stop "$dir" || rc=$?
+          echo "observer stop exit=$rc"
+          if [[ -d $dir ]]; then
+            printf '%s stop exit=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)" "$rc" >> "$dir/observer-stop.status"
+            ls -la "$dir"
+          else
+            echo "::notice::No startup observer records: the emulator launch was not reached."
+          fi
+          if [[ $rc != 0 ]]; then
+            echo "::warning::Startup observer stop exit=$rc; raw records in observer.log"
+          fi
       - name: Upload this shard's screenshots and instrumented test results
         if: always()
         uses: actions/upload-artifact@v4
@@ -334,6 +374,15 @@ jobs:
             ui-evidence/*
             app/build/outputs/androidTest-results/**
             app/build/reports/androidTests/**
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Upload this shard's launcher startup observer records
+        # Separate artifact: the emulator-ui aggregate downloads only the suite evidence above.
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ATLAS-emulator-startup-observer-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/atlas-startup-observer/
           if-no-files-found: warn
           retention-days: 7
   emulator-ui:

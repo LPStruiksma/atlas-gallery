@@ -8,3 +8,13 @@ details-taps-1653-dark-100-folder-photo
 details-taps-1653-dark-200-path
 details-taps-1653-dark-200-folder
 details-taps-1653-dark-200-folder-photo
+# #1653 rev 2: date and Album rows open their places (day page, folder page).
+details-taps-1653-light-100-date
+details-taps-1653-light-100-day
+details-taps-1653-light-100-album-row
+details-taps-1653-dark-100-date
+details-taps-1653-dark-100-day
+details-taps-1653-dark-100-album-row
+details-taps-1653-dark-200-date
+details-taps-1653-dark-200-day
+details-taps-1653-dark-200-album-row
