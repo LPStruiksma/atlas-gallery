@@ -57,6 +57,9 @@ PILL_FILL = (0x14, 0x15, 0x2A)  # top back/group pills: v3 mist (dark), Atlas ch
 PILL_ALPHA = 0.80
 INK = (0xF2, 0xF3, 0xF8)        # v3 ink (dark)
 SPHERE = (0x8C, 0x9B, 0xFF)     # v3 viewer current-item sphere
+SEEK_BLACK = (0, 0, 0)
+SEEK_LIGHT = (0xEC, 0xED, 0xF0)
+SEEK_PAINT = {"played": (SPHERE, 1), "unplayed": (SEEK_LIGHT, 0.6), "thumb": (SEEK_LIGHT, 1)}
 FADE_MS = 200        # v3 motion "Lift", 200 ms
 TEXT_EM = 0.58       # conservative mean advance per character (Funnel Sans), in em; estimate
 DATE_SP, DATE_LH = 15.0, 22.0   # v3 body
@@ -125,6 +128,41 @@ def over(top, alpha, bottom):
 
 def hex_colour(rgb):
     return "#%02X%02X%02X" % rgb
+
+
+def seek_geometry(track, fraction):
+    """The opaque backing and outer thumb are also the media proof bounds."""
+    left, right = track["left"], track["right"]
+    x, y = r2(left + (right - left) * fraction), r2(track["top"] + 2)
+    return {"fraction": fraction, "backing": rect(left - 2, y - 4, right + 2, y + 4),
+            "played": rect(left, y - 2, x, y + 2) if fraction > 0 else None,
+            "unplayed": rect(x, y - 1, right, y + 1) if fraction < 1 else None,
+            "thumb": rect(x - 8, y - 8, x + 8, y + 8)}
+
+
+def seek_svg(out, seek):
+    for part in ("backing", "played", "unplayed"):
+        box = seek[part]
+        if box is None:
+            continue
+        colour, alpha = SEEK_PAINT.get(part, (SEEK_BLACK, 1))
+        out(f'<rect x="{box["left"]}" y="{box["top"]}" width="{box["width"]}" height="{box["height"]}" '
+            f'rx="{box["height"] / 2}" fill="{hex_colour(colour)}" opacity="{alpha}"/>')
+    thumb = seek["thumb"]
+    for radius, (colour, alpha) in ((8, (SEEK_BLACK, 1)), (6, SEEK_PAINT["thumb"])):
+        out(f'<circle cx="{r2(thumb["left"] + 8)}" cy="{r2(thumb["top"] + 8)}" r="{radius}" '
+            f'fill="{hex_colour(colour)}" opacity="{alpha}"/>')
+
+
+def seek_contrast():
+    rows = []
+    for part, (colour, alpha) in SEEK_PAINT.items():
+        composite = over(colour, alpha, SEEK_BLACK)
+        ratio = contrast(composite, SEEK_BLACK)
+        assert ratio >= 3, (part, ratio)
+        rows.append({"part": part, "fill": hex_colour(colour), "alpha": alpha,
+                     "adjacent": hex_colour(SEEK_BLACK), "composite": hex_colour(composite), "ratio": r2(ratio)})
+    return rows
 
 
 def selected_marks(out, ring, sphere):
@@ -235,7 +273,7 @@ def synthetic_media_svg(out, W, H, video=False, tone="bright"):
         out(f'<path d="M{r2(W*xf)} {r2(H*.68)} l0 {r2(-H*.16)} l{r2(W*.07)} {r2(H*.16)} Z" fill="#FFF" opacity=".92"/>')
     if video:
         out(f'<rect x="{r2(W*.02)}" y="{r2(H*.48)}" width="{r2(W*.22)}" height="18" rx="9" fill="#000" opacity=".65"/>')
-        out(f'<text x="{r2(W*.13)}" y="{r2(H*.48 + 12)}" text-anchor="middle" font-size="10" fill="#FFF">SYNTHETIC VIDEO · 00:42</text>')
+        out(f'<text x="{r2(W*.13)}" y="{r2(H*.48 + 12)}" text-anchor="middle" font-size="{min(10, int(W*.022))}" fill="#FFF">SYNTHETIC VIDEO</text>')
 
 
 # ---- Viewports ----
@@ -329,7 +367,7 @@ def viewports(base):
 
 # ---- Target layout ----
 def layout(vp, *, font=1.0, top_n=3, place="place_short", video=False, duration="0:04",
-           chrome=True, date=True, level=0):
+           chrome=True, date=True, level=0, fraction=0.4):
     """One layout. `level` is the adaptive reflow rung (see plan()): 0 standard; 1 moves the four actions
     from the bottom slab to a right-edge rail; 2 also collapses the filmstrip to a 48 dp peek band."""
     W, H = vp["W"], vp["H"]
@@ -472,7 +510,13 @@ def layout(vp, *, font=1.0, top_n=3, place="place_short", video=False, duration=
                                                     seek["left"] + 16, (seek["top"] + seek["bottom"]) / 2 + 8),
                              "thumb_at_end": rect(seek["right"] - 16, (seek["top"] + seek["bottom"]) / 2 - 8,
                                                   seek["right"], (seek["top"] + seek["bottom"]) / 2 + 8)}
-        els["video-elapsed"] = {"box": el, "text": ELAPSED.get(duration, duration), "font": font}
+        control = els["video-seek"]
+        control.update(seek_geometry(control["track"], fraction))
+        if fraction in (0, 1):
+            assert control["thumb"] == control["thumb_at_start" if fraction == 0 else "thumb_at_end"]
+        elapsed = {0: "0:00:00" if duration.count(":") == 2 else "0:00",
+                   0.4: ELAPSED[duration], 1: duration}[fraction]
+        els["video-elapsed"] = {"box": el, "text": elapsed, "font": font}
         els["video-duration"] = {"box": du, "text": duration, "font": font}
         els["video-gap-to-strip"] = r2(band["top"] - row["bottom"])
         bottom_top = row["top"]
@@ -503,11 +547,8 @@ def occluders(els):
                 rs.append(t["sphere"])
     if "video-play" in els:
         rs.append(els["video-play"]["visible"])
-        tr = els["video-seek"]["track"]
-        cy = (tr["top"] + tr["bottom"]) / 2   # as drawn: a 4 dp track plus one 16 dp thumb at the 40% seek position
-        rs.append(tr)
-        tx = tr["left"] + tr["width"] * 0.4
-        rs.append(rect(tx - 8, cy - 8, tx + 8, cy + 8))
+        seek = els["video-seek"]
+        rs.extend((seek["backing"], seek["thumb"]))
         for k in ("video-elapsed", "video-duration"):
             b = els[k]["box"]
             rs.append(rect(b["left"] - 4, b["top"], b["right"] + 4, b["bottom"]))   # 60% local label scrim
@@ -609,6 +650,7 @@ def checks(vp, lay):
     env = vp["envelope"]
     envr = rect(env[0], env[1], W - env[2], H - env[3])
     hs = hits(lay)
+    assert all(min(h["width"], h["height"]) >= HIT for _, h in hs), hs
     res = {"collisions": [], "outside_safe": [], "outside_envelope": [], "in_cutout": [], "under_44": [],
            "gesture_side_overlap": [], "in_mandatory_zone": [], "in_system_zone": []}
     for i in range(len(hs)):
@@ -646,9 +688,10 @@ def checks(vp, lay):
     res["seek_endpoints_ok"] = None
     if seek:
         res["seek_endpoints_ok"] = all(
-            seek["hit"]["left"] - 0.01 <= seek[k]["left"] and seek[k]["right"] <= seek["hit"]["right"] + 0.01
+            seek["hit"]["top"] <= seek[k]["top"] and seek[k]["bottom"] <= seek["hit"]["bottom"]
+            and seek["hit"]["left"] - 0.01 <= seek[k]["left"] and seek[k]["right"] <= seek["hit"]["right"] + 0.01
             and all(inter_area(seek[k], z) <= 0.01 for z in zones.values())
-            for k in ("thumb_at_start", "thumb_at_end"))
+            for k in ("thumb_at_start", "thumb_at_end", "thumb", "backing"))
     # safe-edge clearance of visible pills
     clear = {}
     for name in ("back", "top-group", "action-pill"):
@@ -666,7 +709,6 @@ def svg_layout(vp, lay, title, subtitle, legend_rows, theme="dark", photo="brigh
     sl, st, sr, sb = vp["safe"]
     side = 300
     vw, vh = W + side + 24, max(H, 560) + 70
-    sphere = "#%02X%02X%02X" % SPHERE
     slab = "#%02X%02X%02X" % SLAB_FILL
     o = []
     a = o.append
@@ -757,10 +799,7 @@ def svg_layout(vp, lay, title, subtitle, legend_rows, theme="dark", photo="brigh
         vis_pill(pv["visible"])
         glyph(pv["hit"])
         hit_rect(pv["hit"])
-        tr = els["video-seek"]["track"]
-        a(f'<rect x="{tr["left"]}" y="{tr["top"]}" width="{tr["width"]}" height="4" rx="2" fill="#ECEDF0" opacity="0.6"/>')
-        a(f'<rect x="{tr["left"]}" y="{tr["top"]}" width="{r2(tr["width"] * 0.4)}" height="4" rx="2" fill="{sphere}"/>')
-        a(f'<circle cx="{r2(tr["left"] + tr["width"] * 0.4)}" cy="{r2(tr["top"] + 2)}" r="8" fill="#ECEDF0"/>')
+        seek_svg(a, els["video-seek"])
         hit_rect(els["video-seek"]["hit"])
         for k in ("video-elapsed", "video-duration"):
             bx = els[k]["box"]
@@ -890,8 +929,8 @@ STATES = [
     ("200% font, long place", {"font": 2.0, "place": "place_long"}, "bright", "dark", "2 lines below row"),
     ("video short 0:04 · playing", {"video": True}, "dark", "dark", "pause glyph; seek 40%"),
     ("video long 1:23:45", {"video": True, "duration": "1:23:45"}, "dark", "dark", "labels sized for h:mm:ss"),
-    ("video seek start (0%)", {"video": True, "_seek": 0.0}, "dark", "dark", "thumb inside hit, 8 dp inset"),
-    ("video seek end (100%)", {"video": True, "_seek": 1.0}, "dark", "dark", "thumb inside hit, 8 dp inset"),
+    ("video seek start (0%)", {"video": True, "fraction": 0.0}, "dark", "dark", "thumb inside hit, 8 dp inset"),
+    ("video seek end (100%)", {"video": True, "fraction": 1.0}, "dark", "dark", "thumb inside hit, 8 dp inset"),
     ("video 200% font long", {"video": True, "duration": "1:23:45", "font": 2.0}, "dark", "dark", "labels above bar"),
     ("pending (decode not ready)", {"_state": "pending"}, "none", "dark", "strip thumb as placeholder; chrome shown"),
     ("unavailable / error", {"_state": "error"}, "none", "dark", "glyph only; back + details live"),
@@ -900,11 +939,10 @@ STATES = [
 ]
 
 
-def mini(vp, kw, tone, theme, x0, y0, scale, label, note):
-    k = {key: v for key, v in kw.items() if not key.startswith("_")}
-    lay = plan(vp, **k)
+def mini(vp, kw, tone, theme, x0, y0, scale, label, note, lay=None):
+    if lay is None:
+        lay = plan(vp, **{key: v for key, v in kw.items() if not key.startswith("_")})
     W, H = vp["W"], vp["H"]
-    sph = "#%02X%02X%02X" % SPHERE
     slab = "#%02X%02X%02X" % SLAB_FILL
     o = [f'<g transform="translate({r2(x0)},{r2(y0)}) scale({scale})">',
          f'<rect width="{W}" height="{H}" fill="#000"/>']
@@ -945,10 +983,7 @@ def mini(vp, kw, tone, theme, x0, y0, scale, label, note):
             o.append(f'<rect x="{b["left"]}" y="{b["top"]}" width="24" height="{b["height"]}" fill="#000" opacity="0.6"/>')
             o.append(f'<rect x="{r2(b["right"] - 24)}" y="{b["top"]}" width="24" height="{b["height"]}" fill="#000" opacity="0.6"/>')
     if "video-seek" in els:
-        tr = els["video-seek"]["track"]
-        f = kw.get("_seek", 0.4)
-        o.append(f'<rect x="{tr["left"]}" y="{tr["top"]}" width="{tr["width"]}" height="4" fill="#ECEDF0" opacity="0.6"/>')
-        o.append(f'<circle cx="{r2(tr["left"] + tr["width"] * f)}" cy="{r2(tr["top"] + 2)}" r="8" fill="#ECEDF0"/>')
+        seek_svg(o.append, els["video-seek"])
         for k in ("video-elapsed", "video-duration"):
             video_label_svg(o.append, els[k])
         pv = els["video-play"]["visible"]
@@ -1016,6 +1051,7 @@ def interaction_svg(vp):
             bands.append(("4 buttons", els[name]["hit"], "#0A84FF"))
     for label, r, col in bands:
         o.append(f'<rect x="{r["left"]}" y="{r["top"]}" width="{r["width"]}" height="{r["height"]}" fill="{col}" opacity="0.35" stroke="{col}"/>')
+    seek_svg(o.append, els["video-seek"])
     # seek endpoint thumbs (0% and 100%): both stay inside the seek hit and outside every system zone
     for k in ("thumb_at_start", "thumb_at_end"):
         t = els["video-seek"][k]
@@ -1131,15 +1167,15 @@ def reach_rows(vp):
 
 BOARD_SCENARIOS = ("video-long-font200",)   # the C1 boards: long video at 200% font, chrome shown
 BOARD_VIEWPORTS = ("landscape-3button", "landscape-narrow-computed", "landscape-gesture",
-                   "landscape-narrow-gesture-computed")
+                   "landscape-narrow-gesture-computed", "portrait-gesture")
 
 
-def board_svg(vp, kw, tone):
+def board_svg(vp, kw, tone, lay):
     """True-scale (1 dp = 1 px) composed viewer render, no annotation: what the PNG boards are made from."""
     o = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{vp["W"]:g}" height="{vp["H"]:g}" '
          f'viewBox="0 0 {vp["W"]:g} {vp["H"]:g}" font-family="Inter, Arial, sans-serif">',
          f'<title>Composed {vp["name"]} {tone} media, chrome shown</title>']
-    o += mini(vp, kw, tone, "dark", 0, 0, 1.0, "", "")[:-2]   # drop the two caption <text> lines
+    o += mini(vp, kw, tone, "dark", 0, 0, 1.0, "", "", lay)[:-2]   # drop the two caption <text> lines
     o.append("</svg>")
     return "\n".join(o) + "\n"
 
@@ -1170,7 +1206,7 @@ def main():
     BOARD_DIR.mkdir(exist_ok=True)
     controls = negative_controls()
     out = {"constants": {k: v for k, v in globals().items() if k.isupper() and isinstance(v, (int, float))},
-           "sample_text": SAMPLE, "viewports": [], "legibility": legibility(), "negative_controls": controls,
+           "sample_text": SAMPLE, "viewports": [], "legibility": legibility(), "seek_contrast": seek_contrast(), "negative_controls": controls,
            "scene_features": {k: list(v) for k, v in SCENE_FEATURES.items()}}
     for vp in vps:
         entry = {"viewport": {k: vp[k] for k in ("name", "kind", "source", "W", "H", "safe", "envelope", "status", "nav",
@@ -1196,9 +1232,20 @@ def main():
         (SVG_DIR / f'{vp["name"]}--interaction.svg').write_text(interaction_svg(vp))
         if vp["name"] in BOARD_VIEWPORTS:
             for sname in BOARD_SCENARIOS:
-                for tone in ("bright", "dark"):
-                    (BOARD_DIR / f'{vp["name"]}--{sname}--{tone}.svg').write_text(
-                        board_svg(vp, dict(SCENARIOS)[sname], tone))
+                entry["boards"] = []
+                for fraction, suffix in ((0, "--seek0"), (0.4, ""), (1, "--seek100")):
+                    kw = dict(dict(SCENARIOS)[sname], fraction=fraction)
+                    lay = plan(vp, **kw)
+                    els = lay["elements"]
+                    proof = lay["primary_media_proof"]
+                    chk = checks(vp, lay)
+                    assert proof["pass"] and chk["seek_endpoints_ok"] and els["video-gap-to-strip"] == VIDEO_TO_STRIP
+                    assert not any(chk[k] for k in ("collisions", "outside_envelope", "in_cutout", "in_system_zone")), chk
+                    stem = f'{vp["name"]}--{sname}{suffix}'
+                    entry["boards"].append({"stem": stem, "seek": els["video-seek"], "level": lay["level"],
+                                            "elapsed": els["video-elapsed"]["text"], "media": proof})
+                    for tone in ("bright", "dark"):
+                        (BOARD_DIR / f'{stem}--{tone}.svg').write_text(board_svg(vp, kw, tone, lay))
         entry["reach"] = reach_rows(vp)
     (HERE / "target-geometry.json").write_text(json.dumps(out, ensure_ascii=False) + "\n")
     write_tables(base, out)
@@ -1294,7 +1341,7 @@ def write_tables(base, out):
     a("")
     a(f"A feature is *discernible* when at least **{int(FEATURE_MIN_VISIBLE * 100)}%** of its box is not under chrome that covers "
       f"at least {int(OCCLUDER_MIN_ALPHA * 100)}% (pills, slab/rail, filmstrip tiles with ring and sphere, the 60% metadata and label fields, "
-      "play, seek track with thumb). The 35% top scrim dims but does not count as covering. Visibility is sampled on a "
+      "play, 8 dp seek backing with 16 dp thumb). The 35% top scrim dims but does not count as covering. Visibility is sampled on a "
       f"{GRID:g} dp grid inside each feature box, boxes come from the same numbers that draw the scene. The proof "
       f"**passes** when the subject (lighthouse) is discernible and so are at least **{FEATURES_REQUIRED - 1} of the other 5** features (**{FEATURES_REQUIRED} of 6 in total**, subject included); otherwise the "
       "generator tries the next reflow rung (level 1 action rail, level 2 rail + 48 dp peek filmstrip) and, if none passes, "
@@ -1340,6 +1387,29 @@ def write_tables(base, out):
           f'{row["sphere_with_black_keyline_vs_background"]} |')
     a("")
     a(f'Worst metadata contrast on the required 60% local scrim: **{min(r["metadata_text_on_60pct_local_scrim"] for r in out["legibility"])}:1** (PASS ≥ 4.5:1). Worst selected ring/keyline: **{min(r["ring_with_black_keyline_vs_background"] for r in out["legibility"])}:1**; worst sphere/keyline: **{min(r["sphere_with_black_keyline_vs_background"] for r in out["legibility"])}:1**.')
+    a("")
+    a("### Seek on bright and dark media")
+    a("")
+    a("The opaque black backing and thumb rim separate every fill from the scene and each other. "
+      "For each sRGB channel use round(α × fill + (1 − α) × black), then T4 luminance and (L + 0.05) / 0.05. "
+      "Ratios apply to the solid interiors, excluding antialiased edges.")
+    a("")
+    a("| Part | Fill | α | Adjacent | Composite | Contrast (≥3:1) |")
+    a("|---|---|---|---|---|---|")
+    for row in out["seek_contrast"]:
+        a('| {part} | {fill} | {alpha} | {adjacent} | {composite} | {ratio}:1 |'.format(**row))
+    a("")
+    a("All boards use 48 dp minimum hits and a 12 dp video-to-strip gap. Segment lengths run to the thumb centre. A dash means the segment is absent.")
+    a("")
+    a("| Long video 200% | Seek | Elapsed | Played / unplayed dp | Level | Subject visible | Features | Boards |")
+    a("|---|---|---|---|---|---|---|---|")
+    for entry in out["viewports"]:
+        for board in entry.get("boards", []):
+            seek, mp = board["seek"], board["media"]
+            widths = " / ".join(str(seek[k]["width"]) if seek[k] else "—" for k in ("played", "unplayed"))
+            links = " · ".join(f'[{tone}](boards/{board["stem"]}--{tone}.png)' for tone in ("bright", "dark"))
+            a(f'| {entry["viewport"]["name"]} | {seek["fraction"]:.0%} | {board["elapsed"]} | {widths} | '
+              f'{board["level"]} | {mp["feature_visibility"][SUBJECT]:.0%} | {mp["discernible_features"]}/6 | {links} |')
     a("")
     (HERE / "tables.md").write_text("\n".join(L) + "\n")
 

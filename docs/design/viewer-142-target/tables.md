@@ -131,7 +131,7 @@
 
 ### T6. Media-dominance proof (chrome shown; per scene feature, fraction of its box not under chrome)
 
-A feature is *discernible* when at least **60%** of its box is not under chrome that covers at least 60% (pills, slab/rail, filmstrip tiles with ring and sphere, the 60% metadata and label fields, play, seek track with thumb). The 35% top scrim dims but does not count as covering. Visibility is sampled on a 1 dp grid inside each feature box, boxes come from the same numbers that draw the scene. The proof **passes** when the subject (lighthouse) is discernible and so are at least **3 of the other 5** features (**4 of 6 in total**, subject included); otherwise the generator tries the next reflow rung (level 1 action rail, level 2 rail + 48 dp peek filmstrip) and, if none passes, reports the best rung as **FAIL**. Hidden chrome is context only and never counts.
+A feature is *discernible* when at least **60%** of its box is not under chrome that covers at least 60% (pills, slab/rail, filmstrip tiles with ring and sphere, the 60% metadata and label fields, play, 8 dp seek backing with 16 dp thumb). The 35% top scrim dims but does not count as covering. Visibility is sampled on a 1 dp grid inside each feature box, boxes come from the same numbers that draw the scene. The proof **passes** when the subject (lighthouse) is discernible and so are at least **3 of the other 5** features (**4 of 6 in total**, subject included); otherwise the generator tries the next reflow rung (level 1 action rail, level 2 rail + 48 dp peek filmstrip) and, if none passes, reports the best rung as **FAIL**. Hidden chrome is context only and never counts.
 
 | Viewport | Scenario | Level | lighthouse | ridge-east | ridge-west | sailboat-east | sailboat-west | sun | Result |
 |---|---|---|---|---|---|---|---|---|---|
@@ -141,24 +141,24 @@ A feature is *discernible* when at least **60%** of its box is not under chrome 
 | portrait-3button | video-long-font200 | 0 | 100% | 100% | 100% | 71% | 71% | 41% | 5/6 PASS (ladder L0 5/6) |
 | landscape-3button | photo | 0 | 100% | 100% | 100% | 80% | 80% | 79% | 6/6 PASS (ladder L0 6/6) |
 | landscape-3button | photo-font200-longplace | 0 | 100% | 100% | 100% | 80% | 80% | 72% | 6/6 PASS (ladder L0 6/6) |
-| landscape-3button | video-long | 0 | 94% | 89% | 74% | 80% | 80% | 79% | 6/6 PASS (ladder L0 6/6) |
-| landscape-3button | video-long-font200 | 0 | 94% | 89% | 43% | 80% | 63% | 72% | 5/6 PASS (ladder L0 5/6) |
+| landscape-3button | video-long | 0 | 92% | 79% | 72% | 80% | 80% | 79% | 6/6 PASS (ladder L0 6/6) |
+| landscape-3button | video-long-font200 | 0 | 92% | 79% | 43% | 80% | 63% | 72% | 5/6 PASS (ladder L0 5/6) |
 | portrait-gesture | photo | 0 | 100% | 100% | 100% | 100% | 100% | 98% | 6/6 PASS (ladder L0 6/6) |
 | portrait-gesture | photo-font200-longplace | 0 | 100% | 100% | 100% | 100% | 100% | 19% | 5/6 PASS (ladder L0 5/6) |
 | portrait-gesture | video-long | 0 | 100% | 100% | 100% | 100% | 100% | 98% | 6/6 PASS (ladder L0 6/6) |
 | portrait-gesture | video-long-font200 | 0 | 100% | 100% | 100% | 83% | 83% | 19% | 5/6 PASS (ladder L0 5/6) |
 | landscape-gesture | photo | 0 | 85% | 100% | 100% | 31% | 31% | 89% | 4/6 PASS (ladder L0 4/6) |
 | landscape-gesture | photo-font200-longplace | 0 | 85% | 100% | 100% | 31% | 31% | 69% | 4/6 PASS (ladder L0 4/6) |
-| landscape-gesture | video-long | 0 | 79% | 100% | 74% | 31% | 31% | 89% | 4/6 PASS (ladder L0 4/6) |
-| landscape-gesture | video-long-font200 | 1 | 96% | 100% | 100% | 67% | 55% | 69% | 5/6 PASS (ladder L0 3/6; L1 5/6) |
+| landscape-gesture | video-long | 0 | 77% | 100% | 72% | 31% | 31% | 89% | 4/6 PASS (ladder L0 4/6) |
+| landscape-gesture | video-long-font200 | 1 | 94% | 100% | 100% | 65% | 54% | 69% | 5/6 PASS (ladder L0 3/6; L1 5/6) |
 | landscape-narrow-computed | photo | 0 | 98% | 100% | 100% | 67% | 67% | 64% | 6/6 PASS (ladder L0 6/6) |
 | landscape-narrow-computed | photo-font200-longplace | 0 | 98% | 100% | 100% | 67% | 67% | 64% | 6/6 PASS (ladder L0 6/6) |
-| landscape-narrow-computed | video-long | 0 | 91% | 89% | 49% | 67% | 67% | 64% | 5/6 PASS (ladder L0 5/6) |
-| landscape-narrow-computed | video-long-font200 | 0 | 92% | 90% | 23% | 64% | 58% | 64% | 4/6 PASS (ladder L0 4/6) |
+| landscape-narrow-computed | video-long | 0 | 89% | 78% | 49% | 67% | 67% | 64% | 5/6 PASS (ladder L0 5/6) |
+| landscape-narrow-computed | video-long-font200 | 0 | 90% | 80% | 23% | 64% | 58% | 64% | 4/6 PASS (ladder L0 4/6) |
 | landscape-narrow-gesture-computed | photo | 0 | 78% | 95% | 96% | 17% | 17% | 64% | 4/6 PASS (ladder L0 4/6) |
 | landscape-narrow-gesture-computed | photo-font200-longplace | 0 | 78% | 95% | 96% | 17% | 17% | 64% | 4/6 PASS (ladder L0 4/6) |
-| landscape-narrow-gesture-computed | video-long | 0 | 71% | 95% | 79% | 17% | 17% | 64% | 4/6 PASS (ladder L0 4/6) |
-| landscape-narrow-gesture-computed | video-long-font200 | 0 | 74% | 95% | 66% | 17% | 17% | 64% | 4/6 PASS (ladder L0 4/6) |
+| landscape-narrow-gesture-computed | video-long | 0 | 69% | 95% | 79% | 17% | 17% | 64% | 4/6 PASS (ladder L0 4/6) |
+| landscape-narrow-gesture-computed | video-long-font200 | 0 | 71% | 95% | 66% | 17% | 17% | 64% | 4/6 PASS (ladder L0 4/6) |
 
 Negative controls (832×384 scene, same measurement): the proof can fail.
 
@@ -232,4 +232,34 @@ Explicit IEC sRGB linearization: `c/12.92` at `c <= 0.04045`, otherwise `((c+0.0
 | dark photo (black) | 18.95 | 18.95 | 16.84 | 6.67 | 3.15 | 8.25 | 21.0 | 21.0 | 8.25 |
 
 Worst metadata contrast on the required 60% local scrim: **5.18:1** (PASS ≥ 4.5:1). Worst selected ring/keyline: **21.0:1**; worst sphere/keyline: **8.25:1**.
+
+### Seek on bright and dark media
+
+The opaque black backing and thumb rim separate every fill from the scene and each other. For each sRGB channel use round(α × fill + (1 − α) × black), then T4 luminance and (L + 0.05) / 0.05. Ratios apply to the solid interiors, excluding antialiased edges.
+
+| Part | Fill | α | Adjacent | Composite | Contrast (≥3:1) |
+|---|---|---|---|---|---|
+| played | #8C9BFF | 1 | #000000 | #8C9BFF | 8.25:1 |
+| unplayed | #ECEDF0 | 0.6 | #000000 | #8E8E90 | 6.42:1 |
+| thumb | #ECEDF0 | 1 | #000000 | #ECEDF0 | 17.94:1 |
+
+All boards use 48 dp minimum hits and a 12 dp video-to-strip gap. Segment lengths run to the thumb centre. A dash means the segment is absent.
+
+| Long video 200% | Seek | Elapsed | Played / unplayed dp | Level | Subject visible | Features | Boards |
+|---|---|---|---|---|---|---|---|
+| landscape-3button | 0% | 0:00:00 | — / 408.2 | 0 | 94% | 5/6 | [bright](boards/landscape-3button--video-long-font200--seek0--bright.png) · [dark](boards/landscape-3button--video-long-font200--seek0--dark.png) |
+| landscape-3button | 40% | 0:33:30 | 163.28 / 244.92 | 0 | 92% | 5/6 | [bright](boards/landscape-3button--video-long-font200--bright.png) · [dark](boards/landscape-3button--video-long-font200--dark.png) |
+| landscape-3button | 100% | 1:23:45 | 408.2 / — | 0 | 94% | 5/6 | [bright](boards/landscape-3button--video-long-font200--seek100--bright.png) · [dark](boards/landscape-3button--video-long-font200--seek100--dark.png) |
+| portrait-gesture | 0% | 0:00:00 | — / 236.26 | 0 | 100% | 5/6 | [bright](boards/portrait-gesture--video-long-font200--seek0--bright.png) · [dark](boards/portrait-gesture--video-long-font200--seek0--dark.png) |
+| portrait-gesture | 40% | 0:33:30 | 94.5 / 141.76 | 0 | 100% | 5/6 | [bright](boards/portrait-gesture--video-long-font200--bright.png) · [dark](boards/portrait-gesture--video-long-font200--dark.png) |
+| portrait-gesture | 100% | 1:23:45 | 236.26 / — | 0 | 100% | 5/6 | [bright](boards/portrait-gesture--video-long-font200--seek100--bright.png) · [dark](boards/portrait-gesture--video-long-font200--seek100--dark.png) |
+| landscape-gesture | 0% | 0:00:00 | — / 350.33 | 1 | 95% | 5/6 | [bright](boards/landscape-gesture--video-long-font200--seek0--bright.png) · [dark](boards/landscape-gesture--video-long-font200--seek0--dark.png) |
+| landscape-gesture | 40% | 0:33:30 | 140.13 / 210.2 | 1 | 94% | 5/6 | [bright](boards/landscape-gesture--video-long-font200--bright.png) · [dark](boards/landscape-gesture--video-long-font200--dark.png) |
+| landscape-gesture | 100% | 1:23:45 | 350.33 / — | 1 | 95% | 4/6 | [bright](boards/landscape-gesture--video-long-font200--seek100--bright.png) · [dark](boards/landscape-gesture--video-long-font200--seek100--dark.png) |
+| landscape-narrow-computed | 0% | 0:00:00 | — / 216.2 | 0 | 92% | 4/6 | [bright](boards/landscape-narrow-computed--video-long-font200--seek0--bright.png) · [dark](boards/landscape-narrow-computed--video-long-font200--seek0--dark.png) |
+| landscape-narrow-computed | 40% | 0:33:30 | 86.48 / 129.72 | 0 | 90% | 4/6 | [bright](boards/landscape-narrow-computed--video-long-font200--bright.png) · [dark](boards/landscape-narrow-computed--video-long-font200--dark.png) |
+| landscape-narrow-computed | 100% | 1:23:45 | 216.2 / — | 0 | 92% | 4/6 | [bright](boards/landscape-narrow-computed--video-long-font200--seek100--bright.png) · [dark](boards/landscape-narrow-computed--video-long-font200--seek100--dark.png) |
+| landscape-narrow-gesture-computed | 0% | 0:00:00 | — / 234.33 | 0 | 72% | 4/6 | [bright](boards/landscape-narrow-gesture-computed--video-long-font200--seek0--bright.png) · [dark](boards/landscape-narrow-gesture-computed--video-long-font200--seek0--dark.png) |
+| landscape-narrow-gesture-computed | 40% | 0:33:30 | 93.73 / 140.6 | 0 | 71% | 4/6 | [bright](boards/landscape-narrow-gesture-computed--video-long-font200--bright.png) · [dark](boards/landscape-narrow-gesture-computed--video-long-font200--dark.png) |
+| landscape-narrow-gesture-computed | 100% | 1:23:45 | 234.33 / — | 0 | 72% | 4/6 | [bright](boards/landscape-narrow-gesture-computed--video-long-font200--seek100--bright.png) · [dark](boards/landscape-narrow-gesture-computed--video-long-font200--seek100--dark.png) |
 
