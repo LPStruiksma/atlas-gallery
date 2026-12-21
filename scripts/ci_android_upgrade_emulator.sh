@@ -1227,9 +1227,12 @@ if [[ "$connected_status" != "0" ]]; then
     done
     retry_capture="$RUNNER_TEMP/atlas-connected-retry-shard-${SHARD_INDEX}.txt"
     retry_install=0
-    adb install -r "$NEW" || retry_install=$?
+    # connectedDebugAndroidTest uninstalled both APKs, so this is a fresh
+    # install: -g grants the runtime permissions the first run had (AGP
+    # installs with -g), or a photo test replays with no grant (#2153).
+    adb install -r -g "$NEW" || retry_install=$?
     if [[ "$retry_install" == "0" ]]; then
-      adb install -r "$TEST" || retry_install=$?
+      adb install -r -g "$TEST" || retry_install=$?
     fi
     replay_pass=0
     if [[ "$retry_install" == "0" ]]; then
