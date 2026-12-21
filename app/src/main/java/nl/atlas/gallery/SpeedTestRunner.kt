@@ -19,6 +19,11 @@ import nl.atlas.gallery.featureidentity.profile.PeopleReferenceSource
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
 import nl.atlas.gallery.featuresearch.searchWithFacets
+import nl.atlas.gallery.featuresearch.scene.AppSceneSearchPort
+import nl.atlas.gallery.featuresearch.scene.SceneSearchSession
+import nl.atlas.gallery.featuresearch.scene.SceneSearchState
+import nl.atlas.gallery.featurevisual.nls.OfflineSceneTextEncoder
+import nl.atlas.gallery.featurevisual.nls.tokenizer.GemmaTokenizerSetup
 import kotlin.math.max
 
 private class PeopleScopeUnavailable(reason: String) : IllegalStateException(reason)
@@ -53,6 +58,7 @@ internal class SpeedTestRunner(
     ): String = withContext(Dispatchers.IO) {
         this@SpeedTestRunner.stopRequested = stopRequested
         val started = SystemClock.elapsedRealtimeNanos()
+        val conditionsAtStart = conditions()
         val steps = SpeedTestSteps.labels.entries.toList()
         val results = ArrayList<SpeedTestReport.Result>()
         val smoothness = if (stopRequested()) null else feel(steps, onProgress, results)
@@ -63,19 +69,25 @@ internal class SpeedTestRunner(
             if (stopRequested()) break
             if (entry.key in SpeedTestSteps.feelSteps) continue
             withContext(Dispatchers.Main) { onProgress(i + 1, steps.size, entry.value) }
-            results += step(entry.key, entry.value, photos, sample)
+            val before = background()
+            val result = step(entry.key, entry.value, photos, sample)
+            results += result.withBackground(before, background())
             PerformanceSession.sampleHeap(recordAction = false)
         }
         val cancelled = stopRequested()
         val total = (SystemClock.elapsedRealtimeNanos() - started) / 1e6
         val passive = runCatching {
             val p = PerformanceSession.aggregate
-            PerformanceReport.overview(p) + PerformanceReport.actions(p).filter { it.hasData } +
+            PerformanceReport.overview(p).map { row ->
+                if (row.hasData || !row.tag.endsWith("cold_start_ms")) row
+                else row.copy(value = COLD_START_HOW)
+            } + listOfNotNull(appRefreshRow()) + PerformanceReport.actions(p).filter { it.hasData } +
                 PerformanceReport.swap(p).filter { it.hasData } +
                 PerformanceReport.scene(p).filter { it.hasData }
         }.onFailure { android.util.Log.w("ATLAS_PERF", "Performance rows unavailable", it) }
             .getOrDefault(emptyList())
         SpeedTestReport.format(contextLines(photos.size, media.size - photos.size, results) +
+            listOf("Conditions at start" to conditionsAtStart, "Conditions at end" to conditions()) +
             listOfNotNull(smoothness?.let { "Smoothness run" to it.note }), results, cancelled, total, passive,
             diagnostics = smoothness?.noteFailure?.let { "Smoothness run record (reopening Settings stopped):\n$it" })
     }
@@ -137,6 +149,7 @@ internal class SpeedTestRunner(
     private suspend fun step(
         id: String, label: String, photos: List<MediaRecord>, sample: List<MediaRecord>
     ): SpeedTestReport.Result {
+        if (id == SpeedTestSteps.SCENE_COLD || id == SpeedTestSteps.SCENE_WARM) return sceneSearch(id, label)
         if (id == SpeedTestSteps.PEOPLE_READY) return try {
             peopleReady(id, label, photos)
         } catch (failure: android.database.SQLException) {
@@ -216,6 +229,77 @@ internal class SpeedTestRunner(
     }
 
     private var detector: OnnxFaceDetector? = null
+
+    /**
+     * SPEED-TEST-4 (#2156): the real scene search (same session, port and
+     * engine as the Search tab) on a fixed built-in query over the whole
+     * library. The first step releases the warm text model so it times a first
+     * query; the second times the queries that follow. Phase times land in the
+     * passive "Scene search: …" rows.
+     */
+    private suspend fun sceneSearch(id: String, label: String): SpeedTestReport.Result {
+        val grant = galleryGrant ?: return SpeedTestReport.Result(id, label, emptyList(),
+            skipped = "photo access not ready")
+        val session = sceneSession ?: SceneSearchSession(AppSceneSearchPort(context,
+            people.faceSearchPort(currentGrant), GemmaTokenizerSetup(context)) { people.visualSearchSource(it) })
+            .also { sceneSession = it }
+        val cold = id == SpeedTestSteps.SCENE_COLD
+        val times = ArrayList<Double>()
+        var items: Int? = null
+        repeat(if (cold) 1 else rounds) {
+            if (stopRequested() || grant != galleryGrant) return@repeat
+            if (cold) OfflineSceneTextEncoder.releaseWarm()
+            val t0 = SystemClock.elapsedRealtimeNanos()
+            session.search(SCENE_QUERY, java.util.Locale.ENGLISH, media)
+            val elapsed = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6
+            when (val state = session.state.value) {
+                is SceneSearchState.Results -> { times += elapsed; items = state.tiles.size }
+                is SceneSearchState.Unavailable -> return SpeedTestReport.Result(id, label, times,
+                    skipped = "scene search unavailable: ${state.problem.name}")
+                is SceneSearchState.Failed -> return SpeedTestReport.Result(id, label, times,
+                    failed = state.cause.stackTraceToString())
+                is SceneSearchState.Stopped -> return SpeedTestReport.Result(id, label, times,
+                    failed = "scene search stopped: ${state.reason}")
+                is SceneSearchState.Rejected -> return SpeedTestReport.Result(id, label, times,
+                    failed = "scene query rejected: ${state.reason}")
+                else -> return SpeedTestReport.Result(id, label, times,
+                    failed = "scene search ended in ${state::class.simpleName}")
+            }
+        }
+        session.clear()
+        return SpeedTestReport.Result(id, label, times, items)
+    }
+
+    private var sceneSession: SceneSearchSession? = null
+
+    /** Background work that can compete with a step, as fixed WorkManager state names. */
+    private fun background(): String {
+        val people = peopleWorkDiagnostic(context)?.state ?: "unavailable"
+        return "people $people"
+    }
+
+    /** Charging, battery, thermal status and power save, as numbers and fixed words. */
+    private fun conditions(): String = runCatching {
+        val power = context.getSystemService(android.os.PowerManager::class.java)
+        val battery = context.getSystemService(android.os.BatteryManager::class.java)
+        val thermal = if (Build.VERSION.SDK_INT >= 29) power?.currentThermalStatus?.toString() else null
+        "battery ${battery?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: "?"}%" +
+            ", ${if (battery?.isCharging == true) "charging" else "not charging"}" +
+            ", thermal ${thermal ?: "unavailable"}" +
+            ", power save ${if (power?.isPowerSaveMode == true) "on" else "off"}"
+    }.getOrElse { "unavailable (${it::class.java.simpleName}: ${it.message})" }
+
+    /** The app's own library scans in this process (refreshes included), from the diagnostics ring. */
+    private fun appRefreshRow(): PerformanceReport.Row? {
+        val scans = AtlasDiagnosticsRing.scans().filter { it.outcome == "SUCCESS" }
+        if (scans.isEmpty()) return null
+        val sorted = scans.map { it.durationMs.toDouble() }.sorted()
+        val reused = scans.mapNotNull { it.reused }.maxOrNull()
+        return PerformanceReport.Row("atlas-perf-app-scan", "App library scans this session",
+            "median ${SpeedTestReport.ms(sorted[sorted.size / 2])} (min ${SpeedTestReport.ms(sorted.first())}, " +
+                "max ${SpeedTestReport.ms(sorted.last())}) · ${PerformanceReport.samples(scans.size)}" +
+                (reused?.let { " · up to $it rows reused" } ?: ""), true)
+    }
 
     /**
      * How long the current People catalogue takes to become readable. A run
@@ -301,6 +385,10 @@ internal class SpeedTestRunner(
 
     companion object {
         const val DEFAULT_ROUNDS = 5
+        /** A fixed English scene query; never the owner's own search text. */
+        const val SCENE_QUERY = "a person standing outside"
+        const val COLD_START_HOW = "No data yet. To record it: swipe Atlas away in Recents, " +
+            "open it from the home screen, wait for your photos, then run the speed test again."
         /** A full 271k restage took 256 s on the owner's phone (0.19.3); wait a little longer. */
         const val PEOPLE_READY_WAIT_MS = 300_000L
         const val PEOPLE_READY_POLL_MS = 500L
