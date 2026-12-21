@@ -40,6 +40,8 @@ ALWAYS_UI_FILES = {
     "scripts/ci_suite_partition.py",
     "scripts/ci_suite_weights.json",
     "scripts/test_ci_suite_partition.py",
+    "scripts/ci_emulator_carry_forward.py",
+    "scripts/test_ci_emulator_carry_forward.py",
 }
 
 
