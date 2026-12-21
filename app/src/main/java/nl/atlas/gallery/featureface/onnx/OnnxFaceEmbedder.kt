@@ -137,21 +137,28 @@ class OnnxFaceEmbedder private constructor(
     }
 
     companion object {
-        /** Reads, verifies and loads the bundled model. Throws [FaceModelIntegrityFailure] on a pin mismatch. */
+        /** Reads and verifies the bundled model on the runtime worker at first inference. */
         fun fromAssets(
             assets: AssetManager, intraOpThreads: Int = FaceOnnxThreads.intraOp
         ): OnnxFaceEmbedder {
-            val bytes = assets.open(SFaceModel.ASSET_PATH).use { it.readBytes() }
-            return fromModelBytes(bytes, intraOpThreads)
+            return fromPinnedModel(intraOpThreads) {
+                SFaceModel.requirePinned(assets.open(SFaceModel.ASSET_PATH).use { it.readBytes() })
+            }
         }
 
         fun fromModelBytes(
             bytes: ByteArray, intraOpThreads: Int = FaceOnnxThreads.intraOp
         ): OnnxFaceEmbedder {
+            val snapshot = SFaceModel.requirePinned(bytes.copyOf())
+            return fromPinnedModel(intraOpThreads) { snapshot }
+        }
+
+        private fun fromPinnedModel(
+            intraOpThreads: Int, load: () -> ByteArray
+        ): OnnxFaceEmbedder {
             require(intraOpThreads in 1..8)
-            @Suppress("NAME_SHADOWING") val bytes = bytes.copyOf() // caller-owned array: validate and keep one snapshot
-            SFaceModel.requirePinned(bytes)
             val runtime = LazyStoreAdmission {
+                val bytes = load()
                 val env = OrtEnvironment.getEnvironment()
                 val options = OrtSession.SessionOptions().apply {
                     setIntraOpNumThreads(intraOpThreads)

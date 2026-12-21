@@ -1,6 +1,8 @@
 package nl.atlas.gallery
 
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,6 +38,19 @@ class LazyStoreAdmissionTest {
 
         assertFalse(holder.getIfStarted() != null)
         assertEquals(0, opens.get())
+    }
+
+    @Test(timeout = 5000) fun rejectedSubmissionDoesNotLeaveAnUnscheduledTask() {
+        var reject = true
+        val executor = Executor { work ->
+            if (reject) throw RejectedExecutionException("busy")
+            work.run()
+        }
+        val holder = LazyStoreAdmission(executor) { "ready" }
+
+        org.junit.Assert.assertThrows(RejectedExecutionException::class.java) { holder.get() }
+        reject = false
+        assertEquals("ready", holder.get())
     }
 
     @Test fun failedAdmissionIsRetriedByALaterCall() {

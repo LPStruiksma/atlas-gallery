@@ -51,8 +51,8 @@ internal class LazyStoreAdmission<T>(
     fun get(): T {
         val running = synchronized(startLock) {
             task ?: FutureTask(initializer).also {
-                task = it
                 executor.execute(it)
+                task = it
             }
         }
         return await(running)
@@ -80,8 +80,12 @@ internal class LazyStoreAdmission<T>(
 
 /** Private read/write copy of V4's EXPORTED CONFIRMED labels; V4 database remains untouched. */
 class PeopleRepository(private val storageContext: Context) : java.io.Closeable {
-    private val store = LazyStoreAdmission {
-        PeopleStore(storageContext).also { it.writableDatabase }
+    private var store = StoreAccess(storageContext)
+
+    private class StoreAccess(context: Context) {
+        val helper = lazy { PeopleStore(context) }
+        val readable = LazyStoreAdmission { helper.value.readableDatabase }
+        val writable = LazyStoreAdmission { helper.value.writableDatabase }
     }
 
     private class PeopleStore(context: Context) :
@@ -120,12 +124,13 @@ class PeopleRepository(private val storageContext: Context) : java.io.Closeable 
     }
 
     /** Closes the database only if it was ever opened; never starts a lazy open just to close. */
-    override fun close() {
-        store.getIfStarted()?.close()
+    @Synchronized override fun close() {
+        if (store.helper.isInitialized()) store.helper.value.close()
+        store = StoreAccess(storageContext)
     }
 
-    internal val writableDatabase: SQLiteDatabase get() = store.get().writableDatabase
-    internal val readableDatabase: SQLiteDatabase get() = store.get().readableDatabase
+    @get:Synchronized val writableDatabase: SQLiteDatabase get() = store.writable.get()
+    @get:Synchronized val readableDatabase: SQLiteDatabase get() = store.readable.get()
 
     /** Fully transactional replacement of a previous import, including failed-import rollback. */
     fun replaceFromV4Export(csv: String): Int {

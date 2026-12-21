@@ -103,14 +103,15 @@ class OnnxFaceDetector private constructor(
     }
 
     companion object {
-        /** Reads, verifies and loads the bundled model. Throws [FaceModelIntegrityFailure] on a pin mismatch. */
+        /** Reads and verifies the bundled model on the runtime worker at first inference. */
         fun fromAssets(
             assets: AssetManager,
             scoreThreshold: Float = YuNetModel.DEFAULT_SCORE_THRESHOLD,
             intraOpThreads: Int = FaceOnnxThreads.intraOp
         ): OnnxFaceDetector {
-            val bytes = assets.open(YuNetModel.ASSET_PATH).use { it.readBytes() }
-            return fromModelBytes(bytes, scoreThreshold, intraOpThreads)
+            return fromPinnedModel(scoreThreshold, intraOpThreads) {
+                YuNetModel.requirePinned(assets.open(YuNetModel.ASSET_PATH).use { it.readBytes() })
+            }
         }
 
         fun fromModelBytes(
@@ -118,11 +119,17 @@ class OnnxFaceDetector private constructor(
             scoreThreshold: Float = YuNetModel.DEFAULT_SCORE_THRESHOLD,
             intraOpThreads: Int = FaceOnnxThreads.intraOp
         ): OnnxFaceDetector {
+            val snapshot = YuNetModel.requirePinned(bytes.copyOf())
+            return fromPinnedModel(scoreThreshold, intraOpThreads) { snapshot }
+        }
+
+        private fun fromPinnedModel(
+            scoreThreshold: Float, intraOpThreads: Int, load: () -> ByteArray
+        ): OnnxFaceDetector {
             require(scoreThreshold in 0f..1f)
             require(intraOpThreads in 1..8)
-            @Suppress("NAME_SHADOWING") val bytes = bytes.copyOf() // caller-owned array: validate and keep one snapshot
-            YuNetModel.requirePinned(bytes)
             val runtime = LazyStoreAdmission {
+                val bytes = load()
                 val env = OrtEnvironment.getEnvironment()
                 val options = OrtSession.SessionOptions().apply { setIntraOpNumThreads(intraOpThreads) }
                 val session = try { env.createSession(bytes, options) }
