@@ -607,9 +607,33 @@ if [[ "$PHASES" == "suite" ]]; then
   # probe and every shard run excludes them (notAnnotation below), so discovery
   # leaves them out too; else verify expects them in a shard's XML.
   timeout 120 adb shell am instrument -w -r -e log true -e notAnnotation nl.atlas.gallery.MediaLocationProbeOnly "$RUNNER" > ui-evidence/suite-discovery.txt
-  selector="$(python3 scripts/ci_suite_partition.py select ui-evidence/suite-discovery.txt "$SHARD_INDEX")"
-  [[ -n "$selector" ]] || { echo "::error::Empty class selector"; exit 1; }
-  printf '%s\n' "$selector" > ui-evidence/suite-selector.txt
+  if [[ -n "${ATLAS_CARRY_PLAN:-}" ]]; then
+    # U6 (#991): a carry run executes on one shard only the classes whose source
+    # changed or that did not pass in the previous run; the emulator-ui aggregate
+    # proves every other discovered test passed there (ci_emulator_carry_forward.py).
+    [[ "$SHARD_INDEX" == "0" ]] || { echo "::error::Carry runs on shard 0 only"; exit 1; }
+    python3 scripts/ci_emulator_carry_forward.py rerun ui-evidence/suite-discovery.txt "$ATLAS_CARRY_PLAN" > ui-evidence/carry-selector.txt
+    cat ui-evidence/carry-selector.txt
+    selector="$(sed -n 's/^main=//p' ui-evidence/carry-selector.txt)"
+    carry_isolated_1040="$(sed -n 's/^isolated=//p' ui-evidence/carry-selector.txt)"
+    echo "ATLAS_CARRY rerun main=${selector:-(none)} isolated=${carry_isolated_1040:-(none)}"
+    if [[ -z "$selector" ]]; then
+      # An empty class filter would run every test. Skip only the next connected
+      # Gradle call, the main suite below, once; every other Gradle call runs.
+      gradle() {
+        if [[ "${1:-}" == ":app:connectedDebugAndroidTest" ]]; then
+          unset -f gradle
+          echo "ATLAS_CARRY no main-suite class to rerun; Gradle not started"
+          return 0
+        fi
+        command gradle "$@"
+      }
+    fi
+  else
+    selector="$(python3 scripts/ci_suite_partition.py select ui-evidence/suite-discovery.txt "$SHARD_INDEX")"
+    [[ -n "$selector" ]] || { echo "::error::Empty class selector"; exit 1; }
+    printf '%s\n' "$selector" > ui-evidence/suite-selector.txt
+  fi
   # Remove only the two disposable hosted-emulator packages so Gradle starts
   # the selected suite with the same fresh app state as before discovery.
   adb uninstall nl.atlas.gallery.test
@@ -894,7 +918,11 @@ fresh_process_1040() {
   # shard like any other test (exit status checked at the end of this script).
   local results=app/build/outputs/androidTest-results reports=app/build/reports/androidTests
   local park=/tmp/atlas-1040-main moved=0 status=0
-  if [[ "$SHARD_INDEX" != "$((SHARD_COUNT - 1))" ]]; then
+  if [[ -n "${ATLAS_CARRY_PLAN:-}" ]]; then
+    # U6 carry run: only the isolated classes the carry plan reruns, on shard 0.
+    local isolated_1040_classes="$carry_isolated_1040"
+    [[ -n "$isolated_1040_classes" ]] || { echo "#1040 carry run: no isolated class to rerun"; return 0; }
+  elif [[ "$SHARD_INDEX" != "$((SHARD_COUNT - 1))" ]]; then
     echo "#1040 isolated heavy native tests run on shard $((SHARD_COUNT - 1)), not here"
     return 0
   fi
@@ -1227,9 +1255,12 @@ if [[ "$connected_status" != "0" ]]; then
     done
     retry_capture="$RUNNER_TEMP/atlas-connected-retry-shard-${SHARD_INDEX}.txt"
     retry_install=0
-    adb install -r "$NEW" || retry_install=$?
+    # connectedDebugAndroidTest uninstalled both APKs, so this is a fresh
+    # install: -g grants the runtime permissions the first run had (AGP
+    # installs with -g), or a photo test replays with no grant (#2153).
+    adb install -r -g "$NEW" || retry_install=$?
     if [[ "$retry_install" == "0" ]]; then
-      adb install -r "$TEST" || retry_install=$?
+      adb install -r -g "$TEST" || retry_install=$?
     fi
     replay_pass=0
     if [[ "$retry_install" == "0" ]]; then

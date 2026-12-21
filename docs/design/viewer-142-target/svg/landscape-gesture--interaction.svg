@@ -20,6 +20,11 @@
 <rect x="371.29" y="288.0" width="48.0" height="48.0" fill="#0A84FF" opacity="0.35" stroke="#0A84FF"/>
 <rect x="427.29" y="288.0" width="48.0" height="48.0" fill="#0A84FF" opacity="0.35" stroke="#0A84FF"/>
 <rect x="483.29" y="288.0" width="48.0" height="48.0" fill="#0A84FF" opacity="0.35" stroke="#0A84FF"/>
+<rect x="150.92" y="160.0" width="592.73" height="8.0" rx="4.0" fill="#000000" opacity="1"/>
+<rect x="152.92" y="162.0" width="235.49" height="4.0" rx="2.0" fill="#8C9BFF" opacity="1"/>
+<rect x="388.41" y="163.0" width="353.24" height="2.0" rx="1.0" fill="#ECEDF0" opacity="0.6"/>
+<circle cx="388.41" cy="164.0" r="8" fill="#000000" opacity="1"/>
+<circle cx="388.41" cy="164.0" r="6" fill="#ECEDF0" opacity="1"/>
 <rect x="144.92" y="156.0" width="16.0" height="16.0" rx="8" fill="none" stroke="#FFFFFF" stroke-width="1"/>
 <rect x="733.65" y="156.0" width="16.0" height="16.0" rx="8" fill="none" stroke="#FFFFFF" stroke-width="1"/>
 <rect x="401.28" y="216.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
