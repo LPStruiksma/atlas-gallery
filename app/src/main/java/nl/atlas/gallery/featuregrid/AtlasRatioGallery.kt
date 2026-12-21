@@ -216,7 +216,14 @@ fun AtlasRatioGallery(
         // #1912: every day stop's plan for this catalogue, viewport and learned
         // ratios, so a pinch draws the stop it enters from a real plan and the
         // commit shows that same plan without re-planning.
-        val dayPlans = remember(catalogEpoch, widthPx, density.density, headerPx, learnedGeneration) {
+        // HABIT-1 (review on #1825): day rows group photos by local day in the
+        // zone they were planned in. A time-zone change (the host's day pulse
+        // ticks on ACTION_TIMEZONE_CHANGED) drops every cached day plan and
+        // re-plans the shown one, so a day the new zone splits never keeps the
+        // old grouping under a refreshed heading.
+        val planZone = remember(relativeDayRevision) { java.time.ZoneId.systemDefault() }
+        val dayPlanZone = if (dayMode) planZone else null
+        val dayPlans = remember(catalogEpoch, widthPx, density.density, headerPx, learnedGeneration, dayPlanZone) {
             mutableStateMapOf<GalleryZoomStop, RatioLayout>()
         }
         LaunchedEffect(catalogEpoch) {
@@ -225,7 +232,7 @@ fun AtlasRatioGallery(
             relearnWhenIdle(snapshotFlow { learned.size },
                 snapshotFlow { dayCross == null && dayCommit == null }) { learnedGeneration = it }
         }
-        LaunchedEffect(catalogEpoch, planInputs, learnedGeneration) {
+        LaunchedEffect(catalogEpoch, planInputs, learnedGeneration, dayPlanZone) {
             // #1912: a day stop a pinch already planned (and committed) is reused as is.
             val cached = dayOptions?.let { o -> dayPlans[o.stop]?.takeIf { it.options == o.asRatioOptions() } }
             if (cached != null) {
@@ -249,7 +256,7 @@ fun AtlasRatioGallery(
             val parentContext = coroutineContext
             val computed = withContext(Dispatchers.Default) {
                 if (dayOptions != null) {
-                    val zone = java.time.ZoneId.systemDefault()
+                    val zone = planZone
                     val projection = ArrayList<DayMedia>(items.size)
                     items.forEachIndexed { index, media ->
                         if ((index and 511) == 0) parentContext.ensureActive()
@@ -314,7 +321,7 @@ fun AtlasRatioGallery(
                 for (stop in wanted) {
                     val options = dayLayoutOptions(stop, widthPx, heightPx, density.density, headerPx)
                     val built = withContext(Dispatchers.Default) {
-                        planDayRows(dayProjection(items, capturedAspect, learnedNow, capturedDate) {
+                        planDayRows(dayProjection(items, capturedAspect, learnedNow, capturedDate, planZone) {
                             parentContext.ensureActive()
                         }, options) { parentContext.ensureActive() }
                     }
@@ -1013,9 +1020,9 @@ internal fun dayProjection(
     aspectOf: (MediaRecord) -> Float?,
     learned: Map<String, Float>,
     dateOf: ((MediaRecord) -> Long)?,
+    zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
     checkpoint: () -> Unit
 ): List<DayMedia> {
-    val zone = java.time.ZoneId.systemDefault()
     val out = ArrayList<DayMedia>(items.size)
     items.forEachIndexed { index, media ->
         if ((index and 511) == 0) checkpoint()
