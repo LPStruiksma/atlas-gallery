@@ -13,7 +13,7 @@ The journey **measures; it does not block.** The test never fails the emulator j
 | 1 | Open the app to the photo grid | The Photos grid shows photo tiles. Render `acceptance-daily-grid`. |
 | 2 | Scroll a large library | After six upward swipes over 160 photos the first visible tile is a different photo and tiles are still on screen. |
 | 3 | Open a photo and swipe to the next | The viewer opens with its counter; one swipe left moves the counter from n to n+1. |
-| 4 | Pinch to zoom | The viewer's zoom scale rises by more than 0.25 after a two-finger pinch out. |
+| 4 | Pinch to zoom | After a two-finger pinch out, a short swipe no longer pages to the next photo: a zoomed photo pans instead (the app publishes no zoom value outside tests). |
 | 5 | Share the photo | Tapping Share puts a share window on screen (the system sheet, or Atlas's own location sheet); closing it returns to the viewer. |
 | 6 | Press Back from the viewer | The grid is back with tiles on screen. The first visible tile is remembered. |
 | 7 | Open Collections and a story | Collections opens; Stories, then the "On this day" story, opens its player. |
