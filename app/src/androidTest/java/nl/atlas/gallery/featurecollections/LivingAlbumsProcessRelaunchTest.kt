@@ -16,7 +16,9 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import nl.atlas.gallery.GalleryProviderSnapshotChanged
 import nl.atlas.gallery.GalleryRepository
+import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.MainActivity
 import nl.atlas.gallery.S24DisplayRule
 import nl.atlas.gallery.clearGalleryInventoryCacheForTest
@@ -77,7 +79,7 @@ class LivingAlbumsProcessRelaunchTest {
         val shot0 = insert("orglive-r-shot-0.png", hourAgo, 0, SHOTS_PATH)
         val shot1 = insert("orglive-r-shot-1.png", hourAgo - 60_000L, 1, SHOTS_PATH)
         val plain = insert("orglive-r-plain.png", hourAgo - 5 * 60_000L, 3, PLAIN_PATH)
-        val records = GalleryRepository(context).load().associateBy { it.id }
+        val records = settledLoad(GalleryRepository(context)).associateBy { it.id }
         val plainVolume = requireNotNull(records[plain]) { "plain fixture not in the inventory" }.volumeName
         val now = System.currentTimeMillis()
         CollectionLedger(context).use { ledger ->
@@ -102,6 +104,25 @@ class LivingAlbumsProcessRelaunchTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             assertAlbum(SEARCH_ALBUM, present = listOf(shot0, plain), absent = listOf(shot1))
         }
+    }
+
+    /**
+     * Seed has just inserted three rows and the media scanner keeps touching
+     * them for a moment, so a scan may see the provider move under it and
+     * refuse itself (GalleryProviderSnapshotChanged, upgrade job on PR #1840,
+     * run 50746468788 job 156618774032). Scan again, logging each refusal,
+     * as CollectionsRuntimeJourneyTest does.
+     */
+    private fun settledLoad(repository: GalleryRepository): List<MediaRecord> {
+        repeat(SCAN_RETRIES) { attempt ->
+            try {
+                return repository.load()
+            } catch (changed: GalleryProviderSnapshotChanged) {
+                Log.i(TAG, "seed scan refused attempt=${attempt + 1}: $changed", changed)
+                Thread.sleep(500)
+            }
+        }
+        return repository.load()
     }
 
     @Test fun verifyAfterForceStop() {
@@ -210,6 +231,7 @@ class LivingAlbumsProcessRelaunchTest {
 
     private companion object {
         const val TAG = "ATLAS_ORGLIVE_RELAUNCH"
+        const val SCAN_RETRIES = 6
         const val PHASE_ARG = "atlasLivingRelaunchPhase"
         const val PREFS = "orglive_1788_relaunch_fixture"
         const val SHOTS_PATH = "Pictures/Screenshots/ATLAS-ORGLIVE-R1788/"
