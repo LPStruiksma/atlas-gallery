@@ -32,6 +32,7 @@ class ShareLocationSanitizer(private val root: File) {
         data class Verified(
             val mime: String, val size: Long, val sha256: String, val source: SourceRevision,
             val originalLocation: OriginalLocation, val handle: VerifiedHandle,
+            val secondaryImageDropped: Boolean = false,
         ) : Result
         data class Declined(val format: Format, val reason: String) : Result
         data object Stale : Result
@@ -72,7 +73,9 @@ class ShareLocationSanitizer(private val root: File) {
             val transformed = when (format) {
                 Format.PNG -> sanitizePng(bytes)
                 Format.WEBP -> sanitizeWebp(bytes)
-                Format.JPEG -> return Result.Declined(format, "JPEG declined: safe orientation-only EXIF reconstruction and MPF dependency verification are unavailable")
+                Format.JPEG -> JpegLocationSanitizer.clean(bytes).let {
+                    Transform("image/jpeg", it.bytes, it.knowledge, it.secondaryImageDropped)
+                }
                 Format.HEIC, Format.HEIF -> try {
                     val copy = HeifLocationSanitizer.sanitize(bytes)
                     Transform(if (format == Format.HEIC) "image/heic" else "image/heif", copy.bytes, copy.knowledge)
@@ -97,7 +100,9 @@ class ShareLocationSanitizer(private val root: File) {
             val revision = SourceRevision(before, hex(digest.digest()))
             val handle = VerifiedHandle(output)
             output = null
-            return Result.Verified(transformed.mime, transformed.bytes.size.toLong(), outDigest, revision, transformed.knowledge, handle)
+            return Result.Verified(transformed.mime, transformed.bytes.size.toLong(), outDigest, revision, transformed.knowledge, handle, transformed.secondaryImageDropped)
+        } catch (e: JpegLocationSanitizer.Invalid) {
+            return Result.Declined(Format.JPEG, e.stackTraceToString())
         } catch (_: CancellationException) {
             return Result.Canceled
         } catch (t: Throwable) {
@@ -107,7 +112,7 @@ class ShareLocationSanitizer(private val root: File) {
         }
     }
 
-    private data class Transform(val mime: String, val bytes: ByteArray, val knowledge: OriginalLocation)
+    private data class Transform(val mime: String, val bytes: ByteArray, val knowledge: OriginalLocation, val secondaryImageDropped: Boolean = false)
     private fun sanitizePng(b: ByteArray): Transform {
         val chunks = pngChunks(b)
         if (chunks.first().type != "IHDR" || chunks.last().type != "IEND") error("invalid PNG ordering")
@@ -156,6 +161,7 @@ class ShareLocationSanitizer(private val root: File) {
         when (format) {
             Format.PNG -> require(pngChunks(b).all { it.type in PNG_SAFE })
             Format.WEBP -> require(webpChunks(b).all { it.first in setOf("VP8 ", "VP8L", "ICCP", "ALPH") })
+            Format.JPEG -> JpegLocationSanitizer.verify(b)
             else -> error("not verifiable")
         }
     }
