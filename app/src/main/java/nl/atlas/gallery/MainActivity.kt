@@ -4894,6 +4894,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val folderForReview = declutterFolder
     if (folderForReview != null) {
       // Declutter is a regular themed page, not a forced-dark media viewer.
+      // APP-SIZE (#2025): a local composable keeps this route body out of AtlasApp().
+      @Composable fun DeclutterPage() {
       Box(Modifier.fillMaxSize().background(AtlasPageColor).pageLayer(pageMotion)) {
         val itemsForReview = declutterItems
             DeclutterRouteBody(
@@ -5008,6 +5010,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing)
         )
       } // End Declutter route.
+      }
+      DeclutterPage()
         return
     }
 
