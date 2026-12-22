@@ -27,12 +27,12 @@ test("viewer motion is bounded to matching URI and access epoch", () => {
 
 test("return still uses the settled Viewer URI, and never shrinks to a different photo", () => {
   assert.match(main, /onExitSettledUri\s*=\s*\{ lastViewedUri ->/);
-  assert.match(main, /val request = PendingViewerReturn\(contextItems, uri, returnRoute, publishedGallery\.epoch\)/);
+  assert.match(main, /val request = PendingViewerReturn\(contextItems, uri, returnRoute, grantAtOpen, scopeAtOpen,\s*publishedGallery\.epoch\)/);
   assert.match(main, /else pendingViewerReturn = request/);
   assert.match(main, /lastSettledViewerUri = lastViewedUri/);
   assert.match(main, /returnPreparation\?\.request\?\.uri == lastSettledViewerUri/);
   assert.match(main, /returnPreparation = MeasuredViewerReturn\(request\)/);
-  assert.match(main, /viewerReturnMatchesCurrentRoute\(preparation\.request, visible, returnRoute,/);
+  assert.match(main, /viewerReturnMatchesSamePublication\(preparation\.request, visible, returnRoute,/);
   assert.match(main, /measuredReturnOrigin = target/);
   assert.match(main, /returnOrigin = measuredReturnOrigin\?\.takeIf\s*\{\s*returnAuthorized && preparation\?\.measured\?\.bounds == it\.bounds/);
   assert.match(motion, /media\.uri != request\.uri \|\| epoch != request\.accessEpoch/);
@@ -86,7 +86,7 @@ test("idle settled photo prepositions without committing or freezing viewer inpu
   assert.match(main, /onPrepareSettledUri = \{ uri -> prepareViewerReturn\(uri\) \}/);
   assert.match(main, /if \(!returnCommitted\) return@LaunchedEffect/);
   assert.match(main, /if \(currentUri != null && returnCommitted\)/);
-  assert.match(main, /existing\.uri == uri &&\s*viewerReturnMatchesCurrentRoute/);
+  assert.match(main, /existing\.uri == uri &&\s*viewerReturnMatchesSamePublication/);
 });
 
 test("direct manipulation reveals only a measured settled return and fades chrome separately from the image", () => {
@@ -185,8 +185,9 @@ test("FLOW-3 quick Back during entry clears the old overlay before a different p
 test("FLOW-3 ratio rows offer measured entry only on open and return to the same ratio tile", () => {
   const ratio = readFileSync(new URL("../../app/src/main/java/nl/atlas/gallery/featuregrid/AtlasRatioGallery.kt", import.meta.url), "utf8");
   const journey = readFileSync(new URL("../../app/src/androidTest/java/nl/atlas/gallery/GalleryViewerSharedTransitionJourneyTest.kt", import.meta.url), "utf8");
-  assert.match(ratio, /onGloballyPositioned \{ sourceBounds\[0\] = it\.boundsInWindow\(\) \}/);
-  assert.match(ratio, /if \(selectionCurrent != null && toggle != null\) toggle\(media\)\s*else \{\s*SharedPhotoOrigins\.offer\(media, catalogueEpoch, sourceBounds\[0\]\)\s*currentOpen\(media\)/);
+  // PERF-GRID-3 (#1216): coordinates are kept via onPlaced and bounds are read only at tap time.
+  assert.match(ratio, /\.onPlaced \{ tileCoordinates\[0\] = it \}/);
+  assert.match(ratio, /if \(selectionCurrent != null && toggle != null\) toggle\(media\)\s*else \{\s*val bounds = tileCoordinates\[0\]\?\.takeIf \{ it\.isAttached \}\?\.boundsInWindow\(\)\s*SharedPhotoOrigins\.offer\(media, catalogueEpoch, bounds\)\s*currentOpen\(media\)/);
   assert.match(journey, /fun originalRatioPhotoTravelsBackToSameTile\(/);
   for (const frame of ["flow3-ratio-before", "flow3-ratio-enter", "flow3-ratio-back-mid", "flow3-ratio-returned"]) assert.ok(journey.includes(frame), frame);
 });

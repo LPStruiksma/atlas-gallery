@@ -69,7 +69,48 @@ internal object ForegroundActivity {
  * zooms out and back. At the end it closes the viewer and reopens Settings,
  * so the report is on screen.
  */
-internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
+internal sealed interface ForegroundWaitOutcome {
+    data class Ready(val waited: Boolean) : ForegroundWaitOutcome
+    data object Stopped : ForegroundWaitOutcome
+    data class TimedOut(val reason: String) : ForegroundWaitOutcome
+}
+
+/**
+ * LIFE-2 (#1794, REAL-USE-1 #1925): waits for Atlas to return to RESUMED
+ * foreground before running on-screen smoothness gestures, rather than
+ * immediately skipping all five steps when timed steps finish in the background.
+ * Pure coroutine loop so JVM tests can exercise resume, stop and timeout paths.
+ */
+internal suspend fun awaitForegroundReturn(
+    notShownReason: () -> String?,
+    stopRequested: () -> Boolean,
+    timeoutMs: Long,
+    pollMs: Long = 250L,
+    clockMs: () -> Long = { SystemClock.uptimeMillis() },
+    onWaiting: (suspend (String) -> Unit)? = null,
+    sleep: suspend (Long) -> Unit = { delay(it) }
+): ForegroundWaitOutcome {
+    var reason = notShownReason() ?: return ForegroundWaitOutcome.Ready(waited = false)
+    if (stopRequested()) return ForegroundWaitOutcome.Stopped
+    onWaiting?.invoke(reason)
+    val startMs = clockMs()
+    while (true) {
+        if (stopRequested()) return ForegroundWaitOutcome.Stopped
+        val current = notShownReason()
+        if (current == null) return ForegroundWaitOutcome.Ready(waited = true)
+        reason = current
+        if (clockMs() - startMs >= timeoutMs) {
+            return ForegroundWaitOutcome.TimedOut("$reason (after waiting ${timeoutMs / 1000} s)")
+        }
+        sleep(pollMs)
+    }
+}
+
+internal class FrameBudgetJourneys(
+    private val foregroundWaitTimeoutMs: Long = DEFAULT_FOREGROUND_WAIT_MS,
+    private val foregroundPollMs: Long = FOREGROUND_POLL_MS,
+    private val activity: () -> Activity?
+) {
 
     /** One journey's outcome: numbers, or why it did not run, or the whole record of what stopped it. */
     data class Outcome(
@@ -84,7 +125,7 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
     private var journeyNote: String? = null
 
     /** A journey could not start or finish for a known reason; the reason is the report text. */
-    private class Skip(reason: String) : Exception(reason)
+    internal class Skip(reason: String) : Exception(reason)
 
     /** Keeps the screen on while the Speed test runs, so the journeys still find Atlas on screen. */
     suspend fun holdScreenOn(): () -> Unit = withContext(Dispatchers.Main) {
@@ -103,47 +144,89 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
     /**
      * Runs [ids] in order (ids from [nl.atlas.gallery.SpeedTestSteps]).
      * [mediaCount] is what the grid shows (photos and videos).
+     * When Atlas is in the background, waits until the user returns to foreground
+     * (or cancels) rather than marking all five journeys skipped immediately.
      */
     suspend fun run(
         ids: List<String>,
         mediaCount: Int,
         stopRequested: () -> Boolean,
+        onWaitingForForeground: (suspend (String) -> Unit)? = null,
         onJourney: suspend (String) -> Unit
     ): Run = withContext(Dispatchers.Main) {
         val out = LinkedHashMap<String, Outcome>()
-        val act = activity()
-        val notShown = notOnScreen(act)
-        if (act == null || notShown != null) {
-            ids.forEach { out[it] = Outcome(skipped = notShown ?: "Atlas not on screen (no activity)") }
+        when (val initial = awaitForegroundReturn(
+            notShownReason = { notOnScreen(activity()) },
+            stopRequested = stopRequested,
+            timeoutMs = foregroundWaitTimeoutMs,
+            pollMs = foregroundPollMs,
+            onWaiting = onWaitingForForeground
+        )) {
+            ForegroundWaitOutcome.Stopped -> return@withContext Run(out, "stopped while waiting for Atlas")
+            is ForegroundWaitOutcome.TimedOut -> {
+                ids.forEach { out[it] = Outcome(skipped = initial.reason) }
+                return@withContext Run(out, "not started")
+            }
+            is ForegroundWaitOutcome.Ready -> {
+                if (initial.waited) delay(FOREGROUND_SETTLE_MS)
+            }
+        }
+        var act = activity()
+        val initialNotShown = notOnScreen(act)
+        if (act == null || initialNotShown != null) {
+            ids.forEach { out[it] = Outcome(skipped = initialNotShown ?: "Atlas not on screen (no activity)") }
             return@withContext Run(out, "not started")
         }
-        val recorder = FrameRecorder(act)
+        val releaseReturnScreen = holdScreenOn()
+        var recorder = FrameRecorder(act)
         recorder.attach()
         try {
             for (id in ids) {
                 if (stopRequested()) break
+                when (val wait = awaitForegroundReturn(
+                    notShownReason = { notOnScreen(activity()) },
+                    stopRequested = stopRequested,
+                    timeoutMs = foregroundWaitTimeoutMs,
+                    pollMs = foregroundPollMs,
+                    onWaiting = onWaitingForForeground
+                )) {
+                    ForegroundWaitOutcome.Stopped -> break
+                    is ForegroundWaitOutcome.TimedOut -> {
+                        out[id] = Outcome(skipped = wait.reason)
+                        continue
+                    }
+                    is ForegroundWaitOutcome.Ready -> {
+                        if (wait.waited) delay(FOREGROUND_SETTLE_MS)
+                    }
+                }
+                val currentAct = activity()
+                if (currentAct != null && currentAct !== act) {
+                    recorder.detach()
+                    act = currentAct
+                    recorder = FrameRecorder(act)
+                    recorder.attach()
+                }
                 onJourney(id)
-                out[id] = try {
+                out[id] = recorder.recording.run {
                     notOnScreen(activity())?.let { throw Skip(it) }
                     journeyNote = null
-                    Outcome(stats = journey(id, act, recorder, mediaCount), note = journeyNote)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (skip: Skip) {
-                    recorder.measuring = false
-                    Outcome(skipped = skip.message)
-                } catch (e: Throwable) {
-                    if (e is VirtualMachineError && e !is OutOfMemoryError) throw e
-                    recorder.measuring = false
-                    // Whole record: class, message and trace.
-                    Outcome(failed = e.stackTraceToString())
+                    recorder.lastDetail = null
+                    val stats = journey(id, act!!, recorder, mediaCount)
+                    Outcome(stats = stats, note = listOfNotNull(journeyNote, recorder.lastDetail)
+                        .joinToString("; ").ifEmpty { null })
                 }
             }
         } finally {
             recorder.detach()
+            releaseReturnScreen()
         }
+        val returnAct = activity() ?: act ?: return@withContext Run(out, "Settings not reopened (no activity)")
         try {
-            Run(out, returnToSettings(act))
+            // The v4 screens leave People, a person page or Stories open; back to Pictures first.
+            if (ids.any { it in V4_SCREENS && out.containsKey(it) }) {
+                runCatching { showPictures(returnAct) }.onFailure { if (it is CancellationException) throw it }
+            }
+            Run(out, returnToSettings(returnAct))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -242,6 +325,63 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
                     swipe(strip, from = .2f, to = .8f, vertical = false, durationMs = 600L)
                 }
             }
+            PEOPLE_TAB -> {
+                val category = collectionsCategory(act, "people")
+                var openMs = 0.0
+                val stats = measure(rec) {
+                    val t0 = SystemClock.elapsedRealtimeNanos()
+                    tap(category)
+                    awaitNode(TAG_PEOPLE_HOME, SETTLE_TIMEOUT_MS) ?: throw Skip("People did not open (no $TAG_PEOPLE_HOME)")
+                    openMs = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6
+                }
+                journeyNote = "People shown after ${String.format(java.util.Locale.US, "%.0f", openMs)} ms"
+                stats
+            }
+            PERSON_PAGE -> {
+                val category = collectionsCategory(act, "people")
+                tap(category)
+                awaitNode(TAG_PEOPLE_HOME, SETTLE_TIMEOUT_MS) ?: throw Skip("People did not open (no $TAG_PEOPLE_HOME)")
+                awaitQuiet(rec, SETTLE_MS, 5_000L)
+                // The first person tile on screen, in People's own order.
+                val person = nodes().filter { it.tag == TAG_PERSON_TILE && it.bounds.width > 0f && it.bounds.height > 0f }
+                    .minWithOrNull(compareBy<Node>({ it.bounds.top }, { it.bounds.left }))
+                    ?: throw Skip("no named people on the People page")
+                tap(person)
+                awaitNode(TAG_PERSON_PAGE, SETTLE_TIMEOUT_MS) ?: throw Skip("person page did not open")
+                val grid = awaitNode(GRID_TAGS, 5_000L) ?: throw Skip("person page shows no photo grid")
+                measure(rec) {
+                    repeat(2) {
+                        swipe(grid, from = .8f, to = .2f, vertical = true, durationMs = 120L)
+                        awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+                    }
+                    repeat(2) {
+                        swipe(grid, from = .2f, to = .8f, vertical = true, durationMs = 120L)
+                        awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+                    }
+                }
+            }
+            STORIES -> {
+                val category = collectionsCategory(act, "stories")
+                var openMs = 0.0
+                var shown = ""
+                val stats = measure(rec) {
+                    val t0 = SystemClock.elapsedRealtimeNanos()
+                    tap(category)
+                    val first = awaitNode(STORIES_STATES, SETTLE_TIMEOUT_MS)
+                        ?: throw Skip("Stories did not open (no grid, empty or planning state)")
+                    // Planning is a real state; wait for the deck it plans, as a person would.
+                    val final = if (first.tag == TAG_STORIES_PLANNING)
+                        awaitNode(setOf(TAG_STORIES_GRID, TAG_STORIES_EMPTY), SETTLE_TIMEOUT_MS) ?: first else first
+                    openMs = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6
+                    shown = when (final.tag) {
+                        TAG_STORIES_GRID -> "stories"
+                        TAG_STORIES_EMPTY -> "the empty state"
+                        else -> "still planning after ${SETTLE_TIMEOUT_MS / 1000} s"
+                    }
+                }
+                journeyNote = "Stories showed $shown after ${String.format(java.util.Locale.US, "%.0f", openMs)} ms"
+                stats
+            }
             else -> throw Skip("unknown journey $id")
         }
 
@@ -269,11 +409,22 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
 
     /** Pictures with its grid on screen, from wherever the app is (Settings, the viewer). */
     private suspend fun showPictures(act: Activity): Node {
+        // HABIT-1 (#1825): tapping Pictures while it is showing now scrolls the
+        // grid back to the top with an animation, and a tile tapped while that
+        // scroll runs only stops it (the viewer never opens). Already on the
+        // grid: use it as it is, as every journey did before HABIT-1.
+        if (node(TAG_PAGER) == null) nodeOf(GRID_TAGS)?.let { grid ->
+            closePicturesAtlas()
+            return grid
+        }
         repeat(6) {
             val nav = node(TAG_NAV_PHOTOS)
             if (nav != null) {
                 tap(nav)
-                awaitNode(GRID_TAGS, 3_000L)?.let { return it }
+                awaitNode(GRID_TAGS, 3_000L)?.let { grid ->
+                    closePicturesAtlas()
+                    return grid
+                }
             } else {
                 nodeOf(GRID_TAGS)?.takeIf { node(TAG_PAGER) == null }?.let { return it }
                 (act as ComponentActivity).onBackPressedDispatcher.onBackPressed()
@@ -281,6 +432,53 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
             }
         }
         throw Skip("Pictures grid not reached")
+    }
+
+    /**
+     * EDITORIAL-0B (#2044): with the taller headline a short library reaches the
+     * grid's top during the fling journey, and a pull at the top opens the
+     * Pictures atlas (the designed gesture). Its month panel covers the first
+     * tiles, so the next journey's tap would open a month, not the viewer.
+     */
+    private suspend fun closePicturesAtlas() {
+        val close = node("pictures-atlas-close") ?: return
+        tap(close)
+        awaitGone(setOf("pictures-atlas-months"), 3_000L)
+    }
+
+    /**
+     * SPEED-TEST-4 (#2156): Collections on screen and the named category row
+     * (`people`, `stories`) visible above the floating nav pill, scrolling the
+     * list like a finger when it is further down. Collections is opened from
+     * Pictures, so a journey starts from the same place every run.
+     */
+    private suspend fun collectionsCategory(act: Activity, name: String): Node {
+        val grid = showPictures(act)
+        // Never Back from here: on Pictures, Back leaves Atlas (CI run 51067257857 lost the
+        // activity that way when the first tap on Collections did not land).
+        var list: Node? = null
+        for (attempt in 0 until 3) {
+            val albums = node(TAG_NAV_ALBUMS)?.takeIf { it.bounds.width > 0f && it.bounds.height > 0f }
+            if (albums == null) {
+                // The nav pill hides while the grid scrolls down; a small pull shows it again.
+                swipe(grid, from = .45f, to = .55f, vertical = true, durationMs = 200L)
+                delay(400L)
+                continue
+            }
+            tap(albums)
+            list = awaitNode(COLLECTIONS_LISTS, 5_000L)
+            if (list != null) break
+        }
+        val shownList = list ?: throw Skip("Collections did not open ($TAG_NAV_ALBUMS tapped 3 times)")
+        val tag = "atlas-collections-category-$name"
+        repeat(6) {
+            val row = node(tag)
+            val pillTop = node(TAG_NAV_PILL)?.bounds?.top ?: Float.MAX_VALUE
+            if (row != null && row.bounds.height > 0f && row.bounds.bottom <= minOf(pillTop, shownList.bounds.bottom)) return row
+            swipe(shownList, from = .7f, to = .4f, vertical = true, durationMs = 300L)
+            delay(400L)
+        }
+        throw Skip("Collections row $name not reached")
     }
 
     /** The viewer on the first photo of Pictures, or the viewer already open. */
@@ -446,6 +644,50 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
 
     // ---- Frames --------------------------------------------------------------------------------
 
+    /** Per-recorder trace state shared by successive journeys on the same activity. */
+    internal class JourneyRecording {
+        private var measuring = false
+        /** The grid's named parts report their wall time here while a journey records; put back at [end]. */
+        private var previousGridSink: ((String, Long) -> Unit)? = null
+
+        inline fun run(journey: () -> Outcome): Outcome = try {
+            journey()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (skip: Skip) {
+            abort()
+            Outcome(skipped = skip.message)
+        } catch (e: Throwable) {
+            if (e is VirtualMachineError && e !is OutOfMemoryError) throw e
+            abort()
+            // Whole record: class, message and trace.
+            Outcome(failed = e.stackTraceToString())
+        }
+
+        fun begin() {
+            AppTraceSpans.start()
+            val previous = GridFramePath.sink
+            previousGridSink = previous
+            measuring = true
+            GridFramePath.sink = { part, wall ->
+                val endNs = System.nanoTime()
+                AppTraceSpans.record(part, endNs - wall, endNs)
+                previous?.invoke(part, wall)
+            }
+        }
+
+        fun end(): Pair<List<AppTraceSpans.Span>, Int> {
+            measuring = false
+            GridFramePath.sink = previousGridSink
+            previousGridSink = null
+            return AppTraceSpans.stop()
+        }
+
+        fun abort() {
+            if (measuring) end()
+        }
+    }
+
     /**
      * FrameMetrics on the Activity window, on its own thread. Always notes when
      * a frame was drawn (for the settle waits); keeps frame times only between
@@ -459,13 +701,32 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
         private val samples = ArrayList<FrameSample>()
         @Volatile private var lastFrameAt = 0L
         @Volatile private var beginNs = Long.MAX_VALUE
-        @Volatile var measuring = false
+        val recording = JourneyRecording()
+
+        private fun reportedHz(): Float? = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) act.display?.refreshRate
+            else @Suppress("DEPRECATION") act.windowManager.defaultDisplay.refreshRate
+        }.getOrNull()
 
         private val fallbackDeadlineMs: Double = run {
-            val hz = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) act.display?.refreshRate
-                else @Suppress("DEPRECATION") act.windowManager.defaultDisplay.refreshRate
+            val hz = reportedHz()
             if (hz != null && hz > 1f) 1000.0 / hz else FrameStats.FALLBACK_DEADLINE_MS
         }
+
+        /** SPEED-TEST-4 (#2156): cadence and janky-stage split of the last [end]. */
+        @Volatile var lastDetail: String? = null
+        @Volatile private var hzAtBegin: Float? = null
+        @Volatile private var modeAtBegin: String? = null
+
+        /** e.g. `2 of 3: 1080x2340 at 120 Hz`; null where the display has no modes. */
+        private fun displayMode(): String? = runCatching {
+            @Suppress("DEPRECATION")
+            val display = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) act.display else act.windowManager.defaultDisplay
+            val mode = display?.mode ?: return@runCatching null
+            val modes = display.supportedModes
+            "${mode.modeId} of ${modes.size}: ${mode.physicalWidth}x${mode.physicalHeight} at " +
+                "${Math.round(mode.refreshRate)} Hz"
+        }.getOrNull()
 
         private val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
             lastFrameAt = SystemClock.uptimeMillis()
@@ -477,7 +738,17 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
             val total = metrics.getMetric(FrameMetrics.TOTAL_DURATION) / 1_000_000.0
             val deadline = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
                 metrics.getMetric(FrameMetrics.DEADLINE) / 1_000_000.0 else fallbackDeadlineMs
-            samples += FrameSample(vsync, total, deadline)
+            samples += FrameSample(vsync, total, deadline, stages(metrics))
+        }
+
+        /** FrameMetrics stages in [FrameAttribution.STAGES] order, in ms. */
+        private fun stages(m: FrameMetrics): DoubleArray {
+            fun ms(id: Int) = m.getMetric(id) / 1_000_000.0
+            val gpu = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) ms(FrameMetrics.GPU_DURATION) else 0.0
+            return doubleArrayOf(ms(FrameMetrics.INPUT_HANDLING_DURATION), ms(FrameMetrics.ANIMATION_DURATION),
+                ms(FrameMetrics.LAYOUT_MEASURE_DURATION), ms(FrameMetrics.DRAW_DURATION),
+                ms(FrameMetrics.SYNC_DURATION), ms(FrameMetrics.COMMAND_ISSUE_DURATION),
+                ms(FrameMetrics.SWAP_BUFFERS_DURATION), gpu, ms(FrameMetrics.UNKNOWN_DELAY_DURATION))
         }
 
         fun attach() {
@@ -488,7 +759,7 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
         }
 
         fun detach() {
-            measuring = false
+            recording.abort()
             runCatching { window.removeOnFrameMetricsAvailableListener(listener) }
             thread.quitSafely()
         }
@@ -501,9 +772,11 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
          */
         suspend fun begin() {
             val at = System.nanoTime()
+            hzAtBegin = reportedHz()
+            modeAtBegin = displayMode()
             onMetricsThread { samples.clear(); beginNs = at }
+            recording.begin()
             lastFrameAt = SystemClock.uptimeMillis()
-            measuring = true
         }
 
         /**
@@ -514,13 +787,17 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
          */
         suspend fun end(): Pair<DoubleArray, DoubleArray> {
             val at = System.nanoTime()
-            measuring = false
             val picked = onMetricsThread {
                 val inside = FrameSample.window(samples, beginNs, at)
                 beginNs = Long.MAX_VALUE
                 samples.clear()
                 inside
             }
+            val (spans, dropped) = recording.end()
+            lastDetail = runCatching {
+                listOfNotNull(FrameAttribution.describe(picked, hzAtBegin, modeAtBegin),
+                    AppTraceSpans.describe(spans, dropped, picked)).joinToString(" · ").ifEmpty { null }
+            }.getOrNull()
             return picked.map { it.totalMs }.toDoubleArray() to picked.map { it.deadlineMs }.toDoubleArray()
         }
 
@@ -540,6 +817,11 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
         const val VIEWER_SWIPE = "feel_viewer_swipe"
         const val DETAILS = "feel_details"
         const val FILMSTRIP = "feel_filmstrip"
+        // SPEED-TEST-4 (#2156): the screens the original five do not reach.
+        const val PEOPLE_TAB = "people_tab_open"
+        const val PERSON_PAGE = "person_page_scroll"
+        const val STORIES = "stories_open"
+        private val V4_SCREENS = setOf(PEOPLE_TAB, PERSON_PAGE, STORIES)
 
         /** Fewer items than this fill less than a few screens, so a fling has nowhere to go. */
         const val MIN_FLING_ITEMS = 40
@@ -549,6 +831,10 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
         private const val SETTLE_MS = 400L
         private const val SETTLE_TIMEOUT_MS = 10_000L
         private const val POLL_MS = 50L
+        /** LIFE-2: wait up to 10 min for the owner to return to Atlas for on-screen steps. */
+        internal const val DEFAULT_FOREGROUND_WAIT_MS = 600_000L
+        private const val FOREGROUND_POLL_MS = 250L
+        private const val FOREGROUND_SETTLE_MS = 300L
         /** A touchscreen reports at 120 Hz or more. */
         private const val EVENT_MS = 8L
 
@@ -563,6 +849,17 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
         private const val TAG_DETAILS_INFO = "atlas-viewer-details-open"
         private const val TAG_HEADER_MORE = "atlas-header-more"
         private const val TAG_SETTINGS_ITEM = "atlas-library-status"
+        private const val TAG_NAV_ALBUMS = "atlas-nav-albums"
+        private const val TAG_NAV_PILL = "atlas-nav-pill"
+        private const val TAG_COLLECTIONS_LIST = "atlas-collections-list"
+        private val COLLECTIONS_LISTS = setOf(TAG_COLLECTIONS_LIST, "atlas-collections-landing")
+        private const val TAG_PEOPLE_HOME = "atlas-people-home"
+        private const val TAG_PERSON_TILE = "atlas-native-person-album"
+        private const val TAG_PERSON_PAGE = "atlas-person-page"
+        private const val TAG_STORIES_GRID = "atlas-stories-grid"
+        private const val TAG_STORIES_EMPTY = "atlas-stories-empty"
+        private const val TAG_STORIES_PLANNING = "atlas-stories-planning"
+        private val STORIES_STATES = setOf(TAG_STORIES_GRID, TAG_STORIES_EMPTY, TAG_STORIES_PLANNING)
         // A pinch can leave Pictures in the original-ratio rows.
         private val GRID_TAGS = setOf("atlas-timeline-grid", "atlas-feature-grid", "atlas-ratio-gallery")
         private val TILE_PREFIXES = arrayOf("atlas-timeline-media-", "atlas-grid-media-", "atlas-ratio-media-")

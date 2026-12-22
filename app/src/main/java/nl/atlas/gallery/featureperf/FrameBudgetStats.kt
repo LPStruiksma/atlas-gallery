@@ -72,7 +72,13 @@ internal data class FrameStats(
 }
 
 /** One reported frame: its intended vsync (System.nanoTime clock), duration and deadline. */
-internal data class FrameSample(val vsyncNs: Long, val totalMs: Double, val deadlineMs: Double) {
+internal data class FrameSample(
+    val vsyncNs: Long,
+    val totalMs: Double,
+    val deadlineMs: Double,
+    /** SPEED-TEST-4 (#2156): FrameMetrics stage times in [FrameAttribution.STAGES] order; empty when unknown. */
+    val stagesMs: DoubleArray = DoubleArray(0)
+) {
     companion object {
         /**
          * The frames of a journey: those whose intended vsync falls in
@@ -80,5 +86,63 @@ internal data class FrameSample(val vsyncNs: Long, val totalMs: Double, val dead
          */
         fun window(samples: List<FrameSample>, beginNs: Long, endNs: Long): List<FrameSample> =
             samples.filter { it.vsyncNs in beginNs..endNs }.sortedBy { it.vsyncNs }
+    }
+}
+
+/**
+ * SPEED-TEST-4 (#2156): what a journey's frames say beyond their totals, from
+ * FrameMetrics alone (no trace needed): the display cadence actually delivered
+ * (median gap between consecutive intended vsyncs) next to the rate the display
+ * reported, and which FrameMetrics stages the janky frames spent their time in.
+ * Numbers and fixed stage names only.
+ */
+internal object FrameAttribution {
+    val STAGES = listOf("input", "animation", "layout", "draw", "sync", "commands", "swap", "gpu", "delay")
+
+    /** Median gap between consecutive frames' vsyncs in ms, ignoring pauses longer than 50 ms. */
+    fun cadenceMs(samples: List<FrameSample>): Double? {
+        val gaps = samples.sortedBy { it.vsyncNs }.zipWithNext { a, b -> (b.vsyncNs - a.vsyncNs) / 1e6 }
+            .filter { it > 0.5 && it < 50.0 }
+        if (gaps.isEmpty()) return null
+        return FrameStats.percentile(gaps.toDoubleArray().sortedArray(), 50.0)
+    }
+
+    /** Share of the janky frames' stage time per stage, largest first. */
+    fun jankyStages(samples: List<FrameSample>): List<Pair<String, Double>> {
+        val janky = samples.filter { it.totalMs > it.deadlineMs && it.stagesMs.size == STAGES.size }
+        if (janky.isEmpty()) return emptyList()
+        val sums = DoubleArray(STAGES.size)
+        for (f in janky) for (i in STAGES.indices) sums[i] += f.stagesMs[i].coerceAtLeast(0.0)
+        val total = sums.sum()
+        if (total <= 0.0) return emptyList()
+        return STAGES.indices.map { STAGES[it] to 100.0 * sums[it] / total }
+            .filter { it.second >= 0.5 }.sortedByDescending { it.second }
+    }
+
+    /**
+     * e.g. `display 120 Hz reported, frames every 16.7 ms (60 Hz) · janky frames: layout 54 %, draw 21 %, gpu 12 %`.
+     * Null when there is nothing to say.
+     */
+    fun describe(samples: List<FrameSample>, reportedHz: Float?, mode: String? = null): String? {
+        val parts = ArrayList<String>()
+        val cadence = cadenceMs(samples)
+        val shown = buildString {
+            if (reportedHz != null && reportedHz > 1f) append("display ").append(reportedHz.toInt()).append(" Hz reported")
+            if (mode != null) {
+                if (isNotEmpty()) append(", ")
+                append("mode ").append(mode)
+            }
+            if (cadence != null) {
+                if (isNotEmpty()) append(", ")
+                append("frames every ").append(String.format(Locale.US, "%.1f", cadence)).append(" ms (")
+                    .append((1000.0 / cadence).let { Math.round(it) }).append(" Hz)")
+            }
+        }
+        if (shown.isNotEmpty()) parts += shown
+        val stages = jankyStages(samples).take(3)
+        if (stages.isNotEmpty()) parts += "janky frames: " + stages.joinToString(", ") { (name, pct) ->
+            name + " " + Math.round(pct) + " %"
+        }
+        return parts.joinToString(" · ").ifEmpty { null }
     }
 }

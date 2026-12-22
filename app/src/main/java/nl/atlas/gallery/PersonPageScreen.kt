@@ -7,6 +7,10 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.ripple
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,6 +39,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -48,6 +53,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import nl.atlas.gallery.featuregrid.TimelineDisplayedSlots
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +75,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -80,6 +89,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import nl.atlas.gallery.featuredesign.AtlasMotion
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.AtlasHeadline
 import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
 import nl.atlas.gallery.featureorganization.SamsungSelectionTopBar
 import nl.atlas.gallery.featuregrid.AtlasRatioGallery
@@ -156,7 +166,15 @@ internal fun PersonPageScreen(
     sort: MediaSort = MediaSort.default,
     /** Null hides the sort control (tests of other header states). */
     onSort: ((MediaSort) -> Unit)? = null,
-    onShuffle: () -> Unit = {}
+    onShuffle: () -> Unit = {},
+    /**
+     * VIEW-R1 (review on #1840): the viewer closed on a photo of this album.
+     * The host passes it only once [ui]'s items are the current projection;
+     * the grid seeks to that photo (or its nearest surviving neighbour) when it
+     * is offscreen, then reports [onReturnApplied].
+     */
+    returnTarget: NativePersonViewerReturn? = null,
+    onReturnApplied: (NativePersonViewerReturn) -> Unit = {}
 ) {
     val items = ui.items
     val selecting = selectedUris != null
@@ -209,6 +227,9 @@ internal fun PersonPageScreen(
                 }
                 PersonHeader(ui, title, items, portrait,
                     onName = if (selecting) null else ({ onDialog(PersonPageDialog.EditName) }),
+                    // #1649: the face opens the picture chooser, except while
+                    // selecting, when the selected photos stay the focus.
+                    onPortrait = if (selecting) null else onChangePortrait,
                     compact = compactSelectionHeader)
                 // SORT-UI #1797: the same order line as Pictures, under the
                 // person's name and count (no separate sort popup).
@@ -217,6 +238,11 @@ internal fun PersonPageScreen(
                 }
                 if (!selecting) samePerson?.invoke()
             }
+        }
+        if (originalProportions && (hostedSelection || !selecting)) {
+            // Real-ratio rows keep their own position; a return there is plain.
+            val target = returnTarget
+            LaunchedEffect(target) { if (target != null) onReturnApplied(target) }
         }
         if (items == null) {
             Column(Modifier.fillMaxSize()) {
@@ -258,6 +284,21 @@ internal fun PersonPageScreen(
                 }
             }
         } else {
+            var displayed by remember { mutableStateOf<TimelineDisplayedSlots?>(null) }
+            val target = returnTarget
+            LaunchedEffect(target, displayed, items, catalogueEpoch) {
+                if (target == null) return@LaunchedEffect
+                // Wait for the grid's own plan of exactly this projection.
+                val slots = displayed?.takeIf {
+                    it.source === items && it.catalogueEpoch == catalogueEpoch
+                } ?: return@LaunchedEffect
+                val index = withContext(Dispatchers.Default) { nativePersonReturnIndex(target, items) }
+                if (index != null && index < slots.timeline.mediaCount) {
+                    val slot = slots.timeline.entryForMedia(index)
+                    if (!gridState.isItemOnScreen(slot)) gridState.scrollToItem(slot)
+                }
+                onReturnApplied(target)
+            }
             AtlasTimelineGallery(
                 items = items,
                 sort = sort.timelineSort(),
@@ -265,6 +306,7 @@ internal fun PersonPageScreen(
                 gridState = gridState,
                 onOpen = onOpen,
                 busy = searching,
+                onDisplayedSlots = { displayed = it },
                 viewKey = "people",
                 catalogueEpoch = catalogueEpoch,
                 // #642: a person's photos are spread over many days; merge the
@@ -335,6 +377,7 @@ private fun PersonHeader(
     items: List<MediaRecord>?,
     portrait: @Composable () -> Unit,
     onName: (() -> Unit)?,
+    onPortrait: (() -> Unit)? = null,
     compact: Boolean = false
 ) {
     if (compact) {
@@ -362,12 +405,44 @@ private fun PersonHeader(
         Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        // PERSON-FEEDBACK (#1649): the whole face is one target for Change
+        // profile picture, marked by a small pencil on its lower edge. No
+        // chooser (an unnamed group, no faces yet): no mark and no dead tap.
+        // One interaction source: the whole 132 dp square (pencil included)
+        // takes the tap, the ripple stays inside the round face.
+        val press = remember { MutableInteractionSource() }
         Box(
-            Modifier.size(132.dp).clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                .testTag("atlas-person-portrait"),
-            contentAlignment = Alignment.Center
-        ) { portrait() }
+            Modifier.size(132.dp)
+                .then(if (onPortrait != null) Modifier
+                    .clickable(press, indication = null, onClickLabel = "Change profile picture",
+                        role = Role.Button, onClick = onPortrait)
+                    .semantics { contentDescription = "Change profile picture" }
+                    else Modifier)
+                .testTag("atlas-person-portrait-target")
+        ) {
+            Box(
+                Modifier.fillMaxSize().clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    .then(if (onPortrait != null) Modifier.indication(press, ripple()) else Modifier)
+                    .testTag("atlas-person-portrait"),
+                contentAlignment = Alignment.Center
+            ) { portrait() }
+            if (onPortrait != null) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.primary,
+                    border = androidx.compose.foundation.BorderStroke(2.dp, DeepBg),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 4.dp)
+                        .size(36.dp).testTag("atlas-person-portrait-edit")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Edit, contentDescription = null,
+                            modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(16.dp))
         Text(
             title,
@@ -656,7 +731,7 @@ internal fun PersonMergePicker(
         Surface(Modifier.fillMaxSize().testTag("atlas-person-merge-picker"),
             color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize()) {
-                AtlasGalleryHeader(title = "Merge with", onBack = onDismiss)
+                AtlasGalleryHeader(title = "Merge with", onBack = onDismiss, headline = AtlasHeadline.Sub)
                 if (people.isEmpty()) {
                     Text("No other named people yet", Modifier.padding(24.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -751,7 +826,7 @@ internal fun HiddenPeopleScreen(
     val visiblePeople = scopedNamedMatches(people, searchText) { it.name }
     // AtlasGalleryHeader already clears the status bar here (People's own inset).
     Column(Modifier.fillMaxSize().background(DeepBg).testTag("atlas-people-hidden")) {
-        AtlasGalleryHeader(title = "Hidden", onBack = onBack,
+        AtlasGalleryHeader(title = "Hidden", onBack = onBack, headline = AtlasHeadline.Sub,
             actions = {
             AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                 historyScope = SearchHistoryScope.PEOPLE,

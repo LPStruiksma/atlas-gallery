@@ -45,3 +45,25 @@ includes model construction and is cold; warmups are discarded before the warm s
 reports independently measured decode, detector, recognizer and end-to-end totals, process peak
 RSS, and uses the documented zero-based nearest-rank-down percentile (`floor(q * (n - 1))`). A
 missing runtime, model, or unexecuted inference stage remains **NOT MEASURED**; it is never zero.
+
+### Reproduce the OCR-0B retry
+
+From the repository root, recompute the unfiltered historical baseline without installing OCR packages.
+
+```sh
+python3 -m tools.ocr_bench.baseline_0b | diff - tools/ocr_bench/baseline_0b.json
+python3 -m unittest discover -s tools/ocr_bench
+```
+
+For a fresh benchmark use Linux with the exact DejaVu and Liberation font paths in `gen_corpus.py`, Python 3.13.18 and benchmark-only model access. The script prints its temporary working directory. Keep it outside Git. Only publish aggregate JSON and package versions.
+
+```sh
+python3 -m venv /tmp/ocr0b-venv
+. /tmp/ocr0b-venv/bin/activate
+python3 -m pip install -r tools/ocr_bench/requirements-ocr.txt pillow==13.0.0 pyyaml==6.0.4 onnx==1.20.1
+bash tools/ocr_bench/run_0b.sh
+```
+
+The filter and benchmark verify the full manifest and every PNG against OCR-0A before timing. A mismatch requires restoring the original renderer and fonts. The filter reads whole PNGs and includes grayscale conversion, resize and Sobel in latency. The test gate is pooled recall ≥99%. A failed gate projects unfiltered cost. Otherwise use the test mean filter time plus the admitted fraction times scaled mean admitted pipeline time, including a separate OCR decode. RSS uses process high water in MiB. Cold is one model build and first image per fresh process, so its two percentiles coincide and filesystem caches may be warm. Dynamic signed int8 may leave floating-point operators. Check initializer counts, session status, both model hashes and test scores before interpreting any size reduction.
+
+The measured run of 2026-12-22 is `run_0b_measured.json`. Allow about 100 minutes: int8 docTR alone takes 7 to 9 seconds per image. Keep the host idle while it times.

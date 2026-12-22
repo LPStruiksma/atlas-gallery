@@ -29,6 +29,8 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -80,9 +82,13 @@ class OriginalProportionsAlbumJourneyTest {
 
     @Test fun albumAtOriginalProportionsTimelineOff() {
         openFixtureAlbum()
-        compose.onNodeWithTag("atlas-header-more").performClick()
+        // ONE-2 (#1210): the timeline switch lives in the View sheet.
+        compose.onNodeWithTag("atlas-photos-view").performClick()
+        waitFor(hasTestTag("atlas-timeline-toggle"))
         compose.onNodeWithTag("atlas-timeline-toggle").performClick()
         waitFor(hasTestTag("atlas-feature-grid"))
+        compose.onNodeWithTag("one2-view-close").performClick()
+        compose.waitForIdle()
         enterOriginalProportions()
         assertAlbumRowsHaveRealRatiosAndNoBars("ratio-527-album-original-timeline-off.png")
     }
@@ -305,6 +311,7 @@ private fun checkVisibleTiles(
             hasContentDescription("IMG_HEADER_FIXTURE_$step.", substring = true)
         var lastRedraw = android.os.SystemClock.uptimeMillis()
         var nudges = 0
+        var captureError: AssertionError? = null
         try {
             // #1635: runs 48680104110, 48686849416 and 48734350755 timed out with
             // a window frame that disagreed with the laid-out rows: tile 7's
@@ -318,7 +325,20 @@ private fun checkVisibleTiles(
             while (!settled) {
                 try {
                     compose.waitUntil(5_000L) {
-                        val pixels = compose.onNode(stableTile).captureToImage().toPixelMap()
+                        // #1839: the rows can remount between frames, so the tile
+                        // may be out of the tree for a moment. Keep waiting for it;
+                        // the 30 s limit still fails a tile that does not return.
+                        val pixels = try {
+                            compose.onNode(stableTile).captureToImage().toPixelMap()
+                        } catch (error: AssertionError) {
+                            // The first miss: record what is on screen instead.
+                            if (captureError == null) logScreenWithoutTile(compose, step)
+                            captureError = error
+                            android.util.Log.w("ATLAS_RATIO_556",
+                                "IMG_HEADER_FIXTURE_$step could not be captured", error)
+                            return@waitUntil false
+                        }
+                        captureError = null
                         // #570: after "Failed to find ColorBuffer" an idle window keeps
                         // showing the pre-scroll frame; ask it to draw again and re-check.
                         // At most twice a second: a redraw on every poll floods the
@@ -347,18 +367,33 @@ private fun checkVisibleTiles(
                         "IMG_HEADER_FIXTURE_$step frame still mixed before 1 px scroll nudge " +
                             "$nudges: $record", slice)
                     nudgeGalleryFrame(compose)
+                    // #1839: the nudge can show that the list is really on other
+                    // rows than the tree said (probe run 51127723655: tile 9
+                    // "at the top", screen and scroll value on tile 7). Go back
+                    // to the tile; the one-colour check below stays unchanged.
+                    if (compose.onAllNodes(stableTile).fetchSemanticsNodes().isEmpty()) {
+                        android.util.Log.w("ATLAS_RATIO_556",
+                            "IMG_HEADER_FIXTURE_$step not in the list after nudge $nudges; " +
+                                "scrolling back to it")
+                        logScreenWithoutTile(compose, step)
+                        compose.onNodeWithTag("atlas-ratio-gallery").performScrollToNode(
+                            hasContentDescription("IMG_HEADER_FIXTURE_$step.", substring = true))
+                        compose.waitForIdle()
+                        alignTileTop(compose, step)
+                    }
                 }
             }
         } catch (timeout: ComposeTimeoutException) {
             // The job log shows only the exception message, so carry the
             // geometry and the first wrong pixel in it, not only in logcat.
-            val detail = "scrollNudges=$nudges " + try {
+            val detail = "scrollNudges=$nudges lastCaptureError=${captureError?.message} " + try {
                 captureOneColourTimeout(compose, step)
             } catch (diagnosticError: Throwable) {
                 timeout.addSuppressed(diagnosticError)
                 android.util.Log.e("ATLAS_RATIO_556", "diagnostic capture failed", diagnosticError)
                 "diagnostic capture failed: $diagnosticError"
             }
+            captureError?.let(timeout::addSuppressed)
             throw AssertionError("IMG_HEADER_FIXTURE_$step is not one colour after 30 s: $detail", timeout)
         }
         seen += step
@@ -373,6 +408,23 @@ private fun checkVisibleTiles(
         if (all.size == 1 && all.single().boundsInRoot.left > galleryBounds.left + 0.5f) continue
         val used = all.sumOf { it.size.width } + gapPx * (all.size - 1)
         assertEquals("row at $top must span the width", galleryBounds.width, used, 1.5f)
+    }
+}
+
+/**
+ * #1839: a tile has left the tree and may not return. Writes every semantics
+ * node of every window to logcat, one line each so nothing is truncated.
+ */
+private fun logScreenWithoutTile(compose: ComposeTestRule, step: Int) {
+    val tree = try {
+        compose.onAllNodes(isRoot(), useUnmergedTree = true)
+            .printToString(maxDepth = Int.MAX_VALUE)
+    } catch (error: AssertionError) {
+        android.util.Log.e("ATLAS_RATIO_556", "could not print the screen", error)
+        return
+    }
+    tree.lineSequence().forEach {
+        android.util.Log.w("ATLAS_RATIO_556", "IMG_HEADER_FIXTURE_$step gone, on screen: $it")
     }
 }
 
