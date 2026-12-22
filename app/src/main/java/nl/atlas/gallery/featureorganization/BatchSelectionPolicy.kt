@@ -57,7 +57,8 @@ fun planBatchSelection(
     val enabled = if (valid && state.selectedCount > 0) presented.filter { action ->
         when (action) {
             BatchSelectionAction.SHARE -> state.selectedCount <= MAX_BATCH_SHARE_ITEMS
-            BatchSelectionAction.TRASH -> true // coordinator splits native consent rounds
+            // Only Share travels in one message. Every other action has no item
+            // limit: BatchRoundRunner splits it into Android's own request size.
             else -> true
         }
     } else emptyList()
