@@ -41,7 +41,7 @@ Reading a run: open the shard artifact's `acceptance-daily-journey.jsonl`, or th
 
 ## M1: Trash, safe sharing and keep your place
 
-The second test in `AcceptanceDailyJourneyTest` runs these nine steps on the real app with synthetic media. It records every result, including missing fixtures and unavailable actions, and continues after failures.
+The second test in `AcceptanceDailyJourneyTest` runs these nine steps on the real app with synthetic media. It records every result, including missing fixtures and unavailable actions, and continues after failures. Steps 2 and 3 set up their own trashed photo when an earlier step left none or left another one, so a step fails only for its own reason.
 
 | # | What the person does | Observable success |
 |---|---|---|

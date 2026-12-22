@@ -16,6 +16,7 @@ import android.util.Base64
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -26,7 +27,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
@@ -352,17 +353,23 @@ class AcceptanceDailyJourneyTest {
                 openTrash(photo)
             }
             step(2, "Restore the photo to Pictures") {
-                val photo = checkNotNull(moved) { "Step 1 did not create its photo" }
+                // Usually step 1's photo with Trash still open. When step 1 failed earlier,
+                // Restore is still judged on its own.
+                val photo = moved ?: insertPhoto()
+                if (stateOf(photo) != TrashRowState.TRASHED) seedTrash(photo)
+                if (!compose.exists(hasTestTag("atlas-trash-tile"))) {
+                    pictures()
+                    openTrash(photo)
+                }
                 trashAction(photo, "restore", TrashRowState.ACTIVE)
                 pictures()
                 showPhoto(photo)
             }
             step(3, "Delete forever from Trash and MediaStore") {
                 pictures()
+                removeOwnTrash()
                 val photo = insertPhoto()
-                check(resolver.update(photo, ContentValues().apply {
-                    put(MediaStore.MediaColumns.IS_TRASHED, 1)
-                }, null, null) == 1) { "Could not seed Trash with $photo" }
+                seedTrash(photo)
                 openTrash(photo)
                 trashAction(photo, "delete", TrashRowState.MISSING)
             }
@@ -374,19 +381,26 @@ class AcceptanceDailyJourneyTest {
                 compose.openAlbumsSection()
                 val card = hasTestTag("atlas-album-card") and hasText(folder, substring = true)
                 compose.onNodeWithTag("atlas-album-grid").performScrollToNode(card)
-                compose.onNode(card).performClick()
+                // A card can sit under the floating nav pill (FolderTrashJourneyTest), so use its own action.
+                compose.onNode(card).performSemanticsAction(SemanticsActions.OnClick)
                 compose.waitForNode(hasTestTag("atlas-header-title") and hasText(folder))
-                compose.tap(hasTestTag("atlas-header-more"))
-                compose.waitForNode(hasTestTag("atlas-library-status"))
+                compose.tap(hasTestTag("atlas-header-more")) { compose.exists(hasTestTag("atlas-library-status")) }
                 val members = ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
                     .publishedInventory.value.items.filter { it.relativePath.trimEnd('/') == "Pictures/$folder" }
                 check(members.size == photos.size && members.map { it.id }.toSet() == photos.map { ContentUris.parseId(it) }.toSet()) {
                     "Unexpected membership in $folder: ${members.map { it.id }} for $photos"
                 }
-                compose.tap(hasText("Delete folder"))
+                compose.waitForNode(hasTestTag("atlas-folder-delete"))
+                compose.tap(hasTestTag("atlas-folder-delete"))
                 allowConsent("delete folder")
-                val states = trash.states(photos.map { it.toString() })
-                check(states.values.all { it == TrashRowState.TRASHED }) { "After Delete folder: $states" }
+                var states = emptyMap<String, TrashRowState>()
+                val late = runCatching {
+                    compose.awaitThat("the photos of $folder in Trash", 30_000L) {
+                        states = trash.states(photos.map { it.toString() })
+                        states.values.all { it == TrashRowState.TRASHED }
+                    }
+                }.exceptionOrNull()
+                check(late == null) { "After Delete folder: $states; $late" }
             }
             step(5, "Share a JPEG with Remove location") { shareWithoutLocation("jpeg") }
             step(6, "Share a HEIC with Remove location") { shareWithoutLocation("heic") }
@@ -499,9 +513,27 @@ class AcceptanceDailyJourneyTest {
         val row = hasTestTag("atlas-collections-trash-row")
         compose.onNodeWithTag("atlas-collections-list").performScrollToNode(row)
         compose.liftAboveNavPill(row, "atlas-collections-list")
-        compose.tap(row)
+        // The Android consent window may just have closed over this screen.
+        compose.awaitWindowSettled()
+        compose.tap(row) { compose.exists(hasTestTag("atlas-trash")) }
         compose.waitForNode(hasTestTag("atlas-trash-tile"))
         onlyTrashPhoto(photo)
+    }
+
+    private fun stateOf(photo: Uri) = trash.states(listOf(photo.toString()))[photo.toString()]
+
+    /** Puts one of this test's own photos in Trash without the app. */
+    private fun seedTrash(photo: Uri) {
+        check(photo in created) { "$photo is not this test's photo" }
+        check(resolver.update(photo, ContentValues().apply {
+            put(MediaStore.MediaColumns.IS_TRASHED, 1)
+        }, null, null) == 1) { "Could not seed Trash with $photo" }
+    }
+
+    /** Clears what earlier steps left in Trash, so a step fails for its own reason. Only this test's rows. */
+    private fun removeOwnTrash() = created.filter { stateOf(it) == TrashRowState.TRASHED }.forEach { uri ->
+        resolver.delete(uri, null, null)
+        check(stateOf(uri) == TrashRowState.MISSING) { "Earlier photo $uri is still in Trash: ${stateOf(uri)}" }
     }
 
     // Trash tiles expose no ID. Never act on an ambiguous tile or empty the bin.
