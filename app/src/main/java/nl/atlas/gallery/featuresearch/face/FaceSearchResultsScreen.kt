@@ -103,6 +103,7 @@ fun FaceSearchRoute(
     onClose: () -> Unit,
     facetPeople: List<PersonEntry> = emptyList(),
     onSearchWholeLibrary: (() -> Unit)? = null,
+    /** Runs a search; the app gives one that outlives a rotation (#1944). */
     searchScope: CoroutineScope? = null
 ) {
     val scope = rememberCoroutineScope()

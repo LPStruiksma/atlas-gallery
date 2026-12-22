@@ -77,8 +77,9 @@ fun FindSimilarRoute(
     onClose: () -> Unit,
     facetPeople: List<PersonEntry> = emptyList(),
     onSearchWholeLibrary: (() -> Unit)? = null,
-    thumbnail: suspend (MediaRecord) -> ImageBitmap?,
-    searchScope: CoroutineScope? = null
+    /** Runs a search and its pose re-rank; the app gives one that outlives a rotation (#1944). */
+    searchScope: CoroutineScope? = null,
+    thumbnail: suspend (MediaRecord) -> ImageBitmap?
 ) {
     val scope = rememberCoroutineScope()
     val workScope = searchScope ?: scope

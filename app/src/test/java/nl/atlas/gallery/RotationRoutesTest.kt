@@ -210,4 +210,62 @@ class RotationRoutesTest {
         assertFalse(rotationOriginStillAuthorized(items to "content://media/unknown", items))
         assertFalse(rotationOriginStillAuthorized(emptyList<MediaRecord>() to items[2].uri, items))
     }
+
+    @Test fun anOpenSearchRecordsItsPairOnceAndTheLastCloseForgetsIt() {
+        val routes = RotationRoutes()
+        routes.trackResults(open = false, full, 7L, showable = true)
+        assertNull(routes.resultGate)
+        routes.trackResults(open = true, full, 7L, showable = false)
+        assertNull("nothing showable admits no search", routes.resultGate)
+        routes.trackResults(open = true, full, 7L, showable = true)
+        val opened = routes.resultGate
+        assertTrue(routes.resultGateHolds(full, 7L, showable = true))
+        // A later frame never moves the pair by itself: that needs a recheck.
+        routes.trackResults(open = true, full, 8L, showable = true)
+        assertSame(opened, routes.resultGate)
+        assertFalse(routes.resultGateHolds(full, 8L, showable = true))
+        routes.trackResults(open = false, full, 8L, showable = true)
+        assertNull(routes.resultGate)
+    }
+
+    @Test fun aNewerLibraryRechecksAnOpenSearchAndAnotherGrantClosesIt() {
+        val routes = RotationRoutes()
+        assertEquals("no search open", RotationRoutes.ResultsFence.KEEP,
+            routes.resultsFence(full.copy(videos = false), 9L, showable = true))
+        routes.trackResults(open = true, full, 7L, showable = true)
+        assertEquals(RotationRoutes.ResultsFence.KEEP, routes.resultsFence(full, 7L, showable = true))
+        assertEquals(RotationRoutes.ResultsFence.RECHECK, routes.resultsFence(full, 8L, showable = true))
+        // Until the recheck is done, a rotation still closes the step.
+        assertFalse(routes.resultGateHolds(full, 8L, showable = true))
+        routes.resultsRechecked(full, 8L)
+        assertTrue(routes.resultGateHolds(full, 8L, showable = true))
+        for (changed in listOf(full.copy(videos = false), full.copy(selected = true),
+            GalleryMediaGrant(images = false, videos = false, selected = false)))
+            assertEquals("$changed", RotationRoutes.ResultsFence.CLOSE,
+                routes.resultsFence(changed, 8L, showable = true))
+        assertEquals(RotationRoutes.ResultsFence.CLOSE, routes.resultsFence(full, 8L, showable = false))
+        // A search closed while the recheck ran stays closed.
+        routes.trackResults(open = false, full, 8L, showable = true)
+        routes.resultsRechecked(full, 9L)
+        assertNull(routes.resultGate)
+    }
+
+    @Test fun findSimilarReturnsToItsOwnListOrTheSamePhotoInTheLiveOne() {
+        val origin = items to items[2].uri
+        // The list still on screen, and after a rotation an equal but new library list.
+        assertSame(origin, resolveSimilarOriginReturn(origin, items.toList(), items, emptySet()))
+        assertSame(origin, resolveSimilarOriginReturn(origin, items.toList(), items.toList(), emptySet()))
+        // Another photo of the list is gone: the same photo, on the live list.
+        val live = items.drop(1)
+        val moved = resolveSimilarOriginReturn(origin, live, live, emptySet())
+        assertSame(live, moved?.first)
+        assertEquals(items[2].uri, moved?.second)
+        // The photo itself is gone or hidden, or the grant, publication or Hidden set is not current.
+        val without = items.filterNot { it.uri == items[2].uri }
+        assertNull(resolveSimilarOriginReturn(origin, without, without, emptySet()))
+        assertNull(resolveSimilarOriginReturn(origin, without, items.toList(),
+            setOf(nl.atlas.gallery.featurepersistence.HiddenMedia.keyOf(items[2]))))
+        assertNull(resolveSimilarOriginReturn(origin, null, items, emptySet()))
+        assertNull(resolveSimilarOriginReturn(origin, items, items, null))
+    }
 }

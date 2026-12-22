@@ -269,62 +269,92 @@ class MainActivityRotationJourneyTest {
         }
     }
 
-    /** ROT-1b: the retained nav state keeps the exact reference and origin, not a Bundle URI. */
+    /**
+     * ROT-1b (#1944): the step and the photo it started from survive both rotations, and Back
+     * reopens that photo. The steps are opened on the retained stack directly, because this
+     * fixture has no face or visual index; real results: FaceSearchRotationJourneyTest.
+     */
     @Test fun faceChooserAndSimilarStepKeepTheirReferenceThroughBothRotations() {
         awaitTimeline()
-        val mediaId = fixtures.photoIds.first()
-        // The real Activity and its retained ViewModel are used; a missing face
-        // index should not be required for testing route identity.
-        compose.activityRule.scenario.onActivity { activity ->
-            val vm = androidx.lifecycle.ViewModelProvider(activity)[GalleryViewModel::class.java]
-            val items = vm.publishedInventory.value.items
-            val photo = items.first { android.content.ContentUris.parseId(Uri.parse(it.uri)) == mediaId }
-            vm.editNav {
-                it.copy(faceOrigin = Same(items to photo.uri),
-                    faceStep = nl.atlas.gallery.featuresearch.face.FaceSearchStep.PickFace(
-                        photo, fromChooser = false))
-            }
-            vm.settleNav()
-            vm.rotation.resultGate = RotationRoutes.DeclutterGate(
-                readGalleryMediaGrant(activity), vm.publishedInventory.value.epoch)
-        }
-        compose.awaitThat("face chooser is retained in the real Activity", timeoutMs = 30_000L) {
-            compose.exists(hasTestTag("atlas-face-search"))
-        }
+        val mediaId = fixtures.photoIds[2]
+        val name = openSearchStep(mediaId, face = true)
         rotateTo(landscape = true)
         assertReferenceAfterRotation(mediaId, face = true)
         rotateTo(landscape = false)
         assertReferenceAfterRotation(mediaId, face = true)
+        backReopens(name)
 
-        // Replace the route in the same live Activity; Find similar keeps its
-        // reference photo and exact origin without an installed visual index.
+        openSearchStep(mediaId, face = false)
+        rotateTo(landscape = true)
+        assertReferenceAfterRotation(mediaId, face = false)
+        rotateTo(landscape = false)
+        assertReferenceAfterRotation(mediaId, face = false)
+        backReopens(name)
+    }
+
+    /** ROT-1b (#1944): a search last checked on another grant or publication does not come back. */
+    @Test fun aSearchFromAnotherGrantOrPublicationClosesOnRotation() {
+        awaitTimeline()
+        val mediaId = fixtures.photoIds[2]
+        openSearchStep(mediaId, face = true)
+        staleGate { grants, epoch -> RotationRoutes.DeclutterGate(grants.copy(videos = !grants.videos), epoch) }
+        rotateTo(landscape = true)
+        assertTrue("another grant closes face search", !currentNav().holdsSearch)
+        assertTrue(!compose.exists(hasTestTag("atlas-face-search")))
+
+        openSearchStep(mediaId, face = false)
+        staleGate { grants, epoch -> RotationRoutes.DeclutterGate(grants, epoch + 1) }
+        rotateTo(landscape = false)
+        assertTrue("another publication closes Find similar", !currentNav().holdsSearch)
+        assertTrue(!compose.exists(hasTestTag("atlas-find-similar")))
+    }
+
+    private fun onViewModel(block: (GalleryViewModel) -> Unit) =
         compose.activityRule.scenario.onActivity { activity ->
-            val vm = androidx.lifecycle.ViewModelProvider(activity)[GalleryViewModel::class.java]
+            block(androidx.lifecycle.ViewModelProvider(activity)[GalleryViewModel::class.java])
+        }
+
+    /** Opens a search step as the viewer does, from [id] in the whole library; returns its file name. */
+    private fun openSearchStep(id: Long, face: Boolean): String {
+        var name = ""
+        onViewModel { vm ->
             val items = vm.publishedInventory.value.items
-            val photo = items.first { it.id == mediaId }
+            val photo = items.first { it.id == id && !it.isVideo }
+            name = photo.name
+            val origin = Same(items to photo.uri)
             vm.editNav {
-                it.copy(faceStep = null, faceOrigin = null,
-                    similarOrigin = Same(items to photo.uri),
+                if (face) it.copy(faceOrigin = origin,
+                    faceStep = nl.atlas.gallery.featuresearch.face.FaceSearchStep.PickFace(
+                        photo, fromChooser = false))
+                else it.copy(similarOrigin = origin,
                     similarStep = nl.atlas.gallery.featuresearch.visual.FindSimilarStep.Results)
             }
             vm.settleNav()
         }
-        rotateTo(landscape = true)
-        assertReferenceAfterRotation(mediaId, face = false)
-        rotateTo(landscape = false)
-        assertReferenceAfterRotation(mediaId, face = false)
+        compose.awaitThat("the search step is open and its grant recorded", timeoutMs = 30_000L) {
+            var recorded = false
+            onViewModel { recorded = it.rotation.resultGate != null }
+            recorded && compose.exists(hasTestTag(if (face) "atlas-face-search" else "atlas-find-similar"))
+        }
+        return name
     }
+
+    private fun staleGate(change: (GalleryMediaGrant, Long) -> RotationRoutes.DeclutterGate) =
+        onViewModel { vm ->
+            val gate = requireNotNull(vm.rotation.resultGate)
+            vm.rotation.resultGate = change(gate.grants, gate.epoch)
+        }
 
     private fun currentNav(): NavPageState {
         lateinit var state: NavPageState
-        compose.activityRule.scenario.onActivity { activity ->
-            state = androidx.lifecycle.ViewModelProvider(activity)[GalleryViewModel::class.java]
-                .navView.value.state
-        }
+        onViewModel { state = it.navView.value.state }
         return state
     }
 
     private fun assertReferenceAfterRotation(id: Long, face: Boolean) {
+        compose.awaitThat("the search step is drawn again", timeoutMs = 30_000L) {
+            compose.exists(hasTestTag(if (face) "atlas-face-search" else "atlas-find-similar"))
+        }
         val state = currentNav()
         assertTrue("route remains open after Activity recreation",
             if (face) state.faceStep is nl.atlas.gallery.featuresearch.face.FaceSearchStep.PickFace
@@ -332,6 +362,17 @@ class MainActivityRotationJourneyTest {
         assertTrue("the exact original photo is retained",
             (if (face) state.faceOrigin else state.similarOrigin)
                 ?.value?.second?.endsWith("/$id") == true)
+    }
+
+    /** Back from a step reopens the photo it started from; one more Back is the grid again. */
+    private fun backReopens(name: String) {
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        awaitViewerPhoto()
+        assertEquals("Back reopens the photo the search started from", name, settledPhotoName())
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.awaitThat("Back reaches the grid", timeoutMs = 30_000L) {
+            !compose.exists(hasTestTag("atlas-viewer")) && compose.exists(hasTestTag("atlas-nav-photos"))
+        }
     }
 
     /** 5: a Declutter review keeps its card and its staged choices. */
