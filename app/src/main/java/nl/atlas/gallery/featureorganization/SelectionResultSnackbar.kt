@@ -52,7 +52,9 @@ data class SelectionResultMessage(
     val shownAtMillis: Long,
     val retryMediaLocation: Boolean = false,
     /** ORG-2 (#1568): Undo for album changes, which have an exact inverse. Never saved across recreation. */
-    val action: SelectionResultAction? = null
+    val action: SelectionResultAction? = null,
+    /** #1854: a second way on from the same result (Undo and Open Trash). */
+    val secondAction: SelectionResultAction? = null
 )
 
 /** One button on a result. Only offered where the inverse is real and tested. */
@@ -103,10 +105,12 @@ class SelectionResultMessages(private val now: () -> Long = { System.nanoTime() 
         text: String,
         duration: SelectionResultDuration = SelectionResultDuration.LONG,
         action: SelectionResultAction? = null,
-        retryMediaLocation: Boolean = false
+        retryMediaLocation: Boolean = false,
+        secondAction: SelectionResultAction? = null
     ) {
         require(text.isNotBlank()) { "A selection result needs text" }
-        current = SelectionResultMessage(text, duration, ++lastGeneration, now(), retryMediaLocation, action)
+        current = SelectionResultMessage(text, duration, ++lastGeneration, now(), retryMediaLocation, action,
+            secondAction)
     }
 
     /** Consume only the current warning; stale or duplicate taps do nothing. */
@@ -192,6 +196,28 @@ fun SelectionResultSnackbarHost(messages: SelectionResultMessages, modifier: Mod
                             .heightIn(min = AtlasTokens.Spacing.MinimumTarget)
                             .testTag("atlas-selection-location-retry")
                     ) { Text("Retry location access") }
+                }
+            } else if (message.action != null && message.secondAction != null) {
+                // Two actions go under the text, so neither squeezes the result at 200 % font.
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        message.text,
+                        Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp)
+                            .testTag("atlas-selection-result-text"),
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                    Row(Modifier.padding(start = 12.dp, end = 8.dp, bottom = 4.dp)) {
+                        listOf(message.secondAction, message.action).forEach { action ->
+                            TextButton(
+                                onClick = { messages.dismiss(message.generation); action.onClick() },
+                                colors = ButtonDefaults.textButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.primary),
+                                modifier = Modifier.heightIn(min = AtlasTokens.Spacing.MinimumTarget)
+                                    .widthIn(min = AtlasTokens.Spacing.MinimumTarget)
+                                    .testTag(action.testTag)
+                            ) { Text(action.label) }
+                        }
+                    }
                 }
             } else Row(verticalAlignment = Alignment.CenterVertically) {
                 // Wraps instead of ellipsizing: a cut-off partial result could read as a full success.

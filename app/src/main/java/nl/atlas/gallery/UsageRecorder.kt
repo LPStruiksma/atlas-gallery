@@ -65,19 +65,16 @@ internal object UsageRecorder {
     fun install(context: Context) {
         val app = context.applicationContext
         if (instance != null) return
-        Thread({
-            synchronized(this) {
-                if (instance == null) {
-                    val store = UsagePrefsStore(app)
-                    instance = UsageLog(store, SystemUsageClock,
-                        onBoundary = { credit ->
-                            if (credit) dwell.checkpoint(SystemUsageClock.nowMs())
-                            else dwell.reset(SystemUsageClock.nowMs())
-                        })
-                    readyVersion++
-                }
-            }
-        }, "atlas-usage-init").start()
+        Thread({ logBlocking(app) }, "atlas-usage-init").start()
+    }
+
+    /** The one log of this process, built now if [install] has not finished. Never on the main thread. */
+    fun logBlocking(context: Context): UsageLog = synchronized(this) {
+        instance ?: UsageLog(UsagePrefsStore(context.applicationContext), SystemUsageClock,
+            onBoundary = { credit ->
+                if (credit) dwell.checkpoint(SystemUsageClock.nowMs())
+                else dwell.reset(SystemUsageClock.nowMs())
+            }).also { instance = it; readyVersion++ }
     }
 
     /** Null before [install]; every hook below is then a no-op. */

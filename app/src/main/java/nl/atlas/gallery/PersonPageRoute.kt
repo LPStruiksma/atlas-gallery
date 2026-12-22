@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featureface.NativeFaceObservationId
@@ -68,6 +69,7 @@ import nl.atlas.gallery.featuresearch.currentScopedMediaSearchOrNull
 import nl.atlas.gallery.featuresearch.scopedMediaMatches
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
 import nl.atlas.gallery.featuresearch.ScopedFacetPanel
+import nl.atlas.gallery.featurecollections.LivingRulePerson
 import nl.atlas.gallery.featuresearch.hasScopedChips
 import nl.atlas.gallery.featuresearch.rememberScopedFacetSuggestions
 import nl.atlas.gallery.featuresearch.withSuggestion
@@ -211,6 +213,8 @@ internal fun NativePersonAlbumRoute(
     onBack: () -> Unit,
     onOpen: (List<MediaRecord>, MediaRecord) -> Unit,
     facetPeople: List<PersonEntry> = emptyList(),
+    /** ORG-LIVE slice 3 (#1788): opens Save as living album with this sheet value. */
+    onSaveAsLivingAlbum: ((String) -> Unit)? = null,
     onSearchWholeLibrary: (() -> Unit)? = null,
     onRetarget: (NativePersonAlbumRequest) -> Unit = {},
     /** SELECT-P1 (#1747): set by the app; null keeps the page's own Remove-only selection. */
@@ -220,10 +224,20 @@ internal fun NativePersonAlbumRoute(
      * above the bottom bar), so "Ada is hidden" stays up on People after the
      * page closes. Null: the page draws the same line itself.
      */
-    messages: SelectionResultMessages? = null
+    messages: SelectionResultMessages? = null,
+    /**
+     * KEEP-1 (#2181): the host closes this page itself when the photo grant changes,
+     * so a library change on the same grant keeps the page's photos, scroll and search
+     * text while the new ones are read. Photos that left [sorted] still go at once.
+     */
+    keepWhileRefreshing: Boolean = false,
+    /** The grid's own identity; stable across library changes when the page is kept. */
+    gridEpoch: Long = catalogueEpoch,
+    /** The person is gone (or People is off); by default the page goes Back. */
+    onGone: () -> Unit = onBack
 ) {
     val version by host.changes.collectAsState()
-    val close by rememberUpdatedState(onBack)
+    val close by rememberUpdatedState(onGone)
     val retarget by rememberUpdatedState(onRetarget)
     // The host's live snapshot is updated inside review(), before the
     // published People state catches up; read it first so the page never
@@ -236,18 +250,34 @@ internal fun NativePersonAlbumRoute(
     // the page then returns to the unnamed group instead of closing.
     var undoingName by remember(request.opening) { mutableStateOf(false) }
     val gone = !host.discoveryOptedIn() || (state != null && facts == null && !undoingName)
-    LaunchedEffect(gone) { if (gone) close() }
+    LaunchedEffect(gone, galleryGrant) {
+        if (!gone) return@LaunchedEffect
+        // A People catalogue that is still following the library says nothing about the person.
+        if (keepWhileRefreshing) host.changes.first { host.serves(galleryGrant) || !host.discoveryOptedIn() }
+        close()
+    }
 
     val faces = facts?.faces
     val resolved by produceState<PersonPageMedia?>(null, CatalogSourceKey(sorted),
         galleryGrant, request, ReviewReferenceKey(state)) {
+        val before = value.takeIf { keepWhileRefreshing && galleryGrant != null }
+        if (before != null) value = withContext(Dispatchers.Default) {
+            val worker = currentCoroutineContext()
+            before.stillIn(sorted) { worker.ensureActive() }
+        }
         if (faces == null) return@produceState
-        val byUri = withContext(Dispatchers.IO) { host.personPageFaces(galleryGrant, faces) }
-        value = if (byUri == null) PersonPageMedia(emptyList(), emptyMap())
+        var byUri = withContext(Dispatchers.IO) { host.personPageFaces(galleryGrant, faces) }
+        if (byUri == null && before != null) {
+            // People has not followed this library yet: read again once it has.
+            host.changes.first { host.serves(galleryGrant) || !host.discoveryOptedIn() }
+            byUri = withContext(Dispatchers.IO) { host.personPageFaces(galleryGrant, faces) }
+        }
+        val found = byUri
+        value = if (found == null) PersonPageMedia(emptyList(), emptyMap())
         else withContext(Dispatchers.Default) {
             val worker = currentCoroutineContext()
-            PersonPageMedia(selectPersonPageMedia(sorted, byUri.keys) { worker.ensureActive() },
-                byUri)
+            PersonPageMedia(selectPersonPageMedia(sorted, found.keys) { worker.ensureActive() }
+                .sameOr(before?.items), found)
         }
     }
     // PERF (#119): a named person's photos straight from the per-person index
@@ -258,13 +288,19 @@ internal fun NativePersonAlbumRoute(
     val quickPerson = request.person
     val quick by produceState<List<MediaRecord>?>(null, CatalogSourceKey(sorted),
         galleryGrant, request) {
-        value = null
+        val before = value.takeIf { keepWhileRefreshing && galleryGrant != null }
+        value = before?.let {
+            withContext(Dispatchers.Default) {
+                val worker = currentCoroutineContext()
+                stillInLibrary(it, sorted) { worker.ensureActive() }
+            }
+        }
         if (quickPerson == null) return@produceState
         val uris = withContext(Dispatchers.IO) { host.personAlbumUris(galleryGrant, quickPerson) }
             ?: return@produceState
         value = withContext(Dispatchers.Default) {
             val worker = currentCoroutineContext()
-            selectPersonPageMedia(sorted, uris) { worker.ensureActive() }
+            selectPersonPageMedia(sorted, uris) { worker.ensureActive() }.sameOr(before)
         }
     }
     // The portrait People shows for this person, known before the snapshot loads.
@@ -383,9 +419,10 @@ internal fun NativePersonAlbumRoute(
     val media = resolved
     // Search only this grant-resolved person's ordered media, never the full catalogue.
     // Discard worker results from a changed grant, source identity or query.
-    var searchText by remember(request.opening, galleryGrant) { mutableStateOf("") }
+    val searchScope = if (keepWhileRefreshing) null else galleryGrant
+    var searchText by remember(request.opening, searchScope) { mutableStateOf("") }
     // FIND-COMBO (#1757): album/person chips narrow this person's own photos.
-    var searchFacets by remember(request.opening, galleryGrant) { mutableStateOf(LocalSearchFacets()) }
+    var searchFacets by remember(request.opening, searchScope) { mutableStateOf(LocalSearchFacets()) }
     val facetsActive = searchFacets.hasScopedChips()
     val searchSnapshot by produceState<ScopedMediaSearchSnapshot?>(
         null, media, searchText, searchFacets, facetPeople, galleryGrant, catalogueEpoch
@@ -576,7 +613,7 @@ internal fun NativePersonAlbumRoute(
             mayHide = request.target is PersonPageTarget.Named
         ),
         gridState = gridState,
-        catalogueEpoch = catalogueEpoch,
+        catalogueEpoch = gridEpoch,
         searching = media != null && (searchText.isNotBlank() || facetsActive) && visibleMedia == null,
         opening = request.opening,
         portrait = { portrait(
@@ -669,7 +706,14 @@ internal fun NativePersonAlbumRoute(
                     ScopedFacetPanel(searchFacets, facetPeople, facetSuggestions,
                         onFacetsChange = { searchFacets = it },
                         onPick = { searchFacets = searchFacets.withSuggestion(it); searchText = "" },
-                        typed = searchText, onTypedChange = { searchText = it })
+                        typed = searchText, onTypedChange = { searchText = it },
+                        // A named person's page: the person joins the rule, as the page holds only their photos.
+                        onSaveAsLivingAlbum = request.person?.let { person ->
+                            onSaveAsLivingAlbum?.let { open ->
+                                livingSaveAction(searchFacets.copy(text = searchText),
+                                    LivingRulePerson(person.value, request.name), open)
+                            }
+                        })
                 })
         },
         onRemoveSelected = if (hosted != null) null else run {
@@ -728,7 +772,13 @@ internal fun NativePersonAlbumRoute(
 internal class PersonPageMedia(
     val items: List<MediaRecord>,
     val facesByUri: Map<String, Set<NativeFaceObservationId>>
-)
+) {
+    /** The same photos, less those that left [library]; this very object when none did. */
+    fun stillIn(library: List<MediaRecord>, checkpoint: () -> Unit = {}): PersonPageMedia {
+        val left = stillInLibrary(items, library, checkpoint)
+        return if (left === items) this else PersonPageMedia(left, facesByUri)
+    }
+}
 
 /** A face crop filling its round frame; the neutral icon while none is available. */
 @Composable

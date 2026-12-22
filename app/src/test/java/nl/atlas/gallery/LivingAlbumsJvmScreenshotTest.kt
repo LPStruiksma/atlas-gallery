@@ -43,7 +43,16 @@ import nl.atlas.gallery.featurecollections.albumsHomeLeadingItems
 import nl.atlas.gallery.featurecollections.livingAlbumSubtitle
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
+import nl.atlas.gallery.featurecollections.LivingFolderOption
+import nl.atlas.gallery.featurecollections.LivingRuleFolder
+import nl.atlas.gallery.featuresearch.EphemeralSearchHistory
+import nl.atlas.gallery.featuresearch.LocalSearchControls
+import nl.atlas.gallery.featuresearch.LocalSearchFacets
+import nl.atlas.gallery.featuresearch.SearchAlbumLocation
 import nl.atlas.gallery.featuresearch.SearchDateWindow
+import nl.atlas.gallery.featuresearch.SearchMediaKind
+import nl.atlas.gallery.featuresearch.SearchPerson
+import nl.atlas.gallery.featuresearch.SearchQuickFacet
 import nl.atlas.gallery.featuresearch.SearchPeopleMode
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -93,6 +102,17 @@ class LivingAlbumsJvmScreenshotTest {
     private val twentyFourToTwentySix = SearchDateWindow(
         Calendar.getInstance().apply { clear(); set(2024, 0, 1) }.timeInMillis,
         Calendar.getInstance().apply { clear(); set(2027, 0, 1) }.timeInMillis)
+
+    // Slice 2: folders and categories as the sheet gets them from the library.
+    private val beach = LivingRuleFolder("Pictures/Beach/", "external_primary")
+    private val folders = listOf(LivingFolderOption(LivingRuleFolder("DCIM/Camera/", "external_primary"), "Camera", 8_412),
+        LivingFolderOption(LivingRuleFolder("WhatsApp/Media/WhatsApp Images/", "external_primary"), "WhatsApp Images", 2_930),
+        LivingFolderOption(beach, "Beach", 486),
+        LivingFolderOption(LivingRuleFolder("Pictures/Screenshots/", "external_primary"), "Screenshots", 377),
+        LivingFolderOption(LivingRuleFolder("Download/", "external_primary"), "Download", 141),
+        LivingFolderOption(LivingRuleFolder("DCIM/Bornholm 2025/", "external_primary"), "Bornholm 2025", 98))
+    private val categories = listOf(SearchQuickFacet.FAVOURITES, SearchQuickFacet.SCREENSHOTS,
+        SearchQuickFacet.THIS_MONTH_EARLIER_YEARS, SearchQuickFacet.LARGEST_FILES)
 
     private fun entry(title: String, shown: List<MediaRecord>, state: LivingAlbumState, notHere: Int = 0) =
         AlbumEntry(AtlasCollection(1, "uid-1", CollectionKind.LIVING, title, 1, 1), shown, shown.map { -1L }, notHere, state)
@@ -168,6 +188,37 @@ class LivingAlbumsJvmScreenshotTest {
             shot("rule-search") {
                 SheetOver { LivingRuleSheetContent("Choose a rule", "Save", LivingRule(), people, { null }, {}, {},
                     initialTyped = "summer 2024") }
+            }
+            // Slice 2: a folder (place) rule and a category rule.
+            shot("rule-sheet-folder") {
+                SheetOver { LivingRuleSheetContent("Choose a rule", "Save", LivingRule(listOf(daan), folders = listOf(beach)),
+                    people, { 214 }, {}, {}, folders = folders, categories = categories) }
+            }
+            shot("rule-sheet-category") {
+                SheetOver { LivingRuleSheetContent("Edit rules", "Save rules", LivingRule(folders = listOf(beach),
+                    category = SearchQuickFacet.FAVOURITES, mediaKind = SearchMediaKind.PHOTOS), people, { 57 }, {}, {},
+                    folders = folders, categories = categories) }
+            }
+            shot("rule-search-folder") {
+                SheetOver { LivingRuleSheetContent("Choose a rule", "Save", LivingRule(), people, { null }, {}, {},
+                    initialTyped = "s", folders = folders, categories = categories) }
+            }
+            // Slice 3: the Search action and the name step that follows it.
+            shot("search-save-living") {
+                Column(Modifier.fillMaxSize().padding(top = 24.dp)) {
+                    LocalSearchControls(
+                        filters = LocalSearchFacets(nativePersonKeys = setOf("k-daan"),
+                            albumLocations = setOf(SearchAlbumLocation("external_primary", "Pictures/Beach/")),
+                            kind = SearchMediaKind.PHOTOS),
+                        people = emptyList(), history = EphemeralSearchHistory(), onlyTheseFacesAvailable = false,
+                        onFiltersChange = {}, onSubmittedQuery = {}, onClearHistory = {},
+                        namedPeople = listOf(SearchPerson("k-daan", "Daan"), SearchPerson("k-mila", "Mila")),
+                        hasResults = true, onSaveAsLivingAlbum = {})
+                }
+            }
+            shot("save-from-search-name") {
+                SheetOver { NewAlbumSheetContent(emptyList(), {}, {}, {}, "Daan · Beach · Photos", NewAlbumKind.LIVING,
+                    autoFocus = false, livingOnly = true) }
             }
             shot("album-saved") {
                 AlbumPage(entry("Daan by the water", water, ready(rule, 37, added = 3, pinned = setOf(13L))))

@@ -37,7 +37,10 @@ internal fun photosHeaderMenu(
     /** #1855: an empty folder made in Atlas; Rename and Delete change only Atlas's own list. */
     emptyFolder: Boolean = false,
     onRenameEmptyFolder: () -> Unit = {},
-    onDeleteEmptyFolder: () -> Unit = {}
+    onDeleteEmptyFolder: () -> Unit = {},
+    /** #1854: a physical folder whose every item may go to Android's Trash. */
+    canDeleteFolder: Boolean = false,
+    onDeleteFolder: () -> Unit = {}
 ): List<AtlasHeaderMenuItem> = buildList {
     if (canDeclutter) add(AtlasHeaderMenuItem("Declutter", "atlas-open-declutter",
         onClick = onDeclutter))
@@ -49,6 +52,8 @@ internal fun photosHeaderMenu(
             "atlas-folder-rename", enabled = false, subtitle = folderRename.reason, onClick = {}))
         FolderRenameAvailability.Absent -> Unit
     }
+    if (canDeleteFolder) add(AtlasHeaderMenuItem("Delete folder", "atlas-folder-delete",
+        subtitle = "Items go to Trash", onClick = onDeleteFolder))
     if (emptyFolder) {
         add(AtlasHeaderMenuItem("Rename folder", "atlas-folder-rename", onClick = onRenameEmptyFolder))
         add(AtlasHeaderMenuItem("Delete folder", "atlas-empty-folder-delete", onClick = onDeleteEmptyFolder))
