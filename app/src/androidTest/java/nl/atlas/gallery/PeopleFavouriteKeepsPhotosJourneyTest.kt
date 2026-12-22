@@ -176,7 +176,14 @@ abstract class PeopleFavouriteKeepsPhotosJourney(private val dark: Boolean, priv
         compose.awaitThat("People republished the two favourites", 90_000L) {
             catalogRevisions().entries.count { it.value != revisionsBefore[it.key] } == 2
         }
-        val epoch = checkNotNull(liveEpoch()) { "People has no live session after the favourites" }
+        // Without full photo access every library change starts People again, so
+        // the session can be away for a moment after the republish.
+        var live: String? = null
+        compose.awaitThat("People has a readable session after the favourites", 90_000L) {
+            live = liveEpoch()?.takeIf { store.peopleReview(it) != null }
+            live != null
+        }
+        val epoch = checkNotNull(live)
         assertEquals("no photo may be queued for a rescan", queuedBefore, queuedPhotos())
         assertEquals("every confirmed face is kept", 6,
             requireNotNull(store.peopleReview(epoch)).clusters.reviews.confirmed.size)
