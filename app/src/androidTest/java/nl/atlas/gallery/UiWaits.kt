@@ -139,9 +139,23 @@ fun ComposeTestRule.openCollectionsCategory(
 ) {
     waitForNode(androidx.compose.ui.test.hasTestTag("atlas-collections-landing"), timeoutMillis)
     val category = androidx.compose.ui.test.hasTestTag("atlas-collections-category-$name")
-    onNodeWithTag("atlas-collections-list").performScrollToNode(category)
-    liftAboveNavPill(category, "atlas-collections-list")
-    tap(category, timeoutMs = timeoutMillis) { exists(destination) }
+    // Landing rows above the category (named people, counts) can arrive while
+    // the library churns and push it down between DOWN and UP. tap() reports
+    // that and never retries; the touch may have missed, so settle and tap
+    // again unless the destination already opened.
+    var attempt = 0
+    while (true) {
+        onNodeWithTag("atlas-collections-list").performScrollToNode(category)
+        liftAboveNavPill(category, "atlas-collections-list")
+        try {
+            tap(category, timeoutMs = timeoutMillis) { exists(destination) }
+            break
+        } catch (moved: AssertionError) {
+            if (exists(destination)) break
+            if (++attempt >= 4 || moved.message?.contains("moved while the pointer was down") != true) throw moved
+            waitForIdle()
+        }
+    }
     waitForNode(destination, timeoutMillis)
 }
 
