@@ -253,10 +253,17 @@ internal fun NativePersonAlbumRoute(
     // the page then returns to the unnamed group instead of closing.
     var undoingName by remember(request.opening) { mutableStateOf(false) }
     val gone = !host.discoveryOptedIn() || (state != null && facts == null && !undoingName)
-    LaunchedEffect(gone, galleryGrant) {
+    LaunchedEffect(gone, galleryGrant, request) {
         if (!gone) return@LaunchedEffect
-        // A People catalogue that is still following the library says nothing about the person.
-        if (keepWhileRefreshing) host.changes.first { host.serves(galleryGrant) || !host.discoveryOptedIn() }
+        // A People catalogue that is still following the library says nothing about the
+        // person, so the page closes on what the live catalogue says now (#2193).
+        while (host.discoveryOptedIn()) {
+            val seen = host.changes.value
+            val live = host.publishedAvatarEpoch(galleryGrant)
+                ?.let { withContext(Dispatchers.IO) { host.reviewState(it) } }
+            if (live != null && personPageFacts(live, request.target) == null) break
+            host.changes.first { it != seen }
+        }
         close()
     }
 
@@ -273,13 +280,9 @@ internal fun NativePersonAlbumRoute(
         }
         if (faces == null) return@produceState
         val source = sorted
-        var byUri = withContext(Dispatchers.IO) { host.personPageFaces(galleryGrant, faces) }
-        if (byUri == null && before != null) {
-            // People has not followed this library yet: read again once it has.
-            host.changes.first { host.serves(galleryGrant) || !host.discoveryOptedIn() }
-            byUri = withContext(Dispatchers.IO) { host.personPageFaces(galleryGrant, faces) }
+        val found = host.readWhenPeopleFollows(keepWaiting = keepWhileRefreshing && galleryGrant != null) {
+            host.personPageFaces(galleryGrant, faces)
         }
-        val found = byUri
         value = if (found == null) PersonPageMedia(emptyList(), emptyMap())
         else withContext(Dispatchers.Default) {
             val worker = currentCoroutineContext()
@@ -304,8 +307,9 @@ internal fun NativePersonAlbumRoute(
             }
         }
         if (quickPerson == null) return@produceState
-        val uris = withContext(Dispatchers.IO) { host.personAlbumUris(galleryGrant, quickPerson) }
-            ?: return@produceState
+        val uris = host.readWhenPeopleFollows(keepWaiting = keepWhileRefreshing && galleryGrant != null) {
+            host.personAlbumUris(galleryGrant, quickPerson)
+        } ?: return@produceState
         value = withContext(Dispatchers.Default) {
             val worker = currentCoroutineContext()
             selectPersonPageMedia(sorted, uris) { worker.ensureActive() }.sameOr(before)
@@ -884,6 +888,22 @@ internal fun rememberReviewState(
         value = epoch?.let { host.liveReview(it) ?: withContext(Dispatchers.IO) { host.reviewState(it) } }
     }
     return epoch?.let { host.liveReview(it) } ?: loaded?.takeIf { it.permissionEpoch == epoch }
+}
+
+/**
+ * [read] on IO. Null means People cannot answer yet, never "no photos" (#2193): with
+ * [keepWaiting] it is read again after every People change until it answers or People
+ * is turned off, while the page keeps what it shows.
+ */
+internal suspend fun <T : Any> PeopleDiscoveryHost.readWhenPeopleFollows(
+    keepWaiting: Boolean, read: () -> T?
+): T? {
+    while (true) {
+        val seen = changes.value
+        withContext(Dispatchers.IO) { read() }?.let { return it }
+        if (!keepWaiting || !discoveryOptedIn()) return null
+        changes.first { it != seen }
+    }
 }
 
 private const val PERSON_FEEDBACK_LOG = "AtlasPersonFeedback"
