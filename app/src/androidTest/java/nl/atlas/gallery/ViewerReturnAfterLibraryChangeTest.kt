@@ -91,8 +91,10 @@ class ViewerReturnAfterLibraryChangeTest {
 
     /** A newer incoming image publishes in front of everything and shifts every index. */
     @Test fun backRestoresEndedOnPhotoAfterAnIncomingImage() = journey("incoming image") { ordered, settled ->
-        val incoming = insertIncomingImage()
-        refreshAndAwait { items -> items.any { it.uri == incoming.toString() } }
+        // Match by row id: the insert answers with a content://media/external/
+        // uri while the catalogue names each row by its volume (external_primary).
+        val incomingId = android.content.ContentUris.parseId(insertIncomingImage())
+        refreshAndAwait { items -> items.any { it.id == incomingId } }
         ordered[settled]
     }
 
