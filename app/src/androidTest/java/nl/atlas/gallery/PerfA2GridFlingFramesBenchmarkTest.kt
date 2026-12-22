@@ -257,7 +257,7 @@ class PerfA2GridFlingFramesBenchmarkTest {
                 "First throw memory cleared; disk cache and background work uncontrolled"))
         rows.forEach { report("throw", it) }
         report("pooled", Throw(measured.flatMap { it.frames }, measured.flatMap { it.sections },
-            measured.flatMap { it.vsyncs }, emptyList(), measured.sumOf { it.gcMs }, measured.sumOf { it.gcs }, measured.sumOf { it.mainCpuMs })
+            measured.flatMap { it.intervals }, emptyList(), measured.sumOf { it.gcMs }, measured.sumOf { it.gcs }, measured.sumOf { it.mainCpuMs })
             .json(vsyncMs))
         stacks.entries.sortedByDescending { it.value }.take(40).chunked(10).forEach { part ->
             report("slow_frame_stacks", JSONObject().apply { part.forEach { put(it.key, it.value) } })
@@ -325,7 +325,7 @@ class PerfA2GridFlingFramesBenchmarkTest {
     private class Stack(val atNs: Long, val trace: Array<StackTraceElement>)
 
     private class Throw(
-        val frames: List<Frame>, val sections: List<Section>, val vsyncs: List<Long>,
+        val frames: List<Frame>, val sections: List<Section>, val intervals: List<Double>,
         val stacks: List<Stack>, val gcMs: Long, val gcs: Long, val mainCpuMs: Double
     ) {
         /** The frame whose main-thread work holds [ns], or null between frames. */
@@ -339,7 +339,6 @@ class PerfA2GridFlingFramesBenchmarkTest {
         }
 
         fun json(vsyncMs: Double): JSONObject {
-            val intervals = vsyncs.zipWithNext { a, b -> (b - a) / 1e6 }.filter { it > 0 && it < 1_000.0 }
             val byFrame = sections.filter { it.onMain }.groupBy { frameAt(it.endNs) }
             val longest = frames.sortedByDescending { it.main }.take(4)
             return JSONObject()
@@ -472,7 +471,8 @@ class PerfA2GridFlingFramesBenchmarkTest {
                 // The passive callback also ticks while the screen rests: keep the drawn span.
                 val from = drawn.firstOrNull()?.vsyncNs ?: 0L
                 val to = drawn.lastOrNull()?.vsyncNs ?: 0L
-                return Throw(drawn, sections.toList(), vsyncs.filter { it in from..to }.distinct(),
+                return Throw(drawn, sections.toList(), vsyncs.filter { it in from..to }
+                    .zipWithNext { a, b -> (b - a) / 1e6 }.filter { it > 0 },
                     synchronized(stacks) { stacks.toList() },
                     if (gcBefore == null || gcAfter == null) -1 else gcAfter.timeMs - gcBefore.timeMs,
                     if (gcBefore == null || gcAfter == null) -1 else gcAfter.count - gcBefore.count, cpu)
