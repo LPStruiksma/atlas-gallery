@@ -142,6 +142,27 @@ class EditHttpTransportTest {
         }
     }
 
+    @Test fun getQueryIsEncodedAfterTheHostAndPathAreVerified() {
+        val seen = java.util.concurrent.CopyOnWriteArrayList<String>()
+        withServer({ seen += it.path; FakeResponse(200, body = "{}".toByteArray()) }) { server ->
+            val t = transport(server)
+            val ok = t.execute(config(), EditHttpRequest(EditHttpMethod.GET, "models",
+                query = listOf("endpoint_id" to "fal-ai/flux-pro/kontext", "expand" to "openapi-3.0")))
+            assertTrue(ok is EditHttpResult.Success)
+            assertEquals("/v1/models?endpoint_id=fal-ai%2Fflux-pro%2Fkontext&expand=openapi-3.0", seen.single())
+            // A query never rescues a bad host or path, and never rides on a non-GET or bad name.
+            assertTrue(t.execute(config(), EditHttpRequest(EditHttpMethod.GET, "//evil.example/x",
+                query = listOf("a" to "b"))) is EditHttpResult.Failed)
+            assertTrue(t.execute(config(), EditHttpRequest(EditHttpMethod.GET, "models",
+                query = listOf("a b" to "c"))) is EditHttpResult.Failed)
+            assertTrue(t.execute(config(), EditHttpRequest(EditHttpMethod.GET, "models",
+                query = List(9) { "p$it" to "v" })) is EditHttpResult.Failed)
+            assertTrue(t.execute(config(), EditHttpRequest(EditHttpMethod.PUT, "models",
+                EditHttpBody.Json("{}".toByteArray()), query = listOf("a" to "b"))) is EditHttpResult.Failed)
+            assertEquals(1, seen.size)
+        }
+    }
+
     @Test fun redirectsAreNotFollowedEvenToAllowedHost() {
         val calls = AtomicInteger()
         withServer({

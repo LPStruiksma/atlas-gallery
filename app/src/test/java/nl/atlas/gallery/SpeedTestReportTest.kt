@@ -20,9 +20,11 @@ class SpeedTestReportTest {
     }
 
     @Test fun lineCarriesMedianRangeRoundsAndItems() {
-        val r = SpeedTestReport.Result("people_rebuild", "People grouping, full rebuild",
+        val id = SpeedTestSteps.PEOPLE_MEMBERSHIP
+        val r = SpeedTestReport.Result(id, SpeedTestSteps.labels.getValue(id),
             listOf(8000.0, 9100.0, 7900.0), items = 263_556)
-        assertEquals("people_rebuild · People grouping, full rebuild: median 8000 ms (min 7900 ms, max 9100 ms)" +
+        assertEquals("people_membership · Read published People counts (faces assigned to people): " +
+            "median 8000 ms (min 7900 ms, max 9100 ms)" +
             " · 3 rounds · 263556 items", SpeedTestReport.line(r))
     }
 
@@ -105,11 +107,23 @@ class SpeedTestReportTest {
     }
 
     @Test fun everyStepHasAStableIdAndLabel() {
-        assertEquals(11, SpeedTestSteps.labels.size)
+        // the five FEEL-1 smoothness journeys, then 12 timed steps (#1861) and two scene steps (#2156).
+        assertEquals(19, SpeedTestSteps.labels.size)
+        assertEquals("Reload photo library (full scan reusing objects; not the app's refresh)",
+            SpeedTestSteps.labels.getValue(SpeedTestSteps.INCREMENTAL_RELOAD))
         SpeedTestSteps.labels.forEach { (id, label) ->
             assertTrue(id, id.matches(Regex("[a-z_]+")))
             assertTrue(label.isNotBlank())
         }
+    }
+
+    @Test fun timedStepsSayWhatRanBesideThem() {
+        val r = SpeedTestReport.Result("people_status", "People status", listOf(100.0, 200.0, 300.0))
+            .withBackground("people RUNNING", "people SUCCEEDED")
+        assertEquals("people_status · People status: median 200 ms (min 100 ms, max 300 ms) · 3 rounds" +
+            " · background: people RUNNING, then people SUCCEEDED", SpeedTestReport.line(r))
+        val skipped = SpeedTestReport.Result("scene_search", "Scene search", emptyList(), skipped = "x")
+        assertEquals(skipped, skipped.withBackground("people RUNNING", "people RUNNING"))
     }
 
     @Test fun spreadPicksEvenlyAcrossTheList() {

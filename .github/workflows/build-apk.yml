@@ -13,6 +13,15 @@ on:
           - '35'
           - '34'
         default: '35'
+      carry_from_run:
+        # U6 (#991): when every change since an earlier full run of this branch is test-only
+        # (EMULATOR_TESTS.md "Carry-forward"), one shard reruns only the changed classes and the
+        # classes that did not pass there, and the emulator-ui check proves every other test
+        # passed in that run. Empty: the run picks that earlier run itself (U6b, #2166). A run id
+        # uses that run; off always runs the full suite.
+        description: 'Earlier run to reuse for test-only changes: empty picks one itself, a run id, or off'
+        type: string
+        default: ''
   push:
     branches: [main]
     paths:
@@ -32,6 +41,10 @@ on:
       - 'scripts/ci_suite_partition.py'
       - 'scripts/ci_suite_weights.json'
       - 'scripts/test_ci_suite_partition.py'
+      - 'scripts/ci_emulator_carry_forward.py'
+      - 'scripts/ci_emulator_carry_plan.sh'
+      - 'scripts/test_ci_emulator_carry_plan.py'
+      - 'scripts/test_ci_emulator_carry_forward.py'
       - '.github/workflows/review-emulator-trigger.yml'
   pull_request:
     # Emulator scope (Lukas 2026-11-29, public repo so Actions are free): a non-draft PR whose
@@ -57,11 +70,15 @@ on:
       - 'scripts/ci_suite_partition.py'
       - 'scripts/ci_suite_weights.json'
       - 'scripts/test_ci_suite_partition.py'
+      - 'scripts/ci_emulator_carry_forward.py'
+      - 'scripts/ci_emulator_carry_plan.sh'
+      - 'scripts/test_ci_emulator_carry_plan.py'
+      - 'scripts/test_ci_emulator_carry_forward.py'
       - '.github/workflows/review-emulator-trigger.yml'
 permissions:
   contents: read
 concurrency:
-  group: atlas-android-${{ github.workflow }}-${{ github.ref }}
+  group: atlas-android-${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 jobs:
   emulator-scope:
@@ -110,6 +127,12 @@ jobs:
           persist-credentials: false
       - name: Test emulator scope classifier and trigger contract
         run: python3 -m unittest discover -s scripts -p 'test_ci_emulator_scope.py'
+      - name: Test suite partition, carry-forward and UI evidence helpers
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_ci_suite_partition.py' -v
+          python3 -m unittest discover -s scripts -p 'test_ci_emulator_carry_forward.py' -v
+          python3 -m unittest discover -s scripts -p 'test_ci_emulator_carry_plan.py' -v
+          python3 -m unittest discover -s scripts -p 'test_ci_android_ui_evidence.py' -v
       - name: Verify preview signing trust boundary before Gradle
         run: python3 -m unittest discover -s .github/tests -p 'test_preview_signing_boundary.py'
       - name: Test API 35 splash navigation diagnostic contract
@@ -183,6 +206,49 @@ jobs:
           path: app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           if-no-files-found: error
           retention-days: 2
+  emulator-carry:
+    # U6 (#991) / U6b (#2166): every emulator run decides by itself whether it may reuse
+    # an earlier full run's suite results. With no carry_from_run it picks the newest
+    # earlier completed run of this branch; carry_from_run=<id> names one, carry_from_run=off
+    # and the PR label emulator:full-suite turn it off. Never fails the workflow: any doubt
+    # prints carry=false with its reason and the four full shards run as usual.
+    needs: emulator-scope
+    if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.emulator-scope.result == 'success' && needs.emulator-scope.outputs.ui != 'false')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      carry: ${{ steps.plan.outputs.carry }}
+      shards: ${{ steps.plan.outputs.carry == 'true' && '[0]' || '[0,1,2,3]' }}
+      prior_run: ${{ steps.plan.outputs.prior_run }}
+      prior_head: ${{ steps.plan.outputs.prior_head }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Pick the earlier run and plan the rerun
+        id: plan
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED: ${{ inputs.carry_from_run }}
+          FULL_SUITE: ${{ contains(github.event.pull_request.labels.*.name, 'emulator:full-suite') }}
+          BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          API_LEVEL: ${{ inputs.api_level || '35' }}
+        run: bash scripts/ci_emulator_carry_plan.sh
+      - name: Upload the carry decision and plan
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ATLAS-emulator-carry-plan
+          path: carry-plan/
+          if-no-files-found: warn
+          retention-days: 7
   emulator-upgrade:
     # Stateful upgrade and standalone process proofs, independent of the suite.
     needs: emulator-scope
@@ -264,16 +330,19 @@ jobs:
     # The cheap PR scope job does not wait for the Android build.
     # Job names stay static: a run cancelled before it starts must not leave checks under an
     # unevaluated expression name, which would block the merge join for that head.
-    # Four independent suite shards; upgrade and build run in parallel.
-    needs: emulator-scope
+    # Four independent suite shards; upgrade and build run in parallel. A carry run (U6, #991)
+    # has one shard that reruns only what the carry plan names.
+    needs: [emulator-scope, emulator-carry]
     if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.emulator-scope.result == 'success' && needs.emulator-scope.outputs.ui != 'false')) }}
     name: emulator-ui shard ${{ matrix.shard }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # #2005: balanced shards run ~38 min and slow hosted emulators add 15-20%;
+    # 45 cancelled finished suites. Costs nothing on green runs.
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: ${{ fromJSON(needs.emulator-carry.outputs.shards || '[0,1,2,3]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -288,6 +357,15 @@ jobs:
           path: retry-baseline
           sparse-checkout: app/src/androidTest
           persist-credentials: false
+      - name: Download the carry plan (U6 carry run only)
+        if: ${{ needs.emulator-carry.outputs.carry == 'true' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: ATLAS-emulator-carry-plan
+          path: carry-plan
+      - name: Record the emulator API level for later carry runs
+        shell: bash
+        run: mkdir -p ui-evidence && echo '${{ inputs.api_level || '35' }}' > ui-evidence/emulator-api.txt
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -312,6 +390,9 @@ jobs:
         run: bash scripts/ci_install_emulator_image.sh
       - name: Emulator Compose interactions
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # U6 (#991): set only on a carry run; the suite script then reruns what the plan names.
+          ATLAS_CARRY_PLAN: ${{ needs.emulator-carry.outputs.carry == 'true' && 'carry-plan' || '' }}
         with:
           # PR checks default to API35; manual dispatch supports a separate
           # API34 acceptance run without doubling every PR's emulator minutes.
@@ -323,8 +404,46 @@ jobs:
           # runs 48357597172 and 48436034915). The hosted runner has 16 GB.
           ram-size: 4096M
           disable-animations: true
+          # U12e-B (#1417, #1110): passive launcher startup capture. Runner v2 (resolved
+          # a421e438, v2.38.0) runs this hook with `sh -c` after creating the AVD and BEFORE
+          # launching the emulator; launchEmulator then waits for sys.boot_completed and sends
+          # `input keyevent 82`, so the observer (#1416, scripts/ci_emulator_startup_observer.sh)
+          # is already polling adb when the guest first appears and records logcat -b all from
+          # its buffers, host/guest clock pairs, read-only dumpsys snapshots and every gap raw.
+          # It never unlocks, injects input, clears logs or changes the guest. It detaches in its
+          # own process group, so this hook returns at once. A failed start is an evidence gap
+          # (exit printed, raw record in observer.log), never a suite failure.
+          pre-emulator-launch-script: bash scripts/ci_emulator_startup_observer.sh start "$RUNNER_TEMP/atlas-startup-observer" || echo "::warning::Startup observer start exit=$? (raw record in observer.log); suite continues"
           # Run one shell command; the runner would otherwise execute each line separately.
-          script: env ATLAS_PHASES=suite ATLAS_SHARD_INDEX=${{ matrix.shard }} ATLAS_SHARD_COUNT=4 bash scripts/ci_android_upgrade_emulator.sh
+          # The observer covers STARTUP only: a detached timer stops it 60 s after this script
+          # begins (boot, unlock and its 5 s input-dispatch window are long over; the suite's
+          # first test starts minutes later, after Gradle installs). Left running through the
+          # whole suite on run 49052824256 its 15 s dumpsys snapshots made shard 0's tests
+          # 12-19 % slower than two recent baselines and the job hit its 45 min timeout. The
+          # timer's output and stop exit go to window-stop.log; the suite's exit is unchanged.
+          script: (sleep 60; bash scripts/ci_emulator_startup_observer.sh stop "$RUNNER_TEMP/atlas-startup-observer"; echo "startup window stop exit=$?") >> "$RUNNER_TEMP/atlas-startup-observer/window-stop.log" 2>&1 < /dev/null & env ATLAS_PHASES=suite ATLAS_SHARD_INDEX=${{ matrix.shard }} ATLAS_SHARD_COUNT=4 bash scripts/ci_android_upgrade_emulator.sh
+      - name: Stop the launcher startup observer (own status, never the suite's)
+        # Always, also after a failed or cancelled suite and when the emulator never launched
+        # (then there is no directory and nothing to stop). Usually the 60 s window timer has
+        # stopped it already ("already stopped" in observer.log); this is the backstop. The stop status goes to the log, a
+        # warning and observer-stop.status; the step itself always passes so the job result
+        # stays the suite's. Stop is bounded (TERM, 10 s, then KILL of the observer's own group).
+        if: always()
+        shell: bash
+        run: |
+          dir="$RUNNER_TEMP/atlas-startup-observer"
+          rc=0
+          bash scripts/ci_emulator_startup_observer.sh stop "$dir" || rc=$?
+          echo "observer stop exit=$rc"
+          if [[ -d $dir ]]; then
+            printf '%s stop exit=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)" "$rc" >> "$dir/observer-stop.status"
+            ls -la "$dir"
+          else
+            echo "::notice::No startup observer records: the emulator launch was not reached."
+          fi
+          if [[ $rc != 0 ]]; then
+            echo "::warning::Startup observer stop exit=$rc; raw records in observer.log"
+          fi
       - name: Upload this shard's screenshots and instrumented test results
         if: always()
         uses: actions/upload-artifact@v4
@@ -336,14 +455,30 @@ jobs:
             app/build/reports/androidTests/**
           if-no-files-found: warn
           retention-days: 7
+      - name: Upload this shard's launcher startup observer records
+        # Separate artifact: the emulator-ui aggregate downloads only the suite evidence above.
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ATLAS-emulator-startup-observer-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/atlas-startup-observer/
+          if-no-files-found: warn
+          retention-days: 7
   emulator-ui:
     # One check for joins and reviews: green only when every shard is green and
     # the shards together saved the whole UI-evidence set. Skipped with the
     # shards (pushes, docs-only and JVM-only PRs); never runs when cancelled.
     if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && (needs.emulator-scope.result != 'success' || needs.emulator-scope.outputs.ui != 'false'))) }}
-    needs: [build, emulator-upgrade, emulator-ui-shard, emulator-scope]
+    needs: [build, emulator-upgrade, emulator-ui-shard, emulator-scope, emulator-carry]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    env:
+      CARRY: ${{ needs.emulator-carry.outputs.carry == 'true' }}
+      PRIOR_RUN: ${{ needs.emulator-carry.outputs.prior_run }}
+      PRIOR_HEAD: ${{ needs.emulator-carry.outputs.prior_head }}
     steps:
       - name: Require every emulator shard to pass
         shell: bash
@@ -370,16 +505,42 @@ jobs:
         with:
           pattern: ATLAS-android-UI-evidence-shard-*
           path: shards
+      - name: Download the earlier run and carry plan (U6 carry run only)
+        if: ${{ env.CARRY == 'true' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download "$PRIOR_RUN" -R "$GITHUB_REPOSITORY" -p 'ATLAS-android-UI-evidence-shard-[0-9]' -D prior
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n ATLAS-emulator-carry-plan -D carry-plan
+          cat carry-plan/decision.txt
       - name: Verify the full unfiltered class and test identity union
-        run: python3 scripts/ci_suite_partition.py verify shards
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$CARRY" == "true" ]]; then
+            # Every discovered test of this head ran here and passed, or passed in the earlier run.
+            python3 scripts/ci_emulator_carry_forward.py verify prior shards/ATLAS-android-UI-evidence-shard-0 carry-plan | tee carry-summary.txt
+            echo "CARRIED from run $PRIOR_RUN head $PRIOR_HEAD: $(head -1 carry-summary.txt)" | tee -a carry-summary.txt
+          else
+            python3 scripts/ci_suite_partition.py verify shards
+          fi
       - name: Merge shard screenshots and check the full UI-evidence set
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p ui-evidence
-          for dir in shards/*/ui-evidence; do
-            [[ -d "$dir" ]] && cp -n "$dir"/*.png ui-evidence/ 2>/dev/null || true
-          done
+          if [[ "$CARRY" == "true" ]]; then
+            # Earlier run first, then this run: a screenshot captured now replaces the carried one.
+            # Only declared shots carry; a failure-only diagnostic of a red earlier run does not.
+            bash scripts/ci_ui_evidence.sh merge --declared-only prior/*/ui-evidence
+            bash scripts/ci_ui_evidence.sh merge shards/*/ui-evidence
+          else
+            for dir in shards/*/ui-evidence; do
+              [[ -d "$dir" ]] && cp -n "$dir"/*.png ui-evidence/ 2>/dev/null || true
+            done
+          fi
           bash scripts/ci_ui_evidence.sh verify
       - name: Upload merged screenshots and shard test results
         if: always()
@@ -388,8 +549,11 @@ jobs:
           name: ATLAS-android-UI-evidence
           path: |
             ui-evidence/*
+            carry-summary.txt
+            carry-plan/**
             shards/*/ui-evidence/suite-discovery.txt
             shards/*/ui-evidence/suite-selector.txt
+            shards/*/ui-evidence/carry-selector.txt
             shards/*/app/build/outputs/androidTest-results/**
             shards/*/app/build/reports/androidTests/**
           if-no-files-found: warn

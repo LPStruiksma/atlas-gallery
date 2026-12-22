@@ -1,5 +1,7 @@
 package nl.atlas.gallery
 
+import nl.atlas.gallery.featurepeopleui.FaceDiscoveryPhase
+
 /**
  * #45: the only representation permitted across the diagnostics export boundary.
  * Strings arriving from Android, SQLite or media code are UNTRUSTED. This formatter
@@ -45,16 +47,17 @@ internal data class AtlasDiagnosticsSnapshot(
     val heapUsedBytes: Long = 0,
     val heapLimitBytes: Long = 0,
     val freeStorageBytes: Long = 0,
-    val images: Int = 0,
-    val videos: Int = 0,
+    /** Null: this process has no published library (a background run), never reported as 0. */
+    val images: Int? = 0,
+    val videos: Int? = 0,
     val mediaStoreImages: Int? = null,
     val mediaStoreVideos: Int? = null,
-    val volumes: Int = 0,
-    val folders: Int = 0,
+    val volumes: Int? = 0,
+    val folders: Int? = 0,
     val photoAccess: String = "NONE",
     val peoplePhase: String = "UNAVAILABLE",
-    val peopleEligible: Int = 0,
-    val peopleProcessed: Int = 0,
+    val peopleEligible: Int? = null,
+    val peopleProcessed: Int? = null,
     val peopleFaces: Int? = null,
     val peopleClusters: Int? = null,
     val peopleDirty: Boolean? = null,
@@ -64,6 +67,8 @@ internal data class AtlasDiagnosticsSnapshot(
     val publicationDurationMs: Long? = null,
     /** #1546: the last long People step, kept across process death. */
     val peopleStep: PeopleStepRecord? = null,
+    /** #2157: People home served vs rebuilt and visual-count times, numbers only. */
+    val peopleReads: PeopleReadStats.Snapshot? = null,
     /** SWAP-L1 (#1531): Swap person step timings by [PerformanceAggregates.SWAP_KEYS] key. */
     val swapTimings: Map<String, PerformanceAggregates.Summary> = emptyMap(),
     val visualOptIn: Boolean? = null,
@@ -87,9 +92,7 @@ internal data class AtlasDiagnosticsSnapshot(
 
 private val VERSION = Regex("[0-9]+(?:\\.[0-9]+){1,5}(?:-[0-9]+)?")
 private val DEVICE = Regex("(?:SM-[A-Z0-9]{3,12}|Pixel [0-9]{1,2}[a-z]?(?: Pro| XL)?|sdk_gphone[0-9]{1,2}(?:_[a-z0-9]+)*)")
-private val PHASES = setOf("UNAVAILABLE", "READY", "QUEUED", "SCANNING", "PAUSED",
-    "FINISHED", "FAILED", "PERMISSION_REQUIRED", "BATTERY_LOW", "STORAGE_LOW",
-    "REVIEW_AVAILABLE")
+private val PHASES = FaceDiscoveryPhase.entries.mapTo(HashSet()) { it.name }
 private val ACCESS = setOf("NONE", "FULL", "SELECTED", "PARTIAL")
 private val OUTCOMES = setOf("SUCCESS", "FAILED", "SNAPSHOT_CHANGED", "OUT_OF_MEMORY",
     "CANCELLED", "SUPERSEDED", "PROVIDER_ERROR", "PERMISSION_DENIED")
@@ -147,6 +150,10 @@ private fun yesNo(value: Boolean?): String = when (value) {
     null -> "unavailable"
 }
 
+// The grouping fast path deliberately omits progress while the writer is busy.
+private fun progressOmitted(phase: String, eligible: Int?): Boolean =
+    phase == FaceDiscoveryPhase.GROUPING.name && eligible == 0
+
 internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = buildString(4096) {
     fun line(name: String, value: String) {
         append(name).append(": ").append(value).append('\n')
@@ -162,20 +169,22 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     line("Free storage bytes", count(s.freeStorageBytes))
     line("Images", count(s.images))
     line("Videos", count(s.videos))
-    line("Published library items", count(s.images.toLong() + s.videos))
+    val published = if (s.images != null && s.videos != null) s.images.toLong() + s.videos else null
+    line("Published library items", count(published))
     line("MediaStore images", count(s.mediaStoreImages))
     line("MediaStore videos", count(s.mediaStoreVideos))
     line("MediaStore items", if (s.mediaStoreImages != null && s.mediaStoreVideos != null)
         count(s.mediaStoreImages.toLong() + s.mediaStoreVideos) else "unavailable")
-    line("Library minus MediaStore", if (s.mediaStoreImages != null && s.mediaStoreVideos != null)
-        (s.images.toLong() + s.videos - s.mediaStoreImages - s.mediaStoreVideos).toString()
+    line("Library minus MediaStore", if (published != null && s.mediaStoreImages != null && s.mediaStoreVideos != null)
+        (published - s.mediaStoreImages - s.mediaStoreVideos).toString()
         else "unavailable")
     line("Volumes", count(s.volumes))
     line("Folders", count(s.folders))
     line("Photo access", code(s.photoAccess, ACCESS))
     line("People phase", code(s.peoplePhase, PHASES))
-    line("People eligible", count(s.peopleEligible))
-    line("People processed", count(s.peopleProcessed))
+    val omitted = progressOmitted(s.peoplePhase, s.peopleEligible)
+    line("People eligible", count(s.peopleEligible.takeUnless { omitted }))
+    line("People processed", count(s.peopleProcessed.takeUnless { omitted }))
     line("People faces", count(s.peopleFaces))
     line("People clusters", count(s.peopleClusters))
     line("People dirty", yesNo(s.peopleDirty))
@@ -189,6 +198,7 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     line("People last step epoch ms", count(s.peopleStep?.atMs))
     line("People last step duration ms", count(s.peopleStep?.durationMs))
     line("People last step failure", stepFailure(s.peopleStep?.failure))
+    line("People reads this session", s.peopleReads?.line() ?: "not read")
     // SWAP-L1 (#1531): p50 / p90 / max in ms, then the sample count; numbers only.
     for (key in PerformanceAggregates.SWAP_KEYS) {
         val t = s.swapTimings[key]
@@ -278,9 +288,9 @@ internal object AtlasDiagnosticsRing {
 
     fun people(phase: String, processed: Int, eligible: Int) {
         synchronized(lock) {
-            appendLog("ATLAS_PEOPLE phase=" + code(phase, PHASES) +
-                " processed=" + processed.coerceAtLeast(0) +
-                " eligible=" + eligible.coerceAtLeast(0))
+            val label = "ATLAS_PEOPLE phase=" + code(phase, PHASES)
+            appendLog(if (progressOmitted(phase, eligible)) label else
+                "$label processed=${processed.coerceAtLeast(0)} eligible=${eligible.coerceAtLeast(0)}")
         }
     }
 

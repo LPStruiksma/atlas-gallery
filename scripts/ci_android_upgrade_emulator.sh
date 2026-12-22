@@ -265,6 +265,14 @@ if [[ "$run_upgrade" == "1" ]]; then
 gradle -p upgrade-baseline :app:assembleDebug --no-daemon --stacktrace
 gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace
 
+# PRIV-4 #1239: once per run, on the fresh emulator before anything of ATLAS is
+# installed, check whether a D2D transfer carries baseline/candidate app data.
+# The probe restores the backup transport/settings and uninstalls ATLAS again,
+# so the People upgrade proof below starts from the same clean state.
+if [[ "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" ]]; then
+  bash scripts/ci_d2d_transfer_probe.sh "$BASE" "$NEW"
+fi
+
 adb install -r "$BASE"
 adb install -r "$TEST"
 
@@ -508,7 +516,12 @@ if [[ -f scripts/ci-opt-in/stress-classes && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !=
     for ((stress_run = 1; stress_run <= stress_count; stress_run++)); do
       adb logcat -c || true
       # </dev/null: adb shell would otherwise read the rest of the list.
-      adb shell am instrument -w -r -e class "$stress_target" "$RUNNER" \
+      # #440: the listener self-test needs its opt-in flag and the listener itself.
+      stress_extra=()
+      if [[ "$stress_target" == nl.atlas.gallery.testkit.AtlasRunListenerSelfTest* ]]; then
+        stress_extra=(-e atlas_listener_selftest true -e listener nl.atlas.gallery.testkit.AtlasRunListener)
+      fi
+      adb shell am instrument -w -r ${stress_extra[@]+"${stress_extra[@]}"} -e class "$stress_target" "$RUNNER" \
         > "$stress_out" 2>&1 < /dev/null || true
       if grep -Eq '^OK \([0-9]+ tests?\)' "$stress_out"; then
         echo "STRESS $stress_target run $stress_run/$stress_count: PASS"
@@ -527,6 +540,29 @@ if [[ -f scripts/ci-opt-in/stress-classes && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !=
   echo "NOTICE: opt-in stress head; full emulator suite skipped on purpose"
   exit "$stress_fail"
 fi
+
+# #440: normal suite shards check the emulator keyboard and record baseline drift
+# without changing U4 discovery, isolated tests, or the screenshot evidence.
+LISTENER=nl.atlas.gallery.testkit.AtlasRunListener
+keyboard_health_440() {
+  local health_out="ui-evidence/keyboard-health-shard${SHARD_INDEX}.txt"
+  local health_log="ui-evidence/keyboard-health-log-shard${SHARD_INDEX}.txt"
+  local status=0
+  mkdir -p ui-evidence
+  adb install -r "$NEW"
+  adb install -r "$TEST"
+  adb shell am instrument -w -r -e atlas_keyboard_health true -e listener "$LISTENER" \
+    -e class nl.atlas.gallery.testkit.KeyboardHealthTest "$RUNNER" > "$health_out" 2>&1 < /dev/null || status=$?
+  timeout 30 adb logcat -d -v brief -s ATLAS_KEYBOARD_HEALTH:V ATLAS_DIAG:V > "$health_log" 2>&1 || true
+  if [[ "$status" == "0" ]] && grep -Fq 'OK (1 test)' "$health_out" && grep -Fq 'PASS keyboard opened' "$health_log"; then
+    echo "PASS: keyboard health check: $(grep -F 'PASS keyboard opened' "$health_log" | head -1)"
+  else
+    cat "$health_out"
+    cat "$health_log"
+    echo "::error::IME unavailable on this emulator; status=$status; full device report in $health_log and instrumentation in $health_out"
+    return 1
+  fi
+}
 
 # Preserve normal viewer/filmstrip checks and their real PNG screenshots.
 # If the mismatch lane replaced the fixture with signer B, Gradle must
@@ -571,9 +607,33 @@ if [[ "$PHASES" == "suite" ]]; then
   # probe and every shard run excludes them (notAnnotation below), so discovery
   # leaves them out too; else verify expects them in a shard's XML.
   timeout 120 adb shell am instrument -w -r -e log true -e notAnnotation nl.atlas.gallery.MediaLocationProbeOnly "$RUNNER" > ui-evidence/suite-discovery.txt
-  selector="$(python3 scripts/ci_suite_partition.py select ui-evidence/suite-discovery.txt "$SHARD_INDEX")"
-  [[ -n "$selector" ]] || { echo "::error::Empty class selector"; exit 1; }
-  printf '%s\n' "$selector" > ui-evidence/suite-selector.txt
+  if [[ -n "${ATLAS_CARRY_PLAN:-}" ]]; then
+    # U6 (#991): a carry run executes on one shard only the classes whose source
+    # changed or that did not pass in the previous run; the emulator-ui aggregate
+    # proves every other discovered test passed there (ci_emulator_carry_forward.py).
+    [[ "$SHARD_INDEX" == "0" ]] || { echo "::error::Carry runs on shard 0 only"; exit 1; }
+    python3 scripts/ci_emulator_carry_forward.py rerun ui-evidence/suite-discovery.txt "$ATLAS_CARRY_PLAN" > ui-evidence/carry-selector.txt
+    cat ui-evidence/carry-selector.txt
+    selector="$(sed -n 's/^main=//p' ui-evidence/carry-selector.txt)"
+    carry_isolated_1040="$(sed -n 's/^isolated=//p' ui-evidence/carry-selector.txt)"
+    echo "ATLAS_CARRY rerun main=${selector:-(none)} isolated=${carry_isolated_1040:-(none)}"
+    if [[ -z "$selector" ]]; then
+      # An empty class filter would run every test. Skip only the next connected
+      # Gradle call, the main suite below, once; every other Gradle call runs.
+      gradle() {
+        if [[ "${1:-}" == ":app:connectedDebugAndroidTest" ]]; then
+          unset -f gradle
+          echo "ATLAS_CARRY no main-suite class to rerun; Gradle not started"
+          return 0
+        fi
+        command gradle "$@"
+      }
+    fi
+  else
+    selector="$(python3 scripts/ci_suite_partition.py select ui-evidence/suite-discovery.txt "$SHARD_INDEX")"
+    [[ -n "$selector" ]] || { echo "::error::Empty class selector"; exit 1; }
+    printf '%s\n' "$selector" > ui-evidence/suite-selector.txt
+  fi
   # Remove only the two disposable hosted-emulator packages so Gradle starts
   # the selected suite with the same fresh app state as before discovery.
   adb uninstall nl.atlas.gallery.test
@@ -646,7 +706,7 @@ display_boundary_file="ui-evidence/diag-1354-display-shard${SHARD_INDEX}.txt"
 display_boundary_1354_start() {
   if [[ "$SHARD_INDEX" == "1" || "$SHARD_COUNT" == "1" ]]; then
     mkdir -p ui-evidence
-    shard_args+=(-Pandroid.testInstrumentationRunnerArguments.listener=nl.atlas.gallery.ShardDisplayBoundaryListener)
+    shard_args[${#shard_args[@]}-1]=-Pandroid.testInstrumentationRunnerArguments.listener="$LISTENER,nl.atlas.gallery.ShardDisplayBoundaryListener"
     adb logcat -v threadtime -s ATLAS_DISPLAY_BOUNDARY:V '*:S' > "$display_boundary_file" 2>&1 &
     display_boundary_pid=$!
   fi
@@ -834,6 +894,10 @@ emulator_profile_1635() {
     sleep 2
   done
 }
+# Run only after U4 unfiltered discovery, before any normal selected tests.
+keyboard_health_440 || exit 1
+# Register baseline on every shard, retaining the #1354 observer on shard 1.
+shard_args+=(-Pandroid.testInstrumentationRunnerArguments.listener="$LISTENER")
 emulator_profile_1635
 display_boundary_1354_start
 display_startup_1354 before-set
@@ -854,7 +918,11 @@ fresh_process_1040() {
   # shard like any other test (exit status checked at the end of this script).
   local results=app/build/outputs/androidTest-results reports=app/build/reports/androidTests
   local park=/tmp/atlas-1040-main moved=0 status=0
-  if [[ "$SHARD_INDEX" != "$((SHARD_COUNT - 1))" ]]; then
+  if [[ -n "${ATLAS_CARRY_PLAN:-}" ]]; then
+    # U6 carry run: only the isolated classes the carry plan reruns, on shard 0.
+    local isolated_1040_classes="$carry_isolated_1040"
+    [[ -n "$isolated_1040_classes" ]] || { echo "#1040 carry run: no isolated class to rerun"; return 0; }
+  elif [[ "$SHARD_INDEX" != "$((SHARD_COUNT - 1))" ]]; then
     echo "#1040 isolated heavy native tests run on shard $((SHARD_COUNT - 1)), not here"
     return 0
   fi
@@ -876,6 +944,9 @@ fresh_process_1040() {
   return "$status"
 }
 fresh_process_1040 || isolated_1040_status=$?
+echo "::group::ATLAS_BASELINE drift and ATLAS_DIAG failure state (#440)"
+timeout 30 adb logcat -d -v brief -s ATLAS_BASELINE:V ATLAS_DIAG:V || echo "ATLAS_BASELINE logcat unavailable (device gone or timed out)"
+echo "::endgroup::"
 echo "::group::ATLAS_PERF10 synthetic MediaStore observer acceptance"
 # Synthetic-only metrics/flag categories from GalleryMediaStoreObserverJourneyTest.
 # Keep the bounded query even on a failed test so review can read the p50.
@@ -1184,9 +1255,12 @@ if [[ "$connected_status" != "0" ]]; then
     done
     retry_capture="$RUNNER_TEMP/atlas-connected-retry-shard-${SHARD_INDEX}.txt"
     retry_install=0
-    adb install -r "$NEW" || retry_install=$?
+    # connectedDebugAndroidTest uninstalled both APKs, so this is a fresh
+    # install: -g grants the runtime permissions the first run had (AGP
+    # installs with -g), or a photo test replays with no grant (#2153).
+    adb install -r -g "$NEW" || retry_install=$?
     if [[ "$retry_install" == "0" ]]; then
-      adb install -r "$TEST" || retry_install=$?
+      adb install -r -g "$TEST" || retry_install=$?
     fi
     replay_pass=0
     if [[ "$retry_install" == "0" ]]; then
@@ -1213,8 +1287,11 @@ if [[ "$connected_status" != "0" ]]; then
     done
   fi
 fi
-# Retain the first Gradle result regardless of the diagnostic retry.
-if [[ "$connected_status" != "0" ]]; then exit "$connected_status"; fi
+# Defer the connected-test failure until the PRIV-3 lifecycle evidence has run.
+# The suite failure remains blocking; it must not suppress the independent
+# saved-task and avatar lifecycle acceptance below.
+# The first Gradle result is retained; shard 0 exits after the PRIV-3 lifecycle evidence below, other shards exit now.
+if [[ "$connected_status" != "0" && ( "$SHARD_INDEX" != "0" || "$run_upgrade" != "1" ) ]]; then exit "$connected_status"; fi
 if [[ "$isolated_1040_status" != "0" ]]; then echo "::error::#1040 isolated heavy native tests failed (exit $isolated_1040_status); results in app/build/outputs/androidTest-results/connected-isolated-1040"; exit "$isolated_1040_status"; fi
 if [[ "$probe_status" != "0" ]]; then exit "$probe_status"; fi
 # #1051: positive evidence that the platform frame reporter stalled, from the
@@ -1587,6 +1664,38 @@ if [[ "$run_upgrade" == "1" ]]; then
   adb shell pm clear nl.atlas.gallery
   echo "PASS: #1021 real pause and separate-process performance restoration"
 
+  # #1788 ORG-LIVE: living albums (category rule, saved search with a removal
+  # and a pin, folder rule) survive a real process restart. Seed writes the
+  # albums over invented PNGs and sees them in MainActivity; verify runs in a
+  # new target process and opens every album. Cleanup runs even when verify
+  # fails, then the phase failure fails the shard.
+  run_living_relaunch_phase() {
+    local phase="$1" method="$2"
+    local capture="/tmp/atlas-living-relaunch-$phase.txt"
+    adb shell am instrument -w -r -e atlasLivingRelaunchPhase "$phase" \
+      -e class "nl.atlas.gallery.featurecollections.LivingAlbumsProcessRelaunchTest#$method" "$RUNNER" \
+      > "$capture" 2>&1 || true
+    cat "$capture"
+    if ! grep -Fq 'OK (1 test)' "$capture"; then
+      echo "::error::#1788 $phase living-album process restart failed"
+      timeout 30 adb logcat -d -b crash -t 500 || true
+      timeout 30 adb logcat -d -v time -s ATLAS_ORGLIVE_RELAUNCH:I || true
+      return 1
+    fi
+  }
+  adb shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_IMAGES
+  adb shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_VIDEO
+  living_status=0
+  run_living_relaunch_phase seed seedBeforeForceStop || living_status=1
+  if [[ "$living_status" == 0 ]]; then
+    adb shell am force-stop nl.atlas.gallery
+    run_living_relaunch_phase verify verifyAfterForceStop || living_status=1
+  fi
+  run_living_relaunch_phase cleanup cleanupAfterForceStop || true
+  adb shell pm clear nl.atlas.gallery
+  [[ "$living_status" == 0 ]] || exit 1
+  echo "PASS: #1788 living albums survive a separate-process restart"
+
   # #620: a true Android photo-grant loss. Revoking a runtime permission kills
   # the app process, so seed and verify are separate instrumentation runs with
   # a real `pm revoke` between them. Invented PNGs and app-private data only.
@@ -1627,6 +1736,17 @@ if [[ "$run_upgrade" == "1" ]]; then
     echo "::error::#620 true grant-loss phases failed"; exit 1
   fi
   echo "PASS: #620 a real photo-grant revoke hides prior People, visual and gallery data"
+
+  # PRIV-3 (#1238): saved-task process death for the private-work sweep (AI Edit and Swap person).
+  # shellcheck source=scripts/ci/private_work_lifecycle.sh
+  source "$(dirname "${BASH_SOURCE[0]}")/ci/private_work_lifecycle.sh"
+  private_work_status=0
+  private_work_lifecycle || private_work_status=$?
+  if [[ "$connected_status" != "0" || "$private_work_status" != "0" ]]; then
+    echo "::error::Emulator acceptance failed (connectedDebugAndroidTest=$connected_status, PRIV-3=$private_work_status)"
+    if [[ "$connected_status" != "0" ]]; then exit "$connected_status"; fi
+    exit "$private_work_status"
+  fi
 
   # #43: real process death mid-scan. The seed opts in through the app's own
   # host while unplugged (chain enqueued, nothing scanned). Charging lets

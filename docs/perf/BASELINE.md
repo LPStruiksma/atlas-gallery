@@ -8,9 +8,21 @@ The process-local `PerformanceAggregates` store retains at most 256 numeric samp
 
 **Settings → Advanced options → Performance** shows the latest read-only aggregate rows (#121 design brief revision 2): five headline rows first (cold start, grid frame time with % over frame budget, face scanning, visual indexing, peak Java heap), then **Action details** for 18 actions. A1, A2, A5 and A8 are omitted from display only because the headline measurements already cover those facts or provide a more useful measure. A3 and A4 remain separate rather than repeating a combined viewer preview headline. All 22 catalog keys and stored samples remain unchanged. Labels are plain words (the A1–A22 keys stay in this document and the tests); values give units, p50/p90/p95 and "N samples", and wrap under the label. Opening the Performance section forwards pending viewer samples and samples peak Java heap once; there is no continuous polling while Settings is open.
 
-Grid frame intervals come from consecutive `Choreographer.FrameCallback` timestamps while a Photos, Search or person grid is actively scrolling. The frame callback is registered only during active scroll and is removed when scrolling ends or the route changes. Sampling uses Android's display frame clock without keeping Compose's animation clock continuously pending (which can prevent UI tests from reaching idle). `grid_frame_over_budget` records a 0/1 sample using the current display refresh rate (`1000 / Hz` milliseconds); Settings reports the fraction over budget with its own count. These are sampled frame-clock intervals, **not** a Perfetto/JankStats end-to-end GPU presentation trace, and sampling only active scrolls does not establish a whole-app jank rate.
+Grid frame intervals come from consecutive `Choreographer.FrameCallback` timestamps while a Photos, Search or person grid is actively scrolling. The frame callback is registered only during active scroll and is removed when scrolling ends or the route changes. Sampling uses Android's display frame clock without keeping Compose's animation clock continuously pending (which can prevent UI tests from reaching idle). `grid_frame_over_budget` records a 0/1 sample against the app's own vsync period: since PERF-FLING-2 (#2158) the counter listens with `Choreographer.VsyncCallback` (API 33+) and takes the period from the frame's timelines, because `Display.refreshRate` is the panel mode's rate (120 Hz on an S24+) even when frames are paced at 60 Hz, which made the owner's v3 run read "100% over budget" with nothing late. Without timelines it falls back to `1000 / Hz`. An interval counts as over budget past 1.2 budgets (vsync timestamps jitter; a missed refresh is at least two). Settings reports the fraction over budget with its own count and the median budget used (`budget 16.7 ms (60 Hz)`). Per scroll it also keeps blocking GC time and the composition time of grid tiles and date headers (`Grid scroll: …` rows; systrace sections `atlas_grid_tile`, `atlas_grid_header`). These are sampled frame-clock intervals, **not** a Perfetto/JankStats end-to-end GPU presentation trace, and sampling only active scrolls does not establish a whole-app jank rate.
 
 The viewer probe reports selection/pager entry → first Coil preview. This is neither finger-down-to-display latency nor full-resolution image decode. Cold start and warm resume (#1045) end at a renderer-completed, grant-correct Photos grid draw matched to the exact Window FrameMetrics vsync, not a hardware presentation fence. Cold requires a cached grid and begins at OS process start; warm requires a real stopped-to-started Activity return with Photos active and starts at onStart. Missing or invalid draws are omitted, never stored as zero. Scanner throughput measures **successful positive** face or visual stage completions per measured stage duration; empty, held or zero-duration work is omitted. Peak heap fraction is `(totalMemory - freeMemory) / maxMemory`, sampled on demand.
+
+## Reading the on-device speed test
+
+Version 3 runs the five foreground gestures first. Keep Atlas visible until the gestures finish. Their Android FrameMetrics deadlines measure work on the window. The passive grid counter uses the display rate at the start of each scroll and rounds one refresh up to the next whole nanosecond. This allows both 8,333,333 ns and 8,333,334 ns for a regular 120 Hz tick.
+
+The two library steps can each discard one scan if the provider changes. Atlas checks that the grant is unchanged before and after the settling delay. The total includes the discarded attempt and the delay. Only completed scans contribute round times and item counts. The Problems section keeps the original exception even after recovery.
+
+`people_ready` waits for a readable publication under the current grant. `people_membership` reads aggregate membership from SQLite and reports the number of confirmed and automatically matched faces. Version 2's `people_rebuild` reconstructed a review snapshot from vectors, so those timings are incomparable. Use the recorded publication and restage durations in diagnostics to investigate actual background work. Progress can be unavailable during grouping.
+
+Version 4 (#2156) adds, all as numbers or fixed words: each smoothness row ends with the display rate reported and the frame cadence actually delivered (median vsync gap), and the FrameMetrics stages (input, animation, layout, draw, sync, commands, swap, gpu, delay) that the janky frames spent their time in. Timed rows end with the People background work state at their start and end. "Conditions at start/end" give battery, charging, thermal status and power save. `scene_search_first` (text model released first) and `scene_search` run the real Search-tab scene session on the fixed query "a person standing outside"; their phase split is in the "Scene search: …" rows. "App library scans this session" lists the app's own scans, which `library_incremental_reload` (a full scan reusing objects) is not. A missing cold start row says how to record one.
+
+Heap samples taken around the timed steps update the observed process high-water mark. Allocations between samples can still be missed. Sampling inside the speed test does not add A8 user actions.
 
 ## A1–A22 coverage
 
@@ -33,6 +45,8 @@ The viewer probe reports selection/pager entry → first Coil preview. This is n
 Every wired action records milliseconds under `action_aN_ms`. Only measurements actually seen in a running process have samples. The A3/A4 split is assigned when samples are forwarded, using the first completed viewer-preview sample after an open as A3. Sampling may miss interrupted gestures or image loads; it does not manufacture completions.
 
 ## Targets versus measured device baseline
+
+The latest owner-phone numbers live in [DEVICE_BASELINE.md](DEVICE_BASELINE.md) (Atlas 0.37.10, 2026-12-21). Read that page first; the table below is the original #119 frame.
 
 | Metric | Target (#119) | Real S24+ device baseline |
 |---|---|---|
@@ -64,3 +78,31 @@ The code and tests on this PR are **not automatically evidence of a green run**.
 ## Automatic cold / warm timing (#1045)
 
 Settings → Advanced options → Performance retains current-main's five overview rows and eighteen catalog action rows, and adds a separately keyed **Resume to photos** detail row. Cold and warm samples use the existing bounded numeric store; old cold proxy samples are not directly comparable. The existing Review-triggered `emulator:run` shard 0 emits five cold force-stop samples and five same-PID HOME/return samples, with p50/p90/p95, emulator model/API and head. A missing completed warm frame fails the synthetic proof. The #31 relaunch test emits `ATLAS_READINESS1045` for People first named state and Settings readable-state separately. Hosted emulator timings are not S24+ device observations.
+
+## PERF-GRID-3 (#1216): per-frame grid tile work during fling
+
+Scope: removes per-frame work from visible grid tiles in `AtlasTimelineGallery`, `AtlasFeatureGrid`, `AtlasRatioGallery`, `MediaPreview` and `GridTilePreview` without changing thumbnail quality, zoom ladder, shared-element motion, selection or TalkBack labels:
+- Replaces per-frame `.onGloballyPositioned { boundsInWindow() }` with `.onPlaced` coordinate retention and click-time `boundsInWindow()` computation for `SharedPhotoOrigins`.
+- Isolates `ThumbnailPipeline.fastScroll` observation inside `FastScrollSharpWaiter` so tiles that already requested their sharp layer do not subscribe or recompose on fast-scroll start/end; initial state is checked via `Snapshot.withoutReadObservation`.
+- Adds `contentType` to `AtlasTimelineGallery`'s `itemsIndexed` so date headers and photo tiles use separate Compose reuse pools.
+- Reads `MediaRecord.uri` once per tile composition; builds one canonical presentation prefix from that URI for the sharp request, timeline alternate-size fallback and in-memory micro key, and builds `"Open …"` / `"Select …"` / `"Deselect …"` labels lazily inside `Modifier.semantics`.
+
+### Post-PERF-LOG-1 (`#1215`) emulator baseline on `main` (`PerfA2GridFlingFramesBenchmarkTest`, API 35 `sdk_phone64_x86_64`, 1080×2340@450, 60 Hz)
+
+| Run (post-`#1250` `main`) | Columns | Pooled samples | Frame p50 (ms) | Frame p95 (ms) | Over-budget (>25 ms) | Throw 1 (memory-cleared) |
+|---|---:|---:|---:|---:|---:|---|
+| [run 46581589408](https://github.com/LPStruiksma/atlas-gallery/actions/runs/46581589408) (`cf583ad`) | 4 | 138 | 16.67 | 16.67 | 0.0% (0/138) | p50 16.67 ms, p95 16.67 ms, 0.0% |
+| [run 46581589408](https://github.com/LPStruiksma/atlas-gallery/actions/runs/46581589408) (`cf583ad`) | 7 | 142 | 16.67 | 50.00 | 15.49% (22/142) | p50 33.33 ms, p95 66.67 ms, 62.86% (22/35) |
+| [run 46573046403](https://github.com/LPStruiksma/atlas-gallery/actions/runs/46573046403) (`974d798`) | 4 | 135 | 16.67 | 16.67 | 0.0% (0/135) | p50 16.67 ms, p95 16.67 ms, 0.0% |
+| [run 46573046403](https://github.com/LPStruiksma/atlas-gallery/actions/runs/46573046403) (`974d798`) | 7 | 142 | 16.67 | 16.67 | 2.11% (3/142) | p50 16.67 ms, p95 33.33 ms, 8.82% (3/34) |
+
+### Paired fast-scroll recomposition counts (JVM Compose, `PerfGrid3TileWorkTest`)
+
+| Scenario (MicroThumbnails active) | Legacy unconditional `fastScroll` read | Candidate (`FastScrollSharpWaiter` + `withoutReadObservation`) |
+|---|---:|---:|
+| 4-column `AtlasTimelineGallery` (24 visible tiles): start / end | 24 / 24 | **0 / 0** |
+| 7-column `AtlasTimelineGallery` (70 visible tiles): start / end | 70 / 70 | **0 / 0** |
+| Mixed (8 already-sharp + 4 waiting during fling): start / end / 2nd start | 8 / 12 / 12 | **0 / 4 (0 already-sharp, 4 waiting woken) / 0** |
+
+Note: `GridThumbnailFlingBenchmarkTest` is the opt-in 20k-photo placeholder benchmark; 4- and 7-column fling frame timing (`fourColumnFling`, `sevenColumnFling`) lives in `PerfA2GridFlingFramesBenchmarkTest` and runs in every standard `emulator:run`. The legacy arm reproduces the old unconditional observation in the candidate build, not a full old-build frame benchmark. Paired legacy-vs-candidate fast-scroll recomposition counts are verified in JVM Compose (`PerfGrid3TileWorkTest`) and on the API 35 emulator (`PerfGrid3FlingRecompositionAndroidTest`, logging `ATLAS_SCALE: PERF-GRID-3`). Exact-head after-change emulator numbers are recorded from the PR's `emulator:run` rather than backfilled from JVM runs.
+

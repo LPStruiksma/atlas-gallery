@@ -23,3 +23,16 @@ test('NAV-1B synthetic results span enough rows to prove a nonzero scroll offset
   assert.match(source, /check\(beforePhoto > 0\)/);
   assert.match(source, /afterPhoto == beforePhoto/);
 });
+
+test('NAV-1B face-results scroll place outlives the route (photo or person, then Back)', () => {
+  const read = name => readFileSync(join(root,
+    'app/src/main/java/nl/atlas/gallery/featuresearch/face', name), 'utf8');
+  const session = read('FaceSearchSession.kt');
+  const screen = read('FaceSearchResultsScreen.kt');
+  assert.match(session, /var resultsGrid = LazyGridState\(\)\s+private set/,
+    'the session, which survives the route, owns the grid state');
+  assert.equal(session.match(/resultsGrid = LazyGridState\(\)/g)?.length, 3,
+    'a new search and a close both start at the top');
+  assert.match(screen, /gridState = session\.resultsGrid/);
+  assert.match(screen, /state = gridState/);
+});
