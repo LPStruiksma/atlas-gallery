@@ -25,7 +25,10 @@ class HeifLocationSanitizerTest {
         short(1) + short(1) + short(2) + int(2) + int(0x4e000000) + int(0)
     private val xmp = """<rdf:Description exif:GPSLatitude="12" City="synthetic-place"/>""".toByteArray()
 
-    private fun fixture(brand: String, offset: Int = 0, target: Int = 2, property: String = "ispe"): ByteArray {
+    private fun fixture(
+        brand: String, offset: Int = 0, target: Int = 2, property: String = "ispe",
+        dinf: ByteArray = byteArrayOf(), reference: Int = 0, color: ByteArray = byteArrayOf(),
+    ): ByteArray {
         val ftyp = box("ftyp", brand.toByteArray() + int(0) + "mif1heic".toByteArray())
         val start = ftyp.size + 8
         fun info(id: Int, type: String, extra: String = "") = full("infe",
@@ -33,7 +36,8 @@ class HeifLocationSanitizerTest {
         val infos = full("iinf", short(5) + info(1, "grid") + info(2, "hvc1") + info(3, "hvc1") +
             info(4, "Exif") + info(5, "mime", "application/rdf+xml\u0000"))
         fun loc(id: Int, pos: Int, size: Int) =
-            short(id) + short(if (id == 1) 1 else 0) + short(0) + short(1) + int(pos) + int(size)
+            short(id) + short(if (id == 1) 1 else 0) + short(if (id == 2) reference else 0) +
+                short(1) + int(pos) + int(size)
         val metadata = start + tile.size + thumb.size
         val locations = full("iloc", short(0x4400) + short(5) + loc(1, 0, grid.size) +
             loc(2, start, tile.size) + loc(3, start + tile.size, thumb.size) +
@@ -42,12 +46,13 @@ class HeifLocationSanitizerTest {
         val refs = full("iref", ref("dimg", 1, target) + ref("thmb", 3, 1) +
             ref("cdsc", 4, 1) + ref("cdsc", 5, 1))
         val config = box("hvcC", byteArrayOf(1) + ByteArray(20) + byteArrayOf(3, 0))
-        val props = box("iprp", box("ipco", full(property, int(32) + int(32)) + config) +
-            full("ipma", int(3) + short(1) + byteArrayOf(1, 1) + short(2) + byteArrayOf(2, 1, -126) +
+        val primary = if (color.isEmpty()) byteArrayOf(1, 1) else byteArrayOf(2, 1, 3)
+        val props = box("iprp", box("ipco", full(property, int(32) + int(32)) + config + color) +
+            full("ipma", int(3) + short(1) + primary + short(2) + byteArrayOf(2, 1, -126) +
                 short(3) + byteArrayOf(2, 1, -126)))
         return ftyp + box("mdat", tile + thumb + exif + xmp + "stale-location".toByteArray()) +
             full("meta", full("hdlr", int(0) + "pict".toByteArray() + ByteArray(13)) +
-                full("pitm", short(1)) + infos + locations + refs + props + box("idat", grid))
+                full("pitm", short(1)) + infos + locations + refs + props + box("idat", grid) + dinf)
     }
 
     private fun sanitize(bytes: ByteArray, mime: String = "image/heic") =
@@ -104,6 +109,58 @@ class HeifLocationSanitizerTest {
             val again = sanitize(bytes, mime) as Result.Verified
             assertEquals(ShareLocationSanitizer.OriginalLocation.UNKNOWN, again.originalLocation)
             again.handle.use { assertArrayEquals(bytes, it.file.readBytes()) }
+        }
+    }
+
+    private fun dinf(entry: ByteArray) = box("dinf", full("dref", int(1) + entry))
+
+    private fun verifiedCopy(input: ByteArray): ByteArray {
+        val result = sanitize(input)
+        assertTrue(result.toString(), result is Result.Verified)
+        val bytes = (result as Result.Verified).handle.use { it.file.readBytes() }
+        val text = String(bytes, Charsets.ISO_8859_1)
+        for (removed in listOf("Exif", "mime", "GPSLatitude", "synthetic-place", String(exif, Charsets.ISO_8859_1))) {
+            assertFalse(text.contains(removed))
+        }
+        return bytes
+    }
+
+    @Test fun selfContainedDataReferencesAreDropped() {
+        val local = dinf(box("url ", int(1)))
+        val expected = verifiedCopy(fixture("heic"))
+        for (index in 0..1) {
+            assertArrayEquals(expected, verifiedCopy(fixture("heic", dinf = local, reference = index)))
+        }
+    }
+
+    private fun icc(tag: String, data: ByteArray, offset: Int = 144) =
+        int(144 + data.size) + ByteArray(32) + "acsp".toByteArray() + ByteArray(88) +
+            int(1) + tag.toByteArray() + int(offset) + int(data.size) + data
+
+    @Test fun preservesIccColorPropertiesByteForByte() {
+        val profile = icc("wtpt", "XYZ ".toByteArray() + ByteArray(16))
+        for (type in listOf("prof", "rICC")) {
+            val color = box("colr", type.toByteArray() + profile)
+            val bytes = verifiedCopy(fixture("heic", color = color))
+            val at = String(bytes, Charsets.ISO_8859_1).indexOf("colr") - 4
+            assertArrayEquals(color, bytes.copyOfRange(at, at + color.size))
+        }
+    }
+
+    @Test fun externalOrInvalidReferencesAndUnknownProfilesDecline() {
+        for ((bytes, reason) in listOf(
+            fixture("heic", dinf = dinf(full("url ", "file:///other".toByteArray() + 0))) to "external",
+            fixture("heic", dinf = dinf(box("url ", int(1) + 0))) to "unexpected bytes",
+            fixture("heic", dinf = dinf(box("uuid", int(1)))) to "dref unsupported box uuid at",
+            fixture("heic", dinf = dinf(box("url ", int(1))), reference = 2) to "data_reference_index=2",
+            fixture("heic", color = box("colr", "abcd".toByteArray())) to "opaque colr profile abcd at",
+            fixture("heic", color = box("colr", "prof".toByteArray() + xmp)) to "invalid ICC",
+            fixture("heic", color = box("colr", "rICC".toByteArray() + icc("XMP ", xmp))) to "ICC tag 'XMP '",
+            fixture("heic", color = box("colr", "prof".toByteArray() + icc("wtpt", xmp, 145))) to "offset=145",
+        )) {
+            val result = sanitize(bytes) as Result.Declined
+            assertTrue(result.reason, result.reason.contains(reason))
+            assertTrue(folder.root.listFiles()!!.isEmpty())
         }
     }
 
