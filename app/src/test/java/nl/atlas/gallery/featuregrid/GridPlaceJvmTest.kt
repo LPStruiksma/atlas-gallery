@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
@@ -49,6 +50,7 @@ class GridPlaceJvmTest {
     private var keepPlaceFor by mutableStateOf<Any?>("grant")
     private val gridState = LazyGridState()
     private val listState = LazyListState()
+    private var arranged = -1
 
     /** Photos of one day, newest (highest id) first, as after a bulk import. */
     private fun library(ids: Iterable<Long>) = ids.sortedDescending().map(::photo)
@@ -79,9 +81,13 @@ class GridPlaceJvmTest {
                             Box(Modifier.fillMaxWidth()
                                 .height(if (LocalAtlasHeaderCollapsed.current) 60.dp else 240.dp))
                         })
-                    Kind.ORIGINAL_ROWS -> AtlasRatioGallery(items,
-                        aspectRatioOf = { it.displayAspectRatioOrNull() }, onOpen = {},
-                        state = listState, catalogueEpoch = epoch, keepPlaceFor = keepPlaceFor)
+                    // Every publication mounts the rows anew, as in the host.
+                    Kind.ORIGINAL_ROWS -> key(epoch) {
+                        AtlasRatioGallery(items,
+                            aspectRatioOf = { it.displayAspectRatioOrNull() }, onOpen = {},
+                            state = listState, catalogueEpoch = epoch, keepPlaceFor = keepPlaceFor,
+                            onLayoutReady = { arranged = it.mediaCount })
+                    }
                     Kind.PLAIN -> AtlasFeatureGrid(items, gridState, busy = false, onOpen = {},
                         viewKey = "place-test", catalogueEpoch = epoch, showViewAs = false,
                         keepPlaceFor = keepPlaceFor)
@@ -176,6 +182,39 @@ class GridPlaceJvmTest {
     @Test fun originalRowsComeBackOnTheSamePhotos() {
         val (before, after) = leaveAndReturn(Kind.ORIGINAL_ROWS) { publish(1L..237L) }
         assertEquals("first photo ${before.first().key}", before.first().value, after[before.first().key])
+    }
+
+    /** Async sorting briefly supplies an empty list before the changed library lands. */
+    @Test fun originalRowsKeepTheirPlaceAcrossAnEmptyMoment() {
+        mount(Kind.ORIGINAL_ROWS)
+        awaitTiles("the first tiles")
+        compose.runOnIdle { runBlocking { listState.scrollToItem(15, 40) } }
+        val before = awaitTiles("tiles after the scroll")
+        compose.runOnIdle { items = emptyList(); epoch++ }
+        compose.waitUntil("the empty list is arranged", 10_000L) { arranged == 0 }
+        compose.waitForIdle()
+        compose.runOnIdle { publish(1L..237L) }
+        val after = awaitTiles("tiles of the changed library")
+        assertEquals("first photo ${before.first().key}", before.first().value, after[before.first().key])
+    }
+
+    @Test fun aTapThatGoesToTheTopWhileTheRowsAreBeingArrangedWins() {
+        mount(Kind.TIMELINE)
+        awaitTiles("the first tiles")
+        compose.runOnIdle { runBlocking { gridState.scrollToItem(60, 40) } }
+        awaitTiles("tiles after the scroll")
+        compose.runOnIdle { shown = false }
+        compose.waitForIdle()
+        compose.runOnIdle { publish(1L..237L) }
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread { shown = true }
+        // Mounted, but its rows are still being arranged.
+        compose.mainClock.advanceTimeByFrame()
+        assertTrue("no rows yet: ${gridState.firstVisibleItemIndex}", gridState.firstVisibleItemIndex > 0)
+        compose.runOnUiThread { gridState.requestScrollToItem(0) }
+        compose.mainClock.autoAdvance = true
+        val after = awaitTiles("tiles after coming back")
+        assertTrue("the newest photo must be on screen: ${after.keys}", 237L in after)
     }
 
     @Test fun thePlainGridComesBackOnTheSamePhotos() {

@@ -21,18 +21,30 @@ internal fun LazyGridState.isItemOnScreen(index: Int): Boolean {
         item.offset.y, item.size.height, info.viewportStartOffset, info.viewportEndOffset)
 }
 
-/** The same for the original-proportion rows, where [index] is a row. */
-internal fun LazyListState.isItemOnScreen(index: Int): Boolean {
+/**
+ * The same for the original-proportion rows, where one photo can fill the screen:
+ * a strip of the next photo, its day heading or a part behind the bottom bar is
+ * not "on screen". [headerPx] is the height of the row's day heading.
+ */
+internal fun LazyListState.showsRow(index: Int, headerPx: Int): Boolean {
     val info = layoutInfo
     val item = info.visibleItemsInfo.firstOrNull { it.index == index } ?: return false
-    return viewerReturnOverlapsViewport(
-        item.offset, item.size, info.viewportStartOffset, info.viewportEndOffset)
+    return viewerReturnShowsPhoto(item.offset + headerPx, item.size - headerPx,
+        info.viewportStartOffset, info.viewportEndOffset - info.afterContentPadding)
+}
+
+/** True when at least half of the photo, or of the screen if the photo is taller, is in view. */
+internal fun viewerReturnShowsPhoto(
+    photoTop: Int, photoHeight: Int, viewportStart: Int, viewportEnd: Int
+): Boolean {
+    val shown = minOf(photoTop + photoHeight, viewportEnd) - maxOf(photoTop, viewportStart)
+    return shown > 0 && shown * 2 >= minOf(photoHeight, viewportEnd - viewportStart)
 }
 
 /**
  * VIEW-R2 (#2241): waits until the current library's [rows] are laid out, then
- * tells whether the row of [mediaIndex] is on screen. False when they never come:
- * the caller then seeks as soon as they do.
+ * tells whether the photo at [mediaIndex] is on screen. False when they never
+ * come: the caller then seeks as soon as they do.
  */
 internal suspend fun LazyListState.showsMediaOnceLaidOut(mediaIndex: Int, rows: () -> RatioLayout?): Boolean =
     withTimeoutOrNull(5_000L) {
@@ -41,7 +53,8 @@ internal suspend fun LazyListState.showsMediaOnceLaidOut(mediaIndex: Int, rows: 
         }.filterNotNull().first()
         // The position restored together with new rows is measured in the next frame.
         withFrameNanos { }
-        isItemOnScreen(ready.rowIndexOf(mediaIndex))
+        val row = ready.rowIndexOf(mediaIndex)
+        showsRow(row, ready.rows[row].headerPx)
     } ?: false
 
 internal fun viewerReturnOverlapsViewport(

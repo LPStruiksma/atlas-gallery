@@ -26,6 +26,9 @@ internal class GridPlace(
 ) {
     private val leftSource = WeakReference(source)
 
+    /** False once something else scrolled the grid (a tap on Pictures goes to the top): that wins. */
+    fun stillAt(index: Int, offsetPx: Int): Boolean = index == firstIndex && offsetPx == firstOffsetPx
+
     /** The marks to look for in [items]; null on the very list the grid left, where the raw position is exact. */
     fun marksFor(items: Any): List<PlaceMark>? = marks.takeIf { leftSource.get() !== items }
 }
@@ -47,7 +50,7 @@ internal object GridPlaces {
     fun take(state: Any, scope: Any?, layout: Any?, firstIndex: Int, firstOffsetPx: Int): GridPlace? =
         places.remove(state)?.takeIf {
             scope != null && it.scope == scope && it.layout == layout &&
-                it.firstIndex == firstIndex && it.firstOffsetPx == firstOffsetPx && it.marks.isNotEmpty()
+                it.stillAt(firstIndex, firstOffsetPx) && it.marks.isNotEmpty()
         }
 }
 

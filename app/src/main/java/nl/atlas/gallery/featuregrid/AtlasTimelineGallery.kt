@@ -670,6 +670,10 @@ fun AtlasTimelineGallery(
             // a prior-density latestPlan while a completed cache hit is shown.
             // SideEffect only publishes after a successful composition.
             SideEffect {
+                // Planning takes a moment; a tap on Pictures in the meantime
+                // already moved the grid to the top, and that wins.
+                val scrolledSince = leftPlace[0]?.stillAt(gridState.firstVisibleItemIndex,
+                    gridState.firstVisibleItemScrollOffset) == false
                 // Keep the previous plan available only for capturing a new
                 // source's anchor. It is NEVER rendered after source change.
                 if (ready != null) displayedPlan = ready
@@ -682,7 +686,7 @@ fun AtlasTimelineGallery(
                 if (target != null && ready.publication == sourceKey &&
                     lastReanchoredPublication != sourceKey) {
                     lastReanchoredPublication = sourceKey
-                    gridState.requestScrollToItem(
+                    if (!scrolledSince) gridState.requestScrollToItem(
                         target.firstSlotIndex, target.firstSlotScrollOffsetPx
                     )
                 }

@@ -6930,8 +6930,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             timelineEnabled
                         // VIEW-R2 (#2241): Pictures keeps the photos on screen across a changed
                         // library, under the same access and order. An album starts at its top.
-                        val keepPlaceFor = if (albumRoute != null || scopedActive) null
-                            else Triple(grants, sort, randomSeed)
+                        val pictures = remember(grants, sort, randomSeed) { Triple(grants, sort, randomSeed) }
+                        val keepPlaceFor = pictures.takeIf { albumRoute == null && !scopedActive }
                         // #1836: the leaving layout stays drawn until the arriving one can draw.
                         HoldLeavingScreen(
                             screen = if (originalProportions) 0 else if (timelineEnabled) 1 else 2,

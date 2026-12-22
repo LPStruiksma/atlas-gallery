@@ -342,7 +342,8 @@ fun AtlasRatioGallery(
                 state.requestScrollToItem(target.firstRowIndex, target.firstRowScrollOffsetPx)
             } else if (anchor != null && anchor.first < computed.mediaCount) {
                 state.requestScrollToItem(computed.rowIndexOf(anchor.first), anchor.second)
-            } else leftAnchor?.let { place ->
+            } else if (leftPlace[0]?.stillAt(state.firstVisibleItemIndex,
+                    state.firstVisibleItemScrollOffset) == true) leftAnchor?.let { place ->
                 val target = computed.placeMedia(place.mediaIndex, place.topPx)
                 state.requestScrollToItem(target.firstRowIndex, target.firstRowScrollOffsetPx)
             }
@@ -390,6 +391,10 @@ fun AtlasRatioGallery(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("Arranging original proportions…", style = MaterialTheme.typography.bodyMedium)
             }
+        } else if (ready.rows.isEmpty()) {
+            // Async sorting briefly supplies an empty list. A mounted empty list
+            // would reset the scroll position to the top (as on the timeline).
+            Box(Modifier.fillMaxSize())
         } else {
             // Observe only the active rows while pinching. The host checks the
             // request's permission epoch before entering the square timeline.

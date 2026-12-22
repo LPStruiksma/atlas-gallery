@@ -116,6 +116,37 @@ class ViewerReturnAfterLibraryChangeTest {
     @Test fun backLeavesOriginalRowsWhereTheyWere() =
         rowsStay("original proportions", ORIGINAL_ROWS, toItem = 4) { insertTenAndAwait() }
 
+    /** One photo fills the width here, so the next one often only peeks out at the bottom. */
+    @Test fun backFromTheNextOriginalPhotoBringsItIntoView() {
+        awaitFixtures()
+        pickDateTakenNewestFirst()
+        openOriginalRows()
+        compose.onNode(hasTestTag(ORIGINAL_ROWS)).performScrollToIndex(4)
+        compose.awaitWindowSettled()
+        val ids = vm().publishedInventory.value.items.map { it.id }.toSet()
+        val shown = tileTops().keys.filter { it in ids }
+        val opened = shown[(shown.size - 1) / 2]
+        compose.tap(tileOf(opened))
+        compose.waitForNode(hasTestTag("atlas-photo-counter"))
+        val start = viewerIndex()
+        compose.onNodeWithTag("atlas-main-pager").performTouchInput { swipeLeft() }
+        compose.awaitThat("the next photo is open") { viewerIndex() == start + 1 }
+        val next = shown[shown.indexOf(opened) + 1]
+        compose.onNodeWithTag("atlas-back").performClick()
+        compose.awaitThat("at least half of photo $next after Back", timeoutMs = 20_000L) {
+            compose.onAllNodes(tileOf(next), useUnmergedTree = true)
+                .fetchSemanticsNodes(atLeastOneRootRequired = false)
+                .any { it.boundsInRoot.height * 2 >= it.size.height - 2 }
+        }
+    }
+
+    private fun openOriginalRows() {
+        val action = compose.onNodeWithTag(TIMELINE).fetchSemanticsNode()
+            .config[SemanticsActions.CustomActions].first { it.label == ORIGINAL_PROPORTIONS_ACTION }
+        compose.runOnIdle { check(action.action()) }
+        compose.waitForNode(hasTestTag(ORIGINAL_ROWS))
+    }
+
     private fun insertTenAndAwait() {
         val ids = List(10) { android.content.ContentUris.parseId(insertIncomingImage(it)) }.toSet()
         refreshAndAwait { items -> items.count { it.id in ids } == ids.size }
@@ -127,12 +158,7 @@ class ViewerReturnAfterLibraryChangeTest {
         awaitFixtures()
         // Fix the order independently of preferences left by another test.
         pickDateTakenNewestFirst()
-        if (gridTag == ORIGINAL_ROWS) {
-            val action = compose.onNodeWithTag(TIMELINE).fetchSemanticsNode()
-                .config[SemanticsActions.CustomActions].first { it.label == ORIGINAL_PROPORTIONS_ACTION }
-            compose.runOnIdle { check(action.action()) }
-            compose.waitForNode(grid)
-        }
+        if (gridTag == ORIGINAL_ROWS) openOriginalRows()
         compose.onNode(grid).performScrollToIndex(toItem)
         compose.awaitWindowSettled()
         val before = tileTops()
