@@ -915,6 +915,9 @@ internal class PeopleDiscoveryHost(
         val staging: Boolean = false
     ) {
         val cursor = AtomicReference<VisualMedia?>(null)
+
+        fun copyVisualScope(faceEpoch: String, epoch: String, leftOutPhotos: Int, staging: Boolean) =
+            VisualScope(db, faceEpoch, epoch, leftOutPhotos, staging)
     }
 
     private data class Snapshot(
@@ -1969,7 +1972,7 @@ internal class PeopleDiscoveryHost(
                 // the worker holds on a staging scope meanwhile.
                 if (keepReadable) visualScope = visualScope?.takeIf {
                     it.faceEpoch == restagedFrom
-                }?.let { VisualScope(it.db, epoch, it.epoch, it.leftOutPhotos, staging = true) }
+                }?.let { it.copyVisualScope(epoch, it.epoch, it.leftOutPhotos, staging = true) }
                 liveEpoch = epoch
                 stagingEpoch = null
                 scope = Scope(epoch, galleryGrant, directory, inventory, publication)

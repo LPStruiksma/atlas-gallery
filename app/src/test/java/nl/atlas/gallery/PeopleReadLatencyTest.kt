@@ -53,7 +53,7 @@ class PeopleReadLatencyTest {
             // would incorrectly return no face.
             listOf(uid, "0".repeat(32)).forEachIndexed { ordinal, face ->
                 db.execSQL("""INSERT INTO faces(media_key,ordinal,face_uid,l,t,r,b)
-                    SELECT media_key,?,?,0,0,1,1 FROM catalog""", arrayOf(ordinal, face))
+                    SELECT media_key,?,?,0,0,1,1 FROM catalog""", arrayOf<Any>(ordinal, face))
                 db.execSQL("""INSERT INTO embeddings(face_uid,source_revision,model_version,vector)
                     SELECT ?,revision,embedder_version,X'01' FROM catalog CROSS JOIN control""", arrayOf(face))
                 db.execSQL("INSERT INTO people_confirmed(face_uid,person_key) VALUES(?,'p')", arrayOf(face))
