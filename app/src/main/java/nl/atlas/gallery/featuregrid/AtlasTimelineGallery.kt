@@ -184,10 +184,11 @@ internal fun timelineTileFallbackPixels(level: Int, ownPixels: Int, levelPixels:
         .map(levelPixels).filter { it != ownPixels }.distinct().toIntArray()
 private const val CROSS_IDLE_PREFETCH_DELAY_MS = 600L
 
-private data class IncrementalScrollFocus(
-    val mediaKey: String,
+/** The photos that were on screen, top first, with the centre each had in the viewport. */
+private class IncrementalScrollFocus(
+    val mediaKeys: List<String>,
     val fractionY: Float,
-    val focusYPx: Float
+    val focusYPx: List<Float>
 )
 
 private data class PendingTimelineFocus(
@@ -340,14 +341,14 @@ fun AtlasTimelineGallery(
                 former.geometry.timeline.slots.size != layout.totalItemsCount ||
                 !former.bounds.matchesMeasuredViewport(
                     layout.viewportSize.width, layout.viewportSize.height)) null
-            else layout.visibleItemsInfo.firstNotNullOfOrNull { visible ->
+            else layout.visibleItemsInfo.mapNotNull { visible ->
                 val mediaSlot = former.geometry.timeline.slots.getOrNull(visible.index)
-                    as? TimelineSlot.Media ?: return@firstNotNullOfOrNull null
-                val oldItem = former.source.getOrNull(mediaSlot.mediaIndex)
-                    ?: return@firstNotNullOfOrNull null
-                IncrementalScrollFocus(
-                    oldItem.uri, .5f, visible.offset.y + visible.size.height / 2f
-                ).also { retainedIncrementalFocus[0] = it }
+                    as? TimelineSlot.Media ?: return@mapNotNull null
+                former.source.getOrNull(mediaSlot.mediaIndex)
+                    ?.let { it.uri to visible.offset.y + visible.size.height / 2f }
+            }.takeIf { it.isNotEmpty() }?.let { shown ->
+                IncrementalScrollFocus(shown.map { it.first }, .5f, shown.map { it.second })
+                    .also { retainedIncrementalFocus[0] = it }
             }
         }
     }
@@ -544,15 +545,9 @@ fun AtlasTimelineGallery(
                 return withContext(Dispatchers.Default) {
                     // PERF-6 (#127): no TimelineMedia projection and no URI
                     // string per row. Slots read keys from `items` on demand.
-                    val anchorKey = focus?.mediaKey
-                    val anchorHash = anchorKey?.hashCode() ?: 0
-                    var incrementalAnchorIndex = -1
-                    if (anchorKey != null) for (i in items.indices) {
-                        if ((i and 511) == 0) parent.ensureActive()
-                        val media = items[i]
-                        if (media.uriHashCodeWithoutAllocation() == anchorHash && media.uri == anchorKey) {
-                            incrementalAnchorIndex = i
-                        }
+                    // FAV-1 (#1189): the top photo that is still here keeps its place.
+                    val anchor = focus?.let {
+                        firstSurvivingAnchor(it.mediaKeys, items) { parent.ensureActive() }
                     }
                     val byModified = mediaSort?.key == nl.atlas.gallery.MediaSortKey.DATE_MODIFIED
                     val index = buildGridTimelineIndex(items.size, { i ->
@@ -567,10 +562,9 @@ fun AtlasTimelineGallery(
                     }
                     val geometry = planTimelineVisualRows(index, columnsFor(level), bounds,
                         headerHeightPx) { parent.ensureActive() }
-                    val scrollTarget = if (incrementalAnchorIndex >= 0)
-                        geometry.targetMedia(incrementalAnchorIndex,
-                            focus!!.fractionY, focus.focusYPx)
-                    else null
+                    val scrollTarget = anchor?.let { (shown, index) ->
+                        geometry.targetMedia(index, focus.fractionY, focus.focusYPx[shown])
+                    }
                     TimelinePlan(items, sourceKey, sort, level, bounds, geometry, scrollTarget)
                 }
             }
