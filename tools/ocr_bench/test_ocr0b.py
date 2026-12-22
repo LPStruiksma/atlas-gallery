@@ -1,4 +1,5 @@
 import json, tempfile, unittest
+from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 from tools.ocr_bench.ocr0b import benchmark, percentile, project_150k, select_threshold, slice_report
@@ -84,4 +85,25 @@ class Ocr0BTest(unittest.TestCase):
         self.assertEqual(set(result["warm"]), {"decode_ms", "detector_ms", "recognizer_ms", "total_ms"})
         self.assertEqual(result["warm"]["detector_ms"]["median_ms"], 2.)
         self.assertEqual(result["rss"]["delta_mb"], 2.)
+
+    @unittest.skipUnless(find_spec("onnx"), "onnx is benchmark-only")
+    def test_constant_weights_become_initializers(self):
+        import numpy as np
+        from onnx import TensorProto, checker, helper, numpy_helper
+        from tools.ocr_bench.ocr0b import lift_constants
+        weight = numpy_helper.from_array(np.ones((2, 2), np.float32), "w")
+        graph = helper.make_graph([
+            helper.make_node("Constant", [], ["raw"], value=weight),
+            helper.make_node("Identity", ["raw"], ["weight"]),
+            helper.make_node("MatMul", ["x", "weight"], ["y"])], "paddle-style",
+            [helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 2])],
+            [helper.make_tensor_value_info("y", TensorProto.FLOAT, [1, 2])])
+        model = helper.make_model(graph, ir_version=3, opset_imports=[helper.make_opsetid("", 11)])
+        self.assertEqual(lift_constants(model), 1)
+        checker.check_model(model)
+        self.assertEqual([n.op_type for n in model.graph.node], ["MatMul"])
+        self.assertEqual(model.graph.node[0].input[1], model.graph.initializer[0].name)
+        self.assertEqual(lift_constants(model), 0)
+
+
 if __name__ == "__main__": unittest.main()

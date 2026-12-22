@@ -65,3 +65,5 @@ bash tools/ocr_bench/run_0b.sh
 ```
 
 The filter and benchmark verify the full manifest and every PNG against OCR-0A before timing. A mismatch requires restoring the original renderer and fonts. The filter reads whole PNGs and includes grayscale conversion, resize and Sobel in latency. The test gate is pooled recall ≥99%. A failed gate projects unfiltered cost. Otherwise use the test mean filter time plus the admitted fraction times scaled mean admitted pipeline time, including a separate OCR decode. RSS uses process high water in MiB. Cold is one model build and first image per fresh process, so its two percentiles coincide and filesystem caches may be warm. Dynamic signed int8 may leave floating-point operators. Check initializer counts, session status, both model hashes and test scores before interpreting any size reduction.
+
+The measured run of 2026-12-22 is `run_0b_measured.json`. Allow about 100 minutes: int8 docTR alone takes 7 to 9 seconds per image. Keep the host idle while it times.
