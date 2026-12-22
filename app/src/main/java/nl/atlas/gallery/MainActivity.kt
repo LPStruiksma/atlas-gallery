@@ -2844,6 +2844,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     var completedDeclutterBatch by remember { mutableStateOf<List<MediaRecord>?>(null) }
     val atlasScope = rememberCoroutineScope()
+    // HABIT-1: one host clock pulse keeps relative-date labels current (RelativeDayClock.kt).
+    val relativeDayRevision = rememberRelativeDayRevision(context)
     // TIDY-1C (#944): filing the current deck card into a folder (Move or Copy).
     val declutterFiling = rememberDeclutterFilingFlow(atlasScope, vm::refresh) { declutterFolder != null }
     // ORG-2 (#1568): albums are lists in the ledger; folders stay files. The
@@ -6159,33 +6161,48 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     UsageRecorder.count(UsageAction.A15)
                     if (destination == AtlasDestination.PEOPLE) peopleTabStartNs = entryNs
                     if (destination == AtlasDestination.SEARCH) searchTabStartNs = entryNs
-                    // NAV-1: a slab tap starts over at that place's root.
-                    vm.resetNav()
-                    // The slab opens the L5 landing, not the Albums category.
-                    collectionsLandingOpen = destination == AtlasDestination.ALBUMS
-                    tab = when (destination) {
-                        AtlasDestination.PHOTOS -> 0
-                        AtlasDestination.ALBUMS -> 1
-                        AtlasDestination.PEOPLE -> 2
-                        AtlasDestination.SEARCH -> 3
+                    // HABIT-1: re-tapping Pictures keeps an album open and moves the
+                    // active grid to its first item; other destinations still navigate.
+                    // The selected place decides (slabTab): a Collections album also
+                    // has tab 0, and Pictures from there must navigate to Pictures.
+                    if (destination == AtlasDestination.PHOTOS && navigation.state.slabTab == 0 &&
+                        !statusOpen && !settingsOpen && !storiesOpen &&
+                        !photoDnaOpen && !hideAlbumsOpen && !hiddenOpen && !trashOpen &&
+                        personFilter == null && nativePersonAlbum == null && !hiddenPeopleOpen &&
+                        !needsSplittingOpen && !hiddenNeedsSplittingOpen) {
+                        atlasScope.launch {
+                            scrollPicturesToTop(context, originalProportions, ratioListState,
+                                timelineEnabled, timelineGridState, photosGridState)
+                        }
+                    } else {
+                        // NAV-1: a slab tap starts over at that place's root.
+                        vm.resetNav()
+                        // The slab opens the L5 landing, not the Albums category.
+                        collectionsLandingOpen = destination == AtlasDestination.ALBUMS
+                        tab = when (destination) {
+                            AtlasDestination.PHOTOS -> 0
+                            AtlasDestination.ALBUMS -> 1
+                            AtlasDestination.PEOPLE -> 2
+                            AtlasDestination.SEARCH -> 3
+                        }
+                        statusOpen = false
+                        settingsOpen = false
+                        storiesOpen = false
+                        storyPlayback.position = null
+                        photoDnaOpen = false
+                        hideAlbumsOpen = false
+                        hiddenOpen = false
+                        trashOpen = false
+                        trashOwnBar = false
+                        personFilter = null
+                        nativePersonAlbum = null
+                        hiddenPeopleOpen = false
+                        needsSplittingOpen = false
+                        hiddenNeedsSplittingOpen = false
+                        album = null
+                        albumVolume = null
+                        albumReturnToAlbums = false
                     }
-                    statusOpen = false
-                    settingsOpen = false
-                    storiesOpen = false
-                    storyPlayback.position = null
-                    photoDnaOpen = false
-                    hideAlbumsOpen = false
-                    hiddenOpen = false
-                    trashOpen = false
-                    trashOwnBar = false
-                    personFilter = null
-                    nativePersonAlbum = null
-                    hiddenPeopleOpen = false
-                    needsSplittingOpen = false
-                    hiddenNeedsSplittingOpen = false
-                    album = null
-                    albumVolume = null
-                    albumReturnToAlbums = false
                 }
                 )
             }
@@ -6645,6 +6662,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     ?: UsageExportFile.Result.NOTHING_RECORDED
                             },
                             onClearUsage = { usageLog?.clear(); usageVersion++ },
+                            usageSharing = nl.atlas.gallery.usageupload.UsageSharing.forApp(context),
                             onReadDiagnostics = {
                                 captureAtlasDiagnostics(context, media, grants,
                                     discovery.status, discoveryHost, searchGrant)
@@ -6783,6 +6801,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             key(CatalogSourceKey(visible)) {
                                 AtlasRatioGallery(
                                     items = visible,
+                                    relativeDayRevision = relativeDayRevision,
                                     aspectRatioOf = { it.displayAspectRatioOrNull() },
                                     onOpen = { openViewer(visible, it.uri) },
                                     state = ratioListState,
@@ -6887,6 +6906,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 MediaSortKey.FILE_NAME, MediaSortKey.RANDOM -> TimelineSort.RANDOM
             },
                                     gridState = timelineGridState,
+                                    relativeDayRevision = relativeDayRevision,
                                     onOpen = { openViewer(visible, it.uri) },
                                     viewKey = "photos",
                                     mediaSort = sort,
