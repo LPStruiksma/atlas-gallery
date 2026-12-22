@@ -11,7 +11,8 @@ import nl.atlas.gallery.featureperf.FrameStats
  */
 internal object SpeedTestReport {
     // v3: on-screen steps first, published membership instead of a forced in-memory rebuild.
-    const val VERSION = 3
+    // v4: scene search steps, background note, start/end conditions, frame cadence and janky stages (#2156).
+    const val VERSION = 4
     const val HEADER = "ATLAS speed test v$VERSION (numbers only)"
 
     /** One finished step: wall-clock ms per round, items handled per round, or why it did not run. */
