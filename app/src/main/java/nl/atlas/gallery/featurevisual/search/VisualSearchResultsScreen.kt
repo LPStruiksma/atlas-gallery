@@ -12,11 +12,14 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +38,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import nl.atlas.gallery.GridSortState
+import nl.atlas.gallery.PhotosOrderLine
+import nl.atlas.gallery.featuredesign.AtlasSpace
 import nl.atlas.gallery.featurevisual.store.VisualMedia
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
@@ -50,6 +56,9 @@ import nl.atlas.gallery.featuresearch.AtlasSearchScope
  * the [state]. [poseEnabled] is the switch; while it is on and the shown result
  * is still the semantic one, the host is re-ranking. [thumbnail] loads a
  * grant-checked preview, or null.
+ *
+ * SORT-1R (#177): with a [sort] the results have the shared order line. The host orders the
+ * [hits] (a [VisualHit] carries no name, date or size); null means that order isn't ready yet.
  */
 @Composable
 fun VisualSearchResultsScreen(
@@ -68,7 +77,10 @@ fun VisualSearchResultsScreen(
     /** FIND-COMBO: caller-owned album/person chips, shown inside the shared search bar. */
     searchSuggestionsTool: (@Composable () -> Unit)? = null,
     onSearchClosed: () -> Unit = {},
-    facetsActive: Boolean = false
+    facetsActive: Boolean = false,
+    sort: GridSortState? = null,
+    hits: List<VisualHit>? = (state as? VisualSearchUiState.Results)?.result?.hits,
+    gridState: LazyGridState = rememberLazyGridState()
 ) {
     Column(modifier.fillMaxSize().padding(16.dp).testTag("atlas-visual-search")) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -105,11 +117,9 @@ fun VisualSearchResultsScreen(
                     CircularProgressIndicator(Modifier.testTag("atlas-visual-scoped-searching"))
                 } else {
                     // The route has already filtered this authorized, ranked hit set.
-                    val result = if (searchQuery.isBlank() && !facetsActive) state.result
-                        else state.result.copy(hits = state.result.hits.filter {
-                            it.media in visibleMedia.orEmpty()
-                        })
-                    Results(result, poseEnabled, onPoseToggle, onOpen, thumbnail)
+                    val shown = if (searchQuery.isBlank() && !facetsActive) hits
+                        else hits?.filter { it.media in visibleMedia.orEmpty() }
+                    Results(state.result, shown, sort, gridState, poseEnabled, onPoseToggle, onOpen, thumbnail)
                 }
             }
         }
@@ -124,17 +134,24 @@ private fun Message(tag: String, text: String) {
 @Composable
 private fun Results(
     result: VisualQueryResult,
+    hits: List<VisualHit>?,
+    sort: GridSortState?,
+    gridState: LazyGridState,
     poseEnabled: Boolean,
     onPoseToggle: (Boolean) -> Unit,
     onOpen: (VisualMedia) -> Unit,
     thumbnail: suspend (VisualMedia) -> ImageBitmap?
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    // The line brings its own page margin; this page already has one.
+    if (sort != null && hits?.isEmpty() != true) PhotosOrderLine(sort, Modifier.offset(x = -AtlasSpace.Gutter))
+    // Pose emphasis re-ranks by likeness, so it has nothing to do in another order.
+    val ranked = sort?.mediaSort == null
+    if (ranked) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("Emphasise pose", Modifier.weight(1f))
         Switch(checked = poseEnabled, onCheckedChange = onPoseToggle,
             modifier = Modifier.testTag("atlas-visual-search-pose-toggle"))
     }
-    if (poseEnabled) when (result.pose) {
+    if (ranked && poseEnabled) when (result.pose) {
         VisualPoseState.OFF -> Text("Matching body poses…",
             Modifier.testTag("atlas-visual-search-pose-running"))
         VisualPoseState.NO_BODY -> Text("No body found in this photo, so the order is unchanged.",
@@ -150,17 +167,19 @@ private fun Results(
             style = MaterialTheme.typography.bodySmall)
     }
     Spacer(Modifier.height(8.dp))
-    if (result.hits.isEmpty()) {
+    if (hits == null) return
+    if (hits.isEmpty()) {
         Message("atlas-visual-search-empty", "No similar photos found.")
         return
     }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(104.dp),
+        state = gridState,
         modifier = Modifier.fillMaxSize().testTag("atlas-visual-search-grid"),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        itemsIndexed(result.hits, key = { _, hit -> hit.media.key + "#" + (hit.media.frameMs ?: -1L) }) { index, hit ->
+        itemsIndexed(hits, key = { _, hit -> hit.media.key + "#" + (hit.media.frameMs ?: -1L) }) { index, hit ->
             HitTile(index, hit, onOpen, thumbnail)
         }
     }

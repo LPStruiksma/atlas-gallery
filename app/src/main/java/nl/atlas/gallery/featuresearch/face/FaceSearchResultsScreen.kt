@@ -56,6 +56,10 @@ import nl.atlas.gallery.CatalogSourceKey
 import nl.atlas.gallery.MediaPreview
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.PersonEntry
+import nl.atlas.gallery.PhotosOrderLine
+import nl.atlas.gallery.order
+import nl.atlas.gallery.rememberGridSort
+import nl.atlas.gallery.resultsSort
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.ScopedMediaSearchSnapshot
@@ -68,6 +72,9 @@ import nl.atlas.gallery.featuresearch.rememberScopedFacetSuggestions
 import nl.atlas.gallery.featuresearch.withSuggestion
 import nl.atlas.gallery.featureface.search.FaceMatchTier
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
+
+/** SORT-1R (#177): Relevance is the session's own ranking, best match first. */
+internal val faceResultsSort = resultsSort("face_results")
 
 /** Where search by face is; the host keeps it in memory only, never in saved state. */
 sealed interface FaceSearchStep {
@@ -168,7 +175,7 @@ fun FaceSearchRoute(
                     },
                     onOpenAlbum = onOpenAlbum, onOpenPeople = onOpenPeople, onBack = onClose,
                     facetPeople = facetPeople, onSearchWholeLibrary = onSearchWholeLibrary,
-                    gridState = session.resultsGrid)
+                    gridState = session.resultsGrid, searchId = session.searchId)
             }
         }
     }
@@ -274,7 +281,8 @@ private fun Header(title: String, description: String) {
 
 /**
  * Ranked results: same-person photos first, then PROBABLE ones under a
- * "Possible matches" header. Look-alikes are never shown. When the top
+ * "Possible matches" header; a chosen sort orders each of the two groups.
+ * Look-alikes are never shown. When the top
  * matches belong to a confirmed person, "Open <name>'s album" is offered.
  */
 @Composable
@@ -286,7 +294,9 @@ fun FaceSearchResultsScreen(
     onBack: () -> Unit,
     facetPeople: List<PersonEntry> = emptyList(),
     onSearchWholeLibrary: (() -> Unit)? = null,
-    gridState: LazyGridState = rememberLazyGridState()
+    gridState: LazyGridState = rememberLazyGridState(),
+    /** Which search these results are of: the chosen sort counts for that search only. */
+    searchId: String = ""
 ) {
     var searchText by remember { mutableStateOf("") }
     var searchFacets by remember { mutableStateOf(LocalSearchFacets()) }
@@ -317,8 +327,12 @@ fun FaceSearchResultsScreen(
     }
     val facetSuggestions by rememberScopedFacetSuggestions(
         source, facetPeople, searchFacets, searchText)
+    val sort = rememberGridSort(faceResultsSort, searchId)
+    val order = sort.order(results?.hits.orEmpty(), toTop = { gridState.requestScrollToItem(0) }) { it.record }
     Column(Modifier.fillMaxSize().testTag("atlas-face-results")) {
-        Header("Search by face", "Matches found on this device, best first")
+        Header("Search by face", "Matches found on this device" +
+            if (sort.mediaSort == null) ", best first" else "")
+        if (results != null && visibleRecords?.isEmpty() != true) PhotosOrderLine(sort)
         AtlasSearch(query = searchText, onQueryChange = { searchText = it },
             onScopeChange = { next ->
                 if (next == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
@@ -331,7 +345,7 @@ fun FaceSearchResultsScreen(
                         typed = searchText, onTypedChange = { searchText = it })
             })
         when (state) {
-            is FaceSearchState.Results -> ResultsGrid(state, visibleRecords, onOpen, onOpenAlbum,
+            is FaceSearchState.Results -> ResultsGrid(state, order?.items, visibleRecords, onOpen, onOpenAlbum,
                 gridState, Modifier.weight(1f))
             else -> Box(Modifier.weight(1f)) { StateScreen(state, onOpenPeople, onBack) }
         }
@@ -398,6 +412,8 @@ private fun StateScreen(state: FaceSearchState, onOpenPeople: () -> Unit, onBack
 @Composable
 private fun ResultsGrid(
     state: FaceSearchState.Results,
+    /** All hits in the chosen order; null until a kept order is ready again. */
+    hits: List<FaceSearchHit>?,
     visibleRecords: List<MediaRecord>?,
     onOpen: (List<MediaRecord>, MediaRecord) -> Unit,
     onOpenAlbum: (PersonKey, String) -> Unit,
@@ -410,10 +426,22 @@ private fun ResultsGrid(
         }
         return
     }
+    if (hits == null) {
+        Box(modifier)
+        return
+    }
     // The worker narrowed the already ranked face results without widening the grant.
     val allowed = remember(visibleRecords) { visibleRecords.mapTo(HashSet()) { it.uri } }
-    val sure = state.sure.filter { it.record.uri in allowed }
-    val possible = state.possible.filter { it.record.uri in allowed }
+    val sure = remember(hits, allowed) {
+        hits.filter { it.tier == FaceMatchTier.SAME_PERSON && it.record.uri in allowed }
+    }
+    val possible = remember(hits, allowed) {
+        hits.filter { it.tier == FaceMatchTier.PROBABLE && it.record.uri in allowed }
+    }
+    // The viewer pages through what the grid shows: Relevance keeps the session's own list.
+    val inOrder = remember(hits, sure, possible) {
+        if (hits == state.hits) visibleRecords else (sure + possible).map { it.record }
+    }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(104.dp),
         state = gridState,
@@ -440,7 +468,7 @@ private fun ResultsGrid(
                 modifier = Modifier.padding(4.dp).testTag("atlas-face-results-sure-header"))
         }
         itemsIndexed(sure, key = { index, _ -> "s$index" }) { index, hit ->
-            ResultTile(hit, "atlas-face-result-$index") { onOpen(visibleRecords, hit.record) }
+            ResultTile(hit, "atlas-face-result-$index") { onOpen(inOrder, hit.record) }
         }
         if (possible.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
             Text("Possible matches · ${possible.size}", style = MaterialTheme.typography.labelLarge,
@@ -449,7 +477,7 @@ private fun ResultsGrid(
         }
         itemsIndexed(possible, key = { index, _ -> "p$index" }) { index, hit ->
             ResultTile(hit, "atlas-face-result-${sure.size + index}") {
-                onOpen(visibleRecords, hit.record)
+                onOpen(inOrder, hit.record)
             }
         }
         if (state.truncated) item(span = { GridItemSpan(maxLineSpan) }) {

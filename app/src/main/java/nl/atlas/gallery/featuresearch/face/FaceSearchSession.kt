@@ -1,6 +1,7 @@
 package nl.atlas.gallery.featuresearch.face
 
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import java.util.UUID
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineDispatcher
@@ -120,9 +121,17 @@ class FaceSearchSession(
     var resultsGrid = LazyGridState()
         private set
 
+    /**
+     * The search these results belong to (SORT-1R #177): another face is another search, and its
+     * results open on Relevance. Unique across processes, because the chosen order is kept on disk.
+     */
+    var searchId = UUID.randomUUID().toString()
+        private set
+
     suspend fun search(query: QueryFace, mediaLimit: Int = MEDIA_LIMIT) {
         val request = generation.incrementAndGet()
         resultsGrid = LazyGridState()
+        searchId = UUID.randomUUID().toString()
         mutableState.value = FaceSearchState.Searching
         val outcome = try {
             withContext(io) { run(query, mediaLimit) }

@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featuresearch.visual
 
+import java.util.UUID
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineDispatcher
@@ -92,7 +93,7 @@ sealed interface FindSimilarState {
     data class Results(
         val scope: String,
         val reference: FindSimilarReference,
-        /** Resolved tiles in the shown order (semantic, or pose re-ranked). */
+        /** Resolved tiles in the shown order (semantic, pose re-ranked, or the sort of [arrange]). */
         val hits: List<SimilarHit>,
         /** The semantic result over exactly [hits]' rows, in semantic order. */
         val semantic: VisualQueryResult,
@@ -142,8 +143,17 @@ class FindSimilarSession(
     private val mutableState = MutableStateFlow<FindSimilarState>(FindSimilarState.Idle)
     val state: StateFlow<FindSimilarState> get() = mutableState
 
+    /**
+     * The search these results belong to (SORT-1R #177): another reference is another search, and
+     * its results open on Relevance. The pose switch re-ranks the same search. Unique across
+     * processes, because the chosen order is kept on disk.
+     */
+    var searchId = UUID.randomUUID().toString()
+        private set
+
     suspend fun search(reference: FindSimilarReference, limit: Int = VisualQuery.DEFAULT_LIMIT) {
         val request = generation.incrementAndGet()
+        searchId = UUID.randomUUID().toString()
         mutableState.value = FindSimilarState.Searching
         val outcome = guarded(request) { run(reference, limit) }
         if (generation.get() == request) mutableState.value = outcome
@@ -177,6 +187,17 @@ class FindSimilarSession(
             }
         }
         if (generation.get() == request) mutableState.value = outcome
+    }
+
+    /**
+     * [from]'s tiles in the order the grid shows them (SORT-1R #177). They become the session's
+     * results, so [FindSimilarState.Results.records] is the viewer's list in every order and each
+     * video still starts at its best moment. Null when [from] is no longer what is shown.
+     */
+    fun arrange(from: FindSimilarState.Results, hits: List<SimilarHit>): FindSimilarState.Results? {
+        if (from.hits == hits) return from.takeIf { mutableState.value === from }
+        val arranged = from.copy(hits = hits)
+        return arranged.takeIf { mutableState.compareAndSet(from, arranged) }
     }
 
     /**

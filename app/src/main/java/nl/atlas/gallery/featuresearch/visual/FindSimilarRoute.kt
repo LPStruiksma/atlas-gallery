@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -35,6 +36,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.PersonEntry
+import nl.atlas.gallery.order
+import nl.atlas.gallery.rememberGridSort
+import nl.atlas.gallery.resultsSort
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.ScopedMediaSearchSnapshot
 import nl.atlas.gallery.featuresearch.currentScopedMediaSearchOrNull
@@ -46,6 +50,9 @@ import nl.atlas.gallery.featuresearch.rememberScopedFacetSuggestions
 import nl.atlas.gallery.featuresearch.withSuggestion
 import nl.atlas.gallery.featuresearch.face.FaceReferenceChooser
 import nl.atlas.gallery.featurevisual.search.VisualSearchResultsScreen
+
+/** SORT-1R (#177): Relevance is the ranking on screen, pose emphasis included. */
+internal val similarResultsSort = resultsSort("find_similar")
 
 /** Where Find similar is; the host keeps it in memory only, never in saved state. */
 sealed interface FindSimilarStep {
@@ -141,22 +148,41 @@ fun FindSimilarRoute(
                         results?.hits?.filter { it.record.uri in allowed }
                             ?.mapTo(HashSet()) { it.hit.media }
                     }
+                    // The ranking comes from [FindSimilarState.Results.shown]: [hits] may already
+                    // be in the order a photo was last opened in.
+                    val ranked = remember(results) {
+                        val tiles = results?.hits.orEmpty().associateBy { it.hit.media }
+                        results?.shown?.hits.orEmpty().mapNotNull { tiles[it.media] }
+                    }
+                    val sort = rememberGridSort(similarResultsSort, session.searchId)
+                    val gridState = rememberLazyGridState()
+                    val order = sort.order(ranked, toTop = { gridState.requestScrollToItem(0) }) { it.record }
                     VisualSearchResultsScreen(
                         state = ui,
+                        sort = sort,
+                        hits = remember(order?.items) { order?.items?.map { it.hit } },
+                        gridState = gridState,
                         poseEnabled = results?.poseEnabled == true,
                         onPoseToggle = { on -> scope.launch { session.setPose(on) } },
                         onOpen = { media ->
                             val shown = session.state.value as? FindSimilarState.Results
                             val hit = shown?.hitFor(media) ?: return@VisualSearchResultsScreen
-                            val currentList = if (resultQuery.isBlank() && !resultFacets.hasScopedChips()) shown.records
-                                else filteredRecords?.takeIf { results === shown }
+                            // The viewer pages through what the grid shows, in its order.
+                            val tiles = shown.hits.associateBy { it.hit.media }
+                            val inOrder = order?.items.orEmpty().mapNotNull { tiles[it.hit.media] }
+                            val narrowed = resultQuery.isNotBlank() || resultFacets.hasScopedChips()
                             scope.launch {
                                 // Revalidate the grant AND identity of the ranked result.
-                                if (withContext(Dispatchers.IO) { session.revalidate() } &&
-                                    session.state.value === shown && currentList != null &&
-                                    currentList.any { it.uri == hit.record.uri }) {
+                                if (!withContext(Dispatchers.IO) { session.revalidate() } ||
+                                    session.state.value !== shown) return@launch
+                                val currentList = if (narrowed) filteredRecords?.takeIf { results === shown }
+                                    ?.let { records ->
+                                        val allowed = records.mapTo(HashSet()) { it.uri }
+                                        inOrder.map { it.record }.filter { it.uri in allowed }
+                                    }
+                                    else session.arrange(shown, inOrder)?.records
+                                if (currentList != null && currentList.any { it.uri == hit.record.uri })
                                     onOpen(currentList, hit.record, shown.startPositions)
-                                }
                             }
                         },
                         onBack = onClose,
