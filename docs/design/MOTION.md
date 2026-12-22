@@ -59,7 +59,7 @@ Flings keep the platform spline decay (`rememberSplineBasedDecay`), as Samsung's
 | Original-ratio rows: pinch spring-back | `AtlasRatioGallery.kt` | Elastic | MediumLow no-bounce spring → `elastic()` |
 | Original-ratio rows: spreading past the largest level | `AtlasRatioGallery.kt` | Elastic | grew freely to 2.5× then snapped back → gives with resistance up to 12 %, then springs back |
 | Square grid's entry from a pinch | `ZoomEntryHandoff.kt` | Elastic | MediumLow spring → `elastic()` |
-| Details sheet settle | `ViewerDetailsMotion.kt` | Elastic | same values, now a token |
+| Details sheet settle | `ViewerDetailsMotion.kt` | Elastic | same values, now a token. #142: the photo's upward drag drives it in both states (up hides the open sheet, up shows the hidden one), 1:1 with the finger |
 | Viewer drag-to-close cancelled | `GalleryViewer.kt` | Elastic | 200 ms tween → `elastic(0.5f)` spring from where the finger let go (from rest; ends at 0.5 px) |
 | Pinch-to-close cancelled | `GalleryViewer.kt` | Elastic | 200 ms tween → `elastic()` |
 | Filmstrip fling landing | `GalleryViewer.kt` | Elastic | MediumLow spring → `elasticSnap()` |

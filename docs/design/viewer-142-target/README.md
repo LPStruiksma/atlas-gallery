@@ -11,6 +11,16 @@ navigation is now modelled from the isolated #833 measurements, with target gest
 It exists so the independent issue design preflight on #142 can judge geometry and
 states before anyone builds.
 
+## Built: what the app does with this target (#142)
+
+The viewer follows the DESIGN-8R5 boards: the sheet under the photo (beside it in landscape), full screen by dragging the photo up, ring-only selection and one landscape band. Runtime proof is [`ViewerSheetJvmTest`](../../../app/src/test/java/nl/atlas/gallery/ViewerSheetJvmTest.kt) and [`ViewerVideoTransportJvmTest`](../../../app/src/test/java/nl/atlas/gallery/ViewerVideoTransportJvmTest.kt) (JVM) and [`ViewerSheet142EvidenceTest`](../../../app/src/androidTest/java/nl/atlas/gallery/ViewerSheet142EvidenceTest.kt) (emulator renders, `scripts/ui-evidence.d/142-viewer-sheet.txt`). Where it differs from the boards:
+
+* **Place headline.** Atlas has no place-name source yet, so the date is the headline and the time stands above it (the board's no-place fallback).
+* **Seek bar at 200% text.** The boards leave about 110 dp between the two time labels. Under 200 dp the labels move above the bar, inside the same band, so the bar keeps at least 200 dp.
+* **Very narrow landscape.** The slab first drops its names, then gives up icons one by one; More always stays in the band and holds what left it.
+
+Still unverified: the physical S24+ (gestures, one-handed reach) and spoken TalkBack.
+
 ## DESIGN-8R5 · sheet, ring-only selection and landscape control band (#142, December 22 findings)
 
 Evidence only: the generator is repaired and every output regenerated together (`python3 docs/design/viewer-142-target/generate_target.py`, then `node docs/design/viewer-142-target/render_boards.mjs --librsvg`). The measured baseline, gesture input, seek repair (6.42:1 unplayed line, 8.25:1 played, 17.94:1 thumb, unchanged) and negative controls are kept. [ONE-8 #1224](https://github.com/LPStruiksma/atlas-gallery/issues/1224) still owns production placement.
