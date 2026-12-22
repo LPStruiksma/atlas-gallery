@@ -175,6 +175,12 @@ class PerfA2GridFlingFramesBenchmarkTest {
         for ((index, down) in listOf(true, true, false, false, true).withIndex()) {
             val sampler = ChoreographerFrames(instrumentation)
             var postGestureFrames = false
+            // PERF-FLING-2 (#2158): named frame-path parts and blocking GC per throw.
+            val parts = HashMap<String, LongArray>()
+            nl.atlas.gallery.featureperf.GridFramePath.sink = { part, wall ->
+                synchronized(parts) { parts.getOrPut(part) { LongArray(2) }.let { it[0] += wall; it[1]++ } }
+            }
+            val gcBefore = nl.atlas.gallery.featureperf.BlockingGc.read()
             val captured = try {
                 sampler.start()
                 injectFling(x, if (down) bottom else top, if (down) top else bottom)
@@ -184,6 +190,13 @@ class PerfA2GridFlingFramesBenchmarkTest {
                 sampler.stop()
             } finally {
                 sampler.close()
+                nl.atlas.gallery.featureperf.GridFramePath.sink = null
+            }
+            val gcAfter = nl.atlas.gallery.featureperf.BlockingGc.read()
+            val path = JSONObject()
+            synchronized(parts) {
+                for ((part, v) in parts) path.put(part, JSONObject()
+                    .put("count", v[1]).put("total_ms", rounded(v[0] / 1e6)))
             }
             compose.waitForIdle()
             val after = readGrid(vm, columns)
@@ -213,7 +226,12 @@ class PerfA2GridFlingFramesBenchmarkTest {
                 .put("frame_callbacks", captured.size)
                 .put("nonpositive_vsync_intervals", sample.nonPositive)
                 .put("post_release_12_frames_observed", postGestureFrames)
-                .put("stats", stats(sample.intervals, budgetNs)))
+                .put("stats", stats(sample.intervals, budgetNs))
+                .put("frame_path", path)
+                .put("blocking_gc_ms", if (gcBefore == null || gcAfter == null) JSONObject.NULL
+                    else gcAfter.timeMs - gcBefore.timeMs)
+                .put("blocking_gcs", if (gcBefore == null || gcAfter == null) JSONObject.NULL
+                    else gcAfter.count - gcBefore.count))
             before = after
         }
 
