@@ -18,6 +18,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
@@ -284,7 +285,7 @@ class DetailsPersonLibraryChangeJourneyTest :
         shown("viewer", hasTestTag("atlas-viewer-details-open"))
         compose.tap(hasTestTag("atlas-viewer-details-open"))
         shown("the named person in Details", hasText(PERSON_NAME))
-        compose.tap(hasTestTag("atlas-details-person-1"))
+        tapThePerson()
         shown("person page", person)
         val photo = hasTestTag("atlas-grid-media-$first-photo") and hasAnyAncestor(person)
         shown("the person's photo", photo)
@@ -312,8 +313,14 @@ class DetailsPersonLibraryChangeJourneyTest :
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         gone("day page", hasTestTag("atlas-details-layer-day"))
         shown("the person is still in Details", hasTestTag("atlas-details-person-1"))
-        compose.tap(hasTestTag("atlas-details-person-1"))
+        tapThePerson()
         shown("person page again", person)
+    }
+
+    /** The people row scrolls sideways inside the Details sheet, so bring the row itself up first. */
+    private fun tapThePerson() {
+        compose.onNodeWithTag("atlas-details-people").performScrollTo()
+        compose.tap(hasTestTag("atlas-details-person-1"))
     }
 }
 
@@ -338,9 +345,12 @@ private fun insertKeepOnePhoto(context: Context, folder: String, order: Int): Lo
     val days = if (folder == SyntheticPersonDetailsJourney.FOLDER) 4L else 3L
     val taken = java.time.LocalDate.now().plusDays(days).atTime(11, 0)
         .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() - order * 60_000L
+    // The scanner can drop DATE_TAKEN on a PNG; a camera-style name keeps the day and order.
+    val name = "IMG_" + java.time.Instant.ofEpochMilli(taken).atZone(java.time.ZoneId.systemDefault())
+        .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")) + ".png"
     val resolver = context.contentResolver
     val uri = requireNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
-        put(MediaStore.Images.Media.DISPLAY_NAME, "IMG_keep2181_$order.png")
+        put(MediaStore.Images.Media.DISPLAY_NAME, name)
         put(MediaStore.Images.Media.MIME_TYPE, "image/png")
         put(MediaStore.Images.Media.RELATIVE_PATH, folder)
         put(MediaStore.Images.Media.DATE_TAKEN, taken)
