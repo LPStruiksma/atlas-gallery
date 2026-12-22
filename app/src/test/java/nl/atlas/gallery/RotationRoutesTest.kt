@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -201,16 +202,6 @@ class RotationRoutesTest {
         assertFalse(routes.resultGateHolds(full, 7L, showable = true))
     }
 
-    @Test fun rotationOriginUsesOnlyCurrentAuthorizedMembersAndItsOriginalFocus() {
-        val origin = items to items[2].uri
-        assertTrue(rotationOriginStillAuthorized(origin, items))
-        assertTrue(rotationOriginStillAuthorized(items.take(2) to items.first().uri, items))
-        assertFalse(rotationOriginStillAuthorized(origin, items.dropLast(1)))
-        assertFalse(rotationOriginStillAuthorized(items.take(2) to items[2].uri, items))
-        assertFalse(rotationOriginStillAuthorized(items to "content://media/unknown", items))
-        assertFalse(rotationOriginStillAuthorized(emptyList<MediaRecord>() to items[2].uri, items))
-    }
-
     @Test fun anOpenSearchRecordsItsPairOnceAndTheLastCloseForgetsIt() {
         val routes = RotationRoutes()
         routes.trackResults(open = false, full, 7L, showable = true)
@@ -250,22 +241,39 @@ class RotationRoutesTest {
         assertNull(routes.resultGate)
     }
 
-    @Test fun findSimilarReturnsToItsOwnListOrTheSamePhotoInTheLiveOne() {
+    @Test fun aClosedSearchReturnsToItsOwnListAsTheLibraryHasItNow() {
         val origin = items to items[2].uri
-        // The list still on screen, and after a rotation an equal but new library list.
-        assertSame(origin, resolveSimilarOriginReturn(origin, items.toList(), items, emptySet()))
-        assertSame(origin, resolveSimilarOriginReturn(origin, items.toList(), items.toList(), emptySet()))
-        // Another photo of the list is gone: the same photo, on the live list.
-        val live = items.drop(1)
-        val moved = resolveSimilarOriginReturn(origin, live, live, emptySet())
-        assertSame(live, moved?.first)
-        assertEquals(items[2].uri, moved?.second)
-        // The photo itself is gone or hidden, or the grant, publication or Hidden set is not current.
-        val without = items.filterNot { it.uri == items[2].uri }
-        assertNull(resolveSimilarOriginReturn(origin, without, without, emptySet()))
-        assertNull(resolveSimilarOriginReturn(origin, without, items.toList(),
-            setOf(nl.atlas.gallery.featurepersistence.HiddenMedia.keyOf(items[2]))))
-        assertNull(resolveSimilarOriginReturn(origin, null, items, emptySet()))
-        assertNull(resolveSimilarOriginReturn(origin, items, items, null))
+        fun back(library: List<MediaRecord>?, hidden: Set<String>? = emptySet()) =
+            resolveSearchOriginReturn(origin, library, hidden)
+        // After a rotation: an equal but new library list, in an order of its own, with more in it.
+        assertEquals(items.map { it.uri }, back(items.reversed())?.first?.map { it.uri })
+        assertEquals(items[2].uri, back(items.toList())?.second)
+        // Another photo of the list was marked favourite: the list has its current record.
+        val liked = items.map { if (it.uri == items[0].uri) record(it, isFavorite = true) else it }
+        assertTrue(checkNotNull(back(liked)).first.first { it.uri == items[0].uri }.isFavorite)
+        // Another photo of the list is gone: the list goes on without it.
+        assertEquals(items.drop(1).map { it.uri }, back(items.drop(1))?.first?.map { it.uri })
+        // The photo itself is gone, changed or hidden, or it was never in the list.
+        assertNull(back(items.filterNot { it.uri == items[2].uri }))
+        assertNull(back(items.map { if (it.uri == items[2].uri) record(it, sizeBytes = it.sizeBytes + 1) else it }))
+        assertNull(back(items, setOf(nl.atlas.gallery.featurepersistence.HiddenMedia.keyOf(items[2]))))
+        assertNull(resolveSearchOriginReturn(items to "content://media/unknown", items, emptySet()))
+        // The grant, publication or Hidden set is not current.
+        assertNull(back(null))
+        assertNull(back(items, hidden = null))
     }
+
+    @Test fun aSearchReturnStopsWhenTheUserMovesOn() {
+        val origin = items to items[2].uri
+        assertThrows(java.util.concurrent.CancellationException::class.java) {
+            resolveSearchOriginReturn(origin, items, emptySet()) {
+                throw java.util.concurrent.CancellationException("left")
+            }
+        }
+    }
+
+    private fun record(of: MediaRecord, isFavorite: Boolean = of.isFavorite, sizeBytes: Long = of.sizeBytes) =
+        MediaRecord(of.id, of.uri, of.name, of.relativePath, sizeBytes, of.takenAtMillis, of.isVideo,
+            of.durationMillis, of.modifiedAtSeconds, of.volumeName, of.providerVersion, of.generationModified,
+            of.widthPixels, of.heightPixels, of.orientationDegrees, isFavorite, of.favoriteKnown, of.dateSource)
 }

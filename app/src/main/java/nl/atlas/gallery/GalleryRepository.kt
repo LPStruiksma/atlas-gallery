@@ -572,6 +572,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             val grant = readGalleryMediaGrant(getApplication<Application>())
             val published = publishedInventory.value
             val keepSearch = rotation.resultGateHolds(grant, published.epoch, published.showable(grant))
+            if (!keepSearch) rotation.logSearchClosed("new_activity", grant, published)
             navBase.value = navBase.value.mapEntries {
                 it.withoutComposeOnly(keepDeclutter = true, keepSearch = keepSearch)
             }

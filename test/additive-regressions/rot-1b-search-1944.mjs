@@ -40,7 +40,9 @@ test('ROT-1b the new Activity judges the live grant and publication before it dr
   assert.match(adopt, /else rotation\.clearResults\(\)/);
 });
 
-test('ROT-1b Back goes by photo with an indexed lookup, on the current source only', () => {
-  assert.match(main, /resolveSimilarOriginReturn\(pendingSimilarReturn, currentCoverSourceOrNull\(\), visible, hiddenKeys\)/);
-  assert.match(retention, /stillInLibrary\(origin\.first, current\) === origin\.first/);
+test('ROT-1b Back goes by photo, off the main thread, on the current source only', () => {
+  assert.match(main, /SearchOriginReturn\(it, visible, ::currentCoverSourceOrNull, hiddenKeys,/);
+  assert.match(main, /if \(browsingPending\) searchReturn = faceOrigin/);
+  assert.match(retention, /withContext\(Dispatchers\.Default\) \{\s*resolveSearchOriginReturn\(pending, source, hidden\)/);
+  assert.match(retention, /currentLibrary\(\) === source\) open\(/);
 });

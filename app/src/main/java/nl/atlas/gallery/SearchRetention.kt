@@ -1,13 +1,16 @@
 package nl.atlas.gallery
 
 import android.app.Application
+import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featurepersistence.HiddenMedia
 import nl.atlas.gallery.featuresearch.face.FaceSearchPort
@@ -70,6 +73,16 @@ internal fun GalleryViewModel.retainedSearch(host: PeopleDiscoveryHost): Retaine
         FindSimilarSession(similarPort, records)).also { rotation.results = it }
 }
 
+/** Why an open search ended by itself: what it was opened on against what is there now. */
+internal fun RotationRoutes.logSearchClosed(
+    at: String, grants: GalleryMediaGrant, published: GalleryPublishedInventory
+) {
+    val gate = resultGate ?: return
+    Log.i("ATLAS_SEARCH", "search closed at=$at opened_grant=${gate.grants} opened_epoch=${gate.epoch} " +
+        "grant=$grants epoch=${published.epoch} from_cache=${published.fromCache} " +
+        "showable=${published.showable(grants)}")
+}
+
 /** Closes both search steps on every stack entry and forgets their results. */
 internal fun GalleryViewModel.closeRetainedSearch() {
     settleNav()
@@ -108,7 +121,10 @@ internal fun SearchRetentionFence(
     LaunchedEffect(search, grants, published.epoch, published.fromCache) {
         when (vm.rotation.resultsFence(grants, published.epoch, published.showable(grants))) {
             RotationRoutes.ResultsFence.KEEP -> Unit
-            RotationRoutes.ResultsFence.CLOSE -> vm.closeRetainedSearch()
+            RotationRoutes.ResultsFence.CLOSE -> {
+                vm.rotation.logSearchClosed("live", grants, published)
+                vm.closeRetainedSearch()
+            }
             RotationRoutes.ResultsFence.RECHECK -> {
                 // Only once nothing from the older publication is left may the gate move on.
                 withContext(Dispatchers.IO) { search.revalidate() }
@@ -119,27 +135,59 @@ internal fun SearchRetentionFence(
 }
 
 /**
- * True while every photo of the list a search was opened from is still in [current], and the
- * photo it started on is one of them. One indexed pass, not one scan per row (up to 150k).
+ * Back from Find similar, or from a face search whose browsing list is still being sorted: the
+ * photo it started from. On the very list it was opened in while that list is on screen; otherwise,
+ * also after a rotation built new lists, on that same list as the [library] has it now: without the
+ * photos that left and with the current record of the others, so an edit or a new favourite shows.
+ * The photo itself goes by the rules of face search (#1935). [library] is the current, granted and
+ * unhidden catalogue, or null when the grant or publication is not current.
+ *
+ * Reads the whole library once: off the main thread.
  */
-internal fun rotationOriginStillAuthorized(
-    origin: Pair<List<MediaRecord>, String>, current: List<MediaRecord>
-): Boolean = origin.first.any { it.uri == origin.second } &&
-    stillInLibrary(origin.first, current) === origin.first
-
-/**
- * Back from Find similar: the photo it started from. On the very list it was opened in while
- * that list is still whole, also after a rotation built new lists; otherwise on the live
- * [browsing] list, by the rules face search uses (#1935). [library] is the current, granted
- * and unhidden catalogue, or null when the grant or publication is not current.
- */
-internal fun resolveSimilarOriginReturn(
+internal fun resolveSearchOriginReturn(
     origin: Pair<List<MediaRecord>, String>,
     library: List<MediaRecord>?,
+    hidden: Set<String>?,
+    checkpoint: () -> Unit = {}
+): Pair<List<MediaRecord>, String>? {
+    if (library == null || hidden == null) return null
+    val wanted = origin.first.mapTo(HashSet(origin.first.size * 2)) { it.uri }
+    val live = HashMap<String, MediaRecord>(wanted.size * 2)
+    for ((index, record) in library.withIndex()) {
+        if ((index and 511) == 0) checkpoint()
+        if (record.uri in wanted) live[record.uri] = record
+    }
+    val list = origin.first.mapNotNull { live[it.uri] }
+    return resolveFaceOriginReturn(origin, list, hidden, authorized = true)
+}
+
+/**
+ * Reopens the viewer on the photo a closed search started from. [pending] is cleared once this
+ * is answered, or when the screen goes on to something else first.
+ */
+@Composable
+internal fun SearchOriginReturn(
+    pending: Pair<List<MediaRecord>, String>,
     browsing: List<MediaRecord>,
-    hidden: Set<String>?
-): Pair<List<MediaRecord>, String>? = when {
-    library == null || hidden == null -> null
-    origin.first === browsing || rotationOriginStillAuthorized(origin, library) -> origin
-    else -> resolveFaceOriginReturn(origin, browsing, hidden, authorized = true)
+    library: () -> List<MediaRecord>?,
+    hidden: Set<String>?,
+    onHandled: () -> Unit,
+    onOpen: (List<MediaRecord>, String) -> Unit
+) {
+    val currentLibrary by rememberUpdatedState(library)
+    val handled by rememberUpdatedState(onHandled)
+    val open by rememberUpdatedState(onOpen)
+    LaunchedEffect(pending) {
+        try {
+            val source = currentLibrary()
+            val target = if (source != null && hidden != null && pending.first === browsing) pending
+                else withContext(Dispatchers.Default) {
+                    resolveSearchOriginReturn(pending, source, hidden) { ensureActive() }
+                }
+            // The grant, the publication and the Hidden set are all part of the source's identity.
+            if (target != null && currentLibrary() === source) open(target.first, target.second)
+        } finally {
+            handled()
+        }
+    }
 }
