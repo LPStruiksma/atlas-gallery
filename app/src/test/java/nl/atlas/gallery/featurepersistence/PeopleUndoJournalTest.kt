@@ -148,4 +148,48 @@ class PeopleUndoJournalTest {
         } catch (_: IllegalArgumentException) { }
         assertNotNull(PeopleUndoJournal.decode(encoded))
     }
+
+    /** The bytes a build from before splits (#233) wrote for this change, spelled out field by field. */
+    @Test fun journalsStoredBeforeSplitsStayReadable() {
+        val original = people()
+        val action = PeopleReviewAction.UnassignFace(faceId(2))
+        val delta = requireNotNull(PeopleUndoJournal.capture(original, apply(original, action), action))
+        val stored = java.io.ByteArrayOutputStream().also { bytes ->
+            java.io.DataOutputStream(bytes).use { out ->
+                fun none(sets: Int) = repeat(sets * 2) { out.writeInt(0) } // removed and added
+                out.writeInt(1)
+                out.writeInt(1) // confirmed: one face, Ada before and nobody after
+                out.writeUTF(faceId(2).localHex)
+                out.writeBoolean(true); out.writeUTF(ada.value); out.writeBoolean(false)
+                none(1) // cannot-link
+                out.writeInt(0); out.writeInt(1) // rejected: one added
+                out.writeUTF(faceId(2).localHex); out.writeUTF(ada.value)
+                none(2) // same person, not one person
+                out.writeInt(0) // names
+                none(1) // hidden
+            }
+        }.toByteArray()
+        assertEquals(delta, PeopleUndoJournal.decode(stored))
+        assertTrue("and that is still what is written without a split",
+            stored.contentEquals(PeopleUndoJournal.encode(delta)))
+        assertEquals(original.clusters.reviews, requireNotNull(PeopleUndoJournal.restore(
+            apply(original, action), PeopleUndoJournal.decode(stored))).clusters.reviews)
+    }
+
+    @Test fun theSplitFormatRoundTripsAndABrokenOneIsRefused() {
+        val delta = PeopleUndoDelta(PeopleUndoMapDelta.NONE,
+            PeopleUndoSetDelta(emptySet(), setOf("a" to "b")), PeopleUndoSetDelta(emptySet(), emptySet()),
+            PeopleUndoSetDelta(emptySet(), emptySet()), PeopleUndoSetDelta(setOf("a" to "f"), emptySet()),
+            PeopleUndoMapDelta.NONE, PeopleUndoSetDelta(emptySet(), emptySet()),
+            placed = PeopleUndoMapDelta(mapOf("a" to null, "b" to "p"), mapOf("a" to "", "b" to null)),
+            groups = PeopleUndoMapDelta(mapOf("a" to "a"), mapOf("a" to "b")), covers = mapOf("p" to "a"))
+        val encoded = PeopleUndoJournal.encode(delta)
+        assertEquals(2, encoded[3].toInt())
+        assertEquals(delta, PeopleUndoJournal.decode(encoded))
+        for (broken in listOf(encoded.copyOf(encoded.size - 1), encoded + 0,
+            encoded.copyOf().apply { this[3] = 3 })) {
+            assertTrue(runCatching { PeopleUndoJournal.decode(broken) }.exceptionOrNull()
+                is IllegalArgumentException)
+        }
+    }
 }

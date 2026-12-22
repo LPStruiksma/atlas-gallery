@@ -14,6 +14,10 @@ import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeople.cluster.RejectedPerson
 import nl.atlas.gallery.featurepeople.cluster.UnknownFaceCluster
 import nl.atlas.gallery.featurepeople.cluster.withOnlyMixedGroupsChanged
+import nl.atlas.gallery.featurepeople.splitcommit.SplitCommit
+import nl.atlas.gallery.featurepeople.splitcommit.SplitCommitResult
+import nl.atlas.gallery.featurepeople.splitinput.SplitSubject
+import nl.atlas.gallery.featurepeople.splitplan.SplitAcceptanceSnapshot
 
 /**
  * Human-authored identity decisions only. FaceClusterer supplies UNKNOWN groups
@@ -206,6 +210,15 @@ sealed interface PeopleReviewAction {
      */
     data class MarkMixedSides(val sides: Set<PersonPageTarget>) : PeopleReviewAction
 
+    /**
+     * SPLIT-2A (#233): the owner accepted a split of [subject] into two or more
+     * people. [approval] is what they saw ([SplitCommit.approval]); it is
+     * checked and planned again on the live state. One change, one Undo.
+     */
+    data class AcceptSplit(
+        val subject: SplitSubject, val approval: SplitAcceptanceSnapshot
+    ) : PeopleReviewAction
+
     /** Hide a named person from People, or show them again (#551). */
     data class SetPersonHidden(val person: PersonKey, val hidden: Boolean) : PeopleReviewAction
 
@@ -257,6 +270,12 @@ private fun cannotJoin(
     facts: ClusterReviewFacts
 ): Boolean = facts.cannotLink.any { it.first in combined && it.second in combined }
 
+/** What [action] would change in [state], or the exact reason it is refused (#233). */
+fun prepareSplit(
+    state: PeopleClusterReviewState, action: PeopleReviewAction.AcceptSplit
+): SplitCommitResult = SplitCommit.prepare(state.clusters, state.names.keys,
+    state.sourceGeneration, action.subject, action.approval)
+
 /** No partial write: invalid, ambiguous, stale or contradictory actions return null. */
 fun reviewPeopleCluster(
     state: PeopleClusterReviewState,
@@ -274,6 +293,8 @@ fun reviewPeopleCluster(
     val rejected = prior.rejectedPeople.toMutableSet()
     val same = prior.sameUnknown.toMutableSet()
     val mixed = prior.mixedGroups.toMutableSet()
+    val placed = prior.placed.toMutableMap()
+    var approvedGroups = emptyList<List<NativeFaceObservationId>>()
     val names = state.names.toMutableMap()
     val hidden = state.hidden.toMutableSet()
 
@@ -319,6 +340,7 @@ fun reviewPeopleCluster(
             for ((f, p) in confirmed.toMap()) {
                 if (p == action.source) confirmed[f] = action.target
             }
+            for ((f, p) in prior.placed) if (p == action.source) placed[f] = action.target
             names.remove(action.source)
             // The merged person keeps the target's visibility (#551).
             hidden.remove(action.source)
@@ -415,6 +437,16 @@ fun reviewPeopleCluster(
             }
             if (mixed.size > ClusterReviewFacts.MAX_FACTS) return null
         }
+        is PeopleReviewAction.AcceptSplit -> {
+            val split = prepareSplit(state, action) as? SplitCommitResult.Ready ?: return null
+            for (release in split.plan.releaseConfirmations) confirmed.remove(release.observation)
+            rejected.addAll(split.rejections)
+            cannotLink.addAll(split.plan.newCannotLinks)
+            same.removeAll(split.droppedSameUnknown)
+            mixed.removeAll(split.retiredMixedGroups)
+            placed.putAll(split.placed)
+            approvedGroups = split.plan.unnamedGroups.map { it.members }
+        }
         is PeopleReviewAction.RenamePerson -> {
             val name = action.name.trim()
             if (action.person !in names || !validReviewedName(name) ||
@@ -430,10 +462,13 @@ fun reviewPeopleCluster(
     }
     if (confirmed.size > ClusterReviewFacts.MAX_FACTS ||
         rejected.size > ClusterReviewFacts.MAX_FACTS) return null
+    // A later answer about a face ends where a split left it (#233).
+    placed.entries.removeAll { (face, person) -> face in confirmed || person != null &&
+        (person !in names || RejectedPerson(face, person) in rejected) }
     val newFacts = ClusterReviewFacts(
         confirmed = confirmed.toMap(), cannotLink = cannotLink.toSet(),
         rejectedPeople = rejected.toSet(), sameUnknown = same.toSet(),
-        mixedGroups = mixed.toSet()
+        mixedGroups = mixed.toSet(), placed = placed.toMap()
     )
     if (newFacts == prior && names == state.names && hidden == state.hidden) return null
     val updated = when {
@@ -446,7 +481,8 @@ fun reviewPeopleCluster(
         // by FaceClusterer and may never be silently relabelled. Marked groups
         // keep their mark through it unless they changed substantially.
         else -> MixedGroupMarks.carry(state.clusters,
-            FaceClusterer.update(state.clusters, reviews = newFacts))
+            FaceClusterer.update(state.clusters, reviews = newFacts,
+                approvedUnknownGroups = approvedGroups))
     }
     return state.copy(clusters = updated, names = names.toMap(), hidden = hidden.toSet(),
         undoHistory = state.undoHistory +

@@ -99,15 +99,21 @@ object PeopleReviewRecords {
         /** #580 "same person" answers for two unnamed groups, stored ordered (a < b). */
         val sameUnknown: Set<Pair<String, String>> = emptySet(),
         /** HUB-1A (#210) "not one person" groups: anchor face uid to membership fingerprint. */
-        val mixedGroups: Set<Pair<String, String>> = emptySet()
+        val mixedGroups: Set<Pair<String, String>> = emptySet(),
+        /** SPLIT-2A (#233): face uid to the person an accepted split left it with, or [NOBODY]. */
+        val placed: Map<String, String> = emptyMap()
     )
+
+    /** [Rows.placed] for a face in an unnamed group of its own; never a valid person key. */
+    const val NOBODY = ""
 
     fun rows(facts: ClusterReviewFacts): Rows = Rows(
         confirmed = facts.confirmed.entries.associate { (f, p) -> f.localHex to p.value },
         cannotLink = facts.cannotLink.mapTo(HashSet()) { it.first.localHex to it.second.localHex },
         rejected = facts.rejectedPeople.mapTo(HashSet()) { it.observation.localHex to it.person.value },
         sameUnknown = facts.sameUnknown.mapTo(HashSet()) { it.first.localHex to it.second.localHex },
-        mixedGroups = facts.mixedGroups.mapTo(HashSet()) { it.anchor.localHex to it.fingerprint }
+        mixedGroups = facts.mixedGroups.mapTo(HashSet()) { it.anchor.localHex to it.fingerprint },
+        placed = facts.placed.entries.associate { (f, p) -> f.localHex to (p?.value ?: NOBODY) }
     )
 
     fun facts(rows: Rows): ClusterReviewFacts = ClusterReviewFacts(
@@ -125,6 +131,9 @@ object PeopleReviewRecords {
         },
         mixedGroups = rows.mixedGroups.mapTo(HashSet()) { (anchor, fingerprint) ->
             MixedGroup(NativeFaceObservationId(anchor), fingerprint)
+        },
+        placed = rows.placed.entries.associate { (f, p) ->
+            NativeFaceObservationId(f) to if (p == NOBODY) null else PersonKey(p)
         }
     )
 

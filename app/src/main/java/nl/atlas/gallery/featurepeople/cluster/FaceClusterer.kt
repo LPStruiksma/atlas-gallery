@@ -94,11 +94,18 @@ class FaceClusterState internal constructor(
  */
 object FaceClusterer {
 
+    /**
+     * [approvedUnknownGroups] (SPLIT-2A, #233): unnamed groups a human approved
+     * in this review. Each becomes exactly one unknown cluster with exactly
+     * those faces, however alike the groups are, and this update unions no
+     * clusters on similarity. Their cannot-link facts keep them apart after it.
+     */
     fun update(
         state: FaceClusterState,
         add: Collection<FaceEmbedding> = emptyList(),
         remove: Collection<NativeFaceObservationId> = emptyList(),
-        reviews: ClusterReviewFacts = state.reviews
+        reviews: ClusterReviewFacts = state.reviews,
+        approvedUnknownGroups: List<List<NativeFaceObservationId>> = emptyList()
     ): FaceClusterState {
         val removeSet = remove.toHashSet()
         val faces = HashMap(state.faces)
@@ -122,18 +129,27 @@ object FaceClusterer {
             state.policy.personMatchFloor <= 0f -> emptyMap()
             reviews === state.reviews &&
                 removeSet.none { it in reviews.confirmed || it in state.matched } &&
-                add.none { it.observation in reviews.confirmed } ->
+                add.none { it.observation in reviews.confirmed || it.observation in reviews.placed } ->
                 PersonMatcher.extend(state.matched, faces, add.map { it.observation },
                     reviews, state.dimension, state.policy)
             else -> PersonMatcher.all(faces, reviews, state.dimension, state.policy)
         }
 
         val work = Work(state.dimension, faces, reviews, state.policy)
+        val approved = HashSet<NativeFaceObservationId>()
+        for (group in approvedUnknownGroups) {
+            require(group.isNotEmpty() && group.all {
+                it in faces && it !in reviews.confirmed && it !in matched && approved.add(it)
+            }) { "An approved unknown group is empty, overlaps another or holds a named face" }
+            require(!work.containsCannotLinkPair(group)) {
+                "An approved unknown group holds two faces that are not the same person"
+            }
+        }
 
         // Carry surviving unknown clusters over, applying removals and reviews.
         for (cluster in state.unknownClusters) {
             val kept = cluster.members.filter {
-                it in faces && it !in reviews.confirmed && it !in matched
+                it in faces && it !in reviews.confirmed && it !in matched && it !in approved
             }
             if (kept.isEmpty()) continue
             if (work.containsCannotLinkPair(kept)) continue // dissolved: re-placed below
@@ -143,9 +159,12 @@ object FaceClusterer {
         // Everything unknown and not yet in a cluster: new faces, dissolved
         // clusters, and faces whose confirmation was undone.
         val toPlace = faces.keys
-            .filter { it !in reviews.confirmed && it !in matched && !work.isPlaced(it) }
+            .filter { it !in reviews.confirmed && it !in matched && it !in approved &&
+                !work.isPlaced(it) }
             .sortedBy { it.localHex }
         for (face in toPlace) work.place(faces.getValue(face), state.policy)
+        // After placement, so no other face joins an approved group here.
+        for (group in approvedUnknownGroups) work.newCluster(group, dirty = false)
         // #580 human "same person" answers, in a fixed order, before the
         // automatic unions (which then see the joined clusters).
         if (reviews.sameUnknown.isNotEmpty()) {
@@ -154,7 +173,7 @@ object FaceClusterer {
                 work.link(pair.first, pair.second)
             }
         }
-        work.mergeDirty(state.policy)
+        if (approvedUnknownGroups.isEmpty()) work.mergeDirty(state.policy)
 
         return FaceClusterState(state.modelVersion, state.dimension, state.policy,
             faces, work.export(state.policy), reviews, matched)

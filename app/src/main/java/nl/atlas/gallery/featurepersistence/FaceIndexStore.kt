@@ -221,6 +221,8 @@ class FaceIndexStore(
         const val PEOPLE_HOME_MAX_GROUPS = 500
         /** `pending` of a split publication: due at once, whatever the cadence. */
         internal const val PUBLICATION_CONTINUES = 1_000_000_000
+        /** #233: bytes of the People Undo journal read into one cursor row. */
+        internal const val UNDO_READ_BYTES = 512 * 1024
         // Limits runaway/corrupt clients without penalizing a 150k gallery.
         const val MAX_CATALOG_MEDIA = 500_000
         const val CO_OCCURRENCE_MAX_MOMENTS = 260_000
@@ -376,6 +378,7 @@ class FaceIndexStore(
         createClusterPolicyTable(db)
         createSameUnknownTable(db)
         createMixedGroupTable(db)
+        createSplitPlacedTable(db)
         createReviewTallyTable(db)
         createPeopleUndoTable(db)
         createPeopleMatchedTable(db)
@@ -676,6 +679,7 @@ class FaceIndexStore(
             ON people_cannot_link(face_b)""")
         createSameUnknownTable(db)
         createMixedGroupTable(db)
+        createSplitPlacedTable(db)
         createReviewTallyTable(db)
         createPeopleMatchedTable(db)
         db.execSQL("""CREATE TABLE IF NOT EXISTS people_rejected(
@@ -891,6 +895,12 @@ class FaceIndexStore(
         }
     }
 
+    /** Person key to the chosen cover face, as stored. */
+    private fun coverChoices(db: SQLiteDatabase): Map<String, String> =
+        db.rawQuery("SELECT person_key,face_uid FROM people_cover_override", null).use { c ->
+            buildMap { while (c.moveToNext()) put(c.getString(0), c.getString(1)) }
+        }
+
     /** Grant-gated current selection. A missing or removed face is automatic. */
     fun personCoverOverride(epoch: String, person: PersonKey): String? =
         authorizedEmbeddingRead(epoch, null) { db, version ->
@@ -972,6 +982,20 @@ class FaceIndexStore(
             fingerprint TEXT NOT NULL CHECK(length(fingerprint)=64
                 AND fingerprint NOT GLOB '*[^0-9a-f]*'),
             PRIMARY KEY(anchor_uid, fingerprint))""")
+    }
+
+    /**
+     * SPLIT-2A (#233): where an accepted split left a face nobody confirmed
+     * ([ClusterReviewFacts.placed]): the person it stays shown with, or
+     * [PeopleReviewRecords.NOBODY]. Without it a split would not survive the
+     * next publication, because `people_matched` is worked out anew each time.
+     * Additive and created on open like `people_mixed_group`, without a
+     * [SCHEMA_VERSION] bump; an older build ignores the table.
+     */
+    private fun createSplitPlacedTable(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS people_split_placed(
+            face_uid TEXT PRIMARY KEY NOT NULL REFERENCES embeddings(face_uid) ON DELETE CASCADE,
+            person_key TEXT NOT NULL CHECK(length(person_key) <= 256))""")
     }
 
     /**
@@ -1121,7 +1145,7 @@ class FaceIndexStore(
         authorizedEmbeddingRead(epoch, null) { db, _ ->
             if (!servable(db)) return@authorizedEmbeddingRead null
             val generation = PeopleReviewRecords.generation(reviewRevision(db))
-            db.rawQuery("""SELECT epoch,generation,operation_id,operation,delta,
+            db.rawQuery("""SELECT epoch,generation,operation_id,operation,length(delta),
                 tally_kind,tally_faces FROM people_undo_journal WHERE singleton=1""", null)
                 .use { cursor ->
                     if (!cursor.moveToFirst() || cursor.getString(0) != epoch ||
@@ -1131,9 +1155,29 @@ class FaceIndexStore(
                             ?: throw IllegalStateException("Unknown People Undo tally kind: " + cursor.getString(5))
                     val tally = kind?.let { ReviewTally(it, cursor.getInt(6)) }
                     StoredPeopleUndo(PeopleUndoToken(epoch, generation, cursor.getString(2)),
-                        cursor.getString(3), PeopleUndoJournal.decode(cursor.getBlob(4)), tally)
+                        cursor.getString(3), PeopleUndoJournal.decode(undoBytes(db, cursor.getInt(4))), tally)
                 }
         }
+
+    /**
+     * The journal's bytes in parts: a cursor row holds at most 2 MB, and the
+     * Undo of a split of many thousand faces is larger than that (#233).
+     */
+    private fun undoBytes(db: SQLiteDatabase, length: Int): ByteArray {
+        val bytes = ByteArray(length)
+        var at = 0
+        while (at < length) {
+            val part = db.rawQuery("""SELECT substr(delta,${at + 1},$UNDO_READ_BYTES)
+                FROM people_undo_journal WHERE singleton=1""", null).use {
+                check(it.moveToFirst()) { "People Undo journal disappeared while it was read" }
+                it.getBlob(0)
+            }
+            check(part.isNotEmpty()) { "People Undo journal ended at $at of $length bytes" }
+            part.copyInto(bytes, at)
+            at += part.size
+        }
+        return bytes
+    }
 
     /** The next commit replaces the only journal row, atomically with the write. */
     private fun persistPeopleUndo(db: SQLiteDatabase, epoch: String, generation: String,
@@ -1978,13 +2022,14 @@ class FaceIndexStore(
             pairs("SELECT face_a,face_b FROM people_cannot_link"),
             pairs("SELECT face_uid,person_key FROM people_rejected"),
             pairs("SELECT face_a,face_b FROM people_same_unknown"),
-            pairs("SELECT anchor_uid,fingerprint FROM people_mixed_group"))
+            pairs("SELECT anchor_uid,fingerprint FROM people_mixed_group"),
+            pairs("SELECT face_uid,person_key FROM people_split_placed").toMap())
     }
     private fun reviewFacts(db: SQLiteDatabase): ClusterReviewFacts {
         val rows = reviewRows(db)
         return if (rows.confirmed.isEmpty() && rows.cannotLink.isEmpty() &&
             rows.rejected.isEmpty() && rows.sameUnknown.isEmpty() &&
-            rows.mixedGroups.isEmpty())
+            rows.mixedGroups.isEmpty() && rows.placed.isEmpty())
             ClusterReviewFacts.NONE else PeopleReviewRecords.facts(rows)
     }
     private fun personNames(db: SQLiteDatabase): Map<PersonKey, String> {
@@ -2828,7 +2873,8 @@ class FaceIndexStore(
      * that differ are written; every table is read back before commit.
      * [tally] (#580) is counted in the same transaction, so a refused or
      * rolled-back commit counts nothing; an undo also takes the undone tap
-     * off its kind.
+     * off its kind. With [pendingUndo] the chosen covers this commit drops are
+     * added to the Undo journal; an Undo hands them back as [restoredCovers].
      */
     fun commitPeopleReview(
         epoch: String, expectedGeneration: String,
@@ -2836,7 +2882,8 @@ class FaceIndexStore(
         hidden: Set<PersonKey> = emptySet(),
         tally: ReviewTally? = null,
         pendingUndo: PendingPeopleUndo? = null,
-        requiredUndoId: String? = null
+        requiredUndoId: String? = null,
+        restoredCovers: Map<String, String> = emptyMap()
     ): String? {
         require(requiredUndoId == null || pendingUndo == null) {
             "Undo cannot create another Undo token"
@@ -2879,6 +2926,8 @@ class FaceIndexStore(
                 PeopleReviewRecords.setDelta(old.sameUnknown, newRows.sameUnknown))
             pairDelta("people_mixed_group", "anchor_uid", "fingerprint",
                 PeopleReviewRecords.setDelta(old.mixedGroups, newRows.mixedGroups))
+            pairDelta("people_split_placed", "face_uid", "person_key",
+                PeopleReviewRecords.mapDelta(old.placed, newRows.placed))
             pairDelta("people_names", "person_key", "name", PeopleReviewRecords.mapDelta(
                 personNames(db).entries.associate { it.key.value to it.value }, nameRows))
             val hiddenDelta = PeopleReviewRecords.setDelta(hiddenPeople(db), hiddenRows)
@@ -2906,6 +2955,10 @@ class FaceIndexStore(
                 arrayOf<Any>(membership.size))
             bumpReviewRevision(db, revision)
             refreshPeopleHome(db, clusters.modelVersion)
+            // Only a face that is that person's again is accepted as its cover.
+            for ((person, uid) in restoredCovers)
+                storePersonCover(db, clusters.modelVersion, person, uid)
+            val chosenCovers = if (pendingUndo == null) emptyMap() else coverChoices(db)
             reconcilePersonCovers(db, clusters.modelVersion, pruneMissing = true)
             markMatchedCurrent(db)
             if (tally != null) {
@@ -2921,6 +2974,10 @@ class FaceIndexStore(
                 }
             }
             val committedGeneration = PeopleReviewRecords.generation(revision + 1)
+            @Suppress("NAME_SHADOWING")
+            val pendingUndo = pendingUndo?.let {
+                it.copy(delta = it.delta.copy(covers = chosenCovers - coverChoices(db).keys))
+            }
             persistPeopleUndo(db, epoch, committedGeneration, pendingUndo)
             invalidatePublicationSeed()
             committedGeneration
