@@ -2,3 +2,4 @@
 # Two renders at S24+ size: the Photos grid at the start and the Stories grid after closing a story.
 acceptance-daily-grid
 acceptance-daily-story-close
+# J-M1 (#2178) writes acceptance-m1-journey.jsonl and logs ATLAS_DIAG results without required renders.

@@ -1,0 +1,141 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="856" viewBox="0 0 1080 856" font-family="Inter, Arial, sans-serif">
+<title>Editorial details sheet visible, portrait-gesture, light, font 200%, long</title>
+<rect width="1080" height="856" fill="#FFFFFF"/>
+<g transform="translate(12,12)">
+<rect width="384" height="832" fill="#000"/>
+<g transform="translate(0.0,111.82)">
+<rect width="384.0" height="256.0" fill="#F5F7FF"/>
+<path d="M0 138.24 L69.12 71.68 L130.56 133.12 L215.04 51.2 L299.52 128.0 L384.0 79.36 V256.0 H0 Z" fill="#6D86B5"/>
+<rect y="148.48" width="384.0" height="107.52" fill="#8CC8E8"/>
+<circle cx="299.52" cy="56.32" r="17.92" fill="#FFD35A"/>
+<rect x="180.48" y="76.8" width="13.44" height="81.92" fill="#F6F0E8"/>
+<path d="M174.72 79.36 L193.92 79.36 L184.32 61.44 Z" fill="#C43A47"/>
+<path d="M84.48 174.08 l0 -40.96 l26.88 40.96 Z" fill="#FFF" opacity=".92"/>
+<path d="M261.12 174.08 l0 -40.96 l26.88 40.96 Z" fill="#FFF" opacity=".92"/>
+</g>
+<clipPath id="sc"><rect x="0.0" y="379.82" width="384.0" height="452.18" rx="24.0"/></clipPath>
+<g clip-path="url(#sc)"><rect x="0.0" y="379.82" width="384.0" height="476.18" fill="#FBFBF8"/>
+<line x1="0.0" y1="380.32" x2="384.0" y2="380.32" stroke="#E3E4EC" stroke-width="1"/>
+<g transform="translate(0,0.0)">
+<rect x="174.0" y="401.82" width="36" height="4" rx="2" fill="#5A5F7A"/>
+<text x="29.87" y="449.07" font-size="25.0" textLength="275.5" lengthAdjust="spacingAndGlyphs" fill="#2639C9">20 November 2026 at</text>
+<text x="29.87" y="481.07" font-size="25.0" textLength="72.5" lengthAdjust="spacingAndGlyphs" fill="#2639C9">14:32</text>
+<text x="29.87" y="529.93" font-size="41.6" textLength="120.64" lengthAdjust="spacingAndGlyphs" font-weight="700" fill="#0E1030">Sint-</text>
+<text x="29.87" y="576.73" font-size="41.6" textLength="313.66" lengthAdjust="spacingAndGlyphs" font-weight="700" fill="#0E1030">Michielsgest…</text>
+<text x="29.87" y="623.53" font-size="41.6" textLength="313.66" lengthAdjust="spacingAndGlyphs" font-weight="700" fill="#0E1030">Noord-Brabant</text>
+<rect x="29.87" y="652.22" width="48" height="48" rx="4" fill="#8A9BB5"/>
+<text x="53.87" y="682.22" text-anchor="middle" font-size="18" font-weight="600" fill="#FFF">C</text>
+<text x="29.87" y="724.62" font-size="24.0" textLength="111.36" lengthAdjust="spacingAndGlyphs" fill="#5A5F7A">Charlot…</text>
+<rect x="157.23" y="652.22" width="48" height="48" rx="4" fill="#B58A9B"/>
+<text x="181.23" y="682.22" text-anchor="middle" font-size="18" font-weight="600" fill="#FFF">B</text>
+<text x="157.23" y="724.62" font-size="24.0" textLength="55.68" lengthAdjust="spacingAndGlyphs" fill="#5A5F7A">Bram</text>
+<rect x="229.23" y="652.22" width="48" height="48" rx="4" fill="#9BB58A"/>
+<text x="253.23" y="682.22" text-anchor="middle" font-size="18" font-weight="600" fill="#FFF">S</text>
+<text x="229.23" y="724.62" font-size="24.0" textLength="111.36" lengthAdjust="spacingAndGlyphs" fill="#5A5F7A">Sanne v…</text>
+<rect x="42.87" y="769.22" width="22.0" height="22.0" rx="5" fill="none" stroke="#0E1030" stroke-width="1.6"/>
+<text x="89.87" y="790.02" font-size="28.0" fill="#0E1030">Share</text>
+<line x1="29.87" y1="807.72" x2="354.13" y2="807.72" stroke="#E3E4EC"/>
+<rect x="42.87" y="825.22" width="22.0" height="22.0" rx="5" fill="none" stroke="#0E1030" stroke-width="1.6"/>
+<text x="89.87" y="846.02" font-size="28.0" fill="#0E1030">Edit</text>
+<line x1="29.87" y1="863.72" x2="354.13" y2="863.72" stroke="#E3E4EC"/>
+<rect x="42.87" y="881.22" width="22.0" height="22.0" rx="5" fill="none" stroke="#0E1030" stroke-width="1.6"/>
+<text x="89.87" y="902.02" font-size="28.0" fill="#0E1030">Add to album</text>
+<line x1="29.87" y1="919.72" x2="354.13" y2="919.72" stroke="#E3E4EC"/>
+<rect x="42.87" y="937.22" width="22.0" height="22.0" rx="5" fill="none" stroke="#0E1030" stroke-width="1.6"/>
+<text x="89.87" y="958.02" font-size="28.0" fill="#0E1030">Delete</text>
+<line x1="29.87" y1="975.72" x2="354.13" y2="975.72" stroke="#E3E4EC"/>
+<circle cx="46.87" cy="1004.22" r="2.2" fill="#0E1030"/>
+<circle cx="53.87" cy="1004.22" r="2.2" fill="#0E1030"/>
+<circle cx="60.87" cy="1004.22" r="2.2" fill="#0E1030"/>
+<text x="89.87" y="1014.02" font-size="28.0" fill="#0E1030">More</text>
+<line x1="29.87" y1="1031.72" x2="354.13" y2="1031.72" stroke="#E3E4EC"/>
+<text x="29.87" y="1072.02" font-size="28.0" textLength="227.36" lengthAdjust="spacingAndGlyphs" font-weight="600" fill="#5A5F7A">More from this</text>
+<text x="29.87" y="1112.02" font-size="28.0" textLength="113.68" lengthAdjust="spacingAndGlyphs" font-weight="600" fill="#5A5F7A">evening</text>
+<g transform="translate(29.87,1136.22)"><clipPath id="sct0"><rect width="72" height="72" rx="4"/></clipPath><g clip-path="url(#sct0)"><g transform="translate(0,0)">
+<rect width="216" height="72" fill="#101A33"/>
+<path d="M0 38.88 L38.88 20.16 L73.44 37.44 L120.96 14.4 L168.48 36.0 L216 22.32 V72 H0 Z" fill="#26375C"/>
+<rect y="41.76" width="216" height="30.24" fill="#122943"/>
+<circle cx="168.48" cy="15.84" r="5.04" fill="#FFD35A"/>
+<rect x="101.52" y="21.6" width="7.56" height="23.04" fill="#F6F0E8"/>
+<path d="M98.28 22.32 L109.08 22.32 L103.68 17.28 Z" fill="#C43A47"/>
+<path d="M47.52 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+<path d="M146.88 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+</g></g></g>
+<g transform="translate(109.87,1136.22)"><clipPath id="sct1"><rect width="72" height="72" rx="4"/></clipPath><g clip-path="url(#sct1)"><g transform="translate(-40,0)">
+<rect width="216" height="72" fill="#F5F7FF"/>
+<path d="M0 38.88 L38.88 20.16 L73.44 37.44 L120.96 14.4 L168.48 36.0 L216 22.32 V72 H0 Z" fill="#6D86B5"/>
+<rect y="41.76" width="216" height="30.24" fill="#8CC8E8"/>
+<circle cx="168.48" cy="15.84" r="5.04" fill="#FFD35A"/>
+<rect x="101.52" y="21.6" width="7.56" height="23.04" fill="#F6F0E8"/>
+<path d="M98.28 22.32 L109.08 22.32 L103.68 17.28 Z" fill="#C43A47"/>
+<path d="M47.52 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+<path d="M146.88 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+</g></g></g>
+<g transform="translate(189.87,1136.22)"><clipPath id="sct2"><rect width="72" height="72" rx="4"/></clipPath><g clip-path="url(#sct2)"><g transform="translate(-80,0)">
+<rect width="216" height="72" fill="#101A33"/>
+<path d="M0 38.88 L38.88 20.16 L73.44 37.44 L120.96 14.4 L168.48 36.0 L216 22.32 V72 H0 Z" fill="#26375C"/>
+<rect y="41.76" width="216" height="30.24" fill="#122943"/>
+<circle cx="168.48" cy="15.84" r="5.04" fill="#FFD35A"/>
+<rect x="101.52" y="21.6" width="7.56" height="23.04" fill="#F6F0E8"/>
+<path d="M98.28 22.32 L109.08 22.32 L103.68 17.28 Z" fill="#C43A47"/>
+<path d="M47.52 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+<path d="M146.88 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+</g></g></g>
+</g></g>
+<linearGradient id="scf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FBFBF8" stop-opacity="0"/><stop offset="1" stop-color="#FBFBF8" stop-opacity="1"/></linearGradient>
+<rect x="0.0" y="760.0" width="384.0" height="72.0" fill="url(#scf)"/>
+<rect x="41.87" y="63.82" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
+<rect x="206.13" y="63.82" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
+<rect x="50.87" y="72.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="215.13" y="72.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="263.13" y="72.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="311.13" y="72.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<circle cx="19.87" cy="435.82" r="7" fill="#FFD60A" stroke="#000" stroke-width="0.8"/><text x="19.87" y="439.32" text-anchor="middle" font-size="10" font-weight="700" fill="#000">3</text>
+<circle cx="19.87" cy="503.82" r="7" fill="#FFD60A" stroke="#000" stroke-width="0.8"/><text x="19.87" y="507.32" text-anchor="middle" font-size="10" font-weight="700" fill="#000">4</text>
+<circle cx="19.87" cy="660.22" r="7" fill="#FFD60A" stroke="#000" stroke-width="0.8"/><text x="19.87" y="663.72" text-anchor="middle" font-size="10" font-weight="700" fill="#000">5</text>
+<circle cx="19.87" cy="760.22" r="7" fill="#FFD60A" stroke="#000" stroke-width="0.8"/><text x="19.87" y="763.72" text-anchor="middle" font-size="10" font-weight="700" fill="#000">6</text>
+<circle cx="41.87" cy="63.82" r="7" fill="#FFD60A" stroke="#000" stroke-width="0.8"/><text x="41.87" y="67.32" text-anchor="middle" font-size="10" font-weight="700" fill="#000">1</text>
+<circle cx="154.0" cy="387.82" r="7" fill="#FFD60A" stroke="#000" stroke-width="0.8"/><text x="154.0" y="391.32" text-anchor="middle" font-size="10" font-weight="700" fill="#000">2</text>
+<rect width="384" height="832" fill="none" stroke="#FF2D55" stroke-width="1"/></g>
+<text x="412.0" y="28.0" font-size="11.5" font-weight="700" fill="#2639C9">portrait-gesture 384×832 dp · sheet visible · font 200% · data &quot;long&quot;</text>
+<text x="412.0" y="44.5" font-size="10.5" font-weight="400" fill="#111318">MEASURED insets [0.0, 44.44, 0.0, 24.18] · envelope (COMPUTED) [29.87, 55.82, 29.87, 32.0]</text>
+<text x="412.0" y="58.0" font-size="10.5" font-weight="400" fill="#111318">PROPOSED photo 0.0,111.8 → 384.0,367.8 (384.0×256.0) (3:2, below the top row: chrome covers 0% of it)</text>
+<text x="412.0" y="71.5" font-size="10.5" font-weight="400" fill="#111318">PROPOSED sheet 0.0,379.8 → 384.0,832.0 (384.0×452.2) · radius 24 · ground per theme</text>
+<text x="412.0" y="85.0" font-size="10.5" font-weight="400" fill="#111318">ESTIMATED content height 868 dp · scroll extent 416 dp (sheet scrolls; fade at the reachable edge)</text>
+<text x="412.0" y="98.5" font-size="11.5" font-weight="700" fill="#2639C9">Numbered parts (top to bottom)</text>
+<text x="412.0" y="115.0" font-size="10.5" font-weight="400" fill="#111318">1 Back 48 dp · top group (conditional, fixture) · 2 handle = &quot;Hide details&quot; button, hit 144.0,379.8 → 240.0,427.8 (96.0×48.0)</text>
+<text x="412.0" y="128.5" font-size="10.5" font-weight="400" fill="#111318">3 date and time 12.5 sp × 2 brand-text: 20 November 2026 at 14:32</text>
+<text x="412.0" y="142.0" font-size="10.5" font-weight="400" fill="#111318">4 headline 32 sp × 1.3 (capped at 1.3), 3 line(s), from place</text>
+<text x="412.0" y="155.5" font-size="10.5" font-weight="400" fill="#111318">5 people: Charlotte-Marie, Bram, Sanne van der Heijden · 48 dp portrait + name; 64–128 dp cells</text>
+<text x="412.0" y="169.0" font-size="10.5" font-weight="400" fill="#111318">6 actions (named-list) in MediaActionSet order: Share · Edit · Add to album · Delete · More</text>
+<text x="412.0" y="182.5" font-size="10.5" font-weight="400" fill="#111318">   photo context; video swaps Edit for Save frame. More opens Favourite, Find similar, Details.</text>
+<text x="412.0" y="196.0" font-size="10.5" font-weight="400" fill="#111318">   Each cell ≥ 48 dp; More is always present and has the accessible name &quot;More&quot;.</text>
+<text x="412.0" y="209.5" font-size="10.5" font-weight="400" fill="#111318">7 More from this evening: 3 real neighbours, 72 dp tiles (only when the library has them)</text>
+<text x="412.0" y="223.0" font-size="11.5" font-weight="700" fill="#2639C9">Checks (COMPUTED, hits reachable above the bottom gesture edge)</text>
+<text x="412.0" y="239.5" font-size="10.5" font-weight="400" fill="#111318">hits ≥ 48 dp: ✓ · outside envelope: none · system zones: none</text>
+<text x="412.0" y="253.0" font-size="10.5" font-weight="400" fill="#111318">collisions: none · over cutout: none · below reach until scrolled: 8</text>
+<text x="412.0" y="266.5" font-size="10.5" font-weight="400" fill="#111318">   action-share, action-edit, action-add-to-album …</text>
+<text x="412.0" y="280.0" font-size="10.5" font-weight="400" fill="#111318"></text>
+<text x="412.0" y="293.5" font-size="11.5" font-weight="700" fill="#2639C9">Gesture arbitration (PROPOSED; highest first)</text>
+<text x="412.0" y="310.0" font-size="10.5" font-weight="400" fill="#111318">1 System zones: side back, bottom home, top shade always win; nothing here asks for an exclusion.</text>
+<text x="412.0" y="323.5" font-size="10.5" font-weight="400" fill="#111318">2 Seek drag (video, full screen): consumes the drag; never moves the sheet or pager.</text>
+<text x="412.0" y="337.0" font-size="10.5" font-weight="400" fill="#111318">3 Filmstrip drag/tap (full screen): scrubs; never toggles chrome.</text>
+<text x="412.0" y="350.5" font-size="10.5" font-weight="400" fill="#111318">4 Buttons ≥ 48 dp: press that slides off cancels.</text>
+<text x="412.0" y="364.0" font-size="10.5" font-weight="400" fill="#111318">5 Sheet scroll: vertical drag inside the sheet scrolls it; at the top edge it does not dismiss.</text>
+<text x="412.0" y="377.5" font-size="10.5" font-weight="400" fill="#111318">6 Handle: drag down or tap = hide details (button twin of the photo drag).</text>
+<text x="412.0" y="391.0" font-size="10.5" font-weight="400" fill="#111318">7 Photo (sheet visible): drag up hides the sheet; horizontal swipe = pager; pinch zoom; single tap</text>
+<text x="412.0" y="404.5" font-size="10.5" font-weight="400" fill="#111318">   toggles the top row only (sheet is not chrome). Photo (full screen): tap toggles all chrome;</text>
+<text x="412.0" y="418.0" font-size="10.5" font-weight="400" fill="#111318">   swipe up shows details; swipe down closes the viewer (unzoomed). OPEN for preflight: one</text>
+<text x="412.0" y="431.5" font-size="10.5" font-weight="400" fill="#111318">   direction means hide in one state and show in the other; the Details button is the unambiguous twin.</text>
+<text x="412.0" y="445.0" font-size="10.5" font-weight="400" fill="#111318"></text>
+<text x="412.0" y="458.5" font-size="11.5" font-weight="700" fill="#2639C9">Reduced motion (system Remove animations / animator scale 0)</text>
+<text x="412.0" y="475.0" font-size="10.5" font-weight="400" fill="#111318">Sheet follows the finger during the drag (direct manipulation, not animation). On release it snaps</text>
+<text x="412.0" y="488.5" font-size="10.5" font-weight="400" fill="#111318">in 0 ms instead of the 200 ms Lift slide; photo resize and slab appearance are a 100 ms crossfade or</text>
+<text x="412.0" y="502.0" font-size="10.5" font-weight="400" fill="#111318">instant; no parallax or overshoot. Chrome toggle fade 200 ms → 0 ms. TalkBack announces</text>
+<text x="412.0" y="515.5" font-size="10.5" font-weight="400" fill="#111318">&quot;Details hidden&quot; / &quot;Details shown&quot; either way. Same end states, same hit rects.</text>
+<text x="412.0" y="529.0" font-size="10.5" font-weight="400" fill="#111318"></text>
+<text x="412.0" y="542.5" font-size="10.5" font-weight="400" fill="#111318">Tags: PROPOSED = target metric from this generator; ESTIMATED = text width at</text>
+<text x="412.0" y="556.0" font-size="10.5" font-weight="400" fill="#111318">0.58 em (re-measure on the build PR); MEASURED = inset or cutout copied from a</text>
+<text x="412.0" y="569.5" font-size="10.5" font-weight="400" fill="#111318">runtime frame of the CURRENT viewer; COMPUTED = derived here. Nothing on this</text>
+<text x="412.0" y="583.0" font-size="10.5" font-weight="400" fill="#111318">board is a runtime capture of the target.</text>
+</svg>
