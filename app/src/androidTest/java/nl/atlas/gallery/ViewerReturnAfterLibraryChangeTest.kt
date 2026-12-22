@@ -123,15 +123,24 @@ class ViewerReturnAfterLibraryChangeTest {
         openOriginalRows()
         compose.onNode(hasTestTag(ORIGINAL_ROWS)).performScrollToIndex(4)
         compose.awaitWindowSettled()
-        val ids = vm().publishedInventory.value.items.map { it.id }.toSet()
-        val shown = tileTops().keys.filter { it in ids }
-        val opened = shown[(shown.size - 1) / 2]
+        // Leave a quarter of the last photo in view at the bottom, and open the one before it.
+        val grid = compose.onNode(hasTestTag(ORIGINAL_ROWS)).fetchSemanticsNode()
+        val (peeking, top) = tileTops().entries.last()
+        val quarter = compose.onNode(tileOf(peeking), useUnmergedTree = true).fetchSemanticsNode().size.height / 4
+        val delta = top - (grid.boundsInRoot.bottom - quarter)
+        compose.runOnIdle { check(grid.config[SemanticsActions.ScrollBy].action!!.invoke(0f, delta)) }
+        compose.awaitWindowSettled()
+        val shown = tileTops().keys.toList()
+        val opened = shown[shown.indexOf(peeking) - 1]
+        val inView = compose.onNode(tileOf(peeking), useUnmergedTree = true).fetchSemanticsNode()
+        assertTrue("less than half of photo $peeking before it is opened: ${tileTops()}",
+            inView.boundsInRoot.height * 2 < inView.size.height)
         compose.tap(tileOf(opened))
         compose.waitForNode(hasTestTag("atlas-photo-counter"))
         val start = viewerIndex()
         compose.onNodeWithTag("atlas-main-pager").performTouchInput { swipeLeft() }
         compose.awaitThat("the next photo is open") { viewerIndex() == start + 1 }
-        val next = shown[shown.indexOf(opened) + 1]
+        val next = peeking
         compose.onNodeWithTag("atlas-back").performClick()
         compose.awaitThat("at least half of photo $next after Back", timeoutMs = 20_000L) {
             compose.onAllNodes(tileOf(next), useUnmergedTree = true)

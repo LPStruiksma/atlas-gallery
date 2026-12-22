@@ -290,7 +290,9 @@ fun AtlasRatioGallery(
             val capturedAspect = currentAspect
             val capturedDate = if (dayOptions?.dayHeaderPx?.let { it > 0 } == true) dateOfCurrent else null
             val learnedNow = if (learnedGeneration == 0) emptyMap() else learned.toMap()
-            val leftMarks = if (plan == null) leftPlace[0]?.marksFor(items) else null
+            // Also on the list the rows left: the shapes learned from decoded previews went with
+            // them, so the same row number can hold other photos.
+            val leftMarks = if (plan == null) leftPlace[0]?.marks else null
             var leftAnchor: PlaceAnchor? = null
             val parentContext = coroutineContext
             val computed = withContext(Dispatchers.Default) {
@@ -391,9 +393,10 @@ fun AtlasRatioGallery(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("Arranging original proportions…", style = MaterialTheme.typography.bodyMedium)
             }
-        } else if (ready.rows.isEmpty()) {
-            // Async sorting briefly supplies an empty list. A mounted empty list
-            // would reset the scroll position to the top (as on the timeline).
+        } else if (ready.rows.isEmpty() && leftPlace[0] != null) {
+            // Async sorting briefly supplies an empty list. A mounted empty list resets the
+            // position to the top: right for an album or a search that opens on these rows,
+            // wrong for the photos that are about to come back.
             Box(Modifier.fillMaxSize())
         } else {
             // Observe only the active rows while pinching. The host checks the

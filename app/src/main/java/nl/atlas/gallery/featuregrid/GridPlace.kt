@@ -37,9 +37,14 @@ internal class GridPlace(
 internal object GridPlaces {
     private val places = WeakHashMap<Any, GridPlace>()
 
+    // An activity recreated under an open photo (a rotation) restores the same raw position in a
+    // new state object: the last place that left is then found by its scope, layout and position.
+    private var last: GridPlace? = null
+
     /** Called when the grid leaves; null forgets an older place (at the top, or nothing measured). */
     fun leave(state: Any, place: GridPlace?) {
-        if (place == null) places.remove(state) else places[state] = place
+        val older = if (place == null) places.remove(state) else places.put(state, place)
+        if (place != null) last = place else if (last === older) last = null
     }
 
     /**
@@ -47,11 +52,15 @@ internal object GridPlaces {
      * and layout, and nothing scrolled the state in the meantime (a reset to the
      * top for a new order or a newly opened album always wins).
      */
-    fun take(state: Any, scope: Any?, layout: Any?, firstIndex: Int, firstOffsetPx: Int): GridPlace? =
-        places.remove(state)?.takeIf {
+    fun take(state: Any, scope: Any?, layout: Any?, firstIndex: Int, firstOffsetPx: Int): GridPlace? {
+        val own = places.remove(state)
+        val place = (own ?: last)?.takeIf {
             scope != null && it.scope == scope && it.layout == layout &&
                 it.stillAt(firstIndex, firstOffsetPx) && it.marks.isNotEmpty()
         }
+        if (last === own || last === place) last = null
+        return place
+    }
 }
 
 /** How far from its old position the plain grid looks for a photo, in items, on the main thread. */

@@ -2793,6 +2793,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // VIEW-R1 (#1840): with the semantic route scope, it also admits the viewer's return.
     var viewerGrantAtOpen by remember { mutableStateOf(restoredViewer?.grants) }
     var viewerReturnScopeAtOpen by remember { mutableStateOf<String?>(null) }
+    // VIEW-R2 (#2241): the photo that was tapped, unlike one swiped to, was on screen.
+    val viewerOpenedUri = remember { arrayOfNulls<String>(1) }
     // ROT-1: keep the open viewer route in the Activity-retained ViewModel.
     SideEffect {
         val items = viewerItems
@@ -3662,7 +3664,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         // VIEW-R2 (#2241): as on the timeline, only seek when the photo the user
         // ended on is off screen; otherwise the rows stay where they were.
         if (pendingRatioReturn === request && found != null &&
-            !ratioListState.showsMediaOnceLaidOut(found) {
+            !ratioListState.showsMediaOnceLaidOut(found, opened = visible[found].uri == viewerOpenedUri[0]) {
                 ratioLayout.takeIf { ratioCatalog === visible && ratioEpoch == publishedGallery.epoch }
             } && pendingRatioReturn === request &&
             viewerReturnGrantLive(readGalleryMediaGrant(context)) &&
@@ -3895,6 +3897,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         viewerDetailsOpen = false
         viewerRoute = Any()
         viewerFocusedUri = uri
+        viewerOpenedUri[0] = uri
         hiddenViewer = hiddenMode
         viewerItems = items
         viewerAccessEpoch = publishedGallery.epoch

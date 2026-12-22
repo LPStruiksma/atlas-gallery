@@ -22,6 +22,7 @@ import kotlinx.coroutines.runBlocking
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.displayAspectRatioOrNull
 import nl.atlas.gallery.featuredesign.LocalAtlasHeaderCollapsed
+import nl.atlas.gallery.showsRow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -48,8 +49,9 @@ class GridPlaceJvmTest {
     private var epoch by mutableStateOf(1L)
     private var shown by mutableStateOf(true)
     private var keepPlaceFor by mutableStateOf<Any?>("grant")
-    private val gridState = LazyGridState()
-    private val listState = LazyListState()
+    private var aspectOf by mutableStateOf<(MediaRecord) -> Float?>({ it.displayAspectRatioOrNull() })
+    private var gridState by mutableStateOf(LazyGridState())
+    private var listState by mutableStateOf(LazyListState())
     private var arranged = -1
 
     /** Photos of one day, newest (highest id) first, as after a bulk import. */
@@ -84,7 +86,7 @@ class GridPlaceJvmTest {
                     // Every publication mounts the rows anew, as in the host.
                     Kind.ORIGINAL_ROWS -> key(epoch) {
                         AtlasRatioGallery(items,
-                            aspectRatioOf = { it.displayAspectRatioOrNull() }, onOpen = {},
+                            aspectRatioOf = aspectOf, onOpen = {},
                             state = listState, catalogueEpoch = epoch, keepPlaceFor = keepPlaceFor,
                             onLayoutReady = { arranged = it.mediaCount })
                     }
@@ -198,6 +200,61 @@ class GridPlaceJvmTest {
         assertEquals("first photo ${before.first().key}", before.first().value, after[before.first().key])
     }
 
+    /** An album or a search opens on the rows Pictures scrolled: nothing to put back, so its top. */
+    @Test fun originalRowsOpenAnAlbumAtItsTop() {
+        mount(Kind.ORIGINAL_ROWS)
+        awaitTiles("the first tiles")
+        compose.runOnIdle { runBlocking { listState.scrollToItem(15, 40) } }
+        assertTrue("scrolled away from the newest photo", 200L !in awaitTiles("tiles after the scroll"))
+        compose.runOnIdle { keepPlaceFor = null; items = emptyList(); epoch++ }
+        compose.waitUntil("the empty list is arranged", 10_000L) { compose.waitForIdle(); arranged == 0 }
+        compose.runOnIdle { publish(1L..90L) }
+        val album = awaitTiles("tiles of the album")
+        assertTrue("the album's newest photo must be on screen: ${album.keys}", 90L in album)
+    }
+
+    /** Shapes learned from decoded previews are gone after a photo: the same row number shows other photos. */
+    @Test fun originalRowsFindTheirPhotosWhenTheShapesInFrontChanged() {
+        val (before, after) = leaveAndReturn(Kind.ORIGINAL_ROWS) { seen ->
+            aspectOf = { if (it.id > seen.max()) 0.5f else it.displayAspectRatioOrNull() }
+        }
+        assertEquals("first photo ${before.first().key}", before.first().value, after[before.first().key])
+    }
+
+    /** A rotation under the open photo restores the raw position in a new state object. */
+    @Test fun aRecreatedScreenComesBackOnTheSamePhotos() {
+        val (before, after) = leaveAndReturn(Kind.TIMELINE) {
+            gridState = LazyGridState(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
+            publish(1L..237L)
+        }
+        assertEquals("first photo ${before.first().key}", before.first().value, after[before.first().key])
+    }
+
+    @Test fun recreatedOriginalRowsComeBackOnTheSamePhotos() {
+        val (before, after) = leaveAndReturn(Kind.ORIGINAL_ROWS) {
+            listState = LazyListState(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+            publish(1L..237L)
+        }
+        assertEquals("first photo ${before.first().key}", before.first().value, after[before.first().key])
+    }
+
+    /** A quarter of a row in view: enough for the photo that was tapped there, not for one swiped to. */
+    @Test fun theTappedPhotoCountsAsShownHoweverLittleOfItIsInView() {
+        mount(Kind.ORIGINAL_ROWS)
+        awaitTiles("the first tiles")
+        compose.runOnIdle { runBlocking { listState.scrollToItem(15, 40) } }
+        val last = compose.runOnIdle { listState.layoutInfo.visibleItemsInfo.last() }
+        compose.runOnIdle {
+            listState.dispatchRawDelta(
+                (last.offset + last.size / 4 - listState.layoutInfo.viewportEndOffset).toFloat())
+        }
+        compose.runOnIdle {
+            assertTrue("the tapped photo", listState.showsRow(last.index, 0, opened = true))
+            assertFalse("a photo swiped to", listState.showsRow(last.index, 0, opened = false))
+            assertFalse("a row that is not there", listState.showsRow(last.index + 1, 0, opened = true))
+        }
+    }
+
     @Test fun aTapThatGoesToTheTopWhileTheRowsAreBeingArrangedWins() {
         mount(Kind.TIMELINE)
         awaitTiles("the first tiles")
@@ -248,5 +305,15 @@ class GridPlaceJvmTest {
         assertEquals("the raw position is exact on the list it left", null, place?.marksFor(source))
         assertEquals(1, place?.marksFor(Any())?.size)
         assertEquals("taken once", null, GridPlaces.take(state, "grant", GridDensity.MEDIUM, 60, 40))
+        assertEquals("taken once, also by a new state object", null,
+            GridPlaces.take(Any(), "grant", GridDensity.MEDIUM, 60, 40))
+        leave()
+        assertEquals("another position is another grid", null,
+            GridPlaces.take(Any(), "grant", GridDensity.MEDIUM, 61, 40))
+        assertEquals("a recreated screen", 1,
+            GridPlaces.take(Any(), "grant", GridDensity.MEDIUM, 60, 40)?.marks?.size)
+        leave()
+        GridPlaces.leave(state, null)
+        assertEquals("forgotten by its own grid", null, GridPlaces.take(Any(), "grant", GridDensity.MEDIUM, 60, 40))
     }
 }
