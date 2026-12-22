@@ -403,7 +403,8 @@ private fun checkVisibleTiles(
  */
 private fun logScreenWithoutTile(compose: ComposeTestRule, step: Int) {
     val tree = try {
-        compose.onAllNodes(isRoot(), useUnmergedTree = true).printToString()
+        compose.onAllNodes(isRoot(), useUnmergedTree = true)
+            .printToString(maxDepth = Int.MAX_VALUE)
     } catch (error: AssertionError) {
         android.util.Log.e("ATLAS_RATIO_556", "could not print the screen", error)
         return
