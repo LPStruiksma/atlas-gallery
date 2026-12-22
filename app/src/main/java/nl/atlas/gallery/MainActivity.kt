@@ -228,6 +228,8 @@ import nl.atlas.gallery.featurecollections.AlbumNameCheck
 import nl.atlas.gallery.featureorganization.rekeyAlbumPreferences
 import nl.atlas.gallery.featureorganization.rememberFolderRenameAvailability
 import nl.atlas.gallery.featureorganization.rememberFolderRenameFlow
+import nl.atlas.gallery.featureorganization.rememberFolderTrash
+import nl.atlas.gallery.featureorganization.rememberFolderTrashOffer
 import nl.atlas.gallery.featureorganization.SelectionMoreAction
 import nl.atlas.gallery.featureorganization.HiddenUndoMessages
 import nl.atlas.gallery.featureorganization.HiddenUndoSnackbarHost
@@ -4754,6 +4756,21 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             insightsOpen = true
         }
     }
+    // #1854 Delete folder: Android's Trash dialog, then what the provider confirms.
+    val deleteFolder = rememberFolderTrash(selectionResults, hiddenKeys,
+        onResult = { folder, allTrashed ->
+            vm.refresh()
+            if (allTrashed && album == folder.relativePath && albumVolume == folder.volumeName) {
+                closeAlbumRoute()
+            }
+        },
+        onUndo = { uris -> undoTrash(uris, inViewer = false) },
+        onOpenTrash = {
+            if (album != null) closeAlbumRoute()
+            settingsOpen = false
+            tab = 1
+            trashOpen = true
+        })
     // A row opens the existing grid scoped to exactly what the row counted, largest first.
     fun openInsightsRow(row: InsightsRow) {
         // NAV-1: a row's grid replaces Settings → Insights on screen, but it is
@@ -6448,6 +6465,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     !it.relativePath.startsWith(INSIGHTS_ROUTE_PREFIX) && it.relativePath.endsWith('/')
             }?.let { AlbumBucketKey(it.volumeName, it.relativePath) }
             val renameFolderAvailability = rememberFolderRenameAvailability(renameFolderKey, hiddenKeys, publishedGallery.epoch)
+            val canDeleteFolder = rememberFolderTrashOffer(renameFolderKey, hiddenKeys, publishedGallery.epoch)
             val galleryHeader: @Composable () -> Unit = {
                 AtlasGalleryHeader(
                     title = when {
@@ -6541,7 +6559,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             openEmptyFolder?.let { emptyFolders.delete(it.key) }
                             closeAlbumRoute()
                             selectionResults.show("Folder deleted")
-                        }
+                        },
+                        canDeleteFolder = canDeleteFolder,
+                        onDeleteFolder = { renameFolderKey?.let(deleteFolder) }
                     ) else emptyList(),
                     actions = {
                         // ONE-2 (#1210): one icon opens the one View sheet.

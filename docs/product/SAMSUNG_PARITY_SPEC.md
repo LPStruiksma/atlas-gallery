@@ -61,6 +61,8 @@ Collections presents albums as Quiet Frame rows with strips of latest photos at 
 
 **Delivered (#1855, ALBUM-M1c):** Albums More offers *New folder* (Android 11+) next to New album. The empty folder is kept in Atlas's own list (volume + path under Pictures/; no file, no fake media), shows first among folders and in the Copy/Move to folder picker, survives relaunch, and becomes the real folder when the first item is copied or moved in, with no second card. Its page More offers Rename folder and Delete folder, which change only that list.
 
+**Delivered (#1854, ALBUM-M1b):** a folder page's More offers *Delete folder* on Android 11+ for a complete, non-system folder with no hidden items and at most 2,000 items. Android's own Trash dialog is the only confirmation. The result is counted from what Android reports as trashed, with Undo (the existing restore) and Open Trash. There is no permanent delete.
+
 **ALBUM-M1d (#1856, pending merge):** PR #1893 extends the existing Details Name row with single-file rename, retaining extension, MIME and MediaStore identity. Invalid names and same-folder duplicates are refused. Actual Android consent and provider outcome are checked; exact-head synthetic CI and rendered states still need independent verification before delivery.
 
 ## 4. People and Search entry points (PR 4)

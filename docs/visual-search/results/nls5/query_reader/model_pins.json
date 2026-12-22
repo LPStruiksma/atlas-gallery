@@ -1,0 +1,18 @@
+{
+  "unit": "NLS-5B", "issue": 1311,
+  "checked_on": "2026-12-21",
+  "candidate": "Qwen3-1.7B (Qwen/Qwen3-1.7B), Q8_0 GGUF conversion",
+  "checkpoint_repo": {"id": "Qwen/Qwen3-1.7B", "commit": "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e", "licence_metadata": "apache-2.0",
+                      "licence_file_sha256": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e", "licence_file_text": "Apache License, Version 2.0 (read)"},
+  "export": {"id": "Qwen/Qwen3-1.7B-GGUF", "commit": "90862c4b9d2787eaed51d12237eafdfe7c5f6077", "file": "Qwen3-1.7B-Q8_0.gguf", "bytes": 1834426016,
+             "sha256_published": "061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a",
+             "sha256_downloaded": "061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a",
+             "licence_metadata": "apache-2.0", "gated": false,
+             "licence_file_sha256": "5de36594c10839788a8c589443a8ef9d8b8d17c65a1b5807206ae037fc36c6bd", "licence_file_text": "Apache License, Version 2.0 (read)"},
+  "runtime": {"package": "llama-cpp-python", "version": "0.3.38", "licence_metadata": "MIT", "built_from_sdist_on_host": true,
+              "dependencies_seen": {"numpy": "2.5.5", "diskcache": "5.6.4", "Jinja2": "3.1.6", "typing_extensions": "4.16.0"}},
+  "not_attempted": {"smollm3": "Not run: one admitted candidate was enough for a first reader verdict; SmolLM3 (3B) stays unmeasured.",
+                    "note": "Licence files were read; this is an engineering screen, not legal clearance. No weights are committed."},
+  "host": {"python_cache_venv": "3.13.18", "cpus": 4, "ram_gib": 15, "disk_free_gib": 55,
+           "previous_codex_stop": "preflight.json (CONNECT tunnel failed, response 403 on huggingface.co); this host reaches huggingface.co (200), storage.googleapis.com and open-images-dataset.s3.amazonaws.com. cdn-lfs.hf.co still returned 403 but the model downloaded through the xet CDN redirect."}
+}
