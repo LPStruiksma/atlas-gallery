@@ -8,13 +8,14 @@ Made with Natural Earth. [Public domain terms](https://www.naturalearthdata.com/
 
 ## Desktop results
 
-Linux x86_64, CPython 3.14.4. Index bytes include the cell directory and labels. Times are milliseconds.
+Linux x86_64, CPython 3.14.4 and Kotlin 1.9.23 on OpenJDK 17.0.2. Index bytes include the cell directory and labels. Times are milliseconds.
 
 | Scope | Country / admin1 / admin2 features | Bytes | p50 | p95 | p99 | Peak RSS KiB |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| NL + BE | 2 / 26 / 0 | 182,559 | 0.305 | 1.172 | 1.943 | 24,016 |
-| Global | 258 / 4,596 / 3,224 | 18,582,527 | 0.554 | 2.008 | 3.014 | 25,764 |
-| Kotlin JVM | Execution pending | — | — | — | — | — |
+| Python NL + BE | 2 / 26 / 0 | 182,559 | 0.305 | 1.172 | 1.943 | 24,016 |
+| Python Global | 258 / 4,596 / 3,224 | 18,582,527 | 0.554 | 2.008 | 3.014 | 25,764 |
+| Kotlin JVM NL + BE | 2 / 26 / 0 | 182,559 | 0.006 | 0.038 | 0.053 | 68,912 |
+| Kotlin JVM Global | 258 / 4,596 / 3,224 | 18,582,527 | 0.012 | 0.045 | 0.072 | 84,460 |
 
 | Scope | NL town | Coast | Border | BE city | Label | Inherited | US admin2 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -44,7 +45,7 @@ for scope in NL,BE global; do
 done
 ```
 
-A failed expectation makes bench exit 1 after reporting all cases. JUnit always builds a synthetic hole/exclave index with the Python writer and checks the Kotlin reader. With the environment variables above it also checks each public result against Python before timing the same index. Agreement alone cannot establish geographic correctness. JVM peak RSS is the Linux test worker's VmHWM. Exact-head CI is pending. Latency and memory were **not measured on Android**.
+A failed expectation makes bench exit 1 after reporting all cases. JUnit always builds a synthetic hole/exclave index with the Python writer and checks the Kotlin reader. With the environment variables above it also checks each public result against Python before timing the same index. Agreement alone cannot establish geographic correctness. CI at `0d9e653` exercised only the synthetic fixture. Each desktop JUnit run used a fresh JVM and matched Python on all public probes (15 regional, 17 global), including the geographic errors. Linux VmHWM includes JVM startup, the synthetic benchmark and the public run. Latency and memory were **not measured on Android**.
 
 ## Raw output
 
@@ -116,7 +117,7 @@ Caused by:
     timed out awaiting tools/call after 300s
 ```
 
-The seat lacked a Python alias and pytest. The rerun used a temporary alias to Python 3.14.4 and upstream pytest 8.4.2, pluggy 1.6.0 and iniconfig 2.1.0 sources. No JVM or Gradle executable was installed.
+The initial seat lacked a Python alias and pytest. The rerun used a temporary alias to Python 3.14.4 and upstream pytest 8.4.2, pluggy 1.6.0 and iniconfig 2.1.0 sources. That seat had no JVM or Gradle executable.
 
 ```text
 $ python -m pytest tools/places_boundaries
@@ -127,8 +128,57 @@ $ gradle :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
 /bin/bash: line 1: gradle: command not found
 ```
 
+The fix round reran the boundary tests with the same Python environment.
+
+```text
+$ python -m pytest tools/places_boundaries
+============================= test session starts ==============================
+platform linux -- Python 3.14.4, pytest-8.4.2, pluggy-1.6.0
+rootdir: /home/autodev/codex-seat/work/atlas-gallery-2109-cx-aba05e25202f85ea01a9ffedb40ebc56
+plugins: typeguard-4.4.4
+collected 3 items
+
+tools/places_boundaries/test_places_boundaries.py ...                    [100%]
+
+============================== 3 passed in 0.15s ===============================
+```
+
+Gradle was unavailable and the SDK setup failed. The desktop run used JUnitCore directly on the unchanged test and the two files whose hashes appear above. The temporary OpenJDK runtime used unpacked JMODs with module hash checks disabled for the exploded modules. For replay with a standard JDK, set `j` to the JDK directory, put the Kotlin compiler distribution libraries, JUnit 4.13 and Hamcrest Core 1.3 in `$j/kt`, and omit `-no-jdk` and the `$j/modules/java.base:` classpath entry.
+
+```text
+$ ANDROID_HOME=/tmp/pl2109-sdk bash scripts/dev/seat-android-setup.sh
+seat-android-setup: installing Android command-line tools into /tmp/pl2109-sdk
+curl: (6) Could not resolve host: dl.google.com
+seat-android-setup: FAILED: download of commandlinetools-linux-13114758_latest.zip failed (curl exit 6)
+$ sha256sum /tmp/NL,BE.bin /tmp/global.bin
+93a54ff01335f11f141994f99b5606842c808c067f16527e10776a4cc96cf2cf  /tmp/NL,BE.bin
+cb5a6f0f9279dee17633819698146b7afaa21dd127431481804ded4dee901648  /tmp/global.bin
+$ j=/tmp/plj
+$ "$j/bin/java" -cp "$j/kt/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -version -no-stdlib -no-reflect -no-jdk -classpath "$j/modules/java.base:$j/kt/kotlin-stdlib.jar:$j/kt/junit.jar:$j/kt/hamcrest.jar" -d "$j/classes" app/src/test/java/nl/atlas/gallery/featureplaces/BoundaryContainmentTest.kt
+info: kotlinc-jvm 1.9.23 (JRE 17.0.2+0-8398292)
+$ for scope in NL,BE global; do
+  PLACES_SCOPE="$scope" PLACES_INDEX="/tmp/$scope.bin" "$j/bin/java" -cp "$j/classes:$j/kt/kotlin-stdlib.jar:$j/kt/junit.jar:$j/kt/hamcrest.jar" org.junit.runner.JUnitCore nl.atlas.gallery.featureplaces.BoundaryContainmentTest
+done
+JUnit version 4.13
+.synthetic bytes=131871 samples=20000 p50/p95/p99 ns 2266 24122 73169 VmHWM:	   55516 kB
+NL,BE bytes=182559 samples=20000 p50/p95/p99 ns 5826 37565 52962 VmHWM:	   68912 kB
+
+Time: 1.011
+
+OK (1 test)
+
+JUnit version 4.13
+.synthetic bytes=131871 samples=20000 p50/p95/p99 ns 1969 17388 49160 VmHWM:	   58044 kB
+global bytes=18582527 samples=20000 p50/p95/p99 ns 11709 44821 71709 VmHWM:	   84460 kB
+
+Time: 1.027
+
+OK (1 test)
+
+```
+
 ## Decision for PLACES-0 §4 item 4
 
-**NO-GO for building the per-media-key place index from this source.** Re-evaluate with detailed, mutually consistent land boundaries that preserve exclaves, cover local administrative levels and pass the unchanged border and offshore probes. JVM measurements still need to run against those same files.
+**NO-GO for building the per-media-key place index from this source.** Re-evaluate with detailed, mutually consistent land boundaries that preserve exclaves, cover local administrative levels and pass the unchanged border and offshore probes.
 
 **Naming rule.** A Places destination may display only the deepest verified administrative label in a unique, contiguous containing hierarchy from a validated source, at its actual administrative level. Require a trusted original location with current access. Absent, redacted, untrusted or uncovered positions are `unknown`. Competing paths, inconsistent parents or an uncertainty region touching an edge are `ambiguous`. Neither state gets a name. Never infer a town from a province, municipal capital, nearest point or Same Spot radius. With this failed source, publish no derived place names.
