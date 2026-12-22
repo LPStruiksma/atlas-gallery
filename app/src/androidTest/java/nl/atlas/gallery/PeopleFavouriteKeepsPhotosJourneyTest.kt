@@ -181,8 +181,8 @@ abstract class PeopleFavouriteKeepsPhotosJourney(private val dark: Boolean, priv
         assertEquals("every confirmed face is kept", 6,
             requireNotNull(store.peopleReview(epoch)).clusters.reviews.confirmed.size)
 
-        // A new publication closes the Details person page but keeps the viewer
-        // and its Details sheet (run 50976359805), so open it again from there.
+        // A new publication closes the Details person page (run 50976359805),
+        // so open it again from a freshly opened photo.
         reopenPersonPage()
         shown("six photos after favouriting", hasText("6 photos"))
         saveUiEvidence("people-fav-1765-$suffix-after.png")
@@ -219,10 +219,6 @@ abstract class PeopleFavouriteKeepsPhotosJourney(private val dark: Boolean, priv
         compose.onNodeWithTag("atlas-timeline-media-$first").performClick()
         shown("viewer", hasTestTag("atlas-viewer-details-open"))
         compose.onNodeWithTag("atlas-viewer-details-open").performClick()
-        openPersonFromDetails()
-    }
-
-    private fun openPersonFromDetails() {
         shown("Details", hasTestTag("atlas-viewer-details"))
         shown("the named person in Details", hasText(PERSON_NAME))
         compose.onNodeWithTag("atlas-details-people").performScrollTo()
@@ -232,16 +228,16 @@ abstract class PeopleFavouriteKeepsPhotosJourney(private val dark: Boolean, priv
     }
 
     private fun reopenPersonPage() {
+        // The viewer opened before the favourites holds the old publication, so
+        // its Details opens nothing (#2181). Close it, one Back per open layer,
+        // each waited for, and open the photo again.
         compose.waitForIdle()
-        if (compose.exists(hasTestTag("atlas-details-layer-person"))) return
-        if (!compose.exists(hasTestTag("atlas-viewer"))) {
-            openPersonPage()
-            return
+        for (layer in listOf("atlas-details-layer-person", "atlas-viewer-details", "atlas-viewer")) {
+            if (!compose.exists(hasTestTag(layer))) continue
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            gone(layer, hasTestTag(layer))
         }
-        if (!compose.exists(hasTestTag("atlas-viewer-details"))) {
-            compose.onNodeWithTag("atlas-viewer-details-open").performClick()
-        }
-        openPersonFromDetails()
+        openPersonPage()
     }
 
     private fun favourite(id: Long) {
