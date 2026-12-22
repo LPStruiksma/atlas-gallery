@@ -1,7 +1,6 @@
 package nl.atlas.gallery.featuretrash
 
 import android.app.Activity
-import android.content.Context
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -39,11 +38,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,12 +54,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import nl.atlas.gallery.MEDIA_SORT_PREFS
 import nl.atlas.gallery.PhotosOrderLine
-import nl.atlas.gallery.asStandardSort
+import nl.atlas.gallery.order
+import nl.atlas.gallery.rememberGridSort
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -159,22 +155,11 @@ fun TrashScreen(
     }
     // SORT-1T (#2139): the order only changes what the grid draws. Restore, Delete
     // forever and Select all keep reading [items], so they never depend on it.
-    val sortPrefs = remember(context) {
-        context.applicationContext.getSharedPreferences(MEDIA_SORT_PREFS, Context.MODE_PRIVATE)
-    }
-    var sort by remember { mutableStateOf(sortPrefs.readTrashSort()) }
-    var shuffleSeed by rememberSaveable { mutableLongStateOf(12345L) }
+    val sort = rememberGridSort(trashSort)
     val gridState = rememberLazyStaggeredGridState()
     val items = (load as? TrashLoad.Items)?.items.orEmpty()
-    val mediaSort = sort.asStandardSort()
-    // Off Main, as on the person page: thousands of names take too long for one frame.
-    // The order on screen stays until the next one is ready; null while it is Days left.
-    var ordered by remember { mutableStateOf<List<TrashItem>?>(emptyList()) }
-    LaunchedEffect(items, mediaSort, shuffleSeed) {
-        ordered = mediaSort?.let { chosen ->
-            withContext(Dispatchers.Default) { trashOrder(items, chosen, shuffleSeed) { ensureActive() } }
-        }
-    }
+    // A new order starts at its first item, also from halfway down the old one.
+    val order = sort.order(items, toTop = { gridState.requestScrollToItem(0) }) { it.asSortRecord() }
 
     LaunchedEffect(reloadKey, refreshSignal) {
         if (load !is TrashLoad.Items) load = TrashLoad.Loading
@@ -297,10 +282,12 @@ fun TrashScreen(
     }
 
     val now = nowSeconds()
-    val daysLeft = remember(items, sort.direction, now / 3600) { trashSections(items, sort.direction, now) }
-    // A media key is one run of tiles without section headers.
-    val sections: List<Pair<String?, List<TrashItem>>> =
-        ordered?.takeIf { mediaSort != null }?.let { listOf(null to it) } ?: daysLeft
+    // A media key is one run of tiles without section headers. Null: no order to draw yet.
+    val sections: List<Pair<String?, List<TrashItem>>>? = order?.let {
+        remember(it.items, it.selection, it.flat, now / 3600) {
+            if (it.flat) listOf(null to it.items) else trashSections(it.items, it.selection.direction, now)
+        }
+    }
     val idle = !busy && run == null
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
         .testTag("atlas-trash")) {
@@ -314,18 +301,7 @@ fun TrashScreen(
             menuItems = if (!selecting && items.isNotEmpty()) listOf(
                 AtlasHeaderMenuItem("Select", "atlas-trash-select", onClick = { selectMode = true })
             ) else emptyList(),
-            orderLine = if (!selecting && items.isNotEmpty()) ({
-                // A new order starts at its first item, also from halfway down the old one.
-                PhotosOrderLine(
-                    sort = sort,
-                    onSort = { chosen ->
-                        sort = chosen
-                        sortPrefs.writeTrashSort(chosen)
-                        gridState.requestScrollToItem(0)
-                    },
-                    onShuffle = { shuffleSeed++; gridState.requestScrollToItem(0) },
-                    options = trashSortOptions)
-            }) else null,
+            orderLine = if (!selecting && items.isNotEmpty()) ({ PhotosOrderLine(sort) }) else null,
             actions = {
                 if (selecting) {
                     val all = items.isNotEmpty() && selected.size == items.size
@@ -357,7 +333,8 @@ fun TrashScreen(
                     modifier = Modifier.padding(top = 16.dp).heightIn(min = 48.dp)
                         .testTag("atlas-trash-retry")) { Text("Retry") }
             }
-            is TrashLoad.Items -> {
+            // A grid without its photos would forget the place it is reopened or rotated at.
+            is TrashLoad.Items -> if (sections == null) AtlasGalleryLoading("Loading Trash…") else {
                 LazyVerticalStaggeredGrid(
                     state = gridState,
                     columns = StaggeredGridCells.Fixed(3),
