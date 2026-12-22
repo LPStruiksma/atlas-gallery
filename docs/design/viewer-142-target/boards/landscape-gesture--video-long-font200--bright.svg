@@ -15,35 +15,25 @@
 <rect width="832.0" height="92.18" fill="#000" opacity="0.35"/>
 <rect x="56.44" y="32.18" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
 <rect x="654.13" y="32.18" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
-<rect x="734.13" y="116.0" width="56.0" height="224.0" rx="24.0" fill="#3448E0"/>
+<rect x="510.13" y="284.0" width="280.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="527.13" y="301.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="583.13" y="301.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="639.13" y="301.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="695.13" y="301.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<circle cx="755.13" cy="312.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="762.13" cy="312.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="769.13" cy="312.0" r="2.2" fill="#ECEDF0"/>
 <rect x="181.87" y="26.18" width="468.26" height="52.0" rx="6" fill="#000" opacity="0.6"/>
 <text x="416.0" y="60.18" text-anchor="middle" fill="#F2F3F8" font-size="30.0">20 November 2026 at 14:3…</text>
-<rect x="363.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
-<rect x="360.78" y="277.5" width="49.0" height="61.0" rx="10.5" fill="none" stroke="#000" stroke-width="1.0"/>
-<rect x="362.28" y="279.0" width="46.0" height="58.0" rx="9.0" fill="none" stroke="#FFF" stroke-width="2.0"/>
-<circle cx="385.28" cy="272.0" r="5.0" fill="#000"/>
-<circle cx="385.28" cy="272.0" r="4.0" fill="#8C9BFF"/>
-<rect x="411.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
-<rect x="459.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
-<rect x="507.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
-<rect x="555.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
-<rect x="603.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
-<rect x="651.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
-<rect x="315.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
-<rect x="267.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
-<rect x="219.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
-<rect x="171.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
-<rect x="123.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
-<rect x="75.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
-<rect x="232.12" y="224.0" width="354.33" height="8.0" rx="4.0" fill="#000000" opacity="1"/>
-<rect x="234.12" y="226.0" width="140.13" height="4.0" rx="2.0" fill="#8C9BFF" opacity="1"/>
-<rect x="374.25" y="227.0" width="210.2" height="2.0" rx="1.0" fill="#ECEDF0" opacity="0.6"/>
-<circle cx="374.25" cy="228.0" r="8" fill="#000000" opacity="1"/>
-<circle cx="374.25" cy="228.0" r="6" fill="#ECEDF0" opacity="1"/>
-<rect x="100.44" y="208.0" width="121.68" height="40.0" rx="4" fill="#000" opacity="0.6"/>
-<text x="161.28" y="237.8" text-anchor="middle" fill="#F2F3F8" font-size="28.0">0:33:30</text>
-<rect x="596.45" y="208.0" width="121.68" height="40.0" rx="4" fill="#000" opacity="0.6"/>
-<text x="657.29" y="237.8" text-anchor="middle" fill="#F2F3F8" font-size="28.0">1:23:45</text>
-<circle cx="76.44" cy="228.0" r="20" fill="#14152A" opacity="0.8"/>
+<rect x="232.12" y="308.0" width="130.33" height="8.0" rx="4.0" fill="#000000" opacity="1"/>
+<rect x="234.12" y="310.0" width="50.53" height="4.0" rx="2.0" fill="#8C9BFF" opacity="1"/>
+<rect x="284.65" y="311.0" width="75.8" height="2.0" rx="1.0" fill="#ECEDF0" opacity="0.6"/>
+<circle cx="284.65" cy="312.0" r="8" fill="#000000" opacity="1"/>
+<circle cx="284.65" cy="312.0" r="6" fill="#ECEDF0" opacity="1"/>
+<rect x="100.44" y="292.0" width="121.68" height="40.0" rx="4" fill="#000" opacity="0.6"/>
+<text x="161.28" y="321.8" text-anchor="middle" fill="#F2F3F8" font-size="28.0">0:33:30</text>
+<rect x="372.45" y="292.0" width="121.68" height="40.0" rx="4" fill="#000" opacity="0.6"/>
+<text x="433.29" y="321.8" text-anchor="middle" fill="#F2F3F8" font-size="28.0">1:23:45</text>
+<circle cx="76.44" cy="312.0" r="20" fill="#14152A" opacity="0.8"/>
 </g>
 </svg>
