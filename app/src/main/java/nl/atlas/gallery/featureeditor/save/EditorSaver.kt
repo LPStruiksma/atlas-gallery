@@ -544,9 +544,11 @@ internal class EditorSaver(
         }
 
         // XMP: carry the source's descriptive packet without its old layout; add a clip descriptor.
-        val sourceXmp = sourceXmp(sourceBytes, sourceMime)?.let { JpegMetadata.sanitizeForCarry(it, keepLocation) }
-        val sourceBody = sourceXmp?.let(JpegMetadata::descriptions)
         val label = aiTools.requiresAiLabel(EditHistory(recipe))
+        // The label owns CreatorTool and DigitalSourceType: the source's own values must go first.
+        val sourceXmp = sourceXmp(sourceBytes, sourceMime)?.let { JpegMetadata.sanitizeForCarry(it, keepLocation) }
+            ?.let { if (label) JpegMetadata.withoutAiLabelProperties(it) else it }
+        val sourceBody = sourceXmp?.let(JpegMetadata::descriptions)
         val carryBody = if (label) {
             checkNotNull(JpegMetadata.descriptions(AiEditXmp.packet)) { "Cannot parse AI label XMP" } + sourceBody.orEmpty()
         } else sourceBody
@@ -563,7 +565,8 @@ internal class EditorSaver(
             val encoderXmp = JpegMetadata.readXmp(bytes) // Ultra HDR writes its own packet
             var packet = when {
                 encoderXmp != null -> if (carryBody != null)
-                    JpegMetadata.appendDescriptions(encoderXmp, carryBody) ?: encoderXmp else encoderXmp
+                    (if (label) JpegMetadata.withoutAiLabelProperties(encoderXmp) else encoderXmp)
+                        ?.let { JpegMetadata.appendDescriptions(it, carryBody) } ?: encoderXmp else encoderXmp
                 label && sourceBody == null -> AiEditXmp.packet
                 carryBody != null -> JpegMetadata.packet(carryBody)
                 else -> null
