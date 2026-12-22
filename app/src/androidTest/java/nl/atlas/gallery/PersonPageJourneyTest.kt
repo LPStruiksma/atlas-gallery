@@ -1110,6 +1110,67 @@ class PersonPageJourneyTest {
     }
 
     /**
+     * #2247: naming a group replaces it with a person. The store and the review snapshot change
+     * on a worker first; the page hears about it a moment later. On a slow device the page saw
+     * the group gone and closed itself. The report is held here until the page has had time to
+     * act on the change: it stays open, and then follows the person.
+     */
+    @Test fun thePageWaitsForItsOwnNamingToReportBack() {
+        val host = host()
+        drain(host, "gallery-1")
+        val epoch = host.displayEpoch("gallery-1")!!
+        val start = checkNotNull(host.reviewState(epoch)) { "no review snapshot after the scan" }
+        val group = checkNotNull(start.clusters.unknownClusters.maxByOrNull { it.members.size }) {
+            "no unknown face group after the scan: ${start.clusters.faceCount} faces"
+        }
+        val unnamed = NativePersonAlbumRequest(PersonPageTarget.Unnamed(group.id), "")
+        var request by mutableStateOf<NativePersonAlbumRequest?>(unnamed)
+        // Starts the edit at once and holds what comes back from the worker.
+        val held = object : kotlinx.coroutines.CoroutineDispatcher() {
+            val waiting = java.util.concurrent.ConcurrentLinkedQueue<Runnable>()
+            private val started = java.util.concurrent.atomic.AtomicBoolean()
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+                if (started.compareAndSet(false, true)) block.run() else waiting += block
+            }
+            fun release() { while (true) (waiting.poll() ?: return).run() }
+        }
+        val edits = UserEditScope(held)
+        try {
+            compose.setContent {
+                if (!composing) return@setContent
+                AtlasGalleryTheme(dark = true) {
+                    CompositionLocalProvider(LocalUserEdits provides edits) {
+                        val discovery = rememberPeopleDiscoveryOf(host, "gallery-1", inventory) { it }
+                        val opened = request
+                        if (opened != null) NativePersonAlbumRoute(host, "gallery-1", opened,
+                            discovery.status?.people, records, rememberLazyGridState(), 1L,
+                            onBack = { request = null }, onOpen = { _, _ -> },
+                            onRetarget = { request = it })
+                    }
+                }
+            }
+            compose.waitForNode(hasText("Add name"), WAIT_MS)
+            compose.tap(hasTestTag("atlas-person-name"))
+            compose.typeText(hasTestTag("atlas-person-name-field"), "Synthetic Ada")
+            compose.tap(hasTestTag("atlas-person-name-save"))
+            compose.awaitThat("the naming to be stored and its report held", WAIT_MS) {
+                store.peopleReview(epoch)!!.names.containsValue("Synthetic Ada") &&
+                    held.waiting.isNotEmpty()
+            }
+            // Time for the page to close itself, had it wanted to.
+            repeat(20) { compose.waitForIdle(); android.os.SystemClock.sleep(50) }
+            assertEquals("the page closed on its own naming", unnamed, request)
+            compose.runOnUiThread { held.release() }
+            compose.awaitThat("page follows the named person", WAIT_MS) { request?.person != null }
+            assertEquals("Synthetic Ada",
+                store.peopleReview(epoch)!!.names[checkNotNull(request?.person)])
+            compose.waitForNode(hasText("Synthetic Ada"), WAIT_MS)
+        } finally {
+            edits.close()
+        }
+    }
+
+    /**
      * PERSON-FEEDBACK (#1649) on API35 over the real store: every person-page
      * write says what it did on the app's one message line, and its Undo
      * reverts exactly that write. Name an unnamed group, Undo (the page goes
