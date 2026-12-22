@@ -1,6 +1,6 @@
 # EVENTS-0 offline segmentation
 
-[EVENTS-0 #670](https://github.com/LPStruiksma/atlas-gallery/issues/670) tests whether time, location, confirmed People and existing visual similarity can support suggestions. The pure Kotlin [Stories segmenter](../../app/src/main/java/nl/atlas/gallery/featurestories/events/EventSegmenter.kt) runs in memory. It reuses Stories coordinate validation and great-circle distance. It does not replace the planner's interim TripFinder, call the earlier featureevents prototype, query MediaStore, write data or drive UI.
+[EVENTS-0 #670](https://github.com/LPStruiksma/atlas-gallery/issues/670) tests whether time, location, confirmed People and existing visual similarity can support suggestions. The pure Kotlin [Stories segmenter](../../app/src/main/java/nl/atlas/gallery/featurestories/events/EventSegmenter.kt) runs in memory. It reuses Stories coordinate validation and great-circle distance. It does not replace the planner's interim TripFinder, query MediaStore, write data or drive UI.
 
 ## Evidence and rules
 
