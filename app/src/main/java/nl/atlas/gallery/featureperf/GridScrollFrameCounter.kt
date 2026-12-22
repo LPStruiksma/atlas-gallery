@@ -42,12 +42,21 @@ internal object GridFramePath {
     const val TILE = "atlas_grid_tile"
     const val HEADER = "atlas_grid_header"
 
+    /** Main thread: choosing and starting the thumbnails to warm ahead of the scroll. */
+    const val PREFETCH = "atlas_grid_prefetch"
+
+    /** Worker threads: reading or making one micro thumbnail. Trace and test sink only. */
+    const val MICRO_READ = "atlas_grid_micro_read"
+    const val MICRO_MAKE = "atlas_grid_micro_make"
+
     @Volatile var active: Boolean = false
         private set
     private var tileNs = 0L
     private var tiles = 0
     private var headerNs = 0L
     private var headers = 0
+    private var prefetchNs = 0L
+    private var prefetches = 0
 
     /** Test sink (benchmarks): each timed part's wall time. Null in production. */
     @Volatile var sink: ((part: String, wallNanos: Long) -> Unit)? = null
@@ -87,19 +96,21 @@ internal object GridFramePath {
         when (part) {
             TILE -> { tileNs += wallNanos; tiles++ }
             HEADER -> { headerNs += wallNanos; headers++ }
+            PREFETCH -> { prefetchNs += wallNanos; prefetches++ }
         }
     }
 
-    data class Totals(val tileMs: Double, val tiles: Int, val headerMs: Double, val headers: Int)
+    data class Totals(val tileMs: Double, val tiles: Int, val headerMs: Double, val headers: Int,
+        val prefetchMs: Double = 0.0, val prefetches: Int = 0)
 
     @Synchronized fun begin() {
-        tileNs = 0L; tiles = 0; headerNs = 0L; headers = 0
+        tileNs = 0L; tiles = 0; headerNs = 0L; headers = 0; prefetchNs = 0L; prefetches = 0
         active = true
     }
 
     @Synchronized fun end(): Totals {
         active = false
-        return Totals(tileNs / 1e6, tiles, headerNs / 1e6, headers)
+        return Totals(tileNs / 1e6, tiles, headerNs / 1e6, headers, prefetchNs / 1e6, prefetches)
     }
 }
 
