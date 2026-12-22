@@ -297,10 +297,13 @@ fun TrashScreen(
     }
 
     val now = nowSeconds()
-    val daysLeft = remember(items, sort.direction, now / 3600) { trashSections(items, sort.direction, now) }
     // A media key is one run of tiles without section headers.
-    val sections: List<Pair<String?, List<TrashItem>>> =
-        ordered?.takeIf { mediaSort != null }?.let { listOf(null to it) } ?: daysLeft
+    val flat = ordered?.takeIf { mediaSort != null }
+    val sections: List<Pair<String?, List<TrashItem>>> = if (flat != null) listOf(null to flat)
+        else remember(items, sort.direction, now / 3600) { trashSections(items, sort.direction, now) }
+    // Reopened (also after a rotation) in a media key: the first order is still being worked out.
+    // A grid drawn without its tiles would forget the place it is reopened at.
+    val opening = flat != null && flat.isEmpty() && items.isNotEmpty()
     val idle = !busy && run == null
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
         .testTag("atlas-trash")) {
@@ -358,7 +361,8 @@ fun TrashScreen(
                         .testTag("atlas-trash-retry")) { Text("Retry") }
             }
             is TrashLoad.Items -> {
-                LazyVerticalStaggeredGrid(
+                if (opening) Box(Modifier.weight(1f)) { AtlasGalleryLoading("Loading Trash…") }
+                else LazyVerticalStaggeredGrid(
                     state = gridState,
                     columns = StaggeredGridCells.Fixed(3),
                     contentPadding = PaddingValues(start = AtlasSpace.Gutter, end = AtlasSpace.Gutter,
