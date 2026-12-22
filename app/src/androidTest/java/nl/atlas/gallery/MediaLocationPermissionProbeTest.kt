@@ -253,11 +253,6 @@ class MediaLocationPermissionProbeTest {
         } finally {
             shell("input keyevent 4")
             shell("input keyevent 4")
-            // Back alone can leave Settings on screen. The suite after this probe then
-            // took it as its baseline app, and waited for it before every test once
-            // Settings had crashed (#2187). Start the suite from the home screen.
-            shell("am force-stop com.android.settings")
-            shell("input keyevent KEYCODE_HOME")
         }
     }
 
