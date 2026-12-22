@@ -85,6 +85,11 @@ test('S24 display rule retains full throwables from diagnostic snapshot failures
   assert.match(diagTest, /fun diagnosticSnapshotFailuresRetainFullThrowableCauseAndSuppressed\(\)/);
 });
 
+test('the first detail line Gradle prints identifies the original failure before the snapshot', () => {
+  const wrapper = rule.slice(rule.indexOf('internal fun wrapTeardownFailure('));
+  assert.equal(wrapper.match(/append\(.*/)?.[0], 'append("Original failure: ").append(failure.toString())');
+});
+
 test('only the two AI Edit methods arm a passive sample before potentially blocking window reads', () => {
   const service = read('app/src/androidTest/java/nl/atlas/gallery/AiEditServiceJourneyTest.kt');
   const provenance = read('app/src/androidTest/java/nl/atlas/gallery/AiEditProvenanceJourneyTest.kt');

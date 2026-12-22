@@ -390,10 +390,9 @@ internal fun wrapTeardownFailure(
     val recordedHistory = history.toList()
     val recordedErrors = diagnosticErrors.toList()
     val detail = buildString {
-        append(failureSnapshot)
-        // The Gradle console prints only this message, not the cause chain:
-        // name the test's own failure here so the console never hides it.
-        append("\nOriginal failure: ").append(failure.toString())
+        // Gradle may print only the header and the first detail line (run 50578704134).
+        append("Original failure: ").append(failure.toString())
+        append("\n").append(failureSnapshot)
         append("\nWake-lock held=$wakeLockHeld")
         append("\nLifecycle history (${recordedHistory.size} events):")
         recordedHistory.forEach { append("\n").append(it) }
