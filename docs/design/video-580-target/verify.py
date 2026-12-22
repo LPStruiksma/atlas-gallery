@@ -10,7 +10,8 @@ Checks (each maps to a #778 Done line or a #813 Review finding):
   * per viewport and state, every ACTIVE semantic hit is >=48dp, inside the safe
     rect, clear of cutouts and collision-free with every other active hit
     (Review 3: cross-group pairs included; covered/modal controls are inactive)
-  * video row bottom <= filmstrip top - 8dp
+  * video row and filmstrip at least 8dp apart, whichever is on top; a viewport whose #142
+    layout hides the filmstrip has no filmstrip hit and no gap to check
   * Details rows and all nine Playback speed options are contained in their
     surface viewport, in listed order, reachable, and never overlap (Review 1)
   * transient zones lie inside the safe canvas, clear of cutouts, every active
@@ -65,8 +66,13 @@ def check_geometry(d: dict, errors: list) -> dict:
             stats["states"] += 1
             tag = f"{vn}/{st}"
             safe, cuts, act = m["safe"], m["cutouts"], m["active_hits"]
-            if m["video_gap_to_strip"] < g.VIDEO_TO_STRIP_MIN - EPS:
-                errors.append(f"{tag}: video row under 8dp above filmstrip")
+            if (m["filmstrip"] is None) != (m["video_gap_to_strip"] is None):
+                errors.append(f"{tag}: filmstrip and its video gap disagree about being hidden")
+            elif m["filmstrip"] is None:
+                if any(n.startswith("filmstrip") for n in [*act, *m["inactive"]]):
+                    errors.append(f"{tag}: hidden filmstrip still has hits")
+            elif m["video_gap_to_strip"] < g.VIDEO_TO_STRIP_MIN - EPS:
+                errors.append(f"{tag}: video row under 8dp from filmstrip")
             for n, r in act.items():
                 stats["active_hits"] += 1
                 if not size_ok(n, r):
@@ -147,7 +153,7 @@ def check_geometry(d: dict, errors: list) -> dict:
                         errors.append(f"{tag}/{a}: zone outside canvas")
                     if any(g.overlaps(r, c) for c in cuts):
                         errors.append(f"{tag}/{a}: zone over cutout")
-                    if m["chrome"] == "shown" and g.overlaps(r, m["filmstrip"]):
+                    if m["chrome"] == "shown" and m["filmstrip"] and g.overlaps(r, m["filmstrip"]):
                         errors.append(f"{tag}/{a}: zone over filmstrip")
                     for n, h in act.items():
                         if g.overlaps(r, h):
