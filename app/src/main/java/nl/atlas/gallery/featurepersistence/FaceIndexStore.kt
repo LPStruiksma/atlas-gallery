@@ -3127,9 +3127,14 @@ class FaceIndexStore(
      * Empty while revoked or superseded.
      */
     fun personMedia(epoch: String, person: PersonKey,
-                    limit: Int = 50_000): List<IndexedMedia> {
+                    limit: Int = 50_000): List<IndexedMedia> =
+        servedPersonMedia(epoch, person, limit).orEmpty()
+
+    /** [personMedia], but null while [epoch] is not the served one: "not readable" is not "no photos". */
+    internal fun servedPersonMedia(epoch: String, person: PersonKey,
+                                   limit: Int = 50_000): List<IndexedMedia>? {
         require(limit in 1..200_000) { "Person album limit must be 1..200000" }
-        return authorizedEmbeddingRead(epoch, emptyList()) { db, version ->
+        return authorizedEmbeddingRead<List<IndexedMedia>?>(epoch, null) { db, version ->
             meteredStatements++
             db.rawQuery("""SELECT media_key,revision FROM (
                     SELECT c.media_key,c.revision FROM people_confirmed p
@@ -3249,10 +3254,14 @@ class FaceIndexStore(
      * revision is left out. Keys only: the host resolves each one against its
      * current grant before anything is shown. Empty while revoked or superseded.
      */
-    fun faceMedia(epoch: String, faces: Collection<String>): Map<String, IndexedMedia> {
+    fun faceMedia(epoch: String, faces: Collection<String>): Map<String, IndexedMedia> =
+        servedFaceMedia(epoch, faces).orEmpty()
+
+    /** [faceMedia], but null while [epoch] is not the served one: "not readable" is not "no photos". */
+    internal fun servedFaceMedia(epoch: String, faces: Collection<String>): Map<String, IndexedMedia>? {
         require(faces.size <= 400_000) { "Too many faces for one person page" }
         if (faces.isEmpty()) return emptyMap()
-        return authorizedEmbeddingRead(epoch, emptyMap()) { db, version ->
+        return authorizedEmbeddingRead<Map<String, IndexedMedia>?>(epoch, null) { db, version ->
             val out = HashMap<String, IndexedMedia>(faces.size * 2)
             for (chunk in faces.distinct().chunked(FACE_MEDIA_CHUNK)) {
                 meteredStatements++
@@ -3722,8 +3731,13 @@ class FaceIndexStore(
         epoch: String, key: String, revision: String,
         /** #1802: a video's faces are stored per keyframe (frame_ms set). */
         includeVideoFrames: Boolean = false
-    ): List<IndexedPhotoFace> =
-        authorizedEmbeddingRead(epoch, emptyList()) { db, version ->
+    ): List<IndexedPhotoFace> = servedPhotoFaces(epoch, key, revision, includeVideoFrames).orEmpty()
+
+    /** [photoFaces], but null while [epoch] is not the served one: "not readable" is not "no faces". */
+    internal fun servedPhotoFaces(
+        epoch: String, key: String, revision: String, includeVideoFrames: Boolean = false
+    ): List<IndexedPhotoFace>? =
+        authorizedEmbeddingRead<List<IndexedPhotoFace>?>(epoch, null) { db, version ->
             val published = clusterGenerationClean(db)
             db.rawQuery("""SELECT f.face_uid,f.l,f.t,f.r,f.b,m.anchor_uid,p.person_key,n.name,
                     pm.person_key,mn.name
