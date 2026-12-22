@@ -7,6 +7,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import androidx.compose.animation.core.animate
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableFloatStateOf
@@ -18,6 +19,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.zIndex
 import nl.atlas.gallery.featuredesign.AtlasMotion
+import nl.atlas.gallery.featuredesign.scrolledFromTop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -158,7 +160,9 @@ fun AtlasFeatureGrid(
     /** Long-press (and drag) selection; null turns selection off (Search, People). */
     onSelectionChange: ((Set<String>) -> Unit)? = null,
     /** A tap while selecting toggles the tile instead of opening it. */
-    onMediaToggle: ((MediaRecord) -> Unit)? = null
+    onMediaToggle: ((MediaRecord) -> Unit)? = null,
+    /** VIEW-R2 (#2241): as on the timeline; the grid opens on the photos that were on screen. */
+    keepPlaceFor: Any? = null
 ) {
     val context = LocalContext.current
     val prefs = remember(context) {
@@ -209,6 +213,32 @@ fun AtlasFeatureGrid(
     val selectionChangeCurrent by rememberUpdatedState(onSelectionChange)
     val toggleCurrent by rememberUpdatedState(onMediaToggle)
     val dragHolder = remember { arrayOfNulls<DragSelectRange>(1) }
+
+    // VIEW-R2 (#2241): the grid leaves the screen while a photo is open (and on a
+    // republish, which mounts it anew); keep the photos, not an item number.
+    val leftPlace = remember { arrayOfNulls<GridPlace>(1) }
+    val densityCurrent by rememberUpdatedState(density)
+    val keepPlaceCurrent by rememberUpdatedState(keepPlaceFor)
+    val itemsCurrent by rememberUpdatedState(items)
+    DisposableEffect(state) {
+        leftPlace[0] = GridPlaces.take(state, keepPlaceFor, density,
+            state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset)
+        onDispose {
+            val info = state.layoutInfo
+            val shown = itemsCurrent
+            val scope = keepPlaceCurrent
+            GridPlaces.leave(state, when {
+                scope == null || !state.scrolledFromTop() -> null
+                // Left again before the changed list was laid out: still the same place.
+                leftPlace[0] != null -> leftPlace[0]
+                info.totalItemsCount != shown.size -> null
+                else -> GridPlace(scope, densityCurrent, state.firstVisibleItemIndex,
+                    state.firstVisibleItemScrollOffset, info.visibleItemsInfo.mapNotNull { cell ->
+                        shown.getOrNull(cell.index)?.let { PlaceMark(it.uri, cell.offset.y) }
+                    }, shown)
+            })
+        }
+    }
 
     fun requestOriginal(focus: Offset) {
         val info = state.layoutInfo
@@ -330,6 +360,24 @@ fun AtlasFeatureGrid(
                 composeGridColumnSlots(contentWidthPx, tileGapPx,
                     columnsFor(GridDensity.entries[level.coerceIn(0, PLAIN_CROSS_MAX_LEVEL)], viewportWidthPx, heightPx)),
                 tileGapPx, startPadPx, heightPx, bottomPadPx)
+            // VIEW-R2: before the grid's first measure, so no frame shows other photos.
+            if (leftPlace[0] != null) SideEffect {
+                val place = leftPlace[0]
+                leftPlace[0] = null
+                val anchor = place?.marksFor(items)?.let { marks ->
+                    // On the main thread, so only near where it was: a library that
+                    // moved further than this keeps its raw position, as before.
+                    val from = (place.firstIndex - PLACE_SEARCH_ITEMS).coerceIn(0, items.size)
+                    val until = (place.firstIndex + PLACE_SEARCH_ITEMS).coerceIn(from, items.size)
+                    placeAnchorOrNull(marks, until - from,
+                        { items[from + it].uriHashCodeWithoutAllocation() }, { items[from + it].uri }
+                    )?.let { PlaceAnchor(from + it.mediaIndex, it.topPx) }
+                }
+                if (anchor != null) {
+                    val target = levelGeometry(density.ordinal).target(anchor.mediaIndex, 0f, anchor.topPx.toFloat())
+                    state.requestScrollToItem(target.firstSlotIndex, target.firstSlotScrollOffsetPx)
+                }
+            }
             // A tile whose own size is still decoding shows the copy a
             // neighbouring level already decoded: no grey blink at a commit.
             val tileFallback = remember(viewportWidthPx, density) {

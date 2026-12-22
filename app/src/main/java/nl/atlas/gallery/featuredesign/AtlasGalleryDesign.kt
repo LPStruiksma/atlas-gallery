@@ -31,7 +31,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
@@ -679,7 +678,10 @@ fun AtlasScrollAwayHeader(
     header: @Composable () -> Unit,
     content: @Composable (headerHeight: Dp) -> Unit
 ) {
-    var headerPx by remember { mutableIntStateOf(0) }
+    // VIEW-R2 (#2241): the open height outlives this composable, so a grid that
+    // comes back scrolled keeps its rows where they were.
+    val openHeader = rememberOpenHeaderHeight(gridState, "scroll-away")
+    var headerPx by openHeader::px
     // Flips only when the grid crosses its top, not on every scroll frame.
     val collapsed by remember(gridState) { derivedStateOf { gridState.scrolledFromTop() } }
     Box(modifier.clipToBounds()) {

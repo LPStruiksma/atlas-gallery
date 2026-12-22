@@ -1,6 +1,13 @@
 package nl.atlas.gallery
 
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import nl.atlas.gallery.featuregrid.RatioLayout
 
 /**
  * True when the grid item at [index] is already on screen, so returning from
@@ -13,6 +20,29 @@ internal fun LazyGridState.isItemOnScreen(index: Int): Boolean {
     return viewerReturnOverlapsViewport(
         item.offset.y, item.size.height, info.viewportStartOffset, info.viewportEndOffset)
 }
+
+/** The same for the original-proportion rows, where [index] is a row. */
+internal fun LazyListState.isItemOnScreen(index: Int): Boolean {
+    val info = layoutInfo
+    val item = info.visibleItemsInfo.firstOrNull { it.index == index } ?: return false
+    return viewerReturnOverlapsViewport(
+        item.offset, item.size, info.viewportStartOffset, info.viewportEndOffset)
+}
+
+/**
+ * VIEW-R2 (#2241): waits until the current library's [rows] are laid out, then
+ * tells whether the row of [mediaIndex] is on screen. False when they never come:
+ * the caller then seeks as soon as they do.
+ */
+internal suspend fun LazyListState.showsMediaOnceLaidOut(mediaIndex: Int, rows: () -> RatioLayout?): Boolean =
+    withTimeoutOrNull(5_000L) {
+        val ready = snapshotFlow {
+            rows()?.takeIf { it.rows.isNotEmpty() && it.rows.size == layoutInfo.totalItemsCount }
+        }.filterNotNull().first()
+        // The position restored together with new rows is measured in the next frame.
+        withFrameNanos { }
+        isItemOnScreen(ready.rowIndexOf(mediaIndex))
+    } ?: false
 
 internal fun viewerReturnOverlapsViewport(
     itemTop: Int, itemHeight: Int, viewportStart: Int, viewportEnd: Int
