@@ -382,25 +382,34 @@ private fun normalizedAlbumKey(s: String): String = buildString {
     }
 }
 
-/** A virtual destination has no volume, path, physical cover preference or folder mutation. */
-object FavouritesRoute
+/**
+ * FAV-1 (#1189): the one Favourites page. It has no volume, folder, own cover or folder actions.
+ * The reserved path and volume hold a NUL, which no MediaStore path can, so this route never
+ * equals a real folder called "Favourites".
+ */
+object FavouritesRoute {
+    const val PATH = "\u0000favourites"
+    const val VOLUME = "\u0000favourites"
+    val album = AlbumRoute(PATH, AlbumMediaFilter.ALL, VOLUME)
+}
 
 /** A flag that the current provider actually supports and reported. */
 fun MediaRecord.isKnownFavourite(): Boolean = favoriteKnown && isFavorite
 
-/** One off-main projection of the current authorized, visible Pictures source. */
+/** What the Collections row says about the favourites of one publication. */
 class FavouritesProjection(
     val source: List<MediaRecord>,
     val accessEpoch: Long,
-    val items: List<MediaRecord>,
     val photoCount: Int,
     val videoCount: Int,
-    val cover: MediaRecord?,
+    /** The newest favourites, photos and videos together, for the row's strip. */
     val recentMedia: List<MediaRecord>,
     val latestAtMillis: Long
-)
+) {
+    val count: Int get() = photoCount + videoCount
+}
 
-/** Never reuse a previous publication's membership, cover or count. */
+/** Never reuse a previous publication's membership, strip or count. */
 fun currentFavouritesProjectionOrNull(
     snapshot: FavouritesProjection?,
     source: List<MediaRecord>,
@@ -410,49 +419,34 @@ fun currentFavouritesProjectionOrNull(
 }
 
 /**
- * Caller supplies the same grant-scoped, hidden-filtered publication as Pictures.
- * Preserve its order for the detail grid. Keep only four recent cover candidates
- * per media kind, preferring stills and falling back to videos when no stills exist.
- * No private flag state, provider lookup, or fallback to an unrestricted inventory.
+ * One pass over [source], off the main thread. The caller supplies the publication Pictures shows
+ * (current grant, without hidden items and hidden albums): there is no provider lookup, no private
+ * favourites list and no fallback to a wider inventory.
  */
 fun buildFavouritesProjection(
     source: List<MediaRecord>,
     accessEpoch: Long,
     checkActive: () -> Unit = {}
 ): FavouritesProjection {
-    val items = ArrayList<MediaRecord>()
-    val stills = ArrayList<MediaRecord>(4)
-    val videos = ArrayList<MediaRecord>(4)
+    val recent = ArrayList<MediaRecord>(FAVOURITES_STRIP + 1)
     var photoCount = 0
     var videoCount = 0
-    var latest: MediaRecord? = null
-    fun includeRecent(list: MutableList<MediaRecord>, media: MediaRecord) {
-        val duplicate = list.indexOfFirst { it.hasSameUri(media) }
-        if (duplicate >= 0) {
-            if (!newer(media, list[duplicate])) return
-            list.removeAt(duplicate)
-        }
-        val insertion = list.indexOfFirst { newer(media, it) }
-            .let { if (it < 0) list.size else it }
-        if (insertion >= 4) return
-        if (list.size == 4) list.removeAt(3)
-        list.add(insertion, media)
-    }
     source.forEachIndexed { index, media ->
         if ((index and 511) == 0) checkActive()
         if (!media.isKnownFavourite()) return@forEachIndexed
-        items.add(media)
-        if (newer(media, latest)) latest = media
-        if (media.isVideo) {
-            videoCount++
-            includeRecent(videos, media)
-        } else {
-            photoCount++
-            includeRecent(stills, media)
+        if (media.isVideo) videoCount++ else photoCount++
+        val duplicate = recent.indexOfFirst { it.hasSameUri(media) }
+        if (duplicate >= 0) {
+            if (!newer(media, recent[duplicate])) return@forEachIndexed
+            recent.removeAt(duplicate)
         }
+        val at = recent.indexOfFirst { newer(media, it) }.let { if (it < 0) recent.size else it }
+        if (at < FAVOURITES_STRIP) recent.add(at, media)
+        if (recent.size > FAVOURITES_STRIP) recent.removeAt(FAVOURITES_STRIP)
     }
     checkActive()
-    val recent = (if (stills.isNotEmpty()) stills else videos).toList()
-    return FavouritesProjection(source, accessEpoch, items, photoCount, videoCount,
-        recent.firstOrNull(), recent, latest?.takenAtMillis ?: 0L)
+    return FavouritesProjection(source, accessEpoch, photoCount, videoCount, recent.toList(),
+        recent.firstOrNull()?.takenAtMillis ?: 0L)
 }
+
+private const val FAVOURITES_STRIP = 4
