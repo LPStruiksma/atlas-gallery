@@ -2,6 +2,7 @@ package nl.atlas.gallery.featuresearch
 
 import android.content.Context
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,12 +17,16 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.Icon
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.InputChipDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -155,9 +160,30 @@ fun RecentSearchPills(
     onPick: (SearchHistoryEntry) -> Unit,
     onRemove: (SearchHistoryEntry) -> Unit,
     onClear: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** BRAND-L7 (#660): one line that scrolls sideways, for the bar above the keyboard. */
+    oneLine: Boolean = false
 ) {
     if (entries.isEmpty()) return
+    if (oneLine) {
+        Row(modifier.fillMaxWidth().padding(end = 4.dp).testTag("atlas-search-recents"),
+            verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.History, "Recent searches", Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                entries.take(SearchHistoryState.SHOWN).forEach { entry ->
+                    // A long search keeps room for the next one to show beside it.
+                    RecentSearchPill(labelOf(entry), { onPick(entry) }, { onRemove(entry) },
+                        Modifier.widthIn(max = 220.dp))
+                }
+            }
+            TextButton(onClick = onClear,
+                modifier = Modifier.testTag("atlas-search-recents-clear")) { Text("Clear") }
+        }
+        return
+    }
     Column(modifier.fillMaxWidth().testTag("atlas-search-recents"),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth().padding(end = 4.dp),
@@ -173,28 +199,34 @@ fun RecentSearchPills(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             entries.take(SearchHistoryState.SHOWN).forEach { entry ->
-                val label = labelOf(entry)
-                InputChip(
-                    selected = false,
-                    onClick = { onPick(entry) },
-                    label = { Text(label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
-                    trailingIcon = {
-                        // The ✕ fills the chip height so it is easy to hit
-                        // without the chip growing past #134's 32 dp.
-                        Box(Modifier.size(width = 32.dp, height = 32.dp)
-                            .clickable(role = Role.Button) { onRemove(entry) }
-                            .semantics {
-                                contentDescription = "Remove “$label” from recent searches"
-                            }
-                            .testTag("atlas-search-recent-remove"),
-                            contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.Close, null, Modifier.size(InputChipDefaults.IconSize))
-                        }
-                    },
-                    shape = SearchChipShape,
-                    modifier = Modifier.testTag("atlas-search-recent")
-                )
+                RecentSearchPill(labelOf(entry), { onPick(entry) }, { onRemove(entry) })
             }
         }
     }
+}
+
+@Composable
+private fun RecentSearchPill(
+    label: String, onPick: () -> Unit, onRemove: () -> Unit, modifier: Modifier = Modifier
+) {
+    InputChip(
+        selected = false,
+        onClick = onPick,
+        label = { Text(label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+        trailingIcon = {
+            // The ✕ fills the chip height so it is easy to hit
+            // without the chip growing past #134's 32 dp.
+            Box(Modifier.size(width = 32.dp, height = 32.dp)
+                .clickable(role = Role.Button, onClick = onRemove)
+                .semantics {
+                    contentDescription = "Remove “$label” from recent searches"
+                }
+                .testTag("atlas-search-recent-remove"),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Close, null, Modifier.size(InputChipDefaults.IconSize))
+            }
+        },
+        shape = SearchChipShape,
+        modifier = modifier.testTag("atlas-search-recent")
+    )
 }

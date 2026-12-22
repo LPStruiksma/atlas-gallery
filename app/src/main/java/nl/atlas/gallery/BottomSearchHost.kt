@@ -1,9 +1,5 @@
 package nl.atlas.gallery
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Face
-import androidx.compose.material.icons.filled.ImageSearch
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -65,12 +61,9 @@ internal fun BottomSearchEntryActions(
     val details by rememberUpdatedState(onDetails)
     val actions = remember {
         listOf(
-            AtlasBottomSearchState.EntryAction("Faces", Icons.Filled.Face,
-                "atlas-bottom-search-faces") { faces() },
-            AtlasBottomSearchState.EntryAction("With a picture", Icons.Filled.ImageSearch,
-                "atlas-bottom-search-picture") { picture() },
-            AtlasBottomSearchState.EntryAction("Details", Icons.Filled.Tune,
-                "atlas-bottom-search-details") { details() }
+            AtlasBottomSearchState.EntryAction("Faces", "atlas-bottom-search-faces") { faces() },
+            AtlasBottomSearchState.EntryAction("With a picture", "atlas-bottom-search-picture") { picture() },
+            AtlasBottomSearchState.EntryAction("Details", "atlas-bottom-search-details") { details() }
         )
     }
     SideEffect { state.entryActions = actions }

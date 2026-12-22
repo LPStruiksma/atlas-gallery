@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -33,7 +34,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -54,10 +54,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -81,6 +81,9 @@ const val ATLAS_BOTTOM_SEARCH_GROW_MS = AtlasMotion.RIGID_MS
 
 /** BRAND-L7: the history and suggestion list scrolls inside the bar beyond this height. */
 internal const val ATLAS_BOTTOM_SEARCH_LIST_MAX_DP = 240
+
+/** From this text size on, the chips above a keyboard no longer all fit in rows of their own. */
+private const val ATLAS_BOTTOM_SEARCH_LARGE_FONT = 1.3f
 
 /**
  * BRAND-L7 (#660, Quiet Frame v3 Structure 4): the slab's search sphere opens
@@ -108,7 +111,6 @@ class AtlasBottomSearchState(reopen: Boolean = false) {
     /** One entry into the full suite (#175) that the host hands off to: faces, a picture, details. */
     class EntryAction(
         val label: String,
-        val icon: ImageVector,
         val tag: String,
         val onClick: () -> Unit
     )
@@ -381,6 +383,23 @@ private fun AtlasBottomSearchContents(
         )
     }
     val chipGroup = Modifier.semantics { isTraversalGroup = true; traversalIndex = -1f }
+    // The #660 board: the entries have their own row under the scrolling list, so
+    // they are always whole. Large text and a landscape window have no height for
+    // that: there they follow the list, on one line that scrolls sideways.
+    val entriesScroll = short || LocalDensity.current.fontScale >= ATLAS_BOTTOM_SEARCH_LARGE_FONT
+    val entryActions: @Composable () -> Unit = {
+        if (state.entryActions.isNotEmpty()) AtlasBottomSearchEntries(entriesScroll) {
+            state.entryActions.forEach { action ->
+                AssistChip(
+                    // Leaving for another flow closes the bar and clears
+                    // this screen's query first: no filter is left behind.
+                    onClick = { state.dismissForRoute(); action.onClick() },
+                    label = { Text(action.label, maxLines = 1, softWrap = false) },
+                    modifier = Modifier.heightIn(min = AtlasTokens.Spacing.MinimumTarget).testTag(action.tag)
+                )
+            }
+        }
+    }
     Column(
         Modifier
             .fillMaxWidth()
@@ -423,31 +442,14 @@ private fun AtlasBottomSearchContents(
                         showResults()
                     },
                     onRemove = { history.remove(historyScope, it) },
-                    onClear = { history.clear(historyScope) }
+                    onClear = { history.clear(historyScope) },
+                    oneLine = true
                 )
             }
             suggestions()
-            // Faces, a picture and details: the full suite's entry points (#175),
-            // which the host hands off to its existing flows.
-            if (state.entryActions.isNotEmpty()) FlowRow(
-                Modifier.fillMaxWidth().padding(horizontal = AtlasTokens.Spacing.Gutter)
-                    .testTag("atlas-bottom-search-entries"),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                state.entryActions.forEach { action ->
-                    AssistChip(
-                        // Leaving for another flow closes the bar and clears
-                        // this screen's query first: no filter is left behind.
-                        onClick = { state.dismissForRoute(); action.onClick() },
-                        label = { Text(action.label) },
-                        leadingIcon = { Icon(action.icon, null) },
-                        modifier = Modifier.heightIn(min = AtlasTokens.Spacing.MinimumTarget)
-                            .testTag(action.tag)
-                    )
-                }
-            }
+            if (entriesScroll) entryActions()
         }
+        if (state.isActive(entry) && !entriesScroll) entryActions()
         if (showScopeChips && !short) FlowRow(
             chipGroup.fillMaxWidth().padding(horizontal = AtlasTokens.Spacing.Gutter),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -499,6 +501,21 @@ private fun AtlasBottomSearchContents(
             ) { chips() }
         }
     }
+}
+
+/** Faces, a picture and details (#175): one line at the default text size, wrapped only on a narrow screen. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AtlasBottomSearchEntries(sideways: Boolean, chips: @Composable () -> Unit) {
+    val row = Modifier.fillMaxWidth().testTag("atlas-bottom-search-entries")
+    if (sideways) Row(
+        row.horizontalScroll(rememberScrollState()).padding(horizontal = AtlasTokens.Spacing.Gutter),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) { chips() } else FlowRow(
+        row.padding(horizontal = AtlasTokens.Spacing.Gutter),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) { chips() }
 }
 
 /**

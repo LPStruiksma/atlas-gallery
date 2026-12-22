@@ -28,6 +28,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Density
@@ -106,13 +107,7 @@ class AtlasBottomSearchFramesJvmTest {
         // Reopened as after a rotation: no focus, so the frame holds still.
         val state = remember { AtlasBottomSearchState(reopen = open) }
         BottomSearchEntryActions(state, {}, {}, {})
-        val scope = rememberCoroutineScope()
-        val history = remember {
-            var kept = SearchHistoryState()
-            for (text in recents.asReversed()) kept = kept.remember(SearchHistoryScope.PHOTOS, SearchHistoryEntry(text))
-            SearchHistoryController(searchHistoryStoreFor(view.context), mutableStateOf(kept), scope,
-                SnackbarHostState()) { emptySet() }
-        }
+        val history = recentPictureSearches(recents)
         CompositionLocalProvider(LocalAtlasBottomSearch provides state, LocalSearchHistory provides history) {
             Box(Modifier.fillMaxSize()) {
                 Scaffold(containerColor = AtlasPageColor, bottomBar = {
@@ -174,5 +169,18 @@ class AtlasBottomSearchFramesJvmTest {
         assertEquals(0, atlasSearchBarLift(0, 60, 260, slabRides = true))
         assertEquals(0, atlasSearchBarLift(40, 60, 260, slabRides = true))
         assertEquals(0, atlasSearchBarLift(200, 60, 260, slabRides = false))
+    }
+}
+
+/** Recent Pictures searches, newest first, in memory only. */
+@Composable
+internal fun recentPictureSearches(texts: List<String>): SearchHistoryController {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    return remember {
+        var kept = SearchHistoryState()
+        for (text in texts.asReversed()) kept = kept.remember(SearchHistoryScope.PHOTOS, SearchHistoryEntry(text))
+        SearchHistoryController(searchHistoryStoreFor(context), mutableStateOf(kept), scope,
+            SnackbarHostState()) { emptySet() }
     }
 }
