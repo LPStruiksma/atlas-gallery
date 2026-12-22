@@ -13,6 +13,7 @@ import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
 import nl.atlas.gallery.testkit.withAnimatorScale
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -23,7 +24,7 @@ import org.junit.runner.RunWith
 
 /**
  * FEEL-1-PHONE (#1861): Settings → Run speed test, on the running app, now
- * ends with the five FEEL-1 journeys (grid fling, grid pinch, viewer swipe,
+ * starts with the five FEEL-1 journeys (grid fling, grid pinch, viewer swipe,
  * details open/close, filmstrip scrub) driven on screen by the Speed test
  * itself, and the report carries one frame row per journey. This proves the
  * journeys run and produce rows; the hosted emulator renders in software, so
@@ -81,6 +82,8 @@ class SpeedTestSmoothnessJourneyTest {
         writeUiEvidenceFile("feel1-phone-speed-test.txt", report.toByteArray())
 
         val lines = report.lines()
+        val firstSteps = lines.filter { " · " in it }.take(SpeedTestSteps.feelSteps.size)
+        assertEquals(SpeedTestSteps.feelSteps, firstSteps.map { it.substringBefore(" · ") })
         for (id in SpeedTestSteps.feelSteps) {
             val row = lines.firstOrNull { it.startsWith("$id · ") }
             assertTrue("no row for $id in:\n$report", row != null)

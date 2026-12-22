@@ -221,6 +221,10 @@ internal fun GalleryViewer(
     sameSpot: ViewerSameSpot? = null,
     /** SAME-SPOT (#1774): a quiet two-line label beside Back ("Same spot", "August 2019"). */
     topLabel: ((MediaRecord) -> Pair<String, String>?)? = null,
+    /** TIPS-1 (#1650): a real, completed viewer gesture; the tip store never infers one. */
+    onGesturePerformed: ((GestureTips.Kind) -> Unit)? = null,
+    /** TIPS-1 (#1650): the contextual tip, drawn above the viewer's action slab while the chrome shows. */
+    tipOverlay: (@Composable (Modifier) -> Unit)? = null,
     // ROT-1 (#1192): video positions and play intent kept across a rotation.
     rotationPlayback: ViewerRotationPlayback? = null,
     /** ORG-2 (#1568): More → Add to album and Details "In albums"; null hides both. */
@@ -229,6 +233,9 @@ internal fun GalleryViewer(
     onLibraryChanged: (() -> Unit)? = null,
     // VIDEO-AUTO (#1652): Settings → "Play videos automatically"; null keeps tap-to-play.
     videoAutoplay: ViewerVideoAutoplay? = null,
+    /** Recreated MainActivity's retained Details sheet, never a saved-instance state. */
+    restoredDetailsOpen: Boolean = false,
+    onDetailsOpenChanged: ((Boolean) -> Unit)? = null,
     onBack: () -> Unit
 ) {
     // A new immutable album OR an explicit different requested entry URI
@@ -247,7 +254,8 @@ internal fun GalleryViewer(
             favouriteOverrides, photoPeople, swapPerson, access, onHideToggle, hiddenMode, motionProbe,
             onPrepareSettledUri, returnRevealUri, onCommitGestureFrame, onViewerTimingUpdated,
             onFocusedUriChanged, onOpenDetailsFolder, onOpenDetailsDay, onFileRenamed, sameSpot, topLabel,
-            rotationPlayback, albums, onLibraryChanged, videoAutoplay, autoplayActivatedPage, onBack)
+            rotationPlayback, albums, onLibraryChanged, videoAutoplay, autoplayActivatedPage, onGesturePerformed, tipOverlay,
+            restoredDetailsOpen, onDetailsOpenChanged, onBack)
     }
 }
 
@@ -287,6 +295,10 @@ private fun GalleryViewerSnapshot(
     onLibraryChanged: (() -> Unit)?,
     videoAutoplay: ViewerVideoAutoplay?,
     autoplayActivatedPage: MutableIntState,
+    onGesturePerformed: ((GestureTips.Kind) -> Unit)?,
+    tipOverlay: (@Composable (Modifier) -> Unit)?,
+    restoredDetailsOpen: Boolean,
+    onDetailsOpenChanged: ((Boolean) -> Unit)?,
     onBack: () -> Unit
 ) {
     if (items.isEmpty()) {
@@ -359,20 +371,20 @@ private fun GalleryViewerSnapshot(
     // off composition on first settled video landing and released on close or ON_STOP.
     // VIDEO-V2 (#961): links the bound player to the filmstrip scrubber.
     val videoScrubBridge = remember(CatalogSourceKey(items)) { ViewerVideoScrubBridge() }
-    val frameSaveScope = rememberCoroutineScope()
+    val latestGesturePerformed by rememberUpdatedState(onGesturePerformed)
+    SideEffect {
+        videoScrubBridge.onScrubMoved = { latestGesturePerformed?.invoke(GestureTips.Kind.VIDEO_SCRUB) }
+    }
+    val userEdits = LocalUserEdits.current
     var frameSaveBusy by remember { mutableStateOf(false) }
     // VIDEO-V3 (#961): Save frame. Off main; the full reason on failure.
     fun saveVideoFrame(media: MediaRecord, positionMs: Long) {
         if (frameSaveBusy) return
         frameSaveBusy = true
-        frameSaveScope.launch {
-            val result = try {
-                withContext(Dispatchers.IO) {
-                    saveViewerVideoFrame(context.applicationContext, media, positionMs)
-                }
-            } finally {
-                frameSaveBusy = false
-            }
+        userEdits.submit("Save video frame", {
+            saveViewerVideoFrame(context.applicationContext, media, positionMs)
+        }, completed = { result ->
+            frameSaveBusy = false
             val text = when (result) {
                 is ViewerSavedFrame.Saved ->
                     "Frame saved · ${result.width} × ${result.height}"
@@ -382,8 +394,10 @@ private fun GalleryViewerSnapshot(
                     "Couldn't save the frame: ${result.reason()}"
                 }
             }
-            Toast.makeText(context, text, Toast.LENGTH_LONG).show()
-        }
+            // The viewer draws above the scaffold's result host, so a Toast is the only message visible here (and after Back).
+            Toast.makeText(context.applicationContext, text, Toast.LENGTH_LONG).show()
+        }, failed = { frameSaveBusy = false })
+
     }
     val videoPlayerHost = remember(CatalogSourceKey(items)) {
         createAndroidViewerVideoPlayerHost(context.applicationContext, videoTimingProbe)
@@ -482,9 +496,10 @@ private fun GalleryViewerSnapshot(
     // details surface is on screen (from the first pixel of a swipe-up until
     // it has fully closed). detailsProgress: 0 closed .. 1 open, written by
     // the finger or the settle spring and read only in layout/draw lambdas.
-    var detailsMedia by remember { mutableStateOf<MediaRecord?>(null) }
-    var detailsShownMedia by remember { mutableStateOf<MediaRecord?>(null) }
-    val detailsProgress = remember { mutableFloatStateOf(0f) }
+    val restoredDetailsMedia = items[start].takeIf { restoredDetailsOpen && access.details }
+    var detailsMedia by remember { mutableStateOf(restoredDetailsMedia) }
+    var detailsShownMedia by remember { mutableStateOf(restoredDetailsMedia) }
+    val detailsProgress = remember { mutableFloatStateOf(if (restoredDetailsMedia != null) 1f else 0f) }
     var detailsJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val detailsShown by remember { derivedStateOf { detailsShownMedia != null } }
     var aiEditMenuOpen by remember { mutableStateOf(false) }
@@ -850,6 +865,7 @@ private fun GalleryViewerSnapshot(
     fun settleDetails(open: Boolean, velocityPerSecond: Float = 0f) {
         detailsJob?.cancel()
         detailsMedia = if (open) detailsShownMedia else null
+        onDetailsOpenChanged?.invoke(detailsMedia != null)
         val target = if (open) 1f else 0f
         if (detailsAnimationsDisabled(context)) {
             // System "remove animations": every transition cuts (Quiet Frame Motion).
@@ -862,6 +878,12 @@ private fun GalleryViewerSnapshot(
                 VIEWER_DETAILS_SPRING) { value, _ -> detailsProgress.floatValue = value }
             if (!open) detailsShownMedia = null
         }
+    }
+    /** TIPS-1 (#1650): a drag that really lands open counts as the swipe-up gesture. */
+    fun settleDetailsByDrag(open: Boolean, velocityPerSecond: Float) {
+        val wasOpen = detailsShownMedia != null && detailsProgress.floatValue >= 1f
+        settleDetails(open, velocityPerSecond)
+        if (open && !wasOpen && access.details) onGesturePerformed?.invoke(GestureTips.Kind.VIEWER_DETAILS)
     }
     fun openDetails() {
         if (!access.details) return
@@ -903,7 +925,7 @@ private fun GalleryViewerSnapshot(
                 val p = detailsProgress.floatValue
                 val panel = detailsPanelPx()
                 if (p >= 1f || panel <= 0f) return Velocity.Zero
-                settleDetails(viewerDetailsSettleOpen(p, -available.y, panel, detailsFlingPx),
+                settleDetailsByDrag(viewerDetailsSettleOpen(p, -available.y, panel, detailsFlingPx),
                     -available.y / panel)
                 return available
             }
@@ -914,6 +936,7 @@ private fun GalleryViewerSnapshot(
                 flingThresholdPx, currentZoom.floatValue, gateOpen)) {
             recordGestureFrame(viewerDownExitPose(dragOffset.floatValue,
                 viewerHeightPx.intValue.toFloat()))
+            onGesturePerformed?.invoke(GestureTips.Kind.VIEWER_CLOSE)
             returnToGallery()
         } else {
             // Once owned by dismissal, reversing is cancellation, never Details.
@@ -1064,7 +1087,7 @@ private fun GalleryViewerSnapshot(
                         if (released && tracking && detailsGesture) {
                             val velocityUp = -tracker.calculateVelocity().y
                             val panel = viewerDetailsPanelPx(size.height.toFloat())
-                            settleDetails(viewerDetailsSettleOpen(detailsProgress.floatValue,
+                            settleDetailsByDrag(viewerDetailsSettleOpen(detailsProgress.floatValue,
                                 velocityUp, panel, detailsFlingPx),
                                 if (panel > 0f) velocityUp / panel else 0f)
                         } else if (released && tracking) {
@@ -1181,6 +1204,9 @@ private fun GalleryViewerSnapshot(
                     onZoomChanged = { level ->
                         if (focused) currentZoom.floatValue = level
                     },
+                    onZoomGesturePerformed = {
+                        if (focused) onGesturePerformed?.invoke(GestureTips.Kind.VIEWER_ZOOM)
+                    },
                     onToggleChrome = {
                         if (detailsShownMedia != null) settleDetails(false)
                         else chromeVisible = !chromeVisible
@@ -1238,6 +1264,22 @@ private fun GalleryViewerSnapshot(
         // lookup or rebuild the pills on every frame. Details resolves the
         // photo the held scrub overlay shows at tap time instead.
         val current = items[pagerState.currentPage.coerceIn(items.indices)]
+        // SHARE-1A (#1123): still photos open "Remove location" before the
+        // chooser; videos keep the existing direct single-item handoff.
+        var shareLocationFor by remember { mutableStateOf<MediaRecord?>(null) }
+        val startShare: (MediaRecord) -> Unit = { media ->
+            if (media.isVideo) {
+                if (ViewerShareHandoff.launch(context, media) != ViewerShareHandoff.Result.STARTED)
+                    Toast.makeText(context, "Sharing unavailable for this item", Toast.LENGTH_SHORT).show()
+            } else shareLocationFor = media
+        }
+        // Bound to the item it was opened for: a different page closes it.
+        LaunchedEffect(current.uri) {
+            if (shareLocationFor?.hasSameUri(current) == false) shareLocationFor = null
+        }
+        shareLocationFor?.takeIf { it.hasSameUri(current) }?.let { pending ->
+            ViewerShareLocationSheet(pending) { shareLocationFor = null }
+        }
         // SAME-SPOT (#1774): earlier visits at this photo's spot, asked off
         // main once the page settles and again whenever more positions are known.
         val sameSpotAnswer by produceState<SameSpotResult?>(null, current.uri, sameSpot) {
@@ -1432,6 +1474,12 @@ private fun GalleryViewerSnapshot(
             ViewerTopLabel(topLabelText, Modifier.padding(start = 8.dp, top = 4.dp))
         }
         } }
+        // Only while the slab is up and nothing covers the photo: the cue never sits over the image.
+        // Landscape leaves no free band above the slab, so the cue waits for portrait, unspent.
+        if (tipOverlay != null && chromeVisible && !detailsShown && scrubOverlayState.value == null &&
+            !landscapeChrome) {
+            tipOverlay(Modifier.align(Alignment.BottomCenter).padding(bottom = 188.dp))
+        }
         AnimatedVisibility(chromeVisible && !detailsShown, Modifier.align(Alignment.BottomCenter)
             .graphicsLayer { alpha = exitBackdropAlpha() },
             enter = CHROME_ENTER, exit = CHROME_EXIT) { BoxWithConstraints(
@@ -1708,14 +1756,7 @@ private fun GalleryViewerSnapshot(
                 // A selected MediaStore photo or video can be shared without copying
                 // files or granting album-wide access. The OS owns target selection.
                 if (showShare && !overflowOnly && (!compactActions || (!showFavourite && !showEdit))) IconButton(
-                    onClick = {
-                        if (ViewerShareHandoff.launch(context, current) !=
-                            ViewerShareHandoff.Result.STARTED
-                        ) {
-                            Toast.makeText(context, "Sharing unavailable for this item",
-                                Toast.LENGTH_SHORT).show()
-                        }
-                    },
+                    onClick = { startShare(current) },
                     modifier = Modifier.padding(horizontal = VIEWER_TARGET_GAP / 2).size(VIEWER_TARGET).testTag("atlas-share-media")
                 ) {
                     Icon(Icons.Outlined.Share, "Share selected photo or video",
@@ -1785,8 +1826,7 @@ private fun GalleryViewerSnapshot(
                 })
                 if (showFallbackShare) add(ViewerMoreRow("atlas-viewer-landscape-menu-share", "Share") {
                     landscapeActionMenuOpen = false
-                    if (ViewerShareHandoff.launch(context, current) != ViewerShareHandoff.Result.STARTED)
-                        Toast.makeText(context, "Sharing unavailable for this item", Toast.LENGTH_SHORT).show()
+                    startShare(current)
                 })
                 if (showFallbackTrash) add(ViewerMoreRow("atlas-viewer-landscape-menu-trash", "Move to Trash") {
                     landscapeActionMenuOpen = false
@@ -2223,6 +2263,18 @@ private fun ViewerVideoPage(
             videoSettled = true
         }
     }
+    // #2037: one poster image for both the page's still and the player's
+    // first-frame poster. Mounting the player moves this composition (and its
+    // already decoded picture) into VideoPage instead of starting a second
+    // image load. A media item without a provider version has no memory-cache
+    // key, so a second load decoded the frame again and the mount showed the
+    // bare black page for one or more frames.
+    val posterImage = remember(media) {
+        movableContentOf {
+            MediaPreview(media, Modifier.fillMaxSize().clearAndSetSemantics {},
+                ContentScale.Fit, 700)
+        }
+    }
     // TalkBack gets a surface action to reveal gallery chrome; the player
     // itself has no native controller children to intercept playback focus.
     Box(Modifier.fillMaxSize().testTag("atlas-video-surface")
@@ -2245,11 +2297,8 @@ private fun ViewerVideoPage(
             Box(Modifier.fillMaxSize().testTag("atlas-viewer-video-player")) {
                 VideoPage(media.uri, resumePositionMs, onSavePosition, onLivePosition,
                     chromeVisible = chromeVisible, onToggleChrome = onSurfaceTap,
-                    // Same 700px request as the poster below: a memory-cache hit.
-                    poster = {
-                        MediaPreview(media, Modifier.fillMaxSize().clearAndSetSemantics {},
-                            ContentScale.Fit, 700)
-                    },
+                    // The still poster below, moved here with its picture (#2037).
+                    poster = { posterImage() },
                     playerHost = playerHost,
                     scrubBridge = scrubBridge,
                     onSaveFrame = onSaveFrame,
@@ -2260,8 +2309,7 @@ private fun ViewerVideoPage(
         } else {
             Box(Modifier.fillMaxSize().testTag("atlas-viewer-video-poster"),
                 contentAlignment = Alignment.Center) {
-                MediaPreview(media, Modifier.fillMaxSize().clearAndSetSemantics {},
-                    ContentScale.Fit, 700)
+                posterImage()
                 Icon(Icons.Filled.PlayArrow, null, Modifier.size(72.dp),
                     tint = Color.White)
             }
@@ -2313,6 +2361,7 @@ private fun PhotoPage(
     takeDragExitPose: () -> ViewerPinchExitPose?,
     focusedPinchExitPose: MutableState<ViewerPinchExitPose>?,
     focusedReturnSize: MutableState<IntSize>?,
+    onZoomGesturePerformed: (() -> Unit)? = null,
     onEdgePageRequested: (Int) -> Unit,
     onPreviewReady: (() -> Unit)?,
     openingPage: Boolean = false,
@@ -2324,6 +2373,7 @@ private fun PhotoPage(
     // Gesture loops below are deliberately NOT restarted by recomposition,
     // so they must call the latest callbacks rather than captured ones.
     val latestZoomChanged by rememberUpdatedState(onZoomChanged)
+    val latestZoomGesturePerformed by rememberUpdatedState(onZoomGesturePerformed)
     val latestToggleChrome by rememberUpdatedState(onToggleChrome)
     val latestCanPinchDismiss by rememberUpdatedState(canPinchDismiss)
     val latestPinchDismiss by rememberUpdatedState(onPinchDismiss)
@@ -2617,6 +2667,7 @@ private fun PhotoPage(
                                 val to = viewerDoubleTapZoom(from, tap.x, tap.y,
                                     viewport.width, viewport.height,
                                     decodedSize.width, decodedSize.height)
+                                if (to != from) latestZoomGesturePerformed?.invoke()
                                 if (to == from || AtlasMotion.animationsDisabled(context)) {
                                     // Reduced motion: cut straight to the end pose.
                                     zoomPose = to

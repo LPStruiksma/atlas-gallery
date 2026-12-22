@@ -7,6 +7,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import android.os.Build
@@ -24,6 +27,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -632,6 +636,32 @@ val LocalAtlasHeaderCollapsed = compositionLocalOf { false }
 fun LazyGridState.scrolledFromTop(): Boolean =
     firstVisibleItemIndex > 0 || firstVisibleItemScrollOffset > 0
 
+/** True when [this] list is scrolled away from its first item's top edge. */
+fun LazyListState.scrolledFromTop(): Boolean =
+    firstVisibleItemIndex > 0 || firstVisibleItemScrollOffset > 0
+
+/**
+ * EDITORIAL-0B (#2044): a header that sits above a scrolling list (not drawn
+ * over it, like [AtlasScrollAwayHeader]) folds its headline into the slim bar
+ * while [listState] is scrolled, so the 52 sp block does not take a third of
+ * the window from the rows for good. Null [listState] leaves [header] as is.
+ */
+@Composable
+fun AtlasFoldWhenScrolled(listState: LazyListState?, header: @Composable () -> Unit) {
+    if (listState == null) { header(); return }
+    // Folding gives the rows more room. If they then all fit, the list clamps
+    // back to its top; reopening the headline there would hide the last rows
+    // again and every swipe would flip it (Codex on #2082). So a folded
+    // headline stays folded while the list is at its top with nothing more
+    // below, and opens again once the list can scroll and is back at the top.
+    var folded by remember(listState) { mutableStateOf(false) }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.scrolledFromTop() to listState.canScrollForward }
+            .collect { (scrolled, more) -> folded = scrolled || (folded && !more) }
+    }
+    CompositionLocalProvider(LocalAtlasHeaderCollapsed provides folded, content = header)
+}
+
 /**
  * Samsung shell (#506, #641): [header] is drawn over the top of a lazy grid
  * and stays pinned as a slim bar while the grid scrolls under it; once the
@@ -658,7 +688,9 @@ fun AtlasScrollAwayHeader(
             // #1797: the order line folds away with the count line. Keep the
             // padding at the open height while folded, so the grid does not
             // jump; rows scroll under the slimmer bar instead.
-            .onSizeChanged { if (!(collapsed && !pinned) || it.height > headerPx) headerPx = it.height }
+            // EDITORIAL-0B (#2044): nor while pinned (a selection bar in the
+            // headline's place), so rows never slide under a dragging finger.
+            .onSizeChanged { if (!collapsed && !pinned || it.height > headerPx) headerPx = it.height }
             .testTag("atlas-scrolling-header")) {
             CompositionLocalProvider(LocalAtlasHeaderCollapsed provides (collapsed && !pinned)) {
                 header()
@@ -710,10 +742,11 @@ val LocalAtlasHeaderSearchSlot = staticCompositionLocalOf<AtlasHeaderSearchSlot?
 enum class AtlasHeadline {
     Page, Sub,
     /**
-     * EDITORIAL-0 split (Strategy, #2027 issuecomment-7684751850): the slim
-     * header every screen keeps until EDITORIAL-0B #2044: one bar with the
-     * title (32 sp ink, 20 sp ink for a wrapping task title) and its count
-     * line, the order line under it, no headline block.
+     * The slim header: one bar with the title (32 sp ink, 20 sp ink for a
+     * wrapping task title) and its count line, the order line under it, no
+     * headline block. Since EDITORIAL-0B (#2044) every titled screen picks
+     * [Page] or [Sub]; Slim is left for the Details day layer (EDITORIAL-1
+     * #2028 owns its lede) and bars whose page draws its own name.
      */
     Slim
 }
@@ -743,8 +776,12 @@ fun AtlasGalleryHeader(
     subtitle: String? = null,
     onBack: (() -> Unit)? = null,
     backDescription: String = "Back",
+    /** TRASH-1 (#1188): an abandonable task (selection) shows a cross instead of the Back arrow. */
+    backIcon: androidx.compose.ui.graphics.vector.ImageVector = Icons.AutoMirrored.Filled.ArrowBack,
     onOpenLibraryStatus: (() -> Unit)? = null,
     menuItems: List<AtlasHeaderMenuItem> = emptyList(),
+    /** EDITORIAL-0B (#2044): a screen that adopted the shared header keeps its own Back tag. */
+    backTag: String = "atlas-header-back",
     /** A long task title (Declutter) may wrap to three lines at the [AtlasHeadline.Sub] size. */
     wrapTitle: Boolean = false,
     /**
@@ -769,7 +806,10 @@ fun AtlasGalleryHeader(
     val scrolled = LocalAtlasHeaderCollapsed.current
     // A short window (landscape phone) has no room for a magazine headline: the
     // title stays in the slim bar there, as it does while the page is scrolled.
-    val collapsed = scrolled || atlasShortWindow(LocalConfiguration.current.screenHeightDp)
+    // EDITORIAL-0B (#2044): the same while the keyboard is up, so a form or a
+    // search under the header keeps the room it had under the slim bar.
+    val imeUp = atlasImeUp()
+    val collapsed = scrolled || imeUp || atlasShortWindow(LocalConfiguration.current.screenHeightDp)
     val slim = headline == AtlasHeadline.Slim
     val hasTitle = title.isNotBlank()
     val hasBlock = hasTitle || !subtitle.isNullOrBlank()
@@ -787,9 +827,9 @@ fun AtlasGalleryHeader(
         if (onBack != null) {
             IconButton(
                 onClick = onBack,
-                modifier = Modifier.size(AtlasSpace.MinimumTarget).testTag("atlas-header-back")
+                modifier = Modifier.size(AtlasSpace.MinimumTarget).testTag(backTag)
             ) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = backDescription)
+                Icon(backIcon, contentDescription = backDescription)
             }
             Spacer(Modifier.width(4.dp))
         }
@@ -879,6 +919,46 @@ private fun AtlasSlimTitle(
             )
         }
     }
+}
+
+/**
+ * EDITORIAL-0B (#2044): the headline block and its rule without the slim bar,
+ * for a screen whose top row is not an [AtlasGalleryHeader] (Search start,
+ * whose top row is the search field). A short window (landscape phone) shows
+ * nothing, as [AtlasGalleryHeader] folds its headline there.
+ */
+@Composable
+fun AtlasPageHeadline(
+    title: String,
+    modifier: Modifier = Modifier,
+    headline: AtlasHeadline = AtlasHeadline.Page
+) {
+    if (atlasShortWindow(LocalConfiguration.current.screenHeightDp) || atlasImeUp()) return
+    Column(modifier.fillMaxWidth()) {
+        AtlasHeadlineBlock(
+            title = title,
+            secondary = null,
+            subtitle = null,
+            headline = headline,
+            maxLines = 2,
+            titleTag = "atlas-header-title"
+        )
+        AtlasHeadlineRule()
+    }
+}
+
+/**
+ * EDITORIAL-0B (#2044): true while the keyboard is shown. Read through
+ * derivedStateOf so the header recomposes when the keyboard comes or goes,
+ * not on every frame of its animation (the #411 lesson: per-frame
+ * recomposition lost a tap).
+ */
+@Composable
+internal fun atlasImeUp(): Boolean {
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    val up by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
+    return up
 }
 
 /** EDITORIAL-0 (#2027): windows shorter than this (a landscape phone) keep the title in the slim bar. */

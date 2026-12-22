@@ -33,6 +33,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoStories
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
+import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.AtlasHeadline
 import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoStories
@@ -411,19 +413,19 @@ fun AtlasStoriesScreen(
         contentColor = MaterialTheme.colorScheme.onBackground
     ) {
       Column(Modifier.fillMaxSize()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)
-        ) {
-            IconButton(onClick = close, modifier = Modifier.testTag("atlas-stories-back")) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to gallery")
+        // EDITORIAL-0B (#2044): the shared header, Stories as a collection's
+        // 52 sp headline (folded into the slim bar on a short window).
+        AtlasGalleryHeader(
+            title = "Stories",
+            headline = AtlasHeadline.Page,
+            onBack = close,
+            backDescription = "Back to gallery",
+            backTag = "atlas-stories-back",
+            actions = {
+                AtlasSearch(query = searchText, onQueryChange = { searchText = it },
+                    historyScope = SearchHistoryScope.STORIES)
             }
-            Text("Stories", style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f).padding(start = 8.dp))
-            AtlasSearch(query = searchText, onQueryChange = { searchText = it },
-                historyScope = SearchHistoryScope.STORIES)
-        }
+        )
         if (cards.isEmpty() &&
             playback.awaitingDeck(deck, currentGrantEpoch, currentCatalogRevision)) {
             // #457: a restored slideshow waits for the re-planned deck.

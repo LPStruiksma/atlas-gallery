@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 """Reproducible OCR-0B quantization, prefilter and projection helpers."""
 from __future__ import annotations
+import importlib.metadata as md
+import traceback
 import argparse, hashlib, json, os, platform, resource, statistics, time
 from pathlib import Path
+from io import BytesIO
+
+BASE = Path(__file__).resolve().parents[2] / "docs/visual-search/results/ocr0a"
 
 MODELS = {"ppocr_det": ("PaddlePaddle__PP-OCRv5_mobile_det_onnx", "inference.onnx"),
           "ppocr_rec": ("PaddlePaddle__latin_PP-OCRv5_mobile_rec_onnx", "inference.onnx"),
@@ -24,9 +29,24 @@ def edge_score(path):
     from PIL import Image
     import numpy as np
     start = time.perf_counter()
-    with Image.open(path) as image: gray = np.asarray(image.convert("L").resize((64, 64)), dtype=np.float32)
-    gx, gy = gray[1:-1, 2:] - gray[1:-1, :-2], gray[2:, 1:-1] - gray[:-2, 1:-1]
-    return float(np.mean(np.hypot(gx, gy))), path.stat().st_size, (time.perf_counter() - start) * 1000
+    data = path.read_bytes()
+    with Image.open(BytesIO(data)) as image:
+        gray = np.asarray(image.convert("L").resize((64, 64)), dtype=np.float32)
+    dx = gray[:, 2:] - gray[:, :-2]
+    dy = gray[2:, :] - gray[:-2, :]
+    gx = dx[:-2] + 2 * dx[1:-1] + dx[2:]
+    gy = dy[:, :-2] + 2 * dy[:, 1:-1] + dy[:, 2:]
+    return float(np.mean(np.hypot(gx, gy))), len(data), (time.perf_counter() - start) * 1000
+
+def locked_rows(corpus):
+    manifest = corpus / "manifest.jsonl"
+    if sha256(manifest) != sha256(BASE / "corpus_manifest.jsonl"):
+        raise ValueError("manifest differs from OCR-0A")
+    rows = [json.loads(line) for line in manifest.read_text().splitlines()]
+    for row in rows:
+        if sha256(corpus / row["path"]) != row["image_sha256"]:
+            raise ValueError(f"OCR-0A pixel file mismatch: {row['id']}")
+    return rows
 
 def select_threshold(rows, minimum_recall):
     positives = sorted(r["score"] for r in rows if r["text_positive"])
@@ -47,6 +67,11 @@ def slice_report(rows, threshold):
     for key in ("language", "kind"):
         for value in sorted({r[key] for r in rows if r["text_positive"]}):
             groups[f"{key}:{value}"] = [r for r in rows if r["text_positive"] and r[key] == value]
+    for row in rows:
+        if row["text_positive"]:
+            groups.setdefault(f"{row['language']}:{row['kind']}", []).append(row)
+            if row.get("low_contrast"):
+                groups.setdefault("low_contrast", []).append(row)
     out = {}
     for name, items in groups.items():
         pos, neg = [r for r in items if r["text_positive"]], [r for r in items if not r["text_positive"]]
@@ -55,6 +80,9 @@ def slice_report(rows, threshold):
                      "text_recall": None if not pos else (len(pos) - false_skips) / len(pos),
                      "no_text_pass": sum(r["score"] >= threshold for r in neg),
                      "no_text_skip": sum(r["score"] < threshold for r in neg)}
+        if neg:
+            for event in ("no_text_pass", "no_text_skip"):
+                out[name][event + "_rate"] = out[name][event] / len(neg)
     return out
 
 def project_150k(prefilter_ms, pass_fraction, det_ms, rec_ms, rss_delta_mb, decoded_mb=4.0):
@@ -64,13 +92,13 @@ def project_150k(prefilter_ms, pass_fraction, det_ms, rec_ms, rss_delta_mb, deco
         ranges[str(scale)] = {"hours": seconds / 3600, "hours_with_25pct_overhead": seconds * 1.25 / 3600}
     return {"photos": 150000, "charging_only": True, "host_to_s24_plus_scale": [.5, 1., 2.],
             "assumption": "phone stage time = host stage time x scale; no energy or throttling claim",
-            "times": ranges, "peak_ram_bound_mb": rss_delta_mb + decoded_mb}
+            "times": ranges, "peak_ram_bound_mb": None if rss_delta_mb is None else rss_delta_mb + decoded_mb}
 
 def _rss_mb():
     value = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     return value / (1024 * 1024 if platform.system() == "Darwin" else 1024)
 
-def benchmark(candidate, corpus, models, threads=1, warmup=5, runner_builder=None, decoder=None):
+def benchmark(candidate, corpus, models, threads=1, warmup=5, runner_builder=None, decoder=None, pf=None):
     """Measure the existing OCR inference runner; unavailable runtime pieces stay NOT MEASURED."""
     manifest = [json.loads(x) for x in (corpus / "manifest.jsonl").read_text().splitlines() if x.strip()]
     if not manifest: raise ValueError("corpus manifest is empty")
@@ -78,20 +106,20 @@ def benchmark(candidate, corpus, models, threads=1, warmup=5, runner_builder=Non
         if runner_builder is None:
             from tools.ocr_bench.run_models import build_doctr, build_ppocr
             runner_builder = build_ppocr if candidate == "ppocr" else build_doctr
-        if decoder is None:
-            from PIL import Image
-            def decoder(path):
-                with Image.open(path) as image: image.load()
         rss_before, build_start = _rss_mb(), time.perf_counter()
         runner = runner_builder(models, threads)
+        decoder = decoder or runner.decode
         build_ms = (time.perf_counter() - build_start) * 1000
         def measured(row):
             path = str(corpus / row["path"])
-            start = time.perf_counter(); decoder(path); decode_ms = (time.perf_counter() - start) * 1000
-            words, det_ms, rec_ms, inference_ms = runner(path)
+            start = time.perf_counter(); image = decoder(path); decode_ms = (time.perf_counter() - start) * 1000
+            if image is None:
+                raise ValueError(f"Decode failed: {path}")
+            words, det_ms, rec_ms, inference_ms = runner(image)
             return {"decode_ms": decode_ms, "detector_ms": det_ms, "recognizer_ms": rec_ms,
                     "total_ms": decode_ms + inference_ms, "text_found": bool(words)}
         first = measured(manifest[0])
+        cold_peak = _rss_mb()
         cold = {key: summary(([build_ms + first[key]] if key == "total_ms" else [first[key]])
                              if first[key] is not None else [])
                 for key in ("decode_ms", "detector_ms", "recognizer_ms", "total_ms")}
@@ -99,17 +127,41 @@ def benchmark(candidate, corpus, models, threads=1, warmup=5, runner_builder=Non
         samples = [measured(row) for row in manifest]
         warm = {key: summary([row[key] for row in samples if row[key] is not None])
                 for key in ("decode_ms", "detector_ms", "recognizer_ms", "total_ms")}
-        return {"status": "MEASURED", "candidate": candidate, "threads": threads,
+        peak = _rss_mb()
+        result = {"status": "MEASURED", "candidate": candidate, "threads": threads,
+                "provider": "CPUExecutionProvider", "inter_op_threads": 1,
+                "build_ms": build_ms, "timed_passes": 1,
+                "image_sizes": sorted({(r["width"], r["height"]) for r in manifest if "width" in r}),
                 "warmup_images_discarded": min(warmup, max(0, len(manifest) - 1)),
                 "percentile_convention": "zero-based nearest-rank-down: floor(q * (n - 1))",
                 "cold": cold, "warm": warm, "rss": {"before_mb": rss_before,
-                "peak_mb": _rss_mb(), "delta_mb": max(0, _rss_mb() - rss_before)}}
-    except (ImportError, ModuleNotFoundError, FileNotFoundError) as exc:
+                "cold_peak_mb": cold_peak, "peak_mb": peak, "delta_mb": max(0, peak - rss_before)}}
+        if pf is not None:
+            enabled = pf["recall_gate_passed"]
+            admitted = set(pf["test_admitted_ids"])
+            test = [sample for row, sample in zip(manifest, samples)
+                    if row["split"] == "test" and (not enabled or row["id"] in admitted)]
+            if test and all(any(r[k] is not None for r in test) for k in ("detector_ms", "recognizer_ms")):
+                # The filter decodes independently. Charge a second decode for each admitted input.
+                decode = statistics.mean(r["decode_ms"] for r in test)
+                pipeline = statistics.mean(r["total_ms"] - r["decode_ms"] for r in test)
+                result["projection_150000"] = project_150k(
+                    pf["test_mean_ms"] if enabled else 0, pf["test_pass_fraction"] if enabled else 1,
+                    decode, pipeline, result["rss"]["delta_mb"],
+                    max(r["width"] * r["height"] for r in manifest) * 4 / 2**20)
+                result["projection_150000"]["prefilter_enabled"] = enabled
+            else:
+                result["projection_150000"] = {"status": "NOT MEASURED",
+                                               "reason": "missing admitted inference stages"}
+        return result
+    except Exception as exc:
+        traceback.print_exc()
         return {"status": "NOT MEASURED", "candidate": candidate,
                 "reason": f"{type(exc).__name__}: {exc}"}
 
 def quantize(models, output):
-    from onnx import load
+    from onnx import TensorProto, load
+    from tools.ocr_bench.fetch_models import ARTIFACTS
     from onnxruntime import InferenceSession
     from onnxruntime.quantization import QuantType, quantize_dynamic
     output.mkdir(parents=True, exist_ok=True); results = []
@@ -117,30 +169,51 @@ def quantize(models, output):
         source, target = models.joinpath(*parts), output / f"{name}.int8.onnx"
         row = {"component": name, "method": "onnxruntime.quantize_dynamic/QInt8", "source": str(source)}
         try:
+            expected = next(digest for repo, _, file, _, digest in ARTIFACTS
+                            if (repo.replace("/", "__"), file) == parts)
+            row.update(fp32_bytes=source.stat().st_size, fp32_sha256=sha256(source))
+            if row["fp32_sha256"] != expected:
+                raise ValueError(f"Expected OCR-0A SHA-256 {expected}")
             quantize_dynamic(str(source), str(target), weight_type=QuantType.QInt8)
-            model = load(str(target)); InferenceSession(str(target), providers=["CPUExecutionProvider"])
-            row.update({"status": "SESSION_VALIDATED", "opset": max(x.version for x in model.opset_import),
-                        "fp32_bytes": source.stat().st_size, "fp32_sha256": sha256(source),
-                        "int8_bytes": target.stat().st_size, "int8_sha256": sha256(target)})
-        except Exception as exc: row.update({"status": "NOT MEASURED", "error": f"{type(exc).__name__}: {exc}"})
+            row.update(int8_bytes=target.stat().st_size, int8_sha256=sha256(target))
+            model = load(str(target))
+            row["opset"] = next(x.version for x in model.opset_import if x.domain in ("", "ai.onnx"))
+            row["int8_initializers"] = sum(x.data_type == TensorProto.INT8 for x in model.graph.initializer)
+            if not row["int8_initializers"]:
+                raise ValueError("No signed int8 initializers produced")
+            session = InferenceSession(str(target), providers=["CPUExecutionProvider"])
+            row.update(status="SESSION_VALIDATED", providers=session.get_providers())
+        except Exception as exc:
+            traceback.print_exc()
+            row.update({"status": "NOT MEASURED", "error": f"{type(exc).__name__}: {exc}"})
         results.append(row)
     return results
 
 def prefilter(corpus, minimum_recall):
-    manifest = [json.loads(x) for x in (corpus / "manifest.jsonl").read_text().splitlines() if x.strip()]
-    rows = []
-    for item in manifest:
-        score, size, elapsed = edge_score(corpus / item["path"])
-        rows.append({"id": item["id"], "split": item["split"], "language": item.get("language", "unspecified"),
-                     "kind": item["kind"], "text_positive": item["kind"] != "no_text", "score": score,
-                     "bytes_read": size, "latency_ms": elapsed})
-    dev, test = ([r for r in rows if r["split"] == split] for split in ("dev", "test"))
+    manifest = locked_rows(corpus)
+    def measure(split):
+        rows = []
+        for item in manifest:
+            if item["split"] == split:
+                score, size, elapsed = edge_score(corpus / item["path"])
+                rows.append({**item, "text_positive": item["kind"] != "no_text", "score": score,
+                             "bytes_read": size, "latency_ms": elapsed})
+        return rows
+    dev = measure("dev")
     threshold = select_threshold(dev, minimum_recall)
-    return {"algorithm": "64x64 grayscale central-difference Sobel mean magnitude",
+    test = measure("test")
+    report = slice_report(test, threshold)
+    return {"algorithm": "64x64 grayscale 3x3 Sobel mean magnitude",
             "threshold_selection": f"largest dev-only threshold with recall >= {minimum_recall}",
-            "threshold": threshold, "dev": slice_report(dev, threshold), "test": slice_report(test, threshold),
+            "threshold": threshold, "dev": slice_report(dev, threshold), "test": report,
+            "recall_gate_passed": report["all"]["text_recall"] >= max(.99, minimum_recall),
+            "test_mean_ms": statistics.mean(r["latency_ms"] for r in test),
+            "test_admitted_ids": [r["id"] for r in test if r["score"] >= threshold],
             "test_pass_fraction": sum(r["score"] >= threshold for r in test) / len(test),
-            "bytes_read": sum(r["bytes_read"] for r in rows), "latency": summary([r["latency_ms"] for r in rows])}
+            "test_bytes_read": sum(r["bytes_read"] for r in test),
+            "test_latency": summary([r["latency_ms"] for r in test]),
+            "bytes_read": sum(r["bytes_read"] for r in dev + test),
+            "latency": summary([r["latency_ms"] for r in dev + test])}
 
 def main():
     parser = argparse.ArgumentParser(); sub = parser.add_subparsers(dest="command", required=True)
@@ -151,16 +224,23 @@ def main():
     if args.command == "quantize": result = quantize(args.models, args.output)
     elif args.command == "prefilter": result = prefilter(args.corpus, args.minimum_recall)
     else:
-        result = benchmark(args.candidate, args.corpus, args.models, args.threads, args.warmup)
-        if result["status"] == "MEASURED" and args.prefilter_results:
-            pf = json.loads(args.prefilter_results.read_text())["result"]
-            stages = (result["warm"]["detector_ms"]["median_ms"],
-                      result["warm"]["recognizer_ms"]["median_ms"])
-            result["projection_150000"] = (project_150k(pf["latency"]["median_ms"],
-                pf["test_pass_fraction"], *stages, result["rss"]["delta_mb"])
-                if all(value is not None for value in stages) else
-                {"status": "NOT MEASURED", "reason": "detector or recognizer stage did not execute"})
+        locked_rows(args.corpus)
+        pf = json.loads(args.prefilter_results.read_text())["result"] if args.prefilter_results else None
+        result = benchmark(args.candidate, args.corpus, args.models, args.threads, args.warmup, pf=pf)
+        result["models"] = {name: sha256(args.models.joinpath(*parts))
+                            for name, parts in MODELS.items() if name.startswith(args.candidate)
+                            and args.models.joinpath(*parts).is_file()}
     destination = args.output / "quantization.json" if args.command == "quantize" else args.output
     destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(json.dumps({"environment": {"python": platform.python_version(), "platform": platform.platform(), "cpu_count": os.cpu_count()}, "result": result}, indent=2) + "\n")
+    env = {"python": platform.python_version(), "platform": platform.platform(), "cpu_count": os.cpu_count(),
+           "packages": {}}
+    for package in ("onnx", "onnxruntime", "numpy", "opencv-python", "rapidocr-onnxruntime",
+                    "onnxtr", "pillow", "pyyaml"):
+        try:
+            env["packages"][package] = md.version(package)
+        except md.PackageNotFoundError:
+            env["packages"][package] = None
+    destination.write_text(json.dumps({"environment": env, "result": result}, indent=2) + "\n")
+    if args.command == "benchmark" and result["status"] != "MEASURED":
+        raise SystemExit(result["reason"])
 if __name__ == "__main__": main()

@@ -246,6 +246,8 @@ fun dayHeadingLabel(
     locale: java.util.Locale
 ): String {
     val date = java.time.LocalDate.ofEpochDay(epochDay)
+    if (date == today) return "Today"
+    if (date == today.minusDays(1)) return "Yesterday"
     val pattern = if (date.year == today.year) "EEEE d MMMM" else "EEEE d MMMM yyyy"
     return java.time.format.DateTimeFormatter.ofPattern(pattern, locale).format(date)
         .replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }
