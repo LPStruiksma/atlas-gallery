@@ -31,12 +31,13 @@ class FiltersPanelLogicTest {
         assertEquals(0.64, coast.defaultStrength, 0.0)
     }
 
-    @Test fun onlyFiltersTabOpensAndTappingItAgainCloses() {
-        assertEquals(listOf(EditorTool.FILTERS), EditorTool.entries.filter { it.available })
+    @Test fun availableTabsOpenAndTappingFiltersAgainCloses() {
+        // EDIT-16 (#917) made Decorate available as well.
+        assertEquals(listOf(EditorTool.FILTERS, EditorTool.DECORATE), EditorTool.entries.filter { it.available })
         val open = ready.selectTool(EditorTool.FILTERS)
         assertEquals(EditorTool.FILTERS, open.tool)
         assertNull(open.selectTool(EditorTool.FILTERS).tool)
-        for (t in EditorTool.entries - EditorTool.FILTERS) assertSame(ready, ready.selectTool(t))
+        for (t in EditorTool.entries.filter { !it.available }) assertSame(ready, ready.selectTool(t))
         assertNull("no panel before the photo is open", EditorShellState().selectTool(EditorTool.FILTERS).tool)
     }
 

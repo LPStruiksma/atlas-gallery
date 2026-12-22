@@ -34,7 +34,9 @@ import nl.atlas.gallery.featureface.work.PeopleScanWorkRuntime
 import nl.atlas.gallery.featureface.work.runPeopleScanBatch
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.testkit.DisplayPrefsRule
+import nl.atlas.gallery.testkit.BackStop
 import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.backChain
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
 import org.junit.Assert.assertTrue
@@ -65,13 +67,19 @@ class DetailsPersonBackDarkJourneyTest : DetailsPersonBackJourney(dark = true, f
 @RunWith(AndroidJUnit4::class)
 class DetailsPersonBackDark200JourneyTest : DetailsPersonBackJourney(dark = true, fontScale = 2f)
 
-abstract class DetailsPersonBackJourney(private val dark: Boolean, private val fontScale: Float) {
+/**
+ * Six drawn faces of one invented person in MediaStore and an isolated People
+ * index over them, under the real MainActivity. With [photoGrantToken] People
+ * keeps its catalogue while the library changes, as on a phone with full photo
+ * access; without it every library change starts People again.
+ */
+abstract class SyntheticPersonDetailsJourney(private val dark: Boolean, private val fontScale: Float,
+    private val photoGrantToken: String? = null) {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
-    private val target = instrumentation.targetContext
-    private val suffix = "${if (dark) "dark" else "light"}-${(fontScale * 100).toInt()}"
+    protected val target: Context = instrumentation.targetContext
     private val specs = HashMap<Long, SyntheticFace.Spec>()
-    private val ids = mutableListOf<Long>()
-    private val names = HashMap<Long, String>()
+    protected val ids = mutableListOf<Long>()
+    protected val names = HashMap<Long, String>()
     private lateinit var store: FaceIndexStore
     private lateinit var host: PeopleDiscoveryHost
 
@@ -107,6 +115,9 @@ abstract class DetailsPersonBackJourney(private val dark: Boolean, private val f
                 host = PeopleDiscoveryHost(
                     store = store,
                     photoGrantCurrent = { true },
+                    photoGrantToken = { photoGrantToken },
+                    optInMemory = if (photoGrantToken == null) PeopleOptInMemory.NONE
+                        else PeopleCatalogueCarryOverTest.Memory(),
                     inferenceFactory = {
                         FaceEmbeddingPipeline.forOnnx(
                             OnnxFaceDetector.fromAssets(target.assets, scoreThreshold = 0.6f),
@@ -139,47 +150,12 @@ abstract class DetailsPersonBackJourney(private val dark: Boolean, private val f
         }
     }
 
-    private val compose = createAndroidComposeRule<MainActivity>()
+    protected val compose = createAndroidComposeRule<MainActivity>()
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
         .around(DisplayPrefsRule(dark, fontScale)).around(fixtures).around(isolatedHost).around(compose)
 
-    @Test fun personFromDetailsThenBackReturnsToTheSamePhotoWithDetailsOpen() {
-        scanAndNameOnePerson()
-
-        // Pictures → the first fixture photo → Details.
-        compose.tap(hasTestTag("atlas-nav-photos"))
-        val first = ids.first()
-        shown("fixture in Pictures", hasTestTag("atlas-timeline-media-$first"))
-        compose.onNodeWithTag("atlas-timeline-grid")
-            .performScrollToNode(hasTestTag("atlas-timeline-media-$first"))
-        compose.onNodeWithTag("atlas-timeline-media-$first").performClick()
-        shown("viewer", hasTestTag("atlas-viewer-details-open"))
-        compose.onNodeWithTag("atlas-viewer-details-open").performClick()
-        shown("Details", hasTestTag("atlas-viewer-details"))
-        shown("the named person in Details", hasText(PERSON_NAME))
-        compose.onNodeWithTag("atlas-details-people").performScrollTo()
-        compose.waitForIdle()
-        saveUiEvidence("details-people-1802-$suffix-person-row.png")
-
-        // Tap the person: their page opens ABOVE the photo.
-        compose.onNodeWithTag("atlas-details-person-1").performClick()
-        shown("person page layer", hasTestTag("atlas-details-layer-person"))
-        compose.waitForIdle()
-        saveUiEvidence("details-people-1802-$suffix-person-page.png")
-
-        // Back: the same photo, Details still open (not Collections).
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.waitForIdle()
-        gone("person page layer", hasTestTag("atlas-details-layer-person"))
-        shown("Details after Back", hasTestTag("atlas-viewer-details"))
-        shown("Details of the same photo",
-            hasTestTag("atlas-details-value-Name") and hasText(names.getValue(first)))
-        assertTrue("Back must not leave the viewer for Collections",
-            compose.exists(hasTestTag("atlas-viewer")))
-    }
-
-    private fun scanAndNameOnePerson() {
+    protected fun scanAndNameOnePerson() {
         compose.openPeopleSection()
         compose.waitForNode(hasTestTag("atlas-people-home"))
         if (compose.exists(hasText("Discover faces"))) {
@@ -251,20 +227,81 @@ abstract class DetailsPersonBackJourney(private val dark: Boolean, private val f
         }
     }
 
-    private fun shown(what: String, matcher: SemanticsMatcher) {
+    protected fun shown(what: String, matcher: SemanticsMatcher) {
         compose.awaitThat(what, 60_000L) {
             compose.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }
     }
 
-    private fun gone(what: String, matcher: SemanticsMatcher) {
+    protected fun gone(what: String, matcher: SemanticsMatcher) {
         compose.awaitThat("$what gone", 30_000L) {
             compose.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
         }
     }
 
-    private companion object {
+    companion object {
         const val FOLDER = "Pictures/ATLAS-Details-Person-1802/"
         const val PERSON_NAME = "Synthetic Ada"
+    }
+}
+
+abstract class DetailsPersonBackJourney(dark: Boolean, fontScale: Float) :
+    SyntheticPersonDetailsJourney(dark, fontScale) {
+    private val suffix = "${if (dark) "dark" else "light"}-${(fontScale * 100).toInt()}"
+
+    @Test fun personFromDetailsThenBackReturnsToTheSamePhotoWithDetailsOpen() {
+        scanAndNameOnePerson()
+
+        // Pictures → the first fixture photo → Details.
+        compose.tap(hasTestTag("atlas-nav-photos"))
+        val first = ids.first()
+        shown("fixture in Pictures", hasTestTag("atlas-timeline-media-$first"))
+        compose.onNodeWithTag("atlas-timeline-grid")
+            .performScrollToNode(hasTestTag("atlas-timeline-media-$first"))
+        compose.onNodeWithTag("atlas-timeline-media-$first").performClick()
+        shown("viewer", hasTestTag("atlas-viewer-details-open"))
+        compose.onNodeWithTag("atlas-viewer-details-open").performClick()
+        shown("Details", hasTestTag("atlas-viewer-details"))
+        shown("the named person in Details", hasText(PERSON_NAME))
+        compose.onNodeWithTag("atlas-details-people").performScrollTo()
+        compose.waitForIdle()
+        saveUiEvidence("details-people-1802-$suffix-person-row.png")
+
+        // Tap the person: their page opens ABOVE the photo.
+        compose.onNodeWithTag("atlas-details-person-1").performClick()
+        shown("person page layer", hasTestTag("atlas-details-layer-person"))
+        compose.waitForIdle()
+        saveUiEvidence("details-people-1802-$suffix-person-page.png")
+
+        // Back: the same photo, Details still open (not Collections). A real
+        // Back key (REAL-USE-1 #1925), as the owner pressed it.
+        compose.backChain(BackStop("Details of the same photo", hasTestTag("atlas-viewer-details"),
+            hasTestTag("atlas-details-value-Name") and hasText(names.getValue(first))))
+        gone("person page layer", hasTestTag("atlas-details-layer-person"))
+        assertTrue("Back must not leave the viewer for Collections",
+            compose.exists(hasTestTag("atlas-viewer")))
+
+        // REAL-USE-1 (#1925), autodev#2282 on the emulator (NAV-1 left it
+        // JVM-only): Find this person → results → their album → Back →
+        // results (→ Back → the photo it started from: #1935).
+        compose.backChain(BackStop("the photo without Details", hasTestTag("atlas-viewer")))
+        gone("Details", hasTestTag("atlas-viewer-details"))
+        shown("Find this person", hasTestTag("atlas-viewer-find-person"))
+        compose.tap(hasTestTag("atlas-viewer-find-person"))
+        // One face: Atlas asks to confirm it first (run 48887254449: "One face
+        // detected. Confirm it to search.").
+        shown("face picker or results", hasTestTag("atlas-query-face-confirm") or
+            hasTestTag("atlas-face-results-grid"))
+        if (compose.exists(hasTestTag("atlas-query-face-confirm"))) {
+            compose.tap(hasTestTag("atlas-query-face-confirm"))
+        }
+        shown("face results", hasTestTag("atlas-face-results-grid"))
+        compose.tap(hasTestTag("atlas-face-results-album"))
+        gone("face results", hasTestTag("atlas-face-results-grid"))
+        saveUiEvidence("real-use-1925-find-person-album-$suffix.png")
+        // The next Back should land on the photo Find this person started from;
+        // on main it lands on Pictures (#1935, red in every variant on PR #1930).
+        // Its fix unit adds that stop here, so this PR does not merge red.
+        compose.backChain(BackStop("face results", hasTestTag("atlas-face-results-grid")))
     }
 }

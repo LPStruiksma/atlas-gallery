@@ -38,6 +38,10 @@ VIEWPORTS = {
 }
 SCENARIO = {1.0: "video-long", 2.0: "video-long-font200"}
 
+# Placeholder glyphs for the #142 video quick actions (MediaActionSet order).
+ACTION_GLYPHS = {"action-share": "↗", "action-save-frame": "▣", "action-add-to-album": "＋",
+                 "action-delete": "🗑", "action-more": "⋯"}
+
 HIT = 48.0
 VIDEO_TO_STRIP_MIN = 8.0
 CANVAS_CLEARANCE = 8.0          # transient zones keep this gap from chrome hits
@@ -126,17 +130,28 @@ def load142() -> dict:
     return json.loads(SOURCE.read_text(encoding="utf-8"))
 
 
-def base_hits(elements: dict) -> dict:
-    """#142 semantic hits that exist while a video is shown with chrome."""
+def base_hits(layout: dict) -> dict:
+    """#142 semantic hits that exist while a video is shown with chrome.
+
+    The quick actions and their order come from #142 (`layout["actions"]`). #142 hides the
+    filmstrip where a landscape band has no room for it; then there are no filmstrip hits.
+    """
+    elements = layout["elements"]
     hits = {}
     for key in ("back", "top-find-person", "top-find-similar", "top-details",
-                "action-favourite", "action-edit", "action-share", "action-delete",
+                *(f"action-{name}" for name in layout["actions"]),
                 "video-play", "video-seek"):
         hits[key] = from142(elements[key]["hit"])
-    hits["filmstrip-band"] = from142(elements["filmstrip"]["band"])
-    for i, tile in enumerate(elements["filmstrip"]["tiles"]):
-        hits[f"filmstrip-tile-{i}"] = from142(tile["hit"])
+    if "filmstrip" in elements:
+        hits["filmstrip-band"] = from142(elements["filmstrip"]["band"])
+        for i, tile in enumerate(elements["filmstrip"]["tiles"]):
+            hits[f"filmstrip-tile-{i}"] = from142(tile["hit"])
     return hits
+
+
+def vertical_gap(a: list, b: list) -> float:
+    """Clear height between two boxes, whichever is on top; negative when they overlap vertically."""
+    return max(b[1] - a[3], a[1] - b[3])
 
 
 def is_tile(name: str) -> bool:
@@ -312,10 +327,11 @@ def state_model(view: str, vp142: dict, state: str, font: float) -> dict:
     cutouts = [from142(c) for c in v["cutouts"]]
     lay = vp142["scenarios"][SCENARIO[font]]["layout"]
     els = lay["elements"]
-    base = base_hits(els)
+    base = base_hits(lay)
+    video_row, strip = from142(els["video-row"]["box"]), base.get("filmstrip-band")
     out = {"font_scale": font, "chrome": "hidden" if state == "transient-chrome-hidden" else "shown",
-           "video_row": from142(els["video-row"]["box"]), "filmstrip": base["filmstrip-band"],
-           "video_gap_to_strip": r2(base["filmstrip-band"][1] - from142(els["video-row"]["box"])[3])}
+           "video_row": video_row, "filmstrip": strip,
+           "video_gap_to_strip": None if strip is None else r2(vertical_gap(video_row, strip))}
     inactive_reason = {}
     if state == "transient-chrome-hidden":
         active = {}
@@ -418,7 +434,7 @@ def svg(view: str, vdata: dict, state: str, theme: str) -> str:
          '<desc id="desc">Dimensioned PROPOSED design mockup generated from #142 geometry; not a screenshot, runtime capture or Samsung placement claim. Gesture-navigation insets UNKNOWN (#627).</desc>',
          box([0, 0, W, H], t["bg"], rx=0),
          # media placeholder: a mid-grey video frame on the Quiet Frame black ground
-         box([m["safe"][0], m["safe"][1] + 40, m["safe"][2], m["video_row"][1] - 4], "#3b4150", rx=0, opacity="0.55"),
+         box([m["safe"][0], m["safe"][1] + 40, m["safe"][2], min(r[1] for r in (m["video_row"], m["filmstrip"]) if r) - 4], "#3b4150", rx=0, opacity="0.55"),
          box(m["safe"], stroke="#38d996", dash="6 3", rx=0)]
     for c in m["cutouts"]:
         o.append(box(c, "#ff5277", rx=4, opacity="0.6"))
@@ -435,19 +451,18 @@ def svg(view: str, vdata: dict, state: str, theme: str) -> str:
 
     if m["chrome"] == "shown":
         band = m["filmstrip"]
-        o.append(box(band, "#111216", rx=0))
+        if band:
+            o.append(box(band, "#111216", rx=0))
         for n, r in vdata["_base"][font].items():
             if n == "filmstrip-band":
                 chrome_hit(n, r)
             elif is_tile(n):
-                vis = [r[0] + 2, r[1] + 16, r[2] - 2, r[3] - 4]
-                o.append(box(vis, "#5d6270", rx=8))
-                if n == "filmstrip-tile-0":
-                    o.append(box([r[0], r[1] + 14, r[2], r[3] - 2], stroke="#ffffff", sw=2, rx=9))
-                    o.append(f'<circle cx="{r2((r[0] + r[2]) / 2)}" cy="{r2(r[1] + 8)}" r="4" fill="#3d5afe"/>')
+                o.append(box([r[0] + 2, r[1] + 4, r[2] - 2, r[3] - 4], "#5d6270", rx=8))
+                if n == "filmstrip-tile-0":  # ring-only selection, as #142 (#2180)
+                    o.append(box([r[0], r[1] + 2, r[2], r[3] - 2], stroke="#ffffff", sw=2, rx=9))
             elif n.startswith("action-"):
                 o.append(box([r[0] - 4, r[1] - 4, r[2] + 4, r[3] + 4], t["slab"], rx=20, opacity="0.9"))
-                chrome_hit(n, r, {"action-favourite": "♡", "action-edit": "✎", "action-share": "↗", "action-delete": "🗑"}[n])
+                chrome_hit(n, r, ACTION_GLYPHS[n])
             elif n == "video-play":
                 chrome_hit(n, r, "Ⅱ" if state != "paused" else "▶")
             elif n == "video-seek":
@@ -556,12 +571,13 @@ def tables(d: dict) -> str:
          f"Source: `{d['source']['file']}` sha256 `{d['source']['sha256'][:16]}…` ({d['source']['kind']}).",
          "Rectangles are dp, left,top → right,bottom (width×height). Gesture-navigation insets: **UNKNOWN (#627)**; no zone below subtracts invented gesture insets.", "",
          "## V1. Viewports", "",
-         "| Viewport | #142 source | dp / px | safeDrawing L/T/R/B | Safe rect | Cutout | Filmstrip band | Video row | Video → strip gap (≥8) |",
+         "| Viewport | #142 source | dp / px | safeDrawing L/T/R/B | Safe rect | Cutout | Filmstrip band | Video row | Video row / strip gap (≥8) |",
          "|---|---|---|---|---|---|---|---|---|"]
     for n, v in d["viewports"].items():
         s = v["states"]["playing"]
         L.append(f"| {n} | {v['source_viewport']} ({v['source_kind']}) | {v['dp'][0]:g}×{v['dp'][1]:g} / {v['px'][0]}×{v['px'][1]} | "
-                 f"{v['safe_insets_ltrb']} | {fmt(s['safe'])} | {fmt(v['cutouts'][0])} | {fmt(s['filmstrip'])} | {fmt(s['video_row'])} | {s['video_gap_to_strip']:g} |")
+                 f"{v['safe_insets_ltrb']} | {fmt(s['safe'])} | {fmt(v['cutouts'][0])} | {fmt(s['filmstrip']) if s['filmstrip'] else 'hidden (no room)'} | {fmt(s['video_row'])} | "
+                 f"{'n/a' if s['video_gap_to_strip'] is None else format(s['video_gap_to_strip'], 'g')} |")
     L += ["", "## V2. Active semantic hits per state", "",
           "Only hits that can receive input in that state are listed and collision-checked; covered or modal-hidden controls are listed as inactive with the reason.", ""]
     for n, v in d["viewports"].items():
@@ -623,7 +639,7 @@ def outputs() -> dict:
     themes = {st: th for st, _, th in STATES}
     for path, view, state in svg_files():
         vdata = dict(d["viewports"][view])
-        vdata["_base"] = {f: base_hits(by_name[VIEWPORTS[view]]["scenarios"][SCENARIO[f]]["layout"]["elements"]) for f in SCENARIO}
+        vdata["_base"] = {f: base_hits(by_name[VIEWPORTS[view]]["scenarios"][SCENARIO[f]]["layout"]) for f in SCENARIO}
         files[path] = svg(view, vdata, state, themes[state])
     return files
 

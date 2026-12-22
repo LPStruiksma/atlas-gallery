@@ -1,0 +1,282 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="848" height="586" viewBox="0 0 848 586" font-family="Inter, Arial, sans-serif">
+<title>Missing-data fallbacks portrait-gesture light</title>
+<rect width="848" height="586" fill="#FFFFFF"/>
+<text x="12.0" y="20.0" font-size="12" font-weight="700" fill="#111318">Missing-data fallbacks, portrait-gesture, light, 100% font, half scale (PROPOSED rules; synthetic content)</text>
+<g transform="translate(12.0,32.0) scale(0.5)">
+<rect width="384" height="832" fill="#000"/>
+<g transform="translate(0.0,111.82)">
+<rect width="384.0" height="256.0" fill="#F5F7FF"/>
+<path d="M0 138.24 L69.12 71.68 L130.56 133.12 L215.04 51.2 L299.52 128.0 L384.0 79.36 V256.0 H0 Z" fill="#6D86B5"/>
+<rect y="148.48" width="384.0" height="107.52" fill="#8CC8E8"/>
+<circle cx="299.52" cy="56.32" r="17.92" fill="#FFD35A"/>
+<rect x="180.48" y="76.8" width="13.44" height="81.92" fill="#F6F0E8"/>
+<path d="M174.72 79.36 L193.92 79.36 L184.32 61.44 Z" fill="#C43A47"/>
+<path d="M84.48 174.08 l0 -40.96 l26.88 40.96 Z" fill="#FFF" opacity=".92"/>
+<path d="M261.12 174.08 l0 -40.96 l26.88 40.96 Z" fill="#FFF" opacity=".92"/>
+</g>
+<clipPath id="fb0"><rect x="0.0" y="379.82" width="384.0" height="452.18" rx="24.0"/></clipPath>
+<g clip-path="url(#fb0)"><rect x="0.0" y="379.82" width="384.0" height="476.18" fill="#FBFBF8"/>
+<line x1="0.0" y1="380.32" x2="384.0" y2="380.32" stroke="#E3E4EC" stroke-width="1"/>
+<g transform="translate(0,0.0)">
+<rect x="174.0" y="401.82" width="36" height="4" rx="2" fill="#5A5F7A"/>
+<text x="29.87" y="438.44" font-size="12.5" textLength="36.25" lengthAdjust="spacingAndGlyphs" fill="#2639C9">14:32</text>
+<text x="29.87" y="474.06" font-size="32.0" textLength="296.96" lengthAdjust="spacingAndGlyphs" font-weight="700" fill="#0E1030">20 November 2026</text>
+<rect x="29.87" y="499.82" width="48" height="48" rx="4" fill="#8A9BB5"/>
+<text x="53.87" y="529.82" text-anchor="middle" font-size="18" font-weight="600" fill="#FFF">A</text>
+<text x="29.87" y="562.02" font-size="12.0" textLength="27.84" lengthAdjust="spacingAndGlyphs" fill="#5A5F7A">Anna</text>
+<rect x="101.87" y="499.82" width="48" height="48" rx="4" fill="#B58A9B"/>
+<text x="125.87" y="529.82" text-anchor="middle" font-size="18" font-weight="600" fill="#FFF">B</text>
+<text x="101.87" y="562.02" font-size="12.0" textLength="27.84" lengthAdjust="spacingAndGlyphs" fill="#5A5F7A">Bram</text>
+<rect x="51.3" y="596.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#0E1030" stroke-width="1.6"/>
+<text x="62.3" y="646.02" text-anchor="middle" font-size="12.0" fill="#0E1030">Share</text>
+<rect x="116.14" y="596.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#0E1030" stroke-width="1.6"/>
+<text x="127.14" y="646.02" text-anchor="middle" font-size="12.0" fill="#0E1030">Edit</text>
+<rect x="181.0" y="596.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#0E1030" stroke-width="1.6"/>
+<text x="192.0" y="646.02" text-anchor="middle" font-size="12.0" fill="#0E1030">Add to</text>
+<text x="192.0" y="662.02" text-anchor="middle" font-size="12.0" fill="#0E1030">album</text>
+<rect x="245.86" y="596.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#0E1030" stroke-width="1.6"/>
+<text x="256.86" y="646.02" text-anchor="middle" font-size="12.0" fill="#0E1030">Delete</text>
+<circle cx="314.7" cy="607.82" r="2.2" fill="#0E1030"/>
+<circle cx="321.7" cy="607.82" r="2.2" fill="#0E1030"/>
+<circle cx="328.7" cy="607.82" r="2.2" fill="#0E1030"/>
+<text x="321.7" y="646.02" text-anchor="middle" font-size="12.0" fill="#0E1030">More</text>
+<text x="29.87" y="695.72" font-size="14.0" textLength="178.64" lengthAdjust="spacingAndGlyphs" font-weight="600" fill="#5A5F7A">More from this evening</text>
+<g transform="translate(29.87,711.82)"><clipPath id="fb0t0"><rect width="72" height="72" rx="4"/></clipPath><g clip-path="url(#fb0t0)"><g transform="translate(0,0)">
+<rect width="216" height="72" fill="#101A33"/>
+<path d="M0 38.88 L38.88 20.16 L73.44 37.44 L120.96 14.4 L168.48 36.0 L216 22.32 V72 H0 Z" fill="#26375C"/>
+<rect y="41.76" width="216" height="30.24" fill="#122943"/>
+<circle cx="168.48" cy="15.84" r="5.04" fill="#FFD35A"/>
+<rect x="101.52" y="21.6" width="7.56" height="23.04" fill="#F6F0E8"/>
+<path d="M98.28 22.32 L109.08 22.32 L103.68 17.28 Z" fill="#C43A47"/>
+<path d="M47.52 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+<path d="M146.88 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+</g></g></g>
+<g transform="translate(109.87,711.82)"><clipPath id="fb0t1"><rect width="72" height="72" rx="4"/></clipPath><g clip-path="url(#fb0t1)"><g transform="translate(-40,0)">
+<rect width="216" height="72" fill="#F5F7FF"/>
+<path d="M0 38.88 L38.88 20.16 L73.44 37.44 L120.96 14.4 L168.48 36.0 L216 22.32 V72 H0 Z" fill="#6D86B5"/>
+<rect y="41.76" width="216" height="30.24" fill="#8CC8E8"/>
+<circle cx="168.48" cy="15.84" r="5.04" fill="#FFD35A"/>
+<rect x="101.52" y="21.6" width="7.56" height="23.04" fill="#F6F0E8"/>
+<path d="M98.28 22.32 L109.08 22.32 L103.68 17.28 Z" fill="#C43A47"/>
+<path d="M47.52 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+<path d="M146.88 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+</g></g></g>
+<g transform="translate(189.87,711.82)"><clipPath id="fb0t2"><rect width="72" height="72" rx="4"/></clipPath><g clip-path="url(#fb0t2)"><g transform="translate(-80,0)">
+<rect width="216" height="72" fill="#101A33"/>
+<path d="M0 38.88 L38.88 20.16 L73.44 37.44 L120.96 14.4 L168.48 36.0 L216 22.32 V72 H0 Z" fill="#26375C"/>
+<rect y="41.76" width="216" height="30.24" fill="#122943"/>
+<circle cx="168.48" cy="15.84" r="5.04" fill="#FFD35A"/>
+<rect x="101.52" y="21.6" width="7.56" height="23.04" fill="#F6F0E8"/>
+<path d="M98.28 22.32 L109.08 22.32 L103.68 17.28 Z" fill="#C43A47"/>
+<path d="M47.52 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+<path d="M146.88 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+</g></g></g>
+</g></g>
+<rect x="41.87" y="63.82" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
+<rect x="206.13" y="63.82" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
+<rect x="50.87" y="72.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="215.13" y="72.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="263.13" y="72.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="311.13" y="72.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+</g>
+<text x="12.0" y="461.0" font-size="10.5" font-weight="700" fill="#111318">no-place</text>
+<text x="12.0" y="474.0" font-size="9.5" fill="#111318">headline = the date; the time line</text>
+<text x="12.0" y="485.0" font-size="9.5" fill="#111318">stays brand-text above it</text>
+<g transform="translate(220.0,32.0) scale(0.5)">
+<rect width="384" height="832" fill="#000"/>
+<g transform="translate(0.0,111.82)">
+<rect width="384.0" height="256.0" fill="#F5F7FF"/>
+<path d="M0 138.24 L69.12 71.68 L130.56 133.12 L215.04 51.2 L299.52 128.0 L384.0 79.36 V256.0 H0 Z" fill="#6D86B5"/>
+<rect y="148.48" width="384.0" height="107.52" fill="#8CC8E8"/>
+<circle cx="299.52" cy="56.32" r="17.92" fill="#FFD35A"/>
+<rect x="180.48" y="76.8" width="13.44" height="81.92" fill="#F6F0E8"/>
+<path d="M174.72 79.36 L193.92 79.36 L184.32 61.44 Z" fill="#C43A47"/>
+<path d="M84.48 174.08 l0 -40.96 l26.88 40.96 Z" fill="#FFF" opacity=".92"/>
+<path d="M261.12 174.08 l0 -40.96 l26.88 40.96 Z" fill="#FFF" opacity=".92"/>
+</g>
+<clipPath id="fb1"><rect x="0.0" y="379.82" width="384.0" height="452.18" rx="24.0"/></clipPath>
+<g clip-path="url(#fb1)"><rect x="0.0" y="379.82" width="384.0" height="476.18" fill="#FBFBF8"/>
+<line x1="0.0" y1="380.32" x2="384.0" y2="380.32" stroke="#E3E4EC" stroke-width="1"/>
+<g transform="translate(0,0.0)">
+<rect x="174.0" y="401.82" width="36" height="4" rx="2" fill="#5A5F7A"/>
+<text x="29.87" y="438.44" font-size="12.5" textLength="181.25" lengthAdjust="spacingAndGlyphs" fill="#2639C9">20 November 2026 at 14:32</text>
+<text x="29.87" y="474.06" font-size="32.0" textLength="129.92" lengthAdjust="spacingAndGlyphs" font-weight="700" fill="#0E1030">Utrecht</text>
+<rect x="51.3" y="512.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#0E1030" stroke-width="1.6"/>
+<text x="62.3" y="562.02" text-anchor="middle" font-size="12.0" fill="#0E1030">Share</text>
+<rect x="116.14" y="512.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#0E1030" stroke-width="1.6"/>
+<text x="127.14" y="562.02" text-anchor="middle" font-size="12.0" fill="#0E1030">Edit</text>
+<rect x="181.0" y="512.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#0E1030" stroke-width="1.6"/>
+<text x="192.0" y="562.02" text-anchor="middle" font-size="12.0" fill="#0E1030">Add to</text>
+<text x="192.0" y="578.02" text-anchor="middle" font-size="12.0" fill="#0E1030">album</text>
+<rect x="245.86" y="512.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#0E1030" stroke-width="1.6"/>
+<text x="256.86" y="562.02" text-anchor="middle" font-size="12.0" fill="#0E1030">Delete</text>
+<circle cx="314.7" cy="523.82" r="2.2" fill="#0E1030"/>
+<circle cx="321.7" cy="523.82" r="2.2" fill="#0E1030"/>
+<circle cx="328.7" cy="523.82" r="2.2" fill="#0E1030"/>
+<text x="321.7" y="562.02" text-anchor="middle" font-size="12.0" fill="#0E1030">More</text>
+<text x="29.87" y="611.72" font-size="14.0" textLength="178.64" lengthAdjust="spacingAndGlyphs" font-weight="600" fill="#5A5F7A">More from this evening</text>
+<g transform="translate(29.87,627.82)"><clipPath id="fb1t0"><rect width="72" height="72" rx="4"/></clipPath><g clip-path="url(#fb1t0)"><g transform="translate(0,0)">
+<rect width="216" height="72" fill="#101A33"/>
+<path d="M0 38.88 L38.88 20.16 L73.44 37.44 L120.96 14.4 L168.48 36.0 L216 22.32 V72 H0 Z" fill="#26375C"/>
+<rect y="41.76" width="216" height="30.24" fill="#122943"/>
+<circle cx="168.48" cy="15.84" r="5.04" fill="#FFD35A"/>
+<rect x="101.52" y="21.6" width="7.56" height="23.04" fill="#F6F0E8"/>
+<path d="M98.28 22.32 L109.08 22.32 L103.68 17.28 Z" fill="#C43A47"/>
+<path d="M47.52 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+<path d="M146.88 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+</g></g></g>
+<g transform="translate(109.87,627.82)"><clipPath id="fb1t1"><rect width="72" height="72" rx="4"/></clipPath><g clip-path="url(#fb1t1)"><g transform="translate(-40,0)">
+<rect width="216" height="72" fill="#F5F7FF"/>
+<path d="M0 38.88 L38.88 20.16 L73.44 37.44 L120.96 14.4 L168.48 36.0 L216 22.32 V72 H0 Z" fill="#6D86B5"/>
+<rect y="41.76" width="216" height="30.24" fill="#8CC8E8"/>
+<circle cx="168.48" cy="15.84" r="5.04" fill="#FFD35A"/>
+<rect x="101.52" y="21.6" width="7.56" height="23.04" fill="#F6F0E8"/>
+<path d="M98.28 22.32 L109.08 22.32 L103.68 17.28 Z" fill="#C43A47"/>
+<path d="M47.52 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+<path d="M146.88 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+</g></g></g>
+<g transform="translate(189.87,627.82)"><clipPath id="fb1t2"><rect width="72" height="72" rx="4"/></clipPath><g clip-path="url(#fb1t2)"><g transform="translate(-80,0)">
+<rect width="216" height="72" fill="#101A33"/>
+<path d="M0 38.88 L38.88 20.16 L73.44 37.44 L120.96 14.4 L168.48 36.0 L216 22.32 V72 H0 Z" fill="#26375C"/>
+<rect y="41.76" width="216" height="30.24" fill="#122943"/>
+<circle cx="168.48" cy="15.84" r="5.04" fill="#FFD35A"/>
+<rect x="101.52" y="21.6" width="7.56" height="23.04" fill="#F6F0E8"/>
+<path d="M98.28 22.32 L109.08 22.32 L103.68 17.28 Z" fill="#C43A47"/>
+<path d="M47.52 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+<path d="M146.88 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+</g></g></g>
+</g></g>
+<rect x="41.87" y="63.82" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
+<rect x="206.13" y="63.82" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
+<rect x="50.87" y="72.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="215.13" y="72.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="263.13" y="72.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="311.13" y="72.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+</g>
+<text x="220.0" y="461.0" font-size="10.5" font-weight="700" fill="#111318">no-people</text>
+<text x="220.0" y="474.0" font-size="9.5" fill="#111318">People row is omitted: no</text>
+<text x="220.0" y="485.0" font-size="9.5" fill="#111318">placeholder, no prompt (Find person</text>
+<text x="220.0" y="496.0" font-size="9.5" fill="#111318">stays in the top group)</text>
+<g transform="translate(428.0,32.0) scale(0.5)">
+<rect width="384" height="832" fill="#000"/>
+<g transform="translate(0.0,111.82)">
+<rect width="384.0" height="256.0" fill="#F5F7FF"/>
+<path d="M0 138.24 L69.12 71.68 L130.56 133.12 L215.04 51.2 L299.52 128.0 L384.0 79.36 V256.0 H0 Z" fill="#6D86B5"/>
+<rect y="148.48" width="384.0" height="107.52" fill="#8CC8E8"/>
+<circle cx="299.52" cy="56.32" r="17.92" fill="#FFD35A"/>
+<rect x="180.48" y="76.8" width="13.44" height="81.92" fill="#F6F0E8"/>
+<path d="M174.72 79.36 L193.92 79.36 L184.32 61.44 Z" fill="#C43A47"/>
+<path d="M84.48 174.08 l0 -40.96 l26.88 40.96 Z" fill="#FFF" opacity=".92"/>
+<path d="M261.12 174.08 l0 -40.96 l26.88 40.96 Z" fill="#FFF" opacity=".92"/>
+</g>
+<clipPath id="fb2"><rect x="0.0" y="379.82" width="384.0" height="452.18" rx="24.0"/></clipPath>
+<g clip-path="url(#fb2)"><rect x="0.0" y="379.82" width="384.0" height="476.18" fill="#FBFBF8"/>
+<line x1="0.0" y1="380.32" x2="384.0" y2="380.32" stroke="#E3E4EC" stroke-width="1"/>
+<g transform="translate(0,0.0)">
+<rect x="174.0" y="401.82" width="36" height="4" rx="2" fill="#5A5F7A"/>
+<text x="29.87" y="454.06" font-size="32.0" textLength="129.92" lengthAdjust="spacingAndGlyphs" font-weight="700" fill="#0E1030">Utrecht</text>
+<rect x="29.87" y="479.82" width="48" height="48" rx="4" fill="#8A9BB5"/>
+<text x="53.87" y="509.82" text-anchor="middle" font-size="18" font-weight="600" fill="#FFF">A</text>
+<text x="29.87" y="542.02" font-size="12.0" textLength="27.84" lengthAdjust="spacingAndGlyphs" fill="#5A5F7A">Anna</text>
+<rect x="51.3" y="576.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#0E1030" stroke-width="1.6"/>
+<text x="62.3" y="626.02" text-anchor="middle" font-size="12.0" fill="#0E1030">Share</text>
+<rect x="116.14" y="576.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#0E1030" stroke-width="1.6"/>
+<text x="127.14" y="626.02" text-anchor="middle" font-size="12.0" fill="#0E1030">Edit</text>
+<rect x="181.0" y="576.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#0E1030" stroke-width="1.6"/>
+<text x="192.0" y="626.02" text-anchor="middle" font-size="12.0" fill="#0E1030">Add to</text>
+<text x="192.0" y="642.02" text-anchor="middle" font-size="12.0" fill="#0E1030">album</text>
+<rect x="245.86" y="576.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#0E1030" stroke-width="1.6"/>
+<text x="256.86" y="626.02" text-anchor="middle" font-size="12.0" fill="#0E1030">Delete</text>
+<circle cx="314.7" cy="587.82" r="2.2" fill="#0E1030"/>
+<circle cx="321.7" cy="587.82" r="2.2" fill="#0E1030"/>
+<circle cx="328.7" cy="587.82" r="2.2" fill="#0E1030"/>
+<text x="321.7" y="626.02" text-anchor="middle" font-size="12.0" fill="#0E1030">More</text>
+<text x="29.87" y="675.72" font-size="14.0" textLength="178.64" lengthAdjust="spacingAndGlyphs" font-weight="600" fill="#5A5F7A">More from this evening</text>
+<g transform="translate(29.87,691.82)"><clipPath id="fb2t0"><rect width="72" height="72" rx="4"/></clipPath><g clip-path="url(#fb2t0)"><g transform="translate(0,0)">
+<rect width="216" height="72" fill="#101A33"/>
+<path d="M0 38.88 L38.88 20.16 L73.44 37.44 L120.96 14.4 L168.48 36.0 L216 22.32 V72 H0 Z" fill="#26375C"/>
+<rect y="41.76" width="216" height="30.24" fill="#122943"/>
+<circle cx="168.48" cy="15.84" r="5.04" fill="#FFD35A"/>
+<rect x="101.52" y="21.6" width="7.56" height="23.04" fill="#F6F0E8"/>
+<path d="M98.28 22.32 L109.08 22.32 L103.68 17.28 Z" fill="#C43A47"/>
+<path d="M47.52 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+<path d="M146.88 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+</g></g></g>
+<g transform="translate(109.87,691.82)"><clipPath id="fb2t1"><rect width="72" height="72" rx="4"/></clipPath><g clip-path="url(#fb2t1)"><g transform="translate(-40,0)">
+<rect width="216" height="72" fill="#F5F7FF"/>
+<path d="M0 38.88 L38.88 20.16 L73.44 37.44 L120.96 14.4 L168.48 36.0 L216 22.32 V72 H0 Z" fill="#6D86B5"/>
+<rect y="41.76" width="216" height="30.24" fill="#8CC8E8"/>
+<circle cx="168.48" cy="15.84" r="5.04" fill="#FFD35A"/>
+<rect x="101.52" y="21.6" width="7.56" height="23.04" fill="#F6F0E8"/>
+<path d="M98.28 22.32 L109.08 22.32 L103.68 17.28 Z" fill="#C43A47"/>
+<path d="M47.52 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+<path d="M146.88 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+</g></g></g>
+<g transform="translate(189.87,691.82)"><clipPath id="fb2t2"><rect width="72" height="72" rx="4"/></clipPath><g clip-path="url(#fb2t2)"><g transform="translate(-80,0)">
+<rect width="216" height="72" fill="#101A33"/>
+<path d="M0 38.88 L38.88 20.16 L73.44 37.44 L120.96 14.4 L168.48 36.0 L216 22.32 V72 H0 Z" fill="#26375C"/>
+<rect y="41.76" width="216" height="30.24" fill="#122943"/>
+<circle cx="168.48" cy="15.84" r="5.04" fill="#FFD35A"/>
+<rect x="101.52" y="21.6" width="7.56" height="23.04" fill="#F6F0E8"/>
+<path d="M98.28 22.32 L109.08 22.32 L103.68 17.28 Z" fill="#C43A47"/>
+<path d="M47.52 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+<path d="M146.88 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+</g></g></g>
+</g></g>
+<rect x="41.87" y="63.82" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
+<rect x="206.13" y="63.82" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
+<rect x="50.87" y="72.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="215.13" y="72.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="263.13" y="72.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="311.13" y="72.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+</g>
+<text x="428.0" y="461.0" font-size="10.5" font-weight="700" fill="#111318">no-date</text>
+<text x="428.0" y="474.0" font-size="9.5" fill="#111318">date and time line omitted; the</text>
+<text x="428.0" y="485.0" font-size="9.5" fill="#111318">place stays the headline</text>
+<g transform="translate(636.0,32.0) scale(0.5)">
+<rect width="384" height="832" fill="#000"/>
+<g transform="translate(0.0,111.82)">
+<rect width="384.0" height="256.0" fill="#F5F7FF"/>
+<path d="M0 138.24 L69.12 71.68 L130.56 133.12 L215.04 51.2 L299.52 128.0 L384.0 79.36 V256.0 H0 Z" fill="#6D86B5"/>
+<rect y="148.48" width="384.0" height="107.52" fill="#8CC8E8"/>
+<circle cx="299.52" cy="56.32" r="17.92" fill="#FFD35A"/>
+<rect x="180.48" y="76.8" width="13.44" height="81.92" fill="#F6F0E8"/>
+<path d="M174.72 79.36 L193.92 79.36 L184.32 61.44 Z" fill="#C43A47"/>
+<path d="M84.48 174.08 l0 -40.96 l26.88 40.96 Z" fill="#FFF" opacity=".92"/>
+<path d="M261.12 174.08 l0 -40.96 l26.88 40.96 Z" fill="#FFF" opacity=".92"/>
+</g>
+<clipPath id="fb3"><rect x="0.0" y="379.82" width="384.0" height="452.18" rx="24.0"/></clipPath>
+<g clip-path="url(#fb3)"><rect x="0.0" y="379.82" width="384.0" height="476.18" fill="#FBFBF8"/>
+<line x1="0.0" y1="380.32" x2="384.0" y2="380.32" stroke="#E3E4EC" stroke-width="1"/>
+<g transform="translate(0,0.0)">
+<rect x="174.0" y="401.82" width="36" height="4" rx="2" fill="#5A5F7A"/>
+<text x="29.87" y="454.06" font-size="32.0" textLength="315.52" lengthAdjust="spacingAndGlyphs" font-weight="700" fill="#0E1030">IMG_20261120_143…</text>
+<rect x="51.3" y="492.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#0E1030" stroke-width="1.6"/>
+<text x="62.3" y="542.02" text-anchor="middle" font-size="12.0" fill="#0E1030">Share</text>
+<rect x="116.14" y="492.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#0E1030" stroke-width="1.6"/>
+<text x="127.14" y="542.02" text-anchor="middle" font-size="12.0" fill="#0E1030">Edit</text>
+<rect x="181.0" y="492.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#0E1030" stroke-width="1.6"/>
+<text x="192.0" y="542.02" text-anchor="middle" font-size="12.0" fill="#0E1030">Add to</text>
+<text x="192.0" y="558.02" text-anchor="middle" font-size="12.0" fill="#0E1030">album</text>
+<rect x="245.86" y="492.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#0E1030" stroke-width="1.6"/>
+<text x="256.86" y="542.02" text-anchor="middle" font-size="12.0" fill="#0E1030">Delete</text>
+<circle cx="314.7" cy="503.82" r="2.2" fill="#0E1030"/>
+<circle cx="321.7" cy="503.82" r="2.2" fill="#0E1030"/>
+<circle cx="328.7" cy="503.82" r="2.2" fill="#0E1030"/>
+<text x="321.7" y="542.02" text-anchor="middle" font-size="12.0" fill="#0E1030">More</text>
+</g></g>
+<rect x="41.87" y="63.82" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
+<rect x="206.13" y="63.82" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
+<rect x="50.87" y="72.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="215.13" y="72.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="263.13" y="72.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="311.13" y="72.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+</g>
+<text x="636.0" y="461.0" font-size="10.5" font-weight="700" fill="#111318">none</text>
+<text x="636.0" y="474.0" font-size="9.5" fill="#111318">headline = file name (always known);</text>
+<text x="636.0" y="485.0" font-size="9.5" fill="#111318">no People, no More from this evening</text>
+<text x="12.0" y="530.0" font-size="9.5" font-weight="400" fill="#111318">Tags: PROPOSED = target metric from this generator; ESTIMATED = text width at</text>
+<text x="12.0" y="542.0" font-size="9.5" font-weight="400" fill="#111318">0.58 em (re-measure on the build PR); MEASURED = inset or cutout copied from a</text>
+<text x="12.0" y="554.0" font-size="9.5" font-weight="400" fill="#111318">runtime frame of the CURRENT viewer; COMPUTED = derived here. Nothing on this</text>
+<text x="12.0" y="566.0" font-size="9.5" font-weight="400" fill="#111318">board is a runtime capture of the target.</text>
+</svg>

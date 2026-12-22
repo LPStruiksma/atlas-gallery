@@ -34,7 +34,8 @@ sealed interface AtlasViewChoice {
     val id: String
     val label: String
     data class Radio(override val id: String, override val label: String, val selected: Boolean,
-        val onSelect: () -> Unit) : AtlasViewChoice
+        /** PINCH-ALL (#1643): one quiet line under the label. */
+        val hint: String? = null, val onSelect: () -> Unit) : AtlasViewChoice
     data class Toggle(override val id: String, override val label: String, val checked: Boolean,
         val onChange: (Boolean) -> Unit) : AtlasViewChoice
     data class Command(override val id: String, override val label: String,
@@ -112,8 +113,13 @@ private fun AtlasViewRow(choice: AtlasViewChoice) {
         .then(interaction).testTag(choice.id).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         // The current choice reads by weight and the lapis sphere, never by a tinted card.
-        Text(choice.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+        val hint = (choice as? AtlasViewChoice.Radio)?.hint
+        Column(Modifier.weight(1f)) {
+            Text(choice.label, style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+            if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         when(choice) {
             is AtlasViewChoice.Radio -> if (choice.selected) AtlasSelectionSphere() else RadioButton(false, null)
             is AtlasViewChoice.Toggle -> Switch(choice.checked, onCheckedChange = null)

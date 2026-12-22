@@ -28,7 +28,8 @@ import nl.atlas.gallery.featurevisual.onnx.SiglipModelFile
  */
 internal suspend fun captureAtlasDiagnostics(
     context: Context,
-    published: List<MediaRecord>,
+    /** Null when this process never published the library (the daily upload's worker). */
+    published: List<MediaRecord>?,
     expectedGrant: GalleryMediaGrant,
     status: PeopleDiscoveryStatus?,
     faceHost: PeopleDiscoveryHost,
@@ -37,7 +38,7 @@ internal suspend fun captureAtlasDiagnostics(
     val grantedAtStart = runCatching { readGalleryMediaGrant(context) }.getOrNull()
     val current = grantedAtStart == expectedGrant && expectedGrant.hasAny
     // No names, paths, URIs, epochs, vectors or file contents cross to the DTO.
-    val authorized = if (current) published else emptyList()
+    val authorized = if (current) published else published?.let { emptyList() }
     // Aggregate-only read, no rows or identifiers. Both queries run in IO.
     // Restricted grants can expose a subset, so report unavailable instead of
     // pretending the provider's global total is the visible catalogue total.
@@ -56,9 +57,9 @@ internal suspend fun captureAtlasDiagnostics(
             null
         }
     } else null
-    val volumeCount = authorized.asSequence().map { it.volumeName }.distinct().count()
-    val folderCount = authorized.asSequence()
-        .map { it.volumeName to it.relativePath }.distinct().count()
+    val volumeCount = authorized?.asSequence()?.map { it.volumeName }?.distinct()?.count()
+    val folderCount = authorized?.asSequence()
+        ?.map { it.volumeName to it.relativePath }?.distinct()?.count()
     val people = if (current && faceGrantEpoch != null) {
         try {
             faceHost.publishedPeopleCounts(faceGrantEpoch)
@@ -127,8 +128,8 @@ internal suspend fun captureAtlasDiagnostics(
         heapUsedBytes = (runtime.totalMemory() - runtime.freeMemory()).coerceAtLeast(0),
         heapLimitBytes = runtime.maxMemory(),
         freeStorageBytes = context.filesDir.usableSpace,
-        images = authorized.count { !it.isVideo },
-        videos = authorized.count { it.isVideo },
+        images = authorized?.count { !it.isVideo },
+        videos = authorized?.count { it.isVideo },
         mediaStoreImages = providerCounts?.first,
         mediaStoreVideos = providerCounts?.second,
         volumes = volumeCount,
@@ -150,6 +151,7 @@ internal suspend fun captureAtlasDiagnostics(
         lastPublicationMs = peopleDiagnostics?.lastPublicationMs,
         publicationDurationMs = peopleDiagnostics?.publicationDurationMs,
         peopleStep = faceHost.lastPeopleStep(),
+        peopleReads = faceHost.readStats.snapshot(),
         swapTimings = PerformanceAggregates.SWAP_KEYS.associateWith { PerformanceSession.aggregate.snapshot(it) },
         visualOptIn = visual?.enabled,
         visualDone = visual?.done,
@@ -173,10 +175,11 @@ internal suspend fun captureAtlasDiagnostics(
     )
     // A grant that changed while scanning aggregate metadata must not export a
     // stale permission-scoped count. In that case restart without scoped data.
-    if (runCatching { readGalleryMediaGrant(context) }.getOrNull() != grantedAtStart) {
+    val none = if (published == null) null else 0
+    val report = if (runCatching { readGalleryMediaGrant(context) }.getOrNull() != grantedAtStart) {
         formatAtlasDiagnostics(snapshot.copy(
-            images = 0, videos = 0, mediaStoreImages = null, mediaStoreVideos = null,
-            volumes = 0, folders = 0, photoAccess = "NONE",
+            images = none, videos = none, mediaStoreImages = null, mediaStoreVideos = null,
+            volumes = none, folders = none, photoAccess = "NONE",
             peoplePhase = "UNAVAILABLE", peopleEligible = null, peopleProcessed = null,
             peopleFaces = null, peopleClusters = null, peopleDirty = null,
             peoplePending = null, peopleOptIn = null, lastPublicationMs = null,
@@ -184,6 +187,8 @@ internal suspend fun captureAtlasDiagnostics(
             visualDone = null, visualTotal = null, visualSkipped = null
         ))
     } else formatAtlasDiagnostics(snapshot)
+    // USAGE-2 (#2160): whether the daily upload works, with the whole record when it does not.
+    report + nl.atlas.gallery.usageupload.UsageUploadStore.get(context).diagnostics()
 }
 
 internal fun peopleWorkDiagnostic(context: Context): AtlasWorkDiagnostic? =

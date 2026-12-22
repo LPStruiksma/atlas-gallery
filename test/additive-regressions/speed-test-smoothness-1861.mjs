@@ -13,7 +13,8 @@ test("the report has one step per FEEL-1 journey, before the timed steps", () =>
   for (const id of ["feel_grid_fling", "feel_grid_pinch", "feel_viewer_swipe", "feel_details", "feel_filmstrip"]) {
     assert.ok(journeys.includes(`"${id}"`), `missing journey id ${id}`);
   }
-  assert.match(report, /val feelSteps = listOf\(FEEL_GRID_FLING, FEEL_GRID_PINCH, FEEL_VIEWER_SWIPE, FEEL_DETAILS, FEEL_FILMSTRIP\)/);
+  // The five stay first and in this order; SPEED-TEST-4 (#2156) screens may follow them.
+  assert.match(report, /val feelSteps = listOf\(FEEL_GRID_FLING, FEEL_GRID_PINCH, FEEL_VIEWER_SWIPE, FEEL_DETAILS, FEEL_FILMSTRIP[,)]/);
   assert.match(runner, /if \(entry\.key in SpeedTestSteps\.feelSteps\) continue/);
   assert.match(runner, /feel\(steps, onProgress, results\)[\s\S]*results \+= step\(entry\.key/);
 });
