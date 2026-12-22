@@ -147,6 +147,84 @@ class HeifLocationSanitizerTest {
         }
     }
 
+    private val motion = box("sefd", tile + "synthetic-clip|motion-location-42".toByteArray())
+
+    @Test fun stripsSurplusAndMotionWhilePreservingStillAndDeclaredProfile() {
+        val still = fixture("heic")
+        assertArrayEquals(verifiedCopy(still), verifiedCopy(still + motion))
+        val profile = icc("wtpt", ByteArray(488) { it.toByte() })
+        assertEquals(632, profile.size)
+        for (type in listOf("prof", "rICC")) {
+            val color = box("colr", type.toByteArray() + profile)
+            val expected = verifiedCopy(fixture("heic", color = color))
+            for (extra in listOf(ByteArray(2), byteArrayOf(91, 92))) {
+                val padded = box("colr", type.toByteArray() + profile + extra)
+                for (trailer in listOf(byteArrayOf(), motion)) {
+                    val input = fixture("heic", color = padded) + trailer
+                    val snapshot = input.clone()
+                    val bytes = verifiedCopy(input)
+                    assertArrayEquals(snapshot, input)
+                    assertArrayEquals(expected, bytes)
+                    val text = String(bytes, Charsets.ISO_8859_1)
+                    for (marker in listOf("sefd", "synthetic-clip", "motion-location-42")) {
+                        assertFalse(text.contains(marker))
+                    }
+                    val buffer = ByteBuffer.wrap(bytes)
+                    fun start(kind: String) = text.indexOf(kind) - 4
+                    fun end(kind: String) = start(kind) + buffer.getInt(start(kind))
+                    assertArrayEquals(color, bytes.copyOfRange(start("colr"), end("colr")))
+                    assertEquals(end("colr"), end("ipco"))
+                    assertEquals(end("ipco"), start("ipma"))
+                    assertEquals(end("ipma"), end("iprp"))
+                    assertEquals(end("iprp"), end("meta"))
+                    assertEquals(bytes.size, end("meta"))
+                    assertArrayEquals(grid + tile + thumb, bytes.copyOfRange(start("mdat") + 8, end("mdat")))
+                    assertArrayEquals(bytes, verifiedCopy(bytes))
+                }
+            }
+        }
+    }
+
+    @Test fun rejectsIccHeadersAndTagsOutsideDeclaredProfile() {
+        fun input(profile: ByteArray) = fixture("heic", color = box("colr",
+            "rICC".toByteArray() + profile + byteArrayOf(1, 2)))
+        val profile = icc("wtpt", ByteArray(488))
+        fun field(at: Int, value: Int) = profile.clone().also { ByteBuffer.wrap(it).putInt(at, value) }
+        for ((bytes, reason) in listOf(
+            field(0, 131) to "invalid ICC header",
+            field(0, 635) to "invalid ICC header",
+            field(36, 0) to "invalid ICC header",
+            field(0, 143) to "ICC tag count=1",
+            field(140, 490) to "ICC tag 'wtpt' offset=144 length=490",
+            icc("XMP ", xmp) to "ICC tag 'XMP '",
+        )) assertDeclined(input(bytes), reason)
+    }
+
+    @Test fun rejectsInvalidMotionTrailersAndImageStorageOutsideMdat() {
+        val still = fixture("heic")
+        val redirected = still + motion
+        // Version 1 iloc, 16-byte entries, second item extent offset.
+        val iloc = String(still, Charsets.ISO_8859_1).indexOf("iloc")
+        ByteBuffer.wrap(redirected).putInt(iloc + 12 + 16 + 8, still.size + 8)
+        for ((bytes, reason) in listOf(
+            still + motion.copyOf(motion.size - 1) to "HEIF/sefd at",
+            still + int(7) + "sefd".toByteArray() to "HEIF/sefd at",
+            still + motion + motion to "duplicate sefd",
+            still + motion + box("free", int(0)) to "sefd must be last",
+            fixture("heic", dinf = motion) to "meta unsupported box sefd at",
+            redirected to "iloc item=2 extent=0 index=0 method=0 invalid range",
+            still + motion + box("loci", xmp) to "HEIF unsupported box loci at",
+        )) assertDeclined(bytes, reason)
+    }
+
+    private fun assertDeclined(bytes: ByteArray, reason: String) {
+        val result = sanitize(bytes)
+        assertTrue(result.toString(), result is Result.Declined)
+        result as Result.Declined
+        assertTrue(result.reason, result.reason.contains(reason))
+        assertTrue(folder.root.listFiles()!!.isEmpty())
+    }
+
     @Test fun externalOrInvalidReferencesAndUnknownProfilesDecline() {
         for ((bytes, reason) in listOf(
             fixture("heic", dinf = dinf(full("url ", "file:///other".toByteArray() + 0))) to "external",
