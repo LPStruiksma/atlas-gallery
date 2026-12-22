@@ -251,7 +251,8 @@ class OverviewSortJvmTest {
         screen.await(place, ::trips)
 
         screen.pick("date_created")
-        compose.waitUntil(10_000L) { trips().firstOrNull() == "Trip 10" } // a new order starts at the top
+        screen.assertLine("Date taken, oldest first") // another key keeps the direction, as in Pictures
+        compose.waitUntil(10_000L) { trips().firstOrNull() == "Trip 69" } // a new order starts at the top
     }
 
     @Test fun withoutTheOrderedOpenHiddenStaysAsItWas() {
