@@ -222,8 +222,8 @@ abstract class SearchUnderThumbJourney(private val dark: Boolean) {
         compose.awaitScreenStill("l7-660-whole-library-$mode")
         saveUiEvidence("l7-660-whole-library-$mode.png")
 
-        // Collections: "This screen" is now Albums; the same bar, the same place.
-        compose.tap(hasTestTag("atlas-nav-albums")) { compose.exists(hasTestTag("atlas-collections-albums")) }
+        // Collections → Albums: "This screen" is now Albums; the same bar, the same place.
+        compose.openAlbumsSection()
         openBar(compose)
         compose.typeText(hasTestTag("atlas-scoped-search-field"), "qqqzzz")
         compose.waitForNode(hasText("No albums match", substring = true))

@@ -258,11 +258,74 @@ class EvidenceCollectionTest(unittest.TestCase):
                 self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
                 self.assertNotIn("PASS:", proc.stdout)
 
+    # --- #1075: pull on exit never changes the job's status ---
+
+    def test_pull_on_exit_pulls_what_exists(self):
+        files = remote_names("a-shot", "b-shot")
+        proc, copies, outputs = self.run_script("pull-on-exit", files=files)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(outputs, ["a-shot.png", "b-shot.png"])
+
+    def test_pull_on_exit_swallows_failures(self):
+        for label, expected_status, kwargs in (
+            ("failed listing", 1, dict(files=remote_names("a"), list_status=1)),
+            ("failed copy", 3, dict(files=remote_names("a"), read_status=3)),
+            ("no directory", None, dict(dir_exists=False)),
+        ):
+            with self.subTest(label):
+                proc, _, _ = self.run_script("pull-on-exit", **kwargs)
+                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                if expected_status is not None:  # nothing to pull is not a failure
+                    self.assertIn(f"failed with status {expected_status}", proc.stdout + proc.stderr)
+
+    def test_emulator_script_pulls_evidence_on_any_exit(self):
+        script = Path(__file__).with_name("ci_android_upgrade_emulator.sh").read_text()
+        trap = script.index("trap pull_evidence_on_exit EXIT")
+        suite = script.index("gradle :app:connectedDebugAndroidTest")
+        normal = script.index("evidence_pulled=1")
+        self.assertLess(trap, suite)
+        self.assertLess(suite, normal)
+        trap_body = script[trap - 900:trap]
+        self.assertIn('exit "$status"', trap_body)
+        self.assertIn('pull_exit=$?', trap_body)
+
     def test_unknown_mode_fails_closed(self):
         proc, copies, _ = self.run_script("not-a-mode")
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("usage:", proc.stderr)
         self.assertEqual(copies, [])
+
+    def test_merge_uses_newer_screenshot_and_keeps_old_only_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            old, new, work = root / "old", root / "new", root / "work"
+            for directory in (old, new, work):
+                directory.mkdir()
+            (old / "same.png").write_bytes(b"old")
+            (old / "old-only.png").write_bytes(b"kept")
+            (new / "same.png").write_bytes(b"new")
+            proc = subprocess.run(["bash", str(SCRIPT), "merge", str(old), str(new)],
+                                  cwd=work, text=True, capture_output=True)
+            self.assertEqual(0, proc.returncode, proc.stderr)
+            self.assertEqual(b"new", (work / "ui-evidence/same.png").read_bytes())
+            self.assertEqual(b"kept", (work / "ui-evidence/old-only.png").read_bytes())
+
+    def test_merge_declared_only_skips_undeclared_carried_shot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            old, decl, work = root / "old", root / "decl", root / "work"
+            for directory in (old, decl, work):
+                directory.mkdir()
+            (decl / "a.txt").write_text("kept-shot  # comment\n")
+            (old / "kept-shot.png").write_bytes(b"kept")
+            (old / "diag-only.png").write_bytes(b"diag")
+            proc = subprocess.run(["bash", str(SCRIPT), "merge", "--declared-only", str(old)],
+                                  cwd=work, text=True, capture_output=True,
+                                  env={**os.environ, "ATLAS_UI_EVIDENCE_DECLARED_DIR": str(decl)})
+            self.assertEqual(0, proc.returncode, proc.stderr)
+            self.assertEqual(b"kept", (work / "ui-evidence/kept-shot.png").read_bytes())
+            self.assertFalse((work / "ui-evidence/diag-only.png").exists())
+            self.assertIn("Not carried (undeclared)", proc.stdout)
 
 
 if __name__ == "__main__":

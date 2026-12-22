@@ -1,0 +1,14 @@
+# #659 partial Pictures month-only runtime evidence; real MainActivity, synthetic fixtures.
+# Named places and remaining grid layouts are not accepted by this manifest.
+l6-659-months-closed-light
+l6-659-months-mid-light
+l6-659-months-open-light
+l6-659-months-motion-light
+l6-659-months-motion-light-sheet
+l6-659-months-jump-light
+l6-659-months-closed-dark-font200
+l6-659-months-mid-dark-font200
+l6-659-months-open-dark-font200
+l6-659-months-motion-dark-font200
+l6-659-months-motion-dark-font200-sheet
+l6-659-months-jump-dark-font200

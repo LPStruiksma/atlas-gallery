@@ -6,12 +6,15 @@ import android.content.ComponentName
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.content.res.Configuration
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Point
 import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.provider.MediaStore
 import android.util.Log
+import android.view.WindowManager
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
@@ -29,6 +32,8 @@ import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import nl.atlas.gallery.MainActivity
 import nl.atlas.gallery.S24DisplayRule
+import nl.atlas.gallery.featurealbums.AlbumBucketKey
+import nl.atlas.gallery.featurealbums.HiddenAlbums
 import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.awaitWindowSettled
@@ -66,7 +71,24 @@ class ExternalPickerJourneyTest(private val dark: Boolean) {
     private val media = PickerMedia()
     private val theme get() = if (dark) "dark" else "light"
 
-    @Before fun setUp() = media.create()
+    @Before fun setUp() {
+        // The S24/display and night-mode rules issue shell commands before this test,
+        // but Android applies their configurations asynchronously. Launching the picker
+        // first can recreate its Compose root after awaitTileSteady() but before tap().
+        // Wait for the requested *observed* device state, not for a fixed delay.
+        compose.awaitThat("S24 display and $theme theme before picker launch", timeoutMs = 30_000L) {
+            val appContext = InstrumentationRegistry.getInstrumentation().targetContext
+            val configuration = appContext.resources.configuration
+            val expectedNight = if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+            @Suppress("DEPRECATION")
+            val display = (appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay
+            val displaySize = Point().also { display.getRealSize(it) }
+            (configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == expectedNight &&
+                configuration.densityDpi == 450 &&
+                displaySize.x == 1080 && displaySize.y == 2340
+        }
+        media.create()
+    }
     @After fun tearDown() = media.delete()
 
     @Test fun singlePickReturnsTheOneChosenPhotoWithAReadGrant() {
@@ -119,6 +141,86 @@ class ExternalPickerJourneyTest(private val dark: Boolean) {
         compose.tap(hasTestTag(ExternalPickerTags.DONE))
         assertEquals(Activity.RESULT_OK, scenario.result.resultCode)
         assertSameItem(media.first, scenario.result.resultData!!.data)
+    }
+
+    @Test fun legacyPickOfTheImagesDirectoryTypeReturnsOneImage() {
+        media.launch(Intent.ACTION_PICK, MediaStore.Images.Media.CONTENT_TYPE, multiple = false).use { scenario ->
+            compose.awaitPicker("Choose a photo")
+            compose.tapTile(media.first)
+            compose.tap(hasTestTag(ExternalPickerTags.DONE))
+            val result = scenario.result
+            assertEquals(Activity.RESULT_OK, result.resultCode)
+            val data = requireNotNull(result.resultData)
+            assertSameItem(media.first, data.data)
+            assertEquals(1, data.clipData!!.itemCount)
+            assertSameItem(media.first, data.clipData!!.getItemAt(0).uri)
+            assertTrue(data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+        }
+    }
+
+    @Test fun hiddenAlbumIsAbsentFromBothTabsAndLosesItsSelection() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = HiddenAlbums.preferences(context)
+        val before = HiddenAlbums.read(store)
+        val bucket = AlbumBucketKey("external_primary", "Pictures/${PickerMedia.ALBUM}/")
+        val visible = media.visiblePhoto()
+        try {
+            HiddenAlbums.write(store, before + bucket)
+            media.launch(Intent.ACTION_GET_CONTENT, "image/*", multiple = true).use { scenario ->
+                compose.awaitPicker("Choose photos")
+                compose.awaitThat("visible control and no hidden photos") {
+                    compose.exists(hasTestTag(media.tileTag(visible))) &&
+                        !compose.exists(hasTestTag(media.tileTag(media.first))) &&
+                        !compose.exists(hasTestTag(media.tileTag(media.second)))
+                }
+                compose.tap(hasTestTag(ExternalPickerTags.TAB_ALBUMS))
+                compose.awaitThat("visible album but no hidden album") {
+                    compose.exists(hasContentDescription(PickerMedia.VISIBLE_ALBUM, substring = true)) &&
+                        !compose.exists(hasContentDescription(PickerMedia.ALBUM, substring = true))
+                }
+                HiddenAlbums.write(store, before - bucket)
+                compose.awaitThat("unhidden album can be opened") {
+                    compose.exists(hasContentDescription(PickerMedia.ALBUM, substring = true))
+                }
+                compose.tap(hasContentDescription(PickerMedia.ALBUM, substring = true))
+                compose.awaitThat("opened album header") {
+                    compose.exists(hasTestTag(ExternalPickerTags.ALBUM_BACK)) &&
+                        compose.exists(hasText(PickerMedia.ALBUM))
+                }
+                compose.tapTile(media.first)
+                compose.onNodeWithTag(ExternalPickerTags.DONE).assertTextEquals("Done (1)")
+                HiddenAlbums.write(store, before + bucket)
+                compose.awaitThat("hidden album route and choice revoked; visible album list restored") {
+                    compose.exists(hasContentDescription(PickerMedia.VISIBLE_ALBUM, substring = true)) &&
+                        !compose.exists(hasContentDescription(PickerMedia.ALBUM, substring = true)) &&
+                        !compose.exists(hasText(PickerMedia.ALBUM)) &&
+                        !compose.exists(hasTestTag(ExternalPickerTags.ALBUM_BACK)) &&
+                        !compose.exists(hasTestTag(media.tileTag(media.first))) &&
+                        compose.exists(hasTestTag(ExternalPickerTags.DONE) and hasText("Done"))
+                }
+                compose.onNodeWithTag(ExternalPickerTags.DONE).assertIsNotEnabled()
+                // Unhiding must not resurrect the revoked route.
+                HiddenAlbums.write(store, before - bucket)
+                compose.awaitThat("unhidden album returns as a card, not an open route") {
+                    compose.exists(hasContentDescription(PickerMedia.ALBUM, substring = true)) &&
+                        !compose.exists(hasTestTag(ExternalPickerTags.ALBUM_BACK))
+                }
+                HiddenAlbums.write(store, before + bucket)
+                compose.tap(hasTestTag(ExternalPickerTags.TAB_PICTURES))
+                compose.awaitThat("visible control and no newly hidden photos") {
+                    compose.exists(hasTestTag(media.tileTag(visible))) &&
+                        !compose.exists(hasTestTag(media.tileTag(media.first))) &&
+                        !compose.exists(hasTestTag(media.tileTag(media.second)))
+                }
+                compose.tapTile(visible)
+                compose.tap(hasTestTag(ExternalPickerTags.DONE))
+                assertEquals(Activity.RESULT_OK, scenario.result.resultCode)
+                assertSameItem(visible, scenario.result.resultData!!.data)
+                assertEquals(1, scenario.result.resultData!!.clipData!!.itemCount)
+            }
+        } finally {
+            HiddenAlbums.write(store, before)
+        }
     }
 
     @Test fun cancelAndBackReturnNothing() {
@@ -274,6 +376,7 @@ private const val FRAMES = 40
 internal class PickerMedia {
     companion object {
         const val ALBUM = "ATLAS-573-Picker"
+        const val VISIBLE_ALBUM = "ATLAS-1236-Visible"
     }
 
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -342,17 +445,20 @@ internal class PickerMedia {
     fun jpeg(): Uri = image("ATLAS_573_PICK_3.jpg", AndroidColor.rgb(64, 140, 92),
         System.currentTimeMillis() - 30_000L, Bitmap.CompressFormat.JPEG, "image/jpeg")
 
+    fun visiblePhoto(): Uri = image("ATLAS_1236_VISIBLE.png", AndroidColor.BLUE,
+        System.currentTimeMillis() + 1_000L, Bitmap.CompressFormat.PNG, "image/png", VISIBLE_ALBUM)
+
     private fun png(name: String, colour: Int, takenAt: Long) {
         image(name, colour, takenAt, Bitmap.CompressFormat.PNG, "image/png")
     }
 
-    private fun image(name: String, colour: Int, takenAt: Long, format: Bitmap.CompressFormat, mime: String): Uri {
+    private fun image(name: String, colour: Int, takenAt: Long, format: Bitmap.CompressFormat, mime: String, album: String = ALBUM): Uri {
         val resolver = context.contentResolver
         val uri = requireNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
             ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, name)
                 put(MediaStore.Images.Media.MIME_TYPE, mime)
-                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/$ALBUM/")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/$album/")
                 put(MediaStore.Images.Media.DATE_TAKEN, takenAt)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             })).also { created += it }

@@ -35,7 +35,7 @@ def _sess_opts(threads: int):
 
 # ---------------------------------------------------------------- PP-OCRv5 (det + latin rec)
 def build_ppocr(models: Path, threads: int):
-    import numpy as np  # noqa: F401
+    import cv2
     import rapidocr_onnxruntime.utils as ru
     import yaml
     from rapidocr_onnxruntime import RapidOCR
@@ -103,6 +103,7 @@ def build_ppocr(models: Path, threads: int):
                                         max(p[0] for p in box), max(p[1] for p in box)],
                   "score": float(score)} for box, text, score in result]
         return words, seen["det"], seen["rec"], total
+    run.decode = lambda path: cv2.imread(path, cv2.IMREAD_COLOR)
     return run
 
 
@@ -138,7 +139,7 @@ def build_doctr(models: Path, threads: int):
 
     def run(path: str):
         stage["det"] = stage["rec"] = None
-        pages = DocumentFile.from_images([path])
+        pages = run.decode(path) if isinstance(path, str) else path
         t0 = time.perf_counter()
         doc = predictor(pages)
         total = (time.perf_counter() - t0) * 1000
@@ -152,6 +153,7 @@ def build_doctr(models: Path, threads: int):
                         words.append({"text": word.value, "score": float(word.confidence),
                                       "box": [x0 * w, y0 * h, x1 * w, y1 * h]})
         return words, stage["det"], stage["rec"], total
+    run.decode = lambda path: DocumentFile.from_images([path])
     return run
 
 

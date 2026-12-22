@@ -11,6 +11,8 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.printToString
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToNode
 import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
@@ -104,10 +106,15 @@ fun ComposeTestRule.openPeopleSection(timeoutMillis: Long = 60_000L) {
         }
         return
     }
-    tap(albums, timeoutMs = timeoutMillis) { exists(people) }
-    // People keeps Collections current; its section pill turns selected.
-    tap(people, timeoutMs = timeoutMillis) {
-        exists(people and androidx.compose.ui.test.isSelected())
+    val landing = androidx.compose.ui.test.hasTestTag("atlas-collections-landing")
+    tap(albums, timeoutMs = timeoutMillis) { exists(landing) || exists(people) }
+    if (exists(landing)) {
+        openCollectionsCategory("people", androidx.compose.ui.test.hasTestTag("atlas-people-home"), timeoutMillis)
+    } else {
+        // Paired pre-L5 baseline still uses the selected section chip.
+        tap(people, timeoutMs = timeoutMillis) {
+            exists(people and androidx.compose.ui.test.isSelected())
+        }
     }
 }
 
@@ -132,4 +139,54 @@ fun ComposeTestRule.openGlobalSearch() {
         // The bar and its keyboard leave; later taps on the slab need it settled.
         awaitScreenStill("the Search tab open")
     }
+}
+
+/** Open the real Albums category, not merely the Collections slab destination.
+ * Paired capture tests also run against a baseline without the L5 landing.
+ */
+fun ComposeTestRule.openAlbumsSection(timeoutMillis: Long = 60_000L) {
+    val slab = androidx.compose.ui.test.hasTestTag("atlas-nav-albums")
+    val grid = androidx.compose.ui.test.hasTestTag("atlas-album-grid")
+    val landing = androidx.compose.ui.test.hasTestTag("atlas-collections-landing")
+    waitForNode(slab, timeoutMillis)
+    tap(slab, timeoutMs = timeoutMillis) { exists(landing) || exists(grid) }
+    if (exists(landing)) {
+        openCollectionsCategory("albums", grid, timeoutMillis)
+    }
+    waitForNode(grid, timeoutMillis)
+}
+
+/** The category can be below the fold after named rows or at large font scale. */
+fun ComposeTestRule.openCollectionsCategory(
+    name: String,
+    destination: SemanticsMatcher,
+    timeoutMillis: Long = 60_000L
+) {
+    waitForNode(androidx.compose.ui.test.hasTestTag("atlas-collections-landing"), timeoutMillis)
+    val category = androidx.compose.ui.test.hasTestTag("atlas-collections-category-$name")
+    onNodeWithTag("atlas-collections-list").performScrollToNode(category)
+    liftAboveNavPill(category, "atlas-collections-list")
+    tap(category, timeoutMs = timeoutMillis) { exists(destination) }
+    waitForNode(destination, timeoutMillis)
+}
+
+/**
+ * The list runs under the floating nav pill (#652), so a row that
+ * performScrollToNode brought into the viewport can still sit behind the pill,
+ * where a tap lands on the pill (a tall headline at 200 % font does this to the
+ * last Collections rows). Scroll the list just far enough that the row's
+ * bottom clears the pill's top.
+ */
+fun ComposeTestRule.liftAboveNavPill(row: SemanticsMatcher, listTag: String) {
+    waitForIdle()
+    val pillTop = onAllNodes(androidx.compose.ui.test.hasTestTag("atlas-nav-pill"))
+        .fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.top ?: return
+    val node = onAllNodes(row).fetchSemanticsNodes().firstOrNull() ?: return
+    val bottom = node.boundsInRoot.top + node.size.height
+    val margin = 8f * node.layoutInfo.density.density
+    if (bottom + margin <= pillTop) return
+    val list = onNodeWithTag(listTag).fetchSemanticsNode()
+    val scrollBy = list.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) ?: return
+    runOnIdle { scrollBy.action?.invoke(0f, bottom + margin - pillTop) }
+    waitForIdle()
 }

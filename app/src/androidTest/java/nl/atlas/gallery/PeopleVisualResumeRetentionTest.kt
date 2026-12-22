@@ -13,6 +13,11 @@ import android.os.Build
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Log
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -23,7 +28,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.io.ByteArrayOutputStream
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import nl.atlas.gallery.featureface.AndroidBitmapFaceFrame
 import nl.atlas.gallery.featureface.FaceBatchStop
@@ -42,12 +52,22 @@ import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurevisual.ImageEmbedder
 import nl.atlas.gallery.featurevisual.store.VisualIndexStore
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import nl.atlas.gallery.testkit.BusyLibrary
+import nl.atlas.gallery.testkit.Recreate
+import nl.atlas.gallery.testkit.awaitSteady
 import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.captureWhole
+import nl.atlas.gallery.testkit.leaveAndReturn
+import nl.atlas.gallery.testkit.recreateMidTask
+import nl.atlas.gallery.testkit.tap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -117,8 +137,10 @@ class PeopleVisualResumeRetentionTest {
     private val prepare = object : TestRule {
         override fun apply(base: Statement, description: Description) = object : Statement() {
             override fun evaluate() {
-                val resumeTest = phase == null &&
-                    description.methodName == "recentsResumeKeepsPeopleVisualAndLibrary"
+                val resumeTest = phase == null && description.methodName in setOf(
+                    "recentsResumeKeepsPeopleVisualAndLibrary",
+                    "leaveAndRotateKeepsPeopleAndPreviews",
+                    "busyLibraryKeepsPeopleAndPreviews")
                 val grantPhase = phase != null && description.methodName == mapOf(
                     "seed" to "grantLossSeed", "verify" to "grantLossVerify",
                     "cleanup" to "grantLossCleanup")[phase]
@@ -126,6 +148,9 @@ class PeopleVisualResumeRetentionTest {
                     base.evaluate() // the method skips itself without touching fixtures
                     return
                 }
+                // Each active phase owns its worker registration. The app
+                // singleton and the worker provider are independent globals.
+                PeopleScanWorkRuntime.clear()
                 try {
                     when {
                         resumeTest -> {
@@ -143,14 +168,29 @@ class PeopleVisualResumeRetentionTest {
                     }
                     base.evaluate()
                 } finally {
-                    PeopleDiscoveryHost.replaceAppForTest(null)
+                    // The inner Activity rule has torn down Compose and its
+                    // jobs. Our scheduler never enqueues work; explicit batches
+                    // are joined synchronously. Do not pause/revoke the persisted
+                    // grant-loss seed: the next process needs its saved opt-in.
                     PeopleScanWorkRuntime.clear()
-                    runCatching { faces?.close() }
-                    runCatching { visual?.close() }
-                    if (resumeTest) {
-                        disposable.forEach { runCatching { target.contentResolver.delete(it, null, null) } }
-                        clearChoices()
-                        root.deleteRecursively()
+                    PeopleDiscoveryHost.replaceAppForTest(null)
+                    try {
+                        faces?.close()
+                    } finally {
+                        try {
+                            visual?.close()
+                        } finally {
+                            if (resumeTest) {
+                                disposable.forEach {
+                                    runCatching { target.contentResolver.delete(it, null, null) }
+                                        .onFailure { error -> Log.e(TAG, "fixture media cleanup failed", error) }
+                                }
+                                clearChoices()
+                                assertTrue("resume fixture directory removed", root.deleteRecursively())
+                            }
+                            assertTrue("resume fixture cleanup left a worker provider",
+                                !PeopleScanWorkRuntime.installed())
+                        }
                     }
                 }
             }
@@ -224,8 +264,8 @@ class PeopleVisualResumeRetentionTest {
     private fun installHost() {
         root.mkdirs()
         val faceStore = FaceIndexStore(dbContext(File(root, "faces.db")))
-        val visualStore = VisualIndexStore(dbContext(File(root, "visual.db")))
         faces = faceStore
+        val visualStore = VisualIndexStore(dbContext(File(root, "visual.db")))
         visual = visualStore
         host = PeopleDiscoveryHost(
             store = faceStore,
@@ -360,13 +400,22 @@ class PeopleVisualResumeRetentionTest {
     private fun drainScan(): String {
         var drained: String? = null
         var batches = 0
-        // Each poll runs one bounded batch; the wait ends on the outcome.
-        compose.awaitThat("synthetic face and visual scans drained", timeoutMs = 120_000L) {
+        val fixtureStore = requireNotNull(faces)
+        val fixtureHost = requireNotNull(host)
+        // Discover faces starts on Dispatchers.IO. Wait for THIS host's
+        // committed epoch and actual provider acquisition before any batch.
+        // A non-null predecessor provider is not readiness.
+        compose.awaitThat("synthetic face and visual scans drained in current fixture epoch",
+            timeoutMs = 120_000L) {
+            val before = committedPeopleFixtureWorkerEpoch(target, fixtureStore, fixtureHost)
+                ?: return@awaitThat false
             check(++batches <= 2_000) { "scan failed to reach a stable epoch" }
-            val before = PeopleScanWorkRuntime.acquire(target)?.use { it.epoch }
+            if (batches == 1) Log.i(TAG, "event=worker_fixture_ready " +
+                "pid=${android.os.Process.myPid()} committed_epoch_match=true " +
+                "elapsed_ms=${SystemClock.elapsedRealtime()}")
             val result = runBlocking { runPeopleScanBatch(target) { false } }
-            if (before != null && result?.stop == FaceBatchStop.NO_PENDING &&
-                PeopleScanWorkRuntime.acquire(target)?.use { it.epoch } == before) {
+            if (result?.stop == FaceBatchStop.NO_PENDING &&
+                committedPeopleFixtureWorkerEpoch(target, fixtureStore, fixtureHost) == before) {
                 val progress = faces?.progress(before)
                 val visualEpoch = choices.loadPublishedVisual()?.epoch
                 val visualQueued = visualEpoch?.let { visual?.progress(it) }
@@ -462,7 +511,7 @@ class PeopleVisualResumeRetentionTest {
         compose.onNodeWithTag("atlas-nav-photos").performClick()
         compose.awaitThat("$label Photos grid", timeoutMs = 60_000L) { has("atlas-timeline-grid") }
         compose.onNodeWithTag("atlas-first-scan").assertDoesNotExist()
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        compose.openAlbumsSection()
         compose.awaitThat("$label Albums first frame", timeoutMs = 60_000L) { has("atlas-album-card") }
         compose.openPeopleSection()
         compose.awaitThat("$label People again", timeoutMs = 60_000L) { has("atlas-native-person-album") }
@@ -573,6 +622,216 @@ class PeopleVisualResumeRetentionTest {
         assertEquals("(b2) a delete queues no visual row", afterB1.visualQueued, b2.visualQueued)
         assertEquals("(b2) only the deleted visual row goes", afterB1.visualDone - 1, b2.visualDone)
         assertLibraryReadable("(b2)")
+    }
+
+    /**
+     * REAL-USE-1 (#1925), autodev#2281: the owner left People and came back,
+     * or turned the phone, and the person previews were gone or slow. People
+     * and a person page are left with Home and come back from the launcher,
+     * and the real MainActivity is recreated by rotation. Each time the named
+     * person and drawn previews (pixels, not just nodes) must be there.
+     *
+     * This journey does not prove the busy-library case:
+     * [busyLibraryKeepsPeopleAndPreviews] (#1805) covers People while the
+     * library churns.
+     */
+    @Test fun leaveAndRotateKeepsPeopleAndPreviews() {
+        assumeTrue("grant-loss phases run only their own methods", phase == null)
+        seedNamedPeopleAndVisual()
+        awaitGalleryQuiet()
+        leaveAndRotateJourney(busy = null)
+    }
+
+    private fun leaveAndRotateJourney(busy: BusyLibrary?) {
+        if (busy != null) {
+            compose.awaitThat(busy, "the busy library is writing", 60_000L) { busy.mediaStoreWrites >= 20 }
+        }
+        compose.openPeopleSection()
+        assertPeoplePreviews("People", busy)
+
+        // A person page, left with Home and back from the launcher.
+        compose.awaitSteady(hasTestTag("atlas-native-person-album"))
+        compose.tap(hasTestTag("atlas-native-person-album"))
+        assertPersonPagePreviews("person page", busy)
+        val leftPerson = compose.leaveAndReturn()
+        log("real_use_leave_person", snapshot(), "$leftPerson ${busy?.report() ?: "library idle"}")
+        assertPersonPagePreviews("person page after leave and return", busy)
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+
+        // The People list, left and back, then rotated (a new MainActivity).
+        assertPeoplePreviews("People after Back", busy)
+        val leftPeople = compose.leaveAndReturn()
+        assertPeopleFirstFrame("(real-use leave) $leftPeople")
+        assertPeoplePreviews("People after leave and return", busy)
+        val rotated = compose.recreateMidTask(Recreate.ROTATION)
+        log("real_use_rotate_people", snapshot(), "$rotated ${busy?.report() ?: "library idle"}")
+        assertPeopleFirstFrame("(real-use rotation) $rotated")
+        assertPeoplePreviews("People after rotation", busy)
+        compose.awaitSteady(hasTestTag("atlas-native-person-album"))
+        compose.tap(hasTestTag("atlas-native-person-album"))
+        assertPersonPagePreviews("person page after rotation", busy)
+    }
+
+    /** [awaitThat] with the busy library's report on a timeout when one runs. */
+    private fun awaitPreview(busy: BusyLibrary?, label: String, condition: () -> Boolean) {
+        if (busy != null) compose.awaitThat(busy, label, 30_000L, condition)
+        else compose.awaitThat(label, 30_000L, condition)
+    }
+
+    private val fixturePreview = hasContentDescription("IMG_RESUME620_", substring = true)
+
+    /** The named person's recent-photo strip shows at least one drawn fixture. */
+    private fun assertPeoplePreviews(label: String, busy: BusyLibrary?) {
+        try {
+            awaitPreview(busy, "$label: named person with a drawn preview") {
+                has("atlas-native-person-album") && anyDrawn(fixturePreview)
+            }
+        } catch (timeout: AssertionError) {
+            throw AssertionError("${timeout.message}; ${captureFailureReport()}", timeout)
+        }
+    }
+
+    /** The person page is open and shows at least one drawn fixture tile. */
+    private fun assertPersonPagePreviews(label: String, busy: BusyLibrary?) {
+        try {
+            awaitPreview(busy, "$label: person page with a drawn photo") {
+                has("atlas-person-page") && specs.keys.any { id ->
+                    anyDrawn(hasTestTag("atlas-timeline-media-$id"))
+                }
+            }
+        } catch (timeout: AssertionError) {
+            throw AssertionError("${timeout.message}; ${captureFailureReport()}", timeout)
+        }
+    }
+
+    /** A node matching [matcher] that is whole on screen and not one flat colour (a drawn face). */
+    /** The last capture refusal per preview, kept whole for the timeout message and the log. */
+    private val captureFailures = linkedMapOf<String, String>()
+
+    private fun anyDrawn(matcher: androidx.compose.ui.test.SemanticsMatcher): Boolean {
+        val nodes = compose.onAllNodes(matcher, useUnmergedTree = true)
+        val count = nodes.fetchSemanticsNodes(atLeastOneRootRequired = false).size
+        return (0 until count).any { drawn(nodes[it], "${matcher.description}[$it]") }
+    }
+
+    /**
+     * Whether the node shows a drawn face (three or more colours on an 8x8
+     * sample). A capture that throws (cut off, gone mid-capture) is retried by
+     * the caller's wait; its full exception is logged and kept for the timeout.
+     */
+    private fun drawn(node: SemanticsNodeInteraction, what: String): Boolean = try {
+        val pixels = node.captureWhole().toPixelMap()
+        val colours = HashSet<Int>()
+        for (y in 0 until pixels.height step maxOf(1, pixels.height / 8))
+            for (x in 0 until pixels.width step maxOf(1, pixels.width / 8))
+                colours += pixels[x, y].hashCode()
+        captureFailures.remove(what)
+        colours.size >= 3
+    } catch (failure: Throwable) {
+        val trace = android.util.Log.getStackTraceString(failure)
+        if (captureFailures[what] != trace) android.util.Log.w(TAG, "preview capture $what failed: $trace")
+        captureFailures[what] = trace
+        false
+    }
+
+    private fun captureFailureReport(): String =
+        if (captureFailures.isEmpty()) "no capture failures"
+        else "capture failures: " + captureFailures.entries.joinToString(" || ") { (k, v) -> "$k: $v" }
+
+    @Test fun busyLibraryKeepsPeopleAndPreviews() {
+        assumeTrue(phase == null)
+        seedNamedPeopleAndVisual()
+        awaitGalleryQuiet()
+        val preview = hasContentDescription("IMG_RESUME620_", substring = true) and
+            hasAnyAncestor(hasTestTag("atlas-native-person-album"))
+        fun hasPreview() = compose.onAllNodes(preview, useUnmergedTree = true)
+            .fetchSemanticsNodes().isNotEmpty()
+        // Raw state for a failure: aggregates, epochs and screen tags only.
+        fun state(): String {
+            val held = ViewModelProvider(compose.activity)[PeopleDisplayModel::class.java].frame
+            val status = host?.status(vm.publishedInventory.value.epoch.toString())
+            return "${snapshot()} held_epoch=${held?.roster?.permissionEpoch} " +
+                "held_people=${held?.roster?.people?.size} held_strips=${held?.strips?.size} " +
+                "status_people_epoch=${status?.people?.permissionEpoch} " +
+                "status_pending=${status?.peoplePending} status_phase=${status?.ui?.phase} " +
+                "status_display=${status?.displayEpoch} " +
+                "restoring=${has("atlas-people-restoring")} screen=${has("atlas-people-screen")}"
+        }
+        fun checkFrame() {
+            if (!has("atlas-native-person-album")) fail("named person disappeared: ${state()}")
+            if (!hasPreview()) fail("named person's strip disappeared: ${state()}")
+            if (compose.onAllNodesWithText("No photo previews").fetchSemanticsNodes().isNotEmpty())
+                fail("No photo previews shown: ${state()}")
+        }
+        fun awaitDrawnPreview() {
+            compose.awaitThat("synthetic face drawn in the named strip") {
+                checkFrame()
+                val bitmap = compose.onAllNodes(preview, useUnmergedTree = true)
+                    .onFirst().captureWhole().asAndroidBitmap()
+                // The invented portrait has a warm centre. A neutral loading
+                // tile has the same semantics, but cannot satisfy this check.
+                val pixel = bitmap.getPixel(bitmap.width / 2, bitmap.height / 2)
+                Color.red(pixel) - Color.blue(pixel) > 40
+            }
+        }
+        compose.awaitThat("seeded People strip") { hasPreview() }
+        awaitDrawnPreview()
+        val baseline = vm.publishedInventory.value.epoch
+        compose.tap(hasTestTag("atlas-nav-photos")) { has("atlas-timeline-grid") }
+        runBlocking {
+            val returning = CompletableDeferred<Unit>()
+            val writes = launch(Dispatchers.IO) {
+                val rows = ArrayDeque<Uri>()
+                repeat(120) { i ->
+                    rows.addLast(insertPlain("BUSY_$i.png", System.currentTimeMillis()))
+                    if (i % 20 == 19) delay(250)
+                }
+                returning.await()
+                repeat(20) { i ->
+                    val old = rows.removeFirst()
+                    assertEquals(1, target.contentResolver.delete(old, null, null))
+                    disposable.remove(old)
+                    rows.addLast(insertPlain("CHURN_$i.png", System.currentTimeMillis()))
+                    delay(250)
+                }
+            }
+            compose.awaitThat("new publication with work queued", 60_000L) {
+                val store = requireNotNull(faces)
+                vm.publishedInventory.value.epoch > baseline &&
+                    (store.activeEpoch()?.let { store.progress(it)?.pending } ?: 0) > 0
+            }
+            compose.tap(hasTestTag("atlas-nav-albums")) { has("atlas-collections-landing") }
+            returning.complete(Unit)
+            val scan = launch(Dispatchers.IO) {
+                do {
+                    val result = runPeopleScanBatch(target) { false }
+                    if (result == null || result.stepsAttempted == 0) delay(100)
+                } while (writes.isActive)
+            }
+            compose.openCollectionsCategory("people", hasTestTag("atlas-people-screen"))
+            awaitDrawnPreview()
+            val png = ByteArrayOutputStream()
+            check(compose.onRoot().captureWhole().asAndroidBitmap()
+                .compress(Bitmap.CompressFormat.PNG, 100, png))
+            writeUiEvidenceFile(uiEvidenceDisplayName("people-busy-return.png"), png.toByteArray())
+            compose.activityRule.scenario.recreate()
+            compose.awaitThat("People after recreation") { has("atlas-people-screen") }
+            awaitDrawnPreview()
+            compose.awaitThat("library churn and scan complete", 60_000L) {
+                checkFrame()
+                writes.isCompleted && scan.isCompleted
+            }
+        }
+        // The last churn write still publishes after the writer ends. Its
+        // restage runs in a non-cancellable IO block that outlives the
+        // Activity and reinstalls the worker provider after the fixture's
+        // clear() (run 50715067954, shard 3: "cleanup left a worker
+        // provider"; its logcat shows publication_done published=true 47 ms
+        // after the failure, each restage taking 2.2-2.5 s). No gallery
+        // publication for longer than one restage, then drain under its epoch.
+        awaitGalleryQuiet(quietMs = 5_000L)
+        drainScan()
+        checkFrame()
     }
 
     // (c) True Android grant loss across `adb shell pm revoke` (see class doc).

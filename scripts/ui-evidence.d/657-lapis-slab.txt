@@ -47,3 +47,8 @@ l4-657-loading-reduced-motion
 # LapisSlabLargeFontJourneyTest: 200 % system font, dark.
 l4-657-pictures-font200-dark
 l4-657-collections-people-font200-dark
+
+# BRAND-L5 #658: actual Collections landing before entering a category.
+l5-658-collections-light
+l5-658-collections-dark
+l5-658-collections-font200-dark

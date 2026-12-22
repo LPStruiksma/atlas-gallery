@@ -93,4 +93,55 @@ class AtlasBottomSearchStateTest {
         assertFalse(state.isActive(second))
         assertFalse(state.open)
     }
+
+    @Test fun aHeaderRebuiltBeforeTheOldOneLeavesTakesOverTheOpenBar() {
+        val state = AtlasBottomSearchState()
+        val (before, beforeCalls) = registered(state)
+        state.requestOpen()
+        val (after, _) = registered(state) // the new header is composed first
+        assertTrue(state.isActive(before))
+        state.unregister(before)
+        assertTrue("the bar draws the search that is still on screen", state.isActive(after))
+        state.dismiss()
+        assertEquals("the old header's query is cleared too", 1, beforeCalls.cleared)
+        assertFalse(state.open)
+    }
+
+    @Test fun onlyAnExplicitOpenAsksForTheKeyboard() {
+        val state = AtlasBottomSearchState()
+        val (entry, _) = registered(state)
+        assertFalse(state.takeFocusRequest())
+        state.requestOpen()
+        assertTrue(state.takeFocusRequest())
+        assertFalse("once per open", state.takeFocusRequest())
+        // Selection ends: the bar comes back quietly.
+        state.unregister(entry)
+        val (back, _) = registered(state)
+        assertFalse(state.takeFocusRequest())
+        // The header's search icon goes to the open bar's field.
+        assertTrue(state.focusIfActive(back))
+        assertTrue(state.takeFocusRequest())
+        state.dismiss()
+        assertFalse("closed: the header opens its own search", state.focusIfActive(back))
+    }
+
+    @Test fun aRotationBringsTheBarBackOnceWithoutTheKeyboard() {
+        val state = AtlasBottomSearchState(reopen = true)
+        assertTrue(state.reopening)
+        val (entry, calls) = registered(state)
+        assertTrue(state.isActive(entry))
+        assertFalse(state.reopening)
+        assertFalse(state.takeFocusRequest())
+        assertEquals("the kept query is not cleared", 0, calls.cleared + calls.dismissed)
+        state.dismiss()
+        registered(state)
+        assertFalse("only once", state.open)
+    }
+
+    @Test fun anotherPageBeforeTheBarIsBackDropsTheReopen() {
+        val state = AtlasBottomSearchState(reopen = true)
+        state.dismissForRoute()
+        registered(state)
+        assertFalse(state.open)
+    }
 }

@@ -1,29 +1,32 @@
 package nl.atlas.gallery.featuresearch
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextButton
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.semantics.isTraversalGroup
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.traversalIndex
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import nl.atlas.gallery.featuredesign.AtlasHeaderHeight
+import nl.atlas.gallery.featuredesign.AtlasHeaderSearchSlot
+import nl.atlas.gallery.featuredesign.AtlasSpace
+import nl.atlas.gallery.featuredesign.LocalAtlasHeaderSearchSlot
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardActions
@@ -31,7 +34,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -39,8 +41,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import android.view.View
+import android.view.ViewTreeObserver
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,8 +57,13 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 
 /**
  * FIND-5 (#341, frame L): below this much window height above the keyboard
@@ -63,14 +72,98 @@ import androidx.compose.ui.unit.dp
  */
 internal const val ATLAS_SEARCH_SINGLE_ROW_BELOW_DP = 280
 
+/** Material3's own top/bottom window margin for a DropdownMenu (MenuVerticalMargin). */
+private val ATLAS_SEARCH_MENU_WINDOW_MARGIN = 48.dp
+
+/**
+ * #1318: vertical DropdownMenu offset (px) that puts the frame-L popup's top
+ * one pixel below Material3's window margin, [menuMarginPx], from an anchor
+ * ending at [anchorBottomInWindowPx]. A host that resized for the keyboard
+ * already gets that position (no room below the anchor); an unresized host
+ * would otherwise drop the popup below the anchor, over the counted Move
+ * action that sits just above the keyboard. Null until the anchor is measured.
+ */
+internal fun atlasSearchSingleRowMenuOffsetPx(anchorBottomInWindowPx: Int, menuMarginPx: Int): Int? =
+    if (anchorBottomInWindowPx <= 0) null else menuMarginPx + 1 - anchorBottomInWindowPx
+
 /**
  * True when the panel must use its single-row layout (frame L).
- * [windowHeightDp] is the host window's current height, so a window that
- * resizes for the keyboard (and reports no IME inset) counts as well as an
- * edge-to-edge window that reports the keyboard as [imeBottomDp].
+ * [windowHeightDp] is the host view's current height and [keyboardObscuredDp]
+ * the part of it the keyboard physically covers ([keyboardObscuredPx]), so a
+ * host that resized for the keyboard (nothing covered) and an unresized host
+ * (the overlap covered) reach the same available height.
  */
-internal fun atlasSearchSingleRow(windowHeightDp: Int, imeBottomDp: Int): Boolean =
-    windowHeightDp - imeBottomDp < ATLAS_SEARCH_SINGLE_ROW_BELOW_DP
+internal fun atlasSearchSingleRow(windowHeightDp: Int, keyboardObscuredDp: Int): Boolean =
+    windowHeightDp - keyboardObscuredDp < ATLAS_SEARCH_SINGLE_ROW_BELOW_DP
+
+/**
+ * #1318: screen y of the keyboard's top edge, from the host window's own
+ * frame bottom on screen and its raw IME inset (which is relative to that
+ * frame), or null when no keyboard overlaps the window or the values are not
+ * a valid geometry.
+ */
+internal fun imeTopOnScreen(windowBottomOnScreen: Int, imeBottomInsetPx: Int): Int? =
+    if (imeBottomInsetPx > 0 && windowBottomOnScreen > imeBottomInsetPx) {
+        windowBottomOnScreen - imeBottomInsetPx
+    } else {
+        null
+    }
+
+/**
+ * #1318: pixels of a region ending at [regionBottomOnScreen] that the keyboard
+ * physically covers. This is an intersection, never the inset size: a host
+ * that already resized above the keyboard still reports the full raw IME
+ * inset, and subtracting that again would double-count it.
+ */
+internal fun keyboardObscuredPx(regionBottomOnScreen: Int, imeTopOnScreen: Int?): Int =
+    if (imeTopOnScreen == null) 0 else (regionBottomOnScreen - imeTopOnScreen).coerceAtLeast(0)
+
+/** Screen geometry of a Compose host view and the keyboard over its window. */
+internal data class HostWindowGeometry(
+    val topOnScreen: Int,
+    val heightPx: Int,
+    val imeTopOnScreen: Int?
+) {
+    val bottomOnScreen: Int get() = topOnScreen + heightPx
+    val keyboardObscuredPx: Int get() = keyboardObscuredPx(bottomOnScreen, imeTopOnScreen)
+}
+
+internal fun View.hostWindowGeometry(): HostWindowGeometry {
+    val origin = IntArray(2).also { getLocationOnScreen(it) }
+    // The window root spans the window frame the raw insets are relative to,
+    // also when the content view inside it was resized for the keyboard.
+    val root = rootView
+    val rootOrigin = IntArray(2).also { root.getLocationOnScreen(it) }
+    val ime = ViewCompat.getRootWindowInsets(this)
+        ?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
+    return HostWindowGeometry(origin[1], height, imeTopOnScreen(rootOrigin[1] + root.height, ime))
+}
+
+/**
+ * The current host view's [HostWindowGeometry], re-read after every layout
+ * pass of its window. A keyboard inset change requests such a pass even when
+ * the host does not resize (ADJUST_NOTHING or a lost resize, #1318).
+ */
+@Composable
+internal fun rememberHostWindowGeometry(): State<HostWindowGeometry> {
+    val view = LocalView.current
+    val geometry = remember(view) { mutableStateOf(view.hostWindowGeometry()) }
+    DisposableEffect(view) {
+        val update = { geometry.value = view.hostWindowGeometry() }
+        val onGlobalLayout = ViewTreeObserver.OnGlobalLayoutListener { update() }
+        val onLayout = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> update() }
+        val observer = view.viewTreeObserver
+        observer.addOnGlobalLayoutListener(onGlobalLayout)
+        view.addOnLayoutChangeListener(onLayout)
+        update()
+        onDispose {
+            (if (observer.isAlive) observer else view.viewTreeObserver)
+                .removeOnGlobalLayoutListener(onGlobalLayout)
+            view.removeOnLayoutChangeListener(onLayout)
+        }
+    }
+    return geometry
+}
 
 /**
  * Single shared search surface, with an icon-anchored expansion on overview
@@ -78,7 +171,6 @@ internal fun atlasSearchSingleRow(windowHeightDp: Int, imeBottomDp: Int): Boolea
  * tool slots let subsequent FIND units extend it without parallel chrome.
  * The caller owns the query, grant and exact screen/library source boundary.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AtlasSearch(
     query: String,
@@ -103,12 +195,23 @@ fun AtlasSearch(
      */
     historyScope: SearchHistoryScope? = null,
     /**
-     * BRAND-L7 (#660): the screen found nothing for the current query. The
-     * bar above the slab then says so and offers the Whole library handoff.
+     * #1599: inside an [AtlasGalleryHeader] the open search replaces the
+     * header with a full-width bar (default). False keeps the anchored popup
+     * (Declutter's landscape single row, #341/#1318).
      */
-    noResults: Boolean = false,
-    /** What the screen lists, for the no-results sentence ("pictures", "people", "albums"). */
-    noResultsNoun: String = "pictures"
+    headerBar: Boolean = true,
+    /**
+     * #1599: shown under the open bar when the caller's results are empty for
+     * a non-blank query, e.g. "No albums match “x”". Null shows nothing.
+     */
+    noMatchText: String? = null,
+    /**
+     * BRAND-L7 (#660): the same sentence in the bar above the slab, for screens
+     * whose own empty state already says it under the header. Blank queries show nothing.
+     */
+    barNoMatchText: String? = noMatchText,
+    /** FIND-COMBO: Close also drops the caller's facet chips, never leaving a hidden filter. */
+    onClosed: () -> Unit = {}
 ) {
     val history = LocalSearchHistory.current.takeIf { historyScope != null }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -122,48 +225,82 @@ fun AtlasSearch(
     val close = {
         expanded = persistentInline
         onQueryChange("")
+        onClosed()
         if (scope != initialScope) {
             selectScope(initialScope)
         }
     }
-    // BRAND-L7 (#660): an anchored search is also this screen's search for
-    // the slab sphere, which shows it as a bar above the slab.
+    val headerSlot = LocalAtlasHeaderSearchSlot.current
+        ?.takeIf { headerBar && !persistentInline && !initialExpanded }
+    // #1599: the keyboard's Search key commits the query: it is remembered,
+    // the keyboard goes away and the results stay on screen. Only Close
+    // (or Back) ends the search; a tap on the page never clears it.
+    val focusManager = LocalFocusManager.current
+    val submit = {
+        if (history != null && historyScope != null && query.isNotBlank()) {
+            history.remember(historyScope, SearchHistoryEntry(query.trim()))
+        }
+        keyboard?.hide()
+        if (headerSlot != null) focusManager.clearFocus()
+    }
+    // BRAND-L7 (#660): this is also the screen's search for the slab's sphere,
+    // which shows it as a bar above the slab. One search at a time: the bar
+    // takes over an open header search, and the header icon goes to the open bar.
     val bottom = LocalAtlasBottomSearch.current.takeIf { !persistentInline && !initialExpanded }
     val bottomEntry = remember { AtlasBottomSearchState.Entry() }
-    if (bottom != null) {
-        DisposableEffect(bottom, bottomEntry) {
-            bottom.register(bottomEntry)
-            onDispose { bottom.unregister(bottomEntry) }
-        }
+    val expand: () -> Unit = {
+        if (bottom?.focusIfActive(bottomEntry) != true) expanded = true
     }
-    val bottomActive = bottom?.isActive(bottomEntry) == true
-    // Read the keyboard inset here, in the host window: the DropdownMenu
-    // popup below does not receive the IME inset itself.
+    if (bottom != null) AtlasBottomSearchRegistration(
+        state = bottom,
+        entry = bottomEntry,
+        query = query,
+        onQueryChange = onQueryChange,
+        onOpened = { expanded = false },
+        onClose = close,
+        onClearQuery = { onQueryChange(""); onClosed() },
+        scope = scope,
+        onScope = selectScope,
+        showScopeChips = showScopeChips,
+        noMatchText = barNoMatchText,
+        history = history,
+        historyScope = historyScope,
+        tools = {
+            textTool?.invoke()
+            faceTool?.invoke()
+            imageTool?.invoke()
+            filtersTool?.invoke()
+            historyTool?.invoke()
+        },
+        suggestions = { suggestionsTool?.invoke() }
+    )
+    // #1318: measure the host window here (the DropdownMenu popup below is
+    // a separate window whose own inset does not describe the host). The
+    // host may or may not have resized for the keyboard; only the part of it
+    // the keyboard physically covers is subtracted.
     val density = LocalDensity.current
-    val imeBottomDp = with(density) { WindowInsets.ime.getBottom(density).toDp().value.toInt() }
-    // The host view's own height, not the window container: a window that
-    // resizes for the keyboard shrinks this view and reports no IME inset.
-    val hostView = LocalView.current
-    var hostHeightPx by remember(hostView) { mutableIntStateOf(hostView.height) }
-    DisposableEffect(hostView) {
-        val listener = View.OnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
-            hostHeightPx = bottom - top
-        }
-        hostView.addOnLayoutChangeListener(listener)
-        hostHeightPx = hostView.height
-        onDispose { hostView.removeOnLayoutChangeListener(listener) }
-    }
-    val windowHeightDp = if (hostHeightPx > 0) {
-        with(density) { hostHeightPx.toDp().value.toInt() }
+    val host by rememberHostWindowGeometry()
+    val windowHeightDp = if (host.heightPx > 0) {
+        with(density) { host.heightPx.toDp().value.toInt() }
     } else {
         LocalConfiguration.current.screenHeightDp
     }
+    val keyboardObscuredDp = with(density) { host.keyboardObscuredPx.toDp().value.toInt() }
     // The IME-limited single-row layout belongs to the anchored overview popup.
     // Persistent inline global Search must retain its normal flexible row even
     // when its host is temporarily resized for the keyboard: fixed-width chips
     // could otherwise consume all width and leave Close with no tappable bounds.
     val singleRow = !persistentInline && showQueryField && showScopeChips &&
-        atlasSearchSingleRow(windowHeightDp, imeBottomDp)
+        atlasSearchSingleRow(windowHeightDp, keyboardObscuredDp)
+    var anchorBottomInWindowPx by remember { mutableIntStateOf(-1) }
+    val menuOffset = if (singleRow) {
+        atlasSearchSingleRowMenuOffsetPx(
+            anchorBottomInWindowPx,
+            with(density) { ATLAS_SEARCH_MENU_WINDOW_MARGIN.roundToPx() }
+        )?.let { DpOffset(0.dp, with(density) { it.toDp() }) } ?: DpOffset(0.dp, 0.dp)
+    } else {
+        DpOffset(0.dp, 0.dp)
+    }
     val queryField: @Composable (Modifier) -> Unit = { fieldModifier ->
         OutlinedTextField(
             value = query,
@@ -173,10 +310,9 @@ fun AtlasSearch(
             leadingIcon = { Icon(Icons.Filled.Search, null) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = {
-                if (history != null && historyScope != null && query.isNotBlank()) {
-                    history.remember(historyScope, SearchHistoryEntry(query.trim()))
-                }
-                keyboard?.hide()
+                submit()
+                // Popup form: Search shows the results, which the popup covers.
+                expanded = persistentInline
             }),
             modifier = fieldModifier.testTag("atlas-scoped-search-field")
         )
@@ -251,77 +387,51 @@ fun AtlasSearch(
             suggestionsTool?.invoke()
         }
     }
-    if (bottom != null) {
-        val closeBar = {
-            close()
-            bottom.close(bottomEntry)
-        }
-        val bottomContents: @Composable () -> Unit = {
-            // The field keeps its own value while the bar is open, so typing
-            // never waits a frame for the screen's query to come back. Values
-            // it sent are acknowledged as they return; any other value is an
-            // outside change (a grant or route reset) and replaces the field.
-            var field by remember { mutableStateOf(TextFieldValue(query, TextRange(query.length))) }
-            val sent = remember { ArrayDeque<String>() }
-            val send: (String) -> Unit = { text ->
-                sent.addLast(text)
-                while (sent.size > 32) sent.removeFirst()
-                onQueryChange(text)
-            }
-            LaunchedEffect(query) {
-                when (val acked = bottomSearchAcknowledge(sent, query, field.text)) {
-                    null -> Unit
-                    else -> field = TextFieldValue(acked, TextRange(acked.length))
-                }
-            }
-            val setQuery: (String) -> Unit = { text ->
-                val bounded = boundSearchQueryInput(text)
-                field = TextFieldValue(bounded, TextRange(bounded.length))
-                send(bounded)
-            }
-            val focus = remember { FocusRequester() }
-            LaunchedEffect(Unit) {
-                // Quiet Frame v3: the bar opens focused, with the keyboard.
-                runCatching { focus.requestFocus() }
-                keyboard?.show()
-            }
-            AtlasBottomSearchContents(
-                field = field,
-                onFieldChange = { value ->
-                    val bounded = boundSearchQueryInput(value.text)
-                    val changed = bounded != field.text
-                    field = if (bounded == value.text) value
-                        else TextFieldValue(bounded, TextRange(bounded.length))
-                    // Cursor or composition moves alone do not change the query.
-                    if (changed) send(bounded)
-                },
-                onSearch = {
-                    val text = field.text
-                    if (history != null && historyScope != null && text.isNotBlank()) {
-                        history.remember(historyScope, SearchHistoryEntry(text.trim()))
+    if (headerSlot != null) {
+        HeaderSearch(
+            slot = headerSlot,
+            expanded = expanded,
+            onExpand = expand,
+            onClose = close,
+            modifier = modifier,
+            bar = {
+                AtlasHeaderSearchBar(
+                    query = query,
+                    onQueryChange = { onQueryChange(boundSearchQueryInput(it)) },
+                    onSubmit = submit,
+                    onClose = close,
+                    trailingChips = if (singleRow) scopeChips else null
+                )
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = AtlasSpace.Gutter)
+                        .padding(bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (showScopeChips && !singleRow) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { scopeChips() }
                     }
-                    keyboard?.hide()
-                },
-                focus = focus,
-                scope = scope,
-                showScopeChips = showScopeChips,
-                onScope = selectScope,
-                onClose = closeBar,
-                noResults = noResults && field.text.isNotBlank(),
-                noResultsNoun = noResultsNoun,
-                tools = {
+                    if (noMatchText != null && query.isNotBlank()) {
+                        Text(
+                            noMatchText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("atlas-search-no-match")
+                        )
+                    }
                     textTool?.invoke()
                     faceTool?.invoke()
                     imageTool?.invoke()
                     filtersTool?.invoke()
                     historyTool?.invoke()
-                    if (history != null && historyScope != null && field.text.isBlank()) {
+                    if (history != null && historyScope != null && query.isBlank()) {
                         RecentSearchPills(
                             entries = history.visible(historyScope),
                             labelOf = { it.text },
                             onPick = { entry ->
-                                setQuery(entry.text)
+                                onQueryChange(boundSearchQueryInput(entry.text))
                                 history.remember(historyScope, entry)
+                                keyboard?.hide()
+                                focusManager.clearFocus()
                             },
                             onRemove = { history.remove(historyScope, it) },
                             onClear = { history.clear(historyScope) }
@@ -329,17 +439,13 @@ fun AtlasSearch(
                     }
                     suggestionsTool?.invoke()
                 }
-            )
-        }
-        SideEffect {
-            bottomEntry.content = bottomContents
-            bottomEntry.onDismiss = close
-            bottomEntry.onClearQuery = { onQueryChange("") }
-            // One search at a time: the anchored popup gives way to the bar.
-            if (bottomActive && expanded) expanded = false
-        }
+            }
+        )
+        return
     }
-    Column(modifier.testTag("atlas-search-shared")) {
+    Column(modifier.testTag("atlas-search-shared").onGloballyPositioned {
+        anchorBottomInWindowPx = kotlin.math.round(it.boundsInWindow().bottom).toInt()
+    }) {
         if (persistentInline) {
             contents()
         } else if (initialExpanded) {
@@ -348,150 +454,151 @@ fun AtlasSearch(
                 modifier = Modifier.testTag("atlas-search-expand")
             ) { Icon(Icons.Filled.Search, "Search") }
         } else {
+            val active = query.isNotBlank()
             IconButton(
-                onClick = { expanded = true },
+                onClick = expand,
                 modifier = Modifier.testTag("atlas-search-expand")
-            ) { Icon(Icons.Filled.Search, "Search this screen") }
+            ) {
+                Icon(
+                    Icons.Filled.Search,
+                    if (active) "Search this screen, showing results for $query" else "Search this screen",
+                    tint = if (active) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                )
+            }
             DropdownMenu(
                 expanded = expanded,
-                onDismissRequest = close
+                // #1599: a tap outside only folds the popup away; the query
+                // and its results stay until Close clears them.
+                onDismissRequest = { expanded = false },
+                offset = menuOffset
             ) { contents() }
         }
     }
 }
 
 /**
- * BRAND-L7 (#660): the bar's layout above the slab. Suggestions and history
- * stack upward from the field, so they stay above the keyboard and near the
- * thumb; the field row sits at the bottom, next to the slab. TalkBack starts
- * at the field (it opens focused), then the scope chips, Close, then the rest.
+ * #1599: the header form. Closed, it is the header's search icon; open, it
+ * hands [bar] to the enclosing header, which draws it in place of its title
+ * row, and Back closes it.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AtlasBottomSearchContents(
-    field: TextFieldValue,
-    onFieldChange: (TextFieldValue) -> Unit,
-    onSearch: () -> Unit,
-    focus: FocusRequester,
-    scope: AtlasSearchScope,
-    showScopeChips: Boolean,
-    onScope: (AtlasSearchScope) -> Unit,
+private fun HeaderSearch(
+    slot: AtlasHeaderSearchSlot,
+    expanded: Boolean,
+    onExpand: () -> Unit,
     onClose: () -> Unit,
-    noResults: Boolean,
-    noResultsNoun: String,
-    tools: @Composable () -> Unit
+    modifier: Modifier,
+    bar: @Composable () -> Unit
 ) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(8.dp)
-            .semantics { isTraversalGroup = true }
-            .testTag("atlas-search-expanded"),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(max = ATLAS_BOTTOM_SEARCH_LIST_MAX_DP.dp)
-                .verticalScroll(rememberScrollState())
-                .testTag("atlas-bottom-search-list"),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            if (noResults) {
-                val shown = field.text.trim()
-                Column(Modifier.padding(horizontal = 8.dp).testTag("atlas-bottom-search-no-results")) {
-                    Text("No $noResultsNoun match \u2018$shown\u2019 on this screen.",
-                        style = MaterialTheme.typography.bodyLarge)
-                    Text("Try fewer words, or search your whole library.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(
-                        onClick = { onScope(AtlasSearchScope.LIBRARY) },
-                        modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-bottom-search-whole-library")
-                    ) { Text("Search whole library") }
-                }
-            }
-            tools()
-            // Faces, a picture and details: the full suite's entry points (#175),
-            // which the host hands off to its existing flows.
-            val host = LocalAtlasBottomSearch.current
-            host?.entryActions?.takeIf { it.isNotEmpty() }?.let { actions ->
-                FlowRow(
-                    Modifier.fillMaxWidth().testTag("atlas-bottom-search-entries"),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    actions.forEach { action ->
-                        AssistChip(
-                            // Leaving for another flow closes the bar and clears
-                            // this screen's query first: no filter is left behind.
-                            onClick = { host.dismissForRoute(); action.onClick() },
-                            label = { Text(action.label) },
-                            leadingIcon = { Icon(action.icon, null) },
-                            modifier = Modifier.heightIn(min = 48.dp).testTag(action.tag)
-                        )
-                    }
-                }
-            }
-        }
-        if (showScopeChips) FlowRow(
-            Modifier.fillMaxWidth().semantics { isTraversalGroup = true; traversalIndex = -1f },
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FilterChip(
-                selected = scope == AtlasSearchScope.THIS_SCREEN,
-                onClick = { onScope(AtlasSearchScope.THIS_SCREEN) },
-                label = { Text("This screen") },
-                modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-search-scope-screen")
-            )
-            FilterChip(
-                selected = scope == AtlasSearchScope.LIBRARY,
-                onClick = { onScope(AtlasSearchScope.LIBRARY) },
-                label = { Text("Whole library") },
-                modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-search-scope-library")
-            )
-        }
-        // TalkBack: field, This screen, Whole library, Close, then the list
-        // (FIND-5's order). The row is not a group, so its two children sort
-        // among the bar's own nodes.
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            OutlinedTextField(
-                value = field,
-                onValueChange = onFieldChange,
-                singleLine = true,
-                placeholder = { Text("Search photos, people, places") },
-                leadingIcon = { Icon(Icons.Filled.Search, null) },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-                modifier = Modifier.weight(1f).focusRequester(focus)
-                    .semantics { traversalIndex = -3f }.testTag("atlas-scoped-search-field")
-            )
-            // A full 48 dp target (IconButton alone is 40 dp in Material 3).
-            IconButton(onClick = onClose, modifier = Modifier.size(48.dp)
-                .semantics { traversalIndex = -0.5f }.testTag("atlas-search-close")) {
-                Icon(Icons.Filled.Close, contentDescription = "Close search")
-            }
-        }
+    val latestBar = rememberUpdatedState(bar)
+    val stableBar: @Composable () -> Unit = remember {
+        { Column(Modifier.fillMaxWidth().testTag("atlas-search-expanded")) { latestBar.value() } }
+    }
+    DisposableEffect(slot, expanded) {
+        if (expanded) slot.bar = stableBar
+        onDispose { if (slot.bar === stableBar) slot.bar = null }
+    }
+    BackHandler(enabled = expanded, onBack = onClose)
+    if (!expanded) {
+        IconButton(
+            onClick = onExpand,
+            modifier = modifier.testTag("atlas-search-expand")
+        ) { Icon(Icons.Filled.Search, "Search this screen") }
     }
 }
 
-/** BRAND-L7: the history and suggestion list scrolls inside the bar beyond this height. */
-internal const val ATLAS_BOTTOM_SEARCH_LIST_MAX_DP = 240
+/**
+ * #1599: one rounded full-width search field: Close (back arrow) on the
+ * left, the query, and Clear on the right once something is typed. It opens
+ * with the keyboard up.
+ */
+@Composable
+internal fun AtlasHeaderSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onSubmit: () -> Unit,
+    onClose: () -> Unit,
+    trailingChips: (@Composable () -> Unit)? = null
+) {
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) {
+        focus.requestFocus()
+        keyboard?.show()
+    }
+    val colors = MaterialTheme.colorScheme
+    // The header may sit on a bare background (no Surface): set the icon colour here.
+    CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = AtlasHeaderHeight)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .testTag("atlas-search-bar"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        AtlasSearchPill(
+            empty = query.isEmpty(),
+            onClose = onClose,
+            onClear = { onQueryChange(""); focus.requestFocus(); keyboard?.show() },
+            modifier = Modifier.weight(1f)
+        ) { fieldModifier, decoration ->
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+                cursorBrush = SolidColor(colors.primary),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+                modifier = fieldModifier.focusRequester(focus)
+                    .testTag("atlas-scoped-search-field"),
+                decorationBox = decoration
+            )
+        }
+        trailingChips?.invoke()
+    }
+    }
+}
 
 /**
- * BRAND-L7: matches a query that came back from the screen against the values
- * the bar sent. Returns null when [query] is an acknowledgement (ours, now or
- * a frame late), or the value to show when it is an outside change.
+ * The rounded pill around a search field: Close (back arrow), the caller's
+ * [field], and Clear once something is typed. The header's bar (#1599) and the
+ * bar above the slab (BRAND-L7, #660) share it, so search looks the same in both.
  */
-internal fun bottomSearchAcknowledge(sent: ArrayDeque<String>, query: String, fieldText: String): String? {
-    val index = sent.lastIndexOf(query)
-    if (index >= 0) {
-        repeat(index + 1) { sent.removeFirst() }
-        return null
+@Composable
+internal fun AtlasSearchPill(
+    empty: Boolean,
+    onClose: () -> Unit,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier,
+    closeModifier: Modifier = Modifier,
+    clearModifier: Modifier = Modifier,
+    field: @Composable (Modifier, @Composable (@Composable () -> Unit) -> Unit) -> Unit
+) {
+    Row(
+        modifier.heightIn(min = 52.dp).clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onClose, modifier = closeModifier.testTag("atlas-search-close")) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Close search")
+        }
+        field(Modifier.weight(1f)) { inner ->
+            Box(contentAlignment = Alignment.CenterStart) {
+                if (empty) Text(
+                    "Search",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                inner()
+            }
+        }
+        if (!empty) {
+            IconButton(onClick = onClear, modifier = clearModifier.testTag("atlas-search-clear")) {
+                Icon(Icons.Filled.Close, contentDescription = "Clear search")
+            }
+        } else {
+            Spacer(Modifier.width(12.dp))
+        }
     }
-    if (query == fieldText) return null
-    sent.clear()
-    return query
 }

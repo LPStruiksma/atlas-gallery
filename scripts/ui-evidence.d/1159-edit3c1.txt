@@ -1,0 +1,17 @@
+edit3c1-ai-cancel-dark-landscape
+edit3c1-ai-cancel-dark-portrait
+edit3c1-ai-confirm-light-130-landscape
+edit3c1-ai-confirm-light-130-portrait
+edit3c1-ai-uncertain-dark-landscape
+edit3c1-ai-uncertain-dark-portrait
+edit3c1-ai-uncertain-light-130-landscape
+edit3c1-ai-uncertain-light-130-portrait
+ids8-edit3c1-cancel-landscape-dark-130
+ids8-edit3c1-cancel-portrait-dark-130
+ids8-edit3c1-cancel-portrait-light-130
+ids8-edit3c1-confirm-landscape-dark-130
+ids8-edit3c1-confirm-portrait-dark-130
+ids8-edit3c1-confirm-portrait-light-130
+ids8-edit3c1-uncertain-landscape-dark-130
+ids8-edit3c1-uncertain-portrait-dark-130
+ids8-edit3c1-uncertain-portrait-light-130

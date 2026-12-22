@@ -100,7 +100,16 @@ internal class PickMediaFilter private constructor(
          * all) means any photo or video. Null when nothing requested is media.
          */
         fun of(requested: List<String>): PickMediaFilter? {
-            val normalised = requested.mapNotNull(::normaliseMime)
+            // Classic MediaStore collection types describe a picker request, not
+            // an individual item's resolved MIME. Keep this mapping in the request
+            // factory so VIEW and result validation still reject directory types.
+            val normalised = requested.mapNotNull(::normaliseMime).map { type ->
+                when (type) {
+                    "vnd.android.cursor.dir/image" -> "image/*"
+                    "vnd.android.cursor.dir/video" -> "video/*"
+                    else -> type
+                }
+            }
             if (normalised.isEmpty() || normalised.any { it == "*/*" || it == "*" }) return ANY_MEDIA
             val media = normalised.filter { ExternalIntentParser.mediaKindOf(it) != null }.distinct()
             if (media.isEmpty()) return null

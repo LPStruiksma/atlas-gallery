@@ -283,4 +283,29 @@ class ModelSetInstallTest {
         // Succeeded earlier, then removed: not installed any more.
         assertEquals(InstallState.NotInstalled, m.map(InstallWork(InstallWork.Phase.SUCCEEDED), false, false, 0, t))
     }
+
+    @Test
+    fun `setup sheet waits through queued, retrying and verifying work and stops only when the run settles (#1203)`() {
+        val t = 100L
+        val m = InstallStateMapper
+        val p = InstallProgress
+        // Queued for a connection or a retry backoff, running, verifying: keep waiting.
+        assertFalse(p.settled(m.map(InstallWork(InstallWork.Phase.QUEUED), false, false, 0, t)))
+        assertFalse(p.settled(m.map(InstallWork(InstallWork.Phase.QUEUED, bytes = 40), false, false, 40, t)))
+        assertFalse(p.settled(m.map(InstallWork(InstallWork.Phase.RUNNING, bytes = 60), false, false, 0, t)))
+        assertFalse(p.settled(m.map(InstallWork(InstallWork.Phase.RUNNING, verifying = true), false, false, t, t)))
+        // Settled: installed, failed for good, blocked, cancelled or removed.
+        assertTrue(p.settled(m.map(InstallWork(InstallWork.Phase.SUCCEEDED), false, true, t, t)))
+        assertTrue(p.settled(m.map(InstallWork(InstallWork.Phase.FAILED, failure = InstallFailure.NO_NETWORK), false, false, 10, t)))
+        assertTrue(p.settled(m.map(InstallWork(InstallWork.Phase.RUNNING), true, false, 0, t)))
+        assertTrue(p.settled(m.map(InstallWork(InstallWork.Phase.CANCELLED), false, false, 0, t)))
+        assertTrue(p.settled(m.map(null, false, false, 0, t)))
+        // Progress is real bytes over the set, full while the files are checked; nothing for failures.
+        assertEquals(0.6f, p.fraction(InstallState.Downloading(60, t))!!, 1e-6f)
+        assertEquals(0f, p.fraction(InstallState.Downloading(0, 0))!!, 0f)
+        assertEquals(1f, p.fraction(InstallState.Downloading(t + 5, t))!!, 0f)
+        assertEquals(1f, p.fraction(InstallState.Verifying)!!, 0f)
+        assertEquals(null, p.fraction(InstallState.Failed(InstallFailure.HOST_REFUSED)))
+        assertEquals(null, p.fraction(InstallState.NotInstalled))
+    }
 }

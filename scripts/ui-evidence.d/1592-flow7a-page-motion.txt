@@ -1,0 +1,15 @@
+# FLOW-7A (#1592): six chronological frames per page-motion contact sheet, light and dark.
+flow7a-album-open-light
+flow7a-album-back-light
+flow7a-settings-open-light
+flow7a-settings-back-light
+flow7a-predictive-cancel-light
+flow7a-predictive-commit-light
+flow7a-reduced-album-open-light
+flow7a-album-open-dark
+flow7a-album-back-dark
+flow7a-settings-open-dark
+flow7a-settings-back-dark
+flow7a-predictive-cancel-dark
+flow7a-predictive-commit-dark
+flow7a-reduced-album-open-dark

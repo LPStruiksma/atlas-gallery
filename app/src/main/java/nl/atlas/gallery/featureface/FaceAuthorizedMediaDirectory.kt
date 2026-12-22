@@ -50,6 +50,8 @@ class FaceAuthorizedMediaDirectory<T> private constructor(
         private const val MAX_OFFSET = (1 shl OFFSET_BITS) - 1
         private const val OFFSET_MASK = (1L shl OFFSET_BITS) - 1L
         private const val PREFIX = "atlas-face-media-v1:"
+        /** #2157: lookups between two scope checks in [authorizedUris]. */
+        const val CHECK_EVERY = 512
 
         fun <T> build(
             permissionEpoch: String,
@@ -159,6 +161,19 @@ class FaceAuthorizedMediaDirectory<T> private constructor(
     /** Resolvable photos and videos (admitted rows only, each source once). */
     val mediaCount: Int get() = packedIndex.size
 
+    /**
+     * Current provider/grant state only. Unlike [authorizedSource], this does not
+     * require a particular row to exist, allowing callers to distinguish a stale
+     * row (which may be omitted) from a changed permission scope (whole-query stop).
+     */
+    fun isCurrent(): Boolean = try {
+        validScope()
+        true
+    } catch (_: SecurityException) {
+        false
+    }
+
+
     private fun validScope() {
         val active = try {
             activeEpoch() == permissionEpoch && providerSnapshotCurrent()
@@ -217,6 +232,46 @@ class FaceAuthorizedMediaDirectory<T> private constructor(
             pos++
         }
         throw SecurityException("Media source is absent, stale or not permitted")
+    }
+
+    /**
+     * #2157: the URIs of many media under ONE grant window: the scope is
+     * checked before the first lookup, every [CHECK_EVERY] lookups and after
+     * the last, instead of twice per item (each check reads three Android
+     * permissions). A medium outside the index or at another revision maps to
+     * null; a scope that is no longer current throws [SecurityException], so
+     * the caller drops the whole answer exactly as a per-item check would.
+     */
+    fun authorizedUris(media: List<FaceMediaKey>): List<String?> {
+        validScope()
+        val out = ArrayList<String?>(media.size)
+        for ((i, key) in media.withIndex()) {
+            if (i > 0 && i % CHECK_EVERY == 0) validScope()
+            out += lookup(key)?.uri
+        }
+        validScope()
+        return out
+    }
+
+    /** The row for [media] in this index, without a scope check; null when absent or stale. */
+    private fun lookup(media: FaceMediaKey): FaceVisibleMedia? {
+        val prefix = try { fingerprint(media.canonicalMediaKey) }
+        catch (_: IllegalArgumentException) { return null }
+        val target = prefix shl OFFSET_BITS
+        var pos = Arrays.binarySearch(packedIndex, target)
+        if (pos < 0) pos = -pos - 1
+        else {
+            while (pos > 0 && packedIndex[pos - 1] ushr OFFSET_BITS == prefix) pos--
+        }
+        while (pos < packedIndex.size && packedIndex[pos] ushr OFFSET_BITS == prefix) {
+            val offset = (packedIndex[pos] and OFFSET_MASK).toInt()
+            val source = projection(sources[sourceOffsets?.get(offset) ?: offset])
+            val actual = try { source.toDurableFaceKey() } catch (_: IllegalArgumentException) { return null }
+            if (actual.canonicalMediaKey == media.canonicalMediaKey &&
+                actual.sourceRevision == media.sourceRevision) return source
+            pos++
+        }
+        return null
     }
 
     /** P's FaceScanEngine sourceRevisionCurrent callback. */

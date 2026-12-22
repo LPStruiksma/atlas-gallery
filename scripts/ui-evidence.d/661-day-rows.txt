@@ -1,0 +1,14 @@
+# BRAND-L8 #661 real-shape day rows (DayRowsEvidenceTest): each day stop in both themes,
+# the tall portrait and panorama, selection at 100 % and 200 % font, and the pinch between stops.
+brand-l8-original-light
+brand-l8-large-light
+brand-l8-medium-light
+brand-l8-original-dark
+brand-l8-large-dark
+brand-l8-medium-dark
+brand-l8-original-tall-portrait
+brand-l8-large-panorama
+brand-l8-large-selection-light-100
+brand-l8-large-selection-dark-200
+brand-l8-pinch-1-medium
+brand-l8-pinch-2-large

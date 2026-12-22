@@ -15,7 +15,10 @@ EXPECTED_SHA256 = "6969e64047744a44bb3abfb5c50f8de0f7ed8b571d5444426ef931f651d1a
 LENGTH = 64
 HERE = Path(__file__).resolve().parent
 DEFAULT_GOLDENS = HERE / "data" / "nls1_tokenizer_goldens.json"
-CASES = (
+NLS0_QUERIES_PATH = HERE / "data" / "nls0_queries.json"
+MIN_GOLDEN_CASES = 200
+
+BASE_CASES: tuple[tuple[str, str], ...] = (
     ("en_ascii_lower", "A Red Bicycle Beside The Canal"),
     ("nl_ascii_lower", "Een Rode Fiets Naast De Gracht"),
     ("en_unicode", "CAFÉ, naïve coöperation — déjà vu 👋"),
@@ -23,6 +26,193 @@ CASES = (
     ("empty", ""),
     ("truncate_sticky_eos", " ".join(f"token{i:03d}" for i in range(160))),
 )
+
+EXTRA_CASES: tuple[tuple[str, str], ...] = (
+    # Natural-language photo search: English (outfits, people, actions, scenes)
+    ("en_outfit_yellow_coat", "woman wearing a bright yellow raincoat in the rain"),
+    ("en_outfit_blue_suit", "man in a navy blue suit and red tie smiling"),
+    ("en_outfit_floral_dress", "summer floral sundress with straw hat on a sunny day"),
+    ("en_outfit_leather_jacket", "person in a black leather jacket riding a motorcycle"),
+    ("en_outfit_striped_shirt", "child wearing a striped shirt and denim overalls"),
+    ("en_outfit_winter_gear", "skier in an orange parka with goggles on snowy slope"),
+    ("en_action_blowing_candles", "kid blowing out birthday candles on a chocolate cake"),
+    ("en_action_playing_guitar", "musician playing an acoustic guitar around a campfire"),
+    ("en_action_swimming_pool", "friends splashing in an outdoor swimming pool"),
+    ("en_action_hiking_ridge", "hikers with backpacks climbing a rocky mountain trail"),
+    ("en_action_pouring_coffee", "barista pouring latte art into a ceramic cup"),
+    ("en_action_reading_hammock", "person reading a paperback book in a garden hammock"),
+    ("en_scene_golden_hour", "golden hour sunset reflected in calm lake water"),
+    ("en_scene_neon_alley", "wet cobblestone street reflecting neon signs at night"),
+    ("en_scene_autumn_forest", "winding path covered in orange autumn leaves"),
+    ("en_scene_farmers_market", "colorful crates of fresh tomatoes and herbs at market"),
+    ("en_scene_cat_windowsill", "ginger cat sleeping curled up on a sunlit windowsill"),
+    ("en_scene_train_window", "snowy pine trees seen through a train window"),
+    ("en_scene_dinner_table", "candlelit dinner table with pasta salad and wine glasses"),
+    ("en_scene_fireworks_harbor", "bright fireworks exploding over boats in the harbor"),
+    # Natural-language photo search: Dutch (outfits, people, actions, scenes)
+    ("nl_outfit_gele_regenjas", "vrouw in een felgele regenjas tijdens een bui"),
+    ("nl_outfit_blauw_pak", "man in een donkerblauw pak met rode stropdas"),
+    ("nl_outfit_bloemenjurk", "zomerjurk met bloemenprint en strohoed in de zon"),
+    ("nl_outfit_leren_jas", "iemand met een zwarte leren jas op een motor"),
+    ("nl_outfit_gestreept_shirt", "kind met een gestreept shirt en tuinbroek"),
+    ("nl_outfit_wintersport", "skiër in een oranje jas met skibril op de piste"),
+    ("nl_action_kaarsjes_uitblazen", "kind dat verjaardagskaarsjes uitblaast op een taart"),
+    ("nl_action_gitaar_spelen", "muzikant die akoestische gitaar speelt bij een kampvuur"),
+    ("nl_action_zwembad", "vrienden die spetteren in een buitenzwembad"),
+    ("nl_action_bergwandeling", "wandelaars met rugzakken op een steil bergpad"),
+    ("nl_action_koffie_schenken", "barista die melkschuim in een kopje koffie schenkt"),
+    ("nl_action_hangmat_lezen", "iemand die een boek leest in een hangmat in de tuin"),
+    ("nl_scene_zonsondergang_meer", "zonsondergang weerspiegeld in stil water van een meer"),
+    ("nl_scene_gracht_avond", "verlichte bruggen langs een Amsterdamse gracht bij nacht"),
+    ("nl_scene_herfstbos", "bospad vol oranje en gele herfstbladeren"),
+    ("nl_scene_bloemenmarkt", "kleurrijke bossen tulpen en narcissen op de markt"),
+    ("nl_scene_kat_vensterbank", "rode kat die slaapt op een zonnige vensterbank"),
+    ("nl_scene_treinraam", "besneeuwde bomen gezien door het raam van een trein"),
+    ("nl_scene_eettafel", "gezellig gedekte tafel met kaarsen en wijnglazen"),
+    ("nl_scene_vuurwerk_haven", "vuurwerk boven de boten in de haven op oudjaarsavond"),
+    # Accents, diacritics, non-ASCII scripts & NFC/NFD
+    ("diacritic_nl_trema", "tweeënveertig reëel geïnteresseerd zeeëend"),
+    ("diacritic_nl_acute", "één vóór café logé privé cliënt"),
+    ("diacritic_nl_upper_non_ascii", "ÉÉN CAFÉ VOOR DE GRACHT — GEÏNTERESSEERD"),
+    ("diacritic_fr_sentence", "L'été à Paris : crème brûlée, garçon, façade, œuvre"),
+    ("diacritic_de_umlaut", "Große Straße in München: Überflüssige Äpfel & Öl"),
+    ("diacritic_es_tilde", "¿Dónde está el niño? Mañana en España ¡Olé!"),
+    ("diacritic_pt_cedilla", "São Paulo: coração, açúcar, avião e limões"),
+    ("diacritic_nordic", "Århus, København, Malmö, Tromsø, Reykjavík, Þór"),
+    ("diacritic_pl_cz", "Łódź, Kraków, żółć, Příliš žluťoučký kůň úpěl"),
+    ("diacritic_tr_ro", "İstanbul, Şişli, güneş, București, țară, școală"),
+    ("diacritic_nfd_combining", "cafe\u0301 nai\u0308ve re\u0301sume\u0301 e\u0301e\u0301n"),
+    ("diacritic_nfc_vs_nfd", "é vs e\u0301 and ü vs u\u0308 and ñ vs n\u0303"),
+    ("diacritic_greek", "Αθήνα ηλιοβασίλεμα θάλασσα καφές"),
+    ("diacritic_cyrillic", "Москва зима снег фотография парк"),
+    ("diacritic_vietnamese", "Phở bò Hà Nội buổi sáng trên phố cổ"),
+    # Emoji & symbols (single, ZWJ, flags, skin tone, keycap, mixed)
+    ("emoji_single_smile", "😊"),
+    ("emoji_single_camera", "📸"),
+    ("emoji_weather_row", "☀️🌤️⛅🌧️⛈️❄️🌈"),
+    ("emoji_food_nl", "stroopwafel 🧇 kaas 🧀 koffie ☕ bier 🍺"),
+    ("emoji_beach_en", "sunset at the beach 🌅🏖️🌊🐚"),
+    ("emoji_animals", "dog 🐶 cat 🐱 bird 🐦 horse 🐴 duck 🦆"),
+    ("emoji_zwj_family", "family portrait 👨‍👩‍👧‍👦 in the park"),
+    ("emoji_zwj_profession", "astronaut 👩‍🚀 chef 👨‍🍳 firefighter 👩‍🚒"),
+    ("emoji_flags_eu", "trip from 🇳🇱 to 🇧🇪 🇫🇷 🇩🇪 🇮🇹 🇪🇸"),
+    ("emoji_skin_tones", "waving 👋👋🏻👋🏼👋🏽👋🏾👋🏿"),
+    ("emoji_keycaps", "top 1️⃣ 2️⃣ 3️⃣ photos of 2026 #️⃣"),
+    ("emoji_hearts_stars", "❤️🧡💛💚💙💜✨🌟💫"),
+    ("emoji_melting_new", "hot summer day 🫠🥵🍦"),
+    ("emoji_sports", "cycling 🚴‍♀️ running 🏃‍♂️ skiing ⛷️ swimming 🏊"),
+    ("emoji_only_long", "🌷🌻🌼🌸🌺🌹💐🍀🍁🍂🌿🌱🌴🌵🌲🌳"),
+    # Digits, dates, times, numbers, prices, coordinates
+    ("num_iso_date", "2026-11-30"),
+    ("num_dutch_date", "30-11-2026 om 14:35:09 uur"),
+    ("num_us_date", "11/30/2026 at 2:35 PM"),
+    ("num_year_range", "vacation photos from 1998-2026"),
+    ("num_all_digits", "0123456789 9876543210"),
+    ("num_zeros", "0 00 000 0000 00000"),
+    ("num_currency_eur_usd", "receipt €12,50 + $99.95 = £88.00"),
+    ("num_percent_temp", "battery 100% outside -4.5°C and +32.8°C"),
+    ("num_gps_coords", "52.3676° N, 4.9041° E Amsterdam"),
+    ("num_camera_exif", "f/1.8 1/250s ISO 800 35mm 4032x3024"),
+    ("num_fractions_math", "1/2 + 3/4 = 1.25 (50% × 2.5 = 1¼)"),
+    ("num_ordinal_en_nl", "1st 2nd 3rd 4th 1e 2e 3e 21ste"),
+    ("num_large_grouped", "1,000,000 views and 2.500.000 pixels"),
+    ("num_version_tag", "v2.14.0-rc.3 build #4096"),
+    # Punctuation, quotes, brackets, operators, URLs, special/user-defined tokens
+    ("punct_quotes_ascii", "he said 'hello' and \"goodbye\" quickly"),
+    ("punct_quotes_curly", "‘single’ “double” „Dutch“ «French»"),
+    ("punct_dashes_ellipsis", "wait—really? yes–no... maybe…"),
+    ("punct_brackets", "(round) [square] {curly} <angle>"),
+    ("punct_slashes_paths", "DCIM/Camera/IMG_20261130_120000.jpg C:\\Photos\\trip"),
+    ("punct_symbols_row", "!@#$%^&*()_+-=[]{}|;:',.<>?/~`"),
+    ("punct_hashtags", "#sunset #amsterdam #nofilter #street_photography"),
+    ("punct_url_https", "https://example.org/photos/2026?tag=beach&sort=asc#top"),
+    ("punct_dutch_apostrophe", "'s morgens, 's middags, 's avonds, 't strand, z'n fiets"),
+    ("punct_english_contractions", "can't won't I'm you're they've shouldn't've rock'n'roll"),
+    ("punct_repeated_marks", "what?!?! really... yes!!! --- === ***"),
+    ("punct_single_chars", ". , : ; ! ? - _ / \\"),
+    ("special_control_literals", "<pad><eos><bos><unk>"),
+    ("special_user_defined_tags", "<mask><start_of_turn>hello<end_of_turn>"),
+    ("special_html_user_defined", "<table><tr><th>Item</th><td><b>Photo</b> <i>#1</i></td></tr></table>"),
+    ("special_headings_code", "<h1>Album</h1><code>IMG_001</code><blockquote>note</blockquote>"),
+    ("special_unused_and_bos", "<unused0> [@BOS@] <2mass> [toxicity=0] <start_of_image>"),
+    # Mixed case & ASCII-only lowercasing
+    ("case_all_upper_en", "RED CAR PARKED OUTSIDE THE MUSEUM"),
+    ("case_all_upper_nl", "RODE AUTO GEPARKEERD VOOR HET MUSEUM"),
+    ("case_camel_pascal", "camelCase PascalCase snake_case kebab-case SCREAMING_SNAKE"),
+    ("case_mixed_brand", "iPhone 15 Pro Max vs Galaxy S24+ Ultra"),
+    ("case_alternating", "AbCdEfGhIjKlMnOpQrStUvWxYz"),
+    ("case_ascii_vs_unicode_upper", "ASCII LOWER vs ÄÖÜÉÈÊËÇÑØÅŁŽ"),
+    ("case_dutch_ij", "IJsselmeer IJmuiden IJsland IJsvogel"),
+    ("case_irish_scottish", "O'Connor McDonald's MacLeod d'Artagnan van der Berg"),
+    ("case_acronyms", "HDR RAW JPEG PNG HEIC AVIF EXIF GPS"),
+    ("case_single_upper_letters", "A B C D E F G H I J K L M N O P Q R S T U V W X Y Z"),
+    # Whitespace runs, tabs, newlines, NBSP, ZWSP, literal metacharacter
+    ("ws_single_space", " "),
+    ("ws_two_spaces", "  "),
+    ("ws_three_spaces", "   "),
+    ("ws_leading_trailing", "   sunset over sea   "),
+    ("ws_double_between_words", "red  bicycle  near  canal"),
+    ("ws_mixed_runs", "a  b   c    d     e"),
+    ("ws_31_spaces_prefix", (" " * 31) + "hello"),
+    ("ws_32_spaces_prefix", (" " * 32) + "hello"),
+    ("ws_33_spaces_prefix", (" " * 33) + "hello"),
+    ("ws_single_tab", "\t"),
+    ("ws_tabs_between_words", "alpha\tbeta\t\tgamma\t\t\tdelta"),
+    ("ws_single_newline", "\n"),
+    ("ws_newlines_runs", "line1\nline2\n\nline3\n\n\nline4"),
+    ("ws_crlf", "first line\r\nsecond line\rthird"),
+    ("ws_nbsp_and_thin", "100\u00a0km\u2009/\u2009h"),
+    ("ws_zwsp_and_zwj", "word\u200bbreak and join\u200der"),
+    ("ws_literal_metaspace", "hello\u2581world \u2581\u2581double"),
+    ("ws_spaces_and_newlines", "  \n  \t  \n\n  "),
+    # Very long inputs & boundary truncation (63 / 64 / >64 tokens)
+    ("long_en_paragraph", (
+        "A group of friends wearing colorful rain jackets walking across an old stone bridge "
+        "in Amsterdam during a light autumn drizzle while bicycles pass by along the canal "
+        "and warm yellow lights reflect in the dark water beneath the trees in the early evening "
+        "after visiting a small museum and stopping for fresh pancakes and hot chocolate"
+    )),
+    ("long_nl_paragraph", (
+        "Een groep vrienden in kleurrijke regenjassen die over een oude stenen brug in Amsterdam "
+        "lopen tijdens een lichte herfstbui terwijl fietsers langs de gracht voorbijrijden en "
+        "warme gele lichtjes weerspiegelen in het donkere water onder de bomen aan het begin van "
+        "de avond na een bezoek aan een klein museum met pannenkoeken en warme chocolademelk"
+    )),
+    ("long_exact_63_digits", "0123456789" * 6 + "012"),
+    ("long_exact_64_digits", "0123456789" * 6 + "0123"),
+    ("long_exact_65_digits", "0123456789" * 6 + "01234"),
+    ("long_repeated_word", " ".join(["canal"] * 80)),
+    ("long_repeated_emoji", "🌷" * 80),
+    ("long_byte_fallback_run", "𐐷" * 30),
+    ("long_mixed_en_nl_dates", " ".join(f"foto {i} on 2026-11-{(i % 28) + 1:02d}" for i in range(40))),
+    ("long_whitespace_and_words", ("   word   " * 40).strip()),
+    # Byte-fallback & non-Latin scripts
+    ("script_cjk_zh", "夕阳下的海滩和红色自行车"),
+    ("script_japanese", "東京タワーの夜景と桜並木 2026年"),
+    ("script_korean", "서울 한강 공원에서 자전거 타는 사람들"),
+    ("script_arabic", "غروب الشمس على الشاطئ مع القوارب"),
+    ("script_hebrew", "שקיעה בים עם חברים בחוף"),
+    ("script_thai", "พระอาทิตย์ตกที่ชายหาดและเรือประมง"),
+    ("script_devanagari", "समुद्र तट पर सूर्यास्त और दो लोग"),
+    ("fallback_deseret_4byte", "rare 𐐷𐐸𐐹 bytes"),
+    ("fallback_math_bold", "𝐀𝐁𝐂 𝕏 𝕳 123"),
+    ("fallback_replacement_char", "broken \ufffd sequence"),
+    ("fallback_control_bytes", "a\x00b\x01c\x07d\x1fe"),
+    ("fallback_single_ascii_chars", "a b c x y z"),
+)
+
+
+def _load_nls0_cases() -> tuple[tuple[str, str], ...]:
+    document = json.loads(NLS0_QUERIES_PATH.read_text(encoding="utf-8"))
+    cases: list[tuple[str, str]] = []
+    for query in document["queries"]:
+        qid = query["id"]
+        cases.append((f"nls0_{qid}_en", query["en"]))
+        cases.append((f"nls0_{qid}_nl", query["nl"]))
+    return tuple(cases)
+
+
+CASES: tuple[tuple[str, str], ...] = BASE_CASES + _load_nls0_cases() + EXTRA_CASES
 
 
 def sha256(path: Path) -> str:
@@ -93,7 +283,13 @@ def validate(document: dict[str, Any]) -> list[str]:
     if tokenizer.get("sha256") != EXPECTED_SHA256:
         errors.append("goldens name the wrong tokenizer SHA-256")
     eos_id, pad_id = tokenizer.get("eos_id"), tokenizer.get("pad_id")
-    if {case.get("name") for case in document.get("cases", [])} != {name for name, _ in CASES}:
+    raw_cases = document.get("cases", [])
+    case_names = [case.get("name") for case in raw_cases]
+    if len(raw_cases) < MIN_GOLDEN_CASES:
+        errors.append(f"expected at least {MIN_GOLDEN_CASES} golden cases, got {len(raw_cases)}")
+    if len(case_names) != len(set(case_names)):
+        errors.append("golden case set contains duplicate names")
+    if set(case_names) != {name for name, _ in CASES}:
         errors.append("golden case set is incomplete or unexpected")
     for case in document.get("cases", []):
         ids = case.get("token_ids", [])

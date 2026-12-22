@@ -18,7 +18,9 @@ data class AlbumSummary(
     /** Current authorized source item, never a persisted or free-standing URI cache key. */
     val coverMedia: MediaRecord? = null,
     /** Shown only when otherwise identical album names need distinguishing. */
-    val locationLabel: String? = null
+    val locationLabel: String? = null,
+    /** Newest four distinct stills from the same authorized publication, not a saved cover. */
+    val recentPhotos: List<MediaRecord> = emptyList()
 )
 
 enum class AlbumSort { RECENT, NAME, COUNT, CUSTOM }
@@ -101,11 +103,30 @@ private class Accumulator(val key: AlbumBucketKey) {
     var mostRecent: MediaRecord? = null
     var newestPhoto: MediaRecord? = null
     var requestedCover: MediaRecord? = null
+    // Four references per bucket, regardless of library size. Allocate only for stills.
+    private var recentPhotos: MutableList<MediaRecord>? = null
+
+    private fun includeRecentPhoto(media: MediaRecord) {
+        val photos = recentPhotos ?: ArrayList<MediaRecord>(4).also { recentPhotos = it }
+        val duplicate = photos.indexOfFirst { it.uri == media.uri }
+        if (duplicate >= 0) {
+            if (!newer(media, photos[duplicate])) return
+            photos.removeAt(duplicate)
+        }
+        val insertion = photos.indexOfFirst { newer(media, it) }
+            .let { if (it < 0) photos.size else it }
+        if (insertion >= 4) return
+        if (photos.size == 4) photos.removeAt(3)
+        photos.add(insertion, media)
+    }
 
     fun include(media: MediaRecord, requestedUri: String?) {
         if (media.isVideo) videos++ else photos++
         if (newer(media, mostRecent)) mostRecent = media
-        if (!media.isVideo && newer(media, newestPhoto)) newestPhoto = media
+        if (!media.isVideo) {
+            if (newer(media, newestPhoto)) newestPhoto = media
+            includeRecentPhoto(media)
+        }
         // A saved cover is only honoured while the exact item remains accessible
         // in this exact album. Never display stale/revoked content from a cache.
         if (requestedUri != null && requestedUri == media.uri &&
@@ -124,7 +145,8 @@ private class Accumulator(val key: AlbumBucketKey) {
             coverIsVideo = cover?.isVideo == true,
             latestAtMillis = mostRecent?.takenAtMillis ?: 0L,
             volumeName = key.volumeName,
-            coverMedia = cover
+            coverMedia = cover,
+            recentPhotos = recentPhotos?.toList().orEmpty()
         )
     }
 }

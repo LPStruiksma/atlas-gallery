@@ -203,8 +203,8 @@ class SearchUnderThumbSelectionJourneyTest {
         .around(matrixFixtures()).around(compose)
 
     @Test fun albumSelectionIsKeptAndTheHandoffWaitsForIt() {
-        compose.waitForNode(hasTestTag("atlas-nav-albums"))
-        compose.tap(hasTestTag("atlas-nav-albums")) { compose.exists(hasTestTag("atlas-album-card")) }
+        compose.openAlbumsSection()
+        compose.waitForNode(hasTestTag("atlas-album-card"))
         // Folder A holds all three beach pictures (every fourth step is even).
         compose.onAllNodes(hasTestTag("atlas-album-card") and
             (hasText("ATLAS-Search-660-A", substring = true) or

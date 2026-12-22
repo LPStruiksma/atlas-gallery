@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="2340" viewBox="0 0 1080 2340" role="img" aria-labelledby="title description"><title id="title">P05-SEARCH-IME-LIGHT proposed Places UI</title><desc id="description">Synthetic scenic fixtures only, not Android proof</desc>
+<rect x="0" y="0" width="1080" height="2340" rx="0" fill="#FFFFFF"/>
+<rect x="0" y="0" width="1080" height="85" rx="0" fill="#F2F3F8"/>
+<text x="60" y="61" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="33">09:41</text>
+<text x="810" y="61" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="32">●  ▰  ▰</text>
+<text x="55" y="210" fill="#2639C9" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="84">‹</text>
+<text x="170" y="210" fill="#2639C9" font-family="Funnel Sans, Arial, sans-serif" font-weight="700" font-size="83">Search places</text>
+<text x="70" y="298" fill="#5A5F7A" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="27">PROPOSED • PRE-BUILD • SYNTHETIC FIXTURES</text>
+<rect x="70" y="355" width="935" height="94" rx="47" fill="#2639C9"/>
+<text x="102" y="415" fill="#FFFFFF" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="39">⌕  Sample       ✕</text>
+<text x="90" y="505" fill="#5A5F7A" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="39">1 matching eligible fixture member</text>
+<rect x="70" y="565" width="940" height="303" rx="27" fill="#F2F3F8"/>
+<text x="104" y="641" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="42">Sample Cove (fixture)</text>
+<text x="104" y="708" fill="#5A5F7A" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="32">4 eligible photos</text>
+<rect x="104" y="729" width="205" height="110" rx="14" fill="#D2DBCA"/>
+<path d="M104 819.2 L177.8 762 L231.1 798.3 L263.9 778.5 L309 812.6 V839 H104Z" fill="#6EA6B1"/>
+<circle cx="263.9" cy="755.4" r="7.700000000000001" fill="#FAE9C0"/>
+<rect x="323" y="729" width="260" height="110" rx="14" fill="#E5C8A3"/>
+<path d="M323 819.2 L416.6 762 L484.2 798.3 L525.8 778.5 L583 812.6 V839 H323Z" fill="#C5A486"/>
+<circle cx="525.8" cy="755.4" r="7.700000000000001" fill="#FAE9C0"/>
+<rect x="597" y="729" width="165" height="110" rx="14" fill="#C1CFD5"/>
+<path d="M597 819.2 L656.4 762 L699.3 798.3 L725.7 778.5 L762 812.6 V839 H597Z" fill="#8BA6A1"/>
+<circle cx="725.7" cy="755.4" r="7.700000000000001" fill="#FAE9C0"/>
+<text x="932" y="641" fill="#2639C9" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="60">›</text>
+<rect x="0" y="1450" width="1080" height="795" rx="0" fill="#F2F3F8"/>
+<rect x="34" y="1540" width="110" height="128" rx="17" fill="#FFFFFF"/>
+<text x="70" y="1625" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="48">A</text>
+<rect x="161" y="1540" width="110" height="128" rx="17" fill="#FFFFFF"/>
+<text x="197" y="1625" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="48">B</text>
+<rect x="288" y="1540" width="110" height="128" rx="17" fill="#FFFFFF"/>
+<text x="324" y="1625" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="48">C</text>
+<rect x="415" y="1540" width="110" height="128" rx="17" fill="#FFFFFF"/>
+<text x="451" y="1625" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="48">D</text>
+<rect x="542" y="1540" width="110" height="128" rx="17" fill="#FFFFFF"/>
+<text x="578" y="1625" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="48">E</text>
+<rect x="669" y="1540" width="110" height="128" rx="17" fill="#FFFFFF"/>
+<text x="705" y="1625" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="48">F</text>
+<rect x="796" y="1540" width="110" height="128" rx="17" fill="#FFFFFF"/>
+<text x="832" y="1625" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="48">G</text>
+<rect x="923" y="1540" width="110" height="128" rx="17" fill="#FFFFFF"/>
+<text x="959" y="1625" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="48">H</text>
+<rect x="34" y="1716" width="110" height="128" rx="17" fill="#FFFFFF"/>
+<text x="70" y="1801" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="48">I</text>
+<rect x="161" y="1716" width="110" height="128" rx="17" fill="#FFFFFF"/>
+<text x="197" y="1801" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="48">J</text>
+<rect x="288" y="1716" width="110" height="128" rx="17" fill="#FFFFFF"/>
+<text x="324" y="1801" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="48">K</text>
+<rect x="415" y="1716" width="110" height="128" rx="17" fill="#FFFFFF"/>
+<text x="451" y="1801" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="48">L</text>
+<rect x="542" y="1716" width="110" height="128" rx="17" fill="#FFFFFF"/>
+<text x="578" y="1801" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="48">M</text>
+<rect x="669" y="1716" width="110" height="128" rx="17" fill="#FFFFFF"/>
+<text x="705" y="1801" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="48">N</text>
+<rect x="796" y="1716" width="110" height="128" rx="17" fill="#FFFFFF"/>
+<text x="832" y="1801" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="48">O</text>
+<rect x="923" y="1716" width="110" height="128" rx="17" fill="#FFFFFF"/>
+<text x="959" y="1801" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="48">P</text>
+<rect x="34" y="1892" width="110" height="128" rx="17" fill="#FFFFFF"/>
+<text x="70" y="1977" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="48">Q</text>
+<rect x="161" y="1892" width="110" height="128" rx="17" fill="#FFFFFF"/>
+<text x="197" y="1977" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="48">R</text>
+<rect x="288" y="1892" width="110" height="128" rx="17" fill="#FFFFFF"/>
+<text x="324" y="1977" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="48">S</text>
+<rect x="415" y="1892" width="110" height="128" rx="17" fill="#FFFFFF"/>
+<text x="451" y="1977" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="48">T</text>
+<rect x="542" y="1892" width="110" height="128" rx="17" fill="#FFFFFF"/>
+<text x="578" y="1977" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="48">U</text>
+<rect x="669" y="1892" width="110" height="128" rx="17" fill="#FFFFFF"/>
+<text x="705" y="1977" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="48">V</text>
+<rect x="796" y="1892" width="110" height="128" rx="17" fill="#FFFFFF"/>
+<text x="832" y="1977" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="48">W</text>
+<rect x="923" y="1892" width="110" height="128" rx="17" fill="#FFFFFF"/>
+<text x="959" y="1977" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="48">X</text>
+<text x="44" y="2280" fill="#5A5F7A" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="33">Back closes IME before leaving search.</text>
+<rect x="118" y="1275" width="844" height="150" rx="75" fill="#2639C9"/>
+<rect x="423" y="1292" width="351" height="116" rx="58" fill="#FFFFFF"/>
+<text x="180" y="1371" fill="#FFFFFF" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="45">Pictures</text>
+<text x="460" y="1371" fill="#2639C9" font-family="Funnel Sans, Arial, sans-serif" font-weight="700" font-size="43">Collections</text>
+<circle cx="880" cy="1350" r="56" fill="#FFFFFF"/>
+<text x="859" y="1370" fill="#2639C9" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="54">⌕</text>
+<text x="67" y="2140" fill="#5A5F7A" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="27">State ime • 1080×2340px</text>
+</svg>

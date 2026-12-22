@@ -28,6 +28,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
@@ -122,7 +123,7 @@ val LocalSearchHistory = staticCompositionLocalOf<SearchHistoryController?> { nu
 /**
  * Undo messages for history actions, drawn over the app (not in the
  * Scaffold slot, which ignores the keyboard): it sits right above an open
- * IME, and [bottomClearance] above the navigation bar otherwise.
+ * IME ([keyboardClearance]), and [bottomClearance] above the navigation bar otherwise.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -130,13 +131,15 @@ fun SearchHistorySnackbarHost(
     controller: SearchHistoryController?,
     modifier: Modifier = Modifier,
     /** Space kept free above the navigation bar while the keyboard is closed. */
-    bottomClearance: Dp = 0.dp
+    bottomClearance: Dp = 0.dp,
+    /** Space kept free above an open keyboard: more when the search bar sits on it (BRAND-L7). */
+    keyboardClearance: Dp = 8.dp
 ) {
     if (controller == null) return
     val imeOpen = WindowInsets.isImeVisible
     SnackbarHost(controller.snackbar,
         modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
-            .padding(bottom = if (imeOpen) 8.dp else bottomClearance)
+            .padding(bottom = if (imeOpen) keyboardClearance else bottomClearance)
             .testTag("atlas-search-history-snackbar"))
 }
 
@@ -160,7 +163,8 @@ fun RecentSearchPills(
         Row(Modifier.fillMaxWidth().padding(end = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
-            SearchSectionHeader("Recent searches")
+            // The heading wraps at a large font, never the button's one word.
+            SearchSectionHeader("Recent searches", Modifier.weight(1f))
             TextButton(onClick = onClear,
                 modifier = Modifier.testTag("atlas-search-recents-clear")) { Text("Clear") }
         }
@@ -173,7 +177,7 @@ fun RecentSearchPills(
                 InputChip(
                     selected = false,
                     onClick = { onPick(entry) },
-                    label = { Text(label, maxLines = 1) },
+                    label = { Text(label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                     trailingIcon = {
                         // The ✕ fills the chip height so it is easy to hit
                         // without the chip growing past #134's 32 dp.
