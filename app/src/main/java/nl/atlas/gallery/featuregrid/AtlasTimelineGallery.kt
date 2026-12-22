@@ -175,7 +175,7 @@ private const val CROSS_MAX_LEVEL = 4 // GridDensity.YEAR.ordinal
 
 /**
  * #2209: request sizes of every timeline level except [ownPixels], the
- * neighbouring levels first, then further ones by distance (the larger level
+ * neighbouring levels first, then further ones by distance (the lower level
  * first on a tie), so the closest decoded copy wins.
  */
 internal fun timelineTileFallbackPixels(level: Int, ownPixels: Int, levelPixels: (Int) -> Int): IntArray =
