@@ -287,7 +287,7 @@ class DetailsPersonLibraryChangeJourneyTest :
         shown("the named person in Details", hasText(PERSON_NAME))
         tapThePerson()
         shown("person page", person)
-        val photo = hasTestTag("atlas-grid-media-$first-photo") and hasAnyAncestor(person)
+        val photo = hasTestTag("atlas-timeline-media-$first") and hasAnyAncestor(person)
         shown("the person's photo", photo)
 
         // Two unrelated photos arrive: the page and its photos never leave the screen.
