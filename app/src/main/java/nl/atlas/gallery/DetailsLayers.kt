@@ -1,8 +1,21 @@
 package nl.atlas.gallery
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featurealbums.AlbumRoute
 
 /**
@@ -114,4 +127,115 @@ internal fun detailsDayParts(epochDay: Long, locale: java.util.Locale = java.uti
         weekday = date.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, locale),
         month = date.month.getDisplayName(java.time.format.TextStyle.FULL_STANDALONE, locale),
         year = date.year.toString())
+}
+
+/**
+ * KEEP-1 (#2181): whether places opened from Details may open and stay open.
+ *
+ * [currentEpoch] counts library publications; it is not the photo grant. A photo added,
+ * favourited or deleted therefore rejects nothing. A changed or lost grant always does.
+ * With a hand-picked photo selection Android reports the same flags after the user picks
+ * other photos, so there a new publication may be a new grant: only the publication the
+ * viewer was opened on is accepted.
+ */
+internal fun detailsAccessHolds(
+    openedOn: GalleryMediaGrant?, openedEpoch: Long,
+    current: GalleryMediaGrant, currentEpoch: Long, showable: Boolean
+): Boolean = openedOn != null && openedOn == current && current.hasAny && showable &&
+    openedEpoch >= 0L && currentEpoch >= openedEpoch &&
+    (!current.selectionScoped || currentEpoch == openedEpoch)
+
+/**
+ * [items] without the ones that left [library]; the very same list when all are there,
+ * so an open page or viewer is not rebuilt for an unrelated change. Off the main thread.
+ */
+internal fun stillInLibrary(
+    items: List<MediaRecord>, library: List<MediaRecord>, checkpoint: () -> Unit = {}
+): List<MediaRecord> {
+    if (items === library) return items
+    val missing = items.mapTo(HashSet(items.size * 2)) { it.uri }
+    for ((index, record) in library.withIndex()) {
+        if ((index and 511) == 0) checkpoint()
+        if (missing.isEmpty()) break
+        missing.remove(record.uri)
+    }
+    return if (missing.isEmpty()) items else items.filterNot { it.uri in missing }
+}
+
+/** [shown] itself when this list holds the same records, so grids keep their layout. */
+internal fun List<MediaRecord>.sameOr(shown: List<MediaRecord>?): List<MediaRecord> =
+    if (shown != null && shown == this) shown else this
+
+/** The last loaded [value] of [scope] while the next one is still null. */
+@Composable
+internal fun <T : Any> rememberLastLoaded(scope: Any?, value: T?): T? {
+    val last = remember(scope) { LastLoaded<T>() }
+    SideEffect { if (value != null) last.value = value }
+    return value ?: last.value
+}
+
+private class LastLoaded<T : Any> { var value: T? = null }
+
+/**
+ * A Details page's items across library changes: the shown list stays while [loaded] is
+ * null, and stays the same object when the new one has the same records.
+ */
+@Composable
+internal fun rememberSteadyPageItems(scope: Any?, loaded: List<MediaRecord>?): List<MediaRecord>? {
+    var shown by remember(scope) {
+        mutableStateOf(loaded, referentialEqualityPolicy())
+    }
+    LaunchedEffect(scope, loaded?.let(::CatalogSourceKey)) {
+        val next = loaded ?: return@LaunchedEffect
+        val before = shown
+        if (next !== before) shown = withContext(Dispatchers.Default) { next.sameOr(before) }
+    }
+    return shown
+}
+
+/** What a nested photo layer shows: its items that are still in the library. */
+internal class LiveDetailsPhotos(layer: DetailsLayer.Photo, checkFirst: Boolean) {
+    class Shown(val items: List<MediaRecord>, val startUri: String)
+
+    /** The photo on screen, reported by the viewer. */
+    var focusedUri: String = layer.uri
+    /** Null while a restored layer is still being checked, or once its photo is gone. */
+    var shown by mutableStateOf(if (checkFirst) null else Shown(layer.items, layer.uri),
+        referentialEqualityPolicy())
+    var gone by mutableStateOf(false)
+    var items: List<MediaRecord> = layer.items
+
+    /** Applies a check of [items]: true when the photo on screen left the library. */
+    fun apply(left: List<MediaRecord>): Boolean {
+        if (left !== items && left.none { it.uri == focusedUri }) {
+            gone = true
+            shown = null
+        } else if (left !== items || shown == null) {
+            items = left
+            shown = Shown(left, focusedUri)
+        }
+        return gone
+    }
+}
+
+/**
+ * KEEP-1 (#2181): follows [library] for a photo opened from a Details place. A neighbour
+ * that was deleted leaves the pager; when the photo on screen is gone, [onGone] steps
+ * back one layer. [checkFirst] draws nothing before the first check (a restored layer).
+ */
+@Composable
+internal fun rememberLiveDetailsPhotos(
+    layer: DetailsLayer.Photo, library: List<MediaRecord>, checkFirst: Boolean, onGone: () -> Unit
+): LiveDetailsPhotos {
+    val live = remember { LiveDetailsPhotos(layer, checkFirst) }
+    val ended by rememberUpdatedState(onGone)
+    LaunchedEffect(CatalogSourceKey(library)) {
+        if (live.gone) return@LaunchedEffect
+        val left = withContext(Dispatchers.Default) {
+            val job = currentCoroutineContext()
+            stillInLibrary(live.items, library) { job.ensureActive() }
+        }
+        if (live.apply(left)) ended()
+    }
+    return live
 }
