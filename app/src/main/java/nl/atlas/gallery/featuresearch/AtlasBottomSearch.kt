@@ -132,6 +132,13 @@ class AtlasBottomSearchState(reopen: Boolean = false) {
     var reopening by mutableStateOf(reopen)
         private set
 
+    /**
+     * True while a photo lies over the screen. The viewer mounts the screen under itself to
+     * measure the way back, so the open bar's Back would be registered after the viewer's own
+     * and take it: the search would go and the photo stay. Back belongs to the photo until then.
+     */
+    var covered by mutableStateOf(false)
+
     /** True when the current screen has a search the sphere can open. */
     val available: Boolean get() = entries.isNotEmpty()
 
@@ -297,7 +304,7 @@ internal fun AtlasBottomSearchRegistration(
     }
     // Added with the screen, so it outranks the screen's own Back also when the
     // screen came back (from a photo, a story) under a bar that stayed open.
-    BackHandler(enabled = state.isActive(entry)) { state.dismiss() }
+    BackHandler(enabled = state.isActive(entry) && !state.covered) { state.dismiss() }
     val bar: @Composable () -> Unit = {
         AtlasBottomSearchContents(state, entry, query, onQueryChange, scope, onScope,
             showScopeChips, noMatchText, history, historyScope, tools, suggestions)
@@ -577,7 +584,7 @@ fun AtlasBottomSearchPanel(
         ) {
             DisposableEffect(state) { onDispose { state.released() } }
             // Added when the bar opens, so it outranks every earlier route handler.
-            BackHandler(enabled = state.open) { state.dismiss() }
+            BackHandler(enabled = state.open && !state.covered) { state.dismiss() }
             // The page's own colour with a rule around it: the field inside is
             // the same mist pill as the header's search (#1599).
             Surface(
