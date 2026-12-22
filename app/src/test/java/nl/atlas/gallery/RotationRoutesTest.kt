@@ -1,6 +1,7 @@
 package nl.atlas.gallery
 
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
+import nl.atlas.gallery.featuresearch.LocalSearchFacets
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertFalse
@@ -51,6 +52,56 @@ class RotationRoutesTest {
             AtlasSearchScope.LIBRARY, full)
         assertEquals("beach", search.query)
         assertEquals(AtlasSearchScope.LIBRARY, search.scope)
+    }
+
+    /** #1920: the search of each page on the back stack. */
+    private fun RotationRoutes.at(depth: Int, route: String, grants: GalleryMediaGrant = full) =
+        searchAt(depth, route, grants, AtlasSearchScope.THIS_SCREEN)
+
+    @Test fun backAndARecreationFindEachPagesOwnSearch() {
+        val routes = RotationRoutes()
+        val pictures = routes.at(0, "pictures")
+        pictures.query = "beach"
+        val album = routes.at(1, "album")
+        assertEquals("a page opened on top starts with its own search", "", album.query)
+        album.facets = LocalSearchFacets(nativePersonKeys = setOf("ada"))
+        // A recreated Activity asks again at the same place.
+        assertSame(album, routes.at(1, "album"))
+        assertSame("Back to Pictures", pictures, routes.at(0, "pictures"))
+        assertEquals("beach", pictures.query)
+        // Opened again, the album is a new visit.
+        assertFalse(routes.at(1, "album").active)
+    }
+
+    @Test fun aPageOverAnotherOneSharesItsSearchAndDoesNotEndIt() {
+        val routes = RotationRoutes()
+        val album = routes.at(1, "album")
+        album.query = "beach"
+        // Settings, face results or a deck over the album have the same route.
+        assertSame(album, routes.at(2, "album"))
+        assertSame(album, routes.at(3, "album"))
+        assertSame(album, routes.at(1, "album"))
+    }
+
+    @Test fun anotherTabOrASlabTapFromAnOpenPageStartsWithoutASearch() {
+        val routes = RotationRoutes()
+        routes.at(0, "people").query = "ada"
+        assertFalse(routes.at(0, "pictures").active)
+        assertFalse(routes.at(0, "people").active)
+        routes.at(0, "people").query = "ada"
+        routes.at(1, "person")
+        routes.forgetSearches()
+        assertFalse(routes.at(0, "people").active)
+    }
+
+    @Test fun aSearchReturnsOnlyOnThePhotoAccessItWasTypedOn() {
+        val routes = RotationRoutes()
+        val none = GalleryMediaGrant(images = false, videos = false, selected = false)
+        val kept = routes.at(0, "pictures").also { it.query = "beach" }
+        assertFalse("without access nothing is searched", routes.at(0, "pictures", none).active)
+        assertSame("the grant flickered while the Activity went away", kept, routes.at(0, "pictures"))
+        assertFalse(routes.at(0, "pictures", full.copy(videos = false)).active)
+        assertFalse("and it does not come back later", routes.at(0, "pictures").active)
     }
 
     @Test fun peopleGenerationIsKeptForTheSameListAndRenewedForAnother() {

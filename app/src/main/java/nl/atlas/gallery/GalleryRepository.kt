@@ -555,7 +555,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     /** The writes that follow go to another place: Back comes back here. */
     internal fun jumpNav() { settleNav(); noteNavMove(); navHow.value = NavCommit.JUMP; navDraft.value = navBase.value.state }
     /** The writes that follow start over at a slab root. */
-    internal fun resetNav() { settleNav(); navResets++; navHow.value = NavCommit.RESET; navDraft.value = navBase.value.state }
+    internal fun resetNav() { settleNav(); if (navBase.value.depth > 0) rotation.forgetSearches(); navResets++; navHow.value = NavCommit.RESET; navDraft.value = navBase.value.state }
     /**
      * A new Activity took over (rotation). What used to live in its
      * `remember` (person filter, face and similar results, a Declutter deck)

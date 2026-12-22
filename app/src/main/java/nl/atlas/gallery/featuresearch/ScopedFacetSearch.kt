@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Close
@@ -20,7 +23,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -28,14 +32,23 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import nl.atlas.gallery.CatalogSourceKey
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.PersonEntry
 import nl.atlas.gallery.featurealbums.albumDisplayName
+import nl.atlas.gallery.featuredesign.AtlasTokens
+import nl.atlas.gallery.featurepeopleui.peopleMediaCountLabel
+import java.text.NumberFormat
+import java.util.Locale
 import java.util.TimeZone
 
 /**
@@ -53,7 +66,10 @@ internal fun scopedFacetSuggestionSources(
     screen: List<MediaRecord>,
     people: List<PersonEntry>,
     chosen: LocalSearchFacets,
-    cancellationCheckpoint: () -> Unit = {}
+    cancellationCheckpoint: () -> Unit = {},
+    own: ScopedOwn = ScopedOwn(),
+    /** Filled with the paths two photos of the screen claim; they attribute to nobody. */
+    ambiguousPaths: MutableSet<String> = HashSet()
 ): List<SearchSuggestionSource> {
     val out = ArrayList<SearchSuggestionSource>()
     val seenAlbums = HashSet<Pair<String, String>>()
@@ -63,7 +79,6 @@ internal fun scopedFacetSuggestionSources(
     // suggestion could be offered whose chip then deterministically matches nothing.
     val screenPaths = HashSet<String>()
     val firstUriByPath = HashMap<String, String>()
-    val ambiguousPaths = HashSet<String>()
     screen.forEachIndexed { index, item ->
         if ((index and 511) == 0) cancellationCheckpoint()
         val path = item.absolutePath
@@ -75,6 +90,7 @@ internal fun scopedFacetSuggestionSources(
         val key = item.volumeName to item.relativePath
         if (item.volumeName.isBlank() || item.relativePath.isBlank() || !seenAlbums.add(key)) return@forEachIndexed
         if (chosen.albumLocations.any { it.volumeName == key.first && it.relativePath == key.second }) return@forEachIndexed
+        if (own.isAlbum(item)) return@forEachIndexed
         out.add(SearchSuggestionSource(
             kind = SearchSuggestionKind.ALBUM,
             title = albumDisplayName(item.relativePath),
@@ -83,7 +99,8 @@ internal fun scopedFacetSuggestionSources(
     }
     people.forEachIndexed { index, person ->
         if ((index and 31) == 0) cancellationCheckpoint()
-        if (person.name.isBlank() || person.id in chosen.confirmedPersonIds) return@forEachIndexed
+        if (person.name.isBlank() || person.id in chosen.confirmedPersonIds ||
+            person.id == own.personId) return@forEachIndexed
         if (person.imagePaths.any { it in screenPaths && it !in ambiguousPaths }) {
             out.add(SearchSuggestionSource(
                 kind = SearchSuggestionKind.CONFIRMED_PERSON,
@@ -94,19 +111,120 @@ internal fun scopedFacetSuggestionSources(
     return out
 }
 
-/** Typed words -> at most [limit] suggestions drawn from this screen's own content. */
+/**
+ * #1920: what the page itself already is: a folder page's own folder, an
+ * imported person's page's own person. Neither can narrow the page, so neither
+ * is offered on it.
+ */
+internal data class ScopedOwn(val album: SearchAlbumLocation? = null, val personId: Long? = null) {
+    fun isAlbum(item: MediaRecord): Boolean = album != null &&
+        item.relativePath == album.relativePath && item.volumeName == album.volumeName
+}
+
+/**
+ * #1920: people the user named in Atlas itself, next to the imported ones.
+ * [photoUris] is a store read under the current grant (null: not readable now);
+ * it blocks and is only called on an IO worker, for people whose name matches.
+ * [awaitPhotoUris] waits until it can be read; null when People was turned off.
+ */
+internal class ScopedNamedPeople(
+    val named: List<SearchPerson>,
+    val photoUris: (String) -> Set<String>?,
+    val awaitPhotoUris: suspend (String) -> Set<String>? = { photoUris(it) }
+) {
+    /** Named people the typed words match, a name that starts with them first; at most [limit] store reads. */
+    fun matching(typed: String, chosen: LocalSearchFacets, limit: Int = 8): List<SearchPerson> {
+        val words = admittedSearchQueryWordsOrNull(typed)?.takeIf { it.isNotEmpty() } ?: return emptyList()
+        val query = plainSearchText(typed)
+        return named.asSequence().filter { it.key !in chosen.nativePersonKeys }
+            .map { it to plainSearchText(it.name) }
+            .filter { (_, name) -> words.all(name::contains) }
+            .sortedWith(compareBy<Pair<SearchPerson, String>> { !it.second.startsWith(query) }
+                .thenBy { it.second }.thenBy { it.first.key })
+            .take(limit).map { it.first }.toList()
+    }
+
+    companion object { val None = ScopedNamedPeople(emptyList(), { null }) }
+}
+
+/**
+ * Typed words -> at most [limit] suggestions drawn from this screen's own
+ * content, each with what the screen holds of it. [named] are the people named
+ * in Atlas whose name matches, with their photos under the current grant; like
+ * everyone else they are only offered when the screen shows one of those.
+ */
 internal fun scopedFacetSuggestions(
     screen: List<MediaRecord>,
     people: List<PersonEntry>,
     chosen: LocalSearchFacets,
     typed: String,
     limit: Int = 6,
-    cancellationCheckpoint: () -> Unit = {}
+    cancellationCheckpoint: () -> Unit = {},
+    named: List<Pair<SearchPerson, Set<String>>> = emptyList(),
+    own: ScopedOwn = ScopedOwn()
 ): List<SearchSuggestion> {
     if (typed.isBlank()) return emptyList()
-    return planLocalSearchSuggestions(
-        scopedFacetSuggestionSources(screen, people, chosen, cancellationCheckpoint),
-        typed, limit)
+    val ambiguousPaths = HashSet<String>()
+    val sources = scopedFacetSuggestionSources(screen, people, chosen, cancellationCheckpoint, own, ambiguousPaths)
+    // Every match is counted, not only the best few: a named person without a
+    // photo here must not take the place of a suggestion that has one.
+    val planned = planLocalSearchSuggestions(sources + named.map { (person, _) ->
+        SearchSuggestionSource(SearchSuggestionKind.CONFIRMED_PERSON, person.name, personKey = person.key)
+    }, typed, (limit + named.size).coerceAtMost(40))
+    val inside = countInside(screen, people, planned.map { it.source },
+        named.associate { (person, uris) -> person.key to uris }, ambiguousPaths, cancellationCheckpoint)
+    return planned.mapIndexedNotNull { index, suggestion ->
+        inside[index]?.let { suggestion.copy(inside = it) }
+    }.take(limit)
+}
+
+/** One pass over the screen: photos, videos and the first picture of each source; null for none at all. */
+private fun countInside(
+    screen: List<MediaRecord>,
+    people: List<PersonEntry>,
+    sources: List<SearchSuggestionSource>,
+    namedUris: Map<String, Set<String>>,
+    ambiguousPaths: Set<String>,
+    cancellationCheckpoint: () -> Unit
+): List<SuggestionInside?> {
+    if (sources.isEmpty()) return emptyList()
+    val photos = IntArray(sources.size)
+    val videos = IntArray(sources.size)
+    val cover = arrayOfNulls<MediaRecord>(sources.size)
+    val byAlbum = HashMap<Pair<String?, String>, Int>()
+    val paths = ArrayList<Pair<Int, Set<String>>>()
+    val uris = ArrayList<Pair<Int, Set<String>>>()
+    val peopleById = people.associateBy { it.id }
+    sources.forEachIndexed { index, source ->
+        when {
+            source.albumRelativePath != null -> byAlbum[source.albumVolume to source.albumRelativePath] = index
+            source.personId != null -> peopleById[source.personId]?.let { paths.add(index to it.imagePaths) }
+            else -> namedUris[source.personKey]?.let { uris.add(index to it) }
+        }
+    }
+    fun count(index: Int, item: MediaRecord) {
+        if (item.isVideo) videos[index]++ else photos[index]++
+        if (cover[index] == null) cover[index] = item
+    }
+    screen.forEachIndexed { row, item ->
+        if ((row and 511) == 0) cancellationCheckpoint()
+        if (byAlbum.isNotEmpty()) byAlbum[item.volumeName to item.relativePath]?.let { count(it, item) }
+        if (paths.isNotEmpty()) {
+            val path = item.absolutePath
+            // The matcher's own attribution, so the count is what the chip will show.
+            if (path !in ambiguousPaths && paths.any { path in it.second } &&
+                mayAttributeReviewedV4Person(item.uri, item.isVideo, item.volumeName, path))
+                paths.forEach { (index, owned) -> if (path in owned) count(index, item) }
+        }
+        if (uris.isNotEmpty()) {
+            val uri = item.uri
+            uris.forEach { (index, owned) -> if (uri in owned) count(index, item) }
+        }
+    }
+    return sources.indices.map { index ->
+        if (cover[index] == null) null
+        else SuggestionInside(photos[index], videos[index], cover = cover[index])
+    }
 }
 
 /**
@@ -119,7 +237,8 @@ internal fun LocalSearchFacets.withSuggestion(source: SearchSuggestionSource): L
         SearchSuggestionKind.ALBUM -> copy(albumLocations = albumLocations +
             SearchAlbumLocation(source.albumVolume!!, source.albumRelativePath!!))
         SearchSuggestionKind.CONFIRMED_PERSON ->
-            copy(confirmedPersonIds = confirmedPersonIds + source.personId!!)
+            if (source.personKey != null) copy(nativePersonKeys = nativePersonKeys + source.personKey)
+            else copy(confirmedPersonIds = confirmedPersonIds + source.personId!!)
     }
 
 /** One removable chip as shown to the user. */
@@ -128,7 +247,9 @@ internal data class ScopedFacetChip(val label: String, val kindLabel: String, va
 internal fun scopedFacetChips(
     facets: LocalSearchFacets,
     people: List<PersonEntry>,
-    timeZone: TimeZone = TimeZone.getDefault()
+    timeZone: TimeZone = TimeZone.getDefault(),
+    /** #1920: names of the people named in Atlas itself. */
+    named: List<SearchPerson> = emptyList()
 ): List<ScopedFacetChip> {
     val chips = ArrayList<ScopedFacetChip>()
     facets.albumLocations.sortedWith(compareBy({ it.relativePath }, { it.volumeName })).forEach { loc ->
@@ -141,6 +262,11 @@ internal fun scopedFacetChips(
             it.copy(confirmedPersonIds = it.confirmedPersonIds - id).normalizedPeopleMode()
         })
     }
+    facets.nativePersonKeys.sorted().forEach { key ->
+        chips.add(ScopedFacetChip(named.firstOrNull { it.key == key }?.name ?: "Person", "Person") {
+            it.copy(nativePersonKeys = it.nativePersonKeys - key).normalizedPeopleMode()
+        })
+    }
     facets.dateWindow?.let { window ->
         chips.add(ScopedFacetChip(describeSearchDateWindow(window, timeZone), "Date") {
             it.copy(dateWindow = null)
@@ -151,7 +277,8 @@ internal fun scopedFacetChips(
 
 /** The screen's own facets, with the typed text left to the search field. */
 internal fun LocalSearchFacets.hasScopedChips(): Boolean =
-    albumLocations.isNotEmpty() || confirmedPersonIds.isNotEmpty() || dateWindow != null
+    albumLocations.isNotEmpty() || confirmedPersonIds.isNotEmpty() ||
+        nativePersonKeys.isNotEmpty() || dateWindow != null
 
 /**
  * #1919: pick the offered Date: one date chip (a new date replaces the old
@@ -190,13 +317,20 @@ internal fun ScopedFacetPanel(
     /** Testable clock for "last May" / "vorig jaar"; the stored window is absolute. */
     nowMillis: Long = System.currentTimeMillis(),
     /** ORG-LIVE slice 3: saves these chips as a living album; null hides it. */
-    onSaveAsLivingAlbum: (() -> Unit)? = null
+    onSaveAsLivingAlbum: (() -> Unit)? = null,
+    /** #1920: names the page the search stays in, over the suggestions; null shows no heading. */
+    scopeLabel: String? = null,
+    /** #1920: the people named in Atlas itself, for the names on their chips. */
+    named: List<SearchPerson> = emptyList(),
+    /** #1920: draws a suggestion's own picture; null keeps the rows text only. */
+    preview: (@Composable (MediaRecord, Modifier) -> Unit)? = null
 ) {
-    val chips = scopedFacetChips(facets, people)
+    val chips = scopedFacetChips(facets, people, named = named)
     val dateSuggestion = remember(facets.dateWindow, typed, nowMillis / 60_000L) {
         typed?.let { scopedDateSuggestion(facets, it, nowMillis) }
     }
     val change: (LocalSearchFacets) -> Unit = { onFacetsChange(it.normalizedPeopleMode()) }
+    val locale = LocalConfiguration.current.locales[0]
     Column(Modifier.fillMaxWidth().testTag("atlas-scoped-facets"),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (chips.isNotEmpty()) {
@@ -226,6 +360,12 @@ internal fun ScopedFacetPanel(
             SearchPeopleModeSwitch(facets.peopleMode) { change(facets.withPeopleMode(it)) }
         }
         if (onSaveAsLivingAlbum != null && facets.hasScopedChips()) SaveAsLivingAlbumButton(onSaveAsLivingAlbum)
+        if (scopeLabel != null && (suggestions.isNotEmpty() || dateSuggestion != null)) Text(
+            "Inside $scopeLabel, also matching",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.semantics { heading() }.testTag("atlas-scoped-heading")
+        )
         dateSuggestion?.let { phrase ->
             Column(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -246,22 +386,41 @@ internal fun ScopedFacetPanel(
         suggestions.forEach { suggestion ->
             val source = suggestion.source
             val kind = if (source.kind == SearchSuggestionKind.ALBUM) "Album" else "Person"
-            Column(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            val detail = suggestion.inside?.let { "$kind, ${suggestionCount(it, locale)}" }
+                ?: "$kind · ${suggestion.subtitle}"
+            val cover = suggestion.inside?.cover
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = AtlasTokens.Spacing.MinimumTarget)
                     .clickable { onPick(source) }
-                    .semantics { contentDescription = "$kind ${source.title}, add as filter" }
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = "$kind ${source.title}, add as filter"
+                        stateDescription = detail
+                    }
                     .testTag("atlas-scoped-suggestion"),
-                verticalArrangement = Arrangement.Center
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(source.title, style = MaterialTheme.typography.bodyLarge,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("$kind · ${suggestion.subtitle}", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (preview != null && cover != null) Box(
+                    Modifier.padding(vertical = 4.dp).size(44.dp)
+                        .clip(RoundedCornerShape(AtlasTokens.Radii.PhotoTile))
+                        .testTag("atlas-scoped-suggestion-picture")
+                ) { preview(cover, Modifier.fillMaxSize()) }
+                Column(Modifier.weight(1f)) {
+                    Text(source.title, style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(detail, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }
 }
+
+/** "38 photos", "1 photo · 2 videos", or "3 people" for an album on the People tab. */
+internal fun suggestionCount(inside: SuggestionInside, locale: Locale): String = inside.people?.let {
+    "${NumberFormat.getInstance(locale).format(it)} ${if (it == 1) "person" else "people"}"
+} ?: peopleMediaCountLabel(inside.photos, inside.videos, locale)
 
 /**
  * #1919: the one-tap Together / Either switch, shared by the global Search tab
@@ -299,20 +458,39 @@ internal fun SearchPeopleModeSwitch(
 /**
  * Suggestions for the words typed in this screen's search field, computed off
  * the main thread and dropped as soon as the screen, people or chips change.
+ * While only the words change the last ones stay until the next are ready, so
+ * the list above the keyboard does not collapse on every letter.
  */
 @Composable
 internal fun rememberScopedFacetSuggestions(
     screen: List<MediaRecord>?,
     people: List<PersonEntry>,
     facets: LocalSearchFacets,
-    typed: String
-): State<List<SearchSuggestion>> = produceState(emptyList(), screen, people, facets, typed) {
-    value = emptyList()
-    if (screen != null && typed.isNotBlank()) {
+    typed: String,
+    named: ScopedNamedPeople = ScopedNamedPeople.None,
+    own: ScopedOwn = ScopedOwn()
+): State<List<SearchSuggestion>> {
+    // Identity keys: comparing two 150,000-row lists by content is main-thread work.
+    val source = CatalogSourceKey(screen ?: emptyList<MediaRecord>())
+    val roster = CatalogSourceKey(people)
+    val state = remember(source, roster, facets, named, own) { mutableStateOf(emptyList<SearchSuggestion>()) }
+    LaunchedEffect(state, typed) {
+        if (screen == null || typed.isBlank()) {
+            state.value = emptyList()
+            return@LaunchedEffect
+        }
         val worker = currentCoroutineContext()
-        value = withContext(Dispatchers.Default) {
+        val matching = withContext(Dispatchers.Default) { named.matching(typed, facets) }
+        val photos = if (matching.isEmpty()) emptyList() else withContext(Dispatchers.IO) {
+            matching.mapNotNull { person ->
+                worker.ensureActive()
+                named.photoUris(person.key)?.let { person to it }
+            }
+        }
+        state.value = withContext(Dispatchers.Default) {
             scopedFacetSuggestions(screen, people, facets, typed,
-                cancellationCheckpoint = { worker.ensureActive() })
+                cancellationCheckpoint = { worker.ensureActive() }, named = photos, own = own)
         }
     }
+    return state
 }

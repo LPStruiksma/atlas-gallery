@@ -275,7 +275,9 @@ fun AtlasTimelineGallery(
      */
     realShapeDayStops: Boolean = false,
     /** Only the Pictures host opts in; checked again on publication and jump. */
-    picturesAtlasAccess: (() -> Boolean)? = null
+    picturesAtlasAccess: (() -> Boolean)? = null,
+    /** #1920: what an empty page says when a search emptied it; null says there are no photos yet. */
+    emptyTitle: String? = null
 ) {
     val context = LocalContext.current
     // #435: application context reuses the file StartupPreferenceWarmup loaded off Main.
@@ -698,7 +700,9 @@ fun AtlasTimelineGallery(
                 // while busy the box stays empty (state 7: no spinner wall).
                 Box(Modifier.fillMaxSize()) {
                     if (items.isEmpty() && !busy) {
-                        AtlasEmptyState(title = "No photos yet",
+                        if (emptyTitle != null) AtlasEmptyState(title = emptyTitle,
+                            titleTag = "atlas-timeline-empty")
+                        else AtlasEmptyState(title = "No photos yet",
                             titleTag = "atlas-timeline-empty")
                     }
                 }

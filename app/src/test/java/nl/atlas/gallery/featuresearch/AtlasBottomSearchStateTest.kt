@@ -144,4 +144,79 @@ class AtlasBottomSearchStateTest {
         registered(state)
         assertFalse(state.open)
     }
+
+    // #1920: pages whose host keeps their search across Back and rotation.
+
+    private fun page(kept: ScopedSearchState): Pair<AtlasBottomSearchState.Entry, Calls> {
+        val calls = Calls()
+        return AtlasBottomSearchState.Entry(kept).apply {
+            onDismiss = { calls.dismissed++ }
+            onClearQuery = { calls.cleared++; kept.clear() }
+        } to calls
+    }
+
+    @Test fun anotherPageClosesTheBarAndBackBringsItBackWithItsSearch() {
+        val state = AtlasBottomSearchState()
+        val pictures = ScopedSearchState()
+        val (header, calls) = page(pictures)
+        state.register(header)
+        state.requestOpen()
+        assertTrue(state.takeFocusRequest())
+        pictures.query = "beach"
+        // An album opens: its header replaces this one, then the host reports the new page.
+        state.unregister(header)
+        val (album, _) = page(ScopedSearchState())
+        state.register(album)
+        assertFalse("the album has no search yet", state.open)
+        state.dismissForRoute()
+        assertFalse(state.open)
+        assertEquals("the page under it keeps its search", 0, calls.cleared + calls.dismissed)
+        // Back.
+        state.unregister(album)
+        val (again, _) = page(pictures)
+        state.register(again)
+        assertTrue(state.isActive(again))
+        state.dismissForRoute()
+        assertTrue("reporting the page does not close its own bar", state.isActive(again))
+        assertEquals("beach", pictures.query)
+        assertFalse("results, not the keyboard", state.takeFocusRequest())
+    }
+
+    @Test fun aKeptSearchThatWasInTheHeaderOrIsEmptyDoesNotOpenTheBar() {
+        val state = AtlasBottomSearchState()
+        val (header, _) = page(ScopedSearchState("beach"))
+        state.register(header)
+        assertFalse(state.open)
+        state.unregister(header)
+        val empty = ScopedSearchState().also { it.inBar = true }
+        state.register(page(empty).first)
+        assertFalse(state.open)
+    }
+
+    @Test fun leavingForFacesAPictureOrDetailsEndsAKeptSearchToo() {
+        val state = AtlasBottomSearchState()
+        val kept = ScopedSearchState()
+        val (header, calls) = page(kept)
+        state.register(header)
+        state.requestOpen()
+        kept.facets = LocalSearchFacets(nativePersonKeys = setOf("ada"))
+        state.leaveSearch()
+        assertFalse(state.open)
+        assertEquals(1, calls.cleared)
+        assertFalse("no chip is left out of sight", kept.active)
+    }
+
+    @Test fun theSamePagesReturningHeaderStillTakesTheOpenBar() {
+        val state = AtlasBottomSearchState()
+        val kept = ScopedSearchState()
+        val (before, _) = page(kept)
+        state.register(before)
+        state.requestOpen()
+        kept.query = "beach"
+        state.unregister(before) // selection starts
+        assertTrue(state.open)
+        val (after, _) = page(kept) // selection ends
+        state.register(after)
+        assertTrue(state.isActive(after))
+    }
 }
