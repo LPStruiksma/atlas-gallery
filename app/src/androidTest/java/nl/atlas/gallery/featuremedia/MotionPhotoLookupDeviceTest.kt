@@ -6,9 +6,12 @@ import android.provider.MediaStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -18,22 +21,25 @@ class MotionPhotoLookupDeviceTest {
         val resolver = InstrumentationRegistry.getInstrumentation().targetContext.contentResolver
         val lookup = MotionPhotoLookup(resolver)
 
-        suspend fun checkImage(bytes: ByteArray, expected: MotionPhotoDetectionResult) {
+        suspend fun lookupImage(bytes: ByteArray): MotionPhotoDetectionResult {
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, "atlas-motion-${UUID.randomUUID()}.jpg")
                 put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
                 put(MediaStore.Images.Media.IS_PENDING, 1)
             }
             val uri = requireNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values))
-            try {
+            return try {
                 requireNotNull(resolver.openOutputStream(uri)).use { it.write(bytes) }
                 val publish = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
                 assertEquals(1, resolver.update(uri, publish, null, null))
-                assertEquals(expected, lookup.lookup(uri, uri.toString(), 1))
+                lookup.lookup(uri, uri.toString(), 1)
             } finally {
                 resolver.delete(uri, null, null)
             }
         }
+
+        suspend fun checkImage(bytes: ByteArray, expected: MotionPhotoDetectionResult) =
+            assertEquals(expected, lookupImage(bytes))
 
         val output = ByteArrayOutputStream()
         val bitmap = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
@@ -54,5 +60,33 @@ class MotionPhotoLookupDeviceTest {
         val still = jpeg.copyOf(2) + app1 + jpeg.copyOfRange(2, jpeg.size)
         checkImage(still + clip, MotionPhotoDetectionResult.Found(MotionVideoRange(still.size.toLong(), clip.size.toLong())))
         checkImage(jpeg, MotionPhotoDetectionResult.NotFound)
+
+        // Samsung without XMP. Still and clip are both longer than the 256 KiB read at each end of the
+        // file, so only the directory leads to the clip.
+        val longStill = jpeg.copyOf(300 * 1024)
+        val longClip = clip.copyOf(600 * 1024)
+        checkImage(
+            longStill + samsungTrailer(longClip),
+            MotionPhotoDetectionResult.Found(MotionVideoRange(longStill.size + 24L, longClip.size.toLong())),
+        )
+        val header = "mpv2".toByteArray() + ByteBuffer.allocate(8).putInt(longStill.size).putInt(longClip.size).array()
+        checkImage(
+            longStill + longClip + samsungTrailer(header),
+            MotionPhotoDetectionResult.Found(MotionVideoRange(longStill.size.toLong(), longClip.size.toLong())),
+        )
+        val damaged = lookupImage(longStill + samsungTrailer(longClip, directoryLength = -1))
+        assertTrue("$damaged", damaged is MotionPhotoDetectionResult.Failure && "4294967295" in "${damaged.cause}")
+    }
+
+    /** One MotionPhoto_Data block (type 0x0a30), the SEFH directory that points back at it, and SEFT. */
+    private fun samsungTrailer(data: ByteArray, directoryLength: Int = 24): ByteArray {
+        val name = "MotionPhoto_Data".toByteArray()
+        val blockSize = 8 + name.size + data.size
+        return ByteBuffer.allocate(blockSize + 32).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(0x0a30 shl 16).putInt(name.size).put(name).put(data)
+            .put("SEFH".toByteArray()).putInt(101).putInt(1)
+            .putInt(0x0a30 shl 16).putInt(blockSize).putInt(blockSize)
+            .putInt(directoryLength).put("SEFT".toByteArray())
+            .array()
     }
 }
