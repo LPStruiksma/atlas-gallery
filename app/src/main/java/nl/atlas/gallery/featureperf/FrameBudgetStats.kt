@@ -142,3 +142,47 @@ internal object FrameAttribution {
         return parts.joinToString(" · ").ifEmpty { null }
     }
 }
+
+internal enum class AppSection(val label: String) {
+    TILE("atlas_grid_tile"), HEADER("atlas_grid_header"), INPUT("atlas_touch_dispatch"),
+    PAGE("atlas_viewer_draw"), STRIP("atlas_filmstrip_draw"), DETAILS("atlas_details_draw"),
+    PLAYER_CREATE("atlas_video_player_create"), PLAYER_SWAP("atlas_video_player_swap"),
+    SEEK_OPEN("atlas_video_seek_open"), SEEK_FRAME("atlas_video_seek_frame"), VIDEO("atlas_video_page_compose")
+}
+
+internal data class SectionSpan(val section: AppSection, val startNs: Long, val endNs: Long)
+
+/** Union the janky frame windows first, so pipelined frames never count the same work twice. */
+internal fun jankySections(frames: List<FrameSample>, spans: List<SectionSpan>): List<Pair<AppSection, Long>> {
+    val totals = LongArray(AppSection.entries.size)
+    var covered = Long.MIN_VALUE
+    for (frame in frames.sortedBy { it.vsyncNs }) {
+        if (frame.totalMs <= frame.deadlineMs) continue
+        val start = maxOf(covered, frame.vsyncNs)
+        val end = frame.vsyncNs + (frame.totalMs * 1e6).toLong()
+        if (end <= start) continue
+        covered = end
+        for (span in spans) {
+            val overlap = minOf(end, span.endNs) - maxOf(start, span.startNs)
+            if (overlap > 0) totals[span.section.ordinal] += overlap
+        }
+    }
+    return AppSection.entries.map { it to totals[it.ordinal] }.filter { it.second > 0 }
+        .sortedByDescending { it.second }.take(3)
+}
+
+internal fun journeyDetail(frames: List<FrameSample>, hz: Float?, mode: Int?, spans: List<SectionSpan>): String {
+    val sections = jankySections(frames, spans)
+    val noJank = frames.none { it.totalMs > it.deadlineMs }
+    val reason = if (noJank) "no janky frames" else "no overlapping instrumented sections"
+    return listOfNotNull(
+        FrameAttribution.describe(frames, hz),
+        if (hz == null || hz <= 1f) "display rate no samples (display unavailable)" else null,
+        "display mode " + (mode ?: "no samples (display unavailable)"),
+        if (FrameAttribution.cadenceMs(frames) == null) "cadence no samples (no consecutive vsyncs)" else null,
+        if (FrameAttribution.jankyStages(frames).isEmpty())
+            "stages no samples (" + (if (noJank) reason else "no stage metrics") + ")" else null,
+        "janky Trace: " + if (sections.isEmpty()) "no samples ($reason)" else
+            sections.joinToString { (key, ns) -> "${key.label} $ns ns" }
+    ).joinToString(" · ")
+}

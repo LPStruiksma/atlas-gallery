@@ -1,6 +1,9 @@
 package nl.atlas.gallery
 
 import android.graphics.Bitmap
+import androidx.compose.ui.draw.drawWithContent
+import nl.atlas.gallery.featureperf.AppSection
+import nl.atlas.gallery.featureperf.JourneyTrace
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.view.View
@@ -1132,7 +1135,7 @@ private fun GalleryViewerSnapshot(
             pageSpacing = 12.dp,
             userScrollEnabled = zoomAllowsPaging && !stripState.isScrollInProgress &&
                 !detailsShown,
-            modifier = Modifier.fillMaxSize().testTag("atlas-main-pager")
+            modifier = Modifier.fillMaxSize().traceViewerDraw(AppSection.PAGE).testTag("atlas-main-pager")
                 // Take ownership as soon as a finger touches the photo; a real
                 // swipe must never compete with an in-flight tap-strip animation.
                 .pointerInput(pagerState) {
@@ -1594,7 +1597,7 @@ private fun GalleryViewerSnapshot(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxSize()
                         .alpha(if (videoStripShown) 0f else 1f)
-                        .testTag("atlas-filmstrip")
+                        .traceViewerDraw(AppSection.STRIP).testTag("atlas-filmstrip")
                         // Cancel even during the held pre-touch-slop phase.
                         // The down isn't consumed: LazyRow drag/fling and tile
                         // click still own their normal gesture handlers.
@@ -1862,6 +1865,7 @@ private fun GalleryViewerSnapshot(
                         translationY = size.height * (1f - detailsProgress.floatValue)
                     }
                     .nestedScroll(detailsScroll)
+                    .traceViewerDraw(AppSection.DETAILS)
                     .testTag(if (detailsMedia != null) "atlas-viewer-details"
                         else "atlas-details-drag-preview"),
                 photoPeople = photoPeople,
@@ -3312,6 +3316,7 @@ private fun createAndroidViewerVideoPlayerHost(
     timingProbe: ViewerVideoTimingProbe? = null
 ): ViewerVideoPlayerHost<ExoPlayer> = ViewerVideoPlayerHost(
     createPlayer = {
+        val traceStart = if (JourneyTrace.active) System.nanoTime() else null
         android.os.Trace.beginSection("atlas_video_player_create")
         try {
             ExoPlayer.Builder(appContext)
@@ -3319,17 +3324,20 @@ private fun createAndroidViewerVideoPlayerHost(
                 .setHandleAudioBecomingNoisy(true)
                 .build()
         } finally {
+            traceStart?.let { JourneyTrace.record(AppSection.PLAYER_CREATE, it, System.nanoTime()) }
             android.os.Trace.endSection()
             timingProbe?.playerCreateCount?.incrementAndGet()
         }
     },
     loadMedia = { player, uri, startPositionMs ->
+        val traceStart = if (JourneyTrace.active) System.nanoTime() else null
         android.os.Trace.beginSection("atlas_video_player_swap")
         try {
             player.playWhenReady = false
             player.setMediaItem(MediaItem.fromUri(Uri.parse(uri)), startPositionMs.coerceAtLeast(0L))
             player.prepare()
         } finally {
+            traceStart?.let { JourneyTrace.record(AppSection.PLAYER_SWAP, it, System.nanoTime()) }
             android.os.Trace.endSection()
         }
     },
@@ -3583,14 +3591,17 @@ internal fun createAndroidSeekPreviewSession(
     timingProbe: ViewerVideoTimingProbe? = null,
     allocate: () -> MediaMetadataRetriever = { MediaMetadataRetriever() },
     initialize: (MediaMetadataRetriever) -> Unit = { retriever ->
+        val traceStart = if (JourneyTrace.active) System.nanoTime() else null
         android.os.Trace.beginSection("atlas_video_seek_open")
         try {
             retriever.setDataSource(context, Uri.parse(uri))
         } finally {
+            traceStart?.let { JourneyTrace.record(AppSection.SEEK_OPEN, it, System.nanoTime()) }
             android.os.Trace.endSection()
         }
     },
     decode: (MediaMetadataRetriever, Long) -> Bitmap? = { retriever, timeMs ->
+        val traceStart = if (JourneyTrace.active) System.nanoTime() else null
         android.os.Trace.beginSection("atlas_video_seek_frame")
         try {
             retriever.getScaledFrameAtTime(
@@ -3598,6 +3609,7 @@ internal fun createAndroidSeekPreviewSession(
                 MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 240, 135
             )
         } finally {
+            traceStart?.let { JourneyTrace.record(AppSection.SEEK_FRAME, it, System.nanoTime()) }
             android.os.Trace.endSection()
         }
     },
@@ -3677,7 +3689,7 @@ internal fun VideoPage(
     autoPlayMayStart: () -> Boolean = { true }
 ) {
     val timingProbe = LocalViewerVideoTimingProbe.current
-    val composeStartNanos = if (timingProbe != null) System.nanoTime() else 0L
+    val composeStartNanos = if (timingProbe != null || JourneyTrace.active) System.nanoTime() else 0L
     android.os.Trace.beginSection("atlas_video_page_compose")
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current
@@ -4268,6 +4280,9 @@ internal fun VideoPage(
         landingRecorder.recordedComposition = true
         landingRecorder.compositionNanos = System.nanoTime() - composeStartNanos
     }
+    if (JourneyTrace.active && composeStartNanos != 0L) {
+        JourneyTrace.record(AppSection.VIDEO, composeStartNanos, System.nanoTime())
+    }
     android.os.Trace.endSection()
 }
 
@@ -4586,3 +4601,41 @@ private class ViewerFileRenameController(
     val open: (MediaRecord) -> Unit,
     val dialog: @Composable () -> Unit
 )
+
+/** Prepare a paused viewer player on a private surface. A ready decoder alone is not a frame. */
+internal suspend fun speedVideoFrame(
+    context: android.content.Context, uri: String, stopped: () -> Boolean
+): Double? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+    val texture = android.graphics.SurfaceTexture(false)
+    val surface = android.view.Surface(texture)
+    val host = createAndroidViewerVideoPlayerHost(context)
+    val frame = kotlinx.coroutines.CompletableDeferred<Long>()
+    try {
+        val start = System.nanoTime()
+        host.acquireAndLoad(uri, 0L, beforePrepare = { player, _ ->
+            player.addListener(object : androidx.media3.common.Player.Listener {
+                override fun onRenderedFirstFrame() {
+                    frame.complete(System.nanoTime())
+                }
+                override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    frame.completeExceptionally(error)
+                }
+            })
+            player.setVideoSurface(surface)
+        }) ?: error("Viewer player unavailable")
+        kotlinx.coroutines.withTimeoutOrNull(30_000L) {
+            while (!frame.isCompleted && !stopped()) delay(50L)
+            if (frame.isCompleted) (frame.await() - start) / 1e6 else null
+        }
+    } finally {
+        try { host.release() } finally {
+            surface.release()
+            texture.release()
+        }
+    }
+}
+
+private fun Modifier.traceViewerDraw(section: AppSection): Modifier =
+    drawWithContent {
+        JourneyTrace.measure(section) { drawContent() }
+    }

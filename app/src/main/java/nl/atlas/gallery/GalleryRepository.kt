@@ -1405,3 +1405,29 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         }
     }
 }
+
+/** Keep the grant paired with the scan that produced both rows and checkpoint. */
+internal fun benchmarkRefresh(
+    original: GalleryMediaGrant, current: () -> GalleryMediaGrant,
+    delta: () -> Int, full: () -> Int
+): Pair<Int, String?> {
+    fun checkGrant() = check(galleryDeltaEligible(original) && current() == original) {
+        "Full media grant unavailable or changed during refresh"
+    }
+    checkGrant()
+    val result = try {
+        delta() to null
+    } catch (unavailable: GalleryDeltaUnavailable) {
+        try {
+            checkGrant()
+            val count = full()
+            checkGrant()
+            return count to unavailable.stackTraceToString()
+        } catch (failure: Exception) {
+            failure.addSuppressed(unavailable)
+            throw failure
+        }
+    }
+    checkGrant()
+    return result
+}

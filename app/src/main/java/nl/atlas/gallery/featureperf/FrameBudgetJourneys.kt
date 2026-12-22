@@ -331,6 +331,38 @@ internal class FrameBudgetJourneys(
                     swipe(strip, from = .2f, to = .8f, vertical = false, durationMs = 600L)
                 }
             }
+            PEOPLE, STORIES -> {
+                closeViewer(act)
+                leaveCollections(act)
+                showPictures(act)
+                val people = id == PEOPLE
+                val category = collection(if (people) "people" else "stories")
+                val ready = if (people) setOf("atlas-people-home", "atlas-people-empty", "atlas-people-scan-off")
+                    else setOf("atlas-stories-grid", "atlas-stories-empty")
+                measure(rec) {
+                    tap(category)
+                    awaitNode(ready, 15_000L) ?: throw Skip("collection did not finish loading")
+                }
+            }
+            PERSON -> {
+                val profile = nodes().firstOrNull {
+                    (it.tag == "atlas-native-person-album" || it.tag.startsWith("atlas-people-profile-")) &&
+                        it.bounds.height > 0
+                } ?: throw Skip("no visible named person")
+                tap(profile)
+                awaitNode(setOf("atlas-person-page", "atlas-person-album-count"), 5_000L)
+                    ?: throw Skip("person page unavailable")
+                val grid = awaitNode(GRID_TAGS, 15_000L) ?: throw Skip("person grid unavailable")
+                awaitQuiet(rec, SETTLE_MS, 5_000L)
+                fun position() = nodes().filter { it.tag.startsWith(TILE_PREFIXES) }
+                    .map { it.tag to it.bounds.top.toInt() }
+                val before = position()
+                val stats = measure(rec) {
+                    swipe(grid, .8f, .25f, vertical = true, durationMs = 450L)
+                }
+                if (before == position()) throw Skip("person grid did not scroll")
+                stats
+            }
             else -> throw Skip("unknown journey $id")
         }
 
@@ -342,9 +374,13 @@ internal class FrameBudgetJourneys(
         // Start from a still screen: thumbnails that are still loading would count otherwise.
         awaitQuiet(rec, SETTLE_MS, 5_000L)
         rec.begin()
-        gesture()
-        // Flings and settles are part of the journey: done when no frame has been drawn for SETTLE_MS.
-        awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+        JourneyTrace.begin()
+        try {
+            gesture()
+            awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+        } finally {
+            rec.sections = JourneyTrace.finish()
+        }
         val (totals, deadlines) = rec.end()
         return FrameStats.of(totals, deadlines) ?: throw Skip("no frames drawn")
     }
@@ -431,8 +467,32 @@ internal class FrameBudgetJourneys(
         }
     }
 
+    private suspend fun leaveCollections(act: Activity) {
+        repeat(4) {
+            if (nodeOf(setOf("atlas-person-page", "atlas-person-album-count", "atlas-stories-back")) == null) return
+            (act as ComponentActivity).onBackPressedDispatcher.onBackPressed()
+            delay(400L)
+        }
+    }
+
+    private suspend fun collection(name: String): Node {
+        val nav = awaitNode("atlas-nav-albums", 3_000L) ?: throw Skip("Collections unavailable")
+        tap(nav)
+        val list = awaitNode("atlas-collections-list", 5_000L) ?: throw Skip("Collections landing unavailable")
+        repeat(5) {
+            val category = node("atlas-collections-category-$name")
+            val bottom = node("atlas-nav-pill")?.bounds?.top ?: list.bounds.bottom
+            if (category != null && category.bounds.height > 0 && category.bounds.center.y < bottom) return category
+            swipe(list, .7f, .4f, vertical = true, durationMs = 400L)
+            delay(400L)
+        }
+        throw Skip("$name category unavailable")
+    }
+
     private suspend fun returnToSettings(act: Activity): String {
         closeViewer(act)
+        leaveCollections(act)
+        if (nodeOf(GRID_TAGS) == null) showPictures(act)
         val more = awaitNode(TAG_HEADER_MORE, 2_000L) ?: return "could not reopen Settings: $TAG_HEADER_MORE not found"
         tap(more)
         val item = awaitNode(TAG_SETTINGS_ITEM, 2_000L) ?: return "could not reopen Settings: $TAG_SETTINGS_ITEM not found"
@@ -550,7 +610,7 @@ internal class FrameBudgetJourneys(
         val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, points.size, props, coords,
             0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
         try {
-            root.dispatchTouchEvent(event)
+            JourneyTrace.measure(AppSection.INPUT) { root.dispatchTouchEvent(event) }
         } finally {
             event.recycle()
         }
@@ -585,6 +645,8 @@ internal class FrameBudgetJourneys(
 
         /** SPEED-TEST-4 (#2156): cadence and janky-stage split of the last [end]. */
         @Volatile var lastDetail: String? = null
+        var sections: List<SectionSpan> = emptyList()
+        private var mode: Int? = null
         @Volatile private var hzAtBegin: Float? = null
 
         private val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
@@ -632,6 +694,8 @@ internal class FrameBudgetJourneys(
         suspend fun begin() {
             val at = System.nanoTime()
             hzAtBegin = reportedHz()
+            mode = if (Build.VERSION.SDK_INT >= 30) act.display?.mode?.modeId
+                else @Suppress("DEPRECATION") act.windowManager.defaultDisplay.mode.modeId
             onMetricsThread { samples.clear(); beginNs = at }
             lastFrameAt = SystemClock.uptimeMillis()
             measuring = true
@@ -652,7 +716,7 @@ internal class FrameBudgetJourneys(
                 samples.clear()
                 inside
             }
-            lastDetail = runCatching { FrameAttribution.describe(picked, hzAtBegin) }.getOrNull()
+            lastDetail = journeyDetail(picked, hzAtBegin, mode, sections)
             return picked.map { it.totalMs }.toDoubleArray() to picked.map { it.deadlineMs }.toDoubleArray()
         }
 
@@ -667,6 +731,9 @@ internal class FrameBudgetJourneys(
     }
 
     companion object {
+        const val PEOPLE = "people_tab_open"
+        const val PERSON = "person_page_scroll"
+        const val STORIES = "stories_open"
         const val GRID_FLING = "feel_grid_fling"
         const val GRID_PINCH = "feel_grid_pinch"
         const val VIEWER_SWIPE = "feel_viewer_swipe"

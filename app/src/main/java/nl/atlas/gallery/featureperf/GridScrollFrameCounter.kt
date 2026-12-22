@@ -53,7 +53,7 @@ internal object GridFramePath {
     @Volatile var sink: ((part: String, wallNanos: Long) -> Unit)? = null
 
     inline fun <T> measure(part: String, block: () -> T): T {
-        if (!active && sink == null) return block()
+        if (!active && sink == null && !JourneyTrace.active) return block()
         android.os.Trace.beginSection(part)
         val start = System.nanoTime()
         try {
@@ -62,6 +62,7 @@ internal object GridFramePath {
             val wall = System.nanoTime() - start
             android.os.Trace.endSection()
             add(part, wall)
+            JourneyTrace.grid(part, start, wall)
             sink?.invoke(part, wall)
         }
     }
@@ -71,13 +72,14 @@ internal object GridFramePath {
      * not allow composable calls inside one). A part that throws is not counted.
      */
     inline fun <T> measureComposition(part: String, block: () -> T): T {
-        if (!active && sink == null) return block()
+        if (!active && sink == null && !JourneyTrace.active) return block()
         android.os.Trace.beginSection(part)
         val start = System.nanoTime()
         val result = block()
         val wall = System.nanoTime() - start
         android.os.Trace.endSection()
         add(part, wall)
+        JourneyTrace.grid(part, start, wall)
         sink?.invoke(part, wall)
         return result
     }
@@ -187,5 +189,45 @@ internal class GridScrollFrameCounter(
         return if (before == null || after == null) GridScrollCost(null, null, path)
         else GridScrollCost((after.timeMs - before.timeMs).coerceAtLeast(0L),
             (after.count - before.count).coerceAtLeast(0L), path)
+    }
+}
+
+/** Same monotonic clock as FrameMetrics. The journey owns the buffer only during measurement. */
+internal object JourneyTrace {
+    @Volatile private var spans: MutableList<SectionSpan>? = null
+    val active get() = spans != null
+
+    @Synchronized fun begin() { spans = ArrayList() }
+    @Synchronized fun finish(): List<SectionSpan> {
+        val result = spans
+        spans = null
+        return result.orEmpty()
+    }
+
+    @Synchronized fun record(section: AppSection, start: Long, end: Long) {
+        spans?.add(SectionSpan(section, start, end))
+    }
+
+    fun grid(part: String, start: Long, wall: Long) {
+        if (!active) return
+        val section = when (part) {
+            GridFramePath.TILE -> AppSection.TILE
+            GridFramePath.HEADER -> AppSection.HEADER
+            else -> return
+        }
+        record(section, start, start + wall)
+    }
+
+    inline fun <T> measure(section: AppSection, block: () -> T): T {
+        if (!active) return block()
+        android.os.Trace.beginSection(section.label)
+        val start = System.nanoTime()
+        try {
+            return block()
+        } finally {
+            val end = System.nanoTime()
+            android.os.Trace.endSection()
+            record(section, start, end)
+        }
     }
 }

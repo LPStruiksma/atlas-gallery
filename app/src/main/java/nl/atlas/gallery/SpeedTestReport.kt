@@ -32,7 +32,8 @@ internal object SpeedTestReport {
         /** What the numbers alone don't say about how the step ran. */
         val note: String? = null,
         /** The full trace of a discarded scan, even if its replacement succeeded. */
-        val retried: String? = null
+        val retried: String? = null,
+        val fallback: String? = null
     ) {
         /** Skipped steps keep their reason only; a measured step gains what ran beside it. */
         fun withBackground(before: String, after: String): Result =
@@ -82,13 +83,17 @@ internal object SpeedTestReport {
     fun backgroundNote(before: String, after: String): String =
         if (before == after) "background: $before" else "background: $before, then $after"
 
+    fun roundNote(index: Int, before: String, after: String) =
+        "round $index " + backgroundNote(before, after)
+
     /** One line per step. Only successful rounds contribute timings and item counts. */
     fun line(r: Result): String {
         val head = "${r.id} · ${r.label}: "
-        if (r.skipped != null) return head + "skipped (${r.skipped})"
+        if (r.skipped != null && r.roundsMs.isEmpty()) return head + "skipped (${r.skipped})" +
+            (r.note?.let { " · $it" } ?: "")
         r.frames?.let { return head + FrameStats.line(it) + (r.note?.let { n -> " · $n" } ?: "") }
         val s = stats(r.roundsMs)
-        val body = if (s == null) "no rounds" else buildString {
+        val body = if (s == null) "no samples (${if (r.failed != null) "step failed" else "stopped before completion"})" else buildString {
             append("median ").append(ms(s.median))
             if (r.roundsMs.size > 1) append(" (min ").append(ms(s.min)).append(", max ").append(ms(s.max)).append(')')
             append(" · ").append(r.roundsMs.size).append(if (r.roundsMs.size == 1) " round" else " rounds")
@@ -103,7 +108,8 @@ internal object SpeedTestReport {
     /** Whole records of every failure, after the table, so the lines stay short. */
     fun problems(results: List<Result>): String? {
         val parts = results.flatMap { r ->
-            listOfNotNull(r.retried?.let { "${r.id} discarded scan before retry:\n${it.trimEnd()}" },
+            listOfNotNull(r.fallback?.let { "${r.id} delta unavailable:\n$it" },
+                r.retried?.let { "${r.id} discarded scan before retry:\n${it.trimEnd()}" },
                 r.failed?.let { "${r.id} stopped:\n${it.trimEnd()}" },
                 r.firstMiss?.let { "${r.id} first of ${r.missed} not read:\n${it.trimEnd()}" })
         }
@@ -127,7 +133,14 @@ internal object SpeedTestReport {
         context.forEach { (k, v) -> append(k).append(": ").append(v).append('\n') }
         append("Total: ").append(ms(totalMs)).append(if (cancelled) " (cancelled)" else "").append('\n')
         append('\n')
-        results.forEach { append(line(it)).append('\n') }
+        results.forEach {
+            append(line(it))
+            if (it.skipped != null) {
+                if (it.roundsMs.isEmpty()) append(" · no samples")
+                else append(" · remaining rounds skipped (").append(it.skipped).append(')')
+            }
+            append('\n')
+        }
         problems(results)?.let { append('\n').append(it).append('\n') }
         if (passive.isNotEmpty()) {
             append("\nRecorded while using the app\n")
@@ -141,6 +154,9 @@ internal object SpeedTestReport {
 internal object SpeedTestSteps {
     const val LIBRARY = "library_read"
     const val INCREMENTAL_RELOAD = "library_incremental_reload"
+    const val REFRESH = "library_refresh"
+    const val SIMILAR = "find_similar"
+    const val VIDEO = "video_first_frame"
     const val SEARCH = "search_year"
     const val THUMBS = "thumbnails"
     const val FULL_PHOTO = "full_photo"
@@ -164,14 +180,24 @@ internal object SpeedTestSteps {
     val peopleSteps = setOf(PEOPLE_READY, PEOPLE_STATUS, PEOPLE_MEMBERSHIP, PERSON_OPEN, PHOTO_PEOPLE, SWAP_REFS)
     val feelSteps = listOf(FEEL_GRID_FLING, FEEL_GRID_PINCH, FEEL_VIEWER_SWIPE, FEEL_DETAILS, FEEL_FILMSTRIP)
 
+    val screenSteps = listOf(FrameBudgetJourneys.PEOPLE, FrameBudgetJourneys.PERSON, FrameBudgetJourneys.STORIES)
+
+    val journeys = feelSteps + screenSteps
+
     val labels = linkedMapOf(
         FEEL_GRID_FLING to "Smoothness: fling the Pictures grid",
         FEEL_GRID_PINCH to "Smoothness: pinch the Pictures grid out and back",
         FEEL_VIEWER_SWIPE to "Smoothness: swipe to the next 10 photos",
         FEEL_DETAILS to "Smoothness: open and close photo details",
         FEEL_FILMSTRIP to "Smoothness: scrub the viewer filmstrip",
+        FrameBudgetJourneys.PEOPLE to "Smoothness: open People",
+        FrameBudgetJourneys.PERSON to "Smoothness: scroll a person page",
+        FrameBudgetJourneys.STORIES to "Smoothness: open Stories",
         LIBRARY to "Read photo library (cold full scan)",
-        INCREMENTAL_RELOAD to "Reload photo library (full scan reusing objects; not the app's refresh)",
+        INCREMENTAL_RELOAD to "load with previous inventory (full scan)",
+        REFRESH to "Refresh library",
+        SIMILAR to "Find similar photos",
+        VIDEO to "Video to first rendered frame",
         SEARCH to "Search a year over all photos",
         THUMBS to "Make 30 thumbnails",
         FULL_PHOTO to "Open 3 photos at full size",

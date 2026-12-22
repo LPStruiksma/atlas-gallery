@@ -102,4 +102,35 @@ class SpeedTestRoundsTest {
             }
         }
     }
+
+    @Test fun everyRoundSamplesContextOutsideTheTimer() = runBlocking {
+        var clock = 0L
+        val samples = mutableListOf<Long>()
+        val result = measureSpeedRounds("test", "test", 2, { false }, { clock },
+            beforeRound = { samples += clock; clock += 100_000_000L },
+            afterRound = { samples += clock; clock += 100_000_000L }) {
+            clock += 2_000_000L
+            1
+        }
+        assertEquals(listOf(2.0, 2.0), result.roundsMs)
+        assertEquals(listOf(0L, 102_000_000L, 202_000_000L, 304_000_000L), samples)
+    }
+
+    @Test fun refreshOnlyFallsBackOnUnavailableDeltaWithTheSameGrant() {
+        assertEquals(7 to null, benchmarkRefresh(full, { full }, { 7 }, { error("full") }))
+        val failure = GalleryDeltaUnavailable()
+        val fallback = benchmarkRefresh(full, { full }, { throw failure }, { 9 })
+        assertEquals(9, fallback.first)
+        assertEquals(failure.stackTraceToString(), fallback.second)
+        assertThrows(GalleryProviderSnapshotChanged::class.java) {
+            benchmarkRefresh(full, { full }, { throw GalleryProviderSnapshotChanged() }, { error("full") })
+        }
+        var grant = full
+        assertThrows(IllegalStateException::class.java) {
+            benchmarkRefresh(full, { grant }, {
+                grant = full.copy(images = false)
+                throw GalleryDeltaUnavailable()
+            }, { error("full") })
+        }
+    }
 }

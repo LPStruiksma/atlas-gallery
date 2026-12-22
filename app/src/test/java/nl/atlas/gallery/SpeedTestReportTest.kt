@@ -107,9 +107,8 @@ class SpeedTestReportTest {
     }
 
     @Test fun everyStepHasAStableIdAndLabel() {
-        // the five FEEL-1 smoothness journeys, then 12 timed steps (#1861) and two scene steps (#2156).
-        assertEquals(19, SpeedTestSteps.labels.size)
-        assertEquals("Reload photo library (full scan reusing objects; not the app's refresh)",
+        assertEquals(25, SpeedTestSteps.labels.size)
+        assertEquals("load with previous inventory (full scan)",
             SpeedTestSteps.labels.getValue(SpeedTestSteps.INCREMENTAL_RELOAD))
         SpeedTestSteps.labels.forEach { (id, label) ->
             assertTrue(id, id.matches(Regex("[a-z_]+")))
@@ -129,5 +128,31 @@ class SpeedTestReportTest {
     @Test fun spreadPicksEvenlyAcrossTheList() {
         assertEquals(listOf(0, 25, 50, 75), SpeedTestRunner.spread((0 until 100).toList(), 4))
         assertEquals(listOf(1, 2), SpeedTestRunner.spread(listOf(1, 2), 4))
+    }
+
+    @Test fun v4RowsAndMissingInputsCarryOnlyFixedLabels() {
+        val missing = mapOf("people_tab_open" to "Collections unavailable",
+            "person_page_scroll" to "no visible named person", "stories_open" to "stories category unavailable",
+            "library_refresh" to "no stable scan checkpoint", "find_similar" to "INDEX_OFF",
+            "video_first_frame" to "no videos available")
+        assertEquals(missing.keys.take(3), SpeedTestSteps.journeys.drop(5))
+        val rows = missing.map { (id, reason) ->
+            SpeedTestReport.Result(id, SpeedTestSteps.labels.getValue(id), emptyList(), skipped = reason)
+        }
+        val text = SpeedTestReport.format(emptyList(), rows, false, 1.0)
+        missing.forEach { (id, why) ->
+            val line = text.lines().single { it.startsWith("$id · ") }
+            assertTrue(line, "no samples" in line && why in line && "0 ms" !in line)
+        }
+        val how = SpeedTestRunner.COLD_START_HOW
+        assertTrue("Force-stop Atlas" in how && "launcher" in how && "run the speed test again" in how)
+    }
+
+    @Test fun heapContributorsBelongToOnePeak() {
+        val low = HeapSample(200, 900, 100, 21, 500)
+        val high = HeapSample(300, 200, 20, null, 50)
+        assertEquals(high, low.higher(high).higher(low))
+        assertEquals("300 bytes, inventory 200 rows, thumbnail memory 20 bytes, " +
+            "People cache no samples (home not cached), visual store 50 bytes on disk", high.describe())
     }
 }

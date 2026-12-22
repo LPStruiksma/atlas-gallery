@@ -376,9 +376,28 @@ internal object PerformanceSession {
         pendingViewerOpenPreview = true
     }
 
+    // The face and visual stages share a worker. Count even a stage that found no work.
+    private val visualStages = java.util.concurrent.atomic.AtomicLong()
+    @Volatile private var scanThread: java.lang.ref.WeakReference<Thread>? = null
+
+    /** runPeopleScanBatch calls the synchronous visual stage on the face completion thread.
+     * Only the presence of the stage is sampled. Never retain or export a thread stack. */
+    fun visualWork(): String {
+        val active = scanThread?.get()?.stackTrace?.any {
+            it.className == nl.atlas.gallery.featurevisual.VisualScanStage::class.java.name
+        } == true
+        return "visual " + (if (active) "batch active" else "no batch observed") +
+            " (stages completed ${visualStages.get()})"
+    }
+
     /** Records only successful, positive work as aggregate throughput. */
     fun recordThroughput(metric: String, completed: Int, elapsedMs: Long): Boolean {
         if (metric != "face_photos_min" && metric != "visual_photos_min") return false
+        if (metric == "face_photos_min") scanThread = java.lang.ref.WeakReference(Thread.currentThread())
+        else {
+            scanThread = null
+            visualStages.incrementAndGet()
+        }
         if (completed <= 0 || elapsedMs <= 0) return false
         val accepted = aggregate.record(metric, completed * 60_000.0 / elapsedMs)
         if (accepted) {
@@ -419,17 +438,30 @@ internal object PerformanceSession {
         lastForwardedViewer = samples.lastOrNull()
     }
 
-    @Synchronized fun sampleHeap(recordAction: Boolean = true) {
+    @Synchronized fun sampleHeap(recordAction: Boolean = true): Long {
         val startNs = android.os.SystemClock.elapsedRealtimeNanos()
         val runtime = Runtime.getRuntime()
         val maximum = runtime.maxMemory()
+        val allocated = runtime.totalMemory() - runtime.freeMemory()
         if (maximum > 0) {
-            val allocated = runtime.totalMemory() - runtime.freeMemory()
             peakHeapFraction = maxOf(peakHeapFraction, allocated.toDouble() / maximum)
             aggregate.record("heap_fraction", peakHeapFraction)
             // A8 is the non-identifying cost of sampling memory; the heap
             // fraction itself remains a separate dimensionless metric.
             if (recordAction) recordActionElapsedNs(8, startNs)
         }
+        return allocated
     }
+}
+
+internal data class HeapSample(
+    val allocated: Long, val inventory: Int, val thumbnailBytes: Long?,
+    val cachedPeople: Int?, val visualStoreBytes: Long?
+) {
+    fun higher(other: HeapSample) = if (other.allocated > allocated) other else this
+
+    fun describe() = "$allocated bytes, inventory $inventory rows, thumbnail memory " +
+        (thumbnailBytes?.let { "$it bytes" } ?: "no samples (cache unavailable)") +
+        ", People cache " + (cachedPeople?.let { "$it people" } ?: "no samples (home not cached)") +
+        ", visual store " + (visualStoreBytes?.let { "$it bytes on disk" } ?: "no samples (store absent)")
 }
