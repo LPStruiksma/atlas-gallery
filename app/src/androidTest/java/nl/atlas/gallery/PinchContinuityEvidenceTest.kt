@@ -192,7 +192,7 @@ class PinchContinuityEvidenceTest(@Suppress("unused") private val iteration: Int
 
     companion object {
         @JvmStatic @org.junit.runners.Parameterized.Parameters(name = "iteration{0}")
-        fun iterations(): List<Array<Any>> = (1..12).map { arrayOf<Any>(it) }
+        fun iterations(): List<Array<Any>> = (1..20).map { arrayOf<Any>(it) }
         const val MIN_PHOTO_PIXELS = 120
         const val STEP_MS = 40L
         const val EVIDENCE_FRAMES = 8
