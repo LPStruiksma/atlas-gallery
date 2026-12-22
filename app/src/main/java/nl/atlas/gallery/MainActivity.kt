@@ -2793,6 +2793,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // VIEW-R1 (#1840): with the semantic route scope, it also admits the viewer's return.
     var viewerGrantAtOpen by remember { mutableStateOf(restoredViewer?.grants) }
     var viewerReturnScopeAtOpen by remember { mutableStateOf<String?>(null) }
+    var viewerPlaceAtOpen by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     // ROT-1: keep the open viewer route in the Activity-retained ViewModel.
     SideEffect {
         val items = viewerItems
@@ -3775,7 +3776,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 // previous timeline while the new one is still being mounted, so wait
                 // for the displayed plan of this list. On the same list (pinch, view
                 // switch) seek as soon as the count matches, inside the handover.
-                val republished = request.source !== visible
+                val republished = request.source !== visible || request.place.isNotEmpty()
                 snapshotFlow {
                     val displayed = timelineDisplayed
                     val mounted = timelineGridState.layoutInfo.totalItemsCount
@@ -3793,9 +3794,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     returnUri, index, timeline, timelineGridState.layoutInfo.totalItemsCount
                 ) == slot
             ) {
-                // Keep the exact pre-open offset; only seek when the photo the
-                // user ended on is offscreen.
-                if (!timelineGridState.isItemOnScreen(slot)) timelineGridState.scrollToItem(slot)
+                // A republished grid can still show the right URI several rows away.
+                val offset = request.timelineScrollOffset(returnUri, timelineGridState.isItemOnScreen(slot))
+                if (offset != null) timelineGridState.scrollToItem(slot, offset)
             }
         } else {
             val destination = when (route) {
@@ -3892,6 +3893,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         viewerAccessEpoch = publishedGallery.epoch
         viewerGrantAtOpen = grants
         viewerReturnScopeAtOpen = viewerReturnScope
+        viewerPlaceAtOpen = if (tab == 0 && albumRoute == null && personFilter == null &&
+            timelineEnabled && !originalProportions && items === visible) {
+            captureViewerReturnPlace(timelineDisplayed, items, viewerAccessEpoch, timelineGridState.layoutInfo)
+        } else emptyMap()
         viewerUri = uri
     }
     fun closeViewer(keepReturnAnchor: Boolean = false) {
@@ -5216,7 +5221,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             // VIEW-R1: the catalogue was republished under the viewer. No measured
             // tile animation; the plain URI return runs once the viewer closes and
             // falls back to the nearest surviving neighbour.
-            val plain = PendingViewerReturn(contextItems, uri, returnRoute, grantAtOpen, scopeAtOpen)
+            val plain = PendingViewerReturn(contextItems, uri, returnRoute, grantAtOpen, scopeAtOpen,
+                place = viewerPlaceAtOpen)
             if (tab == 0 && originalProportions) pendingRatioReturn = plain
             else pendingViewerReturn = plain
             return
@@ -5234,7 +5240,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         if (!viewerReturnGrantLive(readGalleryMediaGrant(context)) ||
             request.grant != grants || request.scope != viewerReturnScope) return
         val plain = PendingViewerReturn(request.source, request.uri, request.route,
-            request.grant, request.scope)
+            request.grant, request.scope, place = viewerPlaceAtOpen)
         if (request.route == 0 && originalProportions) pendingRatioReturn = plain
         else pendingViewerReturn = plain
     }

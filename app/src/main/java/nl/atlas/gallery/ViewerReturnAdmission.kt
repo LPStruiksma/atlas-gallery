@@ -38,7 +38,9 @@ internal class PendingViewerReturn(
      * FLOW-3 (#1605) only: the publication a measured shared-element return was
      * prepared on. -1 for a plain return, which never animates toward a tile.
      */
-    val accessEpoch: Long = -1L
+    val accessEpoch: Long = -1L,
+    /** Visible Pictures tiles at open, carried only on a plain return. */
+    val place: Map<String, Int> = emptyMap()
 )
 
 internal fun viewerReturnMatchesCurrentRoute(

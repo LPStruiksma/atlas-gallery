@@ -10,15 +10,19 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.lifecycle.ViewModelProvider
 import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.awaitWindowSettled
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
 import org.junit.After
@@ -98,12 +102,24 @@ class ViewerReturnAfterLibraryChangeTest {
         ordered[settled]
     }
 
-    /**
-     * Opens the first fixture, scrubs well past the first screen, lets [change]
-     * republish the library under the open viewer, presses Back and checks the
-     * photo [change] returns is on screen in the grid.
-     */
-    private fun journey(name: String, change: (List<MediaRecord>, Int) -> MediaRecord) {
+    @Test fun backKeepsVisibleRowsAfterIncomingImages() {
+        val ordered = orderedFixtures()
+        compose.onNodeWithTag("atlas-timeline-grid").performScrollToIndex(16)
+        compose.awaitWindowSettled()
+        val before = compose.picturesRows(ordered.map { it.id }.toSet())
+        val opened = before.keys.elementAt(before.size / 2)
+        compose.onNode(tileOf(opened), useUnmergedTree = true).performClick()
+        compose.awaitThat("photo open") { compose.exists(hasTestTag("atlas-photo-counter")) }
+        val added = List(12) { android.content.ContentUris.parseId(insertIncomingImage()) }
+        refreshAndAwait { items -> added.all { id -> items.any { it.id == id } } }
+        compose.onNodeWithTag("atlas-back").performClick()
+        compose.awaitThat("Pictures rows after insert, originally $before", 20_000L) {
+            !compose.exists(hasTestTag("atlas-photo-counter")) &&
+                compose.withinOneRow(before)
+        }
+    }
+
+    private fun orderedFixtures(): List<MediaRecord> {
         val vm = vm()
         compose.awaitThat("all VIEW-R1 synthetic photos published", timeoutMs = 90_000L) {
             val publication = vm.publishedInventory.value
@@ -122,7 +138,16 @@ class ViewerReturnAfterLibraryChangeTest {
             12345L
         )
         assertTrue("fixture catalogue has enough distinct items", ordered.size > 24)
+        return ordered
+    }
 
+    /**
+     * Opens the first fixture, scrubs well past the first screen, lets [change]
+     * republish the library under the open viewer, presses Back and checks the
+     * photo [change] returns is on screen in the grid.
+     */
+    private fun journey(name: String, change: (List<MediaRecord>, Int) -> MediaRecord) {
+        val ordered = orderedFixtures()
         // Open the first tile, then scrub well beyond the initial viewport.
         compose.onNode(tileOf(ordered.first().id), useUnmergedTree = true).performClick()
         compose.waitUntil(20_000L) {
@@ -329,3 +354,26 @@ class ViewerReturnAfterLibraryChangeTest {
         const val PREFIX = "IMG_VIEW_R1_FIXTURE_"
     }
 }
+
+/** Compare the same fully visible photos even when an insert wraps a row. */
+internal fun ComposeTestRule.picturesRows(ids: Set<Long>): Map<Long, Float> =
+    pictureTiles(ids).filter { it.boundsInRoot.height >= it.size.height - 1f }
+        .sortedBy { it.positionInRoot.y }
+        .associate { it.config[SemanticsProperties.TestTag].substringAfterLast('-').toLong() to it.positionInRoot.y }
+        .also { check(it.isNotEmpty()) { "No fully visible Pictures tiles from $ids" } }
+
+internal fun ComposeTestRule.withinOneRow(before: Map<Long, Float>): Boolean {
+    val gap = with(density) { 3.dp.roundToPx() }
+    val shown = pictureTiles(before.keys)
+    return shown.size == before.size && shown.all { tile ->
+        val id = tile.config[SemanticsProperties.TestTag].substringAfterLast('-').toLong()
+        kotlin.math.abs(tile.positionInRoot.y - before.getValue(id)) <= tile.size.height + gap + 1
+    }
+}
+
+private fun ComposeTestRule.pictureTiles(ids: Set<Long>) =
+    onAllNodes(SemanticsMatcher("Pictures tiles") { node ->
+        val tag = node.config.getOrNull(SemanticsProperties.TestTag).orEmpty()
+        tag.startsWith("atlas-timeline-media-") && tag.substringAfterLast('-').toLongOrNull() in ids
+    }, useUnmergedTree = true).fetchSemanticsNodes(atLeastOneRootRequired = false)
+        .filter { it.boundsInRoot.height > 0f }

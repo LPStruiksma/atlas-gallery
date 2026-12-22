@@ -34,6 +34,38 @@ class ViewerTimelineReturnIntegrationTest {
         assertEquals(3, slot)
     }
 
+    @Test fun republishedTimelineKeepsTheSettledTilesHeightAcrossHeaderChanges() {
+        val original = List(8) { media(it, 1728000000000L) }
+        val ended = original[4]
+        val pending = PendingViewerReturn(original, ended.uri, 0, grant, "photos",
+            place = mapOf(original[0].uri to -23, ended.uri to 312))
+        val inserted = media(9, 1728086400000L)
+        for (current in listOf(listOf(inserted) + original, original.drop(1),
+                original.map { if (it.id == 0L) media(0, inserted.takenAtMillis) else it })) {
+            val timeline = index(current)
+            val mediaIndex = requireNotNull(resolveViewerReturnIndexOrNull(
+                pending, current, 0, grant, true, "photos"))
+            val uri = current[mediaIndex].uri
+            val slot = admittedTimelineReturnSlotOrNull(pending, current, 0, true, grant,
+                "photos", uri, mediaIndex, timeline, timeline.slots.size)
+            assertEquals(timeline.entryForMedia(current.indexOf(ended)), slot)
+            assertEquals(-312, pending.timelineScrollOffset(uri, onScreen = true))
+            assertEquals(-312, pending.timelineScrollOffset(uri, onScreen = false))
+        }
+    }
+
+    @Test fun missingTileUsesTheSurvivingNeighboursOwnHeight() {
+        val original = List(5) { media(it, 1728000000000L) }
+        val pending = PendingViewerReturn(original, original[1].uri, 0, grant, "photos",
+            place = mapOf(original[1].uri to 200, original[2].uri to -17))
+        val current = original.drop(2)
+        val found = requireNotNull(resolveViewerReturnIndexOrNull(
+            pending, current, 0, grant, true, "photos"))
+        assertEquals(17, pending.timelineScrollOffset(current[found].uri, onScreen = true))
+        assertEquals(0, pending.timelineScrollOffset(original.last().uri, onScreen = false))
+        assertNull(pending.timelineScrollOffset(original.last().uri, onScreen = true))
+    }
+
     @Test fun staleAndPartiallyMountedTimelineAreRefused() {
         val list = listOf(media(1, 1728000000000L), media(2, 1727913600000L))
         val timeline = index(list)

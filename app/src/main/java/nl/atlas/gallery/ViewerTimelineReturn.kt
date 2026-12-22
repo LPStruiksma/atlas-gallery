@@ -1,6 +1,8 @@
 package nl.atlas.gallery
 
+import androidx.compose.foundation.lazy.grid.LazyGridLayoutInfo
 import nl.atlas.gallery.featuregrid.GridTimelineIndex
+import nl.atlas.gallery.featuregrid.TimelineDisplayedSlots
 import nl.atlas.gallery.featuregrid.TimelineSlot
 
 /**
@@ -32,3 +34,27 @@ internal fun admittedTimelineReturnSlotOrNull(
     if (mountedItemCount != timeline.slots.size) return null
     return slotIndex
 }
+
+/** Save only visible media, keyed independently of date headers and row wrapping. */
+internal fun captureViewerReturnPlace(
+    displayed: TimelineDisplayedSlots?,
+    source: List<MediaRecord>,
+    epoch: Long,
+    layout: LazyGridLayoutInfo
+): Map<String, Int> {
+    if (displayed == null || displayed.source !== source || displayed.catalogueEpoch != epoch ||
+        displayed.timeline.slots.size != layout.totalItemsCount) return emptyMap()
+    return buildMap {
+        for (item in layout.visibleItemsInfo) {
+            val slot = displayed.timeline.slots.getOrNull(item.index) as? TimelineSlot.Media ?: continue
+            if (viewerReturnOverlapsViewport(item.offset.y, item.size.height,
+                    layout.viewportStartOffset, layout.viewportEndOffset)) {
+                put(source[slot.mediaIndex].uri, item.offset.y)
+            }
+        }
+    }
+}
+
+/** A positive scrollToItem offset moves a tile up. Null keeps the current scroll. */
+internal fun PendingViewerReturn.timelineScrollOffset(returnUri: String, onScreen: Boolean): Int? =
+    place[returnUri]?.let { -it } ?: if (onScreen) null else 0

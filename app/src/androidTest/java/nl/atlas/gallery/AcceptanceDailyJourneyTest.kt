@@ -421,17 +421,16 @@ class AcceptanceDailyJourneyTest {
             step(8, "Keep the grid position when a photo arrives in the viewer") {
                 pictures()
                 scrollDown()
-                val mark = checkNotNull(firstTile())
-                val library = ids("%ATLAS-Journey-%")
-                val visible = tiles().filter { it in library }
-                check(visible.isNotEmpty()) { "No synthetic journey tiles in ${tiles()}" }
-                compose.tap(tileMatcher(visible[visible.size / 2]))
+                val before = compose.picturesRows(ids("%ATLAS-Journey-%"))
+                compose.tap(tileMatcher(before.keys.elementAt(before.size / 2)))
                 compose.waitForNode(counter)
                 awaitPublished(insertPhoto())
                 back()
                 compose.awaitThat("Pictures after Back") { compose.exists(gridMatcher) && tiles().isNotEmpty() }
                 compose.awaitWindowSettled()
-                check(firstTile() == mark) { "First tile was $mark before the insert, now ${firstTile()}" }
+                compose.awaitThat("Pictures tiles within one row of $before after the insert") {
+                    compose.withinOneRow(before)
+                }
             }
             step(9, "Favourite a photo without changing the person's photo count") {
                 pictures()
