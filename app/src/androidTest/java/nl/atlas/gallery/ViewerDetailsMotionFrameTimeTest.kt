@@ -137,7 +137,8 @@ class ViewerDetailsMotionFrameTimeTest {
             //    (about 1/4, 1/2, 3/4 open).
             val dragFrames = ArrayList<Double>()
             var midSurface: Int? = null
-            pager.performTouchInput { down(center.copy(y = height * .8f)) }
+            // Above the bottom band: a drag that starts on the filmstrip belongs to the filmstrip.
+            pager.performTouchInput { down(center.copy(y = height * .7f)) }
             frame()
             for (third in 1..3) {
                 recorder.start()

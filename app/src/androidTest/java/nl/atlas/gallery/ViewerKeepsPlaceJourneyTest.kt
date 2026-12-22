@@ -6,9 +6,6 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.testkit.awaitThat
@@ -74,7 +71,7 @@ class ViewerKeepsPlaceJourneyTest {
 
         repeat(2) { step ->
             val before = settledPhotoName()
-            compose.onNodeWithTag("atlas-main-pager").performTouchInput { swipeLeft() }
+            compose.swipeViewerPhoto()
             compose.awaitThat("swipe ${step + 1} settles on another photo") {
                 currentNames().let { it.size == 1 && it.single() != before }
             }

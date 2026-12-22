@@ -171,6 +171,7 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
         compose.awaitThat("cached reopen publishes a fresh A3 before Back") {
             actionSamples(3) > reopenA3Before
         }
+        compose.showViewerFullScreen()
         val a4Before = actionSamples(4)
         val start = counter().substringBefore(" of ").toInt() - 1
         val target = if (start == 0) 1 else start - 1
@@ -300,6 +301,8 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
         compose.mainClock.advanceTimeBy(600L)
         compose.waitForIdle()
         awaitRevealReady()
+        // The pinch below is centred on the screen, where the sheet would be.
+        compose.showViewerFullScreen()
         val startCounter = counter()
         val pager = compose.onNodeWithTag("atlas-main-pager")
 
@@ -423,6 +426,7 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
         compose.onNodeWithTag(openingTag, useUnmergedTree = true).performClick()
         compose.waitForNode(hasTestTag("atlas-photo-counter"))
         assertTrue("Expected isolated dated fixture order", counter() == "1 of $OFFSCREEN_COUNT")
+        compose.showViewerFullScreen()
         compose.onNodeWithTag("atlas-filmstrip").performScrollToIndex(OFFSCREEN_COUNT - 1)
         compose.waitForNode(hasTestTag("atlas-thumbnail-${OFFSCREEN_COUNT - 1}"))
         compose.onNodeWithTag("atlas-thumbnail-${OFFSCREEN_COUNT - 1}").performClick()

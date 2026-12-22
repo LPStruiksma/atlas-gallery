@@ -307,6 +307,7 @@ class Feel1FrameBudgetTest {
         compose.waitForNode(mediaTile())
         compose.onAllNodes(mediaTile())[0].performClick()
         compose.waitForNode(hasTestTag("atlas-photo-counter"))
+        compose.showViewerFullScreen()
         compose.waitForNode(hasTestTag("atlas-filmstrip"))
     }
 

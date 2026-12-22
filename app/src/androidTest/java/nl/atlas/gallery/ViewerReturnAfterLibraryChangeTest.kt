@@ -65,6 +65,7 @@ class ViewerReturnAfterLibraryChangeTest {
     @Test fun backRestoresEndedOnPhotoAfterFavouriteInTheViewer() = journey("viewer Favourite") { ordered, settled ->
         val endedOn = ordered[settled]
         val beforeEpoch = vm().publishedInventory.value.epoch
+        compose.tap(hasTestTag("atlas-viewer-more")) { compose.exists(hasTestTag("atlas-viewer-favourite")) }
         compose.tap(hasTestTag("atlas-viewer-favourite"))
         allowMediaConsentUntil("Favourite") { isFavourite(endedOn.uri) }
         compose.waitUntil(60_000L) {
@@ -129,6 +130,7 @@ class ViewerReturnAfterLibraryChangeTest {
             compose.onAllNodes(hasTestTag("atlas-photo-counter"))
                 .fetchSemanticsNodes().isNotEmpty()
         }
+        compose.showViewerFullScreen()
         val strip = compose.onNodeWithTag("atlas-filmstrip")
         repeat(8) {
             if (viewerIndex() < 20) {

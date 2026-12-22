@@ -111,7 +111,7 @@ class ViewerLightSystemBarsTest {
             assertFalse("navigation icons stay white", controller.isAppearanceLightNavigationBars)
         }
         rule.waitForIdle()
-        assertDarkNavigationPixels("viewer $mode")
+        assertNavigationPixels("viewer $mode", light = false)
         saveUiEvidence("680-viewer-$mode.png")
 
         try {
@@ -139,8 +139,8 @@ class ViewerLightSystemBarsTest {
         // The final-row value can be unplaced before the sheet scrolls.
         // Bring its label into view first; still assert the value itself.
         assertEquals("ATLAS-680", facts.album)
-        // The route opens a partially expanded sheet; expand its viewport
-        // as a user does before scrolling the final value into view.
+        // The sheet covers the lower half; scroll it as a person does
+        // before bringing the final value into view.
         rule.onNodeWithTag("atlas-viewer-details").performTouchInput { swipeUp() }
         rule.waitForIdle()
         rule.onNodeWithText("Album", substring = false).performScrollTo()
@@ -162,7 +162,15 @@ class ViewerLightSystemBarsTest {
         val safeBottom = decor.height - navBottom
         assertTrue("Album value overlaps navigation: album=$albumBottom safe=$safeBottom nav=$navBottom",
             albumBottom <= safeBottom)
-        assertDarkNavigationPixels("details $mode")
+        // #142: the sheet is a page in the theme's own ground, down to the screen's
+        // edge, so a light phone gets a light navigation band with dark icons on it.
+        assertNavigationPixels("details $mode", light = !dark)
+        rule.runOnIdle {
+            val w = requireNotNull(window)
+            val controller = WindowCompat.getInsetsController(w, w.decorView)
+            assertEquals("navigation icons follow the sheet", !dark, controller.isAppearanceLightNavigationBars)
+            assertFalse("status icons stay white over the photo", controller.isAppearanceLightStatusBars)
+        }
         saveUiEvidence("680-details-$mode.png")
 
         rule.runOnIdle { viewerOpen.value = false }
@@ -186,14 +194,15 @@ class ViewerLightSystemBarsTest {
      * one CI shot right after opening the viewer still showed the white
      * gallery (#82, mean 0.977). Poll for up to 5 s; the threshold is unchanged.
      */
-    private fun assertDarkNavigationPixels(phase: String) {
+    private fun assertNavigationPixels(phase: String, light: Boolean) {
         val deadline = android.os.SystemClock.uptimeMillis() + 5_000L
+        fun matches(mean: Double) = if (light) mean > 0.65 else mean < 0.35
         var mean = navigationBandMean(phase)
-        while (mean >= 0.35 && android.os.SystemClock.uptimeMillis() < deadline) {
+        while (!matches(mean) && android.os.SystemClock.uptimeMillis() < deadline) {
             Thread.sleep(250L)
             mean = navigationBandMean(phase)
         }
-        assertTrue("$phase: navigation area is light (mean $mean)", mean < 0.35)
+        assertTrue("$phase: navigation area is ${if (light) "dark" else "light"} (mean $mean)", matches(mean))
     }
 
     private fun navigationBandMean(phase: String): Double {

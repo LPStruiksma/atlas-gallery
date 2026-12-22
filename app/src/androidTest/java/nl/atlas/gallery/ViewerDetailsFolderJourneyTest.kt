@@ -75,9 +75,7 @@ abstract class ViewerDetailsFolderJourney(private val dark: Boolean, private val
         compose.onNodeWithTag("atlas-timeline-media-${a[0]}").performClick()
 
         // 1. The original viewer, then its Details with the Path row's folder target.
-        shown("viewer", hasTestTag("atlas-viewer-details-open"))
-        compose.onNodeWithTag("atlas-viewer-details-open").performClick()
-        shown("Details", hasTestTag("atlas-viewer-details"))
+        compose.openViewerDetails()
         val open = compose.onNodeWithTag("atlas-details-open-folder").performScrollTo()
             .assertIsDisplayed().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
         val root = compose.onRoot().getUnclippedBoundsInRoot()
@@ -128,11 +126,12 @@ abstract class ViewerDetailsFolderJourney(private val dark: Boolean, private val
         shown("Details of the original photo",
             hasTestTag("atlas-details-value-Name") and hasText(fixtures.nameOf(a[0])))
 
-        back()
-        gone("Details", hasTestTag("atlas-viewer-details"))
-        shown("original viewer kept", hasTestTag("atlas-viewer-details-open"))
+        // #142: the sheet is part of the viewer, so the last Back closes both.
         assertTrue("The original viewer must still be open",
             compose.exists(hasTestTag("atlas-viewer")))
+        back()
+        gone("viewer", hasTestTag("atlas-viewer"))
+        shown("Pictures at the photo it left", hasTestTag("atlas-timeline-media-${a[0]}"))
     }
 
     /**
@@ -147,9 +146,7 @@ abstract class ViewerDetailsFolderJourney(private val dark: Boolean, private val
         compose.onNodeWithTag("atlas-timeline-grid")
             .performScrollToNode(hasTestTag("atlas-timeline-media-${a[0]}"))
         compose.onNodeWithTag("atlas-timeline-media-${a[0]}").performClick()
-        shown("viewer", hasTestTag("atlas-viewer-details-open"))
-        compose.onNodeWithTag("atlas-viewer-details-open").performClick()
-        shown("Details", hasTestTag("atlas-viewer-details"))
+        compose.openViewerDetails()
 
         // 1. Date: one quiet chevron, a 48 dp target, opens the day page.
         shown("date chevron", hasTestTag("atlas-details-open-day"))
@@ -193,10 +190,10 @@ abstract class ViewerDetailsFolderJourney(private val dark: Boolean, private val
         shown("Details after Back", hasTestTag("atlas-viewer-details"))
         shown("still the original photo",
             hasTestTag("atlas-details-value-Name") and hasText(fixtures.nameOf(a[0])))
-        back()
-        gone("Details", hasTestTag("atlas-viewer-details"))
         assertTrue("The original viewer must still be open",
             compose.exists(hasTestTag("atlas-viewer")))
+        back()
+        gone("viewer", hasTestTag("atlas-viewer"))
     }
 
     private fun back() {
