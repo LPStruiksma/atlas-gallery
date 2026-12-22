@@ -234,6 +234,7 @@ import nl.atlas.gallery.featureorganization.SelectionMoreAction
 import nl.atlas.gallery.featureorganization.HiddenUndoMessages
 import nl.atlas.gallery.featureorganization.HiddenUndoSnackbarHost
 import nl.atlas.gallery.featureorganization.OneMessageLane
+import nl.atlas.gallery.featureorganization.ResultsGiveWayToTheirRows
 import nl.atlas.gallery.featureorganization.SELECTION_ADD_TO_ALBUM_TAG
 import nl.atlas.gallery.featureorganization.SELECTION_REMOVE_FROM_PERSON_TAG
 import nl.atlas.gallery.featureorganization.SELECTION_REMOVE_FROM_ALBUM_TAG
@@ -4023,7 +4024,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             val trashed = withContext(Dispatchers.IO) {
                 TrashRepository(context).states(uris).filterValues { it == TrashRowState.TRASHED }.keys.toList()
             }
-            host?.show(text, action = if (trashed.isEmpty()) null else
+            host?.show(text, movedToTrash = true, action = if (trashed.isEmpty()) null else
                 SelectionResultAction("Undo", "atlas-trash-undo") { undoTrash(trashed, inViewer) })
         }
     }
@@ -4448,7 +4449,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             val changedRecords = changed.mapNotNull { byKey[it] }
             val what = if (changed.size == 1) (if (changedRecords.first().isVideo) "Video" else "Photo")
                 else "${changed.size} items"
-            hiddenResults.show(what + if (hide) " hidden" else " unhidden") {
+            hiddenResults.show(what + if (hide) " hidden" else " unhidden", hidItems = hide) {
                 atlasScope.launch {
                     val now = hiddenKeys ?: return@launch
                     val keep = HiddenMedia.stillUndoable(now, changed, hide).toSet()
@@ -7266,6 +7267,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         )
                     }
                     tab == 1 && collectionsLandingOpen -> {
+                        ResultsGiveWayToTheirRows(selectionResults, hiddenResults)
                         val renderedPeople = people
                         val renderedPublication = publishedGallery
                         val renderedGrant = grants
@@ -7426,6 +7428,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         }
                     }
                     tab == 1 -> Column(Modifier.fillMaxSize()) {
+                        ResultsGiveWayToTheirRows(selectionResults, hiddenResults)
                         AtlasCollectionsSections(AtlasCollectionsSection.ALBUMS, onSelectCollectionsSection)
                         // #1855: empty folders have no photos or videos, so only All lists them.
                         val albums = if (albumMediaFilter == AlbumMediaFilter.ALL)
