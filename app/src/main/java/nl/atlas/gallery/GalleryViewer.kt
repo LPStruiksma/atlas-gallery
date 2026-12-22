@@ -3312,25 +3312,22 @@ private fun createAndroidViewerVideoPlayerHost(
     timingProbe: ViewerVideoTimingProbe? = null
 ): ViewerVideoPlayerHost<ExoPlayer> = ViewerVideoPlayerHost(
     createPlayer = {
-        android.os.Trace.beginSection("atlas_video_player_create")
         try {
-            ExoPlayer.Builder(appContext)
-                .setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
-                .setHandleAudioBecomingNoisy(true)
-                .build()
+            nl.atlas.gallery.featureperf.AppTraceSpans.section("atlas_video_player_create") {
+                ExoPlayer.Builder(appContext)
+                    .setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
+                    .setHandleAudioBecomingNoisy(true)
+                    .build()
+            }
         } finally {
-            android.os.Trace.endSection()
             timingProbe?.playerCreateCount?.incrementAndGet()
         }
     },
     loadMedia = { player, uri, startPositionMs ->
-        android.os.Trace.beginSection("atlas_video_player_swap")
-        try {
+        nl.atlas.gallery.featureperf.AppTraceSpans.section("atlas_video_player_swap") {
             player.playWhenReady = false
             player.setMediaItem(MediaItem.fromUri(Uri.parse(uri)), startPositionMs.coerceAtLeast(0L))
             player.prepare()
-        } finally {
-            android.os.Trace.endSection()
         }
     },
     pausePlayer = { player -> player.pause() },
@@ -3583,22 +3580,16 @@ internal fun createAndroidSeekPreviewSession(
     timingProbe: ViewerVideoTimingProbe? = null,
     allocate: () -> MediaMetadataRetriever = { MediaMetadataRetriever() },
     initialize: (MediaMetadataRetriever) -> Unit = { retriever ->
-        android.os.Trace.beginSection("atlas_video_seek_open")
-        try {
+        nl.atlas.gallery.featureperf.AppTraceSpans.section("atlas_video_seek_open") {
             retriever.setDataSource(context, Uri.parse(uri))
-        } finally {
-            android.os.Trace.endSection()
         }
     },
     decode: (MediaMetadataRetriever, Long) -> Bitmap? = { retriever, timeMs ->
-        android.os.Trace.beginSection("atlas_video_seek_frame")
-        try {
+        nl.atlas.gallery.featureperf.AppTraceSpans.section("atlas_video_seek_frame") {
             retriever.getScaledFrameAtTime(
                 timeMs.coerceAtMost(Long.MAX_VALUE / 1_000L) * 1_000L,
                 MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 240, 135
             )
-        } finally {
-            android.os.Trace.endSection()
         }
     },
     close: (MediaMetadataRetriever) -> Unit = { retriever -> retriever.release() },

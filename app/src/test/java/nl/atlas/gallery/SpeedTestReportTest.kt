@@ -107,9 +107,10 @@ class SpeedTestReportTest {
     }
 
     @Test fun everyStepHasAStableIdAndLabel() {
-        // the five FEEL-1 smoothness journeys, then 12 timed steps (#1861) and two scene steps (#2156).
-        assertEquals(19, SpeedTestSteps.labels.size)
-        assertEquals("Reload photo library (full scan reusing objects; not the app's refresh)",
+        // the five FEEL-1 journeys and three v4 screens, then 12 timed steps (#1861), two scene steps,
+        // the app's refresh, Find similar and the first video frame (#2156).
+        assertEquals(25, SpeedTestSteps.labels.size)
+        assertEquals("Load with previous inventory (full scan)",
             SpeedTestSteps.labels.getValue(SpeedTestSteps.INCREMENTAL_RELOAD))
         SpeedTestSteps.labels.forEach { (id, label) ->
             assertTrue(id, id.matches(Regex("[a-z_]+")))

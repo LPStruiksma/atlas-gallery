@@ -234,7 +234,10 @@ internal fun NativePersonAlbumRoute(
     /** The grid's own identity; stable across library changes when the page is kept. */
     gridEpoch: Long = catalogueEpoch,
     /** The person is gone (or People is off); by default the page goes Back. */
-    onGone: () -> Unit = onBack
+    onGone: () -> Unit = onBack,
+    /** VIEW-R1 (review on #1840): the viewer closed on a photo opened from this album. */
+    returnTarget: NativePersonViewerReturn? = null,
+    onReturnApplied: (NativePersonViewerReturn) -> Unit = {}
 ) {
     val version by host.changes.collectAsState()
     val close by rememberUpdatedState(onGone)
@@ -265,6 +268,9 @@ internal fun NativePersonAlbumRoute(
     }
 
     val faces = facts?.faces
+    // VIEW-R1: which published catalogue [resolved] was selected from, so a
+    // viewer return waits for this publication's projection, not the last one.
+    var resolvedFrom by remember { mutableStateOf<List<MediaRecord>?>(null) }
     val resolved by produceState<PersonPageMedia?>(null, CatalogSourceKey(sorted),
         galleryGrant, request, ReviewReferenceKey(state)) {
         val before = value.takeIf { keepWhileRefreshing && galleryGrant != null }
@@ -273,15 +279,17 @@ internal fun NativePersonAlbumRoute(
             before.stillIn(sorted) { worker.ensureActive() }
         }
         if (faces == null) return@produceState
+        val source = sorted
         val found = host.readWhenPeopleFollows(keepWaiting = keepWhileRefreshing && galleryGrant != null) {
             host.personPageFaces(galleryGrant, faces)
         }
         value = if (found == null) PersonPageMedia(emptyList(), emptyMap())
         else withContext(Dispatchers.Default) {
             val worker = currentCoroutineContext()
-            PersonPageMedia(selectPersonPageMedia(sorted, found.keys) { worker.ensureActive() }
+            PersonPageMedia(selectPersonPageMedia(source, found.keys) { worker.ensureActive() }
                 .sameOr(before?.items), found)
         }
+        resolvedFrom = source
     }
     // PERF (#119): a named person's photos straight from the per-person index
     // (one indexed read, each photo resolved through the live grant, no
@@ -634,6 +642,11 @@ internal fun NativePersonAlbumRoute(
             sortPrefs.writeMediaSort(sortPrefix, chosen)
         },
         onShuffle = { sortSeed++ },
+        // VIEW-R1: restore only against the projection of the current publication.
+        returnTarget = returnTarget?.takeIf {
+            media != null && resolvedFrom === sorted && orderedMedia != null
+        },
+        onReturnApplied = onReturnApplied,
         dialog = dialog,
         onDialog = { dialog = it },
         nameDialog = {

@@ -11,7 +11,9 @@ import nl.atlas.gallery.featureperf.FrameStats
  */
 internal object SpeedTestReport {
     // v3: on-screen steps first, published membership instead of a forced in-memory rebuild.
-    // v4: scene search steps, background note, start/end conditions, frame cadence and janky stages (#2156).
+    // v4: scene search steps, background note, start/end conditions, frame cadence and janky stages (#2156);
+    // then library refresh, Find similar, first video frame, People/person/Stories journeys,
+    // per-round context, display mode, janky-frame app sections and the heap peak breakdown.
     const val VERSION = 4
     const val HEADER = "ATLAS speed test v$VERSION (numbers only)"
 
@@ -32,7 +34,11 @@ internal object SpeedTestReport {
         /** What the numbers alone don't say about how the step ran. */
         val note: String? = null,
         /** The full trace of a discarded scan, even if its replacement succeeded. */
-        val retried: String? = null
+        val retried: String? = null,
+        /** SPEED-TEST-4 (#2156): what ran beside each successful round, in round order (fixed words and numbers). */
+        val roundContexts: List<String> = emptyList(),
+        /** The whole record of the first time a fast path was refused and its fallback ran instead. */
+        val fallback: String? = null
     ) {
         /** Skipped steps keep their reason only; a measured step gains what ran beside it. */
         fun withBackground(before: String, after: String): Result =
@@ -82,6 +88,49 @@ internal object SpeedTestReport {
     fun backgroundNote(before: String, after: String): String =
         if (before == after) "background: $before" else "background: $before, then $after"
 
+    /**
+     * SPEED-TEST-4 (#2156): the rounds' context, runs of equal context merged,
+     * e.g. `rounds 1-2: people RUNNING (visual), thermal 0, charging; round 3: people ENQUEUED (idle), thermal 1, charging`.
+     */
+    fun perRound(contexts: List<String>): String? {
+        if (contexts.isEmpty()) return null
+        if (contexts.distinct().size == 1) return "each round: ${contexts.first()}"
+        val parts = ArrayList<String>()
+        var start = 0
+        for (i in 1..contexts.size) {
+            if (i == contexts.size || contexts[i] != contexts[start]) {
+                parts += (if (i - start == 1) "round ${start + 1}" else "rounds ${start + 1}-$i") + ": " + contexts[start]
+                start = i
+            }
+        }
+        return parts.joinToString("; ")
+    }
+
+    /** One part of the heap at the run's peak sample: measured bytes, or why there is no number. */
+    data class HeapPart(val label: String, val bytes: Long?, val how: String)
+
+    /** The run's highest Java heap sample and the named stores read at that same moment. */
+    data class HeapPeak(val step: String, val usedBytes: Long, val maxBytes: Long, val nativeBytes: Long?,
+                        val parts: List<HeapPart>)
+
+    private fun mb(bytes: Long) = if (bytes in 0 until 1024L * 1024L)
+        String.format(Locale.US, "%.0f KB", bytes / 1024.0)
+        else String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+
+    /**
+     * e.g. `62 % of maximum (318.0 MB of 512.0 MB) after people_status · native 41.0 MB ·
+     * thumbnails 96.2 MB (measured) · inventory no number (…)`.
+     */
+    fun heapPeak(p: HeapPeak): String = buildString {
+        append(if (p.maxBytes > 0) "${Math.round(100.0 * p.usedBytes / p.maxBytes)} % of maximum " else "")
+        append("(").append(mb(p.usedBytes)).append(" of ").append(mb(p.maxBytes)).append(") after ").append(p.step)
+        p.nativeBytes?.let { append(" · native ").append(mb(it)) }
+        p.parts.forEach { part ->
+            append(" · ").append(part.label).append(' ')
+            append(part.bytes?.let { "${mb(it)} (${part.how})" } ?: "no number (${part.how})")
+        }
+    }
+
     /** One line per step. Only successful rounds contribute timings and item counts. */
     fun line(r: Result): String {
         val head = "${r.id} · ${r.label}: "
@@ -95,6 +144,7 @@ internal object SpeedTestReport {
             r.items?.let { append(" · ").append(it).append(" items") }
         }
         return head + body + (r.note?.let { " · $it" } ?: "") +
+            (perRound(r.roundContexts)?.let { " · $it" } ?: "") +
             (if (r.retried != null) " · retried after a library change (see Problems)" else "") +
             (if (r.missed > 0) " · ${r.missed} not read (see Problems)" else "") +
             (r.failed?.let { " · stopped: " + it.lineSequence().first() + " (see Problems)" } ?: "")
@@ -104,6 +154,7 @@ internal object SpeedTestReport {
     fun problems(results: List<Result>): String? {
         val parts = results.flatMap { r ->
             listOfNotNull(r.retried?.let { "${r.id} discarded scan before retry:\n${it.trimEnd()}" },
+                r.fallback?.let { "${r.id} first fallback:\n${it.trimEnd()}" },
                 r.failed?.let { "${r.id} stopped:\n${it.trimEnd()}" },
                 r.firstMiss?.let { "${r.id} first of ${r.missed} not read:\n${it.trimEnd()}" })
         }
@@ -160,9 +211,18 @@ internal object SpeedTestSteps {
     const val FEEL_VIEWER_SWIPE = FrameBudgetJourneys.VIEWER_SWIPE
     const val FEEL_DETAILS = FrameBudgetJourneys.DETAILS
     const val FEEL_FILMSTRIP = FrameBudgetJourneys.FILMSTRIP
+    const val FEEL_PEOPLE_TAB = FrameBudgetJourneys.PEOPLE_TAB
+    const val FEEL_PERSON_PAGE = FrameBudgetJourneys.PERSON_PAGE
+    const val FEEL_STORIES = FrameBudgetJourneys.STORIES
+    // The rest of SPEED-TEST-4 (#2156).
+    const val LIBRARY_REFRESH = "library_refresh"
+    const val FIND_SIMILAR = "find_similar"
+    const val VIDEO_FIRST_FRAME = "video_first_frame"
 
     val peopleSteps = setOf(PEOPLE_READY, PEOPLE_STATUS, PEOPLE_MEMBERSHIP, PERSON_OPEN, PHOTO_PEOPLE, SWAP_REFS)
-    val feelSteps = listOf(FEEL_GRID_FLING, FEEL_GRID_PINCH, FEEL_VIEWER_SWIPE, FEEL_DETAILS, FEEL_FILMSTRIP)
+    /** The original five FEEL-1 journeys first, unchanged, then the v4 screens. */
+    val feelSteps = listOf(FEEL_GRID_FLING, FEEL_GRID_PINCH, FEEL_VIEWER_SWIPE, FEEL_DETAILS, FEEL_FILMSTRIP,
+        FEEL_PEOPLE_TAB, FEEL_PERSON_PAGE, FEEL_STORIES)
 
     val labels = linkedMapOf(
         FEEL_GRID_FLING to "Smoothness: fling the Pictures grid",
@@ -170,8 +230,12 @@ internal object SpeedTestSteps {
         FEEL_VIEWER_SWIPE to "Smoothness: swipe to the next 10 photos",
         FEEL_DETAILS to "Smoothness: open and close photo details",
         FEEL_FILMSTRIP to "Smoothness: scrub the viewer filmstrip",
+        FEEL_PEOPLE_TAB to "Smoothness: open People",
+        FEEL_PERSON_PAGE to "Smoothness: scroll the first person's page",
+        FEEL_STORIES to "Smoothness: open Stories",
         LIBRARY to "Read photo library (cold full scan)",
-        INCREMENTAL_RELOAD to "Reload photo library (full scan reusing objects; not the app's refresh)",
+        INCREMENTAL_RELOAD to "Load with previous inventory (full scan)",
+        LIBRARY_REFRESH to "Refresh photo library (the app's generation delta)",
         SEARCH to "Search a year over all photos",
         THUMBS to "Make 30 thumbnails",
         FULL_PHOTO to "Open 3 photos at full size",
@@ -183,6 +247,8 @@ internal object SpeedTestSteps {
         SWAP_REFS to "Swap person: find a person's photos",
         FACE_FIND to "Find faces in 3 photos",
         SCENE_COLD to "Scene search: first query (text model loads)",
-        SCENE_WARM to "Scene search: next queries (text model loaded)"
+        SCENE_WARM to "Scene search: next queries (text model loaded)",
+        FIND_SIMILAR to "Find similar to one photo",
+        VIDEO_FIRST_FRAME to "Open one video to its first frame"
     )
 }
