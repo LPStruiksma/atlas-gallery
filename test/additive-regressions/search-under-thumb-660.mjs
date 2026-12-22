@@ -37,13 +37,16 @@ test('opens focused with the keyboard and grows from the sphere in 200 ms', () =
 });
 
 test('Back after the keyboard closes the bar as FIND-5 does; route changes close it', () => {
-  assert.match(bottom, /BackHandler\(enabled = state\.open\) \{ state\.dismiss\(\) \}/);
+  // An open photo keeps Back: the filtered screen is mounted under it before it closes.
+  assert.match(bottom, /BackHandler\(enabled = state\.open && !state\.covered\) \{ state\.dismiss\(\) \}/);
+  assert.match(bottom, /BackHandler\(enabled = state\.isActive\(entry\) && !state\.covered\) \{ state\.dismiss\(\) \}/);
+  assert.match(host, /state\.covered = photoOpen/);
   assert.match(bottom, /entry\?\.onDismiss\?\.invoke\(\)/);
   assert.match(bottom, /entry\.onDismiss = onClose/);
   assert.match(search, /AtlasBottomSearchRegistration\([\s\S]*?onClose = close,/);
   // Another page or another photo grant resets the query too; the selection bar only hides the bar.
   assert.match(host, /val place = page to grants[\s\S]*?LaunchedEffect\(place\)[\s\S]*?state\.dismissForRoute\(\)/);
-  assert.match(activity, /rememberBottomSearch\(vm\.rotation,\s*"\$overviewRoute:\$\{navigation\.depth\}:\$\{navigation\.current\.page\}:\$trashOpen", grants\)/);
+  assert.match(activity, /rememberBottomSearch\(vm\.rotation,\s*"\$overviewRoute:\$\{navigation\.depth\}:\$\{navigation\.current\.page\}:\$trashOpen:\$\{storyPlayback\.route\?\.storyKey\}",\s*grants, photoOpen = viewerUri != null\)/);
   // A rotation keeps the text (ROT-1), so it keeps the bar that shows it.
   assert.match(host, /AtlasBottomSearchState\(reopen = rotation\.bottomSearchOpen\)/);
 });
@@ -51,13 +54,13 @@ test('Back after the keyboard closes the bar as FIND-5 does; route changes close
 test('Whole library keeps main\'s handoff and the no-results state offers it', () => {
   // The header handoff is unchanged: clear person/album/query, open tab 3.
   assert.match(activity, /requested == AtlasSearchScope\.LIBRARY[\s\S]*?overviewQuery = ""[\s\S]*?tab = 3/);
-  assert.match(activity, /barNoMatchText = if \(scopedActive && !scopedPending && visible\.isEmpty\(\)\)\s*"No pictures match/);
+  assert.match(activity, /barNoMatchText = steadyNoMatchText\(if \(scopedActive && !scopedPending && visible\.isEmpty\(\)\)\s*"No pictures match/);
   assert.match(bottom, /onClick = \{ onScope\(AtlasSearchScope\.LIBRARY\) \}/);
 });
 
 test('every brief state is declared as S24+ evidence', () => {
   for (const mode of ['light', 'dark']) {
-    for (const state of ['collapsed', 'keyboard', 'results', 'selection', 'back1', 'back2', 'history',
+    for (const state of ['collapsed', 'keyboard', 'results', 'after-photo', 'selection', 'back1', 'back2', 'history',
       'no-results', 'whole-library', 'collections', 'album', 'keyboard-font200', 'no-results-font200']) {
       assert.match(declared, new RegExp(`^l7-660-${state}-${mode}$`, 'm'));
     }

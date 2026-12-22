@@ -3354,7 +3354,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     // BRAND-L7 (#660): above every early return below, so the open bar outlives them.
     val bottomSearch = rememberBottomSearch(vm.rotation,
-        "$overviewRoute:${navigation.depth}:${navigation.current.page}:$trashOpen", grants)
+        "$overviewRoute:${navigation.depth}:${navigation.current.page}:$trashOpen:${storyPlayback.route?.storyKey}",
+        grants, photoOpen = viewerUri != null)
     // Read in the composition body (not inside the SideEffect) so typing recomposes this scope
     // and the mirror below sees every change.
     val mirroredQuery = overviewQuery
@@ -6661,8 +6662,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             query = overviewQuery,
                             onQueryChange = { searchRestore = null; overviewQuery = it },
                             selectedScope = overviewScope,
-                            barNoMatchText = if (scopedActive && !scopedPending && visible.isEmpty())
-                                "No pictures match “${overviewQuery.trim()}”" else null,
+                            barNoMatchText = steadyNoMatchText(if (scopedActive && !scopedPending && visible.isEmpty())
+                                "No pictures match “${overviewQuery.trim()}”" else null, pending = scopedActive && scopedPending),
                             historyScope = when {
                                 personFilter != null -> SearchHistoryScope.PERSON
                                 album != null -> SearchHistoryScope.ALBUM

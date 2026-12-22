@@ -5,6 +5,7 @@
 l7-660-collapsed-light
 l7-660-keyboard-light
 l7-660-results-light
+l7-660-after-photo-light
 l7-660-selection-light
 l7-660-back1-light
 l7-660-back2-light
@@ -16,6 +17,7 @@ l7-660-album-light
 l7-660-collapsed-dark
 l7-660-keyboard-dark
 l7-660-results-dark
+l7-660-after-photo-dark
 l7-660-selection-dark
 l7-660-back1-dark
 l7-660-back2-dark
