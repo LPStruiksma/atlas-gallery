@@ -1,6 +1,10 @@
 package nl.atlas.gallery
 
+import android.content.ContentValues
+import android.graphics.Bitmap
 import android.net.Uri
+import android.provider.MediaStore
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -17,6 +21,7 @@ import androidx.lifecycle.ViewModelProvider
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -25,9 +30,11 @@ import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 
 /**
- * VIEW-R1 (#1184): a synthetic MediaStore deletion republishes the Photos
- * catalogue while a full-screen viewer is open. Back must restore the photo
- * the user ended on at its NEW index, not the pre-open grid position.
+ * VIEW-R1 (#1184): a library change republishes the Photos catalogue while a
+ * full-screen viewer is open: an earlier photo removed, Favourite and Trash
+ * from the viewer itself, and a newer incoming image. Back must restore the
+ * photo the user ended on (after Trash: the one the viewer moved on to) at its
+ * NEW index, on screen, not the pre-open grid position.
  *
  * Only disposable generated PNGs are used. The fixture and the additional
  * deleted row are cleaned up by the fixture rule; no user media is touched.
@@ -44,9 +51,58 @@ class ViewerReturnAfterLibraryChangeTest {
     @get:Rule val chain: RuleChain =
         RuleChain.outerRule(S24DisplayRule()).around(fixtures).around(compose)
 
-    @Test fun backRestoresEndedOnPhotoAfterEarlierMediaIsRemoved() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val vm = ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
+    @Test fun backRestoresEndedOnPhotoAfterEarlierMediaIsRemoved() = journey("earlier removal") { ordered, settled ->
+        // A real provider removal changes the live catalogue/list identity and
+        // its position map while the viewer continues to show its frozen list.
+        val removed = ordered.first()
+        assertTrue("remove a different photo from the one left open", removed.uri != ordered[settled].uri)
+        assertEquals(1, targetContext().contentResolver.delete(Uri.parse(removed.uri), null, null))
+        refreshAndAwait { items -> items.none { it.uri == removed.uri } }
+        ordered[settled]
+    }
+
+    /** The reported reproduction: Favourite in the viewer republishes the catalogue. */
+    @Test fun backRestoresEndedOnPhotoAfterFavouriteInTheViewer() = journey("viewer Favourite") { ordered, settled ->
+        val endedOn = ordered[settled]
+        val beforeEpoch = vm().publishedInventory.value.epoch
+        compose.tap(hasTestTag("atlas-viewer-favourite"))
+        allowMediaConsentUntil("Favourite") { isFavourite(endedOn.uri) }
+        compose.waitUntil(60_000L) {
+            vm().publishedInventory.value.epoch > beforeEpoch && !vm().busy.value
+        }
+        endedOn
+    }
+
+    /**
+     * Viewer Trash replaces the viewer's own list: it moves on to a neighbour.
+     * Back must restore the photo the viewer now shows, in the republished grid.
+     */
+    @Test fun backRestoresTheViewersPhotoAfterViewerTrash() = journey("viewer Trash") { ordered, settled ->
+        val trashed = ordered[settled]
+        compose.tap(hasTestTag("atlas-viewer-trash"))
+        allowMediaConsentUntil("Trash") { isTrashed(trashed.uri) }
+        refreshAndAwait { items -> items.none { it.uri == trashed.uri } }
+        compose.awaitThat("the viewer moved on from the trashed photo", timeoutMs = 20_000L) {
+            compose.exists(hasTestTag("atlas-photo-counter")) &&
+                ordered.filter { it.uri != trashed.uri }.getOrNull(viewerIndex()) != null
+        }
+        ordered.filter { it.uri != trashed.uri }[viewerIndex()]
+    }
+
+    /** A newer incoming image publishes in front of everything and shifts every index. */
+    @Test fun backRestoresEndedOnPhotoAfterAnIncomingImage() = journey("incoming image") { ordered, settled ->
+        val incoming = insertIncomingImage()
+        refreshAndAwait { items -> items.any { it.uri == incoming.toString() } }
+        ordered[settled]
+    }
+
+    /**
+     * Opens the first fixture, scrubs well past the first screen, lets [change]
+     * republish the library under the open viewer, presses Back and checks the
+     * photo [change] returns is on screen in the grid.
+     */
+    private fun journey(name: String, change: (List<MediaRecord>, Int) -> MediaRecord) {
+        val vm = vm()
         compose.awaitThat("all VIEW-R1 synthetic photos published", timeoutMs = 90_000L) {
             val publication = vm.publishedInventory.value
             !publication.fromCache && publication.observedGrant?.images == true &&
@@ -82,23 +138,8 @@ class ViewerReturnAfterLibraryChangeTest {
         }
         val settledIndex = viewerIndex()
         assertTrue("viewer scrub must move beyond the original viewport: $settledIndex", settledIndex >= 12)
-        val endedOn = ordered[settledIndex]
-        val removed = ordered.first()
-        assertTrue("remove a different photo from the one left open", removed.uri != endedOn.uri)
 
-        // A real provider removal changes the live catalogue/list identity and
-        // its position map while the viewer continues to show its frozen list.
-        val beforeEpoch = vm.publishedInventory.value.epoch
-        assertEquals(1, instrumentation.targetContext.contentResolver.delete(
-            Uri.parse(removed.uri), null, null))
-        instrumentation.runOnMainSync { vm.refresh() }
-        compose.waitUntil(60_000L) {
-            val publication = vm.publishedInventory.value
-            publication.epoch > beforeEpoch &&
-                publication.items.none { it.uri == removed.uri } &&
-                publication.items.any { it.uri == endedOn.uri } &&
-                !vm.busy.value
-        }
+        val expected = change(ordered, settledIndex)
         compose.onNodeWithTag("atlas-photo-counter").assertExists()
 
         // Back must resolve the settled URI against the re-published Photos
@@ -110,16 +151,112 @@ class ViewerReturnAfterLibraryChangeTest {
         }
         // Restoration promises visibility, not first-row alignment: the grid
         // retains its scroll offset when the destination is already visible.
-        // Date headers and grid row clamping can also place earlier tiles first.
-        compose.awaitThat("ended-on photo is visibly restored after publication",
-            timeoutMs = 20_000L) {
-            visibleFixtureIds().contains(endedOn.id)
+        try {
+            compose.awaitThat("$name: ended-on photo is on screen after Back", timeoutMs = 20_000L) {
+                visibleFixtureIds().contains(expected.id)
+            }
+        } catch (timeout: AssertionError) {
+            throw AssertionError("$name: photo ${expected.id} must be on screen after Back; " +
+                "on-screen fixture ids=${visibleFixtureIds()}", timeout)
         }
-        assertTrue(
-            "ended-on photo ${endedOn.id} must be visible after Back; " +
-                "visible fixture ids=${visibleFixtureIds()}",
-            visibleFixtureIds().contains(endedOn.id)
-        )
+    }
+
+    private fun targetContext() = InstrumentationRegistry.getInstrumentation().targetContext
+
+    private fun vm() = ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
+
+    private fun refreshAndAwait(published: (List<MediaRecord>) -> Boolean) {
+        val vm = vm()
+        // Viewer Trash may already have republished the catalogue itself.
+        if (!vm.busy.value && published(vm.publishedInventory.value.items)) return
+        val beforeEpoch = vm.publishedInventory.value.epoch
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.refresh() }
+        compose.waitUntil(60_000L) {
+            val publication = vm.publishedInventory.value
+            publication.epoch > beforeEpoch && published(publication.items) && !vm.busy.value
+        }
+    }
+
+    private fun queryFlag(uri: String, column: String): Int? {
+        val args = android.os.Bundle().apply {
+            putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
+        }
+        return targetContext().contentResolver.query(Uri.parse(uri), arrayOf(column), args, null)
+            ?.use { if (it.moveToFirst()) it.getInt(0) else null }
+    }
+
+    private fun isFavourite(uri: String) = queryFlag(uri, MediaStore.MediaColumns.IS_FAVORITE) == 1
+
+    private fun isTrashed(uri: String) = queryFlag(uri, MediaStore.MediaColumns.IS_TRASHED) == 1
+
+    /**
+     * Android owns Favourite and Trash consent (MediaStore.create*Request).
+     * Press its Allow button whenever it shows, until [done] reads true from
+     * MediaStore; an app-owned synthetic row may need no prompt at all.
+     */
+    private fun allowMediaConsentUntil(what: String, done: () -> Boolean) {
+        val automation = interactiveUiAutomation()
+        try {
+            compose.waitUntil(60_000L) {
+                if (done()) return@waitUntil true
+                clearSystemAnrDialogs()
+                val roots = automation.windows.mapNotNull { it.root } +
+                    listOfNotNull(automation.rootInActiveWindow)
+                roots.firstOrNull { it.packageName?.toString()?.startsWith("com.android.providers.media") == true }
+                    ?.let { media -> allowButton(media)?.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
+                false
+            }
+        } catch (timeout: Throwable) {
+            throw AssertionError("$what never reached MediaStore; windows=" +
+                automation.windows.joinToString { "${it.type}:${it.title}" }, timeout)
+        }
+    }
+
+    private fun allowButton(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        fun walk(node: AccessibilityNodeInfo?, depth: Int): AccessibilityNodeInfo? {
+            if (node == null || depth > 30) return null
+            val label = node.text?.toString()?.trim()
+            if (label != null && (label.equals("Allow", true) || label.startsWith("Allow ", true))) {
+                generateSequence(node) { it.parent }.take(4).firstOrNull { it.isClickable }?.let { return it }
+            }
+            return (0 until node.childCount).firstNotNullOfOrNull { walk(node.getChild(it), depth + 1) }
+        }
+        return walk(root, 0)
+    }
+
+    /** A newer invented PNG in the fixture folder; removed after the test. */
+    private fun insertIncomingImage(): Uri {
+        val resolver = targetContext().contentResolver
+        val taken = System.currentTimeMillis()
+        val uri = requireNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, "${PREFIX}INCOMING.png")
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/$FOLDER/")
+                put(MediaStore.Images.Media.DATE_TAKEN, taken)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            })) { "Could not create the incoming synthetic image" }
+        incoming += uri
+        val bitmap = Bitmap.createBitmap(120, 90, Bitmap.Config.ARGB_8888)
+        try {
+            bitmap.eraseColor(android.graphics.Color.rgb(40, 160, 90))
+            requireNotNull(resolver.openOutputStream(uri)).use {
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+        } finally {
+            bitmap.recycle()
+        }
+        resolver.update(uri, ContentValues().apply {
+            put(MediaStore.MediaColumns.IS_PENDING, 0)
+            put(MediaStore.Images.Media.DATE_TAKEN, taken)
+        }, null, null)
+        return uri
+    }
+
+    private val incoming = mutableListOf<Uri>()
+
+    @After fun removeIncoming() {
+        incoming.forEach { runCatching { targetContext().contentResolver.delete(it, null, null) } }
     }
 
     // Current main: Date taken is picked in the sort menu; the direction is the
@@ -165,7 +302,11 @@ class ViewerReturnAfterLibraryChangeTest {
                 .map { it.id }.toSet()
         }
         return nodes
-            .filter { it.size.width > 0 && it.size.height > 0 }
+            // Composed is not shown: a prefetched or partly offscreen tile
+            // only counts when its bounds intersect the window.
+            .filter { it.size.width > 0 && it.size.height > 0 && it.boundsInRoot.bottom > 0f &&
+                it.boundsInRoot.top < compose.activity.window.decorView.height &&
+                it.boundsInRoot.right > 0f && it.boundsInRoot.left < compose.activity.window.decorView.width }
             .sortedWith(compareBy({ it.boundsInRoot.top }, { it.boundsInRoot.left }))
             .mapNotNull { node ->
                 val tag = node.config.getOrNull(SemanticsProperties.TestTag).orEmpty()

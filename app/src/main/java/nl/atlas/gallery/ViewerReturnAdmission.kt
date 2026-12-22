@@ -133,3 +133,33 @@ internal fun resolveViewerReturnIndexOrNull(
     val uri = selectedUri ?: return null
     return currentIndexByUri[uri]
 }
+
+
+/**
+ * VIEW-R1 (review on #1840): the viewer was opened from a native person album,
+ * whose ordered list is the page's own projection, never the Photos `visible`
+ * list. Its return restores the album's own grid; it never selects a Photos
+ * route. [source] is the list the viewer paged through, for the neighbour
+ * fallback when the photo the user ended on is gone.
+ */
+internal class NativePersonViewerReturn(val uri: String, val source: List<MediaRecord>)
+
+/**
+ * The media index in [shown] to restore for [request]: the photo the user ended
+ * on, else its nearest surviving neighbour in the order the viewer paged
+ * (at equal distance the later one first), else null (keep the grid where it is).
+ */
+internal fun nativePersonReturnIndex(request: NativePersonViewerReturn, shown: List<MediaRecord>): Int? {
+    val positions = HashMap<String, Int>(shown.size * 2)
+    shown.forEachIndexed { index, media -> positions.putIfAbsent(media.uri, index) }
+    positions[request.uri]?.let { return it }
+    val at = request.source.indexOfFirst { it.uri == request.uri }
+    if (at < 0) return null
+    var step = 1
+    while (at + step < request.source.size || at - step >= 0) {
+        request.source.getOrNull(at + step)?.let { positions[it.uri] }?.let { return it }
+        request.source.getOrNull(at - step)?.let { positions[it.uri] }?.let { return it }
+        step++
+    }
+    return null
+}

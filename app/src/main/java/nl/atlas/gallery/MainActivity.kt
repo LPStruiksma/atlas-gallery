@@ -2796,6 +2796,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var pendingViewerReturn by remember {
         mutableStateOf<PendingViewerReturn?>(null, referentialEqualityPolicy())
     }
+    // VIEW-R1 (review on #1840): a return into a native person album's own grid.
+    var nativePersonReturn by remember { mutableStateOf<NativePersonViewerReturn?>(null) }
     val selectionResults = rememberSaveable(saver = SelectionResultMessages.Saver) { SelectionResultMessages() }
     UserEditFeedbackBinding(selectionResults)
     // Transient SAF consent only; neither URI nor intent is persisted.
@@ -3834,6 +3836,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         lastSettledViewerUri = null
         viewerExitShared = false
         returnPreparation = null
+        nativePersonReturn = null
         returnCommitted = false
         measuredReturnOrigin = null
         committedGestureFrame = null
@@ -5138,6 +5141,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         val scopeAtOpen = viewerReturnScopeAtOpen ?: return
         if (grantAtOpen != grants || scopeAtOpen != viewerReturnScope ||
             !viewerReturnGrantLive(readGalleryMediaGrant(context))) return
+        // A native person album pages its own list: never a Photos route.
+        if (nativePersonAlbum != null && contextItems !== visible) {
+            nativePersonReturn = NativePersonViewerReturn(uri, contextItems)
+            return
+        }
         if (viewerAccessEpoch != publishedGallery.epoch ||
             !grants.hasAny || !publishedGallery.showable(grants) || contextItems !== visible) {
             // VIEW-R1: the catalogue was republished under the viewer. No measured
@@ -7607,6 +7615,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         } else if (nativeAlbum != null) {
                             fun closeNativeAlbum() {
                                 nativePersonAlbum = null
+                                nativePersonReturn = null
                                 if (collectionsLandingOpen) tab = 1
                             }
                             PageBackHandler(pageMotion, enabled = true, preview = true) { closeNativeAlbum() }
@@ -7618,6 +7627,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 sorted = sorted,
                                 gridState = nativePersonGridState,
                                 catalogueEpoch = publishedGallery.epoch,
+                                returnTarget = nativePersonReturn.takeIf { viewerUri == null },
+                                onReturnApplied = { if (nativePersonReturn === it) nativePersonReturn = null },
                                 selectionRotationState = vm.pendingPersonSelectionRotationState,
                                 onBack = ::closeNativeAlbum,
                                 onOpen = { items, record -> openViewer(items, record.uri) },

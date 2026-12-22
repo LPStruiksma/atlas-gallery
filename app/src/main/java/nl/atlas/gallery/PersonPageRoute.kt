@@ -223,7 +223,10 @@ internal fun NativePersonAlbumRoute(
      * above the bottom bar), so "Ada is hidden" stays up on People after the
      * page closes. Null: the page draws the same line itself.
      */
-    messages: SelectionResultMessages? = null
+    messages: SelectionResultMessages? = null,
+    /** VIEW-R1 (review on #1840): the viewer closed on a photo opened from this album. */
+    returnTarget: NativePersonViewerReturn? = null,
+    onReturnApplied: (NativePersonViewerReturn) -> Unit = {}
 ) {
     val version by host.changes.collectAsState()
     val close by rememberUpdatedState(onBack)
@@ -242,16 +245,21 @@ internal fun NativePersonAlbumRoute(
     LaunchedEffect(gone) { if (gone) close() }
 
     val faces = facts?.faces
+    // VIEW-R1: which published catalogue [resolved] was selected from, so a
+    // viewer return waits for this publication's projection, not the last one.
+    var resolvedFrom by remember { mutableStateOf<List<MediaRecord>?>(null) }
     val resolved by produceState<PersonPageMedia?>(null, CatalogSourceKey(sorted),
         galleryGrant, request, ReviewReferenceKey(state)) {
         if (faces == null) return@produceState
+        val source = sorted
         val byUri = withContext(Dispatchers.IO) { host.personPageFaces(galleryGrant, faces) }
         value = if (byUri == null) PersonPageMedia(emptyList(), emptyMap())
         else withContext(Dispatchers.Default) {
             val worker = currentCoroutineContext()
-            PersonPageMedia(selectPersonPageMedia(sorted, byUri.keys) { worker.ensureActive() },
+            PersonPageMedia(selectPersonPageMedia(source, byUri.keys) { worker.ensureActive() },
                 byUri)
         }
+        resolvedFrom = source
     }
     // PERF (#119): a named person's photos straight from the per-person index
     // (one indexed read, each photo resolved through the live grant, no
@@ -596,6 +604,11 @@ internal fun NativePersonAlbumRoute(
             sortPrefs.writeMediaSort(sortPrefix, chosen)
         },
         onShuffle = { sortSeed++ },
+        // VIEW-R1: restore only against the projection of the current publication.
+        returnTarget = returnTarget?.takeIf {
+            media != null && resolvedFrom === sorted && orderedMedia != null
+        },
+        onReturnApplied = onReturnApplied,
         dialog = dialog,
         onDialog = { dialog = it },
         nameDialog = {
