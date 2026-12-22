@@ -28,8 +28,10 @@ import java.io.ByteArrayOutputStream
  * show photos between the header and the navigation pill (grey text and the header do not
  * count). The recordings, the first frame and every blank frame are published as evidence.
  */
-@RunWith(AndroidJUnit4::class)
-class PinchContinuityEvidenceTest {
+// PROBE ONLY (#1840 flake measurement, never merged): the same journey, 12 times.
+@RunWith(org.junit.runners.Parameterized::class)
+class PinchContinuityEvidenceTest(@Suppress("unused") private val iteration: Int) {
+
     private val fixtures = SyntheticHeaderFixtures(
         sizes = listOf(90 to 160, 160 to 90, 240 to 80, 100 to 100, 90 to 120, 160 to 100),
         beforeLaunch = { context ->
@@ -188,7 +190,9 @@ class PinchContinuityEvidenceTest {
         report("rows-to-timeline", toTimeline)
     }
 
-    private companion object {
+    companion object {
+        @JvmStatic @org.junit.runners.Parameterized.Parameters(name = "iteration{0}")
+        fun iterations(): List<Array<Any>> = (1..12).map { arrayOf<Any>(it) }
         const val MIN_PHOTO_PIXELS = 120
         const val STEP_MS = 40L
         const val EVIDENCE_FRAMES = 8
