@@ -21,6 +21,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,7 +55,9 @@ data class SelectionResultMessage(
     /** ORG-2 (#1568): Undo for album changes, which have an exact inverse. Never saved across recreation. */
     val action: SelectionResultAction? = null,
     /** #1854: a second way on from the same result (Undo and Open Trash). */
-    val secondAction: SelectionResultAction? = null
+    val secondAction: SelectionResultAction? = null,
+    /** #2198: a move to Trash. It leaves when a page that lists the Trash row opens. */
+    val movedToTrash: Boolean = false
 )
 
 /** One button on a result. Only offered where the inverse is real and tested. */
@@ -76,12 +79,12 @@ class SelectionResultMessages(private val now: () -> Long = { System.nanoTime() 
             save = { messages ->
                 messages.current?.let { message ->
                     listOf(message.text, message.duration.name, message.generation,
-                        message.shownAtMillis, message.retryMediaLocation)
+                        message.shownAtMillis, message.retryMediaLocation, message.movedToTrash)
                 } ?: emptyList()
             },
             restore = { values ->
                 SelectionResultMessages().apply {
-                    if (values.size == 4 || values.size == 5) {
+                    if (values.size in 4..6) {
                         val text = values[0] as String
                         val duration = SelectionResultDuration.valueOf(values[1] as String)
                         val generation = values[2] as Long
@@ -89,7 +92,8 @@ class SelectionResultMessages(private val now: () -> Long = { System.nanoTime() 
                         if (text.isNotBlank() && generation > 0 && shownAtMillis >= 0) {
                             lastGeneration = generation
                             current = SelectionResultMessage(text, duration, generation,
-                                shownAtMillis, values.getOrNull(4) == true)
+                                shownAtMillis, values.getOrNull(4) == true,
+                                movedToTrash = values.getOrNull(5) == true)
                         }
                     }
                 }
@@ -106,11 +110,12 @@ class SelectionResultMessages(private val now: () -> Long = { System.nanoTime() 
         duration: SelectionResultDuration = SelectionResultDuration.LONG,
         action: SelectionResultAction? = null,
         retryMediaLocation: Boolean = false,
-        secondAction: SelectionResultAction? = null
+        secondAction: SelectionResultAction? = null,
+        movedToTrash: Boolean = false
     ) {
         require(text.isNotBlank()) { "A selection result needs text" }
         current = SelectionResultMessage(text, duration, ++lastGeneration, now(), retryMediaLocation, action,
-            secondAction)
+            secondAction, movedToTrash)
     }
 
     /** Consume only the current warning; stale or duplicate taps do nothing. */
@@ -143,6 +148,23 @@ val SelectionResultMaxWidth = 352.dp
 /** Quiet Frame v3: 22 dp for secondary surfaces. */
 val SelectionResultCornerRadius = 22.dp
 private val SelectionResultSideMargin = 16.dp
+
+/**
+ * #2198: Collections and Albums end in the Hidden and Trash rows, and a result card sits right
+ * on top of them. For its 6 to 8 seconds the card took every tap meant for the row. On a page
+ * with those rows, "Moved to Trash" and "Hidden" therefore leave at once: the items are one tap
+ * away there, with Restore or Unhide. Every other result, and these two on every other page,
+ * keep their full time. Delete folder keeps its card too: it carries its own Open Trash.
+ */
+@Composable
+fun ResultsGiveWayToTheirRows(selection: SelectionResultMessages, hidden: HiddenUndoMessages) {
+    val trashed = selection.current?.takeIf { it.movedToTrash }?.generation
+    val hid = hidden.current?.takeIf { it.hidItems }?.generation
+    SideEffect {
+        trashed?.let(selection::dismiss)
+        hid?.let(hidden::dismiss)
+    }
+}
 
 /** Goes in the app Scaffold's `snackbarHost` slot; draws nothing while there is no result. */
 @Composable
