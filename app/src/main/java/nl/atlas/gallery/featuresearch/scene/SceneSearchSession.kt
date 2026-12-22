@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featurevisual.nls.ScenePhaseTimings
 import nl.atlas.gallery.featurevisual.nls.SceneSearchResult
 import nl.atlas.gallery.featurevisual.nls.SceneTextEncoder
 import nl.atlas.gallery.featurevisual.nls.query.SceneQueryNormalizer
@@ -122,7 +123,9 @@ class SceneSearchSession(
         val request = generation.incrementAndGet()
         mutableState.value = SceneSearchState.Searching(query)
         val outcome = try {
-            withContext(worker) { run(request, query, locale, allowed, limit) }
+            withContext(worker) {
+                ScenePhaseTimings.timed(ScenePhaseTimings.TOTAL) { run(request, query, locale, allowed, limit) }
+            }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             if (generation.get() == request) mutableState.value = SceneSearchState.Idle
             throw cancelled
@@ -172,10 +175,13 @@ class SceneSearchSession(
         val cancelled = { !context.isActive || generation.get() != request }
         // Records by canonical key: the allowed set for ranking and the
         // resolution table back to the gallery's own rows.
-        val byKey = HashMap<String, MediaRecord>(allowed.size * 2)
-        allowed.forEachIndexed { index, record ->
-            if ((index and 1023) == 0 && cancelled()) throw CancellationException("Scene search superseded")
-            port.mediaKey(record)?.let { byKey.putIfAbsent(it, record) }
+        val byKey = ScenePhaseTimings.timed(ScenePhaseTimings.ALLOWED) {
+            HashMap<String, MediaRecord>(allowed.size * 2).also { byKey ->
+                allowed.forEachIndexed { index, record ->
+                    if ((index and 1023) == 0 && cancelled()) throw CancellationException("Scene search superseded")
+                    port.mediaKey(record)?.let { byKey.putIfAbsent(it, record) }
+                }
+            }
         }
         var attempts = 0
         while (true) {

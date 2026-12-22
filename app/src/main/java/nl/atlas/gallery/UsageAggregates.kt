@@ -166,10 +166,10 @@ class UsageLog(
         onBoundary(false)
     }
 
-    /** Serialised export of every retained day, or null when nothing is recorded. */
-    @Synchronized fun exportJson(): String? {
+    /** Serialised export of every retained day from [fromYmd] on, or null when nothing is recorded. */
+    @Synchronized fun exportJson(fromYmd: Int = 0): String? {
         ensureLoaded(); pruneLocked()
-        val nonEmpty = days.values.filter { !it.isEmpty() }.sortedBy { it.ymd }
+        val nonEmpty = days.values.filter { it.ymd >= fromYmd && !it.isEmpty() }.sortedBy { it.ymd }
         if (nonEmpty.isEmpty()) return null
         return UsageExport.toJson(nonEmpty)
     }

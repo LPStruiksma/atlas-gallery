@@ -26,7 +26,9 @@ class MediaStoreFolderRenameStore(
     /** True only with full photo and video access (not "selected photos only"). */
     private val fullAccess: () -> Boolean,
     /** HIDE-1 (#585) hidden keys ("volume/id"); null while unread, which counts as hidden. */
-    private val hiddenKeys: () -> Set<String>?
+    private val hiddenKeys: () -> Set<String>?,
+    /** #1854: Delete folder passes false; rows already in Trash then don't count against it. */
+    private val trashedRowsExclude: Boolean = true
 ) : FolderRenameStore {
     private val resolver: ContentResolver get() = context.contentResolver
 
@@ -49,6 +51,7 @@ class MediaStoreFolderRenameStore(
         )?.use { cursor ->
             while (cursor.moveToNext() && !hidden) {
                 val type = cursor.getInt(2)
+                if (cursor.getInt(0) != 0 && !trashedRowsExclude) continue
                 hidden = cursor.getInt(0) != 0 || cursor.getInt(1) != 0 ||
                     (type != MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE &&
                         type != MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO)
