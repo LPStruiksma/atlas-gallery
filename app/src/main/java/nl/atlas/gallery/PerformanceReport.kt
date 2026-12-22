@@ -70,7 +70,8 @@ internal object PerformanceReport {
     fun gridScroll(p: PerformanceAggregates): List<Row> = listOf(
         metric(p, "grid_scroll_gc_ms", "Grid scroll: blocking GC per scroll", ::ms),
         metric(p, "grid_scroll_tile_ms", "Grid scroll: tile composition per scroll", ::ms),
-        metric(p, "grid_scroll_header_ms", "Grid scroll: date headers per scroll", ::ms)
+        metric(p, "grid_scroll_header_ms", "Grid scroll: date headers per scroll", ::ms),
+        metric(p, "grid_scroll_prefetch_ms", "Grid scroll: preparing photos ahead per scroll", ::ms)
     )
 
     /** SWAP-L1 (#1531): "Swap person: …" rows, in flow order; keys from [PerformanceAggregates.SWAP_KEYS]. */

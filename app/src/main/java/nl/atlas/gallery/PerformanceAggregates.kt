@@ -49,7 +49,7 @@ class PerformanceAggregates(
     private val keys = setOf("cold_start_ms", "warm_resume_ms", "viewer_ms", "grid_frame_ms",
         "grid_frame_over_budget", "grid_frame_budget_ms",
         // PERF-FLING-2 (#2158): per scroll, blocking GC and named frame-path totals.
-        "grid_scroll_gc_ms", "grid_scroll_tile_ms", "grid_scroll_header_ms",
+        "grid_scroll_gc_ms", "grid_scroll_tile_ms", "grid_scroll_header_ms", "grid_scroll_prefetch_ms",
         "face_photos_min", "visual_photos_min", "heap_fraction") +
         (1..22).map { "action_a${it}_ms" } + SWAP_KEYS + ScenePhaseTimings.KEYS
     private class Ring(capacity: Int) {
@@ -356,12 +356,13 @@ internal object PerformanceSession {
 
     /**
      * PERF-FLING-2 (#2158): one finished grid scroll's blocking GC time and the
-     * time its tiles and date headers took to compose. Milliseconds only.
+     * time its tiles and date headers took to compose and its photos ahead took to choose. Milliseconds only.
      */
     fun recordGridScrollCost(cost: nl.atlas.gallery.featureperf.GridScrollCost) {
         cost.blockingGcMs?.let { aggregate.record("grid_scroll_gc_ms", it.toDouble()) }
         if (cost.path.tiles > 0) aggregate.record("grid_scroll_tile_ms", cost.path.tileMs)
         if (cost.path.headers > 0) aggregate.record("grid_scroll_header_ms", cost.path.headerMs)
+        if (cost.path.prefetches > 0) aggregate.record("grid_scroll_prefetch_ms", cost.path.prefetchMs)
     }
 
     /** Only while a grid is actively scrolling; consecutive Compose/Choreographer frames. */
