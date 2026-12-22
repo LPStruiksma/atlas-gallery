@@ -6,6 +6,10 @@ import android.net.Uri
 import android.util.Log
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import java.util.concurrent.atomic.AtomicInteger
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.doubleClick
@@ -90,6 +94,72 @@ class ViewerDoubleTapZoomMotionTest {
         report("reduced", frames, tap)
         assertEquals(2.5f, frames.first().scale, .001f)
         assertTrue(frames.all { it == frames.first() })
+    }
+
+    @Test fun thirtyStepPinchOnlyRecomposesViewerAtZoomBoundary() = withAnimatorScale("0") {
+        val photo = syntheticPhoto()
+        val photos = listOf(photo)
+        val count = AtomicInteger()
+        val legacy = mutableStateOf(true)
+        rule.setContent {
+            MaterialTheme {
+                val observeRaw = legacy.value
+                val probe = remember(observeRaw) {
+                    ViewerBodyRecompositionProbe(observeRaw) { count.incrementAndGet() }
+                }
+                CompositionLocalProvider(
+                    LocalViewerZoomPoseProbe provides true,
+                    LocalViewerBodyRecompositionProbe provides probe
+                ) {
+                    key(observeRaw) { GalleryViewer(photos, photo.uri, onBack = {}) }
+                }
+            }
+        }
+
+        fun measure(): Int {
+            rule.waitUntil(10_000) {
+                rule.onAllNodes(SemanticsMatcher.expectValue(ViewerPhotoDecodedKey, true))
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.waitForIdle()
+            // Warm the first-zoom tile path before counting pinch-only work.
+            repeat(2) {
+                rule.onNode(hasPose).performTouchInput { doubleClick(center) }
+                rule.waitForIdle()
+            }
+            assertEquals(1f, pose().scale, .001f)
+            val radius = rule.onNode(hasPose).fetchSemanticsNode().size.width * .10f
+            rule.runOnIdle { count.set(0) }
+            val photoNode = rule.onNode(hasPose)
+            photoNode.performTouchInput {
+                down(0, center - Offset(radius, 0f))
+                down(1, center + Offset(radius, 0f))
+            }
+            for (step in 1..30) {
+                val fraction = if (step <= 15) step / 15f else (30 - step) / 15f
+                val distance = radius * (1f + fraction)
+                photoNode.performTouchInput {
+                    updatePointerTo(0, center - Offset(distance, 0f))
+                    updatePointerTo(1, center + Offset(distance, 0f))
+                    move()
+                }
+                // Dispatch and settle each step independently: a batched pinch
+                // could coalesce many invalidations and hide the regression.
+                rule.waitForIdle()
+                if (step == 15) assertTrue("pinch did not magnify", pose().scale > 1.5f)
+            }
+            photoNode.performTouchInput { up(1); up(0) }
+            rule.waitForIdle()
+            assertEquals(1f, pose().scale, .01f)
+            return count.get()
+        }
+
+        val before = measure()
+        rule.runOnIdle { legacy.value = false }
+        val after = measure()
+        Log.i("ATLAS_PERF_VIEW5", "30-step pinch: legacy raw-scale read=$before, candidate=$after")
+        assertTrue("baseline did not exercise per-step recomposition: $before", before > 2)
+        assertTrue("viewer body recomposed beyond the two threshold crossings: $after (baseline=$before)", after <= 2)
     }
 
     private fun open() {

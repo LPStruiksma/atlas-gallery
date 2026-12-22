@@ -1,0 +1,9 @@
+# FLOW-6 (#715): viewer image arrival frame strips. ViewerImageArrivalEvidenceTest opens synthetic photos from a
+# warmed grid tile on the paused clock (every frame through the 2400 px fade) and a synthetic video (screenshots
+# around the poster dissolve). Each sheet: frames cropped to the photo's Fit bounds, labelled with time and brightness.
+flow6-715-photo-landscape-light
+flow6-715-photo-panorama-light
+flow6-715-photo-landscape-dark
+flow6-715-photo-panorama-dark
+flow6-715-video-dark
+flow6-715-photo-landscape-reduced

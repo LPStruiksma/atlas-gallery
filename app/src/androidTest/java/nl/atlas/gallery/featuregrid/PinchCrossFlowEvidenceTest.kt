@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.ComposeTestRule
@@ -44,6 +45,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.S24DisplayRule
 import nl.atlas.gallery.benchmark.BenchmarkReport
+import nl.atlas.gallery.featuremedia.MicroThumbnails
 import nl.atlas.gallery.saveUiEvidence
 import nl.atlas.gallery.testkit.advanceVirtualTime
 import nl.atlas.gallery.testkit.awaitScreenStill
@@ -53,6 +55,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -75,6 +78,18 @@ class PinchCrossFlowEvidenceTest {
     private val compose = createAndroidComposeRule<ComponentActivity>()
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(compose)
+
+    /**
+     * #2144: the handover frames assume the micro-thumbnail tier is on, as it
+     * is with full media access. That tier is process-wide state, and a test
+     * that ran earlier in the same shard process may have switched it off
+     * (PerfGrid3FlingRecompositionAndroidTest's cleanup does): the light run
+     * then logged `micro=false ... no_room=86` and a 57.1 handover diff.
+     * Set it here so the result never depends on shard order.
+     */
+    @Before fun microThumbnailsOn() {
+        MicroThumbnails.applyGrant(images = true, videos = true, selected = false)
+    }
 
     private val tile = SemanticsMatcher("timeline photo tile") {
         it.config.getOrElseNullable(SemanticsProperties.TestTag) { null }
@@ -232,6 +247,9 @@ class PinchCrossFlowEvidenceTest {
         assertAnchoredAndStill(tag, focusRoot, "revert")
 
         // 4 → 7 (pinch in), released at three quarters: commits to 7.
+        // #1442: like a person pausing after the revert, the idle grid has
+        // warmed the photos the 7-column level will show (GRID:G7).
+        compose.awaitNeighboursWarmed()
         focusPoint().let { focusRoot = it.first; local = it.second }
         tag = tileNear(focusRoot).first
         val inward = Pinch(local, 260f)
@@ -480,9 +498,20 @@ class PinchCrossFlowEvidenceTest {
         fun sample(wall: Long, cpu: Long?) = PinchWorkSample(wall * 1_000_000, cpu?.times(1_000_000))
         assertTrue(pinchWorkPasses("bitmaps", listOf(sample(31, 4), sample(2, 1), sample(10, 10))))
         assertTrue(!pinchWorkPasses("bitmaps", emptyList()))
-        assertTrue(!pinchWorkPasses("bitmaps", listOf(sample(5, null))))
-        assertTrue(!pinchWorkPasses("bitmaps", listOf(sample(5, 0))))
-        assertTrue(!pinchWorkPasses("bitmaps", listOf(sample(5, -1))))
+        // #1348: a missing CPU reading is a measurement gap, not slow work.
+        // Two or more valid pairs gate on their CPU max (run 46555212664 shape).
+        val gap = listOf(sample(4, 3), sample(1, 1), sample(1, null))
+        assertTrue(pinchWorkPasses("bitmaps", gap))
+        assertEquals("each_thread_cpu", pinchWorkMethod("bitmaps", gap))
+        assertTrue(pinchWorkPasses("bitmaps", listOf(sample(4, 3), sample(1, 1), sample(1, 0))))
+        assertTrue(!pinchWorkPasses("bitmaps", listOf(sample(12, 11), sample(1, 1), sample(1, null))))
+        // A negative off-CPU difference (cpu > wall) is still a valid pair.
+        assertTrue(pinchWorkPasses("bitmaps", listOf(sample(2, 3), sample(1, 1))))
+        // Fewer than two valid pairs: gate on wall time instead.
+        assertEquals("wall_fallback", pinchWorkMethod("bitmaps", listOf(sample(5, null))))
+        assertTrue(pinchWorkPasses("bitmaps", listOf(sample(5, null))))
+        assertTrue(pinchWorkPasses("bitmaps", listOf(sample(5, 0), sample(3, 2))))
+        assertTrue(!pinchWorkPasses("bitmaps", listOf(sample(11, -1), sample(3, null))))
         assertTrue(!pinchWorkPasses("bitmaps", listOf(sample(0, 1))))
         assertTrue(!pinchWorkPasses("bitmaps", listOf(sample(11, 11), sample(2, 1))))
         assertTrue(!pinchWorkPasses("bitmaps", List(10) { sample(2, 1) } + sample(11, 11)))
@@ -627,9 +656,12 @@ private data class PinchWorkSample(val wallNanos: Long, val cpuNanos: Long?)
 
 private fun pinchWorkBudgetMs(kind: String) = if (kind == "bitmaps") 10.0 else 16.6
 
-private fun pinchWorkMethod(kind: String, n: Int) = when {
-    kind == "bitmaps" -> "each_thread_cpu"
-    n >= 10 -> "wall_p90_nearest_rank"
+private fun PinchWorkSample.validPair() = wallNanos > 0L && (cpuNanos ?: 0L) > 0L
+
+private fun pinchWorkMethod(kind: String, samples: List<PinchWorkSample>) = when {
+    kind == "bitmaps" && samples.count { it.validPair() } >= 2 -> "each_thread_cpu"
+    kind == "bitmaps" -> "wall_fallback"
+    samples.size >= 10 -> "wall_p90_nearest_rank"
     else -> "wall_median"
 }
 
@@ -637,8 +669,12 @@ private fun pinchWorkMethod(kind: String, n: Int) = when {
 private fun pinchWorkGateMs(kind: String, samples: List<PinchWorkSample>): Double? {
     if (samples.isEmpty() || samples.any { it.wallNanos <= 0L }) return null
     if (kind == "bitmaps") {
-        if (samples.any { (it.cpuNanos ?: 0L) <= 0L }) return null
-        return samples.maxOf { checkNotNull(it.cpuNanos) } / 1e6
+        // #1348: a sample without a CPU reading is a measurement gap, not slow
+        // work. Gate on the CPU max of the valid pairs; with fewer than two,
+        // fall back to wall time (an upper bound on CPU for that call).
+        val valid = samples.filter { it.validPair() }
+        if (valid.size >= 2) return valid.maxOf { checkNotNull(it.cpuNanos) } / 1e6
+        return samples.maxOf { it.wallNanos } / 1e6
     }
     val wall = samples.map { it.wallNanos / 1e6 }.sorted()
     if (wall.size >= 10) return BenchmarkReport.percentile(wall.toDoubleArray(), 90.0)
@@ -652,7 +688,7 @@ private fun pinchWorkPasses(kind: String, samples: List<PinchWorkSample>): Boole
 private fun pinchWorkReport(kind: String, samples: List<PinchWorkSample>): JSONObject {
     val wall = samples.map { it.wallNanos / 1e6 }.toDoubleArray()
     val json = JSONObject().put("n", samples.size)
-        .put("gate_method", pinchWorkMethod(kind, samples.size))
+        .put("gate_method", pinchWorkMethod(kind, samples))
         .put("gate_budget_ms", pinchWorkBudgetMs(kind))
         .put("gate_value_ms", pinchWorkGateMs(kind, samples) ?: JSONObject.NULL)
     if (wall.isNotEmpty()) {
@@ -664,12 +700,13 @@ private fun pinchWorkReport(kind: String, samples: List<PinchWorkSample>): JSONO
         json.put("wall_samples_ns", JSONArray(samples.map { it.wallNanos }))
     }
     if (kind == "bitmaps") {
-        val paired = samples.filter { it.wallNanos > 0 && (it.cpuNanos ?: 0) > 0 }
+        val paired = samples.filter { it.validPair() }
         val cpu = paired.map { checkNotNull(it.cpuNanos) / 1e6 }.toDoubleArray()
         // Signed difference; adjacent clock reads/resolution can make a small
         // negative value. It is diagnostic, not proof of scheduling or locking.
         val offCpu = paired.map { (it.wallNanos - checkNotNull(it.cpuNanos)) / 1e6 }.toDoubleArray()
         json.put("valid_pairs", paired.size)
+            .put("missing_cpu_samples", samples.count { (it.cpuNanos ?: 0L) <= 0L })
             .put("samples", JSONArray(samples.map {
                 JSONObject().put("wall_ns", it.wallNanos)
                     .put("cpu_ns", it.cpuNanos ?: JSONObject.NULL)
@@ -728,6 +765,12 @@ internal fun CachedThumbnailEvidence(dark: Boolean = true, content: @Composable 
         CompositionLocalProvider(LocalGalleryPublicationEpoch provides 711L, content = content)
     }
 
+/** #1442: the idle grid has warmed the photos either neighbouring level would show. */
+private fun ComposeTestRule.awaitNeighboursWarmed(timeoutMs: Long = 30_000L) = awaitThat(
+    "both neighbouring pinch levels warmed", timeoutMs) {
+    onAllNodes(SemanticsMatcher.expectValue(CrossNeighboursWarmed, true)).fetchSemanticsNodes().isNotEmpty()
+}
+
 /** Neighbouring levels are planned after a short idle pause, off the main thread. */
 private fun ComposeTestRule.awaitNeighboursPlanned(timeoutMs: Long = 30_000L) = awaitThat(
     "both neighbouring pinch levels planned", timeoutMs) {
@@ -743,6 +786,11 @@ class PinchCrossFlowLandscapeEvidenceTest {
     private val compose = createAndroidComposeRule<ComponentActivity>()
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule(landscape = true)).around(compose)
+
+    /** Same as [PinchCrossFlowEvidenceTest.microThumbnailsOn] (#2144). */
+    @Before fun microThumbnailsOn() {
+        MicroThumbnails.applyGrant(images = true, videos = true, selected = false)
+    }
 
     @Test fun landscapePinch() {
         InstrumentationRegistry.getInstrumentation().targetContext
@@ -768,10 +816,15 @@ class PinchCrossFlowLandscapeEvidenceTest {
                     viewKey = "flow1-land", catalogueEpoch = 12L)
             }
         }
-        compose.waitUntil(30_000L) {
-            compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,
-                "4 columns")).fetchSemanticsNodes().isNotEmpty()
-        }
+        // LAND-1: landscape keeps the logical density but fills the wider window,
+        // so the announced count is the measured one (more than the portrait 4).
+        fun announcedColumns(): Int? = compose.onAllNodes(SemanticsMatcher("announces a column count") {
+            it.config.getOrNull(SemanticsProperties.StateDescription)?.endsWith(" columns") == true
+        }).fetchSemanticsNodes().firstOrNull()
+            ?.config?.getOrNull(SemanticsProperties.StateDescription)
+            ?.removeSuffix(" columns")?.toIntOrNull()
+        compose.waitUntil(30_000L) { (announcedColumns() ?: 0) > 4 }
+        val landscapeColumns4 = announcedColumns()!!
         compose.awaitNeighboursPlanned()
         val grid = compose.onNodeWithTag("atlas-timeline-grid")
         val g = grid.fetchSemanticsNode().boundsInRoot
@@ -786,7 +839,8 @@ class PinchCrossFlowLandscapeEvidenceTest {
         saveUiEvidence("flow1-landscape-in-50.png")
         grid.performTouchInput { up(0); up(1) }
         compose.waitForIdle()
-        grid.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "7 columns"))
+        assertTrue("landscape level 7 must announce more than level 4 ($landscapeColumns4) and at least 7",
+            (announcedColumns() ?: 0).let { it > landscapeColumns4 && it >= 7 })
         saveUiEvidence("flow1-landscape-settled-7.png")
         assertTrue(abs(g.width - 2340f) < 2340f) // sanity: measured
     }

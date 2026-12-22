@@ -61,6 +61,8 @@ A stored service (`ProviderProfile`) has a `kind`: `ATLAS_PROTOCOL` (custom serv
 
 429, 5xx, timeouts and redirects map to "didn't respond". Pasted keys are trimmed; a key with inner whitespace or control characters is refused locally and never sent. Keys live only in the Keystore vault; Remove deletes the key at once, and removing the default makes the next usable service in list order the default.
 
+**Change key (#1472).** A saved service whose auth needs a key has a "Change key" row under "Key saved ••••" (not while "Check key" runs; never on a no-key or unavailable service). It opens the Add form's secure field for that one service, starting blank: the old key is never read back or shown. Save normalizes the candidate and checks it with the preset's own rule (fal has none, so "Saved. Checked on your first edit."). A refused or rejected candidate, or Back before Save, writes nothing: the old key and its status stay. Back during the check cancels it before any write (the page checks on the main thread that it is still open before committing). Otherwise `ProviderSettingsStore.replaceKey` runs three steps, each metadata write a durable `commit()` rather than `apply()`: the status drops to "Not checked yet" (if that write fails nothing else happens: old key and status stay, "Couldn't save. Your old key is still saved."); the vault atomically replaces the key (if it fails the old status is restored); the new status lands on the latest stored copy ("Key works", "Not checked yet" with the couldn't-check message, or no check). If only that last write fails the new key stays as "Not checked yet" and the page says the check result couldn't be saved. Because SharedPreferences updates its in-memory map even when `commit()` returns false, a failed write puts the previous list back before reporting the failure, so what the app shows always matches the last durable state (a failed recovery is kept with the original failure). A restart therefore never shows the old key's result for a new key, and a failed save never changes the old key's status or shows an unsaved result. While the commit runs, Back waits for it (milliseconds), so no other page can change or remove the service mid-replacement; a service removed meanwhile is never recreated. The service's id, name, address, auth, model, list position and default never change. Failure reasons go to logcat (tag `AtlasAiEditSettings`) with the exception, never the key.
+
 ## Errors, refusals and provider constraints
 
 ### Bounded HTTP errors and documented hosted refusal shapes (AIE-24, #456)
@@ -150,3 +152,20 @@ The editor now runs the real hosted adapters. Only what this section names happe
 | Public-repo or usage-telemetry exposure | Synthetic/licensed fixtures only; avoid storing real media, keys, prompts, file identifiers or People data in CI, GitHub or usage export |
 
 Implementation, paid API calls, external image uploads during development, credentials, manifest edits and backend deployment each require their own scoped unit and any applicable owner gate. The existing on-device intelligence architecture is **not** changed by this AI Edit proposal.
+
+### Shared copy-save uncertainty (EDIT-3C1, #1159)
+
+AI Edit and Identity Studio use the same local recovery classifier and
+versioned acceptance correlation. Unresolved matching attempts or
+unacknowledged legacy records in the source folder produce a typed result
+before insertion; the existing result/failure surface warns that the
+previous save may have completed. Cancel returns to the selected result;
+Save another copy explicitly accepts possible duplication, with a single-use
+challenge rechecked under the save mutex. Distinct known keys continue
+normally. Recovery never deletes or updates a provider row and does not
+infer deletion from absence. Durable legacy acknowledgements retain the
+historical journal and lineage. Session Undo retains its existing provider
+authority and only finalizes an exactly bound leftover local journal.
+See [SAVE_POLICY.md](SAVE_POLICY.md) for the recovery contract and proof
+boundaries. This does not establish source/candidate provenance or in-place
+Save/Revert parity.

@@ -73,7 +73,12 @@ data class EditHttpRequest(
     val method: EditHttpMethod,
     val path: String,
     val body: EditHttpBody? = null,
-    val headers: Map<String, String> = emptyMap()
+    val headers: Map<String, String> = emptyMap(),
+    /**
+     * Non-secret query parameters of a GET (for example a public model-list search). Encoded by
+     * the transport after the host and path are verified; never carries a credential.
+     */
+    val query: List<Pair<String, String>> = emptyList()
 )
 
 enum class FailureCode { INVALID_REQUEST, RESPONSE_TOO_LARGE, NETWORK, TIMEOUT, AUTH, BILLING, QUOTA, SERVER }
@@ -179,7 +184,9 @@ class EditHttpTransport(
         sent: AtomicBoolean
     ): EditHttpResult {
         if (cancellation.isCancelled) return EditHttpResult.Cancelled
-        val url = verifiedUrl(config, request.path)
+        val pathUrl = verifiedUrl(config, request.path)
+            ?: return EditHttpResult.Failed(FailureCode.INVALID_REQUEST, false)
+        val url = withQuery(pathUrl, request.method, request.query)
             ?: return EditHttpResult.Failed(FailureCode.INVALID_REQUEST, false)
         val header = when (auth) {
             EditHttpAuth.None -> null
@@ -254,6 +261,19 @@ class EditHttpTransport(
             path.isBlank() || path.contains('\\') || target.normalize() != target)
             null else target.toURL()
     } catch (_: Exception) { null }
+
+    /** Appends [query] to an already verified URL; GET only, bounded, names restricted. */
+    private fun withQuery(url: URL, method: EditHttpMethod, query: List<Pair<String, String>>): URL? {
+        if (query.isEmpty()) return url
+        if (method != EditHttpMethod.GET || query.size > MAX_QUERY_PARAMS) return null
+        val parts = ArrayList<String>()
+        for ((name, value) in query) {
+            if (!QUERY_NAME.matches(name) || value.length > MAX_QUERY_VALUE || value.any { it.isISOControl() }) return null
+            parts += java.net.URLEncoder.encode(name, "UTF-8") + "=" + java.net.URLEncoder.encode(value, "UTF-8")
+        }
+        val encoded = parts.joinToString("&")
+        return try { URI(url.toString() + "?" + encoded).toURL() } catch (_: Exception) { null }
+    }
 
     private fun safeSecret(secret: String): Boolean =
         secret.isNotEmpty() && secret.length <= 8192 && secret.none { it == '\r' || it == '\n' || it == '\u0000' }
@@ -479,6 +499,9 @@ class EditHttpTransport(
 
     companion object {
         const val MAX_ERROR_REPLY = 64 * 1024
+        const val MAX_QUERY_PARAMS = 8
+        const val MAX_QUERY_VALUE = 512
+        private val QUERY_NAME = Regex("[A-Za-z0-9_]{1,32}")
         /**
          * Largest reply a caller may allow for one request. The largest documented hosted output
          * is a 4096 x 4096 image (Gemini `imageSize` 4K): about 25 MB as a photographic PNG, about

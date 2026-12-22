@@ -1,0 +1,17 @@
+# #1836: eight evenly spaced frames of the filmed pinch in each direction (PinchContinuityEvidenceTest).
+pinch-continuity-timeline-to-rows-f0
+pinch-continuity-timeline-to-rows-f1
+pinch-continuity-timeline-to-rows-f2
+pinch-continuity-timeline-to-rows-f3
+pinch-continuity-timeline-to-rows-f4
+pinch-continuity-timeline-to-rows-f5
+pinch-continuity-timeline-to-rows-f6
+pinch-continuity-timeline-to-rows-f7
+pinch-continuity-rows-to-timeline-f0
+pinch-continuity-rows-to-timeline-f1
+pinch-continuity-rows-to-timeline-f2
+pinch-continuity-rows-to-timeline-f3
+pinch-continuity-rows-to-timeline-f4
+pinch-continuity-rows-to-timeline-f5
+pinch-continuity-rows-to-timeline-f6
+pinch-continuity-rows-to-timeline-f7

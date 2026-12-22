@@ -219,3 +219,22 @@ object InstallStateMapper {
         else -> InstallState.NotInstalled
     }
 }
+
+/**
+ * #1203: how the setup sheet follows one install it started. A run is settled when it can no
+ * longer move on its own: installed, failed for good, blocked, or gone (cancelled or removed).
+ * Queued work (waiting for a connection or a retry) and a running or verifying run are not.
+ */
+object InstallProgress {
+    fun settled(state: InstallState): Boolean = when (state) {
+        is InstallState.Downloading, InstallState.Verifying -> false
+        InstallState.Installed, InstallState.Blocked, InstallState.NotInstalled, is InstallState.Failed -> true
+    }
+
+    /** The sheet's 0..1 bar: real bytes while downloading, full while the files are checked. */
+    fun fraction(state: InstallState): Float? = when (state) {
+        is InstallState.Downloading -> if (state.total > 0) (state.bytes.toDouble() / state.total).toFloat().coerceIn(0f, 1f) else 0f
+        InstallState.Verifying, InstallState.Installed -> 1f
+        else -> null
+    }
+}

@@ -86,7 +86,7 @@ class FindSimilarAppJourneyTest {
         // From Search: the chip opens the reference chooser.
         compose.onNodeWithTag("atlas-back").performClick()
         waitFor(hasTestTag("atlas-nav-search"))
-        compose.onNodeWithTag("atlas-nav-search").performClick()
+        compose.openGlobalSearch()
         waitFor(hasTestTag("atlas-search-find-similar"))
         compose.onNodeWithTag("atlas-search-find-similar").performClick()
         waitFor(hasTestTag("atlas-face-reference-chooser"))

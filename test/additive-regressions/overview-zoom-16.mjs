@@ -17,7 +17,9 @@ test("#16 six zoom stops bind to actual 3/4/7/12/28 Compose layouts", () => {
   assert.match(ladder, /ORIGINAL, LARGE, MEDIUM, SMALL, MONTH, YEAR/);
   assert.match(ladder, /GridDensity\.MONTH\s*->\s*MONTH/);
   assert.match(ladder, /GridDensity\.YEAR\s*->\s*YEAR/);
-  assert.match(timelineUi, /GridCells\.Fixed\(ready\.density\.columns\)/);
+  // Landscape expands physical columns; logical density and bucket selection stay fixed.
+  assert.match(timelineUi, /GridCells\.Fixed\(columnsFor\(ready\.density\)\)/);
+  assert.match(timelineUi, /columnsFor\(level: GridDensity\)/);
 });
 
 test("#16 group by local years and months only for genuine chronological sorts", () => {

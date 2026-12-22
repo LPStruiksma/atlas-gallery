@@ -62,7 +62,10 @@ abstract class ParityAdditionalThemeJourney(private val dark: Boolean) {
         compose.waitUntil(10_000L) {
             compose.onAllNodesWithTag("atlas-header-subtitle").fetchSemanticsNodes().isEmpty()
         }
-        compose.onNodeWithTag("atlas-photos-sort").assertExists()
+        // SORT-UI #1797: the order line folds away with the count line.
+        compose.waitUntil(5_000L) {
+            compose.onAllNodesWithTag("atlas-photos-sort").fetchSemanticsNodes().isEmpty()
+        }
         compose.onNodeWithTag("atlas-header-more").assertExists()
         compose.waitForIdle()
         saveUiEvidence("parity-24-header-away-$mode.png")
@@ -90,9 +93,38 @@ abstract class ParityAdditionalThemeJourney(private val dark: Boolean) {
                 durationMillis = 400L
             )
         }
-        compose.waitUntil(30_000L) {
-            compose.onAllNodesWithTag("atlas-timeline-grid").fetchSemanticsNodes().any {
-                it.config.getOrNull(SemanticsProperties.StateDescription) == "7 columns"
+        try {
+            compose.waitUntil(30_000L) {
+                compose.onAllNodesWithTag("atlas-timeline-grid").fetchSemanticsNodes().any {
+                    it.config.getOrNull(SemanticsProperties.StateDescription) == "7 columns"
+                }
+            }
+        } catch (failure: Throwable) {
+            // Keep the original assertion/timeout and the full inner exception.
+            // Report the observed destination and geometry before the outer S24
+            // rule wraps the exception with post-teardown diagnostics.
+            val diagnosticFailures = mutableListOf<Throwable>()
+            val observed = runCatching {
+                val gridNodes = compose.onAllNodesWithTag("atlas-timeline-grid")
+                    .fetchSemanticsNodes()
+                val states = gridNodes.map { node ->
+                    "state=" + node.config.getOrNull(SemanticsProperties.StateDescription) +
+                        " boundsInRoot=" + node.boundsInRoot
+                }
+                "observedGridNodes=${gridNodes.size} observed=$states"
+            }.getOrElse { readFailure ->
+                if (readFailure !== failure) diagnosticFailures.add(readFailure)
+                "observed=unavailable:$readFailure"
+            }
+            val originalGrid = runCatching { grid.fetchSemanticsNode().boundsInRoot }
+                .fold({ it.toString() }, { readFailure ->
+                    if (readFailure !== failure) diagnosticFailures.add(readFailure)
+                    "unavailable:$readFailure"
+                })
+            val diagnostic = "photosCompactPinchPaired expected=7 columns" +
+                " $observed originalGrid=$originalGrid"
+            throw AssertionError(diagnostic, failure).apply {
+                diagnosticFailures.forEach(::addSuppressed)
             }
         }
         grid.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "7 columns"))

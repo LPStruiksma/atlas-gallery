@@ -6,7 +6,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -89,6 +88,7 @@ import nl.atlas.gallery.featureaiedit.provider.EditImage
 import nl.atlas.gallery.featureidentity.engine.FaceBox
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import nl.atlas.gallery.featuredesign.AtlasMotion
 
 /** Shared zoom for the canvas: it carries across swipes so a detail is compared at the same spot. */
 internal class SwapZoom {
@@ -155,25 +155,36 @@ internal fun CandidateStudioScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize().background(SwapColors.Canvas).testTag("swap-studio")) {
-        StudioTopBar(state, machine)
-        Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(0.dp)).testTag("swap-canvas")) {
-            HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = zoom.scale <= 1f,
-                key = { pages.getOrNull(it) ?: -1 }) { page ->
-                val key = pages.getOrNull(page)
-                val version = state.versions.firstOrNull { it.key == key }
-                CanvasPage(state, source, version, zoom, holdingOriginal,
-                    onHold = { holdingOriginal = it },
-                    onEdgeSwipe = { step ->
-                        val to = (pager.currentPage + step).coerceIn(0, pages.size - 1)
-                        if (to != pager.currentPage) scope.launch { pager.animateScrollToPage(to) }
-                    })
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // In landscape the strip and refine band leave a short clipped canvas.
+        // Keep the existing uncertainty card over the studio, not inside that canvas.
+        val wideUncertainty = maxWidth > maxHeight && state.save is SwapSave.Uncertain
+        Column(Modifier.fillMaxSize().background(SwapColors.Canvas).testTag("swap-studio")) {
+            StudioTopBar(state, machine)
+            Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(0.dp)).testTag("swap-canvas")) {
+                HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = zoom.scale <= 1f,
+                    key = { pages.getOrNull(it) ?: -1 }) { page ->
+                    val key = pages.getOrNull(page)
+                    val version = state.versions.firstOrNull { it.key == key }
+                    CanvasPage(state, source, version, zoom, holdingOriginal,
+                        onHold = { holdingOriginal = it },
+                        onEdgeSwipe = { step ->
+                            val to = (pager.currentPage + step).coerceIn(0, pages.size - 1)
+                            if (to != pager.currentPage) scope.launch { pager.animateScrollToPage(to) }
+                        })
+                }
+                OriginalPill(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 12.dp)) { holdingOriginal = it }
+                if (!wideUncertainty) {
+                    StudioCanvasMessages(state, machine, onView, Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp))
+                }
             }
-            OriginalPill(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 12.dp)) { holdingOriginal = it }
-            StudioCanvasMessages(state, machine, onView, Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp))
+            VersionStrip(state, source, machine)
+            BottomBand(state, machine)
         }
-        VersionStrip(state, source, machine)
-        BottomBand(state, machine)
+        if (wideUncertainty) {
+            StudioCanvasMessages(state, machine, onView,
+                Modifier.align(Alignment.Center).statusBarsPadding().navigationBarsPadding())
+        }
     }
     when (val overlay = state.overlay) {
         SwapOverlay.CompareAll -> CompareAllScreen(state, source, machine)
@@ -211,7 +222,8 @@ private fun StudioTopBar(state: SwapPersonUiState, machine: SwapPersonMachine) {
                 }
             }
         }
-        val canSave = state.selectedVersion?.status == VersionStatus.READY && state.save != SwapSave.Saving
+        val canSave = state.selectedVersion?.status == VersionStatus.READY &&
+            state.save != SwapSave.Saving && state.save !is SwapSave.Uncertain
         TextButton(machine::save, Modifier.heightIn(min = 48.dp).testTag("swap-save"), enabled = canSave) {
             if (state.save == SwapSave.Saving) CircularProgressIndicator(Modifier.size(18.dp), color = SwapColors.Accent, strokeWidth = 2.dp)
             else Text("Save", color = if (canSave) SwapColors.Accent else SwapColors.OnCanvasMuted,
@@ -287,7 +299,7 @@ private fun CanvasPage(
                 translationX = zoom.offset.x; translationY = zoom.offset.y
             }) {
             val shown = if (holdingOriginal || version?.status != VersionStatus.READY) source else version.image ?: source
-            Crossfade(shown, animationSpec = tween(SwapMotion.CROSSFADE_MS), label = "version") { image ->
+            Crossfade(shown, animationSpec = AtlasMotion.rigid(SwapMotion.CROSSFADE_MS), label = "version") { image ->
                 FittedImage(image, Modifier.fillMaxSize().testTag(if (image === source) "swap-canvas-original" else "swap-canvas-version"))
             }
             if (version?.status == VersionStatus.PENDING && target != null && !holdingOriginal) FaceShimmer(rect, target.box)
@@ -300,7 +312,7 @@ private fun CanvasPage(
 private fun FaceShimmer(rect: FitRect, box: FaceBox) {
     val reduced = rememberReducedMotion()
     val phase = if (reduced) .5f else rememberInfiniteTransition(label = "shimmer").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(1400), RepeatMode.Restart), label = "shimmer").value
+        0f, 1f, infiniteRepeatable(AtlasMotion.loop(1400), RepeatMode.Restart), label = "shimmer").value
     val density = LocalDensity.current
     val tl = rect.toView(box.left.toFloat(), box.top.toFloat())
     val br = rect.toView(box.right.toFloat(), box.bottom.toFloat())
@@ -342,8 +354,17 @@ private fun StudioCanvasMessages(state: SwapPersonUiState, machine: SwapPersonMa
             "Add a few more photos of ${(state.notice as SwapNotice.TooFewPhotos).name}", modifier,
             primary = "Add photos" to machine::openPhotosUsed, secondary = "Not now" to machine::dismissNotice,
             tag = "swap-too-few")
+        // SWAP-L1 (#1531): People could not be read; not a shortage of photos.
+        state.notice is SwapNotice.PeopleNotReady -> CanvasMessage(
+            "People is still sorting faces. Try again in a moment, or choose photos yourself.", modifier,
+            primary = "Choose photos" to { machine.choosePhotos() }, secondary = "Not now" to machine::dismissNotice,
+            tag = "swap-people-not-ready")
         state.save is SwapSave.Saved -> CanvasMessage("Saved as a copy", modifier,
             primary = "View" to { onView((state.save as SwapSave.Saved).handle) }, tag = "swap-saved")
+        state.save is SwapSave.Uncertain -> CanvasMessage(
+            "Previous save may have completed. Check your gallery before saving another copy.", modifier,
+            primary = "Save another copy" to machine::confirmNewCopy,
+            secondary = "Cancel" to machine::cancelNewCopy, tag = "swap-save-uncertain")
         state.save == SwapSave.Failed -> CanvasMessage("Couldn't save this copy.", modifier,
             primary = "Try again" to machine::save, tag = "swap-save-failed")
     }
@@ -413,7 +434,7 @@ private fun StripTile(
     val reduced = rememberReducedMotion()
     val selected = state.selected == key
     val scale by animateFloatAsState(if (selected) 1.08f else 1f,
-        tween(if (reduced) 0 else SwapMotion.SELECT_MS), label = "tile")
+        AtlasMotion.orCut(AtlasMotion.rigid(SwapMotion.SELECT_MS), reduced), label = "tile")
     val label = versionLabel(state, key)
     Box(modifier.size(72.dp).scale(scale).clip(RoundedCornerShape(12.dp))
         .then(if (selected) Modifier.border(2.dp, SwapColors.Accent, RoundedCornerShape(12.dp)) else Modifier)
@@ -428,7 +449,7 @@ private fun StripTile(
 private fun TileShimmer() {
     val reduced = rememberReducedMotion()
     val a = if (reduced) .5f else rememberInfiniteTransition(label = "tile-shimmer").animateFloat(
-        .25f, .7f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "a").value
+        .25f, .7f, infiniteRepeatable(AtlasMotion.loop(900, AtlasMotion.SineInOut70), RepeatMode.Reverse), label = "a").value
     Box(Modifier.size(72.dp).background(SwapColors.Placeholder.copy(alpha = a + .3f)).testTag("swap-tile-pending"))
 }
 

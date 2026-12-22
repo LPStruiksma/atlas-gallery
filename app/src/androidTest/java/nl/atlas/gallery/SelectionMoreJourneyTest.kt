@@ -86,7 +86,14 @@ class SelectionMoreJourneyTest {
         waitFor(hasText(TARGET_ALBUM))
         compose.waitForIdle()
         saveUiEvidence("more-568-picker.png")
+        nl.atlas.gallery.featurealbums.HiddenAlbums.preferences(
+            InstrumentationRegistry.getInstrumentation().targetContext
+        ).edit().remove("mediaLocationAsked").commit()
         compose.onNodeWithText(TARGET_ALBUM).performClick()
+        waitFor(hasTestTag("atlas-copy-location-not-now"))
+        assertEquals(1, fixtures.namesIn(TARGET_PATH).size)
+        saveUiEvidence("media-location-1460-consent.png")
+        compose.tap(hasTestTag("atlas-copy-location-not-now"))
 
         // The two copies land in the target; the originals are untouched.
         waitUntil("two copies in $TARGET_ALBUM") { fixtures.namesIn(TARGET_PATH).size == 3 }
@@ -145,7 +152,7 @@ class SelectionMoreJourneyTest {
         waitFor(hasTestTag("atlas-nav-photos"))
 
         // 4. Albums ⋮ → Hide albums: the fixture album leaves Photos, then returns.
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        compose.openAlbumsSection()
         waitFor(hasText(FIXTURE_ALBUM))
         compose.onNodeWithTag("atlas-header-more").performClick()
         waitFor(hasTestTag("atlas-albums-menu-hide"))

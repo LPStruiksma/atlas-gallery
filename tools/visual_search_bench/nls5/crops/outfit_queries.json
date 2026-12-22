@@ -1,0 +1,614 @@
+{
+ "_note": "NLS-5A outfit/clothing slice (#1310): English + colloquial Dutch queries over Open Images V7 human image-level labels (CC BY 2.0 images only). Open Images has no colour attribute, so the slice tests garment type, accessory and simple compositions only. Dutch written by the Dev seat; a native check is welcome. Same constraint schema as ../../data/nls0_queries.json.",
+ "queries": [
+  {
+   "id": "woman_dress",
+   "cat": "outfit",
+   "en": "A woman in a dress.",
+   "nl": "Een vrouw in een jurk.",
+   "constraints": [
+    {
+     "kind": "label",
+     "name": "Woman"
+    },
+    {
+     "kind": "label",
+     "name": "Dress"
+    }
+   ]
+  },
+  {
+   "id": "girl_dress",
+   "cat": "outfit",
+   "en": "A little girl wearing a dress.",
+   "nl": "Een meisje met een jurkje aan.",
+   "constraints": [
+    {
+     "kind": "label",
+     "name": "Girl"
+    },
+    {
+     "kind": "label",
+     "name": "Dress"
+    }
+   ]
+  },
+  {
+   "id": "woman_dress_hat",
+   "cat": "outfit+outfit",
+   "en": "A woman in a dress and a hat.",
+   "nl": "Een vrouw met een jurk en een hoed.",
+   "constraints": [
+    {
+     "kind": "label",
+     "name": "Woman"
+    },
+    {
+     "kind": "label",
+     "name": "Dress"
+    },
+    {
+     "kind": "label",
+     "name": "Hat"
+    }
+   ]
+  },
+  {
+   "id": "man_suit",
+   "cat": "outfit",
+   "en": "A man in a suit.",
+   "nl": "Een man in een pak.",
+   "constraints": [
+    {
+     "kind": "label",
+     "name": "Man"
+    },
+    {
+     "kind": "label",
+     "name": "Suit"
+    }
+   ]
+  },
+  {
+   "id": "man_suit_tie",
+   "cat": "outfit+outfit",
+   "en": "A man in a suit and tie.",
+   "nl": "Een man in pak met een stropdas om.",
+   "constraints": [
+    {
+     "kind": "label",
+     "name": "Man"
+    },
+    {
+     "kind": "label",
+     "name": "Suit"
+    },
+    {
+     "kind": "label",
+     "name": "Tie"
+    }
+   ]
+  },
+  {
+   "id": "man_tuxedo",
+   "cat": "outfit",
+   "en": "A man wearing a tuxedo.",
+   "nl": "Een man in een smoking.",
+   "constraints": [
+    {
+     "kind": "label",
+     "name": "Man"
+    },
+    {
+     "kind": "label",
+     "name": "Tuxedo"
+    }
+   ]
+  },
+  {
+   "id": "person_hat",
+   "cat": "outfit",
+   "en": "Someone wearing a hat.",
+   "nl": "Iemand met een hoed op.",
+   "constraints": [
+    {
+     "kind": "people",
+     "min": 1,
+     "max": 3
+    },
+    {
+     "kind": "label",
+     "name": "Hat"
+    }
+   ]
+  },
+  {
+   "id": "man_hat_sunglasses",
+   "cat": "outfit+outfit",
+   "en": "A man wearing a hat and sunglasses.",
+   "nl": "Een man met een hoed en een zonnebril op.",
+   "constraints": [
+    {
+     "kind": "label",
+     "name": "Man"
+    },
+    {
+     "kind": "label",
+     "name": "Hat"
+    },
+    {
+     "kind": "label",
+     "name": "Sunglasses"
+    }
+   ]
+  },
+  {
+   "id": "person_sunglasses",
+   "cat": "outfit",
+   "en": "A person wearing sunglasses.",
+   "nl": "Iemand met een zonnebril op.",
+   "constraints": [
+    {
+     "kind": "people",
+     "min": 1,
+     "max": 3
+    },
+    {
+     "kind": "label",
+     "name": "Sunglasses"
+    }
+   ]
+  },
+  {
+   "id": "person_glasses",
+   "cat": "outfit",
+   "en": "A person wearing glasses.",
+   "nl": "Iemand met een bril op.",
+   "constraints": [
+    {
+     "kind": "people",
+     "min": 1,
+     "max": 3
+    },
+    {
+     "kind": "label",
+     "name": "Glasses"
+    }
+   ]
+  },
+  {
+   "id": "jeans_jacket",
+   "cat": "outfit+outfit",
+   "en": "A person in jeans and a jacket.",
+   "nl": "Iemand in een spijkerbroek en een jasje.",
+   "constraints": [
+    {
+     "kind": "people",
+     "min": 1,
+     "max": 3
+    },
+    {
+     "kind": "label",
+     "name": "Jeans"
+    },
+    {
+     "kind": "label",
+     "name": "Jacket"
+    }
+   ]
+  },
+  {
+   "id": "person_jeans",
+   "cat": "outfit",
+   "en": "Someone wearing jeans.",
+   "nl": "Iemand met een spijkerbroek aan.",
+   "constraints": [
+    {
+     "kind": "people",
+     "min": 1,
+     "max": 3
+    },
+    {
+     "kind": "label",
+     "name": "Jeans"
+    }
+   ]
+  },
+  {
+   "id": "person_coat",
+   "cat": "outfit",
+   "en": "A person in a heavy coat.",
+   "nl": "Iemand in een dikke jas.",
+   "constraints": [
+    {
+     "kind": "people",
+     "min": 1,
+     "max": 3
+    },
+    {
+     "kind": "label",
+     "name": "Coat"
+    }
+   ]
+  },
+  {
+   "id": "person_shorts",
+   "cat": "outfit",
+   "en": "Someone in shorts.",
+   "nl": "Iemand in een korte broek.",
+   "constraints": [
+    {
+     "kind": "people",
+     "min": 1,
+     "max": 3
+    },
+    {
+     "kind": "label",
+     "name": "Shorts"
+    }
+   ]
+  },
+  {
+   "id": "boy_shorts",
+   "cat": "outfit",
+   "en": "A boy in shorts.",
+   "nl": "Een jongen in een korte broek.",
+   "constraints": [
+    {
+     "kind": "label",
+     "name": "Boy"
+    },
+    {
+     "kind": "label",
+     "name": "Shorts"
+    }
+   ]
+  },
+  {
+   "id": "person_skirt",
+   "cat": "outfit",
+   "en": "A woman in a skirt.",
+   "nl": "Een vrouw in een rokje.",
+   "constraints": [
+    {
+     "kind": "label",
+     "name": "Woman"
+    },
+    {
+     "kind": "label",
+     "name": "Skirt"
+    }
+   ]
+  },
+  {
+   "id": "person_trousers",
+   "cat": "outfit",
+   "en": "Someone in long trousers.",
+   "nl": "Iemand in een lange broek.",
+   "constraints": [
+    {
+     "kind": "people",
+     "min": 1,
+     "max": 3
+    },
+    {
+     "kind": "label",
+     "name": "Trousers"
+    }
+   ]
+  },
+  {
+   "id": "person_shirt",
+   "cat": "outfit",
+   "en": "A person in a shirt.",
+   "nl": "Iemand in een overhemd.",
+   "constraints": [
+    {
+     "kind": "people",
+     "min": 1,
+     "max": 3
+    },
+    {
+     "kind": "label",
+     "name": "Shirt"
+    }
+   ]
+  },
+  {
+   "id": "swimwear_beach",
+   "cat": "outfit+setting",
+   "en": "A person in swimwear on the beach.",
+   "nl": "Iemand in een badpak of zwembroek op het strand.",
+   "constraints": [
+    {
+     "kind": "people",
+     "min": 1,
+     "max": 3
+    },
+    {
+     "kind": "label",
+     "name": "Swimwear"
+    },
+    {
+     "kind": "label",
+     "name": "Beach"
+    }
+   ]
+  },
+  {
+   "id": "sports_uniform",
+   "cat": "outfit",
+   "en": "People in sports uniforms.",
+   "nl": "Mensen in een sporttenue.",
+   "constraints": [
+    {
+     "kind": "people",
+     "min": 1,
+     "max": 8
+    },
+    {
+     "kind": "label",
+     "name": "Sports uniform"
+    }
+   ]
+  },
+  {
+   "id": "person_uniform",
+   "cat": "outfit",
+   "en": "A person in a uniform.",
+   "nl": "Iemand in uniform.",
+   "constraints": [
+    {
+     "kind": "people",
+     "min": 1,
+     "max": 3
+    },
+    {
+     "kind": "label",
+     "name": "Uniform"
+    }
+   ]
+  },
+  {
+   "id": "cyclist_helmet",
+   "cat": "outfit+action",
+   "en": "A cyclist wearing a helmet.",
+   "nl": "Een fietser met een helm op.",
+   "constraints": [
+    {
+     "kind": "people",
+     "min": 1,
+     "max": 3
+    },
+    {
+     "kind": "label",
+     "name": "Helmet"
+    },
+    {
+     "kind": "label",
+     "name": "Cycling"
+    }
+   ]
+  },
+  {
+   "id": "child_helmet",
+   "cat": "outfit",
+   "en": "A child wearing a helmet.",
+   "nl": "Een kind met een helm op.",
+   "constraints": [
+    {
+     "kind": "any",
+     "names": [
+      "Boy",
+      "Girl"
+     ]
+    },
+    {
+     "kind": "label",
+     "name": "Helmet"
+    }
+   ]
+  },
+  {
+   "id": "cowboy_hat",
+   "cat": "outfit",
+   "en": "Someone in a cowboy hat.",
+   "nl": "Iemand met een cowboyhoed op.",
+   "constraints": [
+    {
+     "kind": "people",
+     "min": 1,
+     "max": 3
+    },
+    {
+     "kind": "label",
+     "name": "Cowboy hat"
+    }
+   ]
+  },
+  {
+   "id": "sun_hat",
+   "cat": "outfit",
+   "en": "A person in a sun hat.",
+   "nl": "Iemand met een zonnehoed of strohoed op.",
+   "constraints": [
+    {
+     "kind": "people",
+     "min": 1,
+     "max": 3
+    },
+    {
+     "kind": "label",
+     "name": "Sun hat"
+    }
+   ]
+  },
+  {
+   "id": "person_cap",
+   "cat": "outfit",
+   "en": "Someone wearing a cap.",
+   "nl": "Iemand met een pet op.",
+   "constraints": [
+    {
+     "kind": "people",
+     "min": 1,
+     "max": 3
+    },
+    {
+     "kind": "label",
+     "name": "Cap"
+    }
+   ]
+  },
+  {
+   "id": "person_scarf",
+   "cat": "outfit",
+   "en": "A person wearing a scarf.",
+   "nl": "Iemand met een sjaal om.",
+   "constraints": [
+    {
+     "kind": "people",
+     "min": 1,
+     "max": 3
+    },
+    {
+     "kind": "label",
+     "name": "Scarf"
+    }
+   ]
+  },
+  {
+   "id": "person_boots",
+   "cat": "outfit",
+   "en": "Someone wearing boots.",
+   "nl": "Iemand met laarzen aan.",
+   "constraints": [
+    {
+     "kind": "people",
+     "min": 1,
+     "max": 3
+    },
+    {
+     "kind": "label",
+     "name": "Boot"
+    }
+   ]
+  },
+  {
+   "id": "person_sandals",
+   "cat": "outfit",
+   "en": "Someone wearing sandals.",
+   "nl": "Iemand op sandalen of slippers.",
+   "constraints": [
+    {
+     "kind": "people",
+     "min": 1,
+     "max": 3
+    },
+    {
+     "kind": "label",
+     "name": "Sandal"
+    }
+   ]
+  },
+  {
+   "id": "person_backpack",
+   "cat": "outfit",
+   "en": "A person with a backpack.",
+   "nl": "Iemand met een rugzak om.",
+   "constraints": [
+    {
+     "kind": "people",
+     "min": 1,
+     "max": 3
+    },
+    {
+     "kind": "label",
+     "name": "Backpack"
+    }
+   ]
+  },
+  {
+   "id": "woman_handbag",
+   "cat": "outfit",
+   "en": "A woman carrying a handbag.",
+   "nl": "Een vrouw met een handtas.",
+   "constraints": [
+    {
+     "kind": "label",
+     "name": "Woman"
+    },
+    {
+     "kind": "label",
+     "name": "Handbag"
+    }
+   ]
+  },
+  {
+   "id": "man_tie",
+   "cat": "outfit",
+   "en": "A man wearing a tie.",
+   "nl": "Een man met een stropdas om.",
+   "constraints": [
+    {
+     "kind": "label",
+     "name": "Man"
+    },
+    {
+     "kind": "label",
+     "name": "Tie"
+    }
+   ]
+  },
+  {
+   "id": "miniskirt",
+   "cat": "outfit",
+   "en": "A woman in a miniskirt.",
+   "nl": "Een vrouw in een kort rokje.",
+   "constraints": [
+    {
+     "kind": "label",
+     "name": "Woman"
+    },
+    {
+     "kind": "label",
+     "name": "Miniskirt"
+    }
+   ]
+  },
+  {
+   "id": "swim_cap",
+   "cat": "outfit",
+   "en": "A swimmer wearing a swim cap.",
+   "nl": "Een zwemmer met een badmuts op.",
+   "constraints": [
+    {
+     "kind": "people",
+     "min": 1,
+     "max": 3
+    },
+    {
+     "kind": "label",
+     "name": "Swim cap"
+    }
+   ]
+  },
+  {
+   "id": "fedora",
+   "cat": "outfit",
+   "en": "A man in a fedora.",
+   "nl": "Een man met een deukhoed op.",
+   "constraints": [
+    {
+     "kind": "label",
+     "name": "Man"
+    },
+    {
+     "kind": "label",
+     "name": "Fedora"
+    }
+   ]
+  }
+ ],
+ "_dropped": "Dropped for fewer than 20 verified positives in licensed Open Images V7 validation+test: coat_snow, jacket_street, woman_dress_beach."
+}

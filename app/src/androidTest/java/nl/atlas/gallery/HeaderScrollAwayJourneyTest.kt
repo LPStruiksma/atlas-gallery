@@ -46,7 +46,7 @@ class HeaderScrollAwayJourneyTest {
         waitFor(hasTestTag("atlas-timeline-grid"))
         hideThenReveal("atlas-timeline-grid", "photos", "atlas-photos-sort", hasCountLine = true)
 
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        compose.openAlbumsSection()
         waitFor(hasTestTag("atlas-album-card") and
             hasText("ATLAS-Scroll-Fixture", substring = true))
         hideThenReveal("atlas-album-grid", "albums", "atlas-album-sort", hasCountLine = false)
@@ -100,7 +100,11 @@ class HeaderScrollAwayJourneyTest {
         assertTrue("$name compact bar stays pinned (grid top $gridTop, header $header; $down)",
             header.top >= gridTop - 1.dp)
         assertTrue("$name compact bar stays slim (${header.height})", header.height <= 64.dp)
-        compose.onNodeWithTag(sortTag).assertIsDisplayed()
+        // SORT-UI #1797: the order line folds away with the count line while
+        // scrolled, so the pinned bar stays slim; it returns at the top.
+        compose.waitUntil(5_000L) {
+            compose.onAllNodesWithTag(sortTag).fetchSemanticsNodes().isEmpty()
+        }
         compose.onNodeWithTag("atlas-header-more").assertIsDisplayed()
         if (hasCountLine) compose.waitUntil(5_000L) {
             compose.onAllNodesWithTag("atlas-header-subtitle").fetchSemanticsNodes().isEmpty()
@@ -116,6 +120,10 @@ class HeaderScrollAwayJourneyTest {
         if (hasCountLine) compose.waitUntil(5_000L) {
             compose.onAllNodesWithTag("atlas-header-subtitle").fetchSemanticsNodes().isNotEmpty()
         }
+        compose.waitUntil(5_000L) {
+            compose.onAllNodesWithTag(sortTag).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag(sortTag).assertIsDisplayed()
         compose.waitForIdle()
         saveUiEvidence("header-506-$name-revealed.png")
     }

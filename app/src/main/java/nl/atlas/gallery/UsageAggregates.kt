@@ -83,15 +83,19 @@ class UsageLog(
     private val days = HashMap<Int, UsageDay>()
     private val dirty = HashSet<Int>()
     private var loaded = false
+    private var enabled = store.isEnabled()
+    init { if (enabled) ensureLoaded() }
     private var lastFlushMs = Long.MIN_VALUE
     private var frameEpisodeLastMs = LongArray(UsageAction.entries.size) { Long.MIN_VALUE }
 
-    @Synchronized fun isEnabled(): Boolean = store.isEnabled()
+    @Synchronized fun isEnabled(): Boolean = enabled
 
     @Synchronized fun setEnabled(on: Boolean) {
         if (!on) { onBoundary(true); flushLocked() }
         store.setEnabled(on)
-        if (on) onBoundary(false)
+        enabled = on
+        frameEpisodeLastMs.fill(Long.MIN_VALUE)
+        if (on) { ensureLoaded(); onBoundary(false) }
     }
 
     /** True when at least one day holds a non-empty aggregate (including today's partial day). */
@@ -133,7 +137,8 @@ class UsageLog(
         d.addLatency(action, frameMs)
         d.frames[action.ordinal] += 1
         if (overBudget) d.framesOver[action.ordinal] += 1
-        touch(d)
+        // The scroll boundary (or lifecycle/export flush) persists the dirty day.
+        dirty.add(d.ymd)
     }
 
     @Synchronized fun dwell(screen: UsageScreen, seconds: Long) {
@@ -156,14 +161,15 @@ class UsageLog(
 
     @Synchronized fun clear() {
         days.clear(); dirty.clear(); loaded = true
+        frameEpisodeLastMs.fill(Long.MIN_VALUE)
         store.clear()
         onBoundary(false)
     }
 
-    /** Serialised export of every retained day, or null when nothing is recorded. */
-    @Synchronized fun exportJson(): String? {
+    /** Serialised export of every retained day from [fromYmd] on, or null when nothing is recorded. */
+    @Synchronized fun exportJson(fromYmd: Int = 0): String? {
         ensureLoaded(); pruneLocked()
-        val nonEmpty = days.values.filter { !it.isEmpty() }.sortedBy { it.ymd }
+        val nonEmpty = days.values.filter { it.ymd >= fromYmd && !it.isEmpty() }.sortedBy { it.ymd }
         if (nonEmpty.isEmpty()) return null
         return UsageExport.toJson(nonEmpty)
     }
@@ -172,9 +178,10 @@ class UsageLog(
 
     // -- internals ---------------------------------------------------------
     private fun today(): UsageDay? {
-        if (!store.isEnabled()) return null
+        if (!enabled) return null
         ensureLoaded()
-        return days.getOrPut(clock.todayYmd()) { UsageDay(clock.todayYmd()) }
+        val ymd = clock.todayYmd()
+        return days.getOrPut(ymd) { UsageDay(ymd) }
     }
 
     private fun touch(d: UsageDay) {
