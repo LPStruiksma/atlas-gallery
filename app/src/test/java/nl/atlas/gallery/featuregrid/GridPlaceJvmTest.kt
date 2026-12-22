@@ -191,8 +191,8 @@ class GridPlaceJvmTest {
         compose.runOnIdle { runBlocking { listState.scrollToItem(15, 40) } }
         val before = awaitTiles("tiles after the scroll")
         compose.runOnIdle { items = emptyList(); epoch++ }
-        compose.waitUntil("the empty list is arranged", 10_000L) { arranged == 0 }
-        compose.waitForIdle()
+        // The rows are arranged while laying out, which only runs when the main looper is drained.
+        compose.waitUntil("the empty list is arranged", 10_000L) { compose.waitForIdle(); arranged == 0 }
         compose.runOnIdle { publish(1L..237L) }
         val after = awaitTiles("tiles of the changed library")
         assertEquals("first photo ${before.first().key}", before.first().value, after[before.first().key])
