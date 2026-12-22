@@ -61,8 +61,8 @@ import java.util.zip.CRC32
  *   "GPS" marker and no ExifInterface lat/long, while the original still reads its GPS and its
  *   bytes are unchanged. The viewer stays on the same photo.
  * - A PNG without metadata reads "No location found" (the remembered On choice is reused).
- * - A JPEG reads "can't be removed safely" with no Share button: the merged sanitizer (#1514)
- *   declines JPEG, and nothing starts.
+ * - A GIF reads "can't be removed safely" with no Share button: the sanitizer declines the
+ *   unrecognized container, and nothing starts. (JPEG and HEIC/HEIF are proven by JVM tests.)
  * Renders: off, ready, nolocation, unsupported per theme and font size here; preparing, failed,
  * unknown and every phase in landscape from Share1aStates*EvidenceTest (#2094), all declared in
  * scripts/ui-evidence.d/1123-share-1a.txt.
@@ -153,7 +153,7 @@ abstract class Share1aLocationJourney(
     @Test fun removeLocationOnShare() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         context.getSharedPreferences("atlas_share_location", Context.MODE_PRIVATE).edit().clear().commit()
-        val records = listOf(fixtures.gpsPng, fixtures.plainPng, fixtures.jpeg).mapIndexed { i, f ->
+        val records = listOf(fixtures.gpsPng, fixtures.plainPng, fixtures.gif).mapIndexed { i, f ->
             MediaRecord(ContentUris.parseId(f.uri), f.uri.toString(), f.name, "Pictures/ATLAS-SHARE-1123/",
                 1L, System.currentTimeMillis() - (i + 1) * 60_000L, isVideo = false)
         }
@@ -212,7 +212,7 @@ abstract class Share1aLocationJourney(
         shot("nolocation", "atlas-share-location-status-no_location")
         cancelSheet()
 
-        // A JPEG: the sanitizer declines it, so no Share and nothing starts.
+        // A GIF: the sanitizer declines it, so no Share and nothing starts.
         start = records[2].uri
         compose.waitForNode(hasTestTag("atlas-viewer-top-chrome"))
         openSheet()
@@ -246,12 +246,16 @@ abstract class Share1aLocationJourney(
     }
 }
 
-/** Synthetic MediaStore media: a PNG with GPS in eXIf, a plain PNG and a JPEG. */
+private val GIF_1X1: ByteArray = android.util.Base64.decode(
+    "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", android.util.Base64.DEFAULT,
+)
+
+/** Synthetic MediaStore media: a PNG with GPS in eXIf, a plain PNG and a GIF (declined as an unrecognized container). */
 internal class Share1aFixtures : TestRule {
     data class Fixture(val uri: Uri, val name: String)
     lateinit var gpsPng: Fixture
     lateinit var plainPng: Fixture
-    lateinit var jpeg: Fixture
+    lateinit var gif: Fixture
     private val created = mutableListOf<Uri>()
 
     override fun apply(base: Statement, description: Description): Statement = object : Statement() {
@@ -268,8 +272,8 @@ internal class Share1aFixtures : TestRule {
                     withExif(compress(context, 0, Bitmap.CompressFormat.PNG), gpsExif()))
                 plainPng = insert(context, "IMG_SHARE_1123_PLAIN.png", "image/png", now - 120_000L,
                     compress(context, 1, Bitmap.CompressFormat.PNG))
-                jpeg = insert(context, "IMG_SHARE_1123_CAMERA.jpg", "image/jpeg", now - 180_000L,
-                    compress(context, 2, Bitmap.CompressFormat.JPEG))
+                // A container the sanitizer never supports (JPEG and HEIC/HEIF now are, SHARE-1A-J/H).
+                gif = insert(context, "IMG_SHARE_1123_ANIMATION.gif", "image/gif", now - 180_000L, GIF_1X1)
                 base.evaluate()
             } finally {
                 created.forEach { runCatching { context.contentResolver.delete(it, null, null) } }

@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "unit": "NLS-5B",
+  "issue": 1311,
+  "parent": "58d4c5dbd848d86c8aa5297a437a395a86667f4f",
+  "status": "unmeasured",
+  "stop_stage": "public_source_access_before_acquisition",
+  "host": {
+    "python": "3.12.13",
+    "architecture": "x86_64",
+    "cpu_model": "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz",
+    "online_cpus": 3,
+    "ram_total_gib": 17,
+    "swap_gib": 0,
+    "disk_available_gib": 28
+  },
+  "public_source_probes": [
+    {
+      "url": "https://huggingface.co",
+      "http_code": "000",
+      "curl_exit": 56,
+      "stderr": "curl: (56) CONNECT tunnel failed, response 403"
+    },
+    {
+      "url": "https://github.com",
+      "http_code": "000",
+      "curl_exit": 56,
+      "stderr": "curl: (56) CONNECT tunnel failed, response 403"
+    },
+    {
+      "url": "https://cdn-lfs.hf.co",
+      "http_code": "000",
+      "curl_exit": 56,
+      "stderr": "curl: (56) CONNECT tunnel failed, response 403"
+    }
+  ],
+  "candidate_admission": {
+    "qwen3": "not_admitted_source_licence_checkpoint_export_runtime_dependency_hashes_unverified",
+    "smollm3": "not_admitted_source_licence_checkpoint_export_runtime_dependency_hashes_unverified"
+  },
+  "frozen_result_sha256": {
+    "baseline/nls0.json": "ec99ebd739943a2bf7bb54458ddd2af0fb9d0e9c758535f3c5052459c7228cbe",
+    "baseline/nls0_rankings.json": "1dd3676a8b960d4ec213ff6ce128b1802314ce83aab8f8a3a7ba0dbaab394b9c",
+    "baseline/outfit.json": "e96f5ed9afa29677fca709080a382b0c319be8bfe3e479b03313960f4fb4afee",
+    "baseline/outfit_rankings.json": "430661fa8ee5d7203b53dce1b42ae360bb17188bcdfa36704e514e069c3aa5d3",
+    "crops/outfit_crops.json": "cd4b7fd97a682f33e5b36cd228ef6d1ba85ec05f6bb8512a10edd814adfc416d",
+    "crops/outfit_crops_plain_top100.json": "0b710d21b0fa563f1513048652fd9ad862f869aaf5760adddf2e162d85765a31"
+  },
+  "measurements": null,
+  "reader_artifacts_acquired": false,
+  "personal_media_used": false,
+  "cloud_inference_used": false,
+  "paid_compute_used": false
+}
