@@ -159,8 +159,38 @@ def benchmark(candidate, corpus, models, threads=1, warmup=5, runner_builder=Non
         return {"status": "NOT MEASURED", "candidate": candidate,
                 "reason": f"{type(exc).__name__}: {exc}"}
 
+def lift_constants(model):
+    """Turn Constant-node weights into initializers, in place, and return how many were lifted.
+
+    The PP-OCR recognizer stores every weight in a Constant node, often behind an Identity.
+    quantize_dynamic reads initializers only, so without this it converts nothing.
+    """
+    graph, nodes, renamed = model.graph, [], {}
+    outputs = {value.name for value in graph.output}
+    lifted = 0
+    for node in graph.node:
+        value = next((a.t for a in node.attribute if a.name == "value"), None)
+        if node.op_type == "Constant" and value is not None and node.output[0] not in outputs:
+            tensor = graph.initializer.add()
+            tensor.CopyFrom(value)
+            tensor.name = node.output[0]
+            renamed[tensor.name] = tensor.name
+            lifted += 1
+        elif node.op_type == "Identity" and node.input[0] in renamed and node.output[0] not in outputs:
+            renamed[node.output[0]] = renamed[node.input[0]]
+        else:
+            for i, name in enumerate(node.input):
+                node.input[i] = renamed.get(name, name)
+            nodes.append(node)
+    if lifted:
+        del graph.node[:]
+        graph.node.extend(nodes)
+        # Before IR 4 every initializer also had to be a graph input.
+        model.ir_version = max(model.ir_version, 4)
+    return lifted
+
 def quantize(models, output):
-    from onnx import TensorProto, load
+    from onnx import TensorProto, load, save
     from tools.ocr_bench.fetch_models import ARTIFACTS
     from onnxruntime import InferenceSession
     from onnxruntime.quantization import QuantType, quantize_dynamic
@@ -174,7 +204,12 @@ def quantize(models, output):
             row.update(fp32_bytes=source.stat().st_size, fp32_sha256=sha256(source))
             if row["fp32_sha256"] != expected:
                 raise ValueError(f"Expected OCR-0A SHA-256 {expected}")
-            quantize_dynamic(str(source), str(target), weight_type=QuantType.QInt8)
+            readable, graph = source, load(str(source))
+            if not graph.graph.initializer:
+                row["constants_lifted"] = lift_constants(graph)
+                readable = output / f"{name}.lifted.onnx"
+                save(graph, str(readable))
+            quantize_dynamic(str(readable), str(target), weight_type=QuantType.QInt8)
             row.update(int8_bytes=target.stat().st_size, int8_sha256=sha256(target))
             model = load(str(target))
             row["opset"] = next(x.version for x in model.opset_import if x.domain in ("", "ai.onnx"))
