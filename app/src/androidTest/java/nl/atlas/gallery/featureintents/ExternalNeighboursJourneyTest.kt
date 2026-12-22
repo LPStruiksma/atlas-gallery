@@ -23,6 +23,7 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.S24DisplayRule
 import nl.atlas.gallery.testkit.DisplayPrefsRule
+import nl.atlas.gallery.testkit.awaitInputBuffer
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
@@ -239,20 +240,12 @@ private object SyntheticClip {
             encoder.start()
             startedEncoder = true
             for (frame in 0 until FRAMES) {
-                var slot = encoder.dequeueInputBuffer(100_000L)
-                while (slot < 0) {
-                    drain(expectEnd = false)
-                    slot = encoder.dequeueInputBuffer(100_000L)
-                }
+                val slot = encoder.awaitInputBuffer("frame $frame") { drain(expectEnd = false) }
                 requireNotNull(encoder.getInputImage(slot)).use { fill(it, blue = frame < FRAMES / 2) }
                 encoder.queueInputBuffer(slot, 0, WIDTH * HEIGHT * 3 / 2, frame.toLong() * 1_000_000L / FPS, 0)
                 drain(expectEnd = false)
             }
-            var eos = encoder.dequeueInputBuffer(100_000L)
-            while (eos < 0) {
-                drain(expectEnd = false)
-                eos = encoder.dequeueInputBuffer(100_000L)
-            }
+            val eos = encoder.awaitInputBuffer("end of stream") { drain(expectEnd = false) }
             encoder.queueInputBuffer(eos, 0, 0, FRAMES.toLong() * 1_000_000L / FPS,
                 MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             drain(expectEnd = true)
