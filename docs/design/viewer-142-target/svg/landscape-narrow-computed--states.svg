@@ -154,7 +154,7 @@
 <path d="M140.8 244.8 l0 -57.6 l44.8 57.6 Z" fill="#FFF" opacity=".92"/>
 <path d="M435.2 244.8 l0 -57.6 l44.8 57.6 Z" fill="#FFF" opacity=".92"/>
 <rect x="12.8" y="172.8" width="140.8" height="18" rx="9" fill="#000" opacity=".65"/>
-<text x="83.2" y="184.8" text-anchor="middle" font-size="10" fill="#FFF">SYNTHETIC VIDEO · 00:42</text>
+<text x="83.2" y="184.8" text-anchor="middle" font-size="10" fill="#FFF">SYNTHETIC VIDEO</text>
 <rect width="640.0" height="92.18" fill="#000" opacity="0.35"/>
 <rect x="56.44" y="32.18" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
 <rect x="444.0" y="32.18" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
@@ -177,8 +177,11 @@
 <rect x="152.22" y="224.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="104.22" y="224.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="56.22" y="224.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
-<rect x="152.92" y="170.0" width="378.6" height="4" fill="#ECEDF0" opacity="0.6"/>
-<circle cx="304.36" cy="172.0" r="8" fill="#ECEDF0"/>
+<rect x="150.92" y="168.0" width="382.6" height="8.0" rx="4.0" fill="#000000" opacity="1"/>
+<rect x="152.92" y="170.0" width="151.44" height="4.0" rx="2.0" fill="#8C9BFF" opacity="1"/>
+<rect x="304.36" y="171.0" width="227.16" height="2.0" rx="1.0" fill="#ECEDF0" opacity="0.6"/>
+<circle cx="304.36" cy="172.0" r="8" fill="#000000" opacity="1"/>
+<circle cx="304.36" cy="172.0" r="6" fill="#ECEDF0" opacity="1"/>
 <rect x="100.44" y="162.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
 <text x="120.68" y="176.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:01</text>
 <rect x="543.52" y="162.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
@@ -198,7 +201,7 @@
 <path d="M140.8 244.8 l0 -57.6 l44.8 57.6 Z" fill="#FFF" opacity=".92"/>
 <path d="M435.2 244.8 l0 -57.6 l44.8 57.6 Z" fill="#FFF" opacity=".92"/>
 <rect x="12.8" y="172.8" width="140.8" height="18" rx="9" fill="#000" opacity=".65"/>
-<text x="83.2" y="184.8" text-anchor="middle" font-size="10" fill="#FFF">SYNTHETIC VIDEO · 00:42</text>
+<text x="83.2" y="184.8" text-anchor="middle" font-size="10" fill="#FFF">SYNTHETIC VIDEO</text>
 <rect width="640.0" height="92.18" fill="#000" opacity="0.35"/>
 <rect x="56.44" y="32.18" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
 <rect x="444.0" y="32.18" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
@@ -221,8 +224,11 @@
 <rect x="152.22" y="224.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="104.22" y="224.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="56.22" y="224.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
-<rect x="152.92" y="170.0" width="378.6" height="4" fill="#ECEDF0" opacity="0.6"/>
-<circle cx="304.36" cy="172.0" r="8" fill="#ECEDF0"/>
+<rect x="150.92" y="168.0" width="382.6" height="8.0" rx="4.0" fill="#000000" opacity="1"/>
+<rect x="152.92" y="170.0" width="151.44" height="4.0" rx="2.0" fill="#8C9BFF" opacity="1"/>
+<rect x="304.36" y="171.0" width="227.16" height="2.0" rx="1.0" fill="#ECEDF0" opacity="0.6"/>
+<circle cx="304.36" cy="172.0" r="8" fill="#000000" opacity="1"/>
+<circle cx="304.36" cy="172.0" r="6" fill="#ECEDF0" opacity="1"/>
 <rect x="100.44" y="162.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
 <text x="120.68" y="176.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:01</text>
 <rect x="543.52" y="162.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
@@ -242,7 +248,7 @@
 <path d="M140.8 244.8 l0 -57.6 l44.8 57.6 Z" fill="#FFF" opacity=".92"/>
 <path d="M435.2 244.8 l0 -57.6 l44.8 57.6 Z" fill="#FFF" opacity=".92"/>
 <rect x="12.8" y="172.8" width="140.8" height="18" rx="9" fill="#000" opacity=".65"/>
-<text x="83.2" y="184.8" text-anchor="middle" font-size="10" fill="#FFF">SYNTHETIC VIDEO · 00:42</text>
+<text x="83.2" y="184.8" text-anchor="middle" font-size="10" fill="#FFF">SYNTHETIC VIDEO</text>
 <rect width="640.0" height="92.18" fill="#000" opacity="0.35"/>
 <rect x="56.44" y="32.18" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
 <rect x="444.0" y="32.18" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
@@ -265,8 +271,11 @@
 <rect x="152.22" y="224.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="104.22" y="224.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="56.22" y="224.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
-<rect x="152.92" y="170.0" width="378.6" height="4" fill="#ECEDF0" opacity="0.6"/>
-<circle cx="304.36" cy="172.0" r="8" fill="#ECEDF0"/>
+<rect x="150.92" y="168.0" width="382.6" height="8.0" rx="4.0" fill="#000000" opacity="1"/>
+<rect x="152.92" y="170.0" width="151.44" height="4.0" rx="2.0" fill="#8C9BFF" opacity="1"/>
+<rect x="304.36" y="171.0" width="227.16" height="2.0" rx="1.0" fill="#ECEDF0" opacity="0.6"/>
+<circle cx="304.36" cy="172.0" r="8" fill="#000000" opacity="1"/>
+<circle cx="304.36" cy="172.0" r="6" fill="#ECEDF0" opacity="1"/>
 <rect x="100.44" y="162.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
 <text x="120.68" y="176.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:01</text>
 <rect x="543.52" y="162.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
@@ -286,7 +295,7 @@
 <path d="M140.8 244.8 l0 -57.6 l44.8 57.6 Z" fill="#FFF" opacity=".92"/>
 <path d="M435.2 244.8 l0 -57.6 l44.8 57.6 Z" fill="#FFF" opacity=".92"/>
 <rect x="12.8" y="172.8" width="140.8" height="18" rx="9" fill="#000" opacity=".65"/>
-<text x="83.2" y="184.8" text-anchor="middle" font-size="10" fill="#FFF">SYNTHETIC VIDEO · 00:42</text>
+<text x="83.2" y="184.8" text-anchor="middle" font-size="10" fill="#FFF">SYNTHETIC VIDEO</text>
 <rect width="640.0" height="92.18" fill="#000" opacity="0.35"/>
 <rect x="56.44" y="32.18" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
 <rect x="444.0" y="32.18" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
@@ -309,8 +318,11 @@
 <rect x="152.22" y="224.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="104.22" y="224.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="56.22" y="224.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
-<rect x="152.92" y="170.0" width="378.6" height="4" fill="#ECEDF0" opacity="0.6"/>
-<circle cx="304.36" cy="172.0" r="8" fill="#ECEDF0"/>
+<rect x="150.92" y="168.0" width="382.6" height="8.0" rx="4.0" fill="#000000" opacity="1"/>
+<rect x="152.92" y="170.0" width="151.44" height="4.0" rx="2.0" fill="#8C9BFF" opacity="1"/>
+<rect x="304.36" y="171.0" width="227.16" height="2.0" rx="1.0" fill="#ECEDF0" opacity="0.6"/>
+<circle cx="304.36" cy="172.0" r="8" fill="#000000" opacity="1"/>
+<circle cx="304.36" cy="172.0" r="6" fill="#ECEDF0" opacity="1"/>
 <rect x="100.44" y="162.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
 <text x="120.68" y="176.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:01</text>
 <rect x="543.52" y="162.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
@@ -443,7 +455,7 @@
 <path d="M140.8 244.8 l0 -57.6 l44.8 57.6 Z" fill="#FFF" opacity=".92"/>
 <path d="M435.2 244.8 l0 -57.6 l44.8 57.6 Z" fill="#FFF" opacity=".92"/>
 <rect x="12.8" y="172.8" width="140.8" height="18" rx="9" fill="#000" opacity=".65"/>
-<text x="83.2" y="184.8" text-anchor="middle" font-size="10" fill="#FFF">SYNTHETIC VIDEO · 00:42</text>
+<text x="83.2" y="184.8" text-anchor="middle" font-size="10" fill="#FFF">SYNTHETIC VIDEO</text>
 <rect width="640.0" height="92.18" fill="#000" opacity="0.35"/>
 <rect x="56.44" y="32.18" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
 <rect x="444.0" y="32.18" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
@@ -466,8 +478,11 @@
 <rect x="152.22" y="224.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="104.22" y="224.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="56.22" y="224.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
-<rect x="152.92" y="170.0" width="378.6" height="4" fill="#ECEDF0" opacity="0.6"/>
-<circle cx="304.36" cy="172.0" r="8" fill="#ECEDF0"/>
+<rect x="150.92" y="168.0" width="382.6" height="8.0" rx="4.0" fill="#000000" opacity="1"/>
+<rect x="152.92" y="170.0" width="151.44" height="4.0" rx="2.0" fill="#8C9BFF" opacity="1"/>
+<rect x="304.36" y="171.0" width="227.16" height="2.0" rx="1.0" fill="#ECEDF0" opacity="0.6"/>
+<circle cx="304.36" cy="172.0" r="8" fill="#000000" opacity="1"/>
+<circle cx="304.36" cy="172.0" r="6" fill="#ECEDF0" opacity="1"/>
 <rect x="100.44" y="162.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
 <text x="120.68" y="176.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:01</text>
 <rect x="543.52" y="162.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
@@ -487,7 +502,7 @@
 <path d="M140.8 244.8 l0 -57.6 l44.8 57.6 Z" fill="#FFF" opacity=".92"/>
 <path d="M435.2 244.8 l0 -57.6 l44.8 57.6 Z" fill="#FFF" opacity=".92"/>
 <rect x="12.8" y="172.8" width="140.8" height="18" rx="9" fill="#000" opacity=".65"/>
-<text x="83.2" y="184.8" text-anchor="middle" font-size="10" fill="#FFF">SYNTHETIC VIDEO · 00:42</text>
+<text x="83.2" y="184.8" text-anchor="middle" font-size="10" fill="#FFF">SYNTHETIC VIDEO</text>
 <rect width="640.0" height="92.18" fill="#000" opacity="0.35"/>
 <rect x="56.44" y="32.18" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
 <rect x="444.0" y="32.18" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
@@ -510,8 +525,11 @@
 <rect x="152.22" y="224.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="104.22" y="224.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="56.22" y="224.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
-<rect x="177.28" y="170.0" width="329.88" height="4" fill="#ECEDF0" opacity="0.6"/>
-<circle cx="309.23" cy="172.0" r="8" fill="#ECEDF0"/>
+<rect x="175.28" y="168.0" width="333.88" height="8.0" rx="4.0" fill="#000000" opacity="1"/>
+<rect x="177.28" y="170.0" width="131.95" height="4.0" rx="2.0" fill="#8C9BFF" opacity="1"/>
+<rect x="309.23" y="171.0" width="197.93" height="2.0" rx="1.0" fill="#ECEDF0" opacity="0.6"/>
+<circle cx="309.23" cy="172.0" r="8" fill="#000000" opacity="1"/>
+<circle cx="309.23" cy="172.0" r="6" fill="#ECEDF0" opacity="1"/>
 <rect x="100.44" y="162.0" width="64.84" height="20.0" rx="4" fill="#000" opacity="0.6"/>
 <text x="132.86" y="176.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:33:30</text>
 <rect x="519.16" y="162.0" width="64.84" height="20.0" rx="4" fill="#000" opacity="0.6"/>
@@ -531,7 +549,7 @@
 <path d="M140.8 244.8 l0 -57.6 l44.8 57.6 Z" fill="#FFF" opacity=".92"/>
 <path d="M435.2 244.8 l0 -57.6 l44.8 57.6 Z" fill="#FFF" opacity=".92"/>
 <rect x="12.8" y="172.8" width="140.8" height="18" rx="9" fill="#000" opacity=".65"/>
-<text x="83.2" y="184.8" text-anchor="middle" font-size="10" fill="#FFF">SYNTHETIC VIDEO · 00:42</text>
+<text x="83.2" y="184.8" text-anchor="middle" font-size="10" fill="#FFF">SYNTHETIC VIDEO</text>
 <rect width="640.0" height="92.18" fill="#000" opacity="0.35"/>
 <rect x="56.44" y="32.18" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
 <rect x="444.0" y="32.18" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
@@ -554,10 +572,12 @@
 <rect x="152.22" y="224.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="104.22" y="224.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="56.22" y="224.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
-<rect x="152.92" y="170.0" width="378.6" height="4" fill="#ECEDF0" opacity="0.6"/>
-<circle cx="152.92" cy="172.0" r="8" fill="#ECEDF0"/>
+<rect x="150.92" y="168.0" width="382.6" height="8.0" rx="4.0" fill="#000000" opacity="1"/>
+<rect x="152.92" y="171.0" width="378.6" height="2.0" rx="1.0" fill="#ECEDF0" opacity="0.6"/>
+<circle cx="152.92" cy="172.0" r="8" fill="#000000" opacity="1"/>
+<circle cx="152.92" cy="172.0" r="6" fill="#ECEDF0" opacity="1"/>
 <rect x="100.44" y="162.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
-<text x="120.68" y="176.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:01</text>
+<text x="120.68" y="176.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:00</text>
 <rect x="543.52" y="162.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
 <text x="563.76" y="176.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:04</text>
 <circle cx="76.44" cy="172.0" r="20" fill="#14152A" opacity="0.8"/>
@@ -575,7 +595,7 @@
 <path d="M140.8 244.8 l0 -57.6 l44.8 57.6 Z" fill="#FFF" opacity=".92"/>
 <path d="M435.2 244.8 l0 -57.6 l44.8 57.6 Z" fill="#FFF" opacity=".92"/>
 <rect x="12.8" y="172.8" width="140.8" height="18" rx="9" fill="#000" opacity=".65"/>
-<text x="83.2" y="184.8" text-anchor="middle" font-size="10" fill="#FFF">SYNTHETIC VIDEO · 00:42</text>
+<text x="83.2" y="184.8" text-anchor="middle" font-size="10" fill="#FFF">SYNTHETIC VIDEO</text>
 <rect width="640.0" height="92.18" fill="#000" opacity="0.35"/>
 <rect x="56.44" y="32.18" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
 <rect x="444.0" y="32.18" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
@@ -598,10 +618,12 @@
 <rect x="152.22" y="224.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="104.22" y="224.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="56.22" y="224.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
-<rect x="152.92" y="170.0" width="378.6" height="4" fill="#ECEDF0" opacity="0.6"/>
-<circle cx="531.52" cy="172.0" r="8" fill="#ECEDF0"/>
+<rect x="150.92" y="168.0" width="382.6" height="8.0" rx="4.0" fill="#000000" opacity="1"/>
+<rect x="152.92" y="170.0" width="378.6" height="4.0" rx="2.0" fill="#8C9BFF" opacity="1"/>
+<circle cx="531.52" cy="172.0" r="8" fill="#000000" opacity="1"/>
+<circle cx="531.52" cy="172.0" r="6" fill="#ECEDF0" opacity="1"/>
 <rect x="100.44" y="162.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
-<text x="120.68" y="176.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:01</text>
+<text x="120.68" y="176.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:04</text>
 <rect x="543.52" y="162.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
 <text x="563.76" y="176.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:04</text>
 <circle cx="76.44" cy="172.0" r="20" fill="#14152A" opacity="0.8"/>
@@ -619,7 +641,7 @@
 <path d="M140.8 244.8 l0 -57.6 l44.8 57.6 Z" fill="#FFF" opacity=".92"/>
 <path d="M435.2 244.8 l0 -57.6 l44.8 57.6 Z" fill="#FFF" opacity=".92"/>
 <rect x="12.8" y="172.8" width="140.8" height="18" rx="9" fill="#000" opacity=".65"/>
-<text x="83.2" y="184.8" text-anchor="middle" font-size="10" fill="#FFF">SYNTHETIC VIDEO · 00:42</text>
+<text x="83.2" y="184.8" text-anchor="middle" font-size="10" fill="#FFF">SYNTHETIC VIDEO</text>
 <rect width="640.0" height="92.18" fill="#000" opacity="0.35"/>
 <rect x="56.44" y="32.18" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
 <rect x="444.0" y="32.18" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
@@ -641,8 +663,11 @@
 <rect x="152.22" y="224.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="104.22" y="224.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="56.22" y="224.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
-<rect x="234.12" y="170.0" width="216.2" height="4" fill="#ECEDF0" opacity="0.6"/>
-<circle cx="320.6" cy="172.0" r="8" fill="#ECEDF0"/>
+<rect x="232.12" y="168.0" width="220.2" height="8.0" rx="4.0" fill="#000000" opacity="1"/>
+<rect x="234.12" y="170.0" width="86.48" height="4.0" rx="2.0" fill="#8C9BFF" opacity="1"/>
+<rect x="320.6" y="171.0" width="129.72" height="2.0" rx="1.0" fill="#ECEDF0" opacity="0.6"/>
+<circle cx="320.6" cy="172.0" r="8" fill="#000000" opacity="1"/>
+<circle cx="320.6" cy="172.0" r="6" fill="#ECEDF0" opacity="1"/>
 <rect x="100.44" y="152.0" width="121.68" height="40.0" rx="4" fill="#000" opacity="0.6"/>
 <text x="161.28" y="181.8" text-anchor="middle" fill="#F2F3F8" font-size="28.0">0:33:30</text>
 <rect x="462.32" y="152.0" width="121.68" height="40.0" rx="4" fill="#000" opacity="0.6"/>

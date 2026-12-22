@@ -205,6 +205,7 @@ fun AtlasTimelineGallery(
     items: List<MediaRecord>,
     sort: TimelineSort,
     gridState: LazyGridState,
+    relativeDayRevision: Int = 0,
     onOpen: (MediaRecord) -> Unit,
     modifier: Modifier = Modifier,
     viewKey: String = "photos",
@@ -237,6 +238,12 @@ fun AtlasTimelineGallery(
      * The host starts or replaces its selection holder. Null: no selection.
      */
     onSelectionChange: ((Set<String>) -> Unit)? = null,
+    /** A pointer range drag extended beyond its anchor; ordinary taps never call this. */
+    onRangeDragSelection: ((Set<String>) -> Unit)? = null,
+    /** A pinch committed a new square-tile size; never called by the layout-switch paths. */
+    onSquareResizePerformed: (() -> Unit)? = null,
+    /** Fired only after the user activates a dated selection header. */
+    onDayGroupSelection: (() -> Unit)? = null,
     onMediaToggle: ((MediaRecord) -> Unit)? = null,
     /** Selection mode keeps the host header (the selection top bar) on screen. */
     pinHeader: Boolean = false,
@@ -282,6 +289,7 @@ fun AtlasTimelineGallery(
     // is retained only as a non-rendered anchor while the new plan computes.
      val locale = Locale.getDefault()
     val zone = ZoneId.systemDefault()
+    val currentDay = java.time.LocalDate.now(zone)
     val localDensity = LocalDensity.current
     val gapPx = with(localDensity) { 3.dp.roundToPx() }
     val headerHeightPx = with(localDensity) { 42.dp.roundToPx() }
@@ -290,10 +298,14 @@ fun AtlasTimelineGallery(
     val originalCurrent by rememberUpdatedState(onOriginalProportionsRequested)
     val selectionCurrent by rememberUpdatedState(selectedMediaUris)
     val selectionChangeCurrent by rememberUpdatedState(onSelectionChange)
+    val rangeDragSelectionCurrent by rememberUpdatedState(onRangeDragSelection)
+    val dayGroupSelectionCurrent by rememberUpdatedState(onDayGroupSelection)
+    val squareResizeCurrent by rememberUpdatedState(onSquareResizePerformed)
     val haptics = LocalHapticFeedback.current
     val frameScope = rememberCoroutineScope()
     // One drag at a time; plain holder, the drag itself is not UI state.
     val dragHolder = remember { arrayOfNulls<DragSelectRange>(1) }
+    val rangeDragExtended = remember { booleanArrayOf(false) }
     val toggleCurrent by rememberUpdatedState(onMediaToggle)
     // Never leave a host holding slots of a timeline that is no longer mounted.
     DisposableEffect(Unit) { onDispose { displayedSlotsSink?.invoke(null) } }
@@ -511,7 +523,7 @@ fun AtlasTimelineGallery(
             // Reuse only completed plans for this exact authorized inventory,
             // viewport, sort, locale and time zone. Remember invalidates the
             // entire bounded cache on a new catalogue/grant or layout geometry.
-            val recentPlans = remember(sourceKey, sort, mediaSort, bounds, headerHeightPx, locale, zone) {
+            val recentPlans = remember(sourceKey, sort, mediaSort, bounds, headerHeightPx, locale, zone, currentDay, relativeDayRevision) {
                 // FLOW-1: the shown level plus the two a pinch can enter.
                 RecentGridDensityPlans<TimelinePlan>(capacity = 3)
             }
@@ -552,7 +564,7 @@ fun AtlasTimelineGallery(
                     TimelinePlan(items, sourceKey, sort, level, bounds, geometry, scrollTarget)
                 }
             }
-            LaunchedEffect(sourceKey, sort, mediaSort, density, bounds, headerHeightPx, locale, zone) {
+            LaunchedEffect(sourceKey, sort, mediaSort, density, bounds, headerHeightPx, locale, zone, currentDay, relativeDayRevision) {
                 draggingFraction = null
                 val cached = recentPlans.get(density)
                 if (cached != null) {
@@ -979,6 +991,7 @@ fun AtlasTimelineGallery(
                                 val target = checkNotNull(next.squareDensityOrNull())
                                 // No photo to anchor on (empty grid): just change level.
                                 if (cross != null) settleCross(target.ordinal) else density = target
+                                squareResizeCurrent?.invoke()
                             }
                         })
                 key(sourceKey, sort, ready, columnsFor(ready.density)) {
@@ -1006,6 +1019,7 @@ fun AtlasTimelineGallery(
                                     selectionCurrent.orEmpty()) { items.getOrNull(it)?.uri }
                                     ?: return@start false
                                 dragHolder[0] = range
+                                rangeDragExtended[0] = false
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 sink(range.selection)
                                 true
@@ -1015,10 +1029,17 @@ fun AtlasTimelineGallery(
                                 val slot = ready.geometry.timeline.slots.getOrNull(slotIndex)
                                     as? TimelineSlot.Media
                                 if (range != null && slot != null) {
+                                    if (slot.mediaIndex != range.anchor) rangeDragExtended[0] = true
                                     selectionChangeCurrent?.invoke(range.extendTo(slot.mediaIndex))
                                 }
                             },
-                            onEnd = { dragHolder[0] = null }
+                            onEnd = {
+                                if (rangeDragExtended[0]) {
+                                    dragHolder[0]?.selection?.let { rangeDragSelectionCurrent?.invoke(it) }
+                                }
+                                dragHolder[0] = null
+                                rangeDragExtended[0] = false
+                            }
                         )
                         // Non-gesture route into original proportions for TalkBack
                         // (Lukas removed the visible button, #494).
@@ -1070,7 +1091,9 @@ fun AtlasTimelineGallery(
                         }
                     ) { _, slot ->
                         when (slot) {
-                            is TimelineSlot.Header -> {
+                            // PERF-FLING-2 (#2158): a named, timed frame-path part while a grid scrolls.
+                            is TimelineSlot.Header -> nl.atlas.gallery.featureperf.GridFramePath.measureComposition(
+                                nl.atlas.gallery.featureperf.GridFramePath.HEADER) {
                                 val selectingNow = selectedMediaUris != null && onSelectionChange != null
                                 val reviewableMonth = !selectingNow && onDeclutterMonth != null &&
                                     slot.stableKey.startsWith("header:MONTH:")
@@ -1084,6 +1107,7 @@ fun AtlasTimelineGallery(
                                         selectionChangeCurrent?.invoke(toggleGroup(
                                             slot.firstMediaIndex, slot.mediaCount, current
                                         ) { items.getOrNull(it)?.uri })
+                                        dayGroupSelectionCurrent?.invoke()
                                     }
                                 }
                                 Row(
@@ -1135,7 +1159,9 @@ fun AtlasTimelineGallery(
                                     }
                                 }
                             }
-                            is TimelineSlot.Media -> {
+                            // PERF-FLING-2 (#2158): a named, timed frame-path part while a grid scrolls.
+                            is TimelineSlot.Media -> nl.atlas.gallery.featureperf.GridFramePath.measureComposition(
+                                nl.atlas.gallery.featureperf.GridFramePath.TILE) {
                                 val media = items[slot.mediaIndex]
                                 val mediaUri = remember(media) { media.uri }
                                 val selecting = selectedMediaUris != null && onMediaToggle != null
@@ -1231,8 +1257,11 @@ fun AtlasTimelineGallery(
             Box(Modifier.fillMaxWidth()
                 // #1797: keep the open height while the header is folded, so
                 // the grid does not jump when the order line folds away.
+                // EDITORIAL-0B (#2044): the same while the selection bar takes
+                // the headline's place: the tiles must not slide up under a
+                // finger that is still drag-selecting.
                 .onSizeChanged {
-                    if (!(headerCollapsed && !pinHeader) || it.height > shellHeaderPx) shellHeaderPx = it.height
+                    if (!headerCollapsed && !pinHeader || it.height > shellHeaderPx) shellHeaderPx = it.height
                 }
                 .testTag("atlas-scrolling-header")) {
                 Column {

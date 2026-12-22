@@ -1,0 +1,19 @@
+# HABIT-1 (#1612/#1825): Pictures re-tap returns the grid to the top and keeps an open album; Today/Yesterday headers. Light 100% and dark 200%.
+habit1-pictures-top-light
+habit1-pictures-top-dark-font200
+habit1-pictures-middle-light
+habit1-pictures-middle-dark-font200
+habit1-pictures-retap-light
+habit1-pictures-retap-dark-font200
+habit1-yesterday-light
+habit1-yesterday-dark-font200
+habit1-album-middle-light
+habit1-album-middle-dark-font200
+habit1-collections-landing-light
+habit1-collections-landing-dark-font200
+habit1-reduced-motion-light
+habit1-reduced-motion-dark-font200
+habit1-insights-album-middle-light
+habit1-insights-album-middle-dark-font200
+habit1-insights-album-retap-light
+habit1-insights-album-retap-dark-font200

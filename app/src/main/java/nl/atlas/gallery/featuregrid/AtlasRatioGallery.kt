@@ -110,6 +110,7 @@ fun AtlasRatioGallery(
     onOpen: (MediaRecord) -> Unit,
     modifier: Modifier = Modifier,
     state: LazyListState = rememberLazyListState(),
+    relativeDayRevision: Int = 0,
     onLayoutReady: (RatioLayout) -> Unit = {},
     /** The host publication epoch, including grant changes on a reused list. */
     catalogueEpoch: Long = 0L,
@@ -215,7 +216,15 @@ fun AtlasRatioGallery(
         // #1912: every day stop's plan for this catalogue, viewport and learned
         // ratios, so a pinch draws the stop it enters from a real plan and the
         // commit shows that same plan without re-planning.
-        val dayPlans = remember(catalogEpoch, widthPx, density.density, headerPx, learnedGeneration) {
+        // HABIT-1 (review on #1825): day rows group photos by local day in the
+        // zone they were planned in. A time-zone change (the host's day pulse
+        // ticks on ACTION_TIMEZONE_CHANGED) drops every cached day plan and
+        // re-plans the shown one, so a day the new zone splits never keeps the
+        // old grouping under a refreshed heading.
+        // Keyed on the zone itself, never on the stop, so moving between stops
+        // keeps the cache exactly as before (a pinch reuses its planned stops).
+        val planZone = remember(relativeDayRevision) { java.time.ZoneId.systemDefault() }
+        val dayPlans = remember(catalogEpoch, widthPx, density.density, headerPx, learnedGeneration, planZone) {
             mutableStateMapOf<GalleryZoomStop, RatioLayout>()
         }
         LaunchedEffect(catalogEpoch) {
@@ -224,7 +233,7 @@ fun AtlasRatioGallery(
             relearnWhenIdle(snapshotFlow { learned.size },
                 snapshotFlow { dayCross == null && dayCommit == null }) { learnedGeneration = it }
         }
-        LaunchedEffect(catalogEpoch, planInputs, learnedGeneration) {
+        LaunchedEffect(catalogEpoch, planInputs, learnedGeneration, planZone) {
             // #1912: a day stop a pinch already planned (and committed) is reused as is.
             val cached = dayOptions?.let { o -> dayPlans[o.stop]?.takeIf { it.options == o.asRatioOptions() } }
             if (cached != null) {
@@ -248,7 +257,7 @@ fun AtlasRatioGallery(
             val parentContext = coroutineContext
             val computed = withContext(Dispatchers.Default) {
                 if (dayOptions != null) {
-                    val zone = java.time.ZoneId.systemDefault()
+                    val zone = planZone
                     val projection = ArrayList<DayMedia>(items.size)
                     items.forEachIndexed { index, media ->
                         if ((index and 511) == 0) parentContext.ensureActive()
@@ -313,7 +322,7 @@ fun AtlasRatioGallery(
                 for (stop in wanted) {
                     val options = dayLayoutOptions(stop, widthPx, heightPx, density.density, headerPx)
                     val built = withContext(Dispatchers.Default) {
-                        planDayRows(dayProjection(items, capturedAspect, learnedNow, capturedDate) {
+                        planDayRows(dayProjection(items, capturedAspect, learnedNow, capturedDate, planZone) {
                             parentContext.ensureActive()
                         }, options) { parentContext.ensureActive() }
                     }
@@ -681,6 +690,7 @@ fun AtlasRatioGallery(
                         val first = items[row.firstMediaIndex]
                         DayHeading(
                             millis = dateOfCurrent?.invoke(first) ?: 0L,
+                            relativeDayRevision = relativeDayRevision,
                             heightDp = with(density) { row.headerPx.toDp() },
                             selecting = selectedMediaUris != null && onSelectionChange != null,
                             daySelected = selectedMediaUris != null && run {
@@ -885,17 +895,17 @@ internal const val DAY_HEADING_PADDING_DP = 18f
 @Composable
 private fun DayHeading(
     millis: Long,
+    relativeDayRevision: Int,
     heightDp: androidx.compose.ui.unit.Dp,
     selecting: Boolean,
     daySelected: Boolean,
     onToggleDay: () -> Unit
 ) {
     val locale = java.util.Locale.getDefault()
-    val label = remember(millis, locale) {
-        val zone = java.time.ZoneId.systemDefault()
-        epochDayOrNull(millis, zone)?.let {
-            dayHeadingLabel(it, java.time.LocalDate.now(zone), locale)
-        }.orEmpty()
+    val zone = java.time.ZoneId.systemDefault()
+    val today = java.time.LocalDate.now(zone)
+    val label = remember(millis, locale, zone, today, relativeDayRevision) {
+        epochDayOrNull(millis, zone)?.let { dayHeadingLabel(it, today, locale) }.orEmpty()
     }
     Row(
         Modifier.fillMaxWidth().height(heightDp)
@@ -1011,9 +1021,9 @@ internal fun dayProjection(
     aspectOf: (MediaRecord) -> Float?,
     learned: Map<String, Float>,
     dateOf: ((MediaRecord) -> Long)?,
+    zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
     checkpoint: () -> Unit
 ): List<DayMedia> {
-    val zone = java.time.ZoneId.systemDefault()
     val out = ArrayList<DayMedia>(items.size)
     items.forEachIndexed { index, media ->
         if ((index and 511) == 0) checkpoint()

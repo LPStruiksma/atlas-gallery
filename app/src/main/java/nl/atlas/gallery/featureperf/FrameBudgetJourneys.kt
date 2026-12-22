@@ -210,7 +210,10 @@ internal class FrameBudgetJourneys(
                 out[id] = try {
                     notOnScreen(activity())?.let { throw Skip(it) }
                     journeyNote = null
-                    Outcome(stats = journey(id, act!!, recorder, mediaCount), note = journeyNote)
+                    recorder.lastDetail = null
+                    val stats = journey(id, act!!, recorder, mediaCount)
+                    Outcome(stats = stats, note = listOfNotNull(journeyNote, recorder.lastDetail)
+                        .joinToString("; ").ifEmpty { null })
                 } catch (e: CancellationException) {
                     throw e
                 } catch (skip: Skip) {
@@ -355,11 +358,22 @@ internal class FrameBudgetJourneys(
 
     /** Pictures with its grid on screen, from wherever the app is (Settings, the viewer). */
     private suspend fun showPictures(act: Activity): Node {
+        // HABIT-1 (#1825): tapping Pictures while it is showing now scrolls the
+        // grid back to the top with an animation, and a tile tapped while that
+        // scroll runs only stops it (the viewer never opens). Already on the
+        // grid: use it as it is, as every journey did before HABIT-1.
+        if (node(TAG_PAGER) == null) nodeOf(GRID_TAGS)?.let { grid ->
+            closePicturesAtlas()
+            return grid
+        }
         repeat(6) {
             val nav = node(TAG_NAV_PHOTOS)
             if (nav != null) {
                 tap(nav)
-                awaitNode(GRID_TAGS, 3_000L)?.let { return it }
+                awaitNode(GRID_TAGS, 3_000L)?.let { grid ->
+                    closePicturesAtlas()
+                    return grid
+                }
             } else {
                 nodeOf(GRID_TAGS)?.takeIf { node(TAG_PAGER) == null }?.let { return it }
                 (act as ComponentActivity).onBackPressedDispatcher.onBackPressed()
@@ -367,6 +381,18 @@ internal class FrameBudgetJourneys(
             }
         }
         throw Skip("Pictures grid not reached")
+    }
+
+    /**
+     * EDITORIAL-0B (#2044): with the taller headline a short library reaches the
+     * grid's top during the fling journey, and a pull at the top opens the
+     * Pictures atlas (the designed gesture). Its month panel covers the first
+     * tiles, so the next journey's tap would open a month, not the viewer.
+     */
+    private suspend fun closePicturesAtlas() {
+        val close = node("pictures-atlas-close") ?: return
+        tap(close)
+        awaitGone(setOf("pictures-atlas-months"), 3_000L)
     }
 
     /** The viewer on the first photo of Pictures, or the viewer already open. */
@@ -547,11 +573,19 @@ internal class FrameBudgetJourneys(
         @Volatile private var beginNs = Long.MAX_VALUE
         @Volatile var measuring = false
 
+        private fun reportedHz(): Float? = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) act.display?.refreshRate
+            else @Suppress("DEPRECATION") act.windowManager.defaultDisplay.refreshRate
+        }.getOrNull()
+
         private val fallbackDeadlineMs: Double = run {
-            val hz = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) act.display?.refreshRate
-                else @Suppress("DEPRECATION") act.windowManager.defaultDisplay.refreshRate
+            val hz = reportedHz()
             if (hz != null && hz > 1f) 1000.0 / hz else FrameStats.FALLBACK_DEADLINE_MS
         }
+
+        /** SPEED-TEST-4 (#2156): cadence and janky-stage split of the last [end]. */
+        @Volatile var lastDetail: String? = null
+        @Volatile private var hzAtBegin: Float? = null
 
         private val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
             lastFrameAt = SystemClock.uptimeMillis()
@@ -563,7 +597,17 @@ internal class FrameBudgetJourneys(
             val total = metrics.getMetric(FrameMetrics.TOTAL_DURATION) / 1_000_000.0
             val deadline = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
                 metrics.getMetric(FrameMetrics.DEADLINE) / 1_000_000.0 else fallbackDeadlineMs
-            samples += FrameSample(vsync, total, deadline)
+            samples += FrameSample(vsync, total, deadline, stages(metrics))
+        }
+
+        /** FrameMetrics stages in [FrameAttribution.STAGES] order, in ms. */
+        private fun stages(m: FrameMetrics): DoubleArray {
+            fun ms(id: Int) = m.getMetric(id) / 1_000_000.0
+            val gpu = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) ms(FrameMetrics.GPU_DURATION) else 0.0
+            return doubleArrayOf(ms(FrameMetrics.INPUT_HANDLING_DURATION), ms(FrameMetrics.ANIMATION_DURATION),
+                ms(FrameMetrics.LAYOUT_MEASURE_DURATION), ms(FrameMetrics.DRAW_DURATION),
+                ms(FrameMetrics.SYNC_DURATION), ms(FrameMetrics.COMMAND_ISSUE_DURATION),
+                ms(FrameMetrics.SWAP_BUFFERS_DURATION), gpu, ms(FrameMetrics.UNKNOWN_DELAY_DURATION))
         }
 
         fun attach() {
@@ -587,6 +631,7 @@ internal class FrameBudgetJourneys(
          */
         suspend fun begin() {
             val at = System.nanoTime()
+            hzAtBegin = reportedHz()
             onMetricsThread { samples.clear(); beginNs = at }
             lastFrameAt = SystemClock.uptimeMillis()
             measuring = true
@@ -607,6 +652,7 @@ internal class FrameBudgetJourneys(
                 samples.clear()
                 inside
             }
+            lastDetail = runCatching { FrameAttribution.describe(picked, hzAtBegin) }.getOrNull()
             return picked.map { it.totalMs }.toDoubleArray() to picked.map { it.deadlineMs }.toDoubleArray()
         }
 
