@@ -249,6 +249,9 @@ class OverviewSortJvmTest {
         compose.waitForIdle()
         compose.runOnIdle { deck = loaded }
         screen.await(place, ::trips)
+
+        screen.pick("date_created")
+        compose.waitUntil(10_000L) { trips().firstOrNull() == "Trip 10" } // a new order starts at the top
     }
 
     @Test fun withoutTheOrderedOpenHiddenStaysAsItWas() {

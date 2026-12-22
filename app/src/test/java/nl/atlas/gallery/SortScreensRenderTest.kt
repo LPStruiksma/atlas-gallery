@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -117,9 +118,11 @@ class SortScreensRenderTest {
         } }
         val result = VisualQueryResult.empty(VisualQueryStatus.OK).copy(hits = hits.map { it.second })
         val sort = rememberGridSort(similarResultsSort, "one search")
-        val order = sort.order(hits, toTop = {}) { it.first }
+        val gridState = rememberLazyGridState()
+        val order = sort.order(hits, toTop = { gridState.requestScrollToItem(0) }) { it.first }
         VisualSearchResultsScreen(VisualSearchUiState.Results(result), poseEnabled = false, onPoseToggle = {},
             onOpen = {}, onBack = {}, sort = sort, hits = order?.items?.map { it.second },
+            gridState = gridState,
             thumbnail = { media -> stock(media.key.drop(1).toLong()).asImageBitmap() })
     }
 

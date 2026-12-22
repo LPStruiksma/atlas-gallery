@@ -222,6 +222,10 @@ class ResultsSortJvmTest {
         screen.await(place, ::faceTiles)
         screen.rotate()
         screen.await(place, ::faceTiles)
+
+        screen.pick("size")
+        val largest = (1..40).maxBy { photo(it).sizeBytes }
+        compose.waitUntil(10_000L) { faceTiles().firstOrNull() == largest } // a new order starts at the top
     }
 
     /** The route only asks its port for the live epoch here. */
