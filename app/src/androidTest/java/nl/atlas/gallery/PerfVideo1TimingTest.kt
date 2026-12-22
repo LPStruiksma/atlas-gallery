@@ -399,6 +399,19 @@ class PerfVideo1TimingTest {
         }
     }
 
+    @Test fun fixtureUnexpectedInputStatusFailsBeforeDrainOrRetry() {
+        for ((phase, frame) in listOf("frame input" to 3, "EOS input" to 24)) {
+            val budget = EncoderFixtureBudget(100_000_000L) { 0L }
+            val failure = runCatching {
+                awaitFixtureInput(budget, phase, frame, { -42 }) {
+                    error("Unexpected input status triggered a drain")
+                }
+            }.exceptionOrNull()
+            assertTrue(failure is IllegalStateException)
+            assertTrue(failure?.message.orEmpty().contains("phase=$phase, frame=$frame, lastCodecStatus=-42"))
+        }
+    }
+
     @Test fun fixtureFrameAndEosProgressUseTheSameMonotonicBudget() {
         var now = 0L
         val budget = EncoderFixtureBudget(180_000_000L) { now }
@@ -470,6 +483,9 @@ class PerfVideo1TimingTest {
             val slot = dequeue(budget.waitUs(phase, frame, 100_000L, lastStatus))
             budget.check(phase, frame, slot)
             if (slot >= 0) return slot
+            check(slot == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                "Unexpected AVC input status: phase=$phase, frame=$frame, lastCodecStatus=$slot"
+            }
             lastStatus = slot
             onUnavailable()
         }
