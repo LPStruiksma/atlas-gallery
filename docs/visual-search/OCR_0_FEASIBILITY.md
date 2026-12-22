@@ -2,7 +2,9 @@
 
 Unit [#575](https://github.com/LPStruiksma/atlas-gallery/issues/575), Vision D [#101](https://github.com/LPStruiksma/atlas-gallery/issues/101), scene search [#94](https://github.com/LPStruiksma/atlas-gallery/issues/94), and search [#175](https://github.com/LPStruiksma/atlas-gallery/issues/175). Evidence captured 2026-11-20 (OCR-0M) and 2026-11-21 (OCR-0A measurements). This study did not access owner photos, credentials, or `eval/held-out/**`.
 
-## Outcome: CONDITIONAL (OCR-0A measured, 2026-11-21)
+## Outcome: NO-GO for packaging ([OCR-0B evidence](#ocr-0b-retry))
+
+### OCR-0A measured, 2026-11-21
 
 Both candidates ran **real offline ONNX inference** (detector + recognizer, CPU, 1 thread) over a deterministic 240-image EN/NL synthetic corpus ([#873](https://github.com/LPStruiksma/atlas-gallery/issues/873)). On that corpus both read clean printed text well and neither skipped a text image. The corpus is synthetic and clean-ish, so these numbers are an **upper bound for printed text, not real-photo accuracy**; real-photo accuracy, int8 size, prefilter recall and S24+ cost stay **NOT MEASURED**. Do not ship either candidate: no weight or dictionary clears the rights gate below, and a corpus of real photographs the project may redistribute does not exist.
 
@@ -74,7 +76,29 @@ Captured 2026-11-21 UTC and stored with hashes, package versions and commands in
 
 A 64×64 grayscale Sobel edge-density prefilter is cheap in principle, but its threshold, latency, skip rate, recall and false skips are **NOT MEASURED**. It stays disabled unless a held-out text-positive split demonstrates the predeclared recall gate; low-contrast receipts and screenshots are mandatory hard cases.
 
-There is no defensible S24+ number without host timings. After measurement, report a range—not a point estimate—using these explicit assumptions: charging-only execution, 150,000 photos, one OCR pass per admitted photo, measured prefilter pass fraction `p`, phone/host stage scaling factors `s_det` and `s_rec`, and no thermal throttling claim. Estimate compute time as `150000 × (t_prefilter + p × (s_det×t_det + s_rec×t_rec))`, then show 0.5×/1×/2× scaling and 25% thermal/IO overhead. Peak RAM is runtime RSS delta plus decoded-image buffers. All present S24+ time, energy and RAM values are **NOT MEASURED**.
+### OCR-0B retry
+
+**NO-GO for packaging, 2026-12-22.** Both detectors, both recognizers and both vocabularies remain **NOT CLEARED** under the asset table above. No new evidence clears the configs or notices either. The [retry manifest](../../tools/ocr_bench/run_0b.json) records DNS failures for PyPI and Hugging Face, missing Pillow, local checks and pending PR CI. For all four components, int8 conversion, output bytes and hashes, CPU session support and paired inference are **NOT MEASURED**. Unavailability says nothing about operator compatibility. Fresh cold/warm timing, decode, RSS and all filter results are **NOT MEASURED**. Keep the filter disabled.
+
+The [aggregate](../../tools/ocr_bench/baseline_0b.json) uses the SHA-256-verified [OCR-0A logs and environment](results/ocr0a/run_manifest.json). Reproduce with `python3 -m tools.ocr_bench.baseline_0b`. This is a new aggregation of historical warm **fp32** measurements on 160 locked test inputs, one pass after five warmups, CPUExecutionProvider with one intra/inter-op thread. The recorded host manifest says 2.10 GHz, which supersedes the 2.30 GHz prose above.
+
+| Candidate | Detector ms median / p95 | Recognizer ms median / p95 | Original pipeline ms median / p95 | Mean det + rec ms per input |
+|---|---:|---:|---:|---:|
+| PP-OCR | 166.7 / 391.0 (160) | 166.1 / 372.5 (125) | 331.9 / 507.4 | 183.72 + 138.14 |
+| docTR | 657.0 / 764.2 (160) | 17.6 / 57.9 (160) | 684.1 / 813.0 | 666.73 + 34.55 |
+
+Stage percentiles include only executed calls. For throughput, sum executed stage times and divide by all 160 inputs. The original PP-OCR pipeline timer surrounds the path-based engine call while docTR loads pages before its timer. Neither gives a separate decode measurement. The projection therefore uses only detector and recognizer times.
+
+**Charging-only scenario.** Assume one serial worker, the synthetic test mix, all 150,000 photos admitted, no prefilter cost or savings. Active hours = `150000 × mean stage sum in ms × scale / 3600000`. Scale is assumed S24+ time divided by host time. Each cell gives hours before / after an illustrative 25% I/O and thermal allowance.
+
+| Candidate | 0.5× | 1× | 2× |
+|---|---:|---:|---:|
+| PP-OCR | 6.7 / 8.4 | 13.4 / 16.8 | 26.8 / 33.5 |
+| docTR | 14.6 / 18.3 | 29.2 / 36.5 | 58.4 / 73.0 |
+
+Decode, initialization, indexing and charging interruptions are outside this baseline. The allowance cannot establish their cost. No phone performance, thermal behavior or energy was measured. For incremental peak RAM assume host peak RSS increase above pre-build high water plus one extra RGBA input buffer (`4 × width × height`, at most 2,764,800 bytes here). This assumes the same runtime footprint and bounded input dimensions. Full-resolution buffers, concurrency and Android allocator differences could increase it. Without RSS the aggregate leaves peak RAM null.
+
+PP-OCR merits the first research rerun given its lower stage cost and fewer false positives. Before reconsidering packaging, repeat [the benchmark](../../tools/ocr_bench/run_0b.sh), compare int8 accuracy against fp32, verify real-photo performance on licensed data and resolve each asset grant. Revisit charging cost with measured decode and RSS. The filter must independently retain at least 99% of positives.
 
 ## Versioned storage, deletion and search integration
 
@@ -101,7 +125,7 @@ For [#175](https://github.com/LPStruiksma/atlas-gallery/issues/175), expose OCR 
 
 Handwriting remains a stretch result and cannot rescue poor printed-text performance. Each follow-up may terminate independently without admitting app code in this feasibility unit.
 
-## OCR-0B execution result (2026-11-21): REJECT / NOT MEASURED
+## Historical OCR-0B execution result (2026-11-21): REJECT / NOT MEASURED
 
 The exact-head OCR-0B attempt could not acquire its benchmark-only Python dependencies: the pip
 proxy returned `Tunnel connection failed: 403 Forbidden`, followed by `Could not find a version
