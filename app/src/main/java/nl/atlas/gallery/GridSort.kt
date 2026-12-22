@@ -129,8 +129,8 @@ private class ReadyOrder(val selection: MediaSortSelection, val seed: Long, val 
  * has, without the rows [items] no longer has.
  *
  * Null while there are [items] but no order for any of them yet, as on a reopened or rotated
- * screen. The caller then draws no grid at all: a grid laid out without its items, even one with
- * only a header, forgets the place it is reopened at.
+ * screen. The caller then draws no grid at all: laid out without its items, a grid with a header
+ * (Trash) or one whose state outlives the screen (face results) forgets its place.
  *
  * [toTop] runs when a newly chosen order is drawn, in the same frame. Items that arrive, change
  * or go under the same choice never call it, so the grid stays where the finger left it.

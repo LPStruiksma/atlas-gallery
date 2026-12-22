@@ -145,13 +145,13 @@ class ResultsSortJvmTest {
 
     private val query = FloatArray(SFaceModel.DIMENSION).also { it[0] = 1f }
 
-    /** Eight indexed photos of one person; [boost] turns the ranking around for another face. */
-    private fun faceSession(): FaceSearchSession {
+    /** [count] indexed photos of one person. */
+    private fun faceSession(count: Int = 8): FaceSearchSession {
         val corpus = FaceSearchCorpus.Builder(SFaceModel.EMBEDDER_VERSION).apply {
-            for (n in 1..8) add(NativeFaceObservationId("%032x".format(n)),
+            for (n in 1..count) add(NativeFaceObservationId("%032x".format(n)),
                 IndexedMedia("atlas-face-media-v1:%064x".format(n), "rev$n"), IndexedFaceBox(0.1f, 0.1f, 0.3f, 0.4f),
                 null, FloatArray(SFaceModel.DIMENSION).also {
-                    val c = 0.95f - ranked(1..8).indexOf(n) * 0.04f
+                    val c = 0.95f - ranked(1..count).indexOf(n) * (0.3f / count)
                     it[0] = c
                     it[n] = sqrt(1f - c * c)
                 })
@@ -167,7 +167,7 @@ class ResultsSortJvmTest {
             override fun querySource(epoch: String, photo: MediaRecord): QueryFaceSource? = null
             override fun indexedFaceCount(epoch: String, photo: MediaRecord) = 1
         }
-        val library = (1..8).associate { uri(it) to photo(it) }
+        val library = (1..count).associate { uri(it) to photo(it) }
         return FaceSearchSession(port, records = { uris -> library.filterKeys { it in uris } })
     }
 
@@ -199,6 +199,29 @@ class ResultsSortJvmTest {
         compose.runOnIdle { viewer = false }
         screen.await(ranked(1..8), ::faceTiles)
         screen.assertLine("Relevance")
+    }
+
+    @Test fun faceResultsKeepTheirPlaceBehindTheViewerAndOnRotation() {
+        val session = faceSession(count = 40)
+        session.find()
+        screen.show {
+            if (!viewer) FaceSearchRoute(session.port(), 0L, session, FaceSearchStep.Results, emptyList(),
+                onStep = {}, onOpen = { items, record -> opened += items to record; viewer = true },
+                onOpenAlbum = { _, _ -> }, onOpenPeople = {}, onClose = {})
+        }
+        compose.waitUntil(10_000L) { faceTiles().isNotEmpty() }
+        screen.pick("date_created")
+        compose.waitUntil(10_000L) { faceTiles().take(3) == listOf(1, 2, 3) }
+        compose.onNodeWithTag("atlas-face-results-grid").performScrollToIndex(22)
+        compose.waitUntil(10_000L) { 1 !in faceTiles() }
+        val place = faceTiles()
+
+        compose.onNodeWithTag("atlas-face-result-${place[4] - 1}").performClick()
+        compose.waitUntil(10_000L) { viewer }
+        compose.runOnIdle { viewer = false }
+        screen.await(place, ::faceTiles)
+        screen.rotate()
+        screen.await(place, ::faceTiles)
     }
 
     /** The route only asks its port for the live epoch here. */
