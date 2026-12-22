@@ -1,6 +1,7 @@
 package nl.atlas.gallery.featuretrash
 
 import android.app.Activity
+import android.content.Context
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -37,9 +39,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,8 +57,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import nl.atlas.gallery.MEDIA_SORT_PREFS
+import nl.atlas.gallery.PhotosOrderLine
+import nl.atlas.gallery.asStandardSort
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -148,6 +156,24 @@ fun TrashScreen(
     var message by remember { mutableStateOf(seed?.message) }
     var leftover by remember {
         mutableStateOf(seed?.againOp?.let { TrashLeftover(it, seed.againUris) })
+    }
+    // SORT-1T (#2139): the order only changes what the grid draws. Restore, Delete
+    // forever and Select all keep reading [items], so they never depend on it.
+    val sortPrefs = remember(context) {
+        context.applicationContext.getSharedPreferences(MEDIA_SORT_PREFS, Context.MODE_PRIVATE)
+    }
+    var sort by remember { mutableStateOf(sortPrefs.readTrashSort()) }
+    var shuffleSeed by rememberSaveable { mutableLongStateOf(12345L) }
+    val gridState = rememberLazyStaggeredGridState()
+    val items = (load as? TrashLoad.Items)?.items.orEmpty()
+    val mediaSort = sort.asStandardSort()
+    // Off Main, as on the person page: thousands of names take too long for one frame.
+    // The order on screen stays until the next one is ready; null while it is Days left.
+    var ordered by remember { mutableStateOf<List<TrashItem>?>(emptyList()) }
+    LaunchedEffect(items, mediaSort, shuffleSeed) {
+        ordered = mediaSort?.let { chosen ->
+            withContext(Dispatchers.Default) { trashOrder(items, chosen, shuffleSeed) { ensureActive() } }
+        }
     }
 
     LaunchedEffect(reloadKey, refreshSignal) {
@@ -270,9 +296,11 @@ fun TrashScreen(
         return
     }
 
-    val items = (load as? TrashLoad.Items)?.items.orEmpty()
     val now = nowSeconds()
-    val sections = remember(items, now / 3600) { TrashPlan.sections(items, { it.expiresAtSeconds }, now) }
+    val daysLeft = remember(items, sort.direction, now / 3600) { trashSections(items, sort.direction, now) }
+    // A media key is one run of tiles without section headers.
+    val sections: List<Pair<String?, List<TrashItem>>> =
+        ordered?.takeIf { mediaSort != null }?.let { listOf(null to it) } ?: daysLeft
     val idle = !busy && run == null
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
         .testTag("atlas-trash")) {
@@ -286,6 +314,18 @@ fun TrashScreen(
             menuItems = if (!selecting && items.isNotEmpty()) listOf(
                 AtlasHeaderMenuItem("Select", "atlas-trash-select", onClick = { selectMode = true })
             ) else emptyList(),
+            orderLine = if (!selecting && items.isNotEmpty()) ({
+                // A new order starts at its first item, also from halfway down the old one.
+                PhotosOrderLine(
+                    sort = sort,
+                    onSort = { chosen ->
+                        sort = chosen
+                        sortPrefs.writeTrashSort(chosen)
+                        gridState.requestScrollToItem(0)
+                    },
+                    onShuffle = { shuffleSeed++; gridState.requestScrollToItem(0) },
+                    options = trashSortOptions)
+            }) else null,
             actions = {
                 if (selecting) {
                     val all = items.isNotEmpty() && selected.size == items.size
@@ -319,6 +359,7 @@ fun TrashScreen(
             }
             is TrashLoad.Items -> {
                 LazyVerticalStaggeredGrid(
+                    state = gridState,
                     columns = StaggeredGridCells.Fixed(3),
                     contentPadding = PaddingValues(start = AtlasSpace.Gutter, end = AtlasSpace.Gutter,
                         bottom = if (selecting) 8.dp else LocalAtlasBottomChrome.current + 8.dp),
@@ -328,7 +369,9 @@ fun TrashScreen(
                 ) {
                     // The result line stays visible while a selection is kept (a cancelled consent keeps it).
                     if (!selecting || message != null || awaitingContinue) item(key = "trash-head", span = StaggeredGridItemSpan.FullLine) {
-                        Column(Modifier.fillMaxWidth().padding(top = 8.dp),
+                        // A flat order has no section title to keep its first tiles off the rule.
+                        Column(Modifier.fillMaxWidth()
+                            .padding(top = 8.dp, bottom = if (sections.firstOrNull()?.first == null) 8.dp else 0.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             if (!selecting && l.limited) {
                                 Text("Showing Trash only for the photos and videos you allowed Atlas to see.",
@@ -374,7 +417,7 @@ fun TrashScreen(
                         }
                     }
                     sections.forEach { (title, rows) ->
-                        item(key = "section-$title", span = StaggeredGridItemSpan.FullLine) {
+                        if (title != null) item(key = "section-$title", span = StaggeredGridItemSpan.FullLine) {
                             Column(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 10.dp)
                                 .semantics(mergeDescendants = true) { heading() }
                                 .testTag("atlas-trash-section")) {
@@ -386,7 +429,8 @@ fun TrashScreen(
                             }
                         }
                         items(rows, key = { it.uri }) { item ->
-                            TrashTile(item, title, selecting, item.uri in selected, tileRenderer,
+                            TrashTile(item, title ?: TrashPlan.expiryLabel(item.expiresAtSeconds, now),
+                                selecting, item.uri in selected, tileRenderer,
                                 onClick = {
                                     if (selecting) selected =
                                         if (item.uri in selected) selected - item.uri else selected + item.uri
