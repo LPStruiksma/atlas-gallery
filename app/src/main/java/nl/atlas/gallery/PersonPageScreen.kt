@@ -53,6 +53,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import nl.atlas.gallery.featuregrid.TimelineDisplayedSlots
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -163,7 +166,15 @@ internal fun PersonPageScreen(
     sort: MediaSort = MediaSort.default,
     /** Null hides the sort control (tests of other header states). */
     onSort: ((MediaSort) -> Unit)? = null,
-    onShuffle: () -> Unit = {}
+    onShuffle: () -> Unit = {},
+    /**
+     * VIEW-R1 (review on #1840): the viewer closed on a photo of this album.
+     * The host passes it only once [ui]'s items are the current projection;
+     * the grid seeks to that photo (or its nearest surviving neighbour) when it
+     * is offscreen, then reports [onReturnApplied].
+     */
+    returnTarget: NativePersonViewerReturn? = null,
+    onReturnApplied: (NativePersonViewerReturn) -> Unit = {}
 ) {
     val items = ui.items
     val selecting = selectedUris != null
@@ -228,6 +239,11 @@ internal fun PersonPageScreen(
                 if (!selecting) samePerson?.invoke()
             }
         }
+        if (originalProportions && (hostedSelection || !selecting)) {
+            // Real-ratio rows keep their own position; a return there is plain.
+            val target = returnTarget
+            LaunchedEffect(target) { if (target != null) onReturnApplied(target) }
+        }
         if (items == null) {
             Column(Modifier.fillMaxSize()) {
                 header()
@@ -268,6 +284,21 @@ internal fun PersonPageScreen(
                 }
             }
         } else {
+            var displayed by remember { mutableStateOf<TimelineDisplayedSlots?>(null) }
+            val target = returnTarget
+            LaunchedEffect(target, displayed, items, catalogueEpoch) {
+                if (target == null) return@LaunchedEffect
+                // Wait for the grid's own plan of exactly this projection.
+                val slots = displayed?.takeIf {
+                    it.source === items && it.catalogueEpoch == catalogueEpoch
+                } ?: return@LaunchedEffect
+                val index = withContext(Dispatchers.Default) { nativePersonReturnIndex(target, items) }
+                if (index != null && index < slots.timeline.mediaCount) {
+                    val slot = slots.timeline.entryForMedia(index)
+                    if (!gridState.isItemOnScreen(slot)) gridState.scrollToItem(slot)
+                }
+                onReturnApplied(target)
+            }
             AtlasTimelineGallery(
                 items = items,
                 sort = sort.timelineSort(),
@@ -275,6 +306,7 @@ internal fun PersonPageScreen(
                 gridState = gridState,
                 onOpen = onOpen,
                 busy = searching,
+                onDisplayedSlots = { displayed = it },
                 viewKey = "people",
                 catalogueEpoch = catalogueEpoch,
                 // #642: a person's photos are spread over many days; merge the
