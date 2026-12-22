@@ -105,7 +105,23 @@ internal object HeifLocationSanitizer {
         return items
     }
 
-    private fun Reader.locations(items: Set<Int>, media: List<Reader>, inline: Reader?): Map<Int, List<Span>> {
+    private fun Reader.localReferences(): Int {
+        val dref = boxes(setOf("dref")).one("dref")
+        dref.full()
+        val count = dref.number(4)
+        val entries = dref.boxes(setOf("url "))
+        require(entries.size == count) { "dref count=$count actual=${entries.size}" }
+        for (entry in entries) {
+            entry.full(flags = 1)
+            require(data[entry.start + 3].toInt() == 1) { "external dref url at ${entry.start}" }
+            entry.done()
+        }
+        return count
+    }
+
+    private fun Reader.locations(
+        items: Set<Int>, media: List<Reader>, inline: Reader?, localReferences: Int,
+    ): Map<Int, List<Span>> {
         val version = full(2)
         val sizes = number(2)
         val offset = sizes ushr 12
@@ -119,9 +135,10 @@ internal object HeifLocationSanitizer {
         repeat(number(width)) {
             val id = number(width)
             val method = if (version == 0) 0 else number(2)
-            val external = number(2)
-            require(id in items && id !in result && external == 0 && (method == 0 || method == 1 && inline != null)) {
-                "iloc item=$id known=${id in items} duplicate=${id in result} method=$method idat=${inline != null} data_reference_index=$external"
+            val reference = number(2)
+            val local = reference == 0 || (method == 0 && reference <= localReferences)
+            require(id in items && id !in result && local && (method == 0 || method == 1 && inline != null)) {
+                "iloc item=$id known=${id in items} duplicate=${id in result} method=$method idat=${inline != null} data_reference_index=$reference"
             }
             val origin = number(base).toLong() + if (method == 1) inline!!.start else 0
             val count = number(2)
@@ -161,6 +178,25 @@ internal object HeifLocationSanitizer {
         }
     }
 
+    private fun Reader.iccProfile() {
+        val origin = pos
+        val size = left
+        require(size >= 132 && number(4) == size && String(data, origin + 36, 4, Charsets.US_ASCII) == "acsp") {
+            "invalid ICC header at $origin length=$size"
+        }
+        pos = origin + 128
+        val count = number(4)
+        require(count <= left / 12) { "ICC tag count=$count exceeds profile at $origin" }
+        repeat(count) {
+            val tag = code()
+            val offset = number(4)
+            val length = number(4)
+            require(tag != "XMP " && offset >= 132 + count * 12 && length in 8..(size - offset)) {
+                "unsupported ICC tag '$tag' offset=$offset length=$length at $origin"
+            }
+        }
+    }
+
     private fun Reader.property(): Span {
         val expected = when (type) {
             "ispe" -> 12
@@ -171,9 +207,14 @@ internal object HeifLocationSanitizer {
             "mdcv" -> 24
             "pixi" -> { full(); 5 + number(1) }
             "colr" -> {
-                val profile = code()
-                require(profile == "nclx") { "opaque colr profile $profile at $start" }
-                11
+                when (val profile = code()) {
+                    "nclx" -> 11
+                    "prof", "rICC" -> {
+                        iccProfile()
+                        end - start
+                    }
+                    else -> throw IllegalArgumentException("opaque colr profile $profile at $start")
+                }
             }
             "hvcC" -> {
                 require(left >= 23) { "hvcC at $start truncated length=$left" }
@@ -223,7 +264,7 @@ internal object HeifLocationSanitizer {
         }
         val meta = top.one("meta")
         meta.full()
-        val children = meta.boxes(setOf("hdlr", "pitm", "iinf", "iloc", "iref", "iprp", "idat", "free"))
+        val children = meta.boxes(setOf("hdlr", "pitm", "iinf", "iloc", "iref", "iprp", "idat", "dinf", "free"))
         for ((type, entries) in children.groupBy { it.type }) {
             require(type == "free" || entries.size == 1) { "meta duplicate $type count=${entries.size}" }
         }
@@ -239,7 +280,8 @@ internal object HeifLocationSanitizer {
         val images = items.filterValues { it.type == "grid" || it.type == "hvc1" }
         require(primary in images) { "pitm $primary does not name an image" }
         val media = top.filter { it.type == "mdat" }
-        val locations = children.one("iloc").locations(items.keys, media, children.find { it.type == "idat" })
+        val localReferences = children.find { it.type == "dinf" }?.localReferences() ?: 0
+        val locations = children.one("iloc").locations(items.keys, media, children.find { it.type == "idat" }, localReferences)
         val refs = children.find { it.type == "iref" }?.references(items).orEmpty()
         for (ref in refs) {
             require(ref.targets.all { it in images } && (ref.from in images) == (ref.kind != "cdsc")) {
@@ -256,7 +298,7 @@ internal object HeifLocationSanitizer {
             }
             require(items == images) { "metadata items survived: ${items.keys - images.keys}" }
             require(top.map { it.type } == listOf("ftyp", "mdat", "meta") &&
-                children.none { it.type == "free" || it.type == "idat" }) { "unexpected output storage boxes" }
+                children.none { it.type == "free" || it.type == "idat" || it.type == "dinf" }) { "unexpected output storage boxes" }
             var cursor = media.single().start
             for ((id, spans) in locations) {
                 require(spans.size == 1 && spans.single().start == cursor) { "output iloc item=$id expected offset=$cursor got $spans" }
