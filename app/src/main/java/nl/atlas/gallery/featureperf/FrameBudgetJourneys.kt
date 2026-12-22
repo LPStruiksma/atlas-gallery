@@ -503,12 +503,19 @@ internal class FrameBudgetJourneys(
         val pager = awaitNode(TAG_PAGER, 5_000L) ?: throw Skip("viewer did not open")
         // Ready like Feel1FrameBudgetTest's openFirstPhoto: counter and filmstrip shown, opening settled.
         awaitNode(TAG_COUNTER, 5_000L) ?: throw Skip("viewer chrome not shown")
+        // #142: a photo opens with its details; these journeys measure it full screen.
+        node(TAG_DETAILS_HANDLE)?.let { handle ->
+            awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+            tap(handle)
+            if (!awaitGone(setOf(TAG_DETAILS, TAG_DETAILS_DRAG), SETTLE_TIMEOUT_MS))
+                throw Skip("details did not close (tap on $TAG_DETAILS_HANDLE)")
+        }
         awaitNode(TAG_FILMSTRIP, 5_000L)
         awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
         return pager
     }
 
-    /** Back until neither the viewer nor its details are on screen (Back closes details first). */
+    /** Back until neither the viewer nor its details are on screen. */
     private suspend fun closeViewer(act: Activity) {
         repeat(4) {
             if (nodeOf(setOf(TAG_PAGER, TAG_DETAILS, TAG_DETAILS_DRAG)) == null) return
@@ -844,6 +851,7 @@ internal class FrameBudgetJourneys(
         private const val TAG_DETAILS = "atlas-viewer-details"
         // The same surface while a drag has not committed (opening or closing).
         private const val TAG_DETAILS_DRAG = "atlas-details-drag-preview"
+        private const val TAG_DETAILS_HANDLE = "atlas-viewer-sheet-handle"
         private const val TAG_FILMSTRIP = "atlas-filmstrip"
         private const val TAG_COUNTER = "atlas-photo-counter"
         private const val TAG_DETAILS_INFO = "atlas-viewer-details-open"

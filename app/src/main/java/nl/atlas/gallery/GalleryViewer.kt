@@ -35,11 +35,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBackIos
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Favorite
@@ -73,6 +71,7 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -147,6 +146,15 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import android.content.res.Configuration
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.PhotoAlbum
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.paneTitle
+import kotlin.math.roundToInt
+import nl.atlas.gallery.featuredesign.LocalAtlasDark
+import nl.atlas.gallery.featuredesign.LocalAtlasPhoneDark
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.collect
@@ -236,6 +244,8 @@ internal fun GalleryViewer(
     /** Recreated MainActivity's retained Details sheet, never a saved-instance state. */
     restoredDetailsOpen: Boolean = false,
     onDetailsOpenChanged: ((Boolean) -> Unit)? = null,
+    /** DESIGN-8 (#142): photos open in portrait with their details sheet under them. */
+    sheetFirst: Boolean = false,
     onBack: () -> Unit
 ) {
     // A new immutable album OR an explicit different requested entry URI
@@ -248,6 +258,10 @@ internal fun GalleryViewer(
     // restored viewer never treats its entry page as a new autoplay activation.
     // An index, never a content URI, enters saved state.
     val autoplayActivatedPage = rememberSaveable { mutableIntStateOf(VIEWER_NO_AUTOPLAY_PAGE) }
+    // DESIGN-8 (#142): whether photos show their sheet, as the user last left it; kept
+    // from photo to photo, across a video, a remount (Trash) and a rotation.
+    val landscapeEntry = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val photoSheet = rememberSaveable { mutableStateOf(sheetFirst && !landscapeEntry) }
     key(CatalogSourceKey(items), startUri) {
         GalleryViewerSnapshot(items, startUri, timingProbe, onEdit, onAiEdit, onPrint, onExitSettledUri,
             faceSearch, faceHighlights, findSimilar, videoStartPositions, onTrashed,
@@ -255,10 +269,11 @@ internal fun GalleryViewer(
             onPrepareSettledUri, returnRevealUri, onCommitGestureFrame, onViewerTimingUpdated,
             onFocusedUriChanged, onOpenDetailsFolder, onOpenDetailsDay, onFileRenamed, sameSpot, topLabel,
             rotationPlayback, albums, onLibraryChanged, videoAutoplay, autoplayActivatedPage, onGesturePerformed, tipOverlay,
-            restoredDetailsOpen, onDetailsOpenChanged, onBack)
+            restoredDetailsOpen, onDetailsOpenChanged, photoSheet, onBack)
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class) // systemBarsIgnoringVisibility
 @androidx.compose.runtime.NonSkippableComposable
 @Composable
 private fun GalleryViewerSnapshot(
@@ -299,6 +314,7 @@ private fun GalleryViewerSnapshot(
     tipOverlay: (@Composable (Modifier) -> Unit)?,
     restoredDetailsOpen: Boolean,
     onDetailsOpenChanged: ((Boolean) -> Unit)?,
+    photoSheet: MutableState<Boolean>,
     onBack: () -> Unit
 ) {
     if (items.isEmpty()) {
@@ -490,20 +506,22 @@ private fun GalleryViewerSnapshot(
     // An editor return is a new revision, so an old fact never carries over.
     val gainmapFacts = remember { mutableStateMapOf<String, Boolean>() }
     var chromeVisible by remember { mutableStateOf(true) }
-    // Details is opened deliberately; no metadata provider work in the pager.
-    // detailsMedia: the user committed to Details (settled or settling open);
-    // it gates provider reads and video playback. detailsShownMedia: the one
-    // details surface is on screen (from the first pixel of a swipe-up until
-    // it has fully closed). detailsProgress: 0 closed .. 1 open, written by
-    // the finger or the settle spring and read only in layout/draw lambdas.
-    val restoredDetailsMedia = items[start].takeIf { restoredDetailsOpen && access.details }
-    var detailsMedia by remember { mutableStateOf(restoredDetailsMedia) }
-    var detailsShownMedia by remember { mutableStateOf(restoredDetailsMedia) }
-    val detailsProgress = remember { mutableFloatStateOf(if (restoredDetailsMedia != null) 1f else 0f) }
+    // DESIGN-8 (#142): the details sheet is a state of the viewer, not a layer above it.
+    // detailsOpen: the user is in it (settled or settling open); it gates provider reads
+    // and video playback. detailsShown: the one details surface is on screen (from the
+    // first pixel of a drag until it is fully hidden). detailsProgress: 0 hidden .. 1 open,
+    // written by the finger or the settle spring and read only in layout/draw lambdas.
+    var detailsOpen by remember {
+        mutableStateOf(access.details && (restoredDetailsOpen || photoSheet.value && !items[start].isVideo))
+    }
+    var detailsShown by remember { mutableStateOf(detailsOpen) }
+    val detailsProgress = remember { mutableFloatStateOf(if (detailsOpen) 1f else 0f) }
     var detailsJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    val detailsShown by remember { derivedStateOf { detailsShownMedia != null } }
-    var aiEditMenuOpen by remember { mutableStateOf(false) }
-    var landscapeActionMenuOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { if (detailsOpen) onDetailsOpenChanged?.invoke(true) }
+    var moreOpen by remember { mutableStateOf(false) }
+    // How far media-side controls (play, error, tip) keep from the safe bottom edge:
+    // the measured height of the strip and slab, which grows with the text size.
+    var bottomClearance by remember { mutableStateOf(164.dp) }
     // SHARE-1BC (#1127): counts More opens so B/C eligibility is re-read on each
     // open; the error (if any) of the last B/C activation, shown over the same item.
     var moreOpens by remember { mutableIntStateOf(0) }
@@ -637,7 +655,9 @@ private fun GalleryViewerSnapshot(
                 }
                 // A final exact alignment is harmless after the t=260 ms frame.
                 // Direct scrub/edge requests, and remove-animations, only take this path.
-                stripState.scrollToItem(request.index)
+                // A strip the sheet has kept off screen so far has no layout to wait for.
+                if (stripState.layoutInfo.totalItemsCount == 0) stripState.requestScrollToItem(request.index)
+                else stripState.scrollToItem(request.index)
             } finally {
                 controlledScrollDepth = releaseViewerScrollLease(controlledScrollDepth)
                 // A finished tap must not suppress subsequent pager-driven strip motion.
@@ -763,8 +783,8 @@ private fun GalleryViewerSnapshot(
 
     // A LazyRow removed for immersive viewing must re-center when restored.
     // Its remembered state survives temporary removal from composition.
-    LaunchedEffect(chromeVisible) {
-        if (chromeVisible && !stripState.isScrollInProgress) {
+    LaunchedEffect(chromeVisible, detailsOpen) {
+        if (chromeVisible && !detailsOpen && !stripState.isScrollInProgress) {
             controlledScrollDepth = acquireViewerScrollLease(controlledScrollDepth)
             try { stripState.scrollToItem(pagerState.currentPage) }
             finally { controlledScrollDepth = releaseViewerScrollLease(controlledScrollDepth) }
@@ -795,7 +815,6 @@ private fun GalleryViewerSnapshot(
     val dragOffset = remember { mutableFloatStateOf(0f) }
     // ZOOM-1 (#588): a photo's quick zoom tells this tracker to stand down.
     val quickScaleOwner = remember { ViewerQuickScaleOwner() }
-    SideEffect { quickScaleOwner.enabled = !detailsShown }
     val dragAnimation = remember { Animatable(0f) }
     var dragAnimationJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val dragScope = rememberCoroutineScope()
@@ -851,6 +870,39 @@ private fun GalleryViewerSnapshot(
         }
     }
     val latestCommitGestureFrame by rememberUpdatedState(onCommitGestureFrame)
+    // DESIGN-8 (#142): where the sheet lies and the photo rests for item [index]. Bars and
+    // cutout count while hidden too, so hiding the chrome moves neither.
+    val sheetInsets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
+    fun sheetFrame(index: Int, width: Float, height: Float): ViewerSheetFrame = with(density) {
+        val media = items[index.coerceIn(items.indices)]
+        val decoded = if (index == pagerState.currentPage) focusedReturnSize.value else IntSize.Zero
+        viewerSheetFrame(ViewerSheetMetrics(width, height,
+            left = sheetInsets.getLeft(density, safeDirection).toFloat(), top = sheetInsets.getTop(density).toFloat(),
+            right = sheetInsets.getRight(density, safeDirection).toFloat(),
+            bottom = sheetInsets.getBottom(density).toFloat(),
+            topRow = VIEWER_TOP_ROW.toPx(), gap = VIEWER_SHEET_GAP.toPx(),
+            sideMin = VIEWER_SHEET_SIDE_MIN.toPx(), sideMax = VIEWER_SHEET_SIDE_MAX.toPx()),
+            viewerAspect(viewerOrientedSize(media, decoded)))
+    }
+    /** How the sheet at [progress] poses item [index] in a page of [width] x [height] px. */
+    fun sheetPose(index: Int, progress: Float, width: Float, height: Float): ViewerPinchExitPose {
+        if (progress <= 0f) return ViewerPinchExitPose()
+        val decoded = if (index == pagerState.currentPage) focusedReturnSize.value else IntSize.Zero
+        return viewerDetailsPhotoTransform(progress, width, height, sheetFrame(index, width, height).photo,
+            viewerAspect(viewerOrientedSize(items[index.coerceIn(items.indices)], decoded)))
+    }
+    fun settledSheetPose(progress: Float = detailsProgress.floatValue) = sheetPose(
+        pagerState.settledPage, progress, viewerWidthPx.intValue.toFloat(), viewerHeightPx.intValue.toFloat())
+    // The grid's shared photo lands on, and leaves from, the photo's place above the sheet.
+    val sharedRestFrame = LocalSharedPhotoRestFrame.current
+    if (sharedRestFrame != null) LaunchedEffect(sharedRestFrame) {
+        snapshotFlow {
+            val media = items[pagerState.settledPage.coerceIn(items.indices)]
+            val size = viewerOrientedSize(media, focusedReturnSize.value)
+            if (!detailsOpen || media.isVideo) null else sharedPhotoGestureFrame(viewerWidthPx.intValue,
+                viewerHeightPx.intValue, size.width, size.height, settledSheetPose(1f))
+        }.collect { sharedRestFrame.value = it }
+    }
     fun recordGestureFrame(pose: ViewerPinchExitPose) {
         val page = pagerState.settledPage.coerceIn(items.indices)
         val uri = items[page].uri
@@ -859,41 +911,55 @@ private fun GalleryViewerSnapshot(
         latestCommitGestureFrame?.invoke(uri, sharedPhotoGestureFrame(
             viewerWidthPx.intValue, viewerHeightPx.intValue, size.width, size.height, pose))
     }
-    fun detailsPanelPx(): Float = viewerDetailsPanelPx(viewerHeightPx.intValue.toFloat())
+    /** How far the open sheet travels to leave the screen: one px of finger is one px of sheet. */
+    fun detailsPanelPx(): Float {
+        val height = viewerHeightPx.intValue.toFloat()
+        return height - sheetFrame(pagerState.currentPage, viewerWidthPx.intValue.toFloat(), height).sheet.top
+    }
     val detailsFlingPx = with(density) { VIEWER_DETAILS_FLING_DP.dp.toPx() }
     val detailsAnimationsDisabled = LocalViewerAnimationsDisabled.current
     fun settleDetails(open: Boolean, velocityPerSecond: Float = 0f) {
         detailsJob?.cancel()
-        detailsMedia = if (open) detailsShownMedia else null
-        onDetailsOpenChanged?.invoke(detailsMedia != null)
+        detailsOpen = open
+        if (open) detailsShown = true
+        // A video always starts full screen; only photos remember the choice.
+        if (!items[pagerState.currentPage.coerceIn(items.indices)].isVideo) photoSheet.value = open
+        onDetailsOpenChanged?.invoke(open)
         val target = if (open) 1f else 0f
         if (detailsAnimationsDisabled(context)) {
             // System "remove animations": every transition cuts (Quiet Frame Motion).
             detailsProgress.floatValue = target
-            if (!open) detailsShownMedia = null
+            detailsShown = open
             return
         }
         detailsJob = dragScope.launch {
             animate(detailsProgress.floatValue, target, velocityPerSecond,
                 VIEWER_DETAILS_SPRING) { value, _ -> detailsProgress.floatValue = value }
-            if (!open) detailsShownMedia = null
+            detailsShown = open
         }
     }
     /** TIPS-1 (#1650): a drag that really lands open counts as the swipe-up gesture. */
     fun settleDetailsByDrag(open: Boolean, velocityPerSecond: Float) {
-        val wasOpen = detailsShownMedia != null && detailsProgress.floatValue >= 1f
+        val wasOpen = detailsOpen
         settleDetails(open, velocityPerSecond)
         if (open && !wasOpen && access.details) onGesturePerformed?.invoke(GestureTips.Kind.VIEWER_DETAILS)
     }
     fun openDetails() {
-        if (!access.details) return
-        detailsShownMedia = items[viewerVisibleActionIndex(scrubOverlayState.value,
-            pagerState.currentPage, items.size)]
-        settleDetails(true)
+        if (access.details) settleDetails(true)
     }
     /** A touch that stopped a settle without dragging: finish it toward its goal. */
     fun resumeDetailsSettle() {
-        if (detailsShownMedia != null) settleDetails(detailsMedia != null)
+        if (detailsShown && detailsProgress.floatValue != (if (detailsOpen) 1f else 0f)) settleDetails(detailsOpen)
+    }
+    // A page change shows the next item the way its kind was left: photos keep the
+    // sheet the user chose, a video starts full screen.
+    var sheetPage by remember { mutableIntStateOf(pagerState.currentPage) }
+    LaunchedEffect(pagerState.currentPage) {
+        if (sheetPage != pagerState.currentPage) {
+            sheetPage = pagerState.currentPage
+            val open = access.details && photoSheet.value && !items[sheetPage.coerceIn(items.indices)].isVideo
+            if (open != detailsOpen) settleDetails(open)
+        }
     }
     val detailsScroll = remember {
         object : NestedScrollConnection {
@@ -925,8 +991,8 @@ private fun GalleryViewerSnapshot(
                 val p = detailsProgress.floatValue
                 val panel = detailsPanelPx()
                 if (p >= 1f || panel <= 0f) return Velocity.Zero
-                settleDetailsByDrag(viewerDetailsSettleOpen(p, -available.y, panel, detailsFlingPx),
-                    -available.y / panel)
+                settleDetailsByDrag(viewerDetailsSettleOpen(detailsOpen, p, -available.y, panel,
+                    detailsFlingPx), -available.y / panel)
                 return available
             }
         }
@@ -935,7 +1001,7 @@ private fun GalleryViewerSnapshot(
         if (viewerDownDismissCommits(dragOffset.floatValue, velocityY, dragThresholdPx,
                 flingThresholdPx, currentZoom.floatValue, gateOpen)) {
             recordGestureFrame(viewerDownExitPose(dragOffset.floatValue,
-                viewerHeightPx.intValue.toFloat()))
+                viewerHeightPx.intValue.toFloat()).around(settledSheetPose()))
             onGesturePerformed?.invoke(GestureTips.Kind.VIEWER_CLOSE)
             returnToGallery()
         } else {
@@ -960,7 +1026,8 @@ private fun GalleryViewerSnapshot(
             pagerState.currentPage == pagerState.settledPage &&
             returnRevealUri == items[pagerState.settledPage.coerceIn(items.indices)].uri &&
             !pagerState.isScrollInProgress && !stripState.isScrollInProgress &&
-            scrubOverlayState.value == null && detailsProgress.floatValue == 0f
+            scrubOverlayState.value == null &&
+            detailsProgress.floatValue == (if (detailsOpen) 1f else 0f)
         return viewerExitBackdropAlpha(eligible,
             viewerDownExitPose(dragOffset.floatValue, viewerHeightPx.intValue.toFloat()),
             pinchExitPose.value)
@@ -994,21 +1061,25 @@ private fun GalleryViewerSnapshot(
                         var reversedUp = false
                         var downExitEligible = false
                         var tracking = false
-                        // #details-motion: an up-drag (or any vertical drag while
-                        // Details is on screen) moves the details surface 1:1
-                        // with the finger instead of the exit transform.
+                        // #details-motion: an up-drag (or any vertical drag that
+                        // grabs a moving sheet) moves the details surface 1:1 with
+                        // the finger. #142: from the resting sheet the same up-drag
+                        // hides it, so its progress runs the other way.
                         var detailsGesture = false
                         var detailsStartTravel = 0f
                         // Grab a settling surface where it is (interruptible).
                         detailsJob?.cancel()
                         val detailsBase = detailsProgress.floatValue
+                        val detailsMoving = detailsBase > 0f && detailsBase < 1f
+                        val upOpensDetails = if (detailsMoving) detailsOpen else detailsBase <= 0f
+                        val detailsSign = if (upOpensDetails) 1f else -1f
                         val tracker = VelocityTracker()
                         tracker.addPosition(down.uptimeMillis, down.position)
                         // Take over a returning down-drag at its drawn position.
                         // A tap alone cannot commit it: the fresh intent gate below
                         // still starts at zero travel, not at the inherited offset.
                         val dragBase = viewerDownExitRegrabBase(dragOffset.floatValue,
-                            dragAnimationJob?.isActive == true, detailsBase > 0f, currentZoom.floatValue)
+                            dragAnimationJob?.isActive == true, detailsMoving, currentZoom.floatValue)
                         dragAnimationJob?.cancel()
                         dragOffset.floatValue = dragBase
                         tracking = dragBase > 0f
@@ -1059,25 +1130,20 @@ private fun GalleryViewerSnapshot(
                             downExitEligible = viewerMayStartDownExit(
                                 travelY, travelX, elapsed, reversedUp, touchSlopPx)
                             if (!tracking && viewerMayTrackVerticalGesture(
-                                    travelY, travelX, touchSlopPx, detailsBase > 0f,
+                                    travelY, travelX, touchSlopPx, detailsMoving,
                                     downExitEligible)) {
                                 tracking = true
-                                detailsGesture = detailsBase > 0f || travelY < 0f
+                                detailsGesture = access.details && (detailsMoving || travelY < 0f)
                                 if (detailsGesture) {
                                     detailsStartTravel = travelY
-                                    if (detailsShownMedia == null) {
-                                        detailsShownMedia = latestItemsState.value[
-                                            viewerVisibleActionIndex(scrubOverlayState.value,
-                                                latestPagerState.currentPage,
-                                                latestItemsState.value.size)]
-                                    }
+                                    detailsShown = true
                                 }
                             }
                             if (tracking) {
                                 if (detailsGesture) {
                                     detailsProgress.floatValue = viewerDetailsDragProgress(
-                                        detailsBase, travelY - detailsStartTravel,
-                                        viewerDetailsPanelPx(size.height.toFloat()))
+                                        detailsBase, (travelY - detailsStartTravel) * detailsSign,
+                                        detailsPanelPx())
                                 } else {
                                     dragOffset.floatValue = viewerDownExitTravel(dragBase, travelY)
                                 }
@@ -1085,9 +1151,9 @@ private fun GalleryViewerSnapshot(
                             }
                         } while (event.changes.any { it.pressed })
                         if (released && tracking && detailsGesture) {
-                            val velocityUp = -tracker.calculateVelocity().y
-                            val panel = viewerDetailsPanelPx(size.height.toFloat())
-                            settleDetailsByDrag(viewerDetailsSettleOpen(detailsProgress.floatValue,
+                            val velocityUp = -tracker.calculateVelocity().y * detailsSign
+                            val panel = detailsPanelPx()
+                            settleDetailsByDrag(viewerDetailsSettleOpen(detailsOpen, detailsProgress.floatValue,
                                 velocityUp, panel, detailsFlingPx),
                                 if (panel > 0f) velocityUp / panel else 0f)
                         } else if (released && tracking) {
@@ -1104,23 +1170,9 @@ private fun GalleryViewerSnapshot(
                 }
             .graphicsLayer {
             alpha = sharedPhotoViewerAlpha
-            val details = detailsProgress.floatValue
-            if (details > 0f) {
-                // #details-motion: the photo glides up with the details surface
-                // and shrinks only as much as it must to stay whole above it;
-                // a full-height photo's bottom edge rides the surface's top edge.
-                val shown = detailsShownMedia
-                val transform = viewerDetailsPhotoTransform(details, size.width, size.height,
-                    viewerDetailsPanelPx(size.height),
-                    if (shown != null && shown.widthPixels > 0 && shown.heightPixels > 0)
-                        shown.heightPixels.toFloat() / shown.widthPixels else 0f)
-                translationY = transform.translationY
-                scaleX = transform.scale; scaleY = transform.scale
-            } else {
-                val pose = viewerDownExitPose(dragOffset.floatValue, size.height)
-                translationY = pose.y
-                scaleX = pose.scale; scaleY = pose.scale
-            }
+            val pose = viewerDownExitPose(dragOffset.floatValue, size.height)
+            translationY = pose.y
+            scaleX = pose.scale; scaleY = pose.scale
         }.testTag("atlas-viewer-drag-photo")) {
         HorizontalPager(
             state = pagerState,
@@ -1130,8 +1182,7 @@ private fun GalleryViewerSnapshot(
             key = { index -> index },
             beyondViewportPageCount = 1,
             pageSpacing = 12.dp,
-            userScrollEnabled = zoomAllowsPaging && !stripState.isScrollInProgress &&
-                !detailsShown,
+            userScrollEnabled = zoomAllowsPaging && !stripState.isScrollInProgress,
             modifier = Modifier.fillMaxSize().testTag("atlas-main-pager")
                 // Take ownership as soon as a finger touches the photo; a real
                 // swipe must never compete with an in-flight tap-strip animation.
@@ -1151,12 +1202,18 @@ private fun GalleryViewerSnapshot(
             val media = items[page]
             val focused = page == pagerState.currentPage
             val rapidlyChanging = stripState.isScrollInProgress || pagerState.isScrollInProgress
+            val detailsAction = if (!access.details) null else CustomAccessibilityAction(
+                if (detailsOpen) "Hide details" else "Show details") { settleDetails(!detailsOpen); true }
+            // #details-motion: the photo glides up with the sheet and shrinks only as much
+            // as it must to stay whole above it; each page has its own place.
+            val pagePose: (Size) -> ViewerPinchExitPose = {
+                sheetPose(page, detailsProgress.floatValue, it.width, it.height) }
             if (media.isVideo) {
-                ViewerVideoPage(
+                Box(Modifier.fillMaxSize().sheetLayer(pagePose)) { ViewerVideoPage(
                     // Reading Details is not playback. Unmount Media3 to
                     // release audio focus and save the ephemeral resume point;
                     // returning to the video leaves playback paused.
-                    media, focused && detailsMedia == null,
+                    media, focused && !detailsOpen,
                     rapidlyChanging, chromeVisible,
                     resumePositionMs = videoPositions.find(media.uri)
                         ?: videoStartPositions[media.uri] ?: 0L,
@@ -1165,20 +1222,17 @@ private fun GalleryViewerSnapshot(
                         if (reader == null) livePlayback.remove(media.uri)
                         else livePlayback[media.uri] = reader
                     },
-                    onToggleChrome = {
-                        if (detailsShownMedia != null) settleDetails(false)
-                        else chromeVisible = !chromeVisible
-                    },
+                    onToggleChrome = { chromeVisible = !chromeVisible },
+                    detailsAction = detailsAction,
+                    bottomClearance = bottomClearance,
                     // #961 rev 4: a tap on the picture while the seeker is
                     // open folds it (Samsung onFocusOut) and keeps the chrome.
                     onSurfaceTap = {
-                        if (detailsShownMedia != null) settleDetails(false)
-                        else if (!(chromeVisible && videoScrubBridge.foldSeeker()))
+                        if (!(chromeVisible && videoScrubBridge.foldSeeker()))
                             chromeVisible = !chromeVisible
                     },
                     playerHost = videoPlayerHost,
                     scrubBridge = videoScrubBridge,
-                    onSaveFrame = { positionMs -> saveVideoFrame(media, positionMs) },
                     autoPlayOnLoad = rotationPlayback?.autoPlayUri == media.uri ||
                         videoAutoplayPage == page,
                     onAutoPlayConsumed = {
@@ -1189,9 +1243,9 @@ private fun GalleryViewerSnapshot(
                         viewerVideoAutoplayMayStart(
                             scrubbing = videoScrubBridge.scrubbing,
                             zoomed = currentZoom.floatValue > 1.01f,
-                            detailsOpen = detailsMedia != null)
+                            detailsOpen = detailsOpen)
                     }
-                )
+                ) }
             } else {
                 PhotoPage(media, page, items.size, focused, focused && !rapidlyChanging,
                     chromeVisible = chromeVisible,
@@ -1202,21 +1256,24 @@ private fun GalleryViewerSnapshot(
                     refreshRevision = editorReturn.revision,
                     quickScale = quickScaleOwner,
                     onZoomChanged = { level ->
-                        if (focused) currentZoom.floatValue = level
+                        if (focused) {
+                            currentZoom.floatValue = level
+                            // Looking closer needs the whole screen.
+                            if (level > 1.01f && detailsOpen) settleDetails(false)
+                        }
                     },
                     onZoomGesturePerformed = {
                         if (focused) onGesturePerformed?.invoke(GestureTips.Kind.VIEWER_ZOOM)
                     },
-                    onToggleChrome = {
-                        if (detailsShownMedia != null) settleDetails(false)
-                        else chromeVisible = !chromeVisible
-                    },
+                    onToggleChrome = { chromeVisible = !chromeVisible },
+                    detailsAction = detailsAction,
+                    bottomClearance = bottomClearance,
                     canPinchDismiss = {
                         access == ViewerAccess.LIBRARY &&
                             page == pagerState.settledPage && page == pagerState.currentPage &&
                             !pagerState.isScrollInProgress && !stripState.isScrollInProgress &&
-                            scrubOverlayState.value == null && detailsShownMedia == null &&
-                            detailsProgress.floatValue == 0f
+                            scrubOverlayState.value == null &&
+                            detailsProgress.floatValue == (if (detailsOpen) 1f else 0f)
                     },
                     takeDragExitPose = {
                         val pose = viewerDownExitPose(dragOffset.floatValue,
@@ -1228,7 +1285,7 @@ private fun GalleryViewerSnapshot(
                         } else null
                     },
                     onPinchDismiss = {
-                        recordGestureFrame(pinchExitPose.value)
+                        recordGestureFrame(settledSheetPose().around(pinchExitPose.value))
                         returnToGallery()
                     },
                     focusedReturnSize = if (focused) focusedReturnSize else null,
@@ -1248,7 +1305,10 @@ private fun GalleryViewerSnapshot(
                     openingPage = onEntryPage && page == start,
                     onGainmapDecoded = { revision, hasGainmap ->
                         gainmapFacts[viewerHdrFactKey(media.uri, revision)] = hasGainmap
-                    })
+                    },
+                    sheetPose = pagePose,
+                    sheetSlot = if (detailsOpen) sheetFrame(page, viewerWidthPx.intValue.toFloat(),
+                        viewerHeightPx.intValue.toFloat()).photo else null)
             }
         }
         }
@@ -1289,29 +1349,159 @@ private fun GalleryViewerSnapshot(
                 value = sameSpotQuietly { port.find(current) }
             }
         }
-        // Details shows the answer known when it opened and never inserts it later.
-        val detailsSameSpot = remember(detailsShownMedia) {
-            sameSpotAnswer?.takeIf { it.currentUri == detailsShownMedia?.uri }
-        }
         val topLabelText = topLabel?.invoke(current)
-        val largeChromeText = LocalDensity.current.fontScale > 1.3f
-        val landscapeChrome = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
-            android.content.res.Configuration.ORIENTATION_LANDSCAPE
-        val showFallbackFavourite = access == ViewerAccess.LIBRARY &&
+        val largeChromeText = LocalDensity.current.fontScale > VIEWER_LARGE_TEXT
+        val landscapeChrome = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+        // Every action of the item on screen, once: the sheet, the slab and More only draw it.
+        val latestCurrent by rememberUpdatedState(current)
+        val favourite = favouriteOverrides[current.uri] ?: current.isFavorite
+        // #573: a caller's grant is read-only and not ours to pass on.
+        val offeredShare = access == ViewerAccess.LIBRARY && ViewerShareHandoff.eligible(current)
+        // EDIT-4 (#634): the pencil opens Atlas Editor on the focused photo; Samsung's editor is in More.
+        val offeredEdit = onEdit != null && PhotoEditorHandoff.eligible(current)
+        val offeredFavourite = access == ViewerAccess.LIBRARY &&
             viewerCanChangeInMediaStore(current.uri, Build.VERSION.SDK_INT)
-        val showFallbackEdit = onEdit != null && PhotoEditorHandoff.eligible(current)
-        val showFallbackShare = access == ViewerAccess.LIBRARY && ViewerShareHandoff.eligible(current)
-        val showFallbackTrash = showFallbackFavourite && onTrashed != null
-        val fallbackActionCount = listOf(showFallbackFavourite, showFallbackEdit,
-            showFallbackShare, showFallbackTrash).count { it }
-        var useTopLandscapeOverflow by remember { mutableStateOf(false) }
-        // While Details is on screen the photo and its facts own the screen,
-        // as in Samsung Gallery; the chrome fades out with the same 200 ms.
-        AnimatedVisibility(chromeVisible && !detailsShown, Modifier.align(Alignment.TopCenter)
+        val offeredTrash = offeredFavourite && onTrashed != null
+        // ORG-2 (#1568): a list album never copies or moves the file, so photos and videos both qualify.
+        val albumPort = albums?.takeIf { access == ViewerAccess.LIBRARY }
+        // AI Edit is inside the viewer overflow, never another permanent pencil.
+        val aiEditOk = onAiEdit != null && !current.isVideo && PhotoEditorHandoff.eligible(current)
+        // SYS-1 (#1680): Print is an explicit platform handoff for a LIBRARY still.
+        val printOk = onPrint != null && access == ViewerAccess.LIBRARY && !current.isVideo
+        // HIDE-1 (#585): Hide/Unhide for a LIBRARY still; a video shows no Hide.
+        val hideOk = onHideToggle != null && access == ViewerAccess.LIBRARY && !current.isVideo
+        // SHARE-1BC (#1127): Set as wallpaper / Copy image, each shown only when the #1153
+        // helper finds the current LIBRARY still eligible; a video, EXTERNAL or SECURE gets neither.
+        val imageActions by rememberViewerImageActions(current, access, moreOpens)
+        // IDS-11 (#478): Swap person directly under AI Edit, only for a
+        // supported still image (hidden, never greyed out, until known).
+        val swapPort = swapPerson
+        // #1127 review: decided per shown item, not per menu open, so the
+        // menu never opens one row short while eligibility is re-read.
+        val swapOk by produceState(false, current.uri, swapPort) {
+            value = false
+            value = swapPort?.eligible?.invoke(current) == true
+        }
+        // An item, access or sheet change closes the menu with no action.
+        LaunchedEffect(current.uri, access, detailsOpen) { moreOpen = false }
+        fun toggleFavourite() {
+            // Android's own consent dialog; nothing changes on cancel.
+            try {
+                val request = MediaStore.createFavoriteRequest(
+                    context.contentResolver, listOf(Uri.parse(current.uri)), !favourite)
+                pendingFavouriteUri = current.uri
+                pendingFavouriteValue = !favourite
+                favouriteLauncher.launch(IntentSenderRequest.Builder(request.intentSender).build())
+            } catch (e: Exception) {
+                android.util.Log.w("AtlasViewerActions", "favourite request failed", e)
+                pendingFavouriteUri = null
+                Toast.makeText(context, "Couldn't change favourite", Toast.LENGTH_SHORT).show()
+            }
+        }
+        // Trash is always Android's own consent dialog (createTrashRequest);
+        // ATLAS never deletes directly. Only RESULT_OK changes anything.
+        fun moveToTrash() {
+            try {
+                val request = MediaStore.createTrashRequest(
+                    context.contentResolver, listOf(Uri.parse(current.uri)), true)
+                pendingTrashUri = current.uri
+                trashLauncher.launch(IntentSenderRequest.Builder(request.intentSender).build())
+            } catch (e: Exception) {
+                android.util.Log.w("AtlasViewerActions", "trash request failed", e)
+                pendingTrashUri = null
+                Toast.makeText(context, "Couldn't move this item to Trash", Toast.LENGTH_SHORT).show()
+            }
+        }
+        /** The frame on screen: the live player position, else where the video was left, else its start. */
+        fun videoFrameMs(): Long = (livePlayback[current.uri]?.invoke()
+            ?: videoPositions.find(current.uri) ?: videoStartPositions[current.uri] ?: 0L).coerceAtLeast(0L)
+        // QUICK-1: the focused item is the selection. Only callable actions
+        // enter the shared ordering; MediaStore consent remains at click time.
+        val offeredActions = buildSet {
+            if (offeredShare) add(MediaAction.SHARE)
+            if (offeredEdit) add(MediaAction.EDIT)
+            if (current.isVideo) add(MediaAction.SAVE_FRAME)
+            if (albumPort != null) add(MediaAction.ADD_TO_ALBUM)
+            if (offeredTrash) add(MediaAction.DELETE)
+            if (offeredFavourite) add(MediaAction.FAVOURITE)
+            if (findSimilar != null) add(MediaAction.FIND_SIMILAR)
+            // A caller's item has no actions of ours; its Details button is in the top row.
+            if (access == ViewerAccess.LIBRARY && !detailsOpen) add(MediaAction.DETAILS)
+        }
+        fun actionRow(action: MediaAction): ViewerMoreRow? = when (action) {
+            MediaAction.SHARE -> ViewerMoreRow("atlas-share-media", "Share", Icons.Outlined.Share) { startShare(current) }
+            MediaAction.EDIT -> ViewerMoreRow("atlas-edit-photo", "Edit", Icons.Outlined.Edit) {
+                atlasEditorTapNs = editorOpenStart()
+                atlasEditorUri = current.uri
+            }
+            MediaAction.SAVE_FRAME -> ViewerMoreRow("atlas-video-save-frame", "Save frame",
+                Icons.Outlined.AddPhotoAlternate) { saveVideoFrame(current, videoFrameMs()) }
+            MediaAction.ADD_TO_ALBUM -> ViewerMoreRow("atlas-viewer-add-to-album", "Add to album",
+                Icons.Outlined.PhotoAlbum) { albumPort?.onAddToAlbum?.invoke(latestCurrent) }
+            MediaAction.DELETE -> ViewerMoreRow("atlas-viewer-trash", "Delete", Icons.Outlined.Delete) { moveToTrash() }
+            MediaAction.FAVOURITE -> ViewerMoreRow("atlas-viewer-favourite",
+                if (favourite) "Remove from favourites" else "Add to favourites",
+                if (favourite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder) { toggleFavourite() }
+            MediaAction.FIND_SIMILAR -> ViewerMoreRow("atlas-viewer-find-similar", "Find similar",
+                Icons.Outlined.ImageSearch) {
+                latestFindSimilar?.onFindSimilar?.invoke(current, if (current.isVideo) videoFrameMs() else null)
+            }
+            MediaAction.DETAILS -> ViewerMoreRow("atlas-viewer-menu-details", "Details",
+                Icons.Outlined.Info) { openDetails() }
+            else -> null
+        }
+        fun actionBar(inSheet: Boolean, visibleLimit: Int = 4): ViewerActionBar {
+            val actionSet = mediaActionSet(MediaActionContext(MediaActionPlace.VIEWER,
+                if (current.isVideo) MediaActionKind.VIDEO else MediaActionKind.PHOTO), offeredActions, visibleLimit)
+            val rows = actionSet.more.mapNotNull(::actionRow) + buildList {
+                if (aiEditOk && onAiEdit != null) add(ViewerMoreRow("atlas-viewer-ai-edit", "AI Edit") {
+                    onAiEdit(current) })
+                if (aiEditOk && swapPort != null && swapOk)
+                    add(ViewerMoreRow("atlas-viewer-swap-person", "Swap person") { swapPort.open(current) })
+                // Today's public ACTION_EDIT handoff, unchanged (SAMSUNG_EDITOR_HANDOFF.md).
+                if (offeredEdit && onEdit != null) add(ViewerMoreRow("atlas-viewer-samsung-editor", "Open in Samsung editor") {
+                    val launched = onEdit(latestCurrent)
+                    editorReturn = editorReturn.launched(latestCurrent.uri, launched)
+                })
+                if (printOk && onPrint != null)
+                    add(ViewerMoreRow("atlas-viewer-print", "Print") { onPrint(current) })
+                if (hideOk && onHideToggle != null) add(ViewerMoreRow(
+                    if (hiddenMode) "atlas-viewer-unhide" else "atlas-viewer-hide",
+                    if (hiddenMode) "Unhide" else "Hide") { onHideToggle(current) })
+                imageActions.wallpaper?.let { selection ->
+                    add(ViewerMoreRow("atlas-viewer-set-wallpaper", "Set as wallpaper") {
+                        imageActionError = runViewerImageAction(context, selection, access, latestCurrent)
+                    })
+                }
+                imageActions.copy?.let { selection ->
+                    add(ViewerMoreRow("atlas-viewer-copy-image", "Copy image") {
+                        imageActionError = runViewerImageAction(context, selection, access, latestCurrent)
+                    })
+                }
+            }
+            val closing = rows.map { ViewerMoreRow(it.tag, it.label) { moreOpen = false; it.onActivate() } }
+            return ViewerActionBar(actionSet.visible.mapNotNull(::actionRow), hasMore = rows.isNotEmpty(),
+                moreFocus, onMore = { moreOpens++; moreOpen = true }) {
+                // While one surface leaves and the other arrives, the menu belongs to the one that stays.
+                if (moreOpen && inSheet == detailsOpen && closing.isNotEmpty())
+                    ViewerMoreMenu(current, closing, safeWindow, onDismiss = {
+                        moreOpen = false
+                        // Keyboard users land back on More; touch shows no focus ring.
+                        if (inputModes.inputMode == InputMode.Keyboard) runCatching { moreFocus.requestFocus() }
+                    })
+            }
+        }
+        // DESIGN-8 (#142): the top row stays over the photo with the sheet open too; in
+        // landscape it ends where the sheet beside the photo begins.
+        val topRowSheet = if (!landscapeChrome || !detailsOpen) 0.dp else with(density) {
+            sheetFrame(pagerState.currentPage, viewerWidthPx.intValue.toFloat(),
+                viewerHeightPx.intValue.toFloat()).sheet.width.toDp() }
+        AnimatedVisibility(chromeVisible, Modifier.align(Alignment.TopCenter)
             .graphicsLayer { alpha = exitBackdropAlpha() },
             enter = CHROME_ENTER, exit = CHROME_EXIT) { Column(
             Modifier.fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(AtlasTokens.Colors.Viewer.ChromeScrimTop, Color.Transparent)))
+                .absolutePadding(right = topRowSheet)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(
                     WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .padding(horizontal = 12.dp, vertical = 8.dp)
@@ -1349,119 +1539,8 @@ private fun GalleryViewerSnapshot(
                 ) {
                     Icon(Icons.Outlined.Face, "Find this person", tint = Color.White)
                 }
-                if (findSimilar != null) IconButton(
-                    onClick = {
-                        // A video searches from the frame on screen: the live
-                        // player position, else where it was left, else its start.
-                        val frameMs = if (!current.isVideo) null else
-                            livePlayback[current.uri]?.invoke()
-                                ?: videoPositions.find(current.uri)
-                                ?: videoStartPositions[current.uri] ?: 0L
-                        latestFindSimilar?.onFindSimilar?.invoke(current, frameMs?.coerceAtLeast(0L))
-                    },
-                    modifier = Modifier.size(VIEWER_TARGET).testTag("atlas-viewer-find-similar")
-                ) {
-                    Icon(Icons.Outlined.ImageSearch, "Find similar", tint = Color.White)
-                }
-                // AI Edit is inside the viewer overflow, never another permanent pencil.
-                // SHARE-1BC (#1127): More also opens for Set as wallpaper / Copy image,
-                // each shown only when the #1153 helper finds the current LIBRARY still
-                // eligible; a video, EXTERNAL or SECURE viewer gets neither.
-                // SYS-1 (#1680): Print is an explicit platform handoff for a LIBRARY still.
-                val aiEditOk = onAiEdit != null && !current.isVideo && PhotoEditorHandoff.eligible(current)
-                val printOk = onPrint != null && access == ViewerAccess.LIBRARY && !current.isVideo
-                // HIDE-1 (#585): Hide/Unhide for a LIBRARY still; a video shows no Hide.
-                val hideOk = onHideToggle != null && access == ViewerAccess.LIBRARY && !current.isVideo
-                val imageActions by rememberViewerImageActions(current, access, moreOpens)
-                // ORG-2 (#1568) on QUICK-1 (#1799): the shared policy decides whether
-                // Add to album is offered for this item; the ORG-2 brief places it
-                // first in More (More, Add to album, album: three taps). A list
-                // album never copies or moves the file, so photos and videos both qualify.
-                val albumPort = albums
-                val addToAlbumOk = albumPort != null && access == ViewerAccess.LIBRARY &&
-                    mediaActionSet(MediaActionContext(MediaActionPlace.VIEWER,
-                        if (current.isVideo) MediaActionKind.VIDEO else MediaActionKind.PHOTO),
-                        setOf(MediaAction.ADD_TO_ALBUM)).let { set ->
-                        MediaAction.ADD_TO_ALBUM in set.visible + set.more
-                    }
-                // An item or access change closes the menu with no action.
-                LaunchedEffect(current.uri, access) { aiEditMenuOpen = false }
-                // EDIT-4 (#634): Samsung's editor lives here now that the pencil opens Atlas Editor.
-                val samsungEditOk = onEdit != null && !current.isVideo && PhotoEditorHandoff.eligible(current)
-                if (addToAlbumOk || aiEditOk || samsungEditOk || printOk || hideOk || imageActions.any) Box {
-                    IconButton(onClick = { moreOpens++; aiEditMenuOpen = true },
-                        modifier = Modifier.size(VIEWER_TARGET).focusRequester(moreFocus)
-                            .testTag("atlas-viewer-more")) {
-                        Icon(Icons.Filled.MoreVert, "More photo actions", tint = Color.White)
-                    }
-                    // IDS-11 (#478): Swap person directly under AI Edit, only for a
-                    // supported still image (hidden, never greyed out, until known).
-                    val swapPort = swapPerson
-                    // #1127 review: decided per shown item, not per menu open, so the
-                    // menu never opens one row short while eligibility is re-read.
-                    val swapOk by produceState(false, current.uri, swapPort) {
-                        value = false
-                        value = swapPort?.eligible?.invoke(current) == true
-                    }
-                    // BRAND-V01 (#785): the theme's mist secondary surface with 22 dp
-                    // corners and 56 dp rows; at 200% text rows grow, then scroll.
-                    if (aiEditMenuOpen) {
-                        val latestCurrent by rememberUpdatedState(current)
-                        val rows = buildList {
-                            if (addToAlbumOk && albumPort != null)
-                                add(ViewerMoreRow("atlas-viewer-add-to-album", "Add to album") {
-                                    aiEditMenuOpen = false; albumPort.onAddToAlbum(latestCurrent) })
-                            if (aiEditOk) add(ViewerMoreRow("atlas-viewer-ai-edit", "AI Edit") {
-                                aiEditMenuOpen = false; onAiEdit(current) })
-                            if (aiEditOk && swapPort != null && swapOk)
-                                add(ViewerMoreRow("atlas-viewer-swap-person", "Swap person") {
-                                    aiEditMenuOpen = false; swapPort.open(current) })
-                            // Today's public ACTION_EDIT handoff, unchanged (SAMSUNG_EDITOR_HANDOFF.md).
-                            if (samsungEditOk && onEdit != null) add(ViewerMoreRow("atlas-viewer-samsung-editor", "Open in Samsung editor") {
-                                aiEditMenuOpen = false
-                                val launched = onEdit(latestCurrent)
-                                editorReturn = editorReturn.launched(latestCurrent.uri, launched)
-                            })
-                            if (printOk && onPrint != null) add(ViewerMoreRow("atlas-viewer-print", "Print") {
-                                aiEditMenuOpen = false; onPrint(current) })
-                            if (hideOk && onHideToggle != null) add(ViewerMoreRow(
-                                if (hiddenMode) "atlas-viewer-unhide" else "atlas-viewer-hide",
-                                if (hiddenMode) "Unhide" else "Hide") {
-                                aiEditMenuOpen = false; onHideToggle(current) })
-                            imageActions.wallpaper?.let { selection ->
-                                add(ViewerMoreRow("atlas-viewer-set-wallpaper", "Set as wallpaper") {
-                                    aiEditMenuOpen = false
-                                    imageActionError = runViewerImageAction(context, selection, access, latestCurrent)
-                                })
-                            }
-                            imageActions.copy?.let { selection ->
-                                add(ViewerMoreRow("atlas-viewer-copy-image", "Copy image") {
-                                    aiEditMenuOpen = false
-                                    imageActionError = runViewerImageAction(context, selection, access, latestCurrent)
-                                })
-                            }
-                        }
-                        if (rows.isEmpty()) LaunchedEffect(Unit) { aiEditMenuOpen = false }
-                        else ViewerMoreMenu(current, rows, safeWindow, onDismiss = {
-                            aiEditMenuOpen = false
-                            // Keyboard users land back on More; touch shows no focus ring.
-                            if (inputModes.inputMode == InputMode.Keyboard) runCatching { moreFocus.requestFocus() }
-                        })
-                    }
-                }
-                // When the measured bottom band can fit video play but no
-                // action target, the same existing overflow moves to the top.
-                if (landscapeChrome && useTopLandscapeOverflow && fallbackActionCount > 0) Box {
-                    IconButton(onClick = { landscapeActionMenuOpen = true },
-                        modifier = Modifier.size(VIEWER_TARGET)
-                            .testTag("atlas-viewer-landscape-top-overflow")) {
-                        Icon(Icons.Filled.MoreVert, "More viewer actions", tint = Color.White)
-                    }
-                }
-                // In the top-More fallback the row cannot hold a third 48 dp target,
-                // so Details moves into that same menu instead of being squeezed out.
-                val detailsInTopMore = landscapeChrome && useTopLandscapeOverflow && fallbackActionCount > 0
-                if (access.details && !detailsInTopMore) IconButton(
+                // The way back to the sheet that needs no gesture.
+                if (access.details && !detailsOpen) IconButton(
                     onClick = ::openDetails,
                     modifier = Modifier.size(VIEWER_TARGET).testTag("atlas-viewer-details-open")
                 ) {
@@ -1478,9 +1557,9 @@ private fun GalleryViewerSnapshot(
         // Landscape leaves no free band above the slab, so the cue waits for portrait, unspent.
         if (tipOverlay != null && chromeVisible && !detailsShown && scrubOverlayState.value == null &&
             !landscapeChrome) {
-            tipOverlay(Modifier.align(Alignment.BottomCenter).padding(bottom = 188.dp))
+            tipOverlay(Modifier.align(Alignment.BottomCenter).padding(bottom = bottomClearance + 24.dp))
         }
-        AnimatedVisibility(chromeVisible && !detailsShown, Modifier.align(Alignment.BottomCenter)
+        AnimatedVisibility(chromeVisible && !detailsOpen, Modifier.align(Alignment.BottomCenter)
             .graphicsLayer { alpha = exitBackdropAlpha() },
             enter = CHROME_ENTER, exit = CHROME_EXIT) { BoxWithConstraints(
             Modifier.fillMaxWidth()
@@ -1489,67 +1568,36 @@ private fun GalleryViewerSnapshot(
                     WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
                 .testTag("atlas-viewer-bottom-chrome")
         ) {
-            val offeredEdit = onEdit != null && PhotoEditorHandoff.eligible(current)
-            // #573: a caller's grant is read-only and not ours to pass on.
-            val offeredShare = access == ViewerAccess.LIBRARY && ViewerShareHandoff.eligible(current)
-            val offeredFavourite = access == ViewerAccess.LIBRARY &&
-                viewerCanChangeInMediaStore(current.uri, Build.VERSION.SDK_INT)
-            val offeredTrash = offeredFavourite && onTrashed != null
-            // QUICK-1: the focused item is the selection. Only callable actions
-            // enter the shared ordering; MediaStore consent remains at click time.
-            val actionSet = mediaActionSet(MediaActionContext(
-                MediaActionPlace.VIEWER,
-                if (current.isVideo) MediaActionKind.VIDEO else MediaActionKind.PHOTO
-            ), buildSet {
-                if (offeredShare) add(MediaAction.SHARE)
-                if (offeredEdit) add(MediaAction.EDIT)
-                if (offeredTrash) add(MediaAction.DELETE)
-                if (offeredFavourite) add(MediaAction.FAVOURITE)
-            })
-            val viewerActions = actionSet.visible + actionSet.more
-            val showEdit = MediaAction.EDIT in viewerActions
-            val showShare = MediaAction.SHARE in viewerActions
-            val showFavourite = MediaAction.FAVOURITE in viewerActions
-            val showTrash = MediaAction.DELETE in viewerActions
-            val actionCount = listOf(showFavourite, showEdit, showShare, showTrash).count { it }
-            // Keep the 48 dp video play target, then prefer the existing actions
-            // over the optional strip. Compact non-primary commands only when
-            // the measured safe width cannot hold their full 48 dp targets.
-            val availableBandWidth = (maxWidth - 16.dp).coerceAtLeast(0.dp)
-            val actionSlot = VIEWER_TARGET + VIEWER_TARGET_GAP
-            val fullSlabWidth = if (actionCount > 0) 8.dp + actionSlot * actionCount else 0.dp
-            val videoMinimum = if (landscapeChrome && current.isVideo) VIEWER_TARGET else 0.dp
-            val actionGap = if (actionCount > 0) 8.dp else 0.dp
-            val compactActions = landscapeChrome && actionCount > 1 &&
-                availableBandWidth < fullSlabWidth + actionGap + videoMinimum
-            val slabWidth = if (actionCount > 0)
-                8.dp + actionSlot * (if (compactActions) 2 else actionCount) else 0.dp
-            // If two slab targets cannot fit alongside play, keep one overflow
-            // target and expose every available action without clipping.
-            val overflowOnly = landscapeChrome && actionCount > 0 &&
-                availableBandWidth < slabWidth + videoMinimum + actionGap
-            // Preserve a separate 48 dp play target before considering optional
-            // strip pixels; a too-small slab goes to the existing top overflow.
-            val showBandSlab = actionCount > 0 &&
-                (!landscapeChrome || availableBandWidth >= 8.dp + actionSlot +
-                    videoMinimum + actionGap)
-            // Synchronize this measured result after composition, avoiding
-            // state writes during composition while keeping top fallback in sync.
-            SideEffect {
-                useTopLandscapeOverflow = landscapeChrome && actionCount > 0 && !showBandSlab
+            // #573: one caller-granted item has no strip (never a lone filmstrip tile).
+            // VIDEO-V2 (#961): a lone video still gets its frame strip (no tiles).
+            val loneVideoStrip = !(access == ViewerAccess.LIBRARY || items.size > 1) && current.isVideo
+            val hasStrip = access == ViewerAccess.LIBRARY || items.size > 1 || loneVideoStrip
+            // Landscape shares one band: the slab with names when what stands beside it
+            // keeps a useful width, else its icons, else as many of them as fit beside the
+            // 48 dp play target; the rest is in More, which always stays.
+            val bandWidth = (maxWidth - 16.dp).coerceAtLeast(0.dp)
+            val besideMin = if (current.isVideo) VIEWER_TRANSPORT_MIN
+                else if (hasStrip) STRIP_ITEM_WIDTH * 3 else 0.dp
+            val fullBar = actionBar(inSheet = false)
+            val namedWidth = viewerSlabNamedWidth(fullBar)
+            val namedSlab = !landscapeChrome ||
+                !largeChromeText && bandWidth >= namedWidth + 8.dp + besideMin
+            val iconRoom = bandWidth - 8.dp - (if (current.isVideo) VIEWER_TARGET + 8.dp else 0.dp)
+            val iconCount = generateSequence(fullBar.count) { it - 1 }
+                .first { it <= 1 || viewerSlabIconWidth(it) <= iconRoom }
+            val bar = if (namedSlab || iconCount >= fullBar.count) fullBar
+                else actionBar(inSheet = false, visibleLimit = iconCount - 1)
+            val slabWidth = when {
+                bar.isEmpty -> 0.dp
+                namedSlab -> namedWidth + 8.dp
+                else -> viewerSlabIconWidth(bar.count) + 8.dp
             }
-            val bandSlabWidth = if (overflowOnly) 8.dp + actionSlot else slabWidth
-            val actualSlabWidth = if (showBandSlab) bandSlabWidth else 0.dp
-            val actualActionGap = if (showBandSlab) actionGap else 0.dp
-            // The compact video row needs its 48 dp play target even when the
-            // window cannot fit any bottom action. Preserve that target first.
-            val transportWidth = if (landscapeChrome && current.isVideo)
-                (availableBandWidth - actualSlabWidth - actualActionGap).coerceIn(0.dp, 156.dp)
-                else 0.dp
-            val stripWidth = if (landscapeChrome)
-                (availableBandWidth - actualSlabWidth - transportWidth - actualActionGap).coerceAtLeast(0.dp)
-                else maxWidth
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            val besideWidth = (bandWidth - slabWidth).coerceAtLeast(0.dp)
+            val transportWidth = if (landscapeChrome && current.isVideo) besideWidth else 0.dp
+            val stripWidth = if (landscapeChrome) besideWidth - transportWidth else maxWidth
+            Column(Modifier.fillMaxWidth().onSizeChanged {
+                bottomClearance = with(density) { it.height.toDp() } + 16.dp
+            }, horizontalAlignment = Alignment.CenterHorizontally) {
             // SAME-SPOT (#1774): one more line of this chrome, above the strip.
             // Gone from the first frame of a zoom, and with the chrome itself.
             sameSpotAnswer?.takeIf {
@@ -1558,13 +1606,9 @@ private fun GalleryViewerSnapshot(
                 SameSpotChromeRow(spot, onOpenDetails = ::openDetails,
                     onOpenVisit = { visit -> sameSpot?.openVisit(spot, visit) })
             }
-            ViewerChromeBand(landscapeChrome, Modifier.fillMaxWidth().then(
+            ViewerChromeBand(landscapeChrome, current.isVideo, Modifier.fillMaxWidth().then(
                 if (landscapeChrome) Modifier.padding(horizontal = 8.dp, vertical = 8.dp) else Modifier)) {
-            // #573: one caller-granted item has no strip (never a lone filmstrip tile).
-            // VIDEO-V2 (#961): a lone video still gets its frame strip (no tiles).
-            val loneVideoStrip = !(access == ViewerAccess.LIBRARY || items.size > 1) && current.isVideo
-            if ((access == ViewerAccess.LIBRARY || items.size > 1 || loneVideoStrip) &&
-                (!landscapeChrome || stripWidth >= STRIP_ITEM_WIDTH * 3))
+            if (hasStrip && (!landscapeChrome || stripWidth >= STRIP_ITEM_WIDTH * 3))
             BoxWithConstraints(Modifier.width(stripWidth).height(STRIP_HEIGHT)) {
                 val contentPad = (maxWidth - STRIP_ITEM_WIDTH) / 2
                 // VIDEO-V2 (#961): once a video is current and everything is at
@@ -1657,6 +1701,7 @@ private fun GalleryViewerSnapshot(
                             // jumped about during a fast scrub.
                             Box(Modifier.align(Alignment.BottomCenter)
                                 .size(STRIP_TILE_WIDTH, STRIP_TILE_HEIGHT)
+                                .then(if (selected) Modifier.viewerRingKeyline(STRIP_TILE_RADIUS) else Modifier)
                                 .clip(RoundedCornerShape(STRIP_TILE_RADIUS))
                                 .background(AtlasTokens.Colors.Viewer.FilmstripTrack)
                                 .then(if (selected) Modifier.border(AtlasTokens.Sphere.Halo,
@@ -1694,178 +1739,68 @@ private fun GalleryViewerSnapshot(
                     )
                 }
             }
-            if (landscapeChrome && current.isVideo) {
-                // The same bottom band owns transport and the frame scrubber;
-                // no second 82 dp elevated row obscures the playing video.
-                ViewerVideoCompactRow(
-                    playing = videoScrubBridge.playing,
-                    positionMs = videoScrubBridge.positionMs,
-                    durationMs = videoScrubBridge.durationMs,
-                    enabled = videoScrubBridge.uri == current.uri,
-                    onTogglePlay = { videoScrubBridge.togglePlay() },
-                    onSaveFrame = { saveVideoFrame(current,
-                        videoScrubBridge.livePositionMs().coerceAtLeast(0L)) },
-                    modifier = Modifier.width(transportWidth)
-                )
-            }
-            if (landscapeChrome && showBandSlab) Spacer(Modifier.width(8.dp))
+            // Landscape video: the same bottom band owns play, seek and the times, and
+            // nothing sits higher over the playing picture.
+            if (landscapeChrome && current.isVideo) ViewerVideoTransport(videoScrubBridge,
+                enabled = videoScrubBridge.uri == current.uri, modifier = Modifier.width(transportWidth))
+            if (landscapeChrome) {
+                if (stripWidth < STRIP_ITEM_WIDTH * 3 && transportWidth == 0.dp) Spacer(Modifier.width(besideWidth))
+                Spacer(Modifier.width(8.dp))
+            } else Spacer(Modifier.height(10.dp))
+            // The one #3448E0 slab (24 dp radius) with the named actions.
+            if (!bar.isEmpty) ViewerActionSlab(bar, named = namedSlab, equalCells = !landscapeChrome,
+                modifier = if (landscapeChrome) Modifier
+                    else Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 10.dp))
             else if (!landscapeChrome) Spacer(Modifier.height(10.dp))
-            // Samsung order: favourite · edit · share · delete. BRAND-V01 (#785):
-            // 48 dp targets 4 dp apart on the one #3448E0 slab (24 dp radius).
-            if (showBandSlab)
-                ViewerPill(Modifier.padding(bottom = if (landscapeChrome) 0.dp else 10.dp)
-                    .testTag("atlas-viewer-action-slab")) {
-                if (showFavourite && !overflowOnly) {
-                    val favourite = favouriteOverrides[current.uri] ?: current.isFavorite
-                    IconButton(
-                        onClick = {
-                            // Android's own consent dialog; nothing changes on cancel.
-                            try {
-                                val request = MediaStore.createFavoriteRequest(
-                                    context.contentResolver, listOf(Uri.parse(current.uri)), !favourite)
-                                pendingFavouriteUri = current.uri
-                                pendingFavouriteValue = !favourite
-                                favouriteLauncher.launch(
-                                    IntentSenderRequest.Builder(request.intentSender).build())
-                            } catch (_: Exception) {
-                                pendingFavouriteUri = null
-                                Toast.makeText(context, "Couldn't change favourite",
-                                    Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                        modifier = Modifier.padding(horizontal = VIEWER_TARGET_GAP / 2).size(VIEWER_TARGET).testTag("atlas-viewer-favourite")
-                            .semantics { selected = favourite }
-                    ) {
-                        Icon(if (favourite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                            if (favourite) "Remove from favourites" else "Add to favourites",
-                            // On the lapis slab the filled shape carries the state;
-                            // #8C9BFF on #3448E0 would fall below 3:1.
-                            tint = AtlasTokens.Colors.Viewer.FilmstripRing)
-                    }
-                }
-                // EDIT-4 (#634): the pencil opens Atlas Editor on the focused photo.
-                if (showEdit && !overflowOnly && (!compactActions || !showFavourite)) IconButton(
-                    onClick = {
-                        atlasEditorTapNs = editorOpenStart()
-                        atlasEditorUri = current.uri
-                    },
-                    modifier = Modifier.padding(horizontal = VIEWER_TARGET_GAP / 2).size(VIEWER_TARGET).testTag("atlas-edit-photo")
-                ) {
-                    Icon(Icons.Outlined.Edit, "Edit", tint = Color.White)
-                }
-                // A selected MediaStore photo or video can be shared without copying
-                // files or granting album-wide access. The OS owns target selection.
-                if (showShare && !overflowOnly && (!compactActions || (!showFavourite && !showEdit))) IconButton(
-                    onClick = { startShare(current) },
-                    modifier = Modifier.padding(horizontal = VIEWER_TARGET_GAP / 2).size(VIEWER_TARGET).testTag("atlas-share-media")
-                ) {
-                    Icon(Icons.Outlined.Share, "Share selected photo or video",
-                        tint = Color.White)
-                }
-                // Trash is always Android's own consent dialog (createTrashRequest);
-                // ATLAS never deletes directly. Only RESULT_OK changes anything.
-                if (showTrash && !compactActions && !overflowOnly) IconButton(
-                    onClick = {
-                        try {
-                            val request = MediaStore.createTrashRequest(
-                                context.contentResolver, listOf(Uri.parse(current.uri)), true)
-                            pendingTrashUri = current.uri
-                            trashLauncher.launch(
-                                IntentSenderRequest.Builder(request.intentSender).build())
-                        } catch (_: Exception) {
-                            pendingTrashUri = null
-                            Toast.makeText(context, "Couldn't move this item to Trash",
-                                Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    modifier = Modifier.padding(horizontal = VIEWER_TARGET_GAP / 2).size(VIEWER_TARGET).testTag("atlas-viewer-trash")
-                ) {
-                    Icon(Icons.Outlined.Delete, "Move to Trash", tint = Color.White)
-                }
-                if (compactActions || overflowOnly) Box {
-                    IconButton(onClick = { landscapeActionMenuOpen = true },
-                        modifier = Modifier.padding(horizontal = VIEWER_TARGET_GAP / 2)
-                            .size(VIEWER_TARGET).testTag("atlas-viewer-landscape-overflow")) {
-                        Icon(Icons.Filled.MoreVert, "More viewer actions", tint = Color.White)
-                    }
-                }
-            } else if (!landscapeChrome) Spacer(Modifier.height(10.dp))
             }
             }
         } }
-        // Shared menu is outside the bottom band; both the end-of-band and the
-        // top fallback triggers retain access to the same commands. It reuses the
-        // viewer More menu's surface, 56 dp rows and safe-window placement.
-        if (landscapeChrome && fallbackActionCount > 0 && landscapeActionMenuOpen) {
-            val rows = buildList {
-                if (access.details && useTopLandscapeOverflow) add(ViewerMoreRow("atlas-viewer-landscape-menu-details", "Details") {
-                    landscapeActionMenuOpen = false
-                    openDetails()
-                })
-                if (showFallbackFavourite) add(ViewerMoreRow("atlas-viewer-landscape-menu-favourite", "Favourite") {
-                    landscapeActionMenuOpen = false
-                    val favourite = favouriteOverrides[current.uri] ?: current.isFavorite
-                    try {
-                        val request = MediaStore.createFavoriteRequest(
-                            context.contentResolver, listOf(Uri.parse(current.uri)), !favourite)
-                        pendingFavouriteUri = current.uri
-                        pendingFavouriteValue = !favourite
-                        favouriteLauncher.launch(
-                            IntentSenderRequest.Builder(request.intentSender).build())
-                    } catch (e: Exception) {
-                        android.util.Log.w("AtlasViewerOverflow", "favourite request failed from the overflow menu", e)
-                        pendingFavouriteUri = null
-                        Toast.makeText(context, "Couldn't change favourite", Toast.LENGTH_SHORT).show()
-                    }
-                })
-                if (showFallbackEdit) add(ViewerMoreRow("atlas-viewer-landscape-menu-edit", "Edit") {
-                    landscapeActionMenuOpen = false
-                    // EDIT-4 (#634): same as the pencil: Atlas Editor on this photo.
-                    atlasEditorTapNs = editorOpenStart()
-                    atlasEditorUri = current.uri
-                })
-                if (showFallbackShare) add(ViewerMoreRow("atlas-viewer-landscape-menu-share", "Share") {
-                    landscapeActionMenuOpen = false
-                    startShare(current)
-                })
-                if (showFallbackTrash) add(ViewerMoreRow("atlas-viewer-landscape-menu-trash", "Move to Trash") {
-                    landscapeActionMenuOpen = false
-                    try {
-                        val request = MediaStore.createTrashRequest(
-                            context.contentResolver, listOf(Uri.parse(current.uri)), true)
-                        pendingTrashUri = current.uri
-                        trashLauncher.launch(IntentSenderRequest.Builder(request.intentSender).build())
-                    } catch (e: Exception) {
-                        android.util.Log.w("AtlasViewerOverflow", "trash request failed from the overflow menu", e)
-                        pendingTrashUri = null
-                        Toast.makeText(context, "Couldn't move this item to Trash", Toast.LENGTH_SHORT).show()
-                    }
-                })
-            }
-            ViewerMoreMenu(current, rows, safeWindow, onDismiss = { landscapeActionMenuOpen = false })
-        }
-        // #details-motion: the ONE details surface, present from the first
-        // pixel of a swipe-up (or the Info tap) until it has fully closed.
+        // #details-motion: the ONE details surface, on screen from the first
+        // pixel of a drag (or the Details button) until it is fully hidden.
         // Its position is the shared progress, applied in the layer only, so
         // a drag never recomposes the viewer or the rows. Its tag says whether
         // the user committed (provider reads run) or is still dragging.
-        detailsShownMedia?.let { shown ->
-            val panelDp = with(density) { detailsPanelPx().toDp() }
-            // ORG-2 (#1568): re-read whenever the albums change (an Add or its Undo).
-            val shownAlbums = remember(shown, albums) {
-                if (access == ViewerAccess.LIBRARY) albums?.inAlbums?.invoke(shown).orEmpty() else emptyList()
+        // #142: it follows the pager, so it stays open from photo to photo.
+        if (detailsShown) {
+            val shownIndex by remember { derivedStateOf {
+                viewerVisibleActionIndex(scrubOverlayState.value, pagerState.currentPage, items.size) } }
+            val shown = items[shownIndex]
+            // Fast swipes read nothing: a photo's metadata waits until it has settled.
+            val settledForReads by produceState(false, shown.uri, detailsOpen) {
+                value = false
+                if (detailsOpen) { delay(VIEWER_SHEET_READ_DELAY_MS); value = true }
             }
+            // ORG-2 (#1568): re-read whenever the albums change (an Add or its Undo).
+            val shownAlbums = remember(shown, albums) { albumPort?.inAlbums?.invoke(shown).orEmpty() }
+            val sameTime = remember(shownIndex) {
+                if (access == ViewerAccess.LIBRARY) viewerSameTime(items, shownIndex) else null }
+            val sheetBar = actionBar(inSheet = true)
+            ViewerSheetNavigationBar(light = detailsOpen && !(LocalAtlasPhoneDark.current ?: LocalAtlasDark.current))
             ViewerDetailsSurface(
                 shown.let { file -> renameController.names[file.uri]?.let { file.copy(name = it) } ?: file },
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(panelDp)
-                    .graphicsLayer {
-                        translationY = size.height * (1f - detailsProgress.floatValue)
+                Modifier.layout { measurable, constraints ->
+                    val height = constraints.maxHeight.toFloat()
+                    fun sheet(index: Int) = sheetFrame(index, constraints.maxWidth.toFloat(), height).sheet
+                    val sheet = sheet(pagerState.currentPage)
+                    val placeable = measurable.measure(Constraints.fixed(sheet.width.roundToInt(),
+                        (height - sheet.top).roundToInt().coerceAtLeast(0)))
+                    layout(constraints.maxWidth, constraints.maxHeight) {
+                        placeable.placeWithLayer(sheet.left.roundToInt(), sheet.top.roundToInt()) {
+                            // The top edge travels with a page swipe toward the next photo's own.
+                            val offset = pagerState.currentPageOffsetFraction
+                            val next = sheet(pagerState.currentPage + if (offset < 0f) -1 else 1).top
+                            val top = sheet.top + (next - sheet.top) * abs(offset)
+                            translationY = top - sheet.top + (height - top) * (1f - detailsProgress.floatValue)
+                            alpha = exitBackdropAlpha()
+                        }
                     }
+                }
                     .nestedScroll(detailsScroll)
-                    .testTag(if (detailsMedia != null) "atlas-viewer-details"
+                    .semantics { paneTitle = "Details" }
+                    .testTag(if (detailsOpen) "atlas-viewer-details"
                         else "atlas-details-drag-preview"),
                 photoPeople = photoPeople,
-                loadMetadata = detailsMedia != null,
+                loadMetadata = settledForReads,
                 contentAlpha = { viewerDetailsContentAlpha(detailsProgress.floatValue) },
                 actionsEnabled = access == ViewerAccess.LIBRARY,
                 onOpenFolder = if (access == ViewerAccess.LIBRARY) onOpenDetailsFolder else null,
@@ -1874,16 +1809,18 @@ private fun GalleryViewerSnapshot(
                     Build.VERSION.SDK_INT >= 29 &&
                     viewerCanChangeInMediaStore(shown.uri, Build.VERSION.SDK_INT))
                     renameController.open else null,
-                sameSpot = detailsSameSpot,
+                sameSpot = sameSpotAnswer?.takeIf { it.currentUri == shown.uri },
                 onOpenSameSpotVisit = sameSpot?.takeIf { access == ViewerAccess.LIBRARY }
                     ?.let { port -> { result, visit -> port.openVisit(result, visit) } },
                 inAlbums = shownAlbums,
-                onOpenAlbum = albums?.takeIf { access == ViewerAccess.LIBRARY }?.onOpenAlbum
+                onOpenAlbum = albumPort?.onOpenAlbum,
+                actions = if (sheetBar.isEmpty) null else { { ViewerSheetActions(sheetBar) } },
+                sameTime = sameTime?.let { near -> { ViewerSameTimeRow(items, near) { requestViewerSelection(it) } } },
+                onHide = { settleDetails(false) },
+                beside = viewerWidthPx.intValue > viewerHeightPx.intValue
             )
         }
         renameController.dialog()
-        // Registered after the viewer's own Back, so it wins while shown.
-        BackHandler(enabled = detailsShown) { settleDetails(false) }
         // EDIT-4 (#634): Atlas Editor over the viewer, so closing it lands on the same photo and
         // filmstrip position. Composed last: it is on top and its Back wins.
         atlasEditorUri?.let { editing ->
@@ -1908,7 +1845,7 @@ private fun GalleryViewerSnapshot(
 
 // BRAND-L4 (#657; #889 geometry): 40 dp tiles on a 48 dp pitch, so every
 // item is a 48 dp target that touches but never overlaps its neighbours. The
-// current item has a 2 dp white ring (no sphere since #961); no label,
+// current item has a 2 dp white ring in a 1 dp black keyline (#142); no label,
 // marker line or second rail.
 private val STRIP_ITEM_WIDTH = 48.dp
 private val STRIP_TILE_WIDTH = 40.dp
@@ -1922,7 +1859,16 @@ private val STRIP_TILE_RADIUS = 8.dp
 private val VIEWER_TARGET = 48.dp
 private val VIEWER_TARGET_GAP = 4.dp
 private val VIEWER_MENU_RADIUS = 22.dp
-private val VIEWER_MENU_ROW = 56.dp
+// DESIGN-8 (#142): the photo rests under the 48 dp top row (8 dp above and below it)
+// and 12 dp from its sheet; the landscape sheet is 300 to 360 dp wide.
+private val VIEWER_TOP_ROW = VIEWER_TARGET + 16.dp
+private val VIEWER_SHEET_GAP = 12.dp
+private val VIEWER_SHEET_SIDE_MIN = 300.dp
+private val VIEWER_SHEET_SIDE_MAX = 360.dp
+/** Beside a named slab the landscape transport keeps at least this. */
+private val VIEWER_TRANSPORT_MIN = 300.dp
+/** Provider reads for the sheet start this long after its photo is on screen. */
+private const val VIEWER_SHEET_READ_DELAY_MS = 150L
 private val STRIP_HEIGHT = 64.dp
 private const val STRIP_THUMB_PIXELS = 144
 private const val VIDEO_PLAYER_RECOVERIES = 2
@@ -2134,21 +2080,14 @@ private fun ViewerScrubPreview(
 
 /** One responsive control band in landscape, preserving the existing portrait stack. */
 @Composable
-private fun ViewerChromeBand(landscape: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
-    if (landscape) Row(modifier, verticalAlignment = Alignment.CenterVertically) { content() }
+private fun ViewerChromeBand(landscape: Boolean, video: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
+    // A transport with its times above the bar is taller than the slab: they share the bottom edge.
+    if (landscape) Row(modifier, verticalAlignment = if (video) Alignment.Bottom else Alignment.CenterVertically) { content() }
     else Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) { content() }
 }
 
 /** Samsung waits ~50 ms before loading a cell during a quick scroll (parity research S1). */
 private const val SCRUB_SHARPEN_DELAY_MS = 60L
-
-@Composable
-private fun ViewerPill(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
-    // BRAND-L4: viewer actions live in the opaque #3448E0 lapis slab (24 dp radius).
-    Row(modifier.clip(RoundedCornerShape(AtlasTokens.Radii.Slab)).background(AtlasTokens.Colors.Viewer.ActionPill)
-        .padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically,
-        content = content)
-}
 
 /**
  * #680: the viewer owns a black backdrop behind Android's system navigation
@@ -2246,9 +2185,12 @@ private fun ViewerVideoPage(
     chromeVisible: Boolean, resumePositionMs: Long,
     onSavePosition: (Long) -> Unit, onLivePosition: ((() -> Long)?) -> Unit,
     onToggleChrome: () -> Unit,
+    /** #142: "Show details" / "Hide details" for TalkBack; null where Details is not offered. */
+    detailsAction: CustomAccessibilityAction?,
+    /** Height of the strip and slab under the play control, from the safe bottom edge. */
+    bottomClearance: Dp,
     playerHost: ViewerVideoPlayerHost<ExoPlayer>? = null,
     scrubBridge: ViewerVideoScrubBridge? = null,
-    onSaveFrame: ((Long) -> Unit)? = null,
     onSurfaceTap: () -> Unit = onToggleChrome,
     autoPlayOnLoad: Boolean = false,
     onAutoPlayConsumed: () -> Unit = {},
@@ -2290,6 +2232,7 @@ private fun ViewerVideoPage(
                     onToggleChrome()
                     true
                 }
+                detailsAction?.let { customActions = listOf(it) }
             }
         }) {
         if (viewerVideoLayers(focused, rapidlyChanging, videoSettled,
@@ -2297,11 +2240,11 @@ private fun ViewerVideoPage(
             Box(Modifier.fillMaxSize().testTag("atlas-viewer-video-player")) {
                 VideoPage(media.uri, resumePositionMs, onSavePosition, onLivePosition,
                     chromeVisible = chromeVisible, onToggleChrome = onSurfaceTap,
+                    bottomClearance = bottomClearance,
                     // The still poster below, moved here with its picture (#2037).
                     poster = { posterImage() },
                     playerHost = playerHost,
                     scrubBridge = scrubBridge,
-                    onSaveFrame = onSaveFrame,
                     autoPlayOnLoad = autoPlayOnLoad,
                     onAutoPlayConsumed = onAutoPlayConsumed,
                     autoPlayMayStart = autoPlayMayStart)
@@ -2346,6 +2289,13 @@ internal fun viewerBaseRequestOrNull(
         .crossfade(false).build()
 }
 
+/** DESIGN-8 (#142): draws a page where the details sheet leaves room for it. */
+private fun Modifier.sheetLayer(pose: (Size) -> ViewerPinchExitPose) = graphicsLayer {
+    val at = pose(size)
+    translationX = at.x; translationY = at.y
+    scaleX = at.scale; scaleY = at.scale
+}
+
 @Composable
 private fun PhotoPage(
     media: MediaRecord, pageIndex: Int, itemCount: Int,
@@ -2357,6 +2307,7 @@ private fun PhotoPage(
     forceFresh: Boolean, refreshRevision: Long,
     quickScale: ViewerQuickScaleOwner,
     onZoomChanged: (Float) -> Unit, onToggleChrome: () -> Unit,
+    detailsAction: CustomAccessibilityAction?, bottomClearance: Dp,
     canPinchDismiss: () -> Boolean, onPinchDismiss: () -> Unit,
     takeDragExitPose: () -> ViewerPinchExitPose?,
     focusedPinchExitPose: MutableState<ViewerPinchExitPose>?,
@@ -2365,7 +2316,9 @@ private fun PhotoPage(
     onEdgePageRequested: (Int) -> Unit,
     onPreviewReady: (() -> Unit)?,
     openingPage: Boolean = false,
-    onGainmapDecoded: (revision: Long, hasGainmap: Boolean) -> Unit = { _, _ -> }
+    onGainmapDecoded: (revision: Long, hasGainmap: Boolean) -> Unit = { _, _ -> },
+    /** #142: how the details sheet poses the photo, and the photo's own place while it is open. */
+    sheetPose: (Size) -> ViewerPinchExitPose, sheetSlot: Rect?
 ) {
     val context = LocalContext.current
     SideEffect { motionProbe?.pageComposed(pageIndex) }
@@ -2507,7 +2460,7 @@ private fun PhotoPage(
             // move only 1/scale of the finger travel (0.4x at 2.5x, measured
             // on the API 35 emulator) and offset pinch/double-tap focal
             // points, while ViewerMotionMath expects viewport coordinates.
-            Box(Modifier.fillMaxSize().testTag("atlas-photo-surface")
+            Box(Modifier.fillMaxSize().sheetLayer(sheetPose).testTag("atlas-photo-surface")
                 .onSizeChanged { viewport = it }
                 // Key ONLY on the photo/state-holder identity. Keying on
                 // viewport/decodedSize restarted this loop when the HQ decode
@@ -2711,8 +2664,7 @@ private fun PhotoPage(
                         val down = awaitFirstDown(requireUnconsumed = false,
                             pass = PointerEventPass.Initial)
                         try {
-                            quickScale.pending = quick.down(down.uptimeMillis, down.position.x, down.position.y,
-                                enabled = quickScale.enabled)
+                            quickScale.pending = quick.down(down.uptimeMillis, down.position.x, down.position.y)
                             do {
                                 val event = awaitPointerEvent(PointerEventPass.Initial)
                                 val change = event.changes.fastFirstOrNull { it.id == down.id }
@@ -2786,7 +2738,7 @@ private fun PhotoPage(
                             true
                         }
                         // ZOOM-1 (#588): a non-gesture route to the same zoom.
-                        customActions = listOf(
+                        customActions = listOfNotNull(detailsAction,
                             CustomAccessibilityAction("Zoom in") { zoomAroundCentre(2f) },
                             CustomAccessibilityAction("Zoom out") { zoomAroundCentre(.5f) })
                     }
@@ -2856,8 +2808,13 @@ private fun PhotoPage(
                         contentAlignment = Alignment.Center) {
                         // DESIGN-6 #136: one quiet line in Quiet Frame's dark ink-muted;
                         // the viewer ground is black in both themes.
+                        // Its own size also where the sheet makes the page small.
                         Text("Can’t open photo", style = MaterialTheme.typography.bodyMedium,
-                            color = AtlasTokens.Colors.Dark.OnSurfaceVariant)
+                            color = AtlasTokens.Colors.Dark.OnSurfaceVariant,
+                            modifier = Modifier.graphicsLayer {
+                                val steady = 1f / sheetPose(viewport.toSize()).scale
+                                scaleX = steady; scaleY = steady
+                            })
                     }
                 }
                 // The still-image path remains mounted as a poster/fallback.
@@ -2874,11 +2831,16 @@ private fun PhotoPage(
             }
             // #1590: outside the zoom layer and above the filmstrip and action pill
             // (the video controls' slot), clear of the system navigation bar.
+            // With the sheet open it stands on the photo's own lower edge (#142).
             if (chromeVisible) {
                 AnimatedPlayToggle(animatedState, Modifier.align(Alignment.BottomCenter)
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(
+                    .then(if (sheetSlot != null) with(LocalDensity.current) { Modifier.padding(
+                        start = sheetSlot.left.toDp(),
+                        end = (viewport.width - sheetSlot.right).coerceAtLeast(0f).toDp(),
+                        bottom = (viewport.height - sheetSlot.bottom).coerceAtLeast(0f).toDp() + 8.dp) }
+                    else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(
                         WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                    .padding(bottom = 164.dp))
+                        .padding(bottom = bottomClearance)))
             }
         }
     }
@@ -3649,6 +3611,7 @@ internal fun VideoPage(
     onLivePosition: ((() -> Long)?) -> Unit = {},
     chromeVisible: Boolean = true,
     onToggleChrome: () -> Unit = {},
+    bottomClearance: Dp = 164.dp,
     /** Drawn over the video surface until Media3 renders its first frame. */
     poster: (@Composable () -> Unit)? = null,
     /** Viewer-lifetime player host; null falls back to a page-scoped lazy host. */
@@ -3660,7 +3623,6 @@ internal fun VideoPage(
      */
     scrubBridge: ViewerVideoScrubBridge? = null,
     /** VIDEO-V3 (#961): save the frame at this position as a new photo. */
-    onSaveFrame: ((Long) -> Unit)? = null,
     /** ROT-1 (#1192): a video that was playing when the phone turned plays again on its first load. */
     autoPlayOnLoad: Boolean = false,
     onAutoPlayConsumed: () -> Unit = {},
@@ -4122,7 +4084,7 @@ internal fun VideoPage(
                 val panel = Modifier.align(Alignment.BottomCenter)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(
                         WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                    .padding(start = 14.dp, end = 14.dp, bottom = 164.dp)
+                    .padding(start = 14.dp, end = 14.dp, bottom = bottomClearance)
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(AtlasTokens.Radii.Slab))
                     .background(AtlasTokens.Colors.Viewer.MediaTrack)
@@ -4150,23 +4112,20 @@ internal fun VideoPage(
             modifier = Modifier.align(Alignment.BottomCenter)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(
                     WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                .padding(start = 14.dp, end = 14.dp, bottom = 164.dp),
+                .padding(start = 14.dp, end = 14.dp, bottom = bottomClearance),
             enter = CHROME_ENTER, exit = CHROME_EXIT
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (scrubBridge != null) {
                     // VIDEO-V2/V3 (#961): the filmstrip is the scrubber, so no
-                    // seek bar. Save frame on the left, a compact play pill in
-                    // the centre, both on the viewer scrim.
+                    // seek bar, only the compact play pill. #142: Save frame is
+                    // one of the named actions below.
                     ViewerVideoCompactRow(
                         playing = playing,
                         positionMs = playbackPositionMs,
                         durationMs = durationMs,
                         enabled = boundPlayer != null,
-                        onTogglePlay = { scrubBridge.togglePlay() },
-                        onSaveFrame = onSaveFrame?.let { save ->
-                            { save(boundPlayer?.currentPosition?.coerceAtLeast(0L) ?: playbackPositionMs) }
-                        }
+                        onTogglePlay = { scrubBridge.togglePlay() }
                     )
                 } else {
                 if (seeking) {
@@ -4319,6 +4278,10 @@ internal fun viewerOrientedSize(media: MediaRecord, decoded: IntSize): IntSize =
     media.orientationDegrees % 180 != 0 -> IntSize(media.heightPixels, media.widthPixels)
     else -> IntSize(media.widthPixels, media.heightPixels)
 }
+
+/** Height / width, or 0 while unknown. */
+internal fun viewerAspect(size: IntSize): Float =
+    if (size.width > 0 && size.height > 0) size.height.toFloat() / size.width else 0f
 
 /** Box (normalised to the image) mapped into a ContentScale.Fit viewport, in px. */
 internal fun fitFaceRect(

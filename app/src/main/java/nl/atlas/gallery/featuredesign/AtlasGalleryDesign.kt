@@ -279,6 +279,13 @@ internal fun editorialHeadline(size: TextUnit, lineHeight: TextUnit, ink: Color)
  */
 val LocalAtlasDark = staticCompositionLocalOf { true }
 
+/**
+ * DESIGN-8 (#142): the phone's own light/dark setting inside an [AtlasDarkRoute],
+ * for a surface there that follows the phone (the viewer's details sheet).
+ * Null outside one, where [LocalAtlasDark] already is that setting.
+ */
+val LocalAtlasPhoneDark = staticCompositionLocalOf<Boolean?> { null }
+
 /** The page behind every gallery screen: black in dark, paper in light (EDITORIAL-0 #2027). */
 val AtlasPageColor: Color
     @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.surfaceContainerLowest
@@ -326,7 +333,8 @@ fun AtlasDarkRoute(
         setSystemBarIcons(view, dark = true)
         onDispose { setSystemBarIcons(view, outerDark) }
     }
-    AtlasGalleryTheme(dark = true) {
+    val phoneDark = LocalAtlasPhoneDark.current ?: outerDark
+    CompositionLocalProvider(LocalAtlasPhoneDark provides phoneDark) { AtlasGalleryTheme(dark = true) {
         // Its own full-screen dark page. The app draws edge to edge, so the
         // system bars show whatever is behind them: without this the light
         // theme's white root page showed through a route that pads itself
@@ -340,7 +348,7 @@ fun AtlasDarkRoute(
             contentColor = MaterialTheme.colorScheme.onBackground,
             content = content
         )
-    }
+    } }
 }
 
 /**

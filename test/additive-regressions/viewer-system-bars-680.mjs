@@ -21,7 +21,9 @@ test('viewer bars stay black across chrome toggles and restore the gallery on ex
 });
 
 test('Details content accounts for Android navigation insets before bottom padding (#680)', () => {
-  assert.match(details, /windowInsetsPadding\(WindowInsets\.navigationBars\.only\(WindowInsetsSides\.Bottom\)\)/);
+  // #142: counted while the bars are hidden too, so a tap never moves the rows.
+  assert.match(details, /WindowInsets\.systemBarsIgnoringVisibility\.union\(WindowInsets\.displayCutout\)\.only\(\s*WindowInsetsSides\.Bottom \+/);
+  assert.match(details, /\.windowInsetsPadding\(edges\)/);
 });
 
 test('API 35+ translucent navigation bar uses a restorable dark window backdrop (#680)', () => {

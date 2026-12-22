@@ -5428,6 +5428,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     topLabel = if (!layer.sameSpot) null else { photo ->
                         "Same spot" to sameSpotMonthLabel(photo.takenAtMillis)
                     },
+                    sheetFirst = true,
                     restoredDetailsOpen = nestedDetailsOpen[detailsLayers.indexOfFirst { it === layer }] == true,
                     onDetailsOpenChanged = { open ->
                         val position = detailsLayers.indexOfFirst { it === layer }
@@ -5674,6 +5675,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             },
             swapPerson = viewerSwapPerson,
             rotationPlayback = vm.rotation.playback,
+            sheetFirst = true,
             restoredDetailsOpen = viewerDetailsOpen,
             onDetailsOpenChanged = {
                 viewerDetailsOpen = it

@@ -15,8 +15,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AlertDialog
@@ -42,6 +43,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -53,6 +55,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepersistence.IndexedPhotoFace
 
@@ -126,7 +129,7 @@ class ViewerPhotoPeople internal constructor(
     val changes: StateFlow<Long>,
     /** Off main. Null or empty: no row. */
     val load: suspend (MediaRecord) -> List<PhotoPerson>?,
-    /** Off main. A small face crop, or null for the neutral circle. */
+    /** Off main. A small face crop, or null for the neutral portrait. */
     val crop: suspend (PhotoPerson) -> ImageBitmap?,
     val onOpen: (PhotoPerson.Named) -> Unit,
     /** Off main. True once the name was stored. */
@@ -154,25 +157,29 @@ internal fun viewerPhotoPeople(
     checked = { photo -> withContext(Dispatchers.IO) { host.photoPeopleChecked(galleryGrant(), photo) } }
 )
 
-/** The details sheet's People section: loads, shows the row and owns the name dialog. */
+/** Who is in the photo ([found]); [notChecked] when the face scan has not looked yet (#1802). */
+internal class ViewerPhotoPeopleState(val found: List<PhotoPerson>, val notChecked: Boolean)
+
 @Composable
-internal fun ViewerPhotoPeopleSection(media: MediaRecord, port: ViewerPhotoPeople) {
+internal fun rememberViewerPhotoPeople(media: MediaRecord, port: ViewerPhotoPeople): ViewerPhotoPeopleState {
     val version by port.changes.collectAsState()
     val people by produceState<List<PhotoPerson>?>(null, media.uri, version) {
         value = port.load(media)
     }
-    var naming by remember(media.uri) { mutableStateOf<PhotoPerson.Unnamed?>(null) }
     val shown = people
     // #1802: read only when no one was found; null (People off) stays hidden.
     val notChecked by produceState(false, media.uri, version, shown) {
         value = shown != null && shown.isEmpty() && !port.checked(media)
     }
-    if (!shown.isNullOrEmpty()) {
-        PhotoPeopleRow(shown, face = { person -> PhotoPersonCircleImage(person, port) },
-            onOpen = port.onOpen, onAddName = { naming = it })
-    } else if (notChecked) {
-        PhotoPeopleNotChecked()
-    }
+    return ViewerPhotoPeopleState(shown.orEmpty(), notChecked)
+}
+
+/** The details sheet's People section: shows the row and owns the name dialog. */
+@Composable
+internal fun ViewerPhotoPeopleSection(media: MediaRecord, people: List<PhotoPerson>, port: ViewerPhotoPeople) {
+    var naming by remember(media.uri) { mutableStateOf<PhotoPerson.Unnamed?>(null) }
+    PhotoPeopleRow(people, face = { person -> PhotoPersonFace(person, port) },
+        onOpen = port.onOpen, onAddName = { naming = it })
     naming?.let { target ->
         PhotoPersonNameDialog(
             onDismiss = { naming = null },
@@ -182,7 +189,7 @@ internal fun ViewerPhotoPeopleSection(media: MediaRecord, port: ViewerPhotoPeopl
 }
 
 @Composable
-private fun PhotoPersonCircleImage(person: PhotoPerson, port: ViewerPhotoPeople) {
+private fun PhotoPersonFace(person: PhotoPerson, port: ViewerPhotoPeople) {
     val crop by produceState<ImageBitmap?>(null, person.epoch, person.face) {
         value = port.crop(person)
     }
@@ -191,7 +198,7 @@ private fun PhotoPersonCircleImage(person: PhotoPerson, port: ViewerPhotoPeople)
         Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     } else {
         Icon(Icons.Filled.Person, null, Modifier.fillMaxSize().padding(12.dp),
-            tint = nl.atlas.gallery.featuredesign.AtlasTokens.Colors.People.PortraitMuted)
+            tint = AtlasTokens.Colors.People.PortraitMuted)
     }
 }
 
@@ -216,9 +223,10 @@ internal fun PhotoPeopleNotChecked() {
 internal const val PEOPLE_NOT_CHECKED_LABEL = "People not checked yet"
 
 /**
- * Stateless row (#553): Samsung's People line in the details panel, a
- * "People" label over round face crops with the name under each, or "+" for
- * an unnamed group. Scrolls sideways when the photo holds many people.
+ * Stateless row (#553): the people in the photo as face crops with the name
+ * under each, or "+" for an unnamed group. DESIGN-8 (#142): rounded squares in
+ * page ink, no label; the names say what the row is. Scrolls sideways when the
+ * photo holds many people.
  */
 @Composable
 internal fun PhotoPeopleRow(
@@ -227,34 +235,32 @@ internal fun PhotoPeopleRow(
     onOpen: (PhotoPerson.Named) -> Unit,
     onAddName: (PhotoPerson.Unnamed) -> Unit
 ) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 9.dp).testTag("atlas-details-people")) {
-        Text("People", style = MaterialTheme.typography.labelMedium, color = nl.atlas.gallery.featuredesign.AtlasTokens.Colors.People.PortraitLight)
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            people.forEachIndexed { index, person ->
-                val click = when (person) {
-                    is PhotoPerson.Named -> { -> onOpen(person) }
-                    is PhotoPerson.Unnamed -> { -> onAddName(person) }
+    Row(Modifier.toSheetEdges().fillMaxWidth().horizontalScroll(rememberScrollState())
+        .padding(horizontal = VIEWER_SHEET_MARGIN).testTag("atlas-details-people"),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        people.forEachIndexed { index, person ->
+            val click = when (person) {
+                is PhotoPerson.Named -> { -> onOpen(person) }
+                is PhotoPerson.Unnamed -> { -> onAddName(person) }
+            }
+            Column(
+                Modifier.widthIn(min = 60.dp, max = 128.dp).clickable(role = Role.Button, onClick = click)
+                    .testTag("atlas-details-person-${index + 1}")
+            ) {
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(AtlasTokens.Radii.PhotoTile))
+                    .background(AtlasTokens.Colors.People.PortraitDark)) {
+                    face(person)
                 }
-                Column(
-                    Modifier.width(64.dp).clickable(onClick = click)
-                        .testTag("atlas-details-person-${index + 1}"),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Box(Modifier.size(56.dp).clip(CircleShape).background(nl.atlas.gallery.featuredesign.AtlasTokens.Colors.People.PortraitDark)) {
-                        face(person)
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    when (person) {
-                        is PhotoPerson.Named -> Text(person.name, fontSize = 12.sp,
-                            color = Color.White, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-                        is PhotoPerson.Unnamed -> Text("+", fontSize = 16.sp,
-                            fontWeight = FontWeight.Medium, color = Color.White,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.testTag("atlas-details-person-add"))
-                    }
+                Spacer(Modifier.height(4.dp))
+                when (person) {
+                    is PhotoPerson.Named -> Text(person.name,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                    is PhotoPerson.Unnamed -> Text("+", fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.width(48.dp).testTag("atlas-details-person-add"))
                 }
             }
         }
