@@ -136,6 +136,13 @@ sealed interface PeopleReviewAction {
         val source: PersonKey, val target: PersonKey
     ) : PeopleReviewAction
 
+    /** One atomic intent for existing named and unnamed groups, with survivor name. */
+    data class MergeGroups(
+        val survivor: PersonKey,
+        val sources: Set<PersonPageTarget>,
+        val name: String
+    ) : PeopleReviewAction
+
     /** Mark a proper subset of an unknown group as "not the same person". */
     data class SplitUnknownCluster(
         val cluster: FaceClusterId,
@@ -308,6 +315,49 @@ fun reviewPeopleCluster(
                 confirmed[f] = action.person
                 rejected.remove(RejectedPerson(f, action.person))
             }
+        }
+        is PeopleReviewAction.MergeGroups -> {
+            val name = action.name.trim()
+            if (!validReviewedName(name) || name != action.name ||
+                action.survivor !in names || action.sources.isEmpty() ||
+                action.sources.size > ClusterReviewFacts.MAX_FACTS) return null
+            val survivingFaces = confirmed.filterValues { it == action.survivor }.keys.toSet()
+            if (survivingFaces.isEmpty() || action.sources.any {
+                    it is PersonPageTarget.Named && it.person == action.survivor
+                }) return null
+            val sourceFaces = LinkedHashSet<NativeFaceObservationId>()
+            for (source in action.sources) {
+                val faces = when (source) {
+                    is PersonPageTarget.Named -> {
+                        if (source.person !in names) return null
+                        confirmed.filterValues { it == source.person }.keys.toSet()
+                    }
+                    is PersonPageTarget.Unnamed ->
+                        state.unknown(source.cluster)?.members?.toSet() ?: return null
+                }
+                if (faces.isEmpty() || faces.any { it in sourceFaces } ||
+                    sourceFaces.size.toLong() + faces.size > ClusterReviewFacts.MAX_FACTS)
+                    return null
+                sourceFaces.addAll(faces)
+            }
+            if (sourceFaces.any { it in survivingFaces }) return null
+            val allFaces = survivingFaces + sourceFaces
+            if (cannotJoin(allFaces, prior)) return null
+            val selectedPeople = action.sources.filterIsInstance<PersonPageTarget.Named>()
+                .mapTo(HashSet()) { it.person }
+            if (names.any { (person, existingName) ->
+                    person != action.survivor && person !in selectedPeople &&
+                        existingName.equals(name, ignoreCase = true)
+                }) return null
+            for (face in sourceFaces) {
+                confirmed[face] = action.survivor
+                rejected.remove(RejectedPerson(face, action.survivor))
+            }
+            for (person in selectedPeople) {
+                names.remove(person)
+                hidden.remove(person)
+            }
+            names[action.survivor] = name
         }
         is PeopleReviewAction.MergePeople -> {
             if (action.source == action.target || action.source !in names ||
