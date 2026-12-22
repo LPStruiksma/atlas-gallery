@@ -24,7 +24,14 @@ import java.io.File
 import androidx.activity.result.IntentSenderRequest
 import android.content.pm.PackageManager
 import android.os.Build
+import nl.atlas.gallery.featuretrash.TrashOp
+import nl.atlas.gallery.featuretrash.TrashPlan
+import nl.atlas.gallery.featuretrash.TrashRepository
+import nl.atlas.gallery.featuretrash.TrashRowState
+import nl.atlas.gallery.featuretrash.TrashScreen
+import nl.atlas.gallery.featuretrash.asPreviewRecord
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -155,6 +162,8 @@ import nl.atlas.gallery.featurecuration.CurationReviewRequest
 import nl.atlas.gallery.featurealbums.buildAlbumSummaries
 import nl.atlas.gallery.featuredesign.AtlasDestination
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.AtlasHeadline
+import nl.atlas.gallery.featuredesign.AtlasFoldWhenScrolled
 import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
 import nl.atlas.gallery.featuredesign.AtlasGalleryNavigation
 import nl.atlas.gallery.featuredesign.AtlasCollectionsSection
@@ -164,6 +173,7 @@ import nl.atlas.gallery.featuredesign.CollectionSourceState
 import nl.atlas.gallery.featuredesign.collectionsLoadView
 import nl.atlas.gallery.featuredesign.nativePeopleSourceState
 import nl.atlas.gallery.featurepeopleui.sameRosterGeneration
+import nl.atlas.gallery.featurepeopleui.NativePersonCollectionRow
 import nl.atlas.gallery.featuredesign.CollectionLandingMember
 import nl.atlas.gallery.featuredesign.CollectionAccess
 import nl.atlas.gallery.featuredesign.CollectionLoad
@@ -218,10 +228,13 @@ import nl.atlas.gallery.featurecollections.AlbumNameCheck
 import nl.atlas.gallery.featureorganization.rekeyAlbumPreferences
 import nl.atlas.gallery.featureorganization.rememberFolderRenameAvailability
 import nl.atlas.gallery.featureorganization.rememberFolderRenameFlow
+import nl.atlas.gallery.featureorganization.rememberFolderTrash
+import nl.atlas.gallery.featureorganization.rememberFolderTrashOffer
 import nl.atlas.gallery.featureorganization.SelectionMoreAction
 import nl.atlas.gallery.featureorganization.HiddenUndoMessages
 import nl.atlas.gallery.featureorganization.HiddenUndoSnackbarHost
 import nl.atlas.gallery.featureorganization.OneMessageLane
+import nl.atlas.gallery.featureorganization.ResultsGiveWayToTheirRows
 import nl.atlas.gallery.featureorganization.SELECTION_ADD_TO_ALBUM_TAG
 import nl.atlas.gallery.featureorganization.SELECTION_REMOVE_FROM_PERSON_TAG
 import nl.atlas.gallery.featureorganization.SELECTION_REMOVE_FROM_ALBUM_TAG
@@ -229,6 +242,22 @@ import nl.atlas.gallery.featurecollections.AddToAlbumSheet
 import nl.atlas.gallery.featurecollections.AlbumActions
 import nl.atlas.gallery.featurecollections.AlbumEntry
 import nl.atlas.gallery.featurecollections.AlbumNameSheet
+import nl.atlas.gallery.featurecollections.AtlasCollection
+import nl.atlas.gallery.featurecollections.LivingAlbumRuleBlock
+import nl.atlas.gallery.featurecollections.LivingPersonOption
+import nl.atlas.gallery.featurecollections.LivingRule
+import nl.atlas.gallery.featurecollections.LivingRuleSheet
+import nl.atlas.gallery.featurecollections.LivingRuleCodec
+import nl.atlas.gallery.featurecollections.LivingFolderOption
+import nl.atlas.gallery.featurecollections.livingFolderOptions
+import nl.atlas.gallery.featurecollections.livingCategoryOptions
+import nl.atlas.gallery.featurecollections.livingAlbumNameFor
+import nl.atlas.gallery.featurecollections.livingRuleFromSearch
+import nl.atlas.gallery.featurecollections.LivingRulePerson
+import nl.atlas.gallery.featurecollections.NewAlbumSheet
+import nl.atlas.gallery.featurecollections.livingAlbumSubtitle
+import nl.atlas.gallery.featurecollections.rememberLivingAlbumEntries
+import nl.atlas.gallery.featurecollections.rememberLivingRuleCount
 import nl.atlas.gallery.featurecollections.COLLECTION_ROUTE_PREFIX
 import nl.atlas.gallery.featurecollections.COLLECTION_ROUTE_VOLUME
 import nl.atlas.gallery.featurecollections.MediaKey
@@ -240,6 +269,7 @@ import nl.atlas.gallery.featurecollections.albumsHomeLeadingCount
 import nl.atlas.gallery.featurecollections.albumsHomeLeadingItems
 import nl.atlas.gallery.featurecollections.collectionRoutePath
 import nl.atlas.gallery.featurecollections.collectionUidOfRoute
+import nl.atlas.gallery.featureorganization.SelectionResultAction
 import nl.atlas.gallery.featureorganization.SelectionResultDuration
 import nl.atlas.gallery.featureorganization.SelectionResultMessages
 import nl.atlas.gallery.featureorganization.SelectionResultSnackbarHost
@@ -263,6 +293,8 @@ import nl.atlas.gallery.featureorganization.resolveBatchSelection
 import nl.atlas.gallery.featuregrid.RatioLayout
 import nl.atlas.gallery.featurepeopleui.FaceDiscoveryUiState
 import nl.atlas.gallery.featurepeopleui.PeopleActionAvailability
+import nl.atlas.gallery.featurepeopleui.LocalReviewDisplay
+import nl.atlas.gallery.featurepeopleui.ReviewDisplay
 import nl.atlas.gallery.featurepeopleui.PeopleHomeScreen
 import nl.atlas.gallery.featurepeopleui.PeopleHelpQueues
 import nl.atlas.gallery.featurepeopleui.PeopleSortChoice
@@ -285,6 +317,12 @@ import nl.atlas.gallery.featuresearch.face.FaceSearchRoute
 import nl.atlas.gallery.featuresearch.face.FaceSearchSession
 import nl.atlas.gallery.featuresearch.face.FaceSearchState
 import nl.atlas.gallery.featuresearch.face.FaceSearchStep
+import nl.atlas.gallery.featuresearch.scene.Panel
+import nl.atlas.gallery.featuresearch.scene.SceneFeedbackUi
+import nl.atlas.gallery.featuresearch.scene.SceneSearchEffects
+import nl.atlas.gallery.featuresearch.scene.SceneSearchState
+import nl.atlas.gallery.featuresearch.scene.mergeSceneResults
+import nl.atlas.gallery.featuresearch.scene.rememberSceneSearchHost
 import nl.atlas.gallery.featuresearch.visual.AppFindSimilarPort
 import nl.atlas.gallery.featuresearch.visual.FindSimilarReference
 import nl.atlas.gallery.featuresearch.visual.FindSimilarRoute
@@ -815,7 +853,8 @@ class MainActivity : ComponentActivity() {
                 }
                 val galleryVm: GalleryViewModel = viewModel()
                 val inventory by galleryVm.publishedInventory.collectAsIdentityState()
-            CompositionLocalProvider(LocalGalleryPublicationEpoch provides inventory.epoch) {
+            CompositionLocalProvider(LocalGalleryPublicationEpoch provides inventory.epoch,
+                LocalUserEdits provides (application as AtlasApplication).userEdits) {
                 val dark = isSystemInDarkTheme()
                 AtlasSystemBarIcons(dark)
                 AtlasGalleryTheme(dark = dark) {
@@ -1372,6 +1411,149 @@ private fun rememberNativePersonUris(
     return resolved?.takeIf { it.first == keys }?.second
 }
 
+/** ORG-LIVE (#1788): what the screens need to show living albums. Kept out of AtlasApp (JVM method size). */
+private class LivingAlbumsWiring(
+    val albums: List<AlbumEntry>,
+    val people: List<LivingPersonOption>,
+    val catalogue: List<MediaRecord>?,
+    val personUris: Map<String, Set<String>>?,
+    val nameOf: (String) -> String?,
+    val setDraftKeys: (Set<String>) -> Unit,
+    val retry: () -> Unit
+)
+
+/**
+ * ORG-LIVE: evaluates every living album over the publication on screen. A
+ * picked person's photos are read under the current grant only; until People
+ * has loaded a person is not treated as gone (the album says Updating).
+ */
+@Composable
+private fun rememberLivingAlbumsWiring(
+    vm: GalleryViewModel,
+    stored: List<AlbumEntry>,
+    discovery: PeopleDiscoveryBinding,
+    discoveryHost: PeopleDiscoveryHost,
+    searchGrant: String?,
+    published: GalleryPublishedInventory
+): LivingAlbumsWiring {
+    var draftKeys by remember { mutableStateOf(emptySet<String>()) }
+    var retry by remember { mutableStateOf(0) }
+    val summary = discovery.status?.people
+    val epoch = discovery.status?.displayEpoch
+    val people = remember(summary, epoch) {
+        peopleHomeAlbumsForGrant(summary, epoch, summary?.sourceGeneration)
+            .filter { it.name.isNotBlank() }
+            .map { LivingPersonOption(it.person.value, it.name, summary?.people?.get(it.person)?.photoCount ?: 0) }
+    }
+    val keys = remember(stored, draftKeys) {
+        stored.flatMapTo(HashSet()) { it.living?.rule?.personKeys.orEmpty() } + draftKeys
+    }
+    val read = rememberNativePersonUris(discoveryHost, searchGrant, keys, summary)
+    val personUris = if (keys.isNotEmpty() && (summary == null || searchGrant == null)) null else read
+    val grant = published.scanBoundGrant
+    val catalogue = published.items.takeIf { grant?.hasAny == true }
+    val nameOf: (String) -> String? = remember(people) { { key -> people.firstOrNull { it.key == key }?.name } }
+    val albums = rememberLivingAlbumEntries(stored, catalogue, personUris,
+        fullAccess = grant?.let { it.images && it.videos } == true,
+        runtime = vm.collections, nameOf = nameOf, retryToken = retry)
+    return LivingAlbumsWiring(albums, people, catalogue, personUris, nameOf,
+        setDraftKeys = { draftKeys = it }, retry = { retry++ })
+}
+
+/** ORG-LIVE frames 03-07: Choose a rule (new living album) or Edit rules (saved one). */
+@Composable
+private fun LivingRuleSheetHost(
+    sheet: String,
+    living: LivingAlbumsWiring,
+    albumActions: AlbumActions,
+    discoveryHost: PeopleDiscoveryHost,
+    discovery: PeopleDiscoveryBinding,
+    onClose: () -> Unit,
+    onOpenAlbum: (AtlasCollection) -> Unit
+) {
+    val editing = sheet.removePrefix("edit:").takeIf { sheet.startsWith("edit:") }
+        ?.let { uid -> living.albums.firstOrNull { it.uid == uid } }
+    // ORG-LIVE slice 3: "search:<rule>" comes from Save as living album. The name
+    // comes first (New album, living only), then the same rule sheet, filled in.
+    val fromSearch = remember(sheet) {
+        sheet.removePrefix(LIVING_FROM_SEARCH).takeIf { sheet.startsWith(LIVING_FROM_SEARCH) }
+            ?.let { runCatching { LivingRuleCodec.decodeText(it) }.getOrNull() }
+    }
+    var searchName by rememberSaveable(sheet) { mutableStateOf<String?>(null) }
+    val newName = sheet.removePrefix("new:").takeIf { sheet.startsWith("new:") } ?: searchName
+    // The album went away meanwhile (Undo of its create, deleted elsewhere): close the sheet.
+    if (editing == null && newName == null && fromSearch == null) { LaunchedEffect(sheet) { onClose() }; return }
+    val summary = discovery.status?.people
+    fun close() { living.setDraftKeys(emptySet()); onClose() }
+    // The names were left out of the saved sheet state; fill them in from People.
+    val searchRule = fromSearch?.let { rule ->
+        rule.copy(people = rule.people.map { it.copy(nameWhenPicked = living.nameOf(it.key) ?: it.nameWhenPicked) })
+    }
+    if (searchRule != null && newName == null) {
+        LaunchedEffect(searchRule) { living.setDraftKeys(searchRule.personKeys) }
+        NewAlbumSheet(existing = living.albums.map { it.collection },
+            onCreateAlbum = {}, onChooseRules = { searchName = it }, onDismiss = { close() },
+            initialName = livingAlbumNameFor(searchRule, living.nameOf), livingOnly = true)
+        return
+    }
+    val options by produceState<Pair<List<LivingFolderOption>, List<SearchQuickFacet>>?>(null, living.catalogue) {
+        val records = living.catalogue ?: return@produceState
+        val worker = currentCoroutineContext()
+        value = withContext(Dispatchers.Default) {
+            livingFolderOptions(records) { worker.ensureActive() } to
+                livingCategoryOptions(records, System.currentTimeMillis()) { worker.ensureActive() }
+        }
+    }
+    LivingRuleSheet(
+        title = if (editing != null) "Edit rules" else "Choose a rule",
+        saveLabel = if (editing != null) "Save rules" else "Save",
+        initial = editing?.living?.rule ?: searchRule ?: LivingRule(),
+        people = living.people,
+        countOf = { draft -> rememberLivingRuleCount(draft, living.catalogue, living.personUris) },
+        onDraftChange = { draft -> living.setDraftKeys(draft.personKeys) },
+        onSave = { rule ->
+            close()
+            if (editing != null) albumActions.saveRule(editing, rule)
+            else if (newName != null) albumActions.createLiving(newName, rule, onOpenAlbum)
+        },
+        onDismiss = { close() },
+        folders = options?.first.orEmpty(),
+        categories = options?.second.orEmpty(),
+        personAvatar = { person, modifier ->
+            val face = summary?.people?.entries?.firstOrNull { it.key.value == person.key }
+                ?.value?.coverFaceUid?.let { uid -> runCatching { NativeFaceObservationId(uid) }.getOrNull() }
+            if (face != null) FaceCropPreview(discoveryHost, discovery.status?.displayEpoch, face.localHex,
+                person.name, imageModifier = modifier, fallback = {
+                    Icon(Icons.Filled.Person, null, modifier.padding(6.dp))
+                })
+            else Icon(Icons.Filled.Person, null, modifier.padding(6.dp))
+        }
+    )
+}
+
+/** livingRuleSheet value prefix for Save as living album: the rule JSON follows, without names. */
+internal const val LIVING_FROM_SEARCH = "search:"
+
+/**
+ * ORG-LIVE slice 3: the sheet value that opens Save as living album for
+ * [rule], or null when there is no rule. People's names are left out: the
+ * value lives in saved state, and names come back from People when shown.
+ */
+internal fun livingFromSearchSheet(rule: LivingRule?): String? = rule?.let { r ->
+    LIVING_FROM_SEARCH + LivingRuleCodec.encodeText(r.copy(people = r.people.map { it.copy(nameWhenPicked = "") }))
+}
+
+/**
+ * ORG-LIVE slice 3: the Save as living album action for a search with
+ * [facets] (inside [scope]'s person page, if any), or null when the search
+ * holds something a living rule cannot mean exactly. Kept out of AtlasApp.
+ */
+internal fun livingSaveAction(
+    facets: LocalSearchFacets,
+    scope: LivingRulePerson? = null,
+    open: (String) -> Unit
+): (() -> Unit)? = livingFromSearchSheet(livingRuleFromSearch(facets, { null }, scope))?.let { sheet -> { open(sheet) } }
+
 /** Exact, testable route matching; never substitute a filename or folder display name. */
 internal fun matchesAlbumRoute(record: MediaRecord, route: AlbumRoute): Boolean {
     // ORG-2 (#1568): a list album is matched by membership, never by path.
@@ -1627,6 +1809,80 @@ private fun NavSessionRelease(
     LaunchedEffect(similarKept) { if (!similarKept) clearSimilar() }
 }
 
+/**
+ * Routes app-owned edit results to the live result host. Kept out of [AtlasApp]
+ * so that composable stays under the JVM 64 KB method limit.
+ */
+@Composable
+private fun UserEditFeedbackBinding(selectionResults: SelectionResultMessages) {
+    val context = LocalContext.current
+    val feedback = remember(context) { (context.applicationContext as AtlasApplication).editFeedback }
+    DisposableEffect(selectionResults, feedback) {
+        feedback.attach(selectionResults)
+        onDispose { feedback.detach(selectionResults) }
+    }
+}
+
+// Display only. Keep the bounded strips across navigation and rotation, never the
+// inventory or action callbacks. An observer publication changes the gallery
+// ticket even when the photo permission and the face epoch are unchanged.
+internal class PeopleDisplayModel : androidx.lifecycle.ViewModel() {
+    class Frame(
+        val grant: GalleryMediaGrant,
+        val hidden: Set<String>,
+        val albums: Set<AlbumBucketKey>,
+        val roster: PeopleHomeSummary,
+        val strips: Map<PersonKey, List<MediaRecord>>
+    )
+    var frame: Frame? = null
+
+    /**
+     * The last frame, shown again only under the same full-library grant,
+     * Hidden set and hidden albums while the host still holds the opt-in.
+     * Every library publication restages the face catalogue under a new random
+     * epoch, so the face epoch is not part of this check: under an unchanged
+     * full grant the same people and photos stay permitted. An authoritative
+     * roster always replaces the frame (see [keep]).
+     */
+    fun held(grant: GalleryMediaGrant, hidden: Set<String>?, albums: Set<AlbumBucketKey>,
+             hostRetains: () -> Boolean): Frame? = frame?.takeIf {
+        retainable(grant) && hidden != null && it.grant == grant && it.hidden == hidden &&
+            it.albums == albums && hostRetains()
+    }
+
+    /**
+     * Store what People showed. A transient gap (no roster, no gallery ticket,
+     * Hidden keys re-read) keeps the last frame instead of wiping it; a lost or
+     * narrowed grant, or a turned-off opt-in, drops it at once.
+     */
+    fun keep(grant: GalleryMediaGrant, hidden: Set<String>?, albums: Set<AlbumBucketKey>,
+             roster: PeopleHomeSummary?, strips: Map<PersonKey, List<MediaRecord>>,
+             optedIn: Boolean) {
+        if (!retainable(grant) || !optedIn) { frame = null; landingRows = null }
+        else if (hidden != null && roster != null) frame = Frame(grant, hidden, albums, roster, strips)
+    }
+
+    /** The last People rows the Collections landing showed. */
+    private var landingRows: List<NativePersonCollectionRow>? = null
+
+    /**
+     * Collections landing rows: the current [rows], or while those wait for a
+     * reload under a restaged face epoch, the last shown rows for people still
+     * in [roster], under their current names. Only while [held] gave a frame,
+     * so the same grant, Hidden set, hidden albums and opt-in still hold.
+     */
+    fun landing(rows: List<NativePersonCollectionRow>?, held: Frame?,
+                roster: PeopleHomeSummary?): List<NativePersonCollectionRow>? {
+        if (rows != null) { landingRows = rows; return rows }
+        if (held == null || roster == null) return null
+        return landingRows?.mapNotNull { row ->
+            roster.people[row.person]?.let { row.copy(name = it.name) }
+        }
+    }
+
+    private fun retainable(grant: GalleryMediaGrant) = grant.images && !grant.selectionScoped
+}
+
 @Composable
 private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val context = LocalContext.current
@@ -1771,6 +2027,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var searchTabStartNs by remember { mutableLongStateOf(0L) }
     var statusOpen by navFlags.statusOpen
     var settingsOpen by navFlags.settingsOpen
+    var gesturesOpen by rememberSaveable { mutableStateOf(false) }
+    val tipSession = rememberGestureTipSession()
+    fun completeGesture(kind: GestureTips.Kind) = tipSession.complete(kind)
+    LaunchedEffect(settingsOpen) { if (!settingsOpen) gesturesOpen = false }
     BackHandler(enabled = statusOpen) { statusOpen = false }
     // INSIGHT-1 (#587): Library insights opens over Settings; Back returns to Settings.
     var insightsOpen by navFlags.insightsOpen
@@ -1779,7 +2039,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var insightsSortBefore by rememberSaveable { mutableStateOf<String?>(null) }
     val insightsListState = rememberLazyListState()
     BackHandler(enabled = insightsOpen && !statusOpen) { insightsOpen = false }
-    BackHandler(enabled = settingsOpen && !statusOpen && !insightsOpen) { settingsOpen = false }
+    BackHandler(enabled = settingsOpen && !statusOpen && !insightsOpen && !gesturesOpen) { settingsOpen = false }
     LaunchedEffect(settingsOpen) { if (!settingsOpen) insightsOpen = false }
     var albumReturnToAlbums by navFlags.albumReturnToAlbums
     val host = context as? MainActivity
@@ -1852,11 +2112,20 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // HIDE-1 (#585): the Hidden collection route, and whether the open viewer
     // belongs to it (More then offers Unhide instead of Hide).
     var hiddenOpen by navFlags.hiddenOpen
+    // TRASH-1 (#1188): Android's Trash screen (API 30+ only).
+    var trashOpen by rememberSaveable { mutableStateOf(false) }
+    var trashOwnBar by remember { mutableStateOf(false) }
+    val trashSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+    // The viewer's result host is created later; Undo from the viewer reports there.
+    val viewerAlbumResultsHolder = remember { mutableStateOf<SelectionResultMessages?>(null) }
     // ROT-1 (#1192): a recreated Activity (rotation) reopens the viewer it had, only on
-    // the grant and publication that opened it. Nothing is restored after process death.
+    // the grant that opened it and, after a library change, while its photo still exists.
+    // Nothing is restored after process death.
     val restoredViewer = remember(vm) {
         val route = vm.rotation.restorableViewer(
-            grants, publishedGallery.epoch, publishedGallery.showable(grants))
+            grants, publishedGallery.epoch, publishedGallery.showable(grants)) { uri ->
+            publishedGallery.items.any { it.uri == uri }
+        }
         if (route != null) vm.rotation.playback.armAutoPlay() else vm.rotation.playback.clear()
         route
     }
@@ -2156,7 +2425,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         active = collectionProjectionActive,
         collectionHiddenAlbums = hiddenAlbums)
     val roster = discovery.status?.people
-    var nativeProjection by remember {
+    var nativeProjection by remember(grants, hiddenKeys) {
         mutableStateOf<NativePeopleCollectionProjection?>(null,
             referentialEqualityPolicy())
     }
@@ -2232,6 +2501,30 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             worker.ensureActive()
             nativeFailed = true
         }
+    }
+    val peopleDisplay: PeopleDisplayModel = viewModel()
+    val reviewDisplay = remember(discoveryHost, collectionsGrant, grants, hiddenKeys, hiddenAlbums) {
+        ReviewDisplay(discoveryHost::scopeCurrent)
+    }
+    val previousFrame = peopleDisplay.held(grants, hiddenKeys, hiddenAlbums,
+        discoveryHost::retainsPeopleDisplay)
+    // Hidden keys are reapplied asynchronously on every publication. Bridge
+    // only that pending read, never an authoritative empty or removed person.
+    val shownRoster = roster ?: previousFrame?.roster?.takeIf {
+        discovery.status?.peoplePending != false
+    }
+    val shownStrips = remember(nativeProjection, shownRoster, collectionsGrant, hiddenAlbums,
+        previousFrame?.strips, previousFrame?.roster?.permissionEpoch) {
+        val rows = discoveryHost.displayedNativeCollectionsRows(
+            nativeProjection, shownRoster, collectionsGrant, hiddenAlbums)
+        val fresh = rows.orEmpty().associate { it.person to it.photos }
+        if (previousFrame == null || shownRoster == null ||
+            (rows != null && nativeProjection?.complete == true)) fresh
+        else previousFrame.strips.filterKeys { it in shownRoster.people } + fresh
+    }
+    SideEffect {
+        peopleDisplay.keep(grants, hiddenKeys, hiddenAlbums, shownRoster, shownStrips,
+            discoveryHost.discoveryOptedIn())
     }
     val diagnosticPeople = discovery.status?.ui
     LaunchedEffect(diagnosticPeople?.phase, diagnosticPeople?.processed,
@@ -2335,6 +2628,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         similarOrigin = null
     }
     NavSessionRelease(navigation, faceSession::clear, similarSession::clear)
+    // NLS-3C (#248): scene search in the Search tab, on the same visual index and scope.
+    val sceneHost = rememberSceneSearchHost(context, facePort) { visualSearchSource(discoveryHost, it) }
+    val sceneState by sceneHost.session.state.collectAsState()
+    var sceneSubmits by remember { mutableIntStateOf(0) }
     // Back from Find similar returns to the photo it started from, if that
     // gallery list is still the one shown (same identity, same grant).
     var similarReturn by remember {
@@ -2363,7 +2660,22 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // as ONE typed stack of layers above the still-mounted viewer. Back pops
     // one layer, so it always returns to where the user came from, ending on
     // the same photo with Details as it was; it never jumps to a tab.
-    var detailsLayers by remember { mutableStateOf<List<DetailsLayer>>(emptyList()) }
+    val restoredDetails = remember(vm) {
+        vm.rotation.restorableDetailsLayers(
+            grants, publishedGallery.epoch, publishedGallery.showable(grants)) { uri ->
+            publishedGallery.items.any { it.uri == uri }
+        }
+    }
+    var detailsLayers by remember { mutableStateOf(restoredDetails?.layers ?: emptyList()) }
+    var viewerDetailsOpen by remember { mutableStateOf(restoredDetails?.detailsOpen == true) }
+    // Each nested photo viewer has its own sheet; store its open state beside the
+    // typed layer stack so Activity recreation restores the whole Back journey.
+    var nestedDetailsOpen by remember {
+        mutableStateOf(restoredDetails?.nestedDetailsOpen ?: emptyMap<Int, Boolean>())
+    }
+    // KEEP-1 (#2181): layers whose place is gone (a deleted photo, person or album).
+    // Each one steps back when it is on top; a covered one never closes the page above it.
+    var endedDetailsLayers by remember { mutableStateOf(emptyList<DetailsLayer>()) }
     // AIE-3: persist only an explicit single-photo edit route and its private session token.
     // No gallery URI is submitted to a provider from state restoration or background scanning.
     var aiEditSourceUri by rememberSaveable { mutableStateOf<String?>(null) }
@@ -2476,17 +2788,34 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
     }
     var viewerAccessEpoch by remember { mutableLongStateOf(restoredViewer?.epoch ?: -1L) }
+    // KEEP-1 (#2181): the photo grant the viewer was opened on. With the opening epoch it
+    // admits the viewer's Details layers; a library change alone never rejects them.
+    // VIEW-R1 (#1840): with the semantic route scope, it also admits the viewer's return.
+    var viewerGrantAtOpen by remember { mutableStateOf(restoredViewer?.grants) }
+    var viewerReturnScopeAtOpen by remember { mutableStateOf<String?>(null) }
     // ROT-1: keep the open viewer route in the Activity-retained ViewModel.
     SideEffect {
         val items = viewerItems
         val focused = viewerFocusedUri ?: viewerUri
         val kept = vm.rotation.viewer
-        if (viewerUri == null || items == null || focused == null || viewerAccessEpoch < 0L) {
+        val openedOn = viewerGrantAtOpen
+        if (viewerUri == null || items == null || focused == null || viewerAccessEpoch < 0L || openedOn == null) {
             if (kept != null) vm.rotation.viewer = null
         } else if (kept == null || kept.items !== items || kept.focusedUri != focused ||
-            kept.hidden != hiddenViewer || kept.grants != grants || kept.epoch != viewerAccessEpoch) {
+            kept.hidden != hiddenViewer || kept.grants != openedOn || kept.epoch != viewerAccessEpoch) {
             vm.rotation.viewer = RotationRoutes.ViewerRoute(
-                items, focused, hiddenViewer, grants, viewerAccessEpoch)
+                items, focused, hiddenViewer, openedOn, viewerAccessEpoch)
+        }
+        // Mirror the same typed stack after every composition, including the last Back pop.
+        // On a fresh opening the old retained overlay is explicitly cleared below.
+        val parent = vm.rotation.viewer
+        if (parent == null || !detailsAccessHolds(parent.grants, parent.epoch, grants,
+                publishedGallery.epoch, publishedGallery.showable(grants))) {
+            vm.rotation.clearDetailsLayers()
+        } else {
+            // Viewer focus can settle after the initial restore. Preserve the layer
+            // parent as that settled route moves; clear only on explicit close/open.
+            vm.rotation.captureDetailsLayers(parent, detailsLayers, viewerDetailsOpen, nestedDetailsOpen)
         }
     }
     // #23 ephemeral, grant-scoped visual handoff only. No thumbnail bitmap or URI
@@ -2501,7 +2830,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var pendingViewerReturn by remember {
         mutableStateOf<PendingViewerReturn?>(null, referentialEqualityPolicy())
     }
+    // VIEW-R1 (review on #1840): a return into a native person album's own grid.
+    var nativePersonReturn by remember { mutableStateOf<NativePersonViewerReturn?>(null) }
     val selectionResults = rememberSaveable(saver = SelectionResultMessages.Saver) { SelectionResultMessages() }
+    UserEditFeedbackBinding(selectionResults)
     // Transient SAF consent only; neither URI nor intent is persisted.
     var peopleCsvReview by remember { mutableStateOf(PeopleCsvReviewState()) }
     // #62: no SAF URI, person names or review payload survives process death.
@@ -2530,13 +2862,23 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     var completedDeclutterBatch by remember { mutableStateOf<List<MediaRecord>?>(null) }
     val atlasScope = rememberCoroutineScope()
+    // HABIT-1: one host clock pulse keeps relative-date labels current (RelativeDayClock.kt).
+    val relativeDayRevision = rememberRelativeDayRevision(context)
+    // TIDY-1C (#944): filing the current deck card into a folder (Move or Copy).
+    val declutterFiling = rememberDeclutterFilingFlow(atlasScope, vm::refresh) { declutterFolder != null }
     // ORG-2 (#1568): albums are lists in the ledger; folders stay files. The
     // snapshot is fenced to the publication on screen before any record is shown.
     val collectionsSnapshot by vm.collections.snapshot.collectAsState()
-    val listAlbums = remember(collectionsSnapshot) { albumEntries(collectionsSnapshot) }
-    val currentListAlbums = remember(collectionsSnapshot, publishedGallery) {
-        albumEntries(collectionsSnapshot?.takeIfFor(publishedGallery))
+    val storedListAlbums = remember(collectionsSnapshot) { albumEntries(collectionsSnapshot) }
+    // ORG-LIVE (#1788): living albums fill themselves from their rule (Search's engine).
+    val living = rememberLivingAlbumsWiring(vm, storedListAlbums, discovery, discoveryHost, searchGrant, publishedGallery)
+    val listAlbums = living.albums
+    val livingNameOf = living.nameOf
+    val currentListAlbums = remember(listAlbums, collectionsSnapshot, publishedGallery) {
+        if (collectionsSnapshot?.takeIfFor(publishedGallery) != null) listAlbums else emptyList()
     }
+    // "new:" + typed name, or "edit:" + album uid. Saved, so rotation keeps the sheet.
+    var livingRuleSheet by rememberSaveable { mutableStateOf<String?>(null) }
     val albumActions = remember(vm, selectionResults) { AlbumActions(vm.collections, atlasScope, selectionResults) }
     var addToAlbumOpen by rememberSaveable { mutableStateOf(false) }
     var newAlbumOpen by rememberSaveable { mutableStateOf(false) }
@@ -2553,6 +2895,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         trashPreflightPending = false
         declutterTrashError = null
         completedDeclutterBatch = null
+        declutterFiling.reset()
         vm.rotation.declutterReview.clear()
     }
     // ROT-1 (#1192): the deck rides the nav stack through a rotation, only on the grant and
@@ -2835,6 +3178,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     viewerUri = null
                     viewerItems = null
                     detailsLayers = emptyList()
+                    nestedDetailsOpen = emptyMap()
+                    vm.rotation.clearDetailsLayers()
+                    viewerDetailsOpen = false
                     closeDeclutter()
                 }
                 if (!currentGrants.hasAny) {
@@ -2979,6 +3325,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         nativePersonUris = nativeSearchUris,
         largestFileFloorBytes = searchQuickSummary?.largestFileFloorBytes)
     val searched = searchSnapshot?.results
+    val sceneResults = (sceneState as? SceneSearchState.Results)
+        ?.takeIf { tab == 3 && it.query == searchFacets.text.trim() }
+    SceneSearchEffects(sceneHost, sceneSubmits, tab == 3 && personFilter == null, searchFacets,
+        sorted, people, publishedGallery.epoch.toString(), nativeSearchUris)
     val searchPending = searchActive && (sortPending || searched == null)
     val personAlbumSnapshot = rememberAsyncPersonAlbum(
         sorted, people, personFilter, personBwFolderOnly)
@@ -3026,7 +3376,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val overviewBase = when {
         personFilter != null -> selectedPersonPhotos.orEmpty()
         personPageOpening != null -> personPageShown.orEmpty()
-        tab == 3 -> if (!searchActive) sorted else searched.orEmpty()
+        tab == 3 -> if (!searchActive) sorted else mergeSceneResults(searched.orEmpty(),
+            sceneResults?.tiles.orEmpty())
         else -> albumItems
     }
     var scopedResult by remember {
@@ -3059,6 +3410,18 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         similarStep == FindSimilarStep.Results -> similarResults?.records.orEmpty()
         else -> scopedVisible
     }
+    // VIEW-R1: stable route/scope identity, intentionally without publication epoch
+    // or list identity. A fresh catalogue within this same scope stays eligible.
+    val viewerReturnScope =
+        "$overviewRoute|$albumRoute|$overviewQuery|$overviewScope|$searchFacets"
+    // ROT-1 restored viewer: its scope is the recreated screen's scope.
+    LaunchedEffect(Unit) {
+        if (viewerUri != null && viewerReturnScopeAtOpen == null) viewerReturnScopeAtOpen = viewerReturnScope
+    }
+    fun viewerReturnGrantLive(live: GalleryMediaGrant): Boolean = live == grants &&
+        publishedGallery.matchesGrantedScope(live) &&
+        publishedGallery.satisfies(awaitingScopedRefresh) &&
+        (pendingScopedGrant == null || pendingScopedGrant == live)
     // A6 measures publication-to-next-Compose-frame, not MediaStore scan time.
     LaunchedEffect(publishedGallery.epoch, publishedGallery.fromCache) {
         if (grants.hasAny && publishedGallery.epoch >= 0L &&
@@ -3070,10 +3433,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     // Observe frames only while a grid is actively scrolling. No idle frame
     // polling, URI retention, or per-frame Compose state/recomposition.
-    val scrollFrameBudgetMs = 1000.0 /
-        ((androidx.compose.ui.platform.LocalView.current.display?.refreshRate?.toDouble()
-            ?: 60.0).takeIf { it > 0.0 } ?: 60.0)
-    LaunchedEffect(tab, personFilter, viewerUri, settingsOpen,
+    val scrollView = androidx.compose.ui.platform.LocalView.current
+    LaunchedEffect(scrollView, tab, personFilter, viewerUri, settingsOpen,
         originalProportions, timelineEnabled, albumRoute) {
         if (settingsOpen || viewerUri != null || !grants.hasAny ||
             (tab != 0 && tab != 3 && personFilter == null)) return@LaunchedEffect
@@ -3087,33 +3448,24 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
         }.collectLatest { scrolling ->
             if (!scrolling) return@collectLatest
-            // A pending withFrameNanos on every frame keeps Compose's test clock
-            // non-idle during a held drag. Choreographer samples the same
-            // display frame timestamps without scheduling Compose animations.
-            val choreographer = android.view.Choreographer.getInstance()
-            var previousFrameNs = 0L
+            // PERF-FLING-2 (#2158): each interval is judged against the app's own
+            // vsync period (frame timelines), not the panel's top rate; the
+            // scroll's blocking GC and named frame-path parts are kept too.
             val usageAction = usageScrollAction(tab, personFilter != null, album != null)
-            val callback = object : android.view.Choreographer.FrameCallback {
-                override fun doFrame(frameTimeNanos: Long) {
-                    if (previousFrameNs != 0L && frameTimeNanos > previousFrameNs) {
-                        val frameMs = (frameTimeNanos - previousFrameNs) / 1_000_000.0
-                        // Usage counts only the grid actually scrolled (#119: A2 Pictures, A10 person).
-                        PerformanceSession.recordGridFrame(frameMs, scrollFrameBudgetMs,
-                            usageA2 = usageAction == UsageAction.A2, person = usageAction == UsageAction.A10)
-                        if (usageAction == UsageAction.A10) {
-                            UsageRecorder.scrollFrame(10, frameMs, frameMs > scrollFrameBudgetMs)
-                        }
-                    }
-                    previousFrameNs = frameTimeNanos
-                    choreographer.postFrameCallback(this)
+            val counter = nl.atlas.gallery.featureperf.GridScrollFrameCounter({ scrollView.display }) { frameMs, budgetMs ->
+                // Usage counts only the grid actually scrolled (#119: A2 Pictures, A10 person).
+                PerformanceSession.recordGridFrame(frameMs, budgetMs,
+                    usageA2 = usageAction == UsageAction.A2, person = usageAction == UsageAction.A10)
+                if (usageAction == UsageAction.A10) {
+                    UsageRecorder.scrollFrame(10, frameMs, gridFrameOverBudget(frameMs, budgetMs))
                 }
             }
             android.os.Trace.beginSection("atlas_grid_scroll")
             try {
-                choreographer.postFrameCallback(callback)
+                counter.start()
                 kotlinx.coroutines.awaitCancellation()
             } finally {
-                choreographer.removeFrameCallback(callback)
+                PerformanceSession.recordGridScrollCost(counter.stop())
                 android.os.Trace.endSection()
                 PerformanceSession.scrollEnded()
             }
@@ -3262,7 +3614,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         host?.consumeShortcut(key)
     }
     val pickerAlbumCards = rememberAsyncAlbumCards(media, albumSort, AlbumMediaFilter.ALL,
-        accessEpoch = publishedGallery.epoch, enabled = albumPicker != null,
+        accessEpoch = publishedGallery.epoch, enabled = albumPicker != null || declutterFolder != null,
         customOrder = albumCustomOrder, customOrderRevision = albumOrderRevision)
     val albumsPending = shouldWaitForAlbumProjection(
         albumsVisible = tab == 1,
@@ -3285,29 +3637,32 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // For original proportions, the URI lookup is also off-main; the
     // GalleryViewer callback must never linearly scan 150k photos on touch.
     LaunchedEffect(pendingRatioReturn, viewerUri, returnPreparation, CatalogSourceKey(visible),
-        originalProportions, grants, awaitingScopedRefresh, publishedGallery.epoch) {
+        originalProportions, grants, awaitingScopedRefresh, publishedGallery.epoch,
+        viewerReturnScope, busy, sortPending, scopedPending, albumSelectionPending) {
         val request = pendingRatioReturn ?: return@LaunchedEffect
         if (viewerUri != null && returnPreparation?.request !== request) return@LaunchedEffect
+        if (busy || sortPending || scopedPending || albumSelectionPending)
+            return@LaunchedEffect
+        val liveGrant = readGalleryMediaGrant(context)
+        val returnAuthorized = viewerReturnGrantLive(liveGrant)
         if (!originalProportions ||
-            !viewerReturnMatchesCurrentRoute(request, visible, 0,
-                grants.hasAny && publishedGallery.showable(grants),
-                publishedGallery.epoch)) {
+            !viewerReturnMatchesCurrentRoute(request, 0, liveGrant,
+                returnAuthorized, viewerReturnScope)) {
             pendingRatioReturn = null
             return@LaunchedEffect
         }
+        // VIEW-R1: resolve the ended-on URI (or its nearest surviving neighbour)
+        // in the CURRENT published list, off-main.
         val found = withContext(Dispatchers.Default) {
             val worker = currentCoroutineContext()
-            var index = -1
-            for (i in request.source.indices) {
-                if ((i and 511) == 0) worker.ensureActive()
-                if (request.source[i].uri == request.uri) { index = i; break }
-            }
-            index
+            resolveViewerReturnIndexOrNull(
+                request, visible, 0, liveGrant, returnAuthorized, viewerReturnScope
+            ) { worker.ensureActive() }
         }
-        if (pendingRatioReturn === request && found >= 0 &&
-            request.source === visible &&
-            grants.hasAny && publishedGallery.showable(grants)) {
-            pendingRatioAnchor = found to request.uri
+        if (pendingRatioReturn === request && found != null &&
+            viewerReturnGrantLive(readGalleryMediaGrant(context)) &&
+            viewerReturnScope == request.scope) {
+            pendingRatioAnchor = found to visible[found].uri
         }
         if (pendingRatioReturn === request) pendingRatioReturn = null
     }
@@ -3349,36 +3704,42 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // Non-viewer anchors continue to use the same route/epoch checks.
     LaunchedEffect(pendingViewerReturn, viewerUri, returnPreparation, CatalogSourceKey(visible),
         tab, personFilter, originalProportions, timelineEnabled, sort,
-        grants, awaitingScopedRefresh, publishedGallery.epoch) {
+        grants, awaitingScopedRefresh, publishedGallery.epoch, viewerReturnScope,
+        busy, sortPending, scopedPending, albumSelectionPending,
+        searchPending, personAlbumPending) {
         val request = pendingViewerReturn ?: return@LaunchedEffect
         if (viewerUri != null && returnPreparation?.request !== request) return@LaunchedEffect
+        // Search and reviewed People rebuild their authorized projections
+        // asynchronously. An empty intermediate list is not a missing URI.
+        if (busy || sortPending || scopedPending || albumSelectionPending ||
+            searchPending || personAlbumPending)
+            return@LaunchedEffect
         val route = when {
             personFilter != null -> 2
             tab == 3 -> 1
             else -> 0
         }
+        val liveGrant = readGalleryMediaGrant(context)
+        val returnAuthorized = viewerReturnGrantLive(liveGrant)
         if ((route == 0 && originalProportions) ||
             !viewerReturnMatchesCurrentRoute(
-                request, visible, route, grants.hasAny &&
-                    publishedGallery.showable(grants),
-                publishedGallery.epoch)
+                request, route, liveGrant, returnAuthorized, viewerReturnScope)
         ) {
             pendingViewerReturn = null
             return@LaunchedEffect
         }
-        val source = request.source
         val index = withContext(Dispatchers.Default) {
-            var found = -1
-            for (i in source.indices) {
-                if ((i and 511) == 0) currentCoroutineContext().ensureActive()
-                if (source[i].uri == request.uri) { found = i; break }
-            }
-            found
+            val worker = currentCoroutineContext()
+            resolveViewerReturnIndexOrNull(
+                request, visible, route, liveGrant, returnAuthorized, viewerReturnScope
+            ) { worker.ensureActive() }
         }
-        if (index < 0) {
+        if (index == null) {
+            // No target or surviving neighbour: preserve the grid's prior position.
             pendingViewerReturn = null
             return@LaunchedEffect
         }
+        val returnUri = visible[index].uri
         if (route == 0 && timelineEnabled) {
             // G's dated LazyGrid has additional full-span HEADER slots.
             // Resolve the photo's slot using G's exact pure index off-main;
@@ -3396,8 +3757,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
             val timeline = withContext(Dispatchers.Default) {
                 val worker = currentCoroutineContext()
-                val projection = ArrayList<TimelineMedia>(source.size)
-                source.forEachIndexed { i, item ->
+                val projection = ArrayList<TimelineMedia>(visible.size)
+                visible.forEachIndexed { i, item ->
                     if ((i and 511) == 0) worker.ensureActive()
                     projection.add(TimelineMedia(item.uri, if (sort.key == MediaSortKey.DATE_MODIFIED && item.modifiedAtSeconds > 0L && item.modifiedAtSeconds <= Long.MAX_VALUE / 1000L) item.modifiedAtSeconds * 1000L else item.takenAtMillis))
                 }
@@ -3410,18 +3771,26 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             // The mounted count is measured from the ACTUAL G grid; the
             // model's matching count alone is never a permission check.
             val ready = withTimeoutOrNull(5000L) {
-                snapshotFlow { timelineGridState.layoutInfo.totalItemsCount }
-                    .first { it == timeline.slots.size && it > slot }
+                // After a republication a matching item count can belong to the
+                // previous timeline while the new one is still being mounted, so wait
+                // for the displayed plan of this list. On the same list (pinch, view
+                // switch) seek as soon as the count matches, inside the handover.
+                val republished = request.source !== visible
+                snapshotFlow {
+                    val displayed = timelineDisplayed
+                    val mounted = timelineGridState.layoutInfo.totalItemsCount
+                    (!republished || (displayed?.source === visible &&
+                        displayed.catalogueEpoch == publishedGallery.epoch)) &&
+                        mounted == timeline.slots.size && mounted > slot
+                }.first { it }
             } != null
+            val applyGrant = readGalleryMediaGrant(context)
+            val applyAuthorized = viewerReturnGrantLive(applyGrant)
             if (ready && pendingViewerReturn === request &&
                 (viewerUri == null || returnPreparation?.request === request) &&
                 admittedTimelineReturnSlotOrNull(
-                    request, visible, route,
-                    authorized = grants.hasAny &&
-                        publishedGallery.showable(grants),
-                    mediaIndex = index, timeline = timeline,
-                    mountedItemCount = timelineGridState.layoutInfo.totalItemsCount,
-                    currentAccessEpoch = publishedGallery.epoch
+                    request, visible, route, applyAuthorized, applyGrant, viewerReturnScope,
+                    returnUri, index, timeline, timelineGridState.layoutInfo.totalItemsCount
                 ) == slot
             ) {
                 // Keep the exact pre-open offset; only seek when the photo the
@@ -3440,14 +3809,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 snapshotFlow { destination.layoutInfo.totalItemsCount }
                     .first { it > index }
             } != null
+            val applyGrant = readGalleryMediaGrant(context)
             if (ready && pendingViewerReturn === request &&
                 (viewerUri == null || returnPreparation?.request === request) &&
-                viewerReturnCanApply(request, visible, route,
-                    grantAuthorized = grants.hasAny &&
-                        publishedGallery.showable(grants),
-                    mediaIndex = index,
-                    mountedItemCount = destination.layoutInfo.totalItemsCount,
-                    currentAccessEpoch = publishedGallery.epoch)
+                viewerReturnMatchesCurrentRoute(request, route, applyGrant,
+                    viewerReturnGrantLive(applyGrant), viewerReturnScope) &&
+                visible.getOrNull(index)?.uri == returnUri &&
+                destination.layoutInfo.totalItemsCount > index
             ) {
                 if (!destination.isItemOnScreen(index)) destination.scrollToItem(index)
             }
@@ -3507,16 +3875,23 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         lastSettledViewerUri = null
         viewerExitShared = false
         returnPreparation = null
+        nativePersonReturn = null
         returnCommitted = false
         measuredReturnOrigin = null
         committedGestureFrame = null
         PerformanceSession.viewerOpened()
         vm.rotation.playback.clear()
+        vm.rotation.clearDetailsLayers()
+        detailsLayers = emptyList()
+        nestedDetailsOpen = emptyMap()
+        viewerDetailsOpen = false
         viewerRoute = Any()
         viewerFocusedUri = uri
         hiddenViewer = hiddenMode
         viewerItems = items
         viewerAccessEpoch = publishedGallery.epoch
+        viewerGrantAtOpen = grants
+        viewerReturnScopeAtOpen = viewerReturnScope
         viewerUri = uri
     }
     fun closeViewer(keepReturnAnchor: Boolean = false) {
@@ -3528,12 +3903,17 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
         viewerUri = null
         detailsLayers = emptyList()
+        nestedDetailsOpen = emptyMap()
+        vm.rotation.clearDetailsLayers()
+        viewerDetailsOpen = false
         viewerItems = null
         viewerRoute = null
         viewerFocusedUri = null
         hiddenViewer = false
         vm.rotation.playback.clear()
         viewerAccessEpoch = -1L
+        viewerGrantAtOpen = null
+        viewerReturnScopeAtOpen = null
         sharedPhotoOrigin = null
         lastSettledViewerUri = null
         viewerExitShared = false
@@ -3625,15 +4005,75 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // pill (Scaffold snackbarHost). A new result replaces the old; no Undo.
     // Batch Trash is always Android's own consent dialog (createTrashRequest);
     // ATLAS never deletes directly. Only RESULT_OK means anything changed.
+    // TRASH-1 (#1188): Undo restores exactly the items the provider confirms are
+    // still trashed from that action, through Android's own consent dialog.
+    var pendingUndoUris by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    var undoInViewer by rememberSaveable { mutableStateOf(false) }
+    var pendingBatchTrashUris by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    val undoTrashLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val uris = pendingUndoUris
+        pendingUndoUris = emptyList()
+        val host = if (undoInViewer) viewerAlbumResultsHolder.value else selectionResults
+        atlasScope.launch {
+            val restored = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) withContext(Dispatchers.IO) {
+                TrashPlan.succeeded(TrashOp.RESTORE, uris, TrashRepository(context).states(uris)).size
+            } else 0
+            vm.refresh()
+            host?.show(when {
+                restored > 0 -> if (restored == 1) "Restored 1 item" else "Restored $restored items"
+                result.resultCode != Activity.RESULT_OK -> "Undo cancelled. The items are in Trash."
+                else -> "Nothing was restored. The items are in Trash."
+            }, SelectionResultDuration.SHORT)
+        }
+    }
+    fun undoTrash(uris: List<String>, inViewer: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || pendingUndoUris.isNotEmpty()) return
+        val host = if (inViewer) viewerAlbumResultsHolder.value else selectionResults
+        atlasScope.launch {
+            try {
+                val repo = TrashRepository(context)
+                val valid = withContext(Dispatchers.IO) { TrashPlan.submittable(uris, repo.states(uris)) }
+                if (valid.isEmpty()) {
+                    host?.show("Nothing to undo. These items are no longer in Trash.")
+                    return@launch
+                }
+                pendingUndoUris = valid
+                undoInViewer = inViewer
+                undoTrashLauncher.launch(IntentSenderRequest.Builder(repo.request(TrashOp.RESTORE, valid).intentSender).build())
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (e: Exception) {
+                Log.w("AtlasTrash", "undo restore request failed for ${uris.size} items", e)
+                pendingUndoUris = emptyList()
+                host?.show("Couldn't open Android's restore dialog. The items are in Trash.")
+            }
+        }
+    }
+    /** Shows the moved-to-Trash result with Undo for the confirmed trashed survivors. */
+    fun showTrashedWithUndo(uris: List<String>, inViewer: Boolean, text: String) {
+        val host = if (inViewer) viewerAlbumResultsHolder.value else selectionResults
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || uris.isEmpty()) { host?.show(text); return }
+        atlasScope.launch {
+            val trashed = withContext(Dispatchers.IO) {
+                TrashRepository(context).states(uris).filterValues { it == TrashRowState.TRASHED }.keys.toList()
+            }
+            host?.show(text, movedToTrash = true, action = if (trashed.isEmpty()) null else
+                SelectionResultAction("Undo", "atlas-trash-undo") { undoTrash(trashed, inViewer) })
+        }
+    }
     val batchTrashLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
         batchOperating = false
+        val trashedUris = pendingBatchTrashUris
+        pendingBatchTrashUris = emptyList()
         if (result.resultCode == Activity.RESULT_OK) {
             batchSelection = null
             pendingSelectionRestore = null
             vm.refresh()
-            selectionResults.show("Moved selected items to Android Trash")
+            showTrashedWithUndo(trashedUris, inViewer = false, text = "Moved selected items to Android Trash")
         } else {
             selectionResults.show("Trash canceled · your photos are unchanged",
                 SelectionResultDuration.SHORT)
@@ -3650,39 +4090,16 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             vm.refresh()
         }
     }
-    // #568 Copy/Move to album. Each step is tried on its own; one failure
-    // never stops the rest, and the toast says how many did not make it.
+    // #568 Copy/Move to album (runner shared with Declutter filing, TIDY-1C #944).
     suspend fun runAlbumTransfer(plan: AlbumTransferPlan): AlbumTransferResult =
-        withContext(Dispatchers.IO) {
-            var done = 0
-            var locationUnavailable = 0
-            var failed = plan.otherVolume.size
-            for (step in plan.steps) {
-                currentCoroutineContext().ensureActive()
-                val ok = try {
-                    if (plan.mode == AlbumTransferMode.COPY) {
-                        val copied = MediaStoreAlbumTransfer.copy(context, step, plan.target)
-                        if (copied.published && copied.locationUnavailable) locationUnavailable++
-                        copied.published
-                    } else MediaStoreAlbumTransfer.move(context.contentResolver, step, plan.target)
-                } catch (cancel: kotlinx.coroutines.CancellationException) {
-                    throw cancel
-                } catch (failure: Exception) {
-                    // Keep the exception and stack in the local device diagnostic log.
-                    Log.w(TRANSFER_LOG, "step failed ${plan.mode.name}", failure)
-                    false
-                }
-                if (!ok) Log.i(TRANSFER_LOG, "step not done ${plan.mode.name}")
-                if (ok) done++ else failed++
-            }
-            AlbumTransferResult(done, failed, plan.alreadyThere.size, locationUnavailable)
-        }
+        runAlbumTransferSteps(context, plan)
     // Partial photo access: Android refuses ACCESS_MEDIA_LOCATION without asking twice (#1460 probe).
     fun fullPhotoAccessNow(): Boolean = Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(
         context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED
     fun finishAlbumTransfer(plan: AlbumTransferPlan, result: AlbumTransferResult) {
         Log.i(TRANSFER_LOG, "done ${plan.mode.name} ok=${result.done} failed=${result.failed} " +
             "skipped=${result.skipped}")
+        declutterFiling.rememberFolder(plan, result)
         selectionResults.show(albumTransferMessage(plan.mode, plan.target.title, result),
             retryMediaLocation = plan.mode == AlbumTransferMode.COPY && result.locationUnavailable > 0 &&
                 fullPhotoAccessNow())
@@ -4012,6 +4429,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 }
                 val request = MediaStore.createTrashRequest(
                     context.contentResolver, records.map { Uri.parse(it.uri) }, true)
+                pendingBatchTrashUris = records.map { it.uri }
                 batchTrashLauncher.launch(
                     IntentSenderRequest.Builder(request.intentSender).build())
                 launched = true
@@ -4066,7 +4484,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             val changedRecords = changed.mapNotNull { byKey[it] }
             val what = if (changed.size == 1) (if (changedRecords.first().isVideo) "Video" else "Photo")
                 else "${changed.size} items"
-            hiddenResults.show(what + if (hide) " hidden" else " unhidden") {
+            hiddenResults.show(what + if (hide) " hidden" else " unhidden", hidItems = hide) {
                 atlasScope.launch {
                     val now = hiddenKeys ?: return@launch
                     val keep = HiddenMedia.stillUndoable(now, changed, hide).toSet()
@@ -4348,6 +4766,21 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             insightsOpen = true
         }
     }
+    // #1854 Delete folder: Android's Trash dialog, then what the provider confirms.
+    val deleteFolder = rememberFolderTrash(selectionResults, hiddenKeys,
+        onResult = { folder, allTrashed ->
+            vm.refresh()
+            if (allTrashed && album == folder.relativePath && albumVolume == folder.volumeName) {
+                closeAlbumRoute()
+            }
+        },
+        onUndo = { uris -> undoTrash(uris, inViewer = false) },
+        onOpenTrash = {
+            if (album != null) closeAlbumRoute()
+            settingsOpen = false
+            tab = 1
+            trashOpen = true
+        })
     // A row opens the existing grid scoped to exactly what the row counted, largest first.
     fun openInsightsRow(row: InsightsRow) {
         // NAV-1: a row's grid replaces Settings → Insights on screen, but it is
@@ -4462,18 +4895,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val folderForReview = declutterFolder
     if (folderForReview != null) {
       // Declutter is a regular themed page, not a forced-dark media viewer.
+      // APP-SIZE (#2025): a local composable keeps this route body out of AtlasApp().
+      @Composable fun DeclutterPage() {
       Box(Modifier.fillMaxSize().background(AtlasPageColor).pageLayer(pageMotion)) {
         val itemsForReview = declutterItems
-        val scopeForReview = declutterPersistentScope
-        if (itemsForReview == null || scopeForReview == null) {
-            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
-                contentAlignment = Alignment.Center) {
-                Text("Preparing this source-ordered review…")
-            }
-        } else {
-            DeclutterScreen(
+            DeclutterRouteBody(
                 folder = folderForReview,
-                deck = itemsForReview,
+                items = itemsForReview,
+                scopeKey = declutterPersistentScope,
                 validationError = declutterTrashError,
                 verifying = trashPreflightPending || pendingDeclutterTrash != null || completedDeclutterBatch != null,
                 completedBatch = completedDeclutterBatch,
@@ -4482,13 +4911,16 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     if (finished) closeDeclutter()
                 },
                 retention = vm.rotation.declutterReview,
-                scopeKey = scopeForReview,
-                keepStore = remember {
-                    SharedPreferencesDeclutterKeepStore(
-                        context.getSharedPreferences("atlas_declutter_keeps",
-                            android.content.Context.MODE_PRIVATE))
+                compareSimilar = declutterSourceKind == "photo-dna",
+                filing = declutterFiling,
+                albums = pickerAlbumCards?.albums,
+                emptyFolders = emptyFolders.entries,
+                onFile = { item, mode, target ->
+                    if (!trashPreflightPending && pendingDeclutterTrash == null)
+                        declutterFiling.file(item, mode, target, galleryAccessCurrent())
                 },
                 onExit = ::closeDeclutter,
+                onSwipePerformed = { completeGesture(GestureTips.Kind.CLEAN_UP) },
                 onSearchWholeLibrary = {
                     // Leave the transient review route without submitting Trash.
                     // The global Search destination starts with its own query.
@@ -4500,6 +4932,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     tab = 3
                 },
                 onTrashRequest = { selected ->
+                    val ownerDeck = itemsForReview ?: return@DeclutterRouteBody
                     declutterTrashError = null
                     // A left swipe NEVER deletes. Counted Delete requests only Android's approval.
                     if (Build.VERSION.SDK_INT < 30) {
@@ -4519,12 +4952,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         trashPreflightPending = true
                         val grantAtStart = grants
                         val batch = selected.toList()
-                        val owner = DeclutterTrashOwner(itemsForReview, batch, grantAtStart)
+                        val owner = DeclutterTrashOwner(ownerDeck, batch, grantAtStart)
                         atlasScope.launch {
                             try {
+                                // TIDY-1C: a card Moved from the deck is checked where it now is.
+                                val filedAtStart = declutterFiling.filedMoves
                                 val unchanged = withContext(Dispatchers.IO) {
-                                    DeclutterTrashPreflight.unchanged(
-                                        context.contentResolver, batch)
+                                    DeclutterTrashPreflight.unchanged(context.contentResolver,
+                                        batch.map { it.atFiledLocation(filedAtStart) })
                                 }
                                 if (declutterFolder != folderForReview ||
                                     !owner.isCurrent(declutterItems, grants, readGalleryMediaGrant(context)) ||
@@ -4559,7 +4994,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     "Couldn't verify selected files. Nothing was trashed.",
                                     Toast.LENGTH_LONG).show()
                             } finally {
-                                if (declutterItems === itemsForReview) {
+                                if (declutterItems === ownerDeck) {
                                     trashPreflightPending = false
                                 }
                             }
@@ -4567,8 +5002,17 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     }
                 }
             )
-        }
+        // TIPS-1 (#1650): the Clean up route returns before the Pictures scaffold, so it hosts its own tip.
+        GestureTipHost(
+            tipSession,
+            candidates = { if (declutterItems != null) listOf(GestureTips.Kind.CLEAN_UP) else emptyList() },
+            blocked = { trashPreflightPending || pendingDeclutterTrash != null || completedDeclutterBatch != null },
+            messages = remember { SelectionResultMessages() },
+            modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing)
+        )
       } // End Declutter route.
+      }
+      DeclutterPage()
         return
     }
 
@@ -4738,8 +5182,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val returnAuthorized = preparation != null && viewerAllowed &&
         viewerAccessEpoch == publishedGallery.epoch && tab != 1 &&
         faceStep == null && similarStep == null &&
-        viewerReturnMatchesCurrentRoute(preparation.request, visible, returnRoute,
-            grants.hasAny && publishedGallery.showable(grants), publishedGallery.epoch)
+        viewerReturnMatchesSamePublication(preparation.request, visible, returnRoute, grants,
+            grants.hasAny && publishedGallery.showable(grants), viewerReturnScope, publishedGallery.epoch)
     // A speculative preparation is never a close. Reuse it only for the same
     // settled URI, source reference, route and epoch; a new settled item gets
     // its own measured target and cancels the old seek.
@@ -4747,22 +5191,52 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         if (returnCommitted || viewerExitShared) return
         val existing = returnPreparation?.request
         if (existing != null && existing.uri == uri &&
-            viewerReturnMatchesCurrentRoute(existing, visible, returnRoute,
-                grants.hasAny && publishedGallery.showable(grants), publishedGallery.epoch) &&
+            viewerReturnMatchesSamePublication(existing, visible, returnRoute, grants,
+                grants.hasAny && publishedGallery.showable(grants), viewerReturnScope,
+                publishedGallery.epoch) &&
             viewerAllowed && viewerAccessEpoch == publishedGallery.epoch &&
             contextItems === visible && tab != 1 && faceStep == null && similarStep == null) return
         pendingViewerReturn = null
         pendingRatioReturn = null
         pendingRatioAnchor = null
         returnPreparation = null
-        if (!viewerAllowed || viewerAccessEpoch != publishedGallery.epoch ||
-            !grants.hasAny || !publishedGallery.showable(grants) ||
-            contextItems == null || contextItems !== visible || tab == 1 ||
+        if (!viewerAllowed || contextItems == null || tab == 1 ||
             faceStep != null || similarStep != null) return
-        val request = PendingViewerReturn(contextItems, uri, returnRoute, publishedGallery.epoch)
+        val grantAtOpen = viewerGrantAtOpen ?: return
+        val scopeAtOpen = viewerReturnScopeAtOpen ?: return
+        if (grantAtOpen != grants || scopeAtOpen != viewerReturnScope ||
+            !viewerReturnGrantLive(readGalleryMediaGrant(context))) return
+        // A native person album pages its own list: never a Photos route.
+        if (nativePersonAlbum != null && contextItems !== visible) {
+            nativePersonReturn = NativePersonViewerReturn(uri, contextItems)
+            return
+        }
+        if (viewerAccessEpoch != publishedGallery.epoch ||
+            !grants.hasAny || !publishedGallery.showable(grants) || contextItems !== visible) {
+            // VIEW-R1: the catalogue was republished under the viewer. No measured
+            // tile animation; the plain URI return runs once the viewer closes and
+            // falls back to the nearest surviving neighbour.
+            val plain = PendingViewerReturn(contextItems, uri, returnRoute, grantAtOpen, scopeAtOpen)
+            if (tab == 0 && originalProportions) pendingRatioReturn = plain
+            else pendingViewerReturn = plain
+            return
+        }
+        val request = PendingViewerReturn(contextItems, uri, returnRoute, grantAtOpen, scopeAtOpen,
+            publishedGallery.epoch)
         if (tab == 0 && originalProportions) pendingRatioReturn = request
         else pendingViewerReturn = request
         returnPreparation = MeasuredViewerReturn(request)
+    }
+    // VIEW-R1: a committed measured return whose publication changed under the
+    // viewer closes plainly, then restores by URI/neighbour on the same grant and scope.
+    fun closeViewerWithPlainReturn(request: PendingViewerReturn) {
+        closeViewer()
+        if (!viewerReturnGrantLive(readGalleryMediaGrant(context)) ||
+            request.grant != grants || request.scope != viewerReturnScope) return
+        val plain = PendingViewerReturn(request.source, request.uri, request.route,
+            request.grant, request.scope)
+        if (request.route == 0 && originalProportions) pendingRatioReturn = plain
+        else pendingViewerReturn = plain
     }
     fun canKeepReturnAnchor(): Boolean {
         val request = returnPreparation?.request ?: return false
@@ -4771,8 +5245,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             tab != 1 && faceStep == null && similarStep == null &&
             readGalleryMediaGrant(context) == grants &&
             vm.publishedInventory.value.epoch == request.accessEpoch &&
-            viewerReturnMatchesCurrentRoute(request, visible, returnRoute,
-                grants.hasAny && publishedGallery.showable(grants), publishedGallery.epoch)
+            viewerReturnMatchesSamePublication(request, visible, returnRoute, grants,
+                grants.hasAny && publishedGallery.showable(grants), viewerReturnScope,
+                publishedGallery.epoch)
     }
     // Await both the existing URI seek and the actual requested tile layout.
     // One overall deadline bounds missing tiles and slow projection/measurement.
@@ -4783,7 +5258,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             pendingViewerReturn = null
             pendingRatioReturn = null
             pendingRatioAnchor = null
-            if (returnCommitted) closeViewer() else returnPreparation = null
+            if (returnCommitted) closeViewerWithPlainReturn(preparation.request)
+            else returnPreparation = null
             return@LaunchedEffect
         }
         if (!returnCommitted) return@LaunchedEffect
@@ -4804,7 +5280,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             pendingRatioAnchor = null
             if (readGalleryMediaGrant(context) != grants ||
                 vm.publishedInventory.value.epoch != preparation.request.accessEpoch) {
-                closeViewer()
+                closeViewerWithPlainReturn(preparation.request)
             } else {
                 measuredReturnOrigin = target
                 viewerExitShared = true
@@ -4817,16 +5293,50 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         returnAuthorized && pendingViewerReturn == null && pendingRatioReturn == null &&
             pendingRatioAnchor == null
     }
-    // DETAILS-TAPS rev 2 / DETAILS-PEOPLE: opening a place from Details. Each
-    // check runs at tap time against the live grant and publication, like the
-    // viewer itself; a stale tap opens nothing.
+    // DETAILS-TAPS rev 2 / DETAILS-PEOPLE: opening a place from Details, and keeping it
+    // open. Each check reads the live grant and publication. KEEP-1 (#2181): a newer
+    // library on the same grant keeps the layers; a changed or lost grant does not.
     fun detailsLayerAllowed(): Boolean {
         val active = vm.publishedInventory.value
         return viewerUri != null && readGalleryMediaGrant(context) == grants &&
-            active.epoch == viewerAccessEpoch && active.showable(grants)
+            detailsAccessHolds(viewerGrantAtOpen, viewerAccessEpoch, grants,
+                active.epoch, active.showable(grants))
     }
+    // Activity recreation may follow a Back/tap before Compose's next SideEffect.
+    // Mirror route changes immediately; the SideEffect above also handles focus changes.
+    fun retainDetailsNow() {
+        val parent = vm.rotation.viewer
+        if (parent != null && detailsAccessHolds(parent.grants, parent.epoch, grants,
+                publishedGallery.epoch, publishedGallery.showable(grants))) {
+            vm.rotation.captureDetailsLayers(parent, detailsLayers, viewerDetailsOpen, nestedDetailsOpen)
+        } else {
+            vm.rotation.clearDetailsLayers()
+        }
+    }
+    fun popDetailsLayerNow() {
+        val next = detailsLayers.popDetailsLayer()
+        nestedDetailsOpen = nestedDetailsOpen.filterKeys { it < next.size }
+        detailsLayers = next
+        endedDetailsLayers = endedDetailsLayers.filter { ended -> next.any { it === ended } }
+        retainDetailsNow()
+    }
+    /** KEEP-1: [layer]'s place is gone. On top it steps back now, else when it is reached. */
+    fun endDetailsLayer(layer: DetailsLayer) {
+        if (detailsLayers.lastOrNull() === layer) popDetailsLayerNow()
+        else if (detailsLayers.any { it === layer } && endedDetailsLayers.none { it === layer })
+            endedDetailsLayers = endedDetailsLayers + layer
+    }
+    // The last complete sorted library, kept while the next publication is sorted, so an
+    // open Details page refreshes in place. A changed grant or Hidden set never keeps it.
+    val detailsSorted = rememberLastLoaded(Triple(grants, hiddenKeys,
+        if (grants.selectionScoped) publishedGallery.epoch else null), matchingSort).orEmpty()
     fun openDetailsLayer(layer: DetailsLayer) {
-        if (detailsLayerAllowed()) detailsLayers = detailsLayers.pushDetailsLayer(layer)
+        if (detailsLayerAllowed()) {
+            val next = detailsLayers.pushDetailsLayer(layer)
+            nestedDetailsOpen = nestedDetailsOpen.filterKeys { it < next.size }
+            detailsLayers = next
+            retainDetailsNow()
+        }
     }
     fun openDetailsFolder(photo: MediaRecord) {
         if (photo.relativePath.isNotBlank() &&
@@ -4853,6 +5363,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // Its message line is drawn above the viewer, like Hide's (HIDE-1).
     var viewerAlbumUri by rememberSaveable { mutableStateOf<String?>(null) }
     val viewerAlbumResults = remember { SelectionResultMessages() }
+    viewerAlbumResultsHolder.value = viewerAlbumResults
     val viewerAlbumActions = remember(vm) { AlbumActions(vm.collections, atlasScope, viewerAlbumResults) }
     val latestViewerLibrary = rememberUpdatedState(media)
     val viewerAlbums = remember(currentListAlbums) {
@@ -4894,10 +5405,18 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         when (layer) {
             is DetailsLayer.Photo -> Box(Modifier.fillMaxSize()
                 .testTag("atlas-details-layer-photo")) {
+                // KEEP-1: photos that left the library leave this viewer too.
+                val live = rememberLiveDetailsPhotos(layer, media,
+                    checkFirst = restoredDetails?.layers.orEmpty().any { it === layer },
+                    onGone = { endDetailsLayer(layer) })
+                val livePhotos = live.shown
+                if (livePhotos == null && !live.gone)
+                    Box(Modifier.fillMaxSize().background(Color.Black))
                 // A photo opened from a layer gets the same Details places, so
                 // the stack can go on (a person, then one of their photos, ...).
-                GalleryViewer(
-                    layer.items, layer.uri,
+                if (livePhotos != null) GalleryViewer(
+                    livePhotos.items, livePhotos.startUri,
+                    onFocusedUriChanged = { live.focusedUri = it },
                     videoAutoplay = viewerVideoAutoplay,
                     photoPeople = detailsPhotoPeople,
                     albums = viewerAlbums,
@@ -4909,7 +5428,18 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     topLabel = if (!layer.sameSpot) null else { photo ->
                         "Same spot" to sameSpotMonthLabel(photo.takenAtMillis)
                     },
-                    onBack = { detailsLayers = detailsLayers.popDetailsLayer() })
+                    restoredDetailsOpen = nestedDetailsOpen[detailsLayers.indexOfFirst { it === layer }] == true,
+                    onDetailsOpenChanged = { open ->
+                        val position = detailsLayers.indexOfFirst { it === layer }
+                        if (position >= 0) {
+                            nestedDetailsOpen = if (open) nestedDetailsOpen + (position to true)
+                                else nestedDetailsOpen - position
+                            retainDetailsNow()
+                        }
+                    },
+                    onBack = {
+                        popDetailsLayerNow()
+                    })
             }
             is DetailsLayer.Person -> AtlasPhoneThemeLayer(phoneDark, darkBars = barsDark) {
                 Box(Modifier.fillMaxSize().background(DeepBg)
@@ -4920,10 +5450,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         galleryGrant = searchGrant,
                         request = layer.request,
                         people = discovery.status?.people,
-                        sorted = sorted,
+                        sorted = detailsSorted,
                         gridState = rememberLazyGridState(),
-                        catalogueEpoch = viewerAccessEpoch,
-                        onBack = { detailsLayers = detailsLayers.popDetailsLayer() },
+                        catalogueEpoch = publishedGallery.epoch,
+                        // KEEP-1: the layer host above owns the grant check.
+                        keepWhileRefreshing = true,
+                        gridEpoch = viewerAccessEpoch,
+                        onBack = { popDetailsLayerNow() },
+                        onGone = { endDetailsLayer(layer) },
                         onOpen = { items, record -> openPhoto(items, record) },
                         onRetarget = { detailsLayers = detailsLayers.retargetTopPerson(it) },
                         // #1649: drawn above the layer stack, so Hide's line and
@@ -4937,11 +5471,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 // Editorial day page. Month headline, EDITORIAL §2 day lede, then
                 // the day in the same real-shape justified rows as Pictures.
                 val day = layer.epochDay
-                val dayItems by produceState<List<MediaRecord>?>(null, CatalogSourceKey(sorted), day) {
-                    value = null
-                    value = withContext(Dispatchers.Default) {
-                        val job = currentCoroutineContext()
-                        mediaOnDay(sorted, day) { job.ensureActive() }
+                val dayItems by key(hiddenKeys) {
+                    produceState<List<MediaRecord>?>(null, CatalogSourceKey(detailsSorted), day) {
+                        val shown = value
+                        value = withContext(Dispatchers.Default) {
+                            val job = currentCoroutineContext()
+                            mediaOnDay(detailsSorted, day) { job.ensureActive() }.sameOr(shown)
+                        }
                     }
                 }
                 val items = dayItems.orEmpty()
@@ -4953,7 +5489,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         .testTag("atlas-details-layer-day")) {
                         AtlasGalleryHeader(
                             title = parts.month, subtitle = parts.year,
-                            onBack = { detailsLayers = detailsLayers.popDetailsLayer() },
+                            onBack = { popDetailsLayerNow() },
                             backDescription = "Back")
                         AtlasDayLede(parts.number, parts.weekday,
                             if (dayItems == null) "Loading…" else detailsDayCountLine(items),
@@ -4973,10 +5509,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 // ORG-2 (#1568): the album opened from "In albums". A deleted
                 // album leaves the stack; a snapshot being recomputed shows busy.
                 if (listAlbums.none { it.uid == layer.uid }) {
-                    LaunchedEffect(layer) { detailsLayers = detailsLayers.filterNot { it == layer } }
+                    LaunchedEffect(layer) { endDetailsLayer(layer) }
                 } else {
-                    val entry = currentListAlbums.firstOrNull { it.uid == layer.uid }
-                    val items = entry?.shown.orEmpty()
+                    val entry = rememberLastLoaded(hiddenKeys,
+                        currentListAlbums.firstOrNull { it.uid == layer.uid })
+                    val items = rememberSteadyPageItems(hiddenKeys, entry?.shown).orEmpty()
                     val gridState = rememberLazyGridState()
                     AtlasPhoneThemeLayer(phoneDark, darkBars = barsDark) {
                         Column(Modifier.fillMaxSize().background(DeepBg)
@@ -4986,7 +5523,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 title = entry?.title ?: listAlbums.first { it.uid == layer.uid }.title,
                                 subtitle = if (entry == null) "Loading…"
                                     else albumCountWords(entry.photoCount, entry.videoCount),
-                                onBack = { detailsLayers = detailsLayers.popDetailsLayer() },
+                                headline = AtlasHeadline.Page,
+                                onBack = { popDetailsLayerNow() },
                                 backDescription = "Back")
                             AtlasFeatureGrid(
                                 items = items, state = gridState, busy = entry == null,
@@ -4998,8 +5536,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
             is DetailsLayer.Folder -> {
                 val folder = layer.route
-                val folderSelection = rememberAsyncRoutedAlbumSelection(sorted, folder)
-                val loaded = folderSelection?.selected
+                val folderSelection = rememberAsyncRoutedAlbumSelection(detailsSorted, folder)
+                val loaded = rememberSteadyPageItems(hiddenKeys, folderSelection?.selected)
                 val items = loaded.orEmpty()
                 val gridState = rememberLazyGridState()
                 // An album page follows the phone's theme, not the viewer's dark.
@@ -5012,7 +5550,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             subtitle = if (loaded == null) "Loading…" else
                                 NumberFormat.getIntegerInstance().format(items.size) +
                                     (if (items.size == 1) " item" else " items"),
-                            onBack = { detailsLayers = detailsLayers.popDetailsLayer() },
+                            headline = AtlasHeadline.Page,
+                            onBack = { popDetailsLayerNow() },
                             backDescription = "Back")
                         AtlasFeatureGrid(
                             items = items, state = gridState, busy = loaded == null,
@@ -5022,6 +5561,25 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 }
             }
         }
+    }
+    fun scaffoldTipBlocked(): Boolean =
+        confirmNamesExport || pendingNamesImport != null ||
+            addToAlbumOpen || newAlbumOpen || renameAlbumOpen || batchOperating ||
+            albumPicker != null || hideAlbumsOpen || storiesOpen || photoDnaOpen ||
+            insightsOpen || collectionsLandingOpen || visualIndexOpen ||
+            provenanceDetailsOpen || peopleNumbersOpen || peopleReviewOpen ||
+            hiddenPeopleOpen || needsSplittingOpen || hiddenNeedsSplittingOpen ||
+            trashPreflightPending || aiEditSourceUri != null || swapPersonSourceUri != null
+    // The hosts read these from a long-lived flow, so plain values computed in this
+    // composition would be frozen at the first one (an empty library): read them as state.
+    val tipAccess by rememberUpdatedState(access)
+    val tipHasPictures by rememberUpdatedState(visible.isNotEmpty())
+    val tipCurrentUri by rememberUpdatedState(currentUri)
+    fun viewerTipCandidates(): List<GestureTips.Kind> = when {
+        settingsOpen || statusOpen || !tipAccess || busy || error != null -> emptyList()
+        viewerUri != null && viewerItems != null ->
+            viewerTipKinds(viewerItems?.firstOrNull { it.uri == (viewerFocusedUri ?: viewerUri) }?.isVideo)
+        else -> emptyList()
     }
     val renderViewer: @Composable () -> Unit = {
     if (contextItems != null && currentUri != null) {
@@ -5062,6 +5620,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             onFileRenamed = { _, _ -> vm.refresh() },
             sameSpot = viewerSameSpot,
             albums = viewerAlbums,
+            onGesturePerformed = ::completeGesture,
+            tipOverlay = { slotModifier ->
+                GestureTipHost(
+                    tipSession,
+                    candidates = { viewerTipCandidates() }, blocked = { scaffoldTipBlocked() },
+                    messages = remember { SelectionResultMessages() }, modifier = slotModifier
+                )
+            },
             // Trash went through Android's own consent dialog; only RESULT_OK lands here.
             // Drop the photo from this viewer and show its neighbour, like Samsung does.
             onTrashed = { gone ->
@@ -5079,6 +5645,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     }
                 }
                 vm.refresh()
+                showTrashedWithUndo(listOf(gone.uri), inViewer = viewerUri != null,
+                    text = "Moved to Trash")
             },
             onAiEdit = { photo -> openAiEdit(photo) },
             onHideToggle = { photo ->
@@ -5106,6 +5674,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             },
             swapPerson = viewerSwapPerson,
             rotationPlayback = vm.rotation.playback,
+            restoredDetailsOpen = viewerDetailsOpen,
+            onDetailsOpenChanged = {
+                viewerDetailsOpen = it
+                retainDetailsNow()
+            },
             // VIDEO-AUTO (#1652): Settings → "Play videos automatically".
             videoAutoplay = viewerVideoAutoplay,
             // EDIT-4 (#634): Atlas Editor saved a copy or changed this photo.
@@ -5168,8 +5741,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     similarStep = FindSimilarStep.Results
                     atlasScope.launch { similarSession.search(FindSimilarReference(record, frameMs)) }
                 },
-            videoStartPositions = similarResults?.takeIf { contextItems === it.records }
-                ?.startPositions.orEmpty(),
+            videoStartPositions = (similarResults?.takeIf { contextItems === it.records }
+                ?.startPositions ?: sceneResults?.takeIf { tab == 3 }?.startPositions).orEmpty(),
             // #553: People in swipe-up Details; a tap opens that person.
             // Back-nav fix (owner report 12-10): the person opens ABOVE this
             // viewer (detailsLayers), so Back returns to this photo, not Collections.
@@ -5217,16 +5790,22 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         // a layer above this viewer, which stays mounted with its Details state.
         val layers = detailsLayers
         if (layers.isNotEmpty()) {
-            val authorized = readGalleryMediaGrant(context) == grants &&
-                vm.publishedInventory.value.epoch == viewerAccessEpoch &&
-                vm.publishedInventory.value.showable(grants)
-            if (!authorized) {
-                LaunchedEffect(layers, grants) { detailsLayers = emptyList() }
+            if (!detailsLayerAllowed()) {
+                LaunchedEffect(layers, grants) {
+                    detailsLayers = emptyList()
+                    nestedDetailsOpen = emptyMap()
+                    vm.rotation.clearDetailsLayers()
+                }
             } else {
                 // Registered after the viewer below and BEFORE the layers, so
                 // a layer's own Back (a viewer's Details, a person page's
                 // selection) still wins while it is active.
-                BackHandler { detailsLayers = detailsLayers.popDetailsLayer() }
+                BackHandler {
+                    popDetailsLayerNow()
+                }
+                val top = layers.last()
+                if (endedDetailsLayers.any { it === top })
+                    LaunchedEffect(top) { endDetailsLayer(top) }
                 val barsDark = layers.detailsBarsDark(phoneDark)
                 layers.forEachIndexed { index, layer ->
                     key(index, layer.stableKey) {
@@ -5356,9 +5935,19 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     hiddenNeedsSplittingOpen = false
                 },
                 onClose = {
-                    val origin = faceOrigin
+                    // The visible list while this route is open is face *results*,
+                    // never the browsing list that held the starting photo (#1935).
+                    // Reconcile by URI with that live browsing source, only while
+                    // its grant, publication and projections are current.
+                    val returnTo = resolveFaceOriginReturn(
+                        faceOrigin, scopedVisible, hiddenKeys,
+                        authorized = currentCoverSourceOrNull() != null &&
+                            galleryAccessCurrent() &&
+                            !sortPending && !albumSelectionPending && !scopedPending &&
+                            !personAlbumPending
+                    )
                     closeFaceSearch()
-                    if (origin != null && origin.first === visible) openViewer(origin.first, origin.second)
+                    if (returnTo != null) openViewer(returnTo.first, returnTo.second)
                 },
                 facetPeople = people,
                 onSearchWholeLibrary = { leaveFaceResults(); tab = 3 }
@@ -5404,18 +5993,33 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     LaunchedEffect(batchSelection == null) { if (batchSelection == null) addToAlbumOpen = false }
     if (newAlbumOpen) {
+        // ORG-LIVE (#1788) frame 02: the one New album sheet with the kind choice.
         @Composable fun NewAlbumRoute() {
-            AlbumNameSheet(
-                title = "New album", initial = "", confirmLabel = "Create",
-                existing = listAlbums.map { it.collection }, renaming = null,
-                onConfirm = { name ->
+            NewAlbumSheet(
+                existing = listAlbums.map { it.collection },
+                onCreateAlbum = { name ->
                     newAlbumOpen = false
                     albumActions.create(name, { emptyList() })
+                },
+                onChooseRules = { name ->
+                    newAlbumOpen = false
+                    livingRuleSheet = "new:$name"
                 },
                 onDismiss = { newAlbumOpen = false }
             )
         }
         NewAlbumRoute()
+    }
+    livingRuleSheet?.let { sheet ->
+        LivingRuleSheetHost(sheet, living, albumActions, discoveryHost, discovery,
+            onClose = { livingRuleSheet = null },
+            onOpenAlbum = { made ->
+                album = collectionRoutePath(made.uid)
+                albumVolume = COLLECTION_ROUTE_VOLUME
+                albumSelectedFilter = AlbumMediaFilter.ALL
+                albumReturnToAlbums = true
+                tab = 0
+            })
     }
     val renaming = openListAlbum
     if (renameAlbumOpen && renaming != null) {
@@ -5492,6 +6096,30 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         hiddenNeedsSplittingOpen = false
     }
 
+    // Entering Pictures is a user-visible navigation, not a composition pass.
+    // Not keyed on viewerUri: closing a photo returns to the same Pictures page, not a new entry.
+    LaunchedEffect(tab, settingsOpen, albumRoute) {
+        if (tab == 0 && !settingsOpen && viewerUri == null &&
+            albumRoute == null && access && media.isNotEmpty()) {
+            tipSession.entries++
+        }
+    }
+    // Rotate eligible candidates rather than permanently hiding other documented
+    // gestures behind the first one. The local store still enforces one per session
+    // and excludes both completed and previously shown gestures.
+    // Local functions, not lambda values: a lambda capturing this many states is memoized
+    // inline, and AtlasApp is already at the JVM 64 KB method limit (TIPS-1 #1650).
+    // Pictures and Albums only: the photo viewer and Clean up mount their own hosts above themselves.
+    fun scaffoldTipCandidates(): List<GestureTips.Kind> = when {
+        settingsOpen || statusOpen || !tipAccess || busy || error != null -> emptyList()
+        tipCurrentUri != null || viewerUri != null || declutterFolder != null -> emptyList()
+        // ALBUM_REORDER stays reference-only: dragging has no button twin yet (brief rev 2 item 3).
+        tab == 0 && batchSelection != null -> listOf(
+            GestureTips.Kind.RANGE_SELECT, GestureTips.Kind.DAY_SELECT)
+        tab == 0 && tipHasPictures && tipSession.entries >= 3 -> listOf(
+            GestureTips.Kind.GRID_SIZE, GestureTips.Kind.ORIGINAL_PROPORTIONS)
+        else -> emptyList()
+    }
     Box(Modifier.fillMaxSize()) {
     if (currentUri == null || returnAuthorized) {
     CompositionLocalProvider(LocalMeasuredViewerReturn provides preparation) {
@@ -5511,8 +6139,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         // above the system navigation bar when neither is shown.
         snackbarHost = {
             Column {
-                SelectionResultSnackbarHost(selectionResults,
-                    onRetryLocation = { retryLocationChoice = true })
+                GestureTipHost(
+                    tipSession,
+                    candidates = { scaffoldTipCandidates() }, blocked = { scaffoldTipBlocked() },
+                    messages = selectionResults, onRetryLocation = { retryLocationChoice = true }
+                )
                 HiddenUndoSnackbarHost(hiddenResults)
             }
         },
@@ -5641,7 +6272,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         SelectionMoreAction("Hide", "atlas-selection-hide") { hideBatch() }
                     )
                 )
-            } else {
+            } else if (!(trashOpen && trashOwnBar && tab == 1)) {
+                // TRASH-1 (#1188): Trash's own Restore / Delete forever bar (selection, preview) takes the slab's place.
                 AtlasGalleryNavigation(
                 // NAV-1: the place the shown entry belongs to (a Collections
                 // album lights Collections, not Pictures).
@@ -5657,31 +6289,48 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     UsageRecorder.count(UsageAction.A15)
                     if (destination == AtlasDestination.PEOPLE) peopleTabStartNs = entryNs
                     if (destination == AtlasDestination.SEARCH) searchTabStartNs = entryNs
-                    // NAV-1: a slab tap starts over at that place's root.
-                    vm.resetNav()
-                    // The slab opens the L5 landing, not the Albums category.
-                    collectionsLandingOpen = destination == AtlasDestination.ALBUMS
-                    tab = when (destination) {
-                        AtlasDestination.PHOTOS -> 0
-                        AtlasDestination.ALBUMS -> 1
-                        AtlasDestination.PEOPLE -> 2
-                        AtlasDestination.SEARCH -> 3
+                    // HABIT-1: re-tapping Pictures keeps an album open and moves the
+                    // active grid to its first item; other destinations still navigate.
+                    // The selected place decides (slabTab): a Collections album also
+                    // has tab 0, and Pictures from there must navigate to Pictures.
+                    if (destination == AtlasDestination.PHOTOS && navigation.state.slabTab == 0 &&
+                        !statusOpen && !settingsOpen && !storiesOpen &&
+                        !photoDnaOpen && !hideAlbumsOpen && !hiddenOpen && !trashOpen &&
+                        personFilter == null && nativePersonAlbum == null && !hiddenPeopleOpen &&
+                        !needsSplittingOpen && !hiddenNeedsSplittingOpen) {
+                        atlasScope.launch {
+                            scrollPicturesToTop(context, originalProportions, ratioListState,
+                                timelineEnabled, timelineGridState, photosGridState)
+                        }
+                    } else {
+                        // NAV-1: a slab tap starts over at that place's root.
+                        vm.resetNav()
+                        // The slab opens the L5 landing, not the Albums category.
+                        collectionsLandingOpen = destination == AtlasDestination.ALBUMS
+                        tab = when (destination) {
+                            AtlasDestination.PHOTOS -> 0
+                            AtlasDestination.ALBUMS -> 1
+                            AtlasDestination.PEOPLE -> 2
+                            AtlasDestination.SEARCH -> 3
+                        }
+                        statusOpen = false
+                        settingsOpen = false
+                        storiesOpen = false
+                        storyPlayback.position = null
+                        photoDnaOpen = false
+                        hideAlbumsOpen = false
+                        hiddenOpen = false
+                        trashOpen = false
+                        trashOwnBar = false
+                        personFilter = null
+                        nativePersonAlbum = null
+                        hiddenPeopleOpen = false
+                        needsSplittingOpen = false
+                        hiddenNeedsSplittingOpen = false
+                        album = null
+                        albumVolume = null
+                        albumReturnToAlbums = false
                     }
-                    statusOpen = false
-                    settingsOpen = false
-                    storiesOpen = false
-                    storyPlayback.position = null
-                    photoDnaOpen = false
-                    hideAlbumsOpen = false
-                    hiddenOpen = false
-                    personFilter = null
-                    nativePersonAlbum = null
-                    hiddenPeopleOpen = false
-                    needsSplittingOpen = false
-                    hiddenNeedsSplittingOpen = false
-                    album = null
-                    albumVolume = null
-                    albumReturnToAlbums = false
                 }
                 )
             }
@@ -5737,7 +6386,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     pendingViewerReturn = mediaIndex?.let { index ->
                         visible.getOrNull(index)?.let { item ->
                             PendingViewerReturn(visible, item.uri, 0,
-                                publishedGallery.epoch)
+                                grants, viewerReturnScope)
                         }
                     }
                     originalProportions = false
@@ -5754,7 +6403,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         publishedGallery.epoch)
                     pendingViewerReturn = uri?.let {
                         PendingViewerReturn(visible, it, 0,
-                            publishedGallery.epoch)
+                            grants, viewerReturnScope)
                     }
                     timelineEnabled = false
                 } else {
@@ -5764,7 +6413,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     val index = photosGridState.firstVisibleItemIndex
                     pendingViewerReturn = visible.getOrNull(index)?.let {
                         PendingViewerReturn(visible, it.uri, 0,
-                            publishedGallery.epoch)
+                            grants, viewerReturnScope)
                     }
                     timelineEnabled = true
                 }
@@ -5807,7 +6456,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             pendingRatioAnchor = null
                             pendingRatioReturn = null
                             pendingViewerReturn = focusUri?.let {
-                                PendingViewerReturn(visible, it, 0, publishedGallery.epoch)
+                                PendingViewerReturn(visible, it, 0, grants, viewerReturnScope)
                             }
                         }
                         picturesViewSquare = move.density
@@ -5856,6 +6505,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     !it.relativePath.startsWith(INSIGHTS_ROUTE_PREFIX) && it.relativePath.endsWith('/')
             }?.let { AlbumBucketKey(it.volumeName, it.relativePath) }
             val renameFolderAvailability = rememberFolderRenameAvailability(renameFolderKey, hiddenKeys, publishedGallery.epoch)
+            val canDeleteFolder = rememberFolderTrashOffer(renameFolderKey, hiddenKeys, publishedGallery.epoch)
             val galleryHeader: @Composable () -> Unit = {
                 AtlasGalleryHeader(
                     title = when {
@@ -5872,10 +6522,16 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         tab == 3 -> "Search"
                         else -> "Pictures"
                     },
+                    // EDITORIAL-0B (#2044): places, albums, people and Settings take
+                    // the 52 sp headline; Library status and insights are sub-screens.
+                    headline = if (statusOpen || insightsOpen) AtlasHeadline.Sub else AtlasHeadline.Page,
                     // Album detail swaps only the final count wording: Settings still
                     // hides the subtitle and pending sort/filter still say so.
                     subtitle = if (photosControls && !settingsOpen && !statusOpen) {
-                        if (openListAlbum != null && !sortPending && !albumSelectionPending)
+                        if (openListAlbum?.living != null && !sortPending)
+                            // ORG-LIVE: "Living album · 38 photos"; the added line sits in the rule block.
+                            livingAlbumSubtitle(openListAlbum)
+                        else if (openListAlbum != null && !sortPending && !albumSelectionPending)
                             // C1/C5: count in words, then one quiet note for members not on this phone.
                             listOfNotNull(albumDetailCount,
                                 albumNotHereLine(openListAlbum.notHere)).joinToString(". ")
@@ -5900,8 +6556,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         else -> "All albums"
                     },
                     onOpenLibraryStatus = if (statusOpen || settingsOpen) null else ({ settingsOpen = true }),
-                    menuItems = if (photosControls && !settingsOpen && !statusOpen && openListAlbum != null) listOf(
+                    menuItems = if (photosControls && !settingsOpen && !statusOpen && openListAlbum != null) listOf<AtlasHeaderMenuItem>(
                         // C2: Select, Rename album, Delete album (photos stay on the phone; Undo, no dialog).
+                        // ORG-LIVE: a living album adds Edit rules first.
+                    ) + (if (openListAlbum.living != null) listOf(AtlasHeaderMenuItem("Edit rules",
+                        "atlas-living-edit-rules", onClick = { livingRuleSheet = "edit:" + openListAlbum.uid }))
+                        else emptyList()) + listOf(
                         AtlasHeaderMenuItem("Select", "atlas-list-album-select", onClick = {
                             if (visible.isNotEmpty() && !batchOperating) {
                                 selectionPersonOpening = null
@@ -5939,7 +6599,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             openEmptyFolder?.let { emptyFolders.delete(it.key) }
                             closeAlbumRoute()
                             selectionResults.show("Folder deleted")
-                        }
+                        },
+                        canDeleteFolder = canDeleteFolder,
+                        onDeleteFolder = { renameFolderKey?.let(deleteFolder) }
                     ) else emptyList(),
                     actions = {
                         // ONE-2 (#1210): one icon opens the one View sheet.
@@ -5975,7 +6637,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     },
                     // SORT-UI #1797: sort is the order line under the title, not a sheet.
                     orderLine = if (photosControls && !settingsOpen) ({
-                        PhotosOrderLine(
+                        val livingAlbum = openListAlbum?.takeIf { it.living != null }
+                        if (livingAlbum != null) Column {
+                            // ORG-LIVE frames 06-17: the rule under the title, then the order line.
+                            LivingAlbumRuleBlock(livingAlbum, livingNameOf,
+                                onEditRules = { livingRuleSheet = "edit:" + livingAlbum.uid },
+                                onRetry = living.retry)
+                            PhotosOrderLine(
+                                sort = sort, onSort = { updatePicturesSort(it) }, onShuffle = { randomSeed++ })
+                        } else PhotosOrderLine(
                             sort = sort, onSort = { updatePicturesSort(it) }, onShuffle = { randomSeed++ })
                     }) else null
                 )
@@ -6009,7 +6679,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             }
                         }
                     )
-                } else galleryHeader()
+                // EDITORIAL-0B (#2044): above the original-proportion rows the
+                // headline folds while the rows are scrolled.
+                } else AtlasFoldWhenScrolled(
+                    if (photosControls && originalProportions) ratioListState else null, galleryHeader)
             }
             if (!access && !settingsOpen && !statusOpen &&
                 !(tab == 1 && collectionsLandingOpen && personFilter == null &&
@@ -6042,6 +6715,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             }
                         )
                     }
+                    settingsOpen && gesturesOpen -> {
+                        AtlasGesturesScreen(
+                            onBack = { gesturesOpen = false },
+                            onResetTips = { tipSession.tips.resetShown() }
+                        )
+                    }
                     settingsOpen -> {
                         val visualStatus = discovery.status?.visual
                         var usageVersion by remember { mutableIntStateOf(0) }
@@ -6054,6 +6733,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         val manualUi = discovery.status?.ui
                         val manualLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
                         AtlasSettingsScreen(
+                            onShowGestureHelp = { gesturesOpen = true },
                             onLibraryInsights = { insightsOpen = true },
                             scanPhase = manualUi?.phase,
                             scanStatusNote = manualUi?.statusNote,
@@ -6113,6 +6793,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     ?: UsageExportFile.Result.NOTHING_RECORDED
                             },
                             onClearUsage = { usageLog?.clear(); usageVersion++ },
+                            usageSharing = nl.atlas.gallery.usageupload.UsageSharing.forApp(context),
                             onReadDiagnostics = {
                                 captureAtlasDiagnostics(context, media, grants,
                                     discovery.status, discoveryHost, searchGrant)
@@ -6148,20 +6829,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 }
                             },
                             onRunSpeedTest = { progress, stop ->
-                                val diagnostics = runCatching {
-                                    captureAtlasDiagnostics(context, media, grants,
-                                        discovery.status, discoveryHost, searchGrant)
-                                }.getOrNull()
-                                val attempts = diagnostics?.lineSequence()
-                                    ?.firstOrNull { it.startsWith("Background people attempts: ") }
-                                    ?.substringAfter(": ")?.toIntOrNull()
                                 val report = SpeedTestRunner(context.applicationContext, media,
-                                    { latestSearchGrant.value }, discoveryHost,
-                                    peopleWorkAttempts = attempts)
-                                    .run(progress, stop)
-                                // Diagnostics as they stand after the run (People may have
-                                // become ready or restaged meanwhile). If that capture fails,
-                                // keep its whole record and say the block is the start copy.
+                                    { latestSearchGrant.value }, discoveryHost).run(progress, stop)
+                                // Capture once, after the test. Hashing the model and counting the
+                                // catalogue up front delays the on-screen gestures and warms caches.
                                 val after = runCatching {
                                     captureAtlasDiagnostics(context, latestMedia.value,
                                         latestGrants.value, latestDiscoveryStatus.value,
@@ -6171,8 +6842,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     append("Diagnostics after the run failed:\n")
                                     append(after.exceptionOrNull()?.stackTraceToString()?.trimEnd())
                                     append('\n')
-                                    append(if (diagnostics != null) "Diagnostics from the start of the run:\n" +
-                                        diagnostics else "Diagnostics from the start of the run: unavailable")
                                 }
                                 report + "\n" + block
                             },
@@ -6263,6 +6932,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             key(CatalogSourceKey(visible)) {
                                 AtlasRatioGallery(
                                     items = visible,
+                                    relativeDayRevision = relativeDayRevision,
                                     aspectRatioOf = { it.displayAspectRatioOrNull() },
                                     onOpen = { openViewer(visible, it.uri) },
                                     state = ratioListState,
@@ -6298,13 +6968,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             pendingSelectionRestore = null
                                             pendingViewerReturn = request.focal?.let {
                                                 PendingViewerReturn(visible, it.mediaKey, 0,
-                                                    publishedGallery.epoch)
+                                                    grants, viewerReturnScope)
                                             }
                                             timelineEntryDensity =
                                                 request.destination?.squareDensityOrNull()
                                                     ?: if (ratioReturnToTimeline) GridDensity.SMALL
                                                     else GridDensity.LARGE
                                             timelineEnabled = ratioReturnToTimeline
+                                            completeGesture(GestureTips.Kind.GRID_SIZE)
                                             originalProportions = false
                                         }
                                     },
@@ -6366,6 +7037,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 MediaSortKey.FILE_NAME, MediaSortKey.RANDOM -> TimelineSort.RANDOM
             },
                                     gridState = timelineGridState,
+                                    relativeDayRevision = relativeDayRevision,
                                     onOpen = { openViewer(visible, it.uri) },
                                     viewKey = "photos",
                                     mediaSort = sort,
@@ -6431,6 +7103,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                                 it.itemIndex to it.mediaKey
                                             }
                                             ratioReturnToTimeline = true
+                                            completeGesture(GestureTips.Kind.ORIGINAL_PROPORTIONS)
                                             ratioDayStop = dayStop
                                             originalProportions = true
                                         }
@@ -6452,6 +7125,24 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                                     publishedGallery.epoch, true)) {
                                                 batchSelection = selection.replaced(uris)
                                             }
+                                        }
+                                    },
+                                    onRangeDragSelection = { dragUris ->
+                                        val accepted = batchSelection
+                                        if (!batchOperating && galleryAccessCurrent() &&
+                                            accepted != null &&
+                                            accepted.isCurrentFor(visible, publishedGallery.epoch, true) &&
+                                            accepted.uris == dragUris) {
+                                            completeGesture(GestureTips.Kind.RANGE_SELECT)
+                                        }
+                                    },
+                                    onSquareResizePerformed = { completeGesture(GestureTips.Kind.GRID_SIZE) },
+                                    onDayGroupSelection = {
+                                        val accepted = batchSelection
+                                        if (!batchOperating && galleryAccessCurrent() &&
+                                            accepted != null &&
+                                            accepted.isCurrentFor(visible, publishedGallery.epoch, true)) {
+                                            completeGesture(GestureTips.Kind.DAY_SELECT)
                                         }
                                     },
                                     onMediaToggle = { media ->
@@ -6487,6 +7178,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                                 it.itemIndex to it.mediaKey
                                             }
                                             ratioReturnToTimeline = false
+                                            completeGesture(GestureTips.Kind.ORIGINAL_PROPORTIONS)
                                             originalProportions = true
                                         }
                                     },
@@ -6537,6 +7229,21 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         } else {
                             perfA1PhotosContent() // Hosts without an Activity witness
                         }
+                    }
+                    tab == 1 && trashOpen && trashSupported -> {
+                        TrashScreen(
+                            onClose = { trashOpen = false; trashOwnBar = false },
+                            onOwnBarChange = { trashOwnBar = it },
+                            onChanged = { vm.refresh() },
+                            onChooseMore = { permissionLauncher.launch(necessaryPermissions()) },
+                            refreshSignal = grants,
+                            tileRenderer = { item, modifier ->
+                                MediaPreview(item.asPreviewRecord(), modifier, ContentScale.Crop, 256)
+                            },
+                            previewRenderer = { item, modifier ->
+                                MediaPreview(item.asPreviewRecord(), modifier, ContentScale.Fit, 1600)
+                            }
+                        )
                     }
                     tab == 1 && hiddenOpen -> {
                         HiddenMediaScreen(
@@ -6631,6 +7338,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         )
                     }
                     tab == 1 && collectionsLandingOpen -> {
+                        ResultsGiveWayToTheirRows(selectionResults, hiddenResults)
                         val renderedPeople = people
                         val renderedPublication = publishedGallery
                         val renderedGrant = grants
@@ -6639,8 +7347,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         val reviewedRows = currentReviewedPeopleCollectionRowsOrNull(
                             collectionCards?.projection, media, renderedPeople,
                             collectionsGrant, renderedHidden)
-                        val nativeRows = discoveryHost.displayedNativeCollectionsRows(
-                            nativeProjection, roster, collectionsGrant, renderedHidden)
+                        // PEOPLE-OPEN-1 (#1805): a busy library restages faces under a
+                        // new epoch on every publication; keep the named people's rows.
+                        val nativeRows = peopleDisplay.landing(
+                            discoveryHost.displayedNativeCollectionsRows(
+                                nativeProjection, roster, collectionsGrant, renderedHidden),
+                            previousFrame, shownRoster)
                         val refuse: (String) -> Unit = { reason ->
                             Log.w("AtlasCollections", "Collections member open refused: $reason")
                         }
@@ -6706,9 +7418,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 onOpen = {
                                     if (actionCurrent() &&
                                         collectionsActionCheck("nativeMemberPresent",
-                                            discoveryHost.displayedNativeCollectionsRows(
-                                                nativeProjection, roster, collectionsGrant,
-                                                latestHiddenAlbums.value)?.any { it.person == row.person } == true,
+                                            peopleDisplay.landing(
+                                                discoveryHost.displayedNativeCollectionsRows(
+                                                    nativeProjection, roster, collectionsGrant,
+                                                    latestHiddenAlbums.value),
+                                                previousFrame, shownRoster
+                                            )?.any { it.person == row.person } == true,
                                             refuse)) {
                                         nativePersonAlbum = NativePersonAlbumRequest(row.person, row.name)
                                         tab = 2
@@ -6769,6 +7484,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             onHideAlbums = { hideAlbumsOpen = true },
                             hiddenCount = hiddenKeys?.let { allMedia.size - media.size },
                             onOpenHidden = { hiddenOpen = true },
+                            onOpenTrash = if (trashSupported) ({ trashOpen = true }) else null,
                             onRetry = {
                                 if (collectionsGrant == null) requestScopedRefresh(grants)
                                 else albumRetryEpoch++
@@ -6783,6 +7499,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         }
                     }
                     tab == 1 -> Column(Modifier.fillMaxSize()) {
+                        ResultsGiveWayToTheirRows(selectionResults, hiddenResults)
                         AtlasCollectionsSections(AtlasCollectionsSection.ALBUMS, onSelectCollectionsSection)
                         // #1855: empty folders have no photos or videos, so only All lists them.
                         val albums = if (albumMediaFilter == AlbumMediaFilter.ALL)
@@ -6801,6 +7518,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 persistAlbumSort(choice)
                             },
                             onReorderAlbums = { reordered ->
+                                completeGesture(GestureTips.Kind.ALBUM_REORDER)
                                 // A drag in any sort switches to Custom, like Samsung.
                                 albumCustomOrder = customAlbumOrder(reordered)
                                 persistAlbumCustomOrder(albumCustomOrder)
@@ -6813,6 +7531,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             onOpenHideAlbums = { hideAlbumsOpen = true },
                             onOpenHidden = { hiddenOpen = true },
                             hiddenCount = hiddenKeys?.let { allMedia.size - media.size },
+                            onOpenTrash = if (trashSupported) ({ trashOpen = true }) else null,
                             onSearchWholeLibrary = { vm.jumpNav(); tab = 3 },
                             onOpenAlbum = { route ->
                                 album = route.relativePath
@@ -6871,7 +7590,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             },
                             onNewAlbum = { newAlbumOpen = true },
                             onNewFolder = if (Build.VERSION.SDK_INT >= 30) ({ newFolderOpen = true }) else null,
-                            columnsMinSize = albumsHomeColumnsMinSize()
+                            columnsMinSize = albumsHomeColumnsMinSize(),
+                            tileDensity = nl.atlas.gallery.featurealbums.rememberAlbumsTileDensity()
                         )
                     }
                     tab == 3 -> {
@@ -6906,6 +7626,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             currentPermissionEpoch = searchGrant,
                             hasResults = searchActive && !searched.isNullOrEmpty(),
                             onOpenLibraryStatus = { settingsOpen = true },
+                            onSaveAsLivingAlbum = livingSaveAction(searchFacets) { livingRuleSheet = it },
                             onFiltersChange = filters@{ incoming ->
                                 val addedNative = incoming.nativePersonKeys - searchFacets.nativePersonKeys
                                 if (addedNative.isNotEmpty()) {
@@ -6924,6 +7645,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     latestPeopleGeneration.value)
                             },
                             onSubmittedQuery = { term ->
+                                sceneSubmits++
                                 searchSession = searchSession.submit(
                                     term,
                                     currentSearchSession?.photoScopeEpoch,
@@ -6987,6 +7709,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             personEntryStartNs = android.os.SystemClock.elapsedRealtimeNanos()
                             personFilter = selectedPerson
                         }
+                        if (searchActive) sceneHost.Panel(
+                            granted = searchGrant != null, epoch = publishedGallery.epoch,
+                            indexProgress = discovery.status?.visual?.let { v ->
+                                val done = v.done; val total = v.total
+                                if (done != null && total != null && done < total) done to total else null
+                            },
+                            onOpenLibraryStatus = { settingsOpen = true })
                         if (searchActive && visible.isNotEmpty() && !busy &&
                             !searchPending && !scopedPending) {
                             OutlinedButton(
@@ -7014,6 +7743,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             state = searchGridState,
                             busy = busy || sortPending || searchPending || scopedPending,
                             onOpen = { openViewer(visible, it.uri) },
+                            // NLS-3C feedback: tiles marked as "doesn't fit".
+                            selectedMediaUris = (sceneHost.feedback as? SceneFeedbackUi.Marking)?.marked,
+                            onMediaToggle = if (sceneHost.feedback is SceneFeedbackUi.Marking)
+                                ({ sceneHost.toggleMark(it.uri) }) else null,
                             viewKey = "search",
                             catalogueEpoch = publishedGallery.epoch,
                             // Pinch-only, as on Samsung's grids: no View as row.
@@ -7030,16 +7763,18 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         // inventory. The async cover projection is the sole 150k scan;
                         // Compose never builds an all-media lookup here.
                         val peopleEpoch = publishedGallery.epoch.toString()
-                        val permittedCovers = rememberAsyncReviewedPeopleCards(
-                            media, people, peopleEpoch, active = true)
+                        val permittedCovers = collectionCards?.takeIf { collectionsGrant == peopleEpoch }
                         val nativeAlbum = nativePersonAlbum
                         if (peopleReviewOpen) {
-                            PeopleReviewRoute(discoveryHost, searchGrant,
-                                onClose = { peopleReviewOpen = false },
-                                scanState = discovery.status?.ui)
+                            CompositionLocalProvider(LocalReviewDisplay provides reviewDisplay) {
+                                PeopleReviewRoute(discoveryHost, searchGrant,
+                                    onClose = { peopleReviewOpen = false },
+                                    scanState = discovery.status?.ui)
+                            }
                         } else if (nativeAlbum != null) {
                             fun closeNativeAlbum() {
                                 nativePersonAlbum = null
+                                nativePersonReturn = null
                                 if (collectionsLandingOpen) tab = 1
                             }
                             PageBackHandler(pageMotion, enabled = true, preview = true) { closeNativeAlbum() }
@@ -7051,10 +7786,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 sorted = sorted,
                                 gridState = nativePersonGridState,
                                 catalogueEpoch = publishedGallery.epoch,
+                                returnTarget = nativePersonReturn.takeIf { viewerUri == null },
+                                onReturnApplied = { if (nativePersonReturn === it) nativePersonReturn = null },
                                 selectionRotationState = vm.pendingPersonSelectionRotationState,
                                 onBack = ::closeNativeAlbum,
                                 onOpen = { items, record -> openViewer(items, record.uri) },
                                 facetPeople = people,
+                                onSaveAsLivingAlbum = { livingRuleSheet = it },
                                 onSearchWholeLibrary = { vm.jumpNav(); nativePersonAlbum = null; tab = 3 },
                                 // #551: a merge or first name follows the surviving person.
                                 onRetarget = { nativePersonAlbum = it },
@@ -7148,7 +7886,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 onSearchWholeLibrary = { vm.jumpNav(); hiddenPeopleOpen = false; tab = 3 },
                                 onOpenNeedsSplitting = { hiddenNeedsSplittingOpen = true }
                             )
-                        } else if (people.isNotEmpty() && permittedCovers == null) {
+                        } else if (people.isNotEmpty() && permittedCovers == null && shownRoster == null) {
                             Text("Matching your reviewed People to accessible photos…",
                                 Modifier.padding(24.dp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -7200,13 +7938,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             val currentImportedRows = currentReviewedPeopleCollectionRowsOrNull(
                                 collectionCards?.projection, media, people,
                                 collectionsGrant, hiddenAlbums)
-                            val currentNativeRows = discoveryHost.displayedNativeCollectionsRows(
-                                nativeProjection, roster, collectionsGrant, hiddenAlbums)
                             PeopleHomeScreen(
+                                tileDensity = nl.atlas.gallery.featurepeopleui.rememberPeopleTileDensity(),
+                                compactCover = { photo, coverModifier ->
+                                    MediaPreview(photo, coverModifier, ContentScale.Crop, 400)
+                                },
                                 importedPhotoRows = currentImportedRows.orEmpty()
                                     .associate { it.personId to it.photos },
-                                nativePhotoRows = currentNativeRows.orEmpty()
-                                    .associate { it.person to it.photos },
+                                nativePhotoRows = shownStrips,
                                 photoPreview = { photo, previewModifier ->
                                     MediaPreview(photo, previewModifier, ContentScale.Fit, 400)
                                 },
@@ -7230,7 +7969,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 },
                                 // The host's own single-use face epoch, never the gallery
                                 // refresh: a refresh is not face discovery.
-                                currentPermissionEpoch = discovery.status?.displayEpoch,
+                                currentPermissionEpoch = shownRoster?.permissionEpoch ?: discovery.status?.displayEpoch,
                                 onStartDiscovery = discovery.onStart,
                                 onScanNow = discovery.onScanNow.takeIf { access },
                                 manualScanActive = discovery.status?.manualScanActive == true,
@@ -7243,9 +7982,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 // Native reviewed people (#434): the host's snapshot of
                                 // names that still hold a confirmed face, opened as a
                                 // grant-resolved person album.
-                                nativePeopleReview = discovery.status?.people,
-                                nativePeopleSourceGeneration =
-                                    discovery.status?.people?.sourceGeneration,
+                                nativePeopleReview = shownRoster,
+                                nativePeopleSourceGeneration = shownRoster?.sourceGeneration,
                                 onOpenNativePersonAlbum = { person ->
                                     if (peopleHiddenCurrent()) {
                                         discoveryHost.liveHomePeopleForHidden(discovery.status?.displayEpoch,

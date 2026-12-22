@@ -7,6 +7,8 @@ const root = 'app/src/main/java/nl/atlas/gallery/';
 const screen = readFileSync(root + 'DeclutterScreen.kt', 'utf8');
 const progress = readFileSync(root + 'DeclutterProgress.kt', 'utf8');
 const host = readFileSync(root + 'MainActivity.kt', 'utf8');
+// TIDY-1C (#944): the Declutter route body moved out of AtlasApp (JVM method-size limit).
+const route = readFileSync(root + 'DeclutterFilingFlow.kt', 'utf8');
 
 assert.match(screen, /fun decide\(discard: Boolean\)[\s\S]*?if \(!discard\) onKeep\?\.invoke\(media\)/,
   'only a Keep may be persisted, never a staged Trash choice');
@@ -21,8 +23,8 @@ assert.doesNotMatch(progress, /ContentResolver|createTrashRequest|\.delete\(/, '
 assert.match(progress, /"keeps\.v1\."/, 'versioned storage key');
 assert.match(host, /sourceDeclutterDeck\(frozenCatalog\)/, 'all sources use the source-order builder');
 assert.match(host, /declutterSourceFingerprint\(deck\)/, 'Keep scope follows frozen membership and order');
-assert.match(host, /atlas_declutter_keeps[\s\S]*?MODE_PRIVATE/, 'private on-device preferences');
-assert.match(host, /DeclutterTrashPreflight\.unchanged\(\s*context\.contentResolver, batch\)/,
+assert.match(route, /atlas_declutter_keeps[\s\S]*?MODE_PRIVATE/, 'private on-device preferences');
+assert.match(host, /DeclutterTrashPreflight\.unchanged\(\s*context\.contentResolver,\s*batch(?:\.map \{ it\.atFiledLocation\(filedAtStart\) \})?\)/,
   'pre-Trash re-query guard stays in the host');
 console.log('declutter resume contract ok');
 assert.match(screen, /All \$total items reviewed\./, 'completed source shows All items reviewed');

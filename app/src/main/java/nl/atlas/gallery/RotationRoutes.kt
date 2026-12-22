@@ -11,8 +11,10 @@ import nl.atlas.gallery.featuresearch.GrantScopedSearchSession
  * process death restores nothing beyond what it restored before. MainActivity
  * mirrors its route state in here after each composition and reads it back once,
  * when a recreated Activity builds its first composition. Every restore is gated
- * on the same media grant and publication epoch that opened the route, so a
- * changed grant or a refreshed library still closes it.
+ * on the same media grant that opened the route. KEEP-1 (#2181): a newer library on
+ * that grant keeps the viewer and its Details while the focused photo still exists
+ * ([detailsAccessHolds]); a changed grant closes it. Declutter still wants the exact
+ * publication.
  */
 internal class RotationRoutes {
     /** The open photo/video route: its list, the focused item, and what admitted it. */
@@ -34,6 +36,47 @@ internal class RotationRoutes {
 
     var viewer: ViewerRoute? = null
     var search: SearchRoute? = null
+
+    /**
+     * Activity-only Details overlays are children of one exact viewer route.
+     * The parent list is compared by identity, not by walking media records.
+     * Opening the same URI from another route is deliberately a different parent.
+     */
+    class DetailsRoute(
+        val parent: ViewerRoute,
+        val layers: List<DetailsLayer>,
+        val detailsOpen: Boolean,
+        val nestedDetailsOpen: Map<Int, Boolean> = emptyMap()
+    )
+
+    private var details: DetailsRoute? = null
+
+    fun captureDetailsLayers(
+        parent: ViewerRoute, layers: List<DetailsLayer>, detailsOpen: Boolean,
+        nestedDetailsOpen: Map<Int, Boolean> = emptyMap()
+    ) {
+        details = if (layers.isEmpty() && !detailsOpen) null
+            else DetailsRoute(parent, layers, detailsOpen,
+                nestedDetailsOpen.filter { (index, open) -> index in layers.indices && open && layers[index] is DetailsLayer.Photo })
+    }
+
+    fun clearDetailsLayers() {
+        details = null
+    }
+
+    /** Only the same retained viewer on its own grant may bring back overlays. */
+    fun restorableDetailsLayers(
+        grants: GalleryMediaGrant, epoch: Long, showable: Boolean,
+        inLibrary: (String) -> Boolean
+    ): DetailsRoute? {
+        val route = restorableViewer(grants, epoch, showable, inLibrary) ?: return null
+        return details?.takeIf { kept ->
+            val parent = kept.parent
+            parent.items === route.items && parent.focusedUri == route.focusedUri &&
+                parent.hidden == route.hidden && parent.grants == route.grants &&
+                parent.epoch == route.epoch
+        }
+    }
 
     /** The Search tab's own state (text, facets, recents), scoped to a grant and a People generation. */
     var searchSession: GrantScopedSearchSession? = null
@@ -57,12 +100,20 @@ internal class RotationRoutes {
         } == true
     val playback = ViewerRotationPlayback()
     val declutterReview = DeclutterReviewRetention()
+    /** TIDY-1C (#944): a deck Move awaiting Android's consent and the moves made from the deck. */
+    val declutterFiling = DeclutterFilingRetention()
 
-    /** The viewer to reopen, or null when its grant or publication is no longer the one it was opened on. */
-    fun restorableViewer(grants: GalleryMediaGrant, epoch: Long, showable: Boolean): ViewerRoute? =
+    /**
+     * The viewer to reopen, or null when its grant is no longer the one it was opened on.
+     * [inLibrary] is asked only after a library change: a photo that left it stays closed.
+     */
+    fun restorableViewer(
+        grants: GalleryMediaGrant, epoch: Long, showable: Boolean,
+        inLibrary: (String) -> Boolean
+    ): ViewerRoute? =
         viewer?.takeIf {
-            grants.hasAny && showable && it.grants == grants && it.epoch == epoch && epoch >= 0L &&
-                it.items.isNotEmpty()
+            detailsAccessHolds(it.grants, it.epoch, grants, epoch, showable) &&
+                it.items.isNotEmpty() && (it.epoch == epoch || inLibrary(it.focusedUri))
         }
 }
 

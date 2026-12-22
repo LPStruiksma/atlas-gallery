@@ -37,7 +37,12 @@ import nl.atlas.gallery.featureface.search.PersonMatchInputs
  * featureface branch. I supplies the trivial FaceScanIndexPort adapter after
  * both branches are integrated. ALL calls belong on one background IO worker.
  */
-data class IndexedMedia(val key: String, val revision: String)
+/**
+ * [contentSig] (#1765) is a digest of the content-oriented source fields only
+ * (no MediaStore generation), null when the provider metadata is incomplete.
+ * Equal signatures at a changed [revision] mean a metadata-only write.
+ */
+data class IndexedMedia(val key: String, val revision: String, val contentSig: String? = null)
 data class IndexedFaceBox(val left: Float, val top: Float, val right: Float, val bottom: Float) {
     init {
         require(listOf(left, top, right, bottom).all { it.isFinite() && it in 0f..1f })
@@ -115,6 +120,9 @@ data class IndexedFaceProgress(
     val pending: Int, val running: Int, val processed: Int,
     val failed: Int, val observations: Int
 )
+
+/** Counts of the last committed membership, including singletons. No vectors or identities. */
+internal data class PublishedPeopleCounts(val faces: Int, val clusters: Int, val namedFaces: Int)
 
 /** Grant-scoped review counters; never confirmed People identities. */
 data class IndexedFaceReviewCounts(
@@ -468,6 +476,10 @@ class FaceIndexStore(
         // current for it); NULL sorts last, after every dated row.
         if (!has("catalog", "taken_ms")) db.execSQL("ALTER TABLE catalog ADD COLUMN $TAKEN_MS_COLUMN")
         if (!has("stage", "taken_ms")) db.execSQL("ALTER TABLE stage ADD COLUMN $TAKEN_MS_COLUMN")
+        // #1765: additive and nullable. NULL = not verified yet (a pre-existing
+        // row); commitSnapshot fills it only when the old revision still matches.
+        if (!has("catalog", "content_sig")) db.execSQL("ALTER TABLE catalog ADD COLUMN content_sig TEXT")
+        if (!has("stage", "content_sig")) db.execSQL("ALTER TABLE stage ADD COLUMN content_sig TEXT")
         db.execSQL("""CREATE INDEX IF NOT EXISTS catalog_newest
             ON catalog(state, taken_ms DESC, media_key)""")
         check(has("catalog", "taken_ms") && has("stage", "taken_ms")) {
@@ -1200,6 +1212,10 @@ class FaceIndexStore(
             !media.key.contains("/storage/emulated/")) { "Media identity must not be a raw file path" }
         require(media.revision.isNotBlank() && media.revision.length <= 256 &&
             '\u0000' !in media.revision) { "Missing or invalid source revision" }
+        require(media.contentSig == null || (media.contentSig.isNotBlank() &&
+            media.contentSig.length <= 256 && '\u0000' !in media.contentSig)) {
+            "Invalid content signature"
+        }
     }
     private fun currentEpoch(db: SQLiteDatabase): String? =
         db.also { meteredStatements++ }.rawQuery("SELECT active_epoch FROM control WHERE singleton=1", null).use {
@@ -1332,14 +1348,17 @@ class FaceIndexStore(
             ).use { c -> check(c.moveToFirst()); c.getInt(0) }
             var totalCount = currentCount
             var consistent = validInput
-            if (consistent) {
+            // Compile once for the batch. Binding every column also handles undated rows
+            // without a ContentValues, SQL string and statement wrapper per photo.
+            if (consistent) db.compileStatement(
+                "INSERT OR IGNORE INTO stage(media_key,revision,content_sig,taken_ms) VALUES(?,?,?,?)"
+            ).use { insert ->
                 for ((index, media) in rows.withIndex()) {
-                    val values = ContentValues().apply {
-                        put("media_key", media.key); put("revision", media.revision)
-                        if (takenAtMillis != null) put("taken_ms", takenAtMillis[index])
-                    }
-                    if (db.insertWithOnConflict("stage", null, values,
-                            SQLiteDatabase.CONFLICT_IGNORE) == -1L) {
+                    insert.bindString(1, media.key)
+                    insert.bindString(2, media.revision)
+                    if (media.contentSig == null) insert.bindNull(3) else insert.bindString(3, media.contentSig)
+                    if (takenAtMillis == null) insert.bindNull(4) else insert.bindLong(4, takenAtMillis[index])
+                    if (insert.executeInsert() == -1L) {
                         val previous = db.rawQuery(
                             "SELECT revision FROM stage WHERE media_key=?", arrayOf(media.key)
                         ).use { c -> check(c.moveToFirst()); c.getString(0) }
@@ -1375,6 +1394,7 @@ class FaceIndexStore(
             val priorModel = db.rawQuery(
                 "SELECT embedder_version FROM control WHERE singleton=1", null
             ).use { c -> check(c.moveToFirst()); c.getString(0) }
+            carryMetadataOnlyRevisions(db)
             // #543: rows the pruning statements below change. Their cascades
             // (embeddings, memberships, facts) always come with a counted
             // parent row, so zero means membership is exactly as published.
@@ -1408,6 +1428,7 @@ class FaceIndexStore(
             // Changed media or detector invalidates all prior boxes/review decisions.
             db.execSQL("""UPDATE catalog SET
                 revision=(SELECT revision FROM stage WHERE stage.media_key=catalog.media_key),
+                content_sig=(SELECT content_sig FROM stage WHERE stage.media_key=catalog.media_key),
                 detector_version=?, state='queued', attempts=0, skip_reason=NULL,
                 lease=NULL, lease_epoch=NULL, lease_deadline=NULL
                 WHERE EXISTS (SELECT 1 FROM stage WHERE stage.media_key=catalog.media_key)
@@ -1429,8 +1450,8 @@ class FaceIndexStore(
             db.execSQL("""UPDATE catalog SET state='queued',
                 attempts=MAX(0, attempts-1),
                 lease=NULL, lease_epoch=NULL, lease_deadline=NULL WHERE state='running'""")
-            db.execSQL("""INSERT INTO catalog(media_key,revision,detector_version,state,taken_ms)
-                SELECT s.media_key,s.revision,?,'queued',s.taken_ms FROM stage s
+            db.execSQL("""INSERT INTO catalog(media_key,revision,detector_version,state,taken_ms,content_sig)
+                SELECT s.media_key,s.revision,?,'queued',s.taken_ms,s.content_sig FROM stage s
                 WHERE NOT EXISTS(SELECT 1 FROM catalog c WHERE c.media_key=s.media_key)""",
                 arrayOf(detectorVersion))
             // #508: keep the newest-first order current; only changed rows are written.
@@ -1490,6 +1511,61 @@ class FaceIndexStore(
                 detector_version=?, embedder_version=?, staged_count=0 WHERE singleton=1""",
                 arrayOf(epoch,detectorVersion,embedderVersion))
         }
+    }
+
+    /**
+     * #1765: a favourite, rename or move rewrites the MediaStore row and so
+     * its generation, which the opaque [IndexedMedia.revision] includes. When
+     * the stored and the staged content signatures are equal (size, modified
+     * second, dimensions, orientation, editor revision all unchanged) the
+     * pixels are treated as unchanged: every row that carries the old revision
+     * moves to the new one in this same transaction, so faces, memberships and
+     * owner decisions stay. A real edit changes a content field, so it does
+     * not match and is invalidated below as before. A row without a stored
+     * signature (written by an older build) never carries; it gets its
+     * signature only while its revision still matches, which verifies it.
+     */
+    private fun carryMetadataOnlyRevisions(db: SQLiteDatabase) {
+        val carried = """c.content_sig IS NOT NULL AND c.content_sig=s.content_sig
+            AND c.revision!=s.revision"""
+        // Nothing to carry on an ordinary refresh: one indexed look, no table scans.
+        val any = db.rawQuery("""SELECT 1 FROM catalog c JOIN stage s ON s.media_key=c.media_key
+            WHERE $carried LIMIT 1""", null).use { it.moveToFirst() }
+        if (any) {
+            db.execSQL("""UPDATE embeddings SET source_revision=(
+                    SELECT s.revision FROM faces f JOIN catalog c ON c.media_key=f.media_key
+                    JOIN stage s ON s.media_key=c.media_key
+                    WHERE f.face_uid=embeddings.face_uid AND $carried)
+                WHERE EXISTS (SELECT 1 FROM faces f
+                    JOIN catalog c ON c.media_key=f.media_key
+                    JOIN stage s ON s.media_key=c.media_key
+                    WHERE f.face_uid=embeddings.face_uid AND $carried
+                    AND embeddings.source_revision=c.revision)""")
+            db.execSQL("""UPDATE people_model_carry SET revision=(
+                    SELECT s.revision FROM catalog c JOIN stage s ON s.media_key=c.media_key
+                    WHERE c.media_key=people_model_carry.media_key AND $carried)
+                WHERE EXISTS (SELECT 1 FROM catalog c JOIN stage s ON s.media_key=c.media_key
+                    WHERE c.media_key=people_model_carry.media_key AND $carried
+                    AND people_model_carry.revision=c.revision)""")
+            db.execSQL("""UPDATE people_cover_override SET source_revision=(
+                    SELECT s.revision FROM catalog c JOIN stage s ON s.media_key=c.media_key
+                    WHERE c.media_key=people_cover_override.media_key AND $carried)
+                WHERE EXISTS (SELECT 1 FROM catalog c JOIN stage s ON s.media_key=c.media_key
+                    WHERE c.media_key=people_cover_override.media_key AND $carried
+                    AND people_cover_override.source_revision=c.revision)""")
+            db.execSQL("""UPDATE catalog SET revision=(
+                    SELECT s.revision FROM stage s WHERE s.media_key=catalog.media_key)
+                WHERE content_sig IS NOT NULL AND EXISTS (SELECT 1 FROM stage s
+                    WHERE s.media_key=catalog.media_key
+                    AND s.content_sig=catalog.content_sig AND s.revision!=catalog.revision)""")
+        }
+        // Verified unchanged (same revision): record the signature so the
+        // next metadata-only write can carry. This is the v1 -> sig upgrade.
+        db.execSQL("""UPDATE catalog SET content_sig=(
+                SELECT s.content_sig FROM stage s WHERE s.media_key=catalog.media_key)
+            WHERE content_sig IS NULL AND EXISTS (SELECT 1 FROM stage s
+                WHERE s.media_key=catalog.media_key AND s.revision=catalog.revision
+                AND s.content_sig IS NOT NULL)""")
     }
 
     /** Call once after taking exclusive worker ownership on process restart. */
@@ -1785,41 +1861,69 @@ class FaceIndexStore(
             if (it.moveToFirst()) it.getString(0) else null
         }
 
+    private enum class ClusterRows(val filter: String) {
+        ALL(""),
+        // Confirmations have no membership row. They feed the person's centroid.
+        PUBLISHED("""AND (m.face_uid IS NOT NULL OR EXISTS
+            (SELECT 1 FROM people_confirmed p WHERE p.face_uid=e.face_uid))"""),
+        PENDING("""AND m.face_uid IS NULL AND NOT EXISTS
+            (SELECT 1 FROM people_confirmed p WHERE p.face_uid=e.face_uid)""")
+    }
+
     /**
-     * Rebuild incremental clustering from persisted vectors and memberships.
-     * With [onlyMaterialized], only faces that already have a published
-     * membership row: the seed of the next publication.
+     * Within the caller's single SQLite snapshot, seek in face UID order. An unbounded
+     * Android cursor can redo the join and vector sort on every window refill. CROSS
+     * JOIN keeps the embeddings primary key as the driving index for each short page.
+     * Check membership first so pending reads skip published faces before looking
+     * up their media. The algorithm still receives one ordered batch across pages.
      */
+    private fun readClusterFaces(
+        db: SQLiteDatabase, version: String, rows: ClusterRows, limit: Int = Int.MAX_VALUE,
+        accept: (FaceEmbedding, String?) -> Unit
+    ) {
+        val prior = sharedFaces.prior(version)
+        val sql = """SELECT e.face_uid,e.vector,m.anchor_uid,f.media_key,f.frame_ms
+            FROM embeddings e
+            LEFT JOIN cluster_members m ON m.face_uid=e.face_uid
+            CROSS JOIN faces f ON f.face_uid=e.face_uid
+            CROSS JOIN catalog c ON c.media_key=f.media_key AND c.state='processed'
+                AND c.revision=e.source_revision
+            WHERE e.face_uid>? AND e.model_version=? ${rows.filter}
+            ORDER BY e.face_uid LIMIT ?"""
+        var after = ""
+        var remaining = limit
+        while (remaining > 0) {
+            val pageSize = minOf(256, remaining)
+            var seen = 0
+            meteredStatements++
+            db.rawQuery(sql, arrayOf(after, version, pageSize.toString())).use { c ->
+                while (c.moveToNext()) {
+                    meteredRowsRead++
+                    val uid = c.getString(0)
+                    val frame = ClusterFrameKey.of(c.getString(3), if (c.isNull(4)) null else c.getLong(4))
+                    val face = SharedClusterFaces.reuse(prior, uid, frame)
+                        ?: ClusterPolicy.DEFAULT.embedding(NativeFaceObservationId(uid),
+                            version, FaceEmbeddingVectorCodec.decode(c.getBlob(1)), frame)
+                    accept(face, if (c.isNull(2)) null else c.getString(2))
+                    after = uid
+                    seen++
+                }
+            }
+            if (seen < pageSize) break
+            remaining -= seen
+        }
+    }
+
+    /** Restore the entire review or only the last committed seed for publication. */
     private fun buildClusterState(db: SQLiteDatabase, version: String,
                                   onlyMaterialized: Boolean = false): FaceClusterState {
-        // OOM fix (264k faces): reuse the immutable embeddings of the last
-        // state this store built while anything (a People snapshot, a
-        // publication seed) still holds it, so those share one decoded copy
-        // instead of each decoding every vector again.
-        val prior = sharedFaces.prior(version)
         val embeddings = ArrayList<FaceEmbedding>()
         val groups = LinkedHashMap<String, MutableList<NativeFaceObservationId>>()
         val facts = reviewFacts(db)
-        meteredStatements++
-        // A confirmed face has no membership row but is part of the seed:
-        // it feeds its person's centroid and is never re-placed as unknown.
-        db.rawQuery("""SELECT e.face_uid,e.vector,m.anchor_uid,f.media_key,f.frame_ms FROM embeddings e
-            JOIN faces f ON f.face_uid=e.face_uid
-            JOIN catalog c ON c.media_key=f.media_key AND c.state='processed'
-                AND c.revision=e.source_revision
-            LEFT JOIN cluster_members m ON m.face_uid=e.face_uid
-            WHERE e.model_version=? ${if (onlyMaterialized) """AND (m.face_uid IS NOT NULL
-                OR EXISTS (SELECT 1 FROM people_confirmed p WHERE p.face_uid=e.face_uid))"""
-                else ""} ORDER BY e.face_uid""", arrayOf(version)).use { c ->
-            while (c.moveToNext()) {
-                meteredRowsRead++
-                val frame = ClusterFrameKey.of(c.getString(3), if (c.isNull(4)) null else c.getLong(4))
-                val face = SharedClusterFaces.reuse(prior, c.getString(0), frame)
-                    ?: ClusterPolicy.DEFAULT.embedding(NativeFaceObservationId(c.getString(0)),
-                        version, FaceEmbeddingVectorCodec.decode(c.getBlob(1)), frame)
-                embeddings += face
-                if (!c.isNull(2)) groups.getOrPut(c.getString(2)) { ArrayList() }.add(face.observation)
-            }
+        val rows = if (onlyMaterialized) ClusterRows.PUBLISHED else ClusterRows.ALL
+        readClusterFaces(db, version, rows) { face, anchor ->
+            embeddings += face
+            if (anchor != null) groups.getOrPut(anchor) { ArrayList() }.add(face.observation)
         }
         if (embeddings.isEmpty()) return FaceClusterState.empty(
             version, SFaceModel.DIMENSION, ClusterPolicy.DEFAULT)
@@ -2123,28 +2227,9 @@ class FaceIndexStore(
                 ?: buildClusterState(db, version, onlyMaterialized = true)
             val old = cached?.membership ?: membershipRows(db, canonical = seed)
             val pending = ArrayList<FaceEmbedding>()
-            meteredStatements++
-            // #508: at most publicationFaceLimit pending faces per transaction
-            // (lowest face uid first), so one publication of a whole-library
-            // scan stays a bounded step. More pending faces keep the
-            // generation dirty and due: the next call publishes the next part.
-            db.rawQuery("""SELECT e.face_uid,e.vector,f.media_key,f.frame_ms FROM embeddings e
-                JOIN faces f ON f.face_uid=e.face_uid
-                JOIN catalog c ON c.media_key=f.media_key
-                    AND c.state='processed' AND c.revision=e.source_revision
-                WHERE e.model_version=? AND NOT EXISTS
-                    (SELECT 1 FROM cluster_members m WHERE m.face_uid=e.face_uid)
-                AND NOT EXISTS
-                    (SELECT 1 FROM people_confirmed p WHERE p.face_uid=e.face_uid)
-                ORDER BY e.face_uid LIMIT ${publicationFaceLimit + 1}""",
-                arrayOf(version)).use { c ->
-                while (c.moveToNext()) {
-                    meteredRowsRead++
-                    pending += ClusterPolicy.DEFAULT.embedding(
-                        NativeFaceObservationId(c.getString(0)), version,
-                        FaceEmbeddingVectorCodec.decode(c.getBlob(1)),
-                        ClusterFrameKey.of(c.getString(2), if (c.isNull(3)) null else c.getLong(3)))
-                }
+            // One extra face determines whether a further publication part is due.
+            readClusterFaces(db, version, ClusterRows.PENDING, publicationFaceLimit + 1) { face, _ ->
+                pending += face
             }
             val more = pending.size > publicationFaceLimit
             if (more) pending.removeAt(pending.size - 1)
@@ -2307,6 +2392,30 @@ class FaceIndexStore(
         }
         if (anyPublished) markMatchedCurrent(db)
     }
+
+    /**
+     * Same epoch and publication gates as peopleReview. Count the committed rows directly:
+     * ClusterPublication.membership gives every automatic match its own singleton anchor.
+     * Subtract those anchors before adding the distinct named people. Pending embeddings
+     * have no membership and do not belong to this snapshot.
+     */
+    internal fun publishedPeopleCounts(epoch: String): PublishedPeopleCounts? =
+        authorizedEmbeddingRead(epoch, null) { db, _ ->
+            if (!servable(db)) return@authorizedEmbeddingRead null
+            db.rawQuery("""SELECT
+                (SELECT COUNT(*) FROM cluster_members),
+                (SELECT COUNT(*) FROM people_confirmed),
+                (SELECT COUNT(*) FROM people_matched),
+                (SELECT COUNT(*) FROM (SELECT DISTINCT anchor_uid FROM cluster_members)),
+                (SELECT COUNT(*) FROM (SELECT person_key FROM people_confirmed
+                    UNION SELECT person_key FROM people_matched))""", null).use { c ->
+                check(c.moveToFirst())
+                val confirmed = c.getInt(1)
+                val matched = c.getInt(2)
+                PublishedPeopleCounts(c.getInt(0) + confirmed, c.getInt(3) - matched + c.getInt(4),
+                    confirmed + matched)
+            }
+        }
 
     /**
      * Published clusters with the durable review facts and names, read in one
@@ -3034,9 +3143,14 @@ class FaceIndexStore(
      * Empty while revoked or superseded.
      */
     fun personMedia(epoch: String, person: PersonKey,
-                    limit: Int = 50_000): List<IndexedMedia> {
+                    limit: Int = 50_000): List<IndexedMedia> =
+        servedPersonMedia(epoch, person, limit).orEmpty()
+
+    /** [personMedia], but null while [epoch] is not the served one: "not readable" is not "no photos". */
+    internal fun servedPersonMedia(epoch: String, person: PersonKey,
+                                   limit: Int = 50_000): List<IndexedMedia>? {
         require(limit in 1..200_000) { "Person album limit must be 1..200000" }
-        return authorizedEmbeddingRead(epoch, emptyList()) { db, version ->
+        return authorizedEmbeddingRead<List<IndexedMedia>?>(epoch, null) { db, version ->
             meteredStatements++
             db.rawQuery("""SELECT media_key,revision FROM (
                     SELECT c.media_key,c.revision FROM people_confirmed p
@@ -3156,10 +3270,14 @@ class FaceIndexStore(
      * revision is left out. Keys only: the host resolves each one against its
      * current grant before anything is shown. Empty while revoked or superseded.
      */
-    fun faceMedia(epoch: String, faces: Collection<String>): Map<String, IndexedMedia> {
+    fun faceMedia(epoch: String, faces: Collection<String>): Map<String, IndexedMedia> =
+        servedFaceMedia(epoch, faces).orEmpty()
+
+    /** [faceMedia], but null while [epoch] is not the served one: "not readable" is not "no photos". */
+    internal fun servedFaceMedia(epoch: String, faces: Collection<String>): Map<String, IndexedMedia>? {
         require(faces.size <= 400_000) { "Too many faces for one person page" }
         if (faces.isEmpty()) return emptyMap()
-        return authorizedEmbeddingRead(epoch, emptyMap()) { db, version ->
+        return authorizedEmbeddingRead<Map<String, IndexedMedia>?>(epoch, null) { db, version ->
             val out = HashMap<String, IndexedMedia>(faces.size * 2)
             for (chunk in faces.distinct().chunked(FACE_MEDIA_CHUNK)) {
                 meteredStatements++
@@ -3177,6 +3295,20 @@ class FaceIndexStore(
                 }
             }
             out
+        }
+    }
+
+    /** Search needs only a count. Keep the epoch, revision and model check in one read. */
+    internal fun embeddingCount(epoch: String, key: String, revision: String): Int {
+        validEpoch(epoch)
+        return readableDatabase.rawQuery("""SELECT COUNT(*) FROM control p
+            JOIN catalog c ON c.media_key=? AND c.revision=? AND c.state='processed'
+            JOIN faces f ON f.media_key=c.media_key
+            JOIN embeddings e ON e.face_uid=f.face_uid AND e.source_revision=c.revision
+                AND e.model_version=p.embedder_version
+            WHERE p.singleton=1 AND p.active_epoch=?""", arrayOf(key, revision, epoch)).use { c ->
+            check(c.moveToFirst())
+            c.getInt(0)
         }
     }
 
@@ -3377,21 +3509,28 @@ class FaceIndexStore(
      */
     fun reviewCounts(epoch: String): IndexedFaceReviewCounts? {
         validEpoch(epoch)
+        // SQLite can count the faces index directly. Probe the usually much smaller
+        // non-processed queue and review table instead of joining every processed face.
+        // Reviews have a cascading FK to (media_key, ordinal), one decision per face.
         return readableDatabase.rawQuery(
-            """SELECT COUNT(f.face_uid),
-                COUNT(CASE WHEN r.decision IS NULL THEN f.face_uid END),
-                COUNT(CASE WHEN r.decision='LATER' THEN f.face_uid END),
-                COUNT(CASE WHEN r.decision='NOT_A_FACE' THEN f.face_uid END)
-                FROM control c
-                LEFT JOIN catalog m ON m.state='processed'
-                LEFT JOIN faces f ON f.media_key=m.media_key
-                LEFT JOIN face_reviews r ON r.media_key=f.media_key AND r.ordinal=f.ordinal
-                WHERE c.singleton=1 AND c.active_epoch=?
-                GROUP BY c.singleton""",
+            """SELECT (SELECT COUNT(*) FROM faces) - (
+                    SELECT COUNT(*) FROM catalog m JOIN faces f ON f.media_key=m.media_key
+                    WHERE m.state IN ('queued','running','failed')),
+                decisions.later, decisions.rejected
+                FROM control c CROSS JOIN (
+                    SELECT COUNT(CASE WHEN r.decision='LATER' THEN 1 END) AS later,
+                        COUNT(CASE WHEN r.decision='NOT_A_FACE' THEN 1 END) AS rejected
+                    FROM face_reviews r CROSS JOIN catalog m
+                    ON m.media_key=r.media_key AND m.state='processed'
+                ) decisions
+                WHERE c.singleton=1 AND c.active_epoch=?""",
             arrayOf(epoch)
         ).use { c ->
-            if (!c.moveToFirst()) null else IndexedFaceReviewCounts(
-                c.getInt(0), c.getInt(1), c.getInt(2), c.getInt(3))
+            if (!c.moveToFirst()) return null
+            val total = c.getInt(0)
+            val later = c.getInt(1)
+            val rejected = c.getInt(2)
+            IndexedFaceReviewCounts(total, total - later - rejected, later, rejected)
         }
     }
 
@@ -3608,8 +3747,13 @@ class FaceIndexStore(
         epoch: String, key: String, revision: String,
         /** #1802: a video's faces are stored per keyframe (frame_ms set). */
         includeVideoFrames: Boolean = false
-    ): List<IndexedPhotoFace> =
-        authorizedEmbeddingRead(epoch, emptyList()) { db, version ->
+    ): List<IndexedPhotoFace> = servedPhotoFaces(epoch, key, revision, includeVideoFrames).orEmpty()
+
+    /** [photoFaces], but null while [epoch] is not the served one: "not readable" is not "no faces". */
+    internal fun servedPhotoFaces(
+        epoch: String, key: String, revision: String, includeVideoFrames: Boolean = false
+    ): List<IndexedPhotoFace>? =
+        authorizedEmbeddingRead<List<IndexedPhotoFace>?>(epoch, null) { db, version ->
             val published = clusterGenerationClean(db)
             db.rawQuery("""SELECT f.face_uid,f.l,f.t,f.r,f.b,m.anchor_uid,p.person_key,n.name,
                     pm.person_key,mn.name

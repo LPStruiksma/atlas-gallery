@@ -21,7 +21,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -35,7 +34,8 @@ sealed interface AtlasViewChoice {
     val id: String
     val label: String
     data class Radio(override val id: String, override val label: String, val selected: Boolean,
-        val onSelect: () -> Unit) : AtlasViewChoice
+        /** PINCH-ALL (#1643): one quiet line under the label. */
+        val hint: String? = null, val onSelect: () -> Unit) : AtlasViewChoice
     data class Toggle(override val id: String, override val label: String, val checked: Boolean,
         val onChange: (Boolean) -> Unit) : AtlasViewChoice
     data class Command(override val id: String, override val label: String,
@@ -113,8 +113,13 @@ private fun AtlasViewRow(choice: AtlasViewChoice) {
         .then(interaction).testTag(choice.id).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         // The current choice reads by weight and the lapis sphere, never by a tinted card.
-        Text(choice.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+        val hint = (choice as? AtlasViewChoice.Radio)?.hint
+        Column(Modifier.weight(1f)) {
+            Text(choice.label, style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+            if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         when(choice) {
             is AtlasViewChoice.Radio -> if (choice.selected) AtlasSelectionSphere() else RadioButton(false, null)
             is AtlasViewChoice.Toggle -> Switch(choice.checked, onCheckedChange = null)
@@ -128,8 +133,3 @@ private val AtlasSheetTitle @Composable get() = MaterialTheme.typography.display
     TextStyle(fontSize = 32.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold,
         letterSpacing = (-0.045).em, color = MaterialTheme.colorScheme.onBackground))
 
-/** The Editorial `rule` token for the current ground (light paper or black). */
-@Composable
-private fun atlasRuleColor(): Color =
-    if (MaterialTheme.colorScheme.background.luminance() < 0.5f) AtlasTokens.Colors.Editorial.DarkRule
-    else AtlasTokens.Colors.Editorial.LightRule

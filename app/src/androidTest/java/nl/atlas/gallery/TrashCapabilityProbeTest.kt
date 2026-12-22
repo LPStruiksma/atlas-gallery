@@ -61,7 +61,7 @@ class TrashCapabilityProbeTest {
         try {
             val sentinel = insert(false, "sentinel", null)
             val photo = insert(false, "photo", null)
-            encodeVideo(clip)
+            encodeVideoBounded(clip)
             val video = insert(true, "video", clip)
             for ((uri, isVideo) in listOf(photo to false, video to true)) {
                 record("fixture uri=$uri video=$isVideo")
@@ -225,6 +225,23 @@ class TrashCapabilityProbeTest {
         instrumentation.sendStatus(2, Bundle().apply { putString("stream", "ATLAS_TRASH1260 $message\n") })
     }
 
+    // #1971: a stalled software encoder must fail this test, not hang the shard.
+    // The encode runs on a daemon thread so a wedged native call cannot block exit.
+    private fun encodeVideoBounded(file: File) {
+        var failure: Throwable? = null
+        val worker = Thread({
+            try { encodeVideo(file) } catch (t: Throwable) { failure = t }
+        }, "trash1260-encode").apply { isDaemon = true }
+        worker.start()
+        worker.join(ENCODE_TIMEOUT_MS)
+        if (worker.isAlive) {
+            record("synthetic AVC encode exceeded ${ENCODE_TIMEOUT_MS}ms; failing before trash step")
+            worker.interrupt()
+            error("Synthetic AVC video encode timed out after ${ENCODE_TIMEOUT_MS}ms (#1971); trash step not reached")
+        }
+        failure?.let { throw it }
+    }
+
     // Same synthetic H.264 encoding contract as StoriesVideoJourneyTest (#21).
     private fun encodeVideo(file: File) {
         val frames = 30
@@ -309,5 +326,8 @@ class TrashCapabilityProbeTest {
     }
 
 
-    companion object { private const val SIDE = 240 }
+    companion object {
+        private const val SIDE = 240
+        private const val ENCODE_TIMEOUT_MS = 60_000L
+    }
 }
