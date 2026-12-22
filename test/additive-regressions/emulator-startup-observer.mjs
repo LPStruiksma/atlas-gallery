@@ -25,6 +25,17 @@ const fake = [
   '  "logcat -b all -v threadtime")',
   '    echo "EARLY BUFFERED boot event [unknown=opaque]"',
   '    if [[ $mode == broken ]]; then echo "transport disconnected: exact reason [42]" >&2; exit 42; fi',
+  '    if [[ $mode == exit127 ]]; then echo "adb: genuine exit [127]" >&2; exit 127; fi',
+  '    if [[ $mode == fast-term ]]; then',
+  // Ends the instant TERM lands, racing the supervisor's own TERM trap.
+  '      trap \'echo "capture interrupted fast raw" >&2; exit 73\' TERM',
+  '      sleep 60 & wait $!',
+  '    fi',
+  '    if [[ $mode == slow-term ]]; then',
+  // Outlives the TERM: the supervisor's wait is interrupted first.
+  '      trap \'sleep 0.5; echo "capture interrupted slow raw" >&2; exit 74\' TERM',
+  '      sleep 60 & wait $!',
+  '    fi',
   '    trap \'echo "capture interrupted raw" >&2; exit 73\' TERM',
   '    while :; do sleep 0.1; done ;;',
   '  "shell date -u +%s.%N") echo "1760000000.123456789" ;;',
@@ -130,4 +141,58 @@ test('stale PID identity is never signalled; stop leaves prior shell exit intact
   await rm(join(f.out, 'observer.pid'));
   const prior = await exec('bash', ['-c', 'false; rc=$?; bash "$1" stop "$2"; exit "$rc"', 'test', observer, f.out]).catch(e => e);
   assert.equal(prior.code, 1);
+});
+
+// #1430: Bash loses a background child's status when a trapped TERM interrupts
+// wait (the job stays Running and the next wait gives 127 or -1). The observer
+// must still record the exact adb exit, keep each raw wait result, never invent one.
+async function stopWhileCapturing(f, mode) {
+  await f.mode(mode);
+  await f.run('start');
+  await eventually(async () => /adb logcat wrapper pid=/.test(await f.status()), 'capture running');
+  await eventually(async () => (await f.raw()).includes('EARLY BUFFERED'), 'adb logcat running');
+  await f.run('stop');
+  return f.status();
+}
+function assertExactStop(log, exit) {
+  const exits = log.match(/logcat exit=\S+/g) ?? [];
+  assert.deepEqual(exits, ['logcat exit=' + exit], log);
+  assert.match(log, /logcat wait exit=\S+ attempt=1 pid=\d+ completed=\S+ stopping=1/, log);
+  assert.doesNotMatch(log, /gap: logcat exit unavailable/, log);
+  assert.match(log, /worker exit=0/, log);
+}
+
+test('child completes during stop: exact exit kept under parallel load, never 127', { timeout: 40000 }, async t => {
+  const fixtures = await Promise.all(Array.from({ length: 6 }, () => fixture(t)));
+  const logs = await Promise.all(fixtures.map(f => stopWhileCapturing(f, 'fast-term')));
+  for (const [i, log] of logs.entries()) {
+    assertExactStop(log, 73);
+    assert.match(await fixtures[i].errors(), /capture interrupted fast raw/);
+  }
+});
+
+test('wait interrupted before child completion: keeps waiting and records the late child exit', { timeout: 20000 }, async t => {
+  const f = await fixture(t);
+  const log = await stopWhileCapturing(f, 'slow-term');
+  assertExactStop(log, 74);
+  // The supervisor's own trap interrupted its wait before adb ended.
+  assert.match(log, /logcat wait exit=1[3-9][0-9] attempt=1 pid=\d+ completed=none stopping=1/, log);
+  assert.match(await f.errors(), /capture interrupted slow raw/);
+});
+
+test('child completes before stop: a genuine 127 is recorded as such, then reconnect and stop', { timeout: 20000 }, async t => {
+  const f = await fixture(t);
+  await f.mode('exit127');
+  await f.run('start');
+  await eventually(async () => (await f.status()).includes('logcat exit=127 attempt=1'), 'genuine 127');
+  assert.match(await f.status(), /logcat wait exit=127 attempt=1 pid=(\d+) completed=\1 stopping=0/);
+  assert.match(await f.errors(), /adb: genuine exit \[127\]/);
+  await f.mode('online');
+  await eventually(async () => /logcat begin attempt=[2-9]/.test(await f.status()), 'reconnect');
+  await eventually(async () => /adb logcat wrapper pid=/.test((await f.status()).split(/logcat begin attempt=[2-9]/)[1] ?? ''), 'reconnected wrapper');
+  await eventually(async () => (await f.raw()).split('EARLY BUFFERED').length >= 3, 'reconnected logcat');
+  await f.run('stop');
+  const log = await f.status();
+  assert.match(log, /logcat exit=73 attempt=[2-9]/, log);
+  assert.doesNotMatch(log, /gap: logcat exit unavailable/, log);
 });

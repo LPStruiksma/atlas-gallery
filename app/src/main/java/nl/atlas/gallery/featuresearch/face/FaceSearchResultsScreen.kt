@@ -1,6 +1,6 @@
 package nl.atlas.gallery.featuresearch.face
 
-import androidx.activity.compose.BackHandler
+import nl.atlas.gallery.PageBack
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -59,6 +61,11 @@ import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.ScopedMediaSearchSnapshot
 import nl.atlas.gallery.featuresearch.currentScopedMediaSearchOrNull
 import nl.atlas.gallery.featuresearch.scopedMediaMatches
+import nl.atlas.gallery.featuresearch.LocalSearchFacets
+import nl.atlas.gallery.featuresearch.ScopedFacetPanel
+import nl.atlas.gallery.featuresearch.hasScopedChips
+import nl.atlas.gallery.featuresearch.rememberScopedFacetSuggestions
+import nl.atlas.gallery.featuresearch.withSuggestion
 import nl.atlas.gallery.featureface.search.FaceMatchTier
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 
@@ -110,7 +117,7 @@ fun FaceSearchRoute(
         .testTag("atlas-face-search")) {
         when (step) {
             FaceSearchStep.ChooseReference -> {
-                BackHandler { close() }
+                PageBack { close() }
                 when (epoch) {
                     null -> Busy("Checking face search…")
                     NO_EPOCH -> StateScreen(FaceSearchState.NotIndexed, onOpenPeople, onClose)
@@ -123,7 +130,7 @@ fun FaceSearchRoute(
                 val back = {
                     if (step.fromChooser) onStep(FaceSearchStep.ChooseReference) else onClose()
                 }
-                BackHandler { back() }
+                PageBack(preview = !step.fromChooser) { back() }
                 val prepared by produceState<FaceReferencePreparation>(
                     FaceReferencePreparation.Loading, port, epoch, step.photo
                 ) {
@@ -149,7 +156,7 @@ fun FaceSearchRoute(
                 }
             }
             FaceSearchStep.Results -> {
-                BackHandler { close() }
+                PageBack { close() }
                 val state by session.state.collectAsState()
                 FaceSearchResultsScreen(state,
                     onOpen = { records, record ->
@@ -160,7 +167,8 @@ fun FaceSearchRoute(
                         }
                     },
                     onOpenAlbum = onOpenAlbum, onOpenPeople = onOpenPeople, onBack = onClose,
-                    facetPeople = facetPeople, onSearchWholeLibrary = onSearchWholeLibrary)
+                    facetPeople = facetPeople, onSearchWholeLibrary = onSearchWholeLibrary,
+                    gridState = session.resultsGrid)
             }
         }
     }
@@ -277,41 +285,54 @@ fun FaceSearchResultsScreen(
     onOpenPeople: () -> Unit,
     onBack: () -> Unit,
     facetPeople: List<PersonEntry> = emptyList(),
-    onSearchWholeLibrary: (() -> Unit)? = null
+    onSearchWholeLibrary: (() -> Unit)? = null,
+    gridState: LazyGridState = rememberLazyGridState()
 ) {
     var searchText by remember { mutableStateOf("") }
+    var searchFacets by remember { mutableStateOf(LocalSearchFacets()) }
+    val facetsActive = searchFacets.hasScopedChips()
     val results = state as? FaceSearchState.Results
     val source = results?.records
     val searchSnapshot by produceState<ScopedMediaSearchSnapshot?>(
-        null, results, searchText, facetPeople
+        null, results, searchText, searchFacets, facetPeople
     ) {
         value = null
-        if (results != null && source != null && searchText.isNotBlank()) {
+        if (results != null && source != null && (searchText.isNotBlank() || facetsActive)) {
             val worker = currentCoroutineContext()
             val matches = withContext(Dispatchers.Default) {
                 scopedMediaMatches(source, source, facetPeople, searchText,
+                    facets = searchFacets,
                     cancellationCheckpoint = { worker.ensureActive() })
             }
             value = ScopedMediaSearchSnapshot(source, source, facetPeople, results.epoch,
-                searchText, AtlasSearchScope.THIS_SCREEN, matches)
+                searchText, AtlasSearchScope.THIS_SCREEN, matches, searchFacets)
         }
     }
     val visibleRecords = when {
         results == null -> null
-        searchText.isBlank() -> source
+        searchText.isBlank() && !facetsActive -> source
         source == null -> null
         else -> currentScopedMediaSearchOrNull(searchSnapshot, source, source,
-            facetPeople, results.epoch, searchText, AtlasSearchScope.THIS_SCREEN)
+            facetPeople, results.epoch, searchText, AtlasSearchScope.THIS_SCREEN, searchFacets)
     }
+    val facetSuggestions by rememberScopedFacetSuggestions(
+        source, facetPeople, searchFacets, searchText)
     Column(Modifier.fillMaxSize().testTag("atlas-face-results")) {
         Header("Search by face", "Matches found on this device, best first")
         AtlasSearch(query = searchText, onQueryChange = { searchText = it },
             onScopeChange = { next ->
                 if (next == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
+            },
+            onClosed = { searchFacets = LocalSearchFacets() },
+            suggestionsTool = {
+                ScopedFacetPanel(searchFacets, facetPeople, facetSuggestions,
+                    onFacetsChange = { searchFacets = it },
+                    onPick = { searchFacets = searchFacets.withSuggestion(it); searchText = "" },
+                        typed = searchText, onTypedChange = { searchText = it })
             })
         when (state) {
             is FaceSearchState.Results -> ResultsGrid(state, visibleRecords, onOpen, onOpenAlbum,
-                Modifier.weight(1f))
+                gridState, Modifier.weight(1f))
             else -> Box(Modifier.weight(1f)) { StateScreen(state, onOpenPeople, onBack) }
         }
         TextButton(onClick = onBack, modifier = Modifier.testTag("atlas-face-search-back")) {
@@ -380,6 +401,7 @@ private fun ResultsGrid(
     visibleRecords: List<MediaRecord>?,
     onOpen: (List<MediaRecord>, MediaRecord) -> Unit,
     onOpenAlbum: (PersonKey, String) -> Unit,
+    gridState: LazyGridState,
     modifier: Modifier
 ) {
     if (visibleRecords == null) {
@@ -394,6 +416,7 @@ private fun ResultsGrid(
     val possible = state.possible.filter { it.record.uri in allowed }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(104.dp),
+        state = gridState,
         modifier = modifier.testTag("atlas-face-results-grid"),
         contentPadding = PaddingValues(8.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),

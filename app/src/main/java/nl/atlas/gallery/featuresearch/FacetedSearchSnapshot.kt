@@ -18,7 +18,8 @@ class FacetedSearchSnapshot(
     val faceIndexGeneration: String?,
     val results: List<MediaRecord>,
     /** #554: the exact per-person URI map the results were computed with. */
-    val nativePersonUris: Map<String, Set<String>> = emptyMap()
+    val nativePersonUris: Map<String, Set<String>> = emptyMap(),
+    val largestFileFloorBytes: Long? = null
 ) {
     init { require(permissionEpoch.isNotBlank()) }
 }
@@ -51,7 +52,8 @@ fun searchAuthorizedSnapshot(
     /** Exact volume binding supplied after Lane M is mounted. */
     mediaVolumeOf: (MediaRecord) -> String? = { null },
     cancellationCheckpoint: () -> Unit = {},
-    nativePersonUris: Map<String, Set<String>> = emptyMap()
+    nativePersonUris: Map<String, Set<String>> = emptyMap(),
+    largestFileFloorBytes: Long? = null
 ): FacetedSearchSnapshot {
     require(permissionEpoch.isNotBlank())
     val matches = searchWithFacets(
@@ -61,10 +63,11 @@ fun searchAuthorizedSnapshot(
         currentPermissionEpoch = permissionEpoch,
         mediaVolumeOf = mediaVolumeOf,
         cancellationCheckpoint = cancellationCheckpoint,
-        nativePersonUris = nativePersonUris
+        nativePersonUris = nativePersonUris,
+        largestFileFloorBytes = largestFileFloorBytes
     )
     return FacetedSearchSnapshot(
         source, people, filters, permissionEpoch, faceIndexGeneration, matches,
-        nativePersonUris
+        nativePersonUris, largestFileFloorBytes
     )
 }

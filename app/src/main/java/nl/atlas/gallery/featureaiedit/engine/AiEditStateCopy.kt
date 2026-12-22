@@ -38,7 +38,8 @@ object AiEditStateCopy {
         AiEditIssue.OFFLINE -> IssueCard("No connection", "Nothing was sent.", listOf(IssueAction.TRY_AGAIN))
         AiEditIssue.NOT_REACHED -> IssueCard("Couldn't reach $service", "Nothing was sent.", listOf(IssueAction.TRY_AGAIN))
         AiEditIssue.FAILED -> IssueCard("$service couldn't make this edit",
-            "Try again, or change what you asked for.", listOf(IssueAction.CHANGE_PROMPT, IssueAction.TRY_AGAIN))
+            reason?.takeIf { it.isNotBlank() } ?: "Try again, or change what you asked for.",
+            listOf(IssueAction.CHANGE_PROMPT, IssueAction.TRY_AGAIN))
         AiEditIssue.UNKNOWN_RECOVERABLE -> IssueCard("We couldn't confirm this edit",
             "$service may have charged for it.", listOf(IssueAction.DISCARD, IssueAction.CHECK_AGAIN))
         AiEditIssue.UNKNOWN_CANNOT_CHECK -> IssueCard("We couldn't confirm this edit",
@@ -81,6 +82,10 @@ object AiEditStateCopy {
     /** Shown when the source is larger than the service accepts (#431 rev 2 table). */
     fun sentAtSize(width: Int, height: Int) = "This photo will be sent at $width×$height."
 
+    /** AIE-21 session Undo outcomes (rev 5 E). */
+    const val UNDO_REMOVED = "Copy removed"
+    const val UNDO_FAILED = "Couldn't undo. Copy still saved."
+
     const val NO_SERVICE_TITLE = "Connect a service to start"
     const val NO_SERVICE_DETAIL = "AI Edit sends the photo you choose and your instruction to a service that makes the edit."
 
@@ -92,6 +97,15 @@ object AiEditStateCopy {
         "or uploaded automatically. The remote provider may retain data or charge for a request. " +
         "You can cancel a job; that may not refund remote processing."
 
-    fun working(sending: Boolean, service: String) = if (sending) "Sending photo…" else "Editing with $service"
+    fun working(
+        sending: Boolean,
+        service: String,
+        startingGpu: Boolean = false,
+        elapsedSeconds: Int? = null
+    ): String = when {
+        sending -> "Sending photo…"
+        startingGpu -> if (elapsedSeconds != null) "Starting your GPU… ${elapsedSeconds}s" else "Starting your GPU…"
+        else -> "Editing with $service"
+    }
 
 }

@@ -203,6 +203,11 @@ internal class GalleryInventoryCacheFile(fileProvider: () -> File) {
     private val revoked = AtomicBoolean(false)
     /** Guarded by [fileLock]: a [beginRestore] cleanup not yet done on disk. */
     private var pendingRestore = PendingRestore.NONE
+    // Only the last successfully renamed snapshot may suppress a rewrite.
+    // Guarded by fileLock; never treat an unverified cold read as persisted.
+    private var persisted: GalleryInventoryCacheCodec.Snapshot? = null
+    private var successfulWrites = 0L
+    internal fun successfulWritesForTest(): Long = synchronized(fileLock) { successfulWrites }
 
     private enum class PendingRestore { NONE, TEMP_ONLY, FILE_AND_TEMP }
 
@@ -229,6 +234,9 @@ internal class GalleryInventoryCacheFile(fileProvider: () -> File) {
         synchronized(fileLock) {
             settleLocked()
             if (revoked.get()) return
+            val last = persisted
+            if (last != null && !revoked.get() && file.isFile &&
+                last.grant == grant && last.checkpoint == checkpoint && last.items == items) return
             val tmp = File(file.parentFile, file.name + ".tmp")
             try {
                 tmp.outputStream().use {
@@ -241,7 +249,10 @@ internal class GalleryInventoryCacheFile(fileProvider: () -> File) {
                     tmp.delete()
                     return
                 }
-                if (!tmp.renameTo(file)) tmp.delete()
+                if (tmp.renameTo(file)) {
+                    persisted = GalleryInventoryCacheCodec.Snapshot(grant, items, checkpoint)
+                    successfulWrites++
+                } else tmp.delete()
             } catch (e: Exception) {
                 tmp.delete()
                 if (e is java.util.concurrent.CancellationException) throw e
@@ -261,6 +272,8 @@ internal class GalleryInventoryCacheFile(fileProvider: () -> File) {
      */
     fun invalidate() {
         revoked.set(true)
+        // Cannot clear here without waiting on the IO monitor; settle/delete
+        // invalidate the persisted reference before any regranted write.
     }
 
     internal fun isInvalidatedForTest(): Boolean = revoked.get()
@@ -314,7 +327,10 @@ internal class GalleryInventoryCacheFile(fileProvider: () -> File) {
         val pending = pendingRestore
         if (pending == PendingRestore.NONE) return
         pendingRestore = PendingRestore.NONE
-        if (pending == PendingRestore.FILE_AND_TEMP) file.delete()
+        if (pending == PendingRestore.FILE_AND_TEMP) {
+            persisted = null
+            file.delete()
+        }
         File(file.parentFile, file.name + ".tmp").delete()
     }
 
@@ -332,6 +348,7 @@ internal class GalleryInventoryCacheFile(fileProvider: () -> File) {
     fun delete() {
         synchronized(fileLock) {
             pendingRestore = PendingRestore.NONE
+            persisted = null
             file.delete()
             File(file.parentFile, file.name + ".tmp").delete()
         }

@@ -19,12 +19,23 @@ class PerformanceReportTest {
     @Test fun instrumentedActionsSayNoDataYetAndUnhookedSayNotMeasured() {
         val rows = PerformanceReport.actions(PerformanceAggregates())
         assertEquals(22, PerformanceReport.actionLabels.size)
-        assertEquals(18, rows.size)
-        assertEquals((1..22).filterNot { it in setOf(1, 2, 5, 8) }.map { "atlas-perf-action_a${it}_ms" }, rows.map { it.tag })
+        assertEquals(19, rows.size)
+        assertEquals((1..22).filterNot { it in setOf(1, 2, 5, 8) }.map { "atlas-perf-action_a${it}_ms" }, rows.dropLast(1).map { it.tag })
         rows.take(7).forEach { assertEquals(PerformanceReport.NO_DATA, it.value) }
-        rows.drop(7).forEach { assertEquals(PerformanceReport.NOT_MEASURED, it.value) }
+        rows.drop(7).dropLast(1).forEach { assertEquals(PerformanceReport.NOT_MEASURED, it.value) }
         assertEquals("atlas-perf-action_a3_ms", rows.first().tag)
-        assertEquals("atlas-perf-action_a22_ms", rows.last().tag)
+        assertEquals("atlas-perf-action_a22_ms", rows[17].tag)
+        assertEquals("atlas-perf-warm_resume_ms", rows.last().tag)
+        assertEquals(PerformanceReport.NO_DATA, rows.last().value)
+    }
+
+    @Test fun warmResumeShowsCountMedianAndP90WithoutDuplicatingCold() {
+        val p = PerformanceAggregates()
+        listOf(20.0, 10.0, 40.0).forEach { p.record("warm_resume_ms", it) }
+        val row = PerformanceReport.actions(p).single { it.tag == "atlas-perf-warm_resume_ms" }
+        assertEquals("p50 20 ms · p90 40 ms · p95 40 ms · 3 samples", row.value)
+        assertTrue(row.hasData)
+        assertFalse(PerformanceReport.overview(p).first().hasData)
     }
 
     @Test fun labelsAreHumanWithoutInternalKeys() {
@@ -57,5 +68,23 @@ class PerformanceReportTest {
             rows.getValue("atlas-perf-heap_fraction").value)
         assertEquals(PerformanceReport.NO_DATA, rows.getValue("atlas-perf-visual_photos_min").value)
         assertTrue(rows.getValue("atlas-perf-cold_start_ms").hasData)
+    }
+
+    @Test fun swapPersonRowsAreHumanInFlowOrderAndShowTheirSamples() {
+        // SWAP-L1 (#1531).
+        val p = PerformanceAggregates()
+        val empty = PerformanceReport.swap(p)
+        assertEquals(listOf("Swap person: list people", "Swap person: get the person's photos",
+            "Swap person: find the face", "Swap person: first version",
+            "Swap person: each later version"), empty.map { it.label })
+        assertEquals(PerformanceAggregates.SWAP_KEYS.map { "atlas-perf-$it" }, empty.map { it.tag })
+        empty.forEach { assertEquals(PerformanceReport.NO_DATA, it.value); assertFalse(it.hasData) }
+        empty.forEach { assertFalse("snake_case in label: ${it.label}", it.label.contains('_')) }
+        assertTrue(p.record("swap_refs_ms", 1_250.0))
+        val refs = PerformanceReport.swap(p)[1]
+        assertTrue(refs.hasData)
+        assertTrue(refs.value, refs.value.contains("1250 ms") && refs.value.contains("1 sample"))
+        // Only the fixed keys are accepted.
+        assertFalse(p.record("swap_person_name_ms", 1.0))
     }
 }

@@ -7,8 +7,12 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.SystemClock
+import androidx.compose.ui.graphics.toArgb
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkInfo
@@ -18,6 +22,8 @@ import androidx.work.workDataOf
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import nl.atlas.gallery.R
+import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.featureidentity.local.IdentityModelManifest
 
 /**
@@ -31,6 +37,10 @@ import nl.atlas.gallery.featureidentity.local.IdentityModelManifest
  * own PR for Lukas). Until those exist, the worker runs as ordinary background work with the
  * same notification, still resumable; it checks the manifest at run time and never asks the
  * platform for a type the manifest does not declare.
+ *
+ * BRAND-V17 (#803): the notification wears the Lapis held-sphere mark (the BRAND-L3 monochrome
+ * launcher layer, cropped to fill the status-bar icon box) and the Lapis accent, and says the
+ * real downloaded and total megabytes. Android owns the notification's layout and type.
  */
 class IdentityModelInstallWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
@@ -44,6 +54,75 @@ class IdentityModelInstallWorker(context: Context, params: WorkerParameters) : C
         private const val WORK_FOREGROUND_SERVICE = "androidx.work.impl.foreground.SystemForegroundService"
         private const val DATA_SYNC_PERMISSION = "android.permission.FOREGROUND_SERVICE_DATA_SYNC"
 
+        /** Lapis brand fill (BRAND-L2 light role); Android adjusts it for contrast in a dark shade. */
+        internal val ACCENT = AtlasTokens.Colors.Light.BrandFill.toArgb()
+
+        /**
+         * Share of the 108 dp monochrome layer's height taken by the mark (y 31.7 to 79.0 after
+         * its 0.77 safe-zone scale) and the mark's centre on that canvas, so the layer can be drawn
+         * enlarged and the mark fills 20 of the status bar icon's 24 dp, like platform icons.
+         */
+        private const val MARK_HEIGHT = 47.3f / 108f
+        private const val MARK_CENTRE_X = 54f / 108f
+        private const val MARK_CENTRE_Y = 55.35f / 108f
+        private const val ICON_FILL = 20f / 24f
+
+        @Volatile private var markIcon: Icon? = null
+
+        /** The held-sphere mark as an alpha-only small icon; Android tints it. */
+        internal fun smallIcon(context: Context): Icon = markIcon ?: synchronized(this) {
+            markIcon ?: run {
+                val size = (24 * context.resources.displayMetrics.density).toInt().coerceAtLeast(24)
+                val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                val layer = requireNotNull(context.getDrawable(R.drawable.ic_launcher_monochrome)).mutate()
+                val drawn = size * ICON_FILL / MARK_HEIGHT
+                val left = size / 2f - drawn * MARK_CENTRE_X
+                val top = size / 2f - drawn * MARK_CENTRE_Y
+                layer.setBounds(left.toInt(), top.toInt(), (left + drawn).toInt(), (top + drawn).toInt())
+                layer.setTint(android.graphics.Color.WHITE)
+                layer.draw(Canvas(bitmap))
+                Icon.createWithBitmap(bitmap).also { markIcon = it }
+            }
+        }
+
+        /** "12 of 41 MB": whole megabytes, the total never rounded below what was counted. */
+        internal fun progressText(bytes: Long, total: Long): String {
+            val mb = 1_000_000.0
+            val totalMb = kotlin.math.ceil(total / mb).toLong().coerceAtLeast(1)
+            val doneMb = (bytes / mb).toLong().coerceIn(0, totalMb)
+            return String.format(Locale.US, "%d of %d MB", doneMb, totalMb)
+        }
+
+        /**
+         * The install notification for [state]. Kept free of worker state so the evidence test
+         * posts exactly what the worker posts; [cancel] is WorkManager's cancel intent.
+         */
+        internal fun buildNotification(
+            context: Context,
+            state: InstallState,
+            cancel: android.app.PendingIntent?
+        ): Notification {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.createNotificationChannel(NotificationChannel(CHANNEL, "Swap person setup", NotificationManager.IMPORTANCE_LOW))
+            val builder = Notification.Builder(context, CHANNEL)
+                .setSmallIcon(smallIcon(context))
+                .setColor(ACCENT)
+                .setContentTitle("Downloading Swap person")
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+            if (cancel != null) builder.addAction(Notification.Action.Builder(null, "Cancel", cancel).build())
+            when (state) {
+                is InstallState.Downloading -> {
+                    val permille = if (state.total > 0) (state.bytes * 1000 / state.total).toInt().coerceIn(0, 1000) else 0
+                    builder.setProgress(1000, permille, false)
+                        .setContentText(progressText(state.bytes, state.total))
+                }
+                InstallState.Verifying -> builder.setProgress(0, 0, true).setContentText("Checking files")
+                else -> Unit
+            }
+            return builder.build()
+        }
+
         /** Drops the progress notification, also one a killed process left behind. */
         fun clearNotification(context: Context) {
             (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIFICATION_ID)
@@ -51,7 +130,6 @@ class IdentityModelInstallWorker(context: Context, params: WorkerParameters) : C
     }
 
     private val entries = IdentityModelManifest.entries
-    private val totalLabel = String.format(Locale.US, "%.0f MB", entries.sumOf { ModelSetInstall.downloadBytes(it) } / 1_000_000.0)
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val set = IdentityModelInstaller.install(applicationContext, entries)
@@ -125,30 +203,9 @@ class IdentityModelInstallWorker(context: Context, params: WorkerParameters) : C
 
     private fun manager() = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-    private fun notification(state: InstallState): Notification {
-        val manager = manager()
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Swap person setup", NotificationManager.IMPORTANCE_LOW))
-        val builder = Notification.Builder(applicationContext, CHANNEL)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("Downloading Swap person ($totalLabel)")
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .addAction(
-                Notification.Action.Builder(
-                    null, "Cancel", WorkManager.getInstance(applicationContext).createCancelPendingIntent(id)
-                ).build()
-            )
-        when (state) {
-            is InstallState.Downloading -> {
-                val permille = if (state.total > 0) (state.bytes * 1000 / state.total).toInt().coerceIn(0, 1000) else 0
-                builder.setProgress(1000, permille, false)
-                    .setContentText(String.format(Locale.US, "%d%%", permille / 10))
-            }
-            InstallState.Verifying -> builder.setProgress(0, 0, true).setContentText("Checking files")
-            else -> Unit
-        }
-        return builder.build()
-    }
+    private fun notification(state: InstallState): Notification = buildNotification(
+        applicationContext, state, WorkManager.getInstance(applicationContext).createCancelPendingIntent(id)
+    )
 
     /** Posting needs the notification permission on Android 13+; without it this is a quiet no-op. */
     private fun notifyProgress(state: InstallState) {

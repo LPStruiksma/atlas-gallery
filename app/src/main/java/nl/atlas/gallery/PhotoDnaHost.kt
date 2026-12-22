@@ -1,5 +1,8 @@
 package nl.atlas.gallery
 
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+
 import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.net.Uri
@@ -1259,6 +1262,7 @@ internal fun PhotoDnaRoute(
     verifying: Boolean,
     onBack: () -> Unit,
     onOpenPhoto: (String) -> Unit,
+    onDeclutterSource: (String, List<MediaRecord>) -> Unit = { _, _ -> },
     onReviewRequested: (CurationReviewRequest) -> Unit,
     modifier: Modifier = Modifier,
     accessible: Boolean = true,
@@ -1270,7 +1274,9 @@ internal fun PhotoDnaRoute(
     unchanged: (Context, List<MediaRecord>) -> Boolean = { context, records ->
         DeclutterTrashPreflight.unchanged(context.contentResolver, records)
     },
-    keepStore: (Context) -> CurationKeepStore = PhotoDnaKeepStore::get
+    keepStore: (Context) -> CurationKeepStore = PhotoDnaKeepStore::get,
+    onComparePhotos: (String, String) -> Unit = { _, _ -> },
+    listState: LazyListState = rememberLazyListState()
 ) {
     // System Back closes Photo DNA and lands on the Albums tab itself.
     BackHandler(onBack = onBack)
@@ -1288,7 +1294,8 @@ internal fun PhotoDnaRoute(
             }
         }
     }
-    val scope = rememberCoroutineScope()
+    val userEdits = LocalUserEdits.current
+    val editFeedback = (context.applicationContext as? AtlasApplication)?.editFeedback
     val latest by rememberUpdatedState(shown)
     val saving = remember { HashMap<String, Job>() }
     // #449 receipt note 1: a Keep that is refused or ignored puts the radio
@@ -1306,25 +1313,20 @@ internal fun PhotoDnaRoute(
                 stillAuthorized = { readGalleryMediaGrant(context) == grant },
                 checkCancelled = check)
         }
-        saving.remove(groupKey)?.cancel()
-        saving[groupKey] = scope.launch {
-            val outcome = try {
-                withContext(Dispatchers.IO) {
-                    val worker = currentCoroutineContext()
-                    val check = { worker.ensureActive() }
-                    savePhotoDnaKeeper(held, groupKey, keeperUri,
-                        hash = { hashOne(it, check) },
-                        unchanged = { unchanged(context, it) },
-                        save = { family, keeper ->
-                            keepStore(context).saveVerified(listOf(family to keeper))
-                        },
-                        checkpoint = check)
-                }
-            } catch (cancel: kotlinx.coroutines.CancellationException) {
-                throw cancel
-            } catch (_: Exception) {
-                PhotoDnaKeepOutcome.Refused("Couldn't save Keep. Nothing was changed.")
-            }
+        // A confirmed Keep may already be writing; never cancel it on another tap.
+        // The radio already moved to the second choice: put it back on the stored keeper.
+        if (saving[groupKey]?.isActive == true) return resetKeeper(groupKey)
+        saving[groupKey] = userEdits.submit("Declutter Keep", {
+            val worker = currentCoroutineContext()
+            val check = { worker.ensureActive() }
+            savePhotoDnaKeeper(held, groupKey, keeperUri,
+                hash = { hashOne(it, check) },
+                unchanged = { unchanged(context, it) },
+                save = { family, keeper ->
+                    keepStore(context).saveVerified(listOf(family to keeper))
+                },
+                checkpoint = check)
+        }, completed = { outcome ->
             // Only the plan still on screen (same tokens) takes the mark.
             when (outcome) {
                 is PhotoDnaKeepOutcome.Saved ->
@@ -1334,11 +1336,14 @@ internal fun PhotoDnaRoute(
                         }.getOrDefault(false)) resetKeeper(groupKey)
                 is PhotoDnaKeepOutcome.Refused -> {
                     resetKeeper(groupKey)
-                    Toast.makeText(context, outcome.reason, Toast.LENGTH_LONG).show()
+                    editFeedback?.show(outcome.reason)
                 }
             }
             saving.remove(groupKey)
-        }
+        }, failed = {
+            saving.remove(groupKey)
+            resetKeeper(groupKey)
+        })
     }
     // #73: this route replaces the Albums scaffold and must consume its own
     // top system inset under Android edge-to-edge, in either theme.
@@ -1410,8 +1415,15 @@ internal fun PhotoDnaRoute(
                     }
                 },
                 onReviewRequested = { if (!verifying) onReviewRequested(it) },
-                // A visual pair only opens a photo; it never stages anything.
-                onComparePair = { onOpenPhoto(it.left.uri) },
+                onDeclutterSource = { sourceId, uris ->
+                    val records = uris.mapNotNull { shown.records[it] }
+                    if (!verifying && records.size == uris.size && records.isNotEmpty()) {
+                        onDeclutterSource("${shown.plan.scopeEpoch}:$sourceId", records)
+                    }
+                },
+                // A visual pair opens exactly its two photos; it never stages anything.
+                onComparePair = { onComparePhotos(it.left.uri, it.right.uri) },
+                listState = listState,
                 modifier = Modifier.weight(1f),
                 onKeeperChosen = { group, keeper ->
                     if (!verifying) keep(group, keeper) else resetKeeper(group)

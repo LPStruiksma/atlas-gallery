@@ -13,8 +13,7 @@ const body = (name) => {
 };
 
 // #39: People reads, the generation read and review commits are gated on
-// "servable" (clean, or matched rows current and no split publication in
-// between parts), not on a clean generation, so a scan never empties People.
+// "servable" (clean, or matched rows current), not on a clean generation, so a scan never empties People.
 for (const name of ['peopleHome', 'peopleReviewGeneration', 'personMatchInputs', 'commitPeopleReview']) {
   assert.match(body(name), /servable\(db\)/, `${name} uses servable`);
   assert.doesNotMatch(body(name), /clusterGenerationClean\(db\)/, `${name} is not gated on clean`);
@@ -22,7 +21,10 @@ for (const name of ['peopleHome', 'peopleReviewGeneration', 'personMatchInputs',
 assert.match(body('peopleReview'), /if \(!servable\(db\)\) null/);
 // A dirty snapshot leaves pending faces out, as a publication seeds from it.
 assert.match(body('peopleReview'), /buildClusterState\(db, version, onlyMaterialized = !clean\)/);
-assert.match(store, /return !gen\.dirty \|\| \(gen\.pending < PUBLICATION_CONTINUES && matchedCurrent\(db\)\)/);
+// #1546: between the parts of a split publication the last committed part is
+// served too (a 263k-face regroup is 14+ parts across process deaths); only a
+// stale people_matched (the refill) still hides People.
+assert.match(store, /return !gen\.dirty \|\| matchedCurrent\(db\)/);
 
 // Every face removal moves the review revision on, so a snapshot that still
 // holds a removed face is refused at commit.

@@ -1,6 +1,7 @@
 package nl.atlas.gallery.featureorganization
 
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.MediaDateSource
 import nl.atlas.gallery.featurealbums.AlbumBucketKey
 import java.util.Locale
 
@@ -231,8 +232,42 @@ fun sameStorageVolume(a: String, b: String): Boolean {
     return canonical(a) == canonical(b)
 }
 
+/** Preserve the visible timeline date without inventing capture metadata for fallback dates. */
+data class AlbumCopyDatePlan(val takenMillis: Long?, val modifiedMillis: Long?)
+
+fun albumCopyDatePlan(source: MediaRecord): AlbumCopyDatePlan {
+    if (source.takenAtMillis <= 0L) return AlbumCopyDatePlan(null, null)
+    return when (source.dateSource) {
+        // Publishing can rescan the file and replace DATE_TAKEN. Keep the
+        // same timeline date available through the filesystem fallback too.
+        MediaDateSource.TAKEN -> AlbumCopyDatePlan(source.takenAtMillis, source.takenAtMillis)
+        MediaDateSource.UNKNOWN -> AlbumCopyDatePlan(null, null)
+        else -> AlbumCopyDatePlan(null, source.takenAtMillis)
+    }
+}
+
+/** Outcome of copying a single item; unavailable location never means copy failure. */
+data class AlbumCopyResult(
+    val published: Boolean,
+    val locationUnavailable: Boolean = false,
+    val failureReason: String? = null
+)
+
+/** A refused fallback-date write must fail the copy, without losing the exact reason. */
+internal fun albumCopyModifiedTimeFailure(
+    destinationPath: String?,
+    millis: Long,
+    setModified: (String, Long) -> Boolean
+): AlbumCopyResult? = when {
+    destinationPath == null -> AlbumCopyResult(false, failureReason =
+        "Copy date: provider did not return pending destination path")
+    !setModified(destinationPath, millis) -> AlbumCopyResult(false, failureReason =
+        "Copy date: setting pending destination modified time failed")
+    else -> null
+}
+
 /** Outcome counts of a finished copy or move, for one short Samsung-style toast. */
-data class AlbumTransferResult(val done: Int, val failed: Int, val skipped: Int)
+data class AlbumTransferResult(val done: Int, val failed: Int, val skipped: Int, val locationUnavailable: Int = 0)
 
 fun albumTransferMessage(mode: AlbumTransferMode, target: String, result: AlbumTransferResult): String {
     val verb = if (mode == AlbumTransferMode.COPY) "Copied" else "Moved"
@@ -242,6 +277,10 @@ fun albumTransferMessage(mode: AlbumTransferMode, target: String, result: AlbumT
     val tail = buildList {
         if (result.failed > 0) add("${result.failed} couldn't be ${if (mode == AlbumTransferMode.COPY) "copied" else "moved"}")
         if (result.skipped > 0) add("${result.skipped} already in $target")
+        if (mode == AlbumTransferMode.COPY && result.locationUnavailable > 0) {
+            val items = if (result.locationUnavailable == 1) "item" else "items"
+            add("Location may be missing from ${result.locationUnavailable} copied $items")
+        }
     }
     return if (tail.isEmpty()) head else head + " · " + tail.joinToString(" · ")
 }
