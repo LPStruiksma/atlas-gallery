@@ -157,9 +157,9 @@ abstract class PeopleFavouriteKeepsPhotosJourney(private val dark: Boolean, priv
         openPersonPage()
         shown("six photos before", hasText("6 photos"))
         saveUiEvidence("people-fav-1765-$suffix-before.png")
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.waitForIdle()
 
+        // Stay on the person page through the favourites and the republish: Back
+        // presses here can leave the app (#1765, run 50690716544).
         val before = generations()
         val revisionsBefore = catalogRevisions()
         assertTrue(revisionsBefore.size >= 6)
@@ -181,9 +181,9 @@ abstract class PeopleFavouriteKeepsPhotosJourney(private val dark: Boolean, priv
         assertEquals("every confirmed face is kept", 6,
             requireNotNull(store.peopleReview(epoch)).clusters.reviews.confirmed.size)
 
-        // Re-enter through Pictures after the catalogue republish. The MediaStore
-        // change can rebuild the viewer and dismiss its old Details sheet.
-        openPersonPage()
+        // The same page is still open and must not have lost a photo.
+        compose.waitForIdle()
+        shown("person page layer after favouriting", hasTestTag("atlas-details-layer-person"))
         shown("six photos after favouriting", hasText("6 photos"))
         saveUiEvidence("people-fav-1765-$suffix-after.png")
 
@@ -210,16 +210,7 @@ abstract class PeopleFavouriteKeepsPhotosJourney(private val dark: Boolean, priv
     }
 
     private fun openPersonPage() {
-        // The person page is not guaranteed to preserve its viewer across a
-        // MediaStore inventory refresh. Start from the stable Pictures route.
-        // A person layer sits on top of the photo viewer, which hides the
-        // bottom navigation. Dismiss overlays before selecting Pictures again.
-        repeat(5) {
-            if (compose.exists(hasTestTag("atlas-nav-photos"))) return@repeat
-            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-            compose.waitForIdle()
-        }
-        shown("Pictures navigation after closing viewer layers", hasTestTag("atlas-nav-photos"))
+        shown("Pictures navigation", hasTestTag("atlas-nav-photos"))
         compose.tap(hasTestTag("atlas-nav-photos"))
         val first = ids.first()
         shown("fixture in Pictures", hasTestTag("atlas-timeline-media-$first"))

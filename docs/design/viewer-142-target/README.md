@@ -11,6 +11,16 @@ navigation is now modelled from the isolated #833 measurements, with target gest
 It exists so the independent issue design preflight on #142 can judge geometry and
 states before anyone builds.
 
+## DESIGN-8R4 · seek contrast
+
+The [composed boards and calculations](tables.md#seek-on-bright-and-dark-media) cover 0%, 40% and 100% of a long video at 200% font on bright and dark scenes. The original filenames show 40%. The endpoint boards omit the empty segment and update elapsed time. The 4 dp lapis played line and 2 dp unplayed line sit on an opaque 8 dp black backing. A 2 dp black rim inside the 16 dp thumb separates its light centre from both lines. The unplayed fill at 60% over black gives `#8E8E90` and 6.42:1, the lowest of the three contrasts.
+
+T6 counts the entire backing and outer thumb bounds. At 40% on the 640×360 gesture board the lighthouse retains 71% visibility, down from 74%. Both ridges and the sun remain above 60%. The boats remain mostly covered and the 23.82 dp clear band is marginal. These results apply to this synthetic composition only.
+
+The icon silhouettes and conditional top group are transport geometry fixtures. [OWNER_INTENT](../../OWNER_INTENT.md) and [ONE_ATLAS §2.5 and §3](../ONE_ATLAS.md) govern production actions. The brief calls for named Favourite, Edit, Share and Delete and an always-present More. [ONE-8 #1224](https://github.com/LPStruiksma/atlas-gallery/issues/1224), dependent on [#1210](https://github.com/LPStruiksma/atlas-gallery/issues/1210), owns placement. Before #142 production dispatch, Strategy must reconcile the shared brief, action geometry, current action policy and exclusive source ownership with #1224 while retaining the accepted transport findings.
+
+Independent PR review should inspect the composed SVGs and PNGs and hosted checks on the exact head. Roll back by plain revert. After merge and closure, Strategy resumes #142 for independent preflight of [check 6](https://github.com/LPStruiksma/atlas-gallery/issues/142#issuecomment-7441443827), retaining C1–C3 and gesture findings unless new harm appears. Production requires matching Design: PASS and exact-head runtime proof. The limitations below remain open without a new owner test.
+
 **Product rule it follows (#654, Lukas 2026-11-20 02:13Z/02:22Z):** Samsung Gallery
 **feature** parity stays (every viewer feature of parity §1/§6 has a home here), but
 structure and look are Atlas's own: "the way that the various UI items look should
@@ -31,7 +41,7 @@ The independent [DESIGN-8 review on #142](https://github.com/LPStruiksma/atlas-g
 * **C3:** the unchanged 2 dp white ring and `#8C9BFF` sphere each have a real 1 dp external black keyline in full-size, mini/state, photo and video render paths. The selected compound mark is at least **21:1** (ring) and **8.25:1** (sphere) across white/black thumbnails.
 * **C1:** shown-chrome 200%-text long-video boards are composed at true 832×384 and 640×360 dp viewport scale from a deterministic synthetic scene (sun, ridges, lighthouse and sailboats), with playback, seek, strip and actions. T3 reports unobstructed media as 739.56×79.82 dp and 547.56×55.82 dp, respectively, five discernible features (a constant, superseded by the geometry-based proof below), 48 dp targets and a 12 dp video-to-strip gap. Hidden chrome remains context only.
 
-* **Review round 1 repairs (#862):** metadata and video elapsed/duration text are drawn at the scenario's font scale (30/28 dp at 200%) and fitted with an ellipsis to the estimated slot width; long-video boards show `0:33:30` / `1:23:45`; filmstrip thumbnails alternate synthetic white and black, and the selected thumbnail follows the white or black photo state, so the keylined ring and sphere are drawn over both extremes. Widths remain a 0.58 em estimate.
+* **Review round 1 repairs (#862):** metadata and video elapsed/duration text are drawn at the scenario's font scale (30/28 dp at 200%) and fitted with an ellipsis to the estimated slot width; 40% long-video boards show `0:33:30` / `1:23:45`; filmstrip thumbnails alternate synthetic white and black, and the selected thumbnail follows the white or black photo state, so the keylined ring and sphere are drawn over both extremes. Widths remain a 0.58 em estimate.
 
 ## Target-model repair evidence (#905, DESIGN-8R3)
 
@@ -60,12 +70,12 @@ These are static proposed-target checks, not runtime or device evidence. The exp
 Host for all measurements: GitHub API 35 x86_64 `pixel_6` emulator with
 `S24DisplayRule` (1080×2340 px, 450 dpi → **2.8125 px/dp**, observed per frame). Not Lukas's phone.
 
-Regenerate everything (Python 3, no dependencies; the PNG boards need Playwright and are rendered separately):
+Regenerate from the checked-in measurements with Python 3 and Node. Only run the extract step when refreshing the baseline. This pack uses the system librsvg and Cairo libraries on Linux with DejaVu Sans. Omit `--librsvg` for the existing Playwright Chromium path. Font rasterization and antialiasing can vary by renderer.
 
 ```bash
 python3 docs/design/viewer-142-target/extract_baseline.py <dir with viewer-609-*.json> [gesture report.json <run id> <head sha>]
 python3 docs/design/viewer-142-target/generate_target.py
-node docs/design/viewer-142-target/render_boards.mjs   # boards/*.svg -> boards/*.png
+node docs/design/viewer-142-target/render_boards.mjs --librsvg   # boards/*.svg -> boards/*.png
 ```
 
 Determinism check: run `generate_target.py` twice and `git diff --exit-code docs/design/viewer-142-target` (the Python outputs are byte-identical).
@@ -104,7 +114,7 @@ dp, origin top-left, `S = safeDrawing`. **v3** = value from #654; **Atlas choice
 | Metadata reflow F2 (landscape) | never a second row; one centred line, place ellipsized first; full text in Details | Atlas choice |
 | Missing date/place | omit; no placeholder, no empty row | v2/v3 removal list |
 | Top scrim | 35% black, 0 → lowest top element + 16; metadata additionally has a local **60%** black field padded 8×4 | v2 carried plus #832 C2 repair |
-| Video row | 48 tall, bottom **12** above the strip band (rule ≥ 8); play 48 hit left; elapsed/duration secondary 14/20 sized for the longest value; seek hit between; track 4 (played part `#8C9BFF`), thumb 16, inset 8 so the thumb stays inside the hit at 0% and 100% | parity §6 features; Atlas layout |
+| Video row | 48 tall, bottom **12** above the strip band (rule ≥ 8); play 48 hit left; elapsed/duration secondary 14/20 sized for the longest value; seek hit between; track 4 played / 2 unplayed on 8 black, thumb 16 including rim, inset 8 so the thumb stays inside the hit at 0% and 100% | parity §6 features; Atlas layout |
 | Video reflow F3 | seek hit < 120, or labels taller than 48 → labels above the bar | Atlas choice |
 | Motion | **200 ms Lift**; chrome and system bars together; "remove animations" cuts | v3 |
 | Icon artwork | 22 dp (v2 value carried until L2 sets icons) | v3 silent |
@@ -215,5 +225,5 @@ The production viewer PR (only after a preflight PASS) must attach exact-head
 emulator captures and a measurement report under the same schema for: portrait and
 rotated landscape × light/dark × bright/dark photo × shown/hidden; video short and
 long × playing/paused × seek start/end; 200% font portrait and landscape; missing
-place and date; unavailable media; gesture navigation portrait and landscape (with taps and drags exercised at the envelope edges); and report `at_least_44dp=true` for every control including
+place and date; unavailable media; gesture navigation portrait and landscape (with taps and drags exercised at the envelope edges); and verify actual semantic bounds of at least 48 dp per axis for every control including
 filmstrip cells and `video_controls_to_filmstrip_gap_dp ≥ 8` in each video frame.
