@@ -63,8 +63,14 @@ import java.io.ByteArrayOutputStream
  * keep its photo's ratio within 2%, contain only that photo's colour (no bar of
  * any colour on any edge), and every row except the last must span the width.
  */
-@RunWith(AndroidJUnit4::class)
-class OriginalProportionsAlbumJourneyTest {
+// PROBE ONLY (#1839, never merged): the same journey, 10 times each.
+@RunWith(org.junit.runners.Parameterized::class)
+class OriginalProportionsAlbumJourneyTest(@Suppress("unused") private val iteration: Int) {
+    companion object {
+        @JvmStatic @org.junit.runners.Parameterized.Parameters(name = "iteration{0}")
+        fun iterations(): List<Array<Any>> = (1..10).map { arrayOf<Any>(it) }
+    }
+
     private val fixtures = SyntheticHeaderFixtures(sizes = ALBUM_SIZES)
     private val compose = createAndroidComposeRule<MainActivity>()
 
