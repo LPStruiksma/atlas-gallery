@@ -1,41 +1,78 @@
 package nl.atlas.gallery.featurepeople.splitpreview
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import java.util.Locale
+import nl.atlas.gallery.featuredesign.AtlasEmptyState
+import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.AtlasHeadline
+import nl.atlas.gallery.featuredesign.AtlasLoadingArc
+import nl.atlas.gallery.featuredesign.AtlasMotion
+import nl.atlas.gallery.featuredesign.AtlasSelectionSphere
 import nl.atlas.gallery.featuredesign.AtlasTokens
+import nl.atlas.gallery.featuredesign.atlasRuleColor
+import nl.atlas.gallery.featuredesign.atlasShortWindow
+import nl.atlas.gallery.featureorganization.SelectionCheckCircle
 
 /** Host-scoped opaque handles only; never expose private media keys in semantics. */
 enum class SplitPreviewStatus { READY, LOADING, ERROR }
@@ -83,178 +120,334 @@ fun SplitPreviewScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            AtlasGalleryHeader(
+                title = "Split this group",
+                modifier = Modifier.background(MaterialTheme.colorScheme.background).statusBarsPadding(),
+                subtitle = when {
+                    !ready || model.groups.isEmpty() -> null
+                    model.groups.size == 1 -> "No clear split"
+                    // One line in the shared header; each group states its own count below.
+                    reviewStacked() -> "${model.groups.size} suggested people"
+                    else -> "${model.groups.size} suggested people, ${reviewFaceCount(model.totalCount)}"
+                },
+                // A task you can leave: a cross, like Same person? (ONE_ATLAS).
+                onBack = onCancel, backDescription = "Close", backIcon = Icons.Filled.Close,
+                backTag = "split-preview-close", headline = AtlasHeadline.Sub
+            )
+        },
         bottomBar = {
-            DecisionRail(ready && model.groups.size > 1, onCancel, onAdjust, onAccept)
+            val cancel = ReviewAction("Cancel", "split-preview-cancel", onClick = onCancel)
+            ReviewRail(when {
+                !ready || model.groups.isEmpty() -> listOf(cancel)
+                model.groups.size == 1 -> listOf(cancel,
+                    ReviewAction("Split manually", "split-preview-manual", ReviewButtonKind.Filled,
+                        onClick = onManualSplit))
+                else -> listOf(cancel,
+                    ReviewAction("Adjust", "split-preview-adjust", onClick = onAdjust),
+                    ReviewAction("Accept", "split-preview-accept", ReviewButtonKind.Filled, onClick = onAccept))
+            })
         }
     ) { scaffoldPadding ->
-        LazyColumn(
+        if (!ready || model.groups.isEmpty()) {
+            Column(
+                Modifier.fillMaxSize().padding(scaffoldPadding).testTag("split-preview-screen"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)
+            ) {
+                when (model.status) {
+                    SplitPreviewStatus.LOADING -> Column(
+                        Modifier.semantics(mergeDescendants = true) {},
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        AtlasLoadingArc(null, tag = "split-preview-loading")
+                        Text("Finding groups", style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    SplitPreviewStatus.ERROR -> {
+                        AtlasEmptyState("Couldn't load suggested groups.", compact = true, bottomInset = 0.dp)
+                        ReviewButton("Retry", onRetry, Modifier.testTag("split-preview-retry"),
+                            ReviewButtonKind.Filled)
+                    }
+                    SplitPreviewStatus.READY ->
+                        AtlasEmptyState("No faces to split.", compact = true, bottomInset = 0.dp)
+                }
+            }
+        } else LazyColumn(
             modifier = Modifier.fillMaxSize().testTag("split-preview-screen"),
             contentPadding = PaddingValues(
                 start = AtlasTokens.Spacing.Gutter,
-                top = scaffoldPadding.calculateTopPadding() + 16.dp,
+                top = scaffoldPadding.calculateTopPadding() + 8.dp,
                 end = AtlasTokens.Spacing.Gutter,
                 bottom = scaffoldPadding.calculateBottomPadding() + 16.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(AtlasTokens.Spacing.Section)
         ) {
-            item {
-                Text("Split this group", style = MaterialTheme.typography.headlineMedium)
-                Text(
-                    when (model.status) {
-                        SplitPreviewStatus.LOADING -> "Finding groups"
-                        SplitPreviewStatus.ERROR -> "Couldn't load suggested groups."
-                        SplitPreviewStatus.READY -> when (model.groups.size) {
-                            0 -> "No faces to split."
-                            1 -> "No clear split"
-                            else -> "${model.groups.size} suggested people · ${model.totalCount} faces"
-                        }
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (ready && model.groups.isNotEmpty()) Text(
-                    "Suggestions only. Review every face before confirming.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+            itemsIndexed(displayGroups) { groupIndex, group ->
+                SplitSection(
+                    tag = "split-preview-group-${groupIndex + 1}",
+                    title = group.label, count = reviewFaceCount(group.faces.size),
+                    faces = group.faces, selectedFace = selectedFace,
+                    faceLabel = { "Face $it in ${group.label}" },
+                    faceTag = { "split-preview-face-${groupIndex + 1}-$it" },
+                    seeAll = "See all ${group.faces.size} faces",
+                    moveLabel = "Move selected face here",
+                    moveTag = "split-preview-move-to-${groupIndex + 1}",
+                    onSelectFace = onSelectFace,
+                    onMove = { onMoveFace(it, group.id) },
+                    onAdjust = onAdjust, facePreview = facePreview
                 )
             }
-            if (model.status == SplitPreviewStatus.ERROR) item {
-                OutlinedButton(onClick = onRetry, modifier = Modifier.testTag("split-preview-retry")) {
-                    Text("Retry")
-                }
-            }
-            if (ready && model.groups.size == 1) item {
-                Text("These faces may belong together. You can split them manually.")
-                Button(onClick = onManualSplit, modifier = Modifier.testTag("split-preview-manual")) {
-                    Text("Split manually")
-                }
-            }
-            if (ready) itemsIndexed(displayGroups) { groupIndex, group ->
-                GroupCard(groupIndex, group, selectedFace, facePreview, onSelectFace, onMoveFace, onAdjust)
-            }
-            if (ready && model.unsure.isNotEmpty()) item {
-                Card(Modifier.fillMaxWidth().testTag("split-preview-unsure")) {
-                    Column(Modifier.padding(AtlasTokens.Spacing.Gutter), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Unsure · ${model.unsure.size} faces", style = MaterialTheme.typography.titleMedium)
-                        Text("Not assigned to a suggested person", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        model.unsure.take(3).forEachIndexed { index, face ->
-                            FaceRow(face, "Unsure face ${index + 1}", selectedFace?.handle == face.handle,
-                                "split-preview-unsure-face-${index + 1}", onSelectFace, facePreview)
-                        }
-                        if (model.unsure.size > 3) OutlinedButton(onClick = onAdjust) {
-                            Text("See all ${model.unsure.size} unsure faces")
-                        }
-                        if (selectedFace != null) OutlinedButton(
-                            onClick = { onMoveFace(selectedFace.handle, null) },
-                            modifier = Modifier.testTag("split-preview-move-to-unsure")
-                        ) { Text("Move selected face to Unsure") }
-                    }
-                }
+            if (model.unsure.isNotEmpty()) item {
+                SplitSection(
+                    tag = "split-preview-unsure",
+                    title = "Unsure",
+                    count = "${reviewFaceCount(model.unsure.size)} not assigned to a suggested person",
+                    faces = model.unsure, selectedFace = selectedFace,
+                    faceLabel = { "Unsure face $it" },
+                    faceTag = { "split-preview-unsure-face-$it" },
+                    seeAll = "See all ${model.unsure.size} unsure faces",
+                    moveLabel = "Move selected face to Unsure",
+                    moveTag = "split-preview-move-to-unsure",
+                    onSelectFace = onSelectFace,
+                    onMove = { onMoveFace(it, null) },
+                    onAdjust = onAdjust, facePreview = facePreview
+                )
             }
         }
     }
 }
 
+/** One suggested person, or Unsure: who, how many, and up to three large faces to choose from. */
 @Composable
-private fun GroupCard(
-    index: Int,
-    group: SplitPreviewGroup,
-    selectedFace: SplitPreviewFace?,
-    facePreview: @Composable (String?) -> Unit,
-    onSelectFace: (String) -> Unit,
-    onMoveFace: (String, String?) -> Unit,
-    onAdjust: () -> Unit
-) {
-    Card(Modifier.fillMaxWidth().testTag("split-preview-group-${index + 1}")) {
-        Column(Modifier.padding(AtlasTokens.Spacing.Gutter), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(AtlasTokens.Spacing.MinimumTarget).clip(CircleShape), contentAlignment = Alignment.Center) {
-                    facePreview(group.faces.first().sampleHandle)
-                }
-                Column {
-                    Text(group.label, style = MaterialTheme.typography.titleMedium)
-                    Text("${group.faces.size} faces", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            group.faces.take(3).forEachIndexed { faceIndex, face ->
-                FaceRow(face, "Face ${faceIndex + 1} in ${group.label}", selectedFace?.handle == face.handle,
-                    "split-preview-face-${index + 1}-${faceIndex + 1}", onSelectFace, facePreview)
-            }
-            if (group.faces.size > 3) OutlinedButton(onClick = onAdjust) {
-                Text("See all ${group.faces.size} faces")
-            }
-            if (selectedFace != null) OutlinedButton(
-                onClick = { onMoveFace(selectedFace.handle, group.id) },
-                modifier = Modifier.testTag("split-preview-move-to-${index + 1}")
-            ) { Text("Move selected face here") }
-        }
-    }
-}
-
-@Composable
-private fun FaceRow(
-    face: SplitPreviewFace,
-    label: String,
-    isSelected: Boolean,
+private fun SplitSection(
     tag: String,
+    title: String,
+    count: String,
+    faces: List<SplitPreviewFace>,
+    selectedFace: SplitPreviewFace?,
+    faceLabel: (Int) -> String,
+    faceTag: (Int) -> String,
+    seeAll: String,
+    moveLabel: String,
+    moveTag: String,
     onSelectFace: (String) -> Unit,
+    onMove: (String) -> Unit,
+    onAdjust: () -> Unit,
     facePreview: @Composable (String?) -> Unit
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth()
-            .clickable(role = Role.Button) { onSelectFace(face.handle) }
-            .semantics { contentDescription = "Select $label"; selected = isSelected }
-            .testTag(tag).padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        facePreview(face.sampleHandle)
-        Text(if (isSelected) "Selected · $label" else label, style = MaterialTheme.typography.bodyMedium)
-    }
-}
-
-@Composable
-private fun DecisionRail(
-    canConfirm: Boolean,
-    onCancel: () -> Unit,
-    onAdjust: () -> Unit,
-    onAccept: () -> Unit
-) {
-    Surface(tonalElevation = 3.dp, shadowElevation = 6.dp) {
-        Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().imePadding()
-                .padding(horizontal = AtlasTokens.Spacing.PillEdge, vertical = AtlasTokens.Spacing.TileGap),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f).heightIn(min = AtlasTokens.Spacing.MinimumTarget).testTag("split-preview-cancel")) {
-                Text("Cancel", maxLines = 1)
-            }
-            if (canConfirm) {
-                OutlinedButton(onClick = onAdjust, modifier = Modifier.weight(1f).heightIn(min = AtlasTokens.Spacing.MinimumTarget).testTag("split-preview-adjust")) {
-                    Text("Adjust", maxLines = 1)
-                }
-                Button(onClick = onAccept, modifier = Modifier.weight(1f).heightIn(min = AtlasTokens.Spacing.MinimumTarget).testTag("split-preview-accept")) {
-                    Text("Accept", maxLines = 1)
+    Column(Modifier.fillMaxWidth().testTag(tag)) {
+        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+        Text(count, style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.padding(top = 10.dp).fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            repeat(SPLIT_FACES_SHOWN) { index ->
+                val face = faces.getOrNull(index)
+                if (face == null) Spacer(Modifier.weight(1f)) else {
+                    val chosen = selectedFace?.handle == face.handle
+                    ReviewFaceTile(
+                        Modifier.weight(1f, fill = false).widthIn(max = 132.dp).fillMaxWidth()
+                            .aspectRatio(1f)
+                            .selectable(chosen, role = Role.RadioButton) { onSelectFace(face.handle) }
+                            .semantics { contentDescription = "Select ${faceLabel(index + 1)}" }
+                            .testTag(faceTag(index + 1)),
+                        chosen = chosen
+                    ) { facePreview(face.sampleHandle) }
                 }
             }
         }
+        if (faces.size > SPLIT_FACES_SHOWN) ReviewLink(seeAll, onAdjust)
+        if (selectedFace != null) ReviewButton(moveLabel, { onMove(selectedFace.handle) },
+            Modifier.padding(top = 8.dp).testTag(moveTag))
     }
 }
+
+private const val SPLIT_FACES_SHOWN = 3
 
 /** Test-safe illustrated exemplar; production hosts inject cropped previews. */
 @Composable
 fun SyntheticSplitFacePreview(modifier: Modifier = Modifier) {
     val ink = MaterialTheme.colorScheme.onSecondaryContainer
-    Surface(
-        modifier = modifier.size(AtlasTokens.Spacing.MinimumTarget).clip(CircleShape)
-            .testTag("split-preview-synthetic-face"),
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.secondaryContainer
-    ) {
-        Canvas(Modifier.fillMaxSize().padding(9.dp)) {
-            drawCircle(ink, radius = size.minDimension * .24f, center = Offset(size.width / 2, size.height * .32f))
-            drawCircle(ink, radius = size.width * .38f, center = Offset(size.width / 2, size.height * .94f))
+    Canvas(modifier.fillMaxSize().background(MaterialTheme.colorScheme.secondaryContainer)
+        .testTag("split-preview-synthetic-face")) {
+        drawCircle(ink, radius = size.minDimension * .17f, center = Offset(size.width / 2, size.height * .38f))
+        drawCircle(ink, radius = size.width * .3f, center = Offset(size.width / 2, size.height * .98f))
+    }
+}
+
+// ---- Pieces the three identity review pages share --------------------------
+// Same person? and New faces use these too, so the pages read as one. They are
+// local until the shared task page has a face tile and a decision rail.
+
+/** Buttons and words stack from this text size on, where a row of them no longer fits. */
+internal const val REVIEW_STACK_FONT_SCALE = 1.5f
+
+@Composable
+internal fun reviewStacked(): Boolean = LocalDensity.current.fontScale >= REVIEW_STACK_FONT_SCALE
+
+internal fun reviewFaceCount(n: Int): String =
+    if (n == 1) "1 face" else "%,d faces".format(Locale.US, n)
+
+/**
+ * One face, as large as its slot: a square-cornered photo tile (4 dp), never a
+ * circle or a card. [chosen] null shows no mark; true or false makes it a
+ * choice, held sphere and lapis edge when taken.
+ *
+ * The host's preview decides its own size (New faces gets a 56 dp crop with
+ * 12 dp corners), so the tile measures it to its own bounds plus a small
+ * bleed that hides those corners. A bare icon stays an icon, centred.
+ */
+@Composable
+internal fun ReviewFaceTile(
+    modifier: Modifier = Modifier,
+    chosen: Boolean? = null,
+    preview: @Composable () -> Unit
+) {
+    val context = LocalContext.current
+    val still = remember(context) { AtlasMotion.animationsDisabled(context) }
+    val shape = RoundedCornerShape(AtlasTokens.Radii.PhotoTile)
+    Box(modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        Layout(preview, Modifier.matchParentSize()) { measurables, constraints ->
+            val width = constraints.maxWidth
+            val height = constraints.maxHeight
+            val bleed = 3.dp.roundToPx()
+            val placeables = measurables.map {
+                if (it.maxIntrinsicWidth(height) <= 32.dp.roundToPx())
+                    it.measure(Constraints(maxWidth = width, maxHeight = height))
+                else it.measure(Constraints.fixed(width + 2 * bleed, height + 2 * bleed))
+            }
+            layout(width, height) {
+                placeables.forEach { it.place((width - it.width) / 2, (height - it.height) / 2) }
+            }
+        }
+        if (chosen != null) {
+            SelectionCheckCircle(false, Modifier.padding(6.dp))
+            AnimatedVisibility(chosen, Modifier.matchParentSize(),
+                enter = fadeIn(AtlasMotion.orCut(AtlasMotion.rigid(), still)),
+                exit = fadeOut(AtlasMotion.orCut(AtlasMotion.rigid(), still))) {
+                Box(Modifier.fillMaxSize()
+                    .border(2.dp, MaterialTheme.colorScheme.primaryContainer, shape)) {
+                    AtlasSelectionSphere(Modifier.padding(6.dp))
+                }
+            }
         }
     }
 }
+
+/** The same mark beside words: an empty ring, or the held sphere once taken. */
+@Composable
+internal fun ReviewChoiceMark(chosen: Boolean, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val still = remember(context) { AtlasMotion.animationsDisabled(context) }
+    Box(modifier) {
+        SelectionCheckCircle(false, onPage = true)
+        AnimatedVisibility(chosen,
+            enter = fadeIn(AtlasMotion.orCut(AtlasMotion.rigid(), still)),
+            exit = fadeOut(AtlasMotion.orCut(AtlasMotion.rigid(), still))) { AtlasSelectionSphere() }
+    }
+}
+
+internal enum class ReviewButtonKind { Filled, Outlined, Text }
+
+/** Lapis pill for the one main action, a ruled pill for the others, plain words for the quiet one. */
+@Composable
+internal fun ReviewButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    kind: ReviewButtonKind = ReviewButtonKind.Outlined,
+    enabled: Boolean = true,
+    height: Dp = AtlasTokens.Spacing.MinimumTarget
+) {
+    val colors = MaterialTheme.colorScheme
+    val sized = modifier.heightIn(min = height)
+    // A rail pill shares its row with others, so its words get the room at large text.
+    val rail = height > AtlasTokens.Spacing.MinimumTarget
+    val inset = if (rail) PaddingValues(horizontal = 12.dp, vertical = 8.dp) else ButtonDefaults.ContentPadding
+    val words: @Composable RowScope.() -> Unit = {
+        Text(label, textAlign = TextAlign.Center,
+            style = if (rail) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelLarge)
+    }
+    when (kind) {
+        ReviewButtonKind.Filled -> Button(onClick, sized, enabled, shape = CircleShape,
+            colors = ButtonDefaults.buttonColors(containerColor = colors.primaryContainer,
+                contentColor = colors.onPrimaryContainer), contentPadding = inset, content = words)
+        ReviewButtonKind.Outlined -> OutlinedButton(onClick, sized, enabled, shape = CircleShape,
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurface),
+            border = BorderStroke(1.5.dp, colors.outlineVariant), contentPadding = inset, content = words)
+        ReviewButtonKind.Text -> TextButton(onClick, sized, enabled, shape = CircleShape,
+            contentPadding = inset, content = words)
+    }
+}
+
+/** A text action on the gutter: its words line up with the text and faces above it. */
+@Composable
+internal fun ReviewLink(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) = TextButton(onClick, modifier.heightIn(min = AtlasTokens.Spacing.MinimumTarget), enabled,
+    shape = RoundedCornerShape(AtlasTokens.Radii.PhotoTile),
+    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp)) {
+    Text(label)
+}
+
+internal class ReviewAction(
+    val label: String,
+    val tag: String,
+    val kind: ReviewButtonKind = ReviewButtonKind.Outlined,
+    val enabled: Boolean = true,
+    val onClick: () -> Unit
+)
+
+/**
+ * The decision rail under a review page: one rule, the page's own paper, 56 dp
+ * pills on the gutter, the main action last. [lead] is a decision that only
+ * applies now (it comes and goes in 200 ms) and takes a row of its own, or the
+ * end of the row in a wide window. At large text the row of its own goes to
+ * that decision, or else to the main action, and the others share the next.
+ */
+@Composable
+internal fun ReviewRail(
+    actions: List<ReviewAction>,
+    modifier: Modifier = Modifier,
+    lead: ReviewAction? = null,
+    wide: Boolean = LocalConfiguration.current.screenWidthDp >= REVIEW_WIDE_DP
+) {
+    val context = LocalContext.current
+    val still = remember(context) { AtlasMotion.animationsDisabled(context) }
+    val stacked = reviewStacked() && !wide && actions.size > 1 && lead == null
+    var shownLead by remember { mutableStateOf(lead) }
+    if (lead != null) shownLead = lead
+    val height = if (atlasShortWindow(LocalConfiguration.current.screenHeightDp))
+        AtlasTokens.Spacing.MinimumTarget else 56.dp
+    val pill: @Composable (ReviewAction, Modifier) -> Unit = { action, slot ->
+        ReviewButton(action.label, action.onClick, slot.testTag(action.tag), action.kind,
+            action.enabled, height)
+    }
+    Column(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
+        .navigationBarsPadding().imePadding()) {
+        HorizontalDivider(color = atlasRuleColor())
+        Column(Modifier.fillMaxWidth()
+            .padding(horizontal = AtlasTokens.Spacing.Gutter, vertical = 12.dp)) {
+            if (!wide) AnimatedVisibility(lead != null,
+                enter = fadeIn(AtlasMotion.orCut(AtlasMotion.rigid(), still)) +
+                    expandVertically(AtlasMotion.orCut(AtlasMotion.rigid(), still)),
+                exit = fadeOut(AtlasMotion.orCut(AtlasMotion.rigid(), still)) +
+                    shrinkVertically(AtlasMotion.orCut(AtlasMotion.rigid(), still))) {
+                shownLead?.let { pill(it, Modifier.fillMaxWidth().padding(bottom = 8.dp)) }
+            }
+            if (stacked) pill(actions.last(), Modifier.fillMaxWidth().padding(bottom = 8.dp))
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                (if (stacked) actions.dropLast(1) else actions).forEach { pill(it, Modifier.weight(1f)) }
+                if (wide && lead != null) pill(lead, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/** From this window width the pages set things side by side (landscape phone, tablet). */
+internal const val REVIEW_WIDE_DP = 600

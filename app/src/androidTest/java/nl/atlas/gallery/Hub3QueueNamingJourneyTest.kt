@@ -418,7 +418,7 @@ class Hub3QueueNamingJourneyTest {
         fun readyQueue() {
             enabled("atlas-same-queue-subject-name")
             enabled("atlas-same-queue-other-name")
-            compose.waitForNode(hasText("1 open"), WAIT_MS)
+            compose.waitForNode(hasText("1 open question"), WAIT_MS)
         }
         fun saveAndWait(name: String) {
             compose.tap(hasTestTag("atlas-person-name-save"))
@@ -654,7 +654,7 @@ class Hub3QueueNamingJourneyTest {
                 it.id == (second.subject as PersonPageTarget.Unnamed).cluster
             }.members.toSet()
             showHost(host)
-            compose.waitForNode(hasText("2 open"), WAIT_MS)
+            compose.waitForNode(hasText("2 open questions"), WAIT_MS)
             enabled("atlas-same-queue-subject-name")
             if (mixed) {
                 compose.tap(hasTestTag("atlas-same-queue-subject-mixed"))
@@ -664,7 +664,7 @@ class Hub3QueueNamingJourneyTest {
                     live != null && live.sourceGeneration != initial.sourceGeneration &&
                         samePersonQueue(live).items.map { it.key } == listOf(second.key)
                 }
-                compose.waitForNode(hasText("1 open"), WAIT_MS)
+                compose.waitForNode(hasText("1 open question"), WAIT_MS)
             } else {
                 compose.tap(hasTestTag("atlas-same-queue-skip"))
                 compose.awaitThat("first fingerprint saved", WAIT_MS) {

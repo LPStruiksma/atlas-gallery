@@ -312,7 +312,7 @@ class PeopleDiscoveryHostTest {
         }
 
         // Page is loaded before any batch has produced a face.
-        compose.waitForNode(hasText("No unknown-face observations are awaiting review.", substring = true), WAIT_MS)
+        compose.waitForNode(hasText("No faces left to review.", substring = true), WAIT_MS)
         compose.onAllNodesWithTag("atlas-unknown-identity-group")
             .fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
 
@@ -323,7 +323,7 @@ class PeopleDiscoveryHostTest {
             compose.onAllNodesWithTag("atlas-unknown-identity-group")
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText("No unknown-face observations are awaiting review.")
+        compose.onNodeWithText("No faces left to review.")
             .assertDoesNotExist()
     }
 
