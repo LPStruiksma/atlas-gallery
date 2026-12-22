@@ -26,7 +26,7 @@ gradle :app:testDebugUnitTest --tests 'nl.atlas.gallery.featurestories.events.Ev
 
 The benchmark warms up once, then times one full segmentation including sorting but excluding generation and assertions. The EVENTS_0 output reports elapsed milliseconds, candidate count and retained key count as a projection size proxy. There is no latency gate. Sorting costs O(n log n), followed by linear scans plus person-set comparisons, with O(n) temporary storage.
 
-**JVM measurement pending.** This Linux x86-64 seat had no Gradle, Java or Kotlin executable. Android setup failed with `curl: (6) Could not resolve host: dl.google.com`. An independent Python 3.14.4 fixture check on a Skylake Xeon sorted 150,000 shuffled rows, filtered the two excluded slots and grouped by known day/week labels. It reproduced the counts above in 313 ms after one warm-up with 41,916 KiB process peak RSS. That measures fixture processing only. It cannot establish Kotlin or handset performance.
+**JVM measurement.** After one warm-up, a single run of `benchmark150k` segmented 150,000 captures in 520 ms and returned 3,572 events and 714 trips with 140,000 distinct keys. The standalone JUnit 4.13 run used Kotlin 1.9.23 and OpenJDK 17.0.2 (`-Xmx1g`) on a Linux x86-64 Skylake Xeon. Handset performance remains unmeasured.
 
 ## Optional owner check and follow-ups
 
