@@ -373,6 +373,20 @@ private fun checkVisibleTiles(
                         "IMG_HEADER_FIXTURE_$step frame still mixed before 1 px scroll nudge " +
                             "$nudges: $record", slice)
                     nudgeGalleryFrame(compose)
+                    // #1839: the nudge can show that the list is really on other
+                    // rows than the tree said (probe run 51127723655: tile 9
+                    // "at the top", screen and scroll value on tile 7). Go back
+                    // to the tile; the one-colour check below stays unchanged.
+                    if (compose.onAllNodes(stableTile).fetchSemanticsNodes().isEmpty()) {
+                        android.util.Log.w("ATLAS_RATIO_556",
+                            "IMG_HEADER_FIXTURE_$step not in the list after nudge $nudges; " +
+                                "scrolling back to it")
+                        logScreenWithoutTile(compose, step)
+                        compose.onNodeWithTag("atlas-ratio-gallery").performScrollToNode(
+                            hasContentDescription("IMG_HEADER_FIXTURE_$step.", substring = true))
+                        compose.waitForIdle()
+                        alignTileTop(compose, step)
+                    }
                 }
             }
         } catch (timeout: ComposeTimeoutException) {
