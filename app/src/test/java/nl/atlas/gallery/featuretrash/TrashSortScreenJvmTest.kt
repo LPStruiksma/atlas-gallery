@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +27,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -91,7 +93,7 @@ class TrashSortScreenJvmTest {
     private var ownBar by mutableStateOf(false)
     private var load by mutableStateOf<TrashLoad>(TrashLoad.Items(few, limited = false))
 
-    private fun show() = compose.setContent {
+    private fun show(setContent: (@Composable () -> Unit) -> Unit = compose::setContent) = setContent {
         AtlasGalleryTheme(dark = dark) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 CompositionLocalProvider(LocalAtlasBottomChrome provides 104.dp) {
@@ -223,6 +225,19 @@ class TrashSortScreenJvmTest {
         val largest = many.maxBy { it.sizeBytes }.id
         compose.waitUntil(10_000L) { shown().firstOrNull() == largest }
         compose.onNodeWithTag("atlas-trash-empty-action").assertIsDisplayed()
+    }
+
+    @Test fun aRotationKeepsThePlaceInAMediaOrder() {
+        prefs.edit().putString("trash.key", "SIZE").putString("trash.direction", "DESCENDING").commit()
+        load = TrashLoad.Items((1L..200L).map { item(it, if (it <= 100) 29 else 3) }, limited = false)
+        val activity = StateRestorationTester(compose)
+        show(activity::setContent)
+        compose.waitUntil(10_000L) { shown().isNotEmpty() }
+        compose.onNodeWithTag("atlas-trash-grid").performScrollToIndex(150)
+        compose.waitForIdle()
+        val before = shown()
+        activity.emulateSavedInstanceStateRestore()
+        awaitShown(before)
     }
 
     @Test fun nothingToSortShowsNoOrderLine() {

@@ -333,9 +333,11 @@ fun TrashScreen(
                     modifier = Modifier.padding(top = 16.dp).heightIn(min = 48.dp)
                         .testTag("atlas-trash-retry")) { Text("Retry") }
             }
-            // A grid without its photos would forget the place it is reopened or rotated at.
-            is TrashLoad.Items -> if (sections == null) AtlasGalleryLoading("Loading Trash…") else {
-                LazyVerticalStaggeredGrid(
+            is TrashLoad.Items -> {
+                // Reopened (also after a rotation) in a media key: the first order is still being worked
+                // out. A grid drawn without its tiles would forget the place it is reopened at.
+                if (sections == null) Box(Modifier.weight(1f)) { AtlasGalleryLoading("Loading Trash…") }
+                else LazyVerticalStaggeredGrid(
                     state = gridState,
                     columns = StaggeredGridCells.Fixed(3),
                     contentPadding = PaddingValues(start = AtlasSpace.Gutter, end = AtlasSpace.Gutter,
