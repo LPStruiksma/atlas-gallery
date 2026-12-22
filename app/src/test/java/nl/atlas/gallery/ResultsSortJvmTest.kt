@@ -1,0 +1,359 @@
+package nl.atlas.gallery
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.math.sqrt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import nl.atlas.gallery.SortScreensRule.Companion.photo
+import nl.atlas.gallery.SortScreensRule.Companion.ranked
+import nl.atlas.gallery.SortScreensRule.Companion.uri
+import nl.atlas.gallery.featureface.NativeFaceObservationId
+import nl.atlas.gallery.featureface.UnknownFaceBox
+import nl.atlas.gallery.featureface.onnx.SFaceModel
+import nl.atlas.gallery.featureface.search.FaceMatchTier
+import nl.atlas.gallery.featureface.search.FaceSearchCorpus
+import nl.atlas.gallery.featurepeople.cluster.ClusterReviewFacts
+import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featurepersistence.IndexedFaceBox
+import nl.atlas.gallery.featurepersistence.IndexedMedia
+import nl.atlas.gallery.featuresearch.face.FaceSearchHit
+import nl.atlas.gallery.featuresearch.face.FaceSearchPort
+import nl.atlas.gallery.featuresearch.face.FaceSearchResultsScreen
+import nl.atlas.gallery.featuresearch.face.FaceSearchRoute
+import nl.atlas.gallery.featuresearch.face.FaceSearchSession
+import nl.atlas.gallery.featuresearch.face.FaceSearchState
+import nl.atlas.gallery.featuresearch.face.FaceSearchStep
+import nl.atlas.gallery.featuresearch.face.QueryFace
+import nl.atlas.gallery.featuresearch.face.QueryFaceCapture
+import nl.atlas.gallery.featuresearch.face.QueryFaceSource
+import nl.atlas.gallery.featuresearch.visual.FindSimilarPort
+import nl.atlas.gallery.featuresearch.visual.FindSimilarReference
+import nl.atlas.gallery.featuresearch.visual.FindSimilarRoute
+import nl.atlas.gallery.featuresearch.visual.FindSimilarSession
+import nl.atlas.gallery.featuresearch.visual.FindSimilarState
+import nl.atlas.gallery.featuresearch.visual.FindSimilarStep
+import nl.atlas.gallery.featurevisual.pose.PoseDescriptor
+import nl.atlas.gallery.featurevisual.search.VisualVectorSource
+import nl.atlas.gallery.featurevisual.store.VisualIndexedVector
+import nl.atlas.gallery.featurevisual.store.VisualMedia
+import nl.atlas.gallery.featurevisual.store.VisualVectorCursor
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * SORT-1R (#177): the two results screens on their production routes and sessions, with
+ * synthetic vectors. Relevance is the default, a chosen order drives the grid and the viewer's
+ * list alike, it outlives the viewer, and the next search opens on Relevance again.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = JVM_SCREENSHOT_QUALIFIERS)
+class ResultsSortJvmTest {
+    private val compose = createComposeRule()
+    private val screen = SortScreensRule(compose)
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(screen).around(compose)
+
+    private val opened = ArrayList<Pair<List<MediaRecord>, MediaRecord>>()
+    private var viewer by mutableStateOf(false)
+
+    private fun openedIds() = opened.last().first.map { it.id.toInt() }
+
+    // ---------------------------------------------------------------- face search
+
+    /** Photos 1 to 9 are the same person, 10 to 12 possible matches; within each, best first. */
+    private val sure = ranked(1..9)
+    private val possible = ranked(10..12)
+
+    private fun faces(sure: List<Int> = this.sure, possible: List<Int> = this.possible) =
+        FaceSearchState.Results("epoch-1", (sure.map { it to FaceMatchTier.SAME_PERSON } +
+            possible.map { it to FaceMatchTier.PROBABLE }).mapIndexed { rank, (id, tier) ->
+            FaceSearchHit(photo(id), tier, 0.9f - rank * 0.01f, listOf(IndexedFaceBox(0.1f, 0.1f, 0.3f, 0.4f)))
+        }, person = null, personName = null, truncated = false)
+
+    /** The photo numbers on screen, read from what TalkBack hears: "Same person: IMG_03.jpg". */
+    private fun faceTiles() = screen.tiles("a face result") { config ->
+        config.getOrElseNullable(SemanticsProperties.ContentDescription) { null }?.firstOrNull()
+            ?.let { Regex("(?:Same person|Possible match): IMG_(\\d+)\\.jpg").matchEntire(it) }
+            ?.groupValues?.get(1)?.toInt()
+    }
+
+    private fun showFaces(state: FaceSearchState.Results) = screen.show {
+        FaceSearchResultsScreen(state, onOpen = { items, record -> opened += items to record },
+            onOpenAlbum = { _, _ -> }, onOpenPeople = {}, onBack = {})
+    }
+
+    @Test fun faceResultsOpenOnRelevanceWithTheRankedListItself() {
+        val state = faces()
+        showFaces(state)
+        screen.await(sure + possible, ::faceTiles)
+        screen.assertLine("Relevance")
+        assertTrue("Relevance has no direction to tap", !screen.has("atlas-photos-sort-direction"))
+        compose.onNodeWithText("Matches found on this device, best first").assertIsDisplayed()
+        compose.onNodeWithTag("atlas-face-result-2").performClick()
+        assertSame("the viewer gets the session's own list, as before", state.records, opened.single().first)
+        assertEquals(sure[2].toLong(), opened.single().second.id)
+
+        compose.onNodeWithTag("atlas-photos-sort").performClick()
+        compose.onNodeWithTag("atlas-media-sort-relevance").assertIsSelected()
+    }
+
+    @Test fun faceResultsSortWithinEachGroupAndTheViewerFollows() {
+        showFaces(faces())
+        screen.await(sure + possible, ::faceTiles)
+        screen.pick("date_created")
+        val newest = (1..12).toList()
+        screen.await(newest, ::faceTiles)
+        screen.assertLine("Date taken, newest first")
+        assertTrue(screen.has("atlas-face-results-sure-header") && screen.has("atlas-face-results-possible-header"))
+        compose.onNodeWithText("Matches found on this device").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Possible match: IMG_11.jpg").performClick()
+        assertEquals(newest, openedIds())
+        assertEquals(11L, opened.last().second.id)
+
+        screen.flip()
+        val oldest = (9 downTo 1) + (12 downTo 10)
+        screen.await(oldest, ::faceTiles)
+        compose.onNodeWithTag("atlas-face-result-0").performClick()
+        assertEquals(oldest, openedIds())
+        assertEquals(9L, opened.last().second.id)
+
+        screen.pick("relevance")
+        screen.await(sure + possible, ::faceTiles)
+    }
+
+    private val query = FloatArray(SFaceModel.DIMENSION).also { it[0] = 1f }
+
+    /** Eight indexed photos of one person; [boost] turns the ranking around for another face. */
+    private fun faceSession(): FaceSearchSession {
+        val corpus = FaceSearchCorpus.Builder(SFaceModel.EMBEDDER_VERSION).apply {
+            for (n in 1..8) add(NativeFaceObservationId("%032x".format(n)),
+                IndexedMedia("atlas-face-media-v1:%064x".format(n), "rev$n"), IndexedFaceBox(0.1f, 0.1f, 0.3f, 0.4f),
+                null, FloatArray(SFaceModel.DIMENSION).also {
+                    val c = 0.95f - ranked(1..8).indexOf(n) * 0.04f
+                    it[0] = c
+                    it[n] = sqrt(1f - c * c)
+                })
+        }.build(ClusterReviewFacts.NONE, clustersPublished = true)
+        val port = object : FaceSearchPort {
+            override fun liveEpoch() = "epoch-1"
+            override fun scopeCurrent(epoch: String) = epoch == "epoch-1"
+            override fun corpus(epoch: String) = corpus
+            override fun authorizedUri(epoch: String, media: IndexedMedia) =
+                uri(media.revision.removePrefix("rev").toInt())
+            override fun personName(epoch: String, person: PersonKey): String? = null
+            override fun queryCapture(epoch: String): QueryFaceCapture? = null
+            override fun querySource(epoch: String, photo: MediaRecord): QueryFaceSource? = null
+            override fun indexedFaceCount(epoch: String, photo: MediaRecord) = 1
+        }
+        val library = (1..8).associate { uri(it) to photo(it) }
+        return FaceSearchSession(port, records = { uris -> library.filterKeys { it in uris } })
+    }
+
+    private fun FaceSearchSession.find() = runBlocking {
+        search(QueryFace(query, SFaceModel.EMBEDDER_VERSION, UnknownFaceBox(0.2f, 0.2f, 0.4f, 0.5f)))
+    }
+
+    @Test fun theFaceOrderOutlivesTheViewerAndEndsWithItsSearch() {
+        val session = faceSession()
+        session.find()
+        screen.show {
+            if (!viewer) FaceSearchRoute(session.port(), 0L, session, FaceSearchStep.Results, emptyList(),
+                onStep = {}, onOpen = { items, record -> opened += items to record; viewer = true },
+                onOpenAlbum = { _, _ -> }, onOpenPeople = {}, onClose = {})
+        }
+        screen.await(ranked(1..8), ::faceTiles)
+        screen.pick("date_created")
+        screen.await((1..8).toList(), ::faceTiles)
+        compose.onNodeWithTag("atlas-face-result-3").performClick()
+        compose.waitUntil(10_000L) { viewer }
+        assertEquals((1..8).toList(), openedIds())
+
+        compose.runOnIdle { viewer = false }
+        screen.await((1..8).toList(), ::faceTiles)
+        screen.assertLine("Date taken, newest first")
+
+        compose.runOnIdle { viewer = true }
+        session.find()
+        compose.runOnIdle { viewer = false }
+        screen.await(ranked(1..8), ::faceTiles)
+        screen.assertLine("Relevance")
+    }
+
+    /** The route only asks its port for the live epoch here. */
+    private fun FaceSearchSession.port(): FaceSearchPort = object : FaceSearchPort {
+        override fun liveEpoch() = "epoch-1"
+        override fun scopeCurrent(epoch: String) = epoch == "epoch-1"
+        override fun corpus(epoch: String): FaceSearchCorpus? = null
+        override fun authorizedUri(epoch: String, media: IndexedMedia): String? = null
+        override fun personName(epoch: String, person: PersonKey): String? = null
+        override fun queryCapture(epoch: String): QueryFaceCapture? = null
+        override fun querySource(epoch: String, photo: MediaRecord): QueryFaceSource? = null
+        override fun indexedFaceCount(epoch: String, photo: MediaRecord) = 0
+    }
+
+    // ---------------------------------------------------------------- Find similar
+
+    private val model = "siglip-test:1"
+    private fun isVideo(n: Int) = n == 6
+    private val posed = 19
+    private fun media(n: Int, frame: Long? = null) =
+        VisualMedia("atlas-face-media-v1:%064x".format(n), "rev$n", frame)
+    private fun number(media: VisualMedia) = media.key.takeLast(64).toInt(16)
+
+    private inner class Similar(private val ids: IntRange) : FindSimilarPort {
+        /** Set to hold the pose re-rank, as a slow phone does. */
+        var poseGate: CountDownLatch? = null
+        private val rows = ids.map { n ->
+            val c = 0.94f - ranked(ids).indexOf(n) * (0.18f / ids.count())
+            media(n, if (isVideo(n)) 4_000L else null) to FloatArray(64).also { it[0] = c; it[n] = sqrt(1f - c * c) }
+        }.sortedBy { it.first.key }
+        override val modelVersion = model
+        override fun liveScope() = "scope-1"
+        override fun scopeCurrent(scope: String) = scope == "scope-1"
+        override fun source(scope: String) = object : VisualVectorSource {
+            override val modelVersion = model
+            override fun page(after: VisualVectorCursor?, limit: Int) =
+                rows.filter { after == null || it.first.key > after.mediaKey }.take(limit).map { (m, v) ->
+                    VisualIndexedVector(m, model, v, VisualVectorCursor("e1", model, m.key, m.frameMs))
+                }
+            override fun lookup(media: VisualMedia): FloatArray? = null
+        }
+        override fun media(scope: String, record: MediaRecord): VisualMedia? = null
+        override fun authorizedUri(scope: String, media: VisualMedia) = number(media).let { uri(it, isVideo(it)) }
+        override fun embed(reference: FindSimilarReference) = FloatArray(64).also { it[0] = 1f }
+        private val body = FloatArray(PoseDescriptor.SIZE) { if (it % 3 == 0) 1f else 0f }
+        override fun referencePose(reference: FindSimilarReference) = body
+        /** Photo 19, the fourth best, alone has the reference's pose, so emphasis puts it first. */
+        override fun candidatePose(media: VisualMedia, uri: String): FloatArray {
+            poseGate?.let { check(it.await(20, TimeUnit.SECONDS)) { "the pose gate stayed shut" } }
+            return if (number(media) == posed) body else FloatArray(PoseDescriptor.SIZE)
+        }
+    }
+
+    private lateinit var port: Similar
+    private lateinit var similar: FindSimilarSession
+
+    private fun showSimilar(ids: IntRange = 1..14) {
+        port = Similar(ids)
+        val library = ids.associate { uri(it, isVideo(it)) to photo(it, isVideo(it)) }
+        similar = FindSimilarSession(port, records = { uris -> library.filterKeys { it in uris } },
+            worker = Dispatchers.IO)
+        findSimilar()
+        screen.show {
+            if (!viewer) FindSimilarRoute(similar, 0L, FindSimilarStep.Results, emptyList(), onStep = {},
+                onOpen = { items, record, _ -> opened += items to record; viewer = true },
+                onOpenSettings = {}, onClose = {}, thumbnail = { null })
+        }
+    }
+
+    private fun findSimilar(reference: Int = 40) = runBlocking {
+        similar.search(FindSimilarReference(photo(reference)))
+    }
+
+    private fun results() = similar.state.value as FindSimilarState.Results
+
+    /** Opens the tile at [index] and comes back: which photo it was. */
+    private fun openTile(index: Int): Int {
+        val before = opened.size
+        compose.waitUntil(10_000L) { screen.has("atlas-visual-hit-$index") }
+        compose.onNodeWithTag("atlas-visual-hit-$index").performClick()
+        compose.waitUntil(10_000L) { opened.size == before + 1 }
+        compose.runOnIdle { viewer = false }
+        return opened.last().second.id.toInt()
+    }
+
+    @Test fun similarPhotosOpenOnRelevanceWithTheRankedListItself() {
+        showSimilar()
+        val records = results().records
+        assertEquals(ranked(1..14), records.map { it.id.toInt() })
+        compose.waitUntil(10_000L) { screen.has("atlas-visual-hit-0") }
+        screen.assertLine("Relevance")
+        assertTrue(!screen.has("atlas-photos-sort-direction"))
+        assertEquals(ranked(1..14)[3], openTile(3))
+        assertSame("the viewer gets the session's own list, as before", records, opened.last().first)
+    }
+
+    @Test fun similarPhotosSortedByDateOpenInThatOrderAndKeepAVideosMoment() {
+        showSimilar()
+        compose.waitUntil(10_000L) { screen.has("atlas-visual-hit-0") }
+        screen.pick("date_created")
+        screen.assertLine("Date taken, newest first")
+        compose.waitUntil(10_000L) { screen.has("atlas-visual-hit-5-video") } // video 6 is the sixth newest
+        for (index in listOf(0, 5, 8)) {
+            assertEquals("tile $index", index + 1, openTile(index))
+            assertEquals((1..14).toList(), openedIds())
+            // The host finds the videos' start positions by this identity.
+            assertSame(results().records, opened.last().first)
+            assertEquals(mapOf(uri(6, true) to 4_000L), results().startPositions)
+            screen.assertLine("Date taken, newest first")
+        }
+        // Relevance is still the ranking, not the order last opened.
+        screen.pick("relevance")
+        compose.waitUntil(10_000L) { !screen.has("atlas-visual-hit-5-video") }
+        assertEquals(ranked(1..14)[0], openTile(0))
+        assertEquals(ranked(1..14), openedIds())
+    }
+
+    @Test fun aNewReferenceOpensOnRelevanceAgain() {
+        showSimilar()
+        compose.waitUntil(10_000L) { screen.has("atlas-visual-hit-0") }
+        screen.pick("size")
+        screen.assertLine("Size, largest first")
+        compose.runOnIdle { viewer = true }
+        findSimilar(reference = 39)
+        compose.runOnIdle { viewer = false }
+        compose.waitUntil(10_000L) { screen.has("atlas-visual-hit-0") }
+        screen.assertLine("Relevance")
+        assertEquals(ranked(1..14)[0], openTile(0))
+    }
+
+    @Test fun aLatePoseRankingNeverMovesASortedGrid() {
+        showSimilar(1..38)
+        compose.waitUntil(10_000L) { screen.has("atlas-visual-hit-0") }
+        port.poseGate = CountDownLatch(1)
+        compose.onNodeWithTag("atlas-visual-search-pose-toggle").performClick()
+        compose.waitUntil(10_000L) { screen.has("atlas-visual-search-pose-running") }
+        screen.pick("date_created")
+        compose.waitUntil(10_000L) { screen.has("atlas-visual-hit-5-video") }
+        assertTrue("pose emphasis belongs to Relevance", !screen.has("atlas-visual-search-pose-toggle") &&
+            !screen.has("atlas-visual-search-pose-running"))
+        compose.onNodeWithTag("atlas-visual-search-grid").performScrollToIndex(21)
+        fun onScreen() = screen.tagged("atlas-visual-hit-")
+        val place = onScreen()
+        assertTrue("scrolled away from the top: $place", place.first() > 0)
+
+        port.poseGate!!.countDown()
+        compose.waitUntil(20_000L) { results().shown.hits.first().media.let(::number) == posed }
+        compose.waitForIdle()
+        assertEquals("the late ranking left the grid where it was", place, onScreen())
+        assertEquals(place.first() + 1, openTile(place.first()))
+        assertEquals((1..38).toList(), openedIds())
+
+        screen.pick("relevance")
+        compose.waitUntil(10_000L) { screen.has("atlas-visual-search-pose-toggle") }
+        assertEquals("Relevance shows the pose ranking", posed, openTile(0))
+        assertNotEquals((1..38).toList(), openedIds())
+    }
+}
