@@ -1,0 +1,13 @@
+# Issue #2160 · USAGE-2 Settings → Advanced: daily upload and trace rows (design brief rev 2).
+# Galaxy S24+ 1080x2340. Synthetic callbacks and key only; nothing is uploaded.
+usage-2-off-light
+usage-2-key-dialog-keyboard-light
+usage-2-on-waiting-light
+usage-2-on-last-upload-dark
+usage-2-failed-dark
+usage-2-failed-font200-dark
+usage-2-failed-font200-light
+usage-2-trace-recording-light
+usage-2-trace-ready-light
+usage-2-trace-failed-light
+usage-2-trace-unsupported-dark
