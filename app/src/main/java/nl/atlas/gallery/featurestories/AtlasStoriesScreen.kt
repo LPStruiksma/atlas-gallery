@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoStories
@@ -80,7 +81,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import nl.atlas.gallery.PhotosOrderLine
 import nl.atlas.gallery.PlaybackKeepScreenOn
+import nl.atlas.gallery.order
+import nl.atlas.gallery.rememberGridSort
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -340,6 +344,10 @@ fun AtlasStoriesScreen(
     val cards = scopedNamedMatches(
         currentStoryCardsOrEmpty(deck, currentGrantEpoch, currentCatalogRevision), searchText
     ) { it.title + " " + it.caption }
+    // SORT-1R (#177): only the overview is sorted; a story plays its own moments in their order.
+    val sort = rememberGridSort(storySort)
+    val gridState = rememberLazyGridState()
+    val order = sort.order(cards, toTop = { gridState.requestScrollToItem(0) }) { it.asSortRecord() }
     // A position restored after a recreate (#451) settles once a live deck arrives.
     LaunchedEffect(playback, playback.restored, deck, currentGrantEpoch, currentCatalogRevision) {
         playback.settleRestored(deck, currentGrantEpoch, currentCatalogRevision)
@@ -421,6 +429,7 @@ fun AtlasStoriesScreen(
             onBack = close,
             backDescription = "Back to gallery",
             backTag = "atlas-stories-back",
+            orderLine = if (cards.isNotEmpty()) ({ PhotosOrderLine(sort) }) else null,
             actions = {
                 AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                     historyScope = SearchHistoryScope.STORIES)
@@ -435,15 +444,16 @@ fun AtlasStoriesScreen(
             AtlasEmptyState(title = "Your stories will appear here",
                 icon = Icons.Outlined.AutoStories,
                 modifier = Modifier.testTag("atlas-stories-empty"))
-        } else {
+        } else if (order != null) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
+                state = gridState,
                 modifier = Modifier.fillMaxSize().testTag("atlas-stories-grid"),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                items(cards, key = { it.key }) { story ->
+                items(order.items, key = { it.key }) { story ->
                     StoryTile(story, onClick = {
                         if (currentGrantEpoch != null && currentCatalogRevision != null) {
                             if (story.route != null) {

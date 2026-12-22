@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,12 +35,22 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import nl.atlas.gallery.GridSort
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.MediaSort
+import nl.atlas.gallery.PhotosOrderLine
+import nl.atlas.gallery.asSelection
+import nl.atlas.gallery.order
+import nl.atlas.gallery.rememberGridSort
+import nl.atlas.gallery.standardMediaSortOptions
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.AtlasHeadline
 import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
 import nl.atlas.gallery.featuredesign.AtlasSpace
 import nl.atlas.gallery.featureorganization.SelectionCheckCircle
+
+/** SORT-1R (#177): Pictures' five keys. The host lists the newest first, which stays the default. */
+internal val hiddenSort = GridSort("hidden", standardMediaSortOptions, MediaSort.default.asSelection())
 
 /**
  * HIDE-1 (#585): the Hidden collection. Entered in one tap from the Hidden row on Albums,
@@ -57,11 +68,22 @@ fun HiddenMediaScreen(
     onUnhide: (List<MediaRecord>, onDone: (Boolean) -> Unit) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
-    tileRenderer: (@Composable (MediaRecord, Modifier) -> Unit)? = null
+    tileRenderer: (@Composable (MediaRecord, Modifier) -> Unit)? = null,
+    /**
+     * SORT-1R (#177): opens a photo in the viewer on the list as the grid shows it. The screen
+     * can only be sorted when the host passes this: [onOpen] opens the host's own list, and the
+     * viewer would then page in another order than the grid.
+     */
+    onOpenIn: ((List<MediaRecord>, MediaRecord) -> Unit)? = null
 ) {
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     var submitting by remember { mutableStateOf(false) }
     val selecting = selected.isNotEmpty()
+    val sort = rememberGridSort(hiddenSort)
+    val gridState = rememberLazyStaggeredGridState()
+    val order = if (onOpenIn == null) null
+        else sort.order(items.orEmpty(), toTop = { gridState.requestScrollToItem(0) }) { it }
+    val shown = if (onOpenIn == null) items else order?.items
     // Back leaves selection first, then the screen.
     BackHandler { if (selecting) selected = emptySet() else onClose() }
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
@@ -69,6 +91,8 @@ fun HiddenMediaScreen(
         AtlasGalleryHeader(
             title = if (selecting) "${selected.size} selected" else "Hidden",
             headline = AtlasHeadline.Sub,
+            orderLine = if (onOpenIn != null && !selecting && !items.isNullOrEmpty())
+                ({ PhotosOrderLine(sort) }) else null,
             onBack = { if (selecting) selected = emptySet() else onClose() })
         when {
             items == null -> AtlasGalleryLoading("Loading hidden items…", bottomInset = 0.dp)
@@ -85,17 +109,18 @@ fun HiddenMediaScreen(
                     Text("Back to Albums")
                 }
             }
-            else -> {
+            shown != null -> {
                 // Real shapes (the approved brief): three columns, each tile at its own
                 // aspect ratio, never a square crop.
                 LazyVerticalStaggeredGrid(
                     columns = StaggeredGridCells.Fixed(3),
+                    state = gridState,
                     contentPadding = PaddingValues(bottom = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalItemSpacing = 2.dp,
                     modifier = Modifier.weight(1f).testTag("atlas-hidden-grid")
                 ) {
-                    items(items, key = { it.uri }) { record ->
+                    items(shown, key = { it.uri }) { record ->
                         val isSelected = record.uri in selected
                         Box(
                             Modifier.fillMaxWidth().aspectRatio(tileRatio(record))
@@ -104,6 +129,7 @@ fun HiddenMediaScreen(
                                     onClick = {
                                         if (selecting) selected =
                                             if (isSelected) selected - record.uri else selected + record.uri
+                                        else if (onOpenIn != null) onOpenIn(shown, record)
                                         else onOpen(record)
                                     },
                                     onLongClick = { selected = selected + record.uri },
