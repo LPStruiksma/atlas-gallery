@@ -22,25 +22,28 @@ class RotationRoutesTest {
     private fun viewer(grants: GalleryMediaGrant = full, epoch: Long = 7L) =
         RotationRoutes.ViewerRoute(items, items[2].uri, false, grants, epoch)
 
-    @Test fun viewerComesBackOnlyOnTheGrantAndPublicationThatOpenedIt() {
+    @Test fun viewerComesBackOnlyOnTheGrantThatOpenedIt() {
         val routes = RotationRoutes()
         routes.viewer = viewer()
-        val back = routes.restorableViewer(full, 7L, showable = true)
+        val back = routes.restorableViewer(full, 7L, showable = true) { true }
         assertNotNull(back)
         assertSame(items, back!!.items)
         assertEquals(items[2].uri, back.focusedUri)
 
-        // A changed grant, a refreshed library, a hidden publication or no access: nothing returns.
-        assertNull(routes.restorableViewer(full.copy(videos = false), 7L, showable = true))
-        assertNull(routes.restorableViewer(full, 8L, showable = true))
-        assertNull(routes.restorableViewer(full, 7L, showable = false))
+        // KEEP-1 (#2181): a newer library on the same grant keeps it while the photo exists.
+        assertSame(back, routes.restorableViewer(full, 8L, showable = true) { it == items[2].uri })
+        assertNull(routes.restorableViewer(full, 8L, showable = true) { false })
+
+        // A changed grant, a hidden publication or no access: nothing returns.
+        assertNull(routes.restorableViewer(full.copy(videos = false), 7L, showable = true) { true })
+        assertNull(routes.restorableViewer(full, 7L, showable = false) { true })
         val none = GalleryMediaGrant(images = false, videos = false, selected = false)
         routes.viewer = viewer(grants = none)
-        assertNull(routes.restorableViewer(none, 7L, showable = true))
+        assertNull(routes.restorableViewer(none, 7L, showable = true) { true })
         routes.viewer = viewer(epoch = -1L)
-        assertNull(routes.restorableViewer(full, -1L, showable = true))
+        assertNull(routes.restorableViewer(full, -1L, showable = true) { true })
         routes.viewer = null
-        assertNull(routes.restorableViewer(full, 7L, showable = true))
+        assertNull(routes.restorableViewer(full, 7L, showable = true) { true })
     }
 
     @Test fun searchRouteKeepsTheTextAndScopeItWasTypedWith() {
@@ -127,5 +130,63 @@ class RotationRoutesTest {
         retention.saveResume(items, "scope", 0, null)
         assertNull(retention.restoredResume(items, "scope", 0))
         assertFalse(retention.restoredResume(items, "other", 0) == true)
+    }
+
+    @Test fun detailsStackRestoresOnlyForItsExactViewerAndGrant() {
+        val routes = RotationRoutes()
+        val parent = viewer()
+        routes.viewer = parent
+        val layers = listOf(
+            DetailsLayer.Day(20000L),
+            DetailsLayer.Photo(items, items[1].uri),
+            DetailsLayer.Folder(nl.atlas.gallery.featurealbums.AlbumRoute(
+                "Pictures/ROT/", nl.atlas.gallery.featurealbums.AlbumMediaFilter.ALL, "external"))
+        )
+        routes.captureDetailsLayers(parent, layers, detailsOpen = true)
+
+        val restored = routes.restorableDetailsLayers(full, 7L, true) { true }
+        assertNotNull(restored)
+        assertSame(layers, restored!!.layers)
+        assertTrue(restored.detailsOpen)
+        assertEquals(3, restored.layers.size)
+
+        assertNull(routes.restorableDetailsLayers(full.copy(videos = false), 7L, true) { true })
+        // KEEP-1 (#2181): a library change keeps the stack, but not on a photo that is gone.
+        assertSame(layers, routes.restorableDetailsLayers(full, 8L, true) { true }?.layers)
+        assertNull(routes.restorableDetailsLayers(full, 8L, true) { false })
+        assertNull(routes.restorableDetailsLayers(full, 7L, false) { true })
+        routes.viewer = viewer().let {
+            RotationRoutes.ViewerRoute(items.toList(), it.focusedUri, it.hidden, it.grants, it.epoch)
+        }
+        assertNull("an equal-content replacement must not inherit Details",
+            routes.restorableDetailsLayers(full, 7L, true) { true })
+        routes.viewer = RotationRoutes.ViewerRoute(items, items[0].uri, false, full, 7L)
+        assertNull("a different parent photo cannot inherit Details",
+            routes.restorableDetailsLayers(full, 7L, true) { true })
+    }
+
+    @Test fun detailsBackPopAndNewViewerClearNeverReopenAnOldStack() {
+        val routes = RotationRoutes()
+        val parent = viewer()
+        routes.viewer = parent
+        val day = DetailsLayer.Day(20000L)
+        val photo = DetailsLayer.Photo(items, items[0].uri)
+        routes.captureDetailsLayers(parent, listOf(day, photo), detailsOpen = true)
+        val once = requireNotNull(routes.restorableDetailsLayers(full, 7L, true) { true })
+            .layers.popDetailsLayer()
+        assertEquals(listOf(day), once)
+        routes.captureDetailsLayers(parent, once, detailsOpen = true)
+        assertEquals(listOf(day), routes.restorableDetailsLayers(full, 7L, true) { true }?.layers)
+        routes.captureDetailsLayers(parent, once.popDetailsLayer(), detailsOpen = true)
+        assertEquals(emptyList<DetailsLayer>(), routes.restorableDetailsLayers(full, 7L, true) { true }?.layers)
+        routes.captureDetailsLayers(parent, emptyList(), detailsOpen = false)
+        assertNull(routes.restorableDetailsLayers(full, 7L, true) { true })
+        routes.captureDetailsLayers(parent, listOf(day), detailsOpen = true)
+        routes.clearDetailsLayers()
+        assertNull(routes.restorableDetailsLayers(full, 7L, true) { true })
+        routes.viewer = null
+        assertNull(routes.restorableDetailsLayers(full, 7L, true) { true })
+        // A fresh Activity ViewModel starts with no mirror; there is no disk/Bundle path.
+        assertNull(RotationRoutes().restorableDetailsLayers(full, 7L, true) { true })
     }
 }
