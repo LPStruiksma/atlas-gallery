@@ -160,7 +160,7 @@ class PerfA2GridFlingFramesBenchmarkTest {
         it.name.startsWith("IMG_HEADER_FIXTURE_") && it.relativePath == "Pictures/" + FIXTURE_FOLDER + "/"
     }
 
-    private data class GridState(val scroll: Float, val tiles: Int, val bounds: Rect)
+    private data class GridState(val scroll: Float, val end: Float, val tiles: Int, val bounds: Rect)
 
     /** The grid stays rendered and displays IDs from a granted publication. Main thread. */
     private fun readGrid(activity: MainActivity, vm: GalleryViewModel, columns: Int): GridState {
@@ -176,7 +176,7 @@ class PerfA2GridFlingFramesBenchmarkTest {
         val ids = publication.items.mapTo(HashSet<Long>()) { it.id }
         assertTrue("Visible tile does not match granted publication",
             visible.all { it.removePrefix(TILE_TAG).toLongOrNull() in ids })
-        return GridState(range.value(), visible.size, grid.boundsInWindow)
+        return GridState(range.value(), range.maxValue(), visible.size, grid.boundsInWindow)
     }
 
     private fun measure(activity: MainActivity, columns: Int) {
@@ -209,9 +209,11 @@ class PerfA2GridFlingFramesBenchmarkTest {
             val x = origin[0] + before.bounds.center.x
             val top = origin[1] + before.bounds.top + before.bounds.height * .30f
             val bottom = origin[1] + before.bounds.top + before.bounds.height * .76f
-            // Five real throws: two down, two up, one down. Two more only to sample the
-            // main thread's stack, which slows it, so they are not in the numbers.
-            for ((index, down) in listOf(true, true, false, false, true, true, false).withIndex()) {
+            // Five real throws, each towards the farther end so none runs out of photos.
+            // Two more only to sample the main thread's stack, which slows it, so they
+            // are not in the numbers.
+            for (index in 0 until MEASURED_THROWS + 2) {
+                val down = before.scroll < before.end / 2
                 val sampled = index >= MEASURED_THROWS
                 val shot = capture.run(sampled) {
                     injectFling(x, if (down) bottom else top, if (down) top else bottom)
@@ -255,7 +257,7 @@ class PerfA2GridFlingFramesBenchmarkTest {
                 "First throw memory cleared; disk cache and background work uncontrolled"))
         rows.forEach { report("throw", it) }
         report("pooled", Throw(measured.flatMap { it.frames }, measured.flatMap { it.sections },
-            measured.flatMap { it.vsyncs }, emptyList(), measured.sumOf { it.gcMs }, measured.sumOf { it.gcs })
+            measured.flatMap { it.vsyncs }, emptyList(), measured.sumOf { it.gcMs }, measured.sumOf { it.gcs }, measured.sumOf { it.mainCpuMs })
             .json(vsyncMs))
         stacks.entries.sortedByDescending { it.value }.take(40).chunked(10).forEach { part ->
             report("slow_frame_stacks", JSONObject().apply { part.forEach { put(it.key, it.value) } })
@@ -264,8 +266,9 @@ class PerfA2GridFlingFramesBenchmarkTest {
     }
 
     private fun injectFling(x: Float, startY: Float, endY: Float) {
-        // Real-uptime touches through the system. Moves do not wait for the app: a
-        // finger does not slow down for a late frame.
+        // Real-uptime touches through the system. Moves do not wait for the app: a finger
+        // does not slow down for a late frame. Event times are the planned ones, so a busy
+        // emulator that delivers them late still throws at the same speed.
         val automation = instrumentation.uiAutomation
         val downAt = SystemClock.uptimeMillis()
         val scheduled = Executors.newSingleThreadScheduledExecutor()
@@ -286,7 +289,7 @@ class PerfA2GridFlingFramesBenchmarkTest {
                                 13 -> endY
                                 else -> startY + (endY - startY) * step / 12f
                             }
-                            val event = MotionEvent.obtain(downAt, SystemClock.uptimeMillis(), action, x, y, 0)
+                            val event = MotionEvent.obtain(downAt, downAt + step * 16L, action, x, y, 0)
                             try {
                                 event.source = InputDevice.SOURCE_TOUCHSCREEN
                                 check(automation.injectInputEvent(event, step == 13)) {
@@ -323,7 +326,7 @@ class PerfA2GridFlingFramesBenchmarkTest {
 
     private class Throw(
         val frames: List<Frame>, val sections: List<Section>, val vsyncs: List<Long>,
-        val stacks: List<Stack>, val gcMs: Long, val gcs: Long
+        val stacks: List<Stack>, val gcMs: Long, val gcs: Long, val mainCpuMs: Double
     ) {
         /** The frame whose main-thread work holds [ns], or null between frames. */
         private fun frameAt(ns: Long): Frame? =
@@ -350,6 +353,8 @@ class PerfA2GridFlingFramesBenchmarkTest {
                 .put("deadline_p50_ms", rounded(percentile(frames.map { it.deadline }, 50)))
                 .put("passive_interval_ms", spread(intervals))
                 .put("passive_over_budget_pct", pct(intervals.count { gridFrameOverBudget(it, vsyncMs) }, intervals.size))
+                // CPU, unlike wall time, leaves out waiting for the emulator's software renderer.
+                .put("main_cpu_ms", rounded(mainCpuMs))
                 .put("parts", partsJson(sections))
                 .put("parts_between_frames", partsJson(byFrame[null].orEmpty()))
                 .put("blocking_gc_ms", gcMs).put("blocking_gcs", gcs)
@@ -417,11 +422,21 @@ class PerfA2GridFlingFramesBenchmarkTest {
         fun awaitQuiet(quietMs: Long, timeoutMs: Long): Boolean {
             val until = SystemClock.uptimeMillis() + timeoutMs
             val tick = CountDownLatch(1)
-            while (SystemClock.uptimeMillis() - lastFrameAt.get() < quietMs) {
-                if (SystemClock.uptimeMillis() >= until) return false
-                tick.await(20, TimeUnit.MILLISECONDS)
+            while (SystemClock.uptimeMillis() < until) {
+                // A blocked main thread draws nothing either: quiet counts from when it answers.
+                val asked = SystemClock.uptimeMillis()
+                instrumentation.runOnMainSync { }
+                if (SystemClock.uptimeMillis() - asked > quietMs / 3) lastFrameAt.set(SystemClock.uptimeMillis())
+                if (SystemClock.uptimeMillis() - lastFrameAt.get() >= quietMs) return true
+                tick.await(30, TimeUnit.MILLISECONDS)
             }
-            return true
+            return false
+        }
+
+        private fun mainCpuMs(): Double {
+            var ns = 0L
+            instrumentation.runOnMainSync { ns = android.os.Debug.threadCpuTimeNanos() }
+            return ns / 1e6
         }
 
         fun run(sampleStacks: Boolean, gesture: () -> Unit): Throw {
@@ -436,6 +451,7 @@ class PerfA2GridFlingFramesBenchmarkTest {
                 synchronized(lock) { sections += Section(part, end, wall, here) }
             }
             val gcBefore = BlockingGc.read()
+            val cpuBefore = mainCpuMs()
             listening = true
             instrumentation.runOnMainSync { Choreographer.getInstance().postFrameCallback(onVsync) }
             val sampler = if (sampleStacks) Executors.newSingleThreadScheduledExecutor().apply {
@@ -443,13 +459,14 @@ class PerfA2GridFlingFramesBenchmarkTest {
             } else null
             try {
                 gesture()
-                assertTrue("The fling was still drawing after 8 s", awaitQuiet(300L, 8_000L))
+                assertTrue("The fling was still drawing after 12 s", awaitQuiet(300L, 12_000L))
             } finally {
                 listening = false
                 GridFramePath.sink = null
                 sampler?.shutdownNow()
             }
             val gcAfter = BlockingGc.read()
+            val cpu = mainCpuMs() - cpuBefore
             synchronized(lock) {
                 val drawn = frames.filter { it.vsyncNs >= began }.sortedBy { it.vsyncNs }
                 // The passive callback also ticks while the screen rests: keep the drawn span.
@@ -458,7 +475,7 @@ class PerfA2GridFlingFramesBenchmarkTest {
                 return Throw(drawn, sections.toList(), vsyncs.filter { it in from..to }.distinct(),
                     synchronized(stacks) { stacks.toList() },
                     if (gcBefore == null || gcAfter == null) -1 else gcAfter.timeMs - gcBefore.timeMs,
-                    if (gcBefore == null || gcAfter == null) -1 else gcAfter.count - gcBefore.count)
+                    if (gcBefore == null || gcAfter == null) -1 else gcAfter.count - gcBefore.count, cpu)
             }
         }
 
