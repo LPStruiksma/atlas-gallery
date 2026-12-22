@@ -125,7 +125,7 @@ internal class FrameBudgetJourneys(
     private var journeyNote: String? = null
 
     /** A journey could not start or finish for a known reason; the reason is the report text. */
-    private class Skip(reason: String) : Exception(reason)
+    internal class Skip(reason: String) : Exception(reason)
 
     /** Keeps the screen on while the Speed test runs, so the journeys still find Atlas on screen. */
     suspend fun holdScreenOn(): () -> Unit = withContext(Dispatchers.Main) {
@@ -207,23 +207,13 @@ internal class FrameBudgetJourneys(
                     recorder.attach()
                 }
                 onJourney(id)
-                out[id] = try {
+                out[id] = recorder.recording.run {
                     notOnScreen(activity())?.let { throw Skip(it) }
                     journeyNote = null
                     recorder.lastDetail = null
                     val stats = journey(id, act!!, recorder, mediaCount)
                     Outcome(stats = stats, note = listOfNotNull(journeyNote, recorder.lastDetail)
                         .joinToString("; ").ifEmpty { null })
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (skip: Skip) {
-                    recorder.measuring = false
-                    Outcome(skipped = skip.message)
-                } catch (e: Throwable) {
-                    if (e is VirtualMachineError && e !is OutOfMemoryError) throw e
-                    recorder.measuring = false
-                    // Whole record: class, message and trace.
-                    Outcome(failed = e.stackTraceToString())
                 }
             }
         } finally {
@@ -654,6 +644,50 @@ internal class FrameBudgetJourneys(
 
     // ---- Frames --------------------------------------------------------------------------------
 
+    /** Per-recorder trace state shared by successive journeys on the same activity. */
+    internal class JourneyRecording {
+        private var measuring = false
+        /** The grid's named parts report their wall time here while a journey records; put back at [end]. */
+        private var previousGridSink: ((String, Long) -> Unit)? = null
+
+        inline fun run(journey: () -> Outcome): Outcome = try {
+            journey()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (skip: Skip) {
+            abort()
+            Outcome(skipped = skip.message)
+        } catch (e: Throwable) {
+            if (e is VirtualMachineError && e !is OutOfMemoryError) throw e
+            abort()
+            // Whole record: class, message and trace.
+            Outcome(failed = e.stackTraceToString())
+        }
+
+        fun begin() {
+            AppTraceSpans.start()
+            val previous = GridFramePath.sink
+            previousGridSink = previous
+            measuring = true
+            GridFramePath.sink = { part, wall ->
+                val endNs = System.nanoTime()
+                AppTraceSpans.record(part, endNs - wall, endNs)
+                previous?.invoke(part, wall)
+            }
+        }
+
+        fun end(): Pair<List<AppTraceSpans.Span>, Int> {
+            measuring = false
+            GridFramePath.sink = previousGridSink
+            previousGridSink = null
+            return AppTraceSpans.stop()
+        }
+
+        fun abort() {
+            if (measuring) end()
+        }
+    }
+
     /**
      * FrameMetrics on the Activity window, on its own thread. Always notes when
      * a frame was drawn (for the settle waits); keeps frame times only between
@@ -667,7 +701,7 @@ internal class FrameBudgetJourneys(
         private val samples = ArrayList<FrameSample>()
         @Volatile private var lastFrameAt = 0L
         @Volatile private var beginNs = Long.MAX_VALUE
-        @Volatile var measuring = false
+        val recording = JourneyRecording()
 
         private fun reportedHz(): Float? = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) act.display?.refreshRate
@@ -683,8 +717,6 @@ internal class FrameBudgetJourneys(
         @Volatile var lastDetail: String? = null
         @Volatile private var hzAtBegin: Float? = null
         @Volatile private var modeAtBegin: String? = null
-        /** The grid's named parts report their wall time here while a journey records; put back at [end]. */
-        private var previousGridSink: ((String, Long) -> Unit)? = null
 
         /** e.g. `2 of 3: 1080x2340 at 120 Hz`; null where the display has no modes. */
         private fun displayMode(): String? = runCatching {
@@ -727,12 +759,7 @@ internal class FrameBudgetJourneys(
         }
 
         fun detach() {
-            measuring = false
-            if (AppTraceSpans.recording) {
-                AppTraceSpans.stop()
-                GridFramePath.sink = previousGridSink
-                previousGridSink = null
-            }
+            recording.abort()
             runCatching { window.removeOnFrameMetricsAvailableListener(listener) }
             thread.quitSafely()
         }
@@ -748,16 +775,8 @@ internal class FrameBudgetJourneys(
             hzAtBegin = reportedHz()
             modeAtBegin = displayMode()
             onMetricsThread { samples.clear(); beginNs = at }
-            AppTraceSpans.start()
-            val previous = GridFramePath.sink
-            previousGridSink = previous
-            GridFramePath.sink = { part, wall ->
-                val endNs = System.nanoTime()
-                AppTraceSpans.record(part, endNs - wall, endNs)
-                previous?.invoke(part, wall)
-            }
+            recording.begin()
             lastFrameAt = SystemClock.uptimeMillis()
-            measuring = true
         }
 
         /**
@@ -768,16 +787,13 @@ internal class FrameBudgetJourneys(
          */
         suspend fun end(): Pair<DoubleArray, DoubleArray> {
             val at = System.nanoTime()
-            measuring = false
             val picked = onMetricsThread {
                 val inside = FrameSample.window(samples, beginNs, at)
                 beginNs = Long.MAX_VALUE
                 samples.clear()
                 inside
             }
-            GridFramePath.sink = previousGridSink
-            previousGridSink = null
-            val (spans, dropped) = AppTraceSpans.stop()
+            val (spans, dropped) = recording.end()
             lastDetail = runCatching {
                 listOfNotNull(FrameAttribution.describe(picked, hzAtBegin, modeAtBegin),
                     AppTraceSpans.describe(spans, dropped, picked)).joinToString(" · ").ifEmpty { null }
