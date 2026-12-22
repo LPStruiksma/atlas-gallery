@@ -153,6 +153,12 @@ class AtlasBottomSearchState(reopen: Boolean = false) {
      */
     internal var field by mutableStateOf<TextFieldValue?>(null)
 
+    /**
+     * #1174: the header's own field is being typed in. A header rebuilt for a new result
+     * keeps the cursor and the keyboard; one that comes back later (a photo closed) does not.
+     */
+    internal var headerTyping = false
+
     /** Queries sent to the screen and not yet seen coming back ([bottomSearchAcknowledge]). */
     internal val sent = ArrayDeque<String>()
 
@@ -178,6 +184,7 @@ class AtlasBottomSearchState(reopen: Boolean = false) {
 
     private fun show(entry: Entry) {
         reopening = false
+        headerTyping = false
         field = null
         sent.clear()
         active = entry
@@ -212,6 +219,7 @@ class AtlasBottomSearchState(reopen: Boolean = false) {
      */
     fun dismissForRoute() {
         reopening = false
+        headerTyping = false
         val entry = active ?: return
         val earlier = replaced.toList()
         close()
@@ -568,7 +576,12 @@ fun AtlasBottomSearchPanel(
         }
         wasOpen = state.open
     }
-    DisposableEffect(state) { onDispose { state.barHeightPx = 0 } }
+    DisposableEffect(state) {
+        onDispose {
+            state.barHeightPx = 0
+            state.headerTyping = false // the page itself left (a photo opened), not only its header
+        }
+    }
     // The frame is as wide as the growth so far, pinned to the sphere's end.
     Box(modifier.fillMaxWidth().onSizeChanged { state.barHeightPx = it.height },
         contentAlignment = Alignment.BottomEnd) {

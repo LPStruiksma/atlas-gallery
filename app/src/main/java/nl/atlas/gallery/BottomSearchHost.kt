@@ -40,6 +40,8 @@ internal fun rememberBottomSearch(
     val state = remember { AtlasBottomSearchState(reopen = rotation.bottomSearchOpen) }
     val place = page to grants
     var shownPlace by remember { mutableStateOf(place) }
+    // #1174: at once, before the new page's header asks whether it was being typed in.
+    if (shownPlace != place) state.headerTyping = false
     LaunchedEffect(place) {
         if (shownPlace != place) {
             shownPlace = place
