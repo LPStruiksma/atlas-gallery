@@ -1,7 +1,10 @@
 AtlasStoriesScreen.kt:AtlasStoriesScreen #177
 FaceSearchResultsScreen.kt:ResultsGrid #177
 HiddenMediaScreen.kt:HiddenMediaScreen #177
-MainActivity.kt:DetailsLayerPage #177
+MainActivity.kt:AtlasApp.tab3 #177
+MainActivity.kt:DetailsLayerPage.Day #177
+MainActivity.kt:DetailsLayerPage.Folder #177
+MainActivity.kt:DetailsLayerPage.ListAlbum #177
 MainActivity.kt:PeopleAlbumContent #177
 TrashScreen.kt:TrashScreen #2139
 VisualSearchResultsScreen.kt:Results #177
