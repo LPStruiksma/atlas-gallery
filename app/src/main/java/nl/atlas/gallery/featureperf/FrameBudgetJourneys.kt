@@ -463,17 +463,23 @@ internal class FrameBudgetJourneys(
      * Pictures, so a journey starts from the same place every run.
      */
     private suspend fun collectionsCategory(act: Activity, name: String): Node {
-        showPictures(act)
-        val albums = awaitNode(TAG_NAV_ALBUMS, 3_000L) ?: throw Skip("Collections not reachable ($TAG_NAV_ALBUMS not shown)")
-        tap(albums)
-        var list = awaitNode(TAG_COLLECTIONS_LIST, 5_000L)
-        // Collections can reopen on the category it last showed; Back returns to its list.
-        repeat(3) {
-            if (list != null) return@repeat
-            (act as ComponentActivity).onBackPressedDispatcher.onBackPressed()
-            list = awaitNode(TAG_COLLECTIONS_LIST, 2_000L)
+        val grid = showPictures(act)
+        // Never Back from here: on Pictures, Back leaves Atlas (CI run 51067257857 lost the
+        // activity that way when the first tap on Collections did not land).
+        var list: Node? = null
+        for (attempt in 0 until 3) {
+            val albums = node(TAG_NAV_ALBUMS)?.takeIf { it.bounds.width > 0f && it.bounds.height > 0f }
+            if (albums == null) {
+                // The nav pill hides while the grid scrolls down; a small pull shows it again.
+                swipe(grid, from = .45f, to = .55f, vertical = true, durationMs = 200L)
+                delay(400L)
+                continue
+            }
+            tap(albums)
+            list = awaitNode(COLLECTIONS_LISTS, 5_000L)
+            if (list != null) break
         }
-        val shownList = list ?: throw Skip("Collections list not shown")
+        val shownList = list ?: throw Skip("Collections did not open ($TAG_NAV_ALBUMS tapped 3 times)")
         val tag = "atlas-collections-category-$name"
         repeat(6) {
             val row = node(tag)
@@ -830,6 +836,7 @@ internal class FrameBudgetJourneys(
         private const val TAG_NAV_ALBUMS = "atlas-nav-albums"
         private const val TAG_NAV_PILL = "atlas-nav-pill"
         private const val TAG_COLLECTIONS_LIST = "atlas-collections-list"
+        private val COLLECTIONS_LISTS = setOf(TAG_COLLECTIONS_LIST, "atlas-collections-landing")
         private const val TAG_PEOPLE_HOME = "atlas-people-home"
         private const val TAG_PERSON_TILE = "atlas-native-person-album"
         private const val TAG_PERSON_PAGE = "atlas-person-page"
