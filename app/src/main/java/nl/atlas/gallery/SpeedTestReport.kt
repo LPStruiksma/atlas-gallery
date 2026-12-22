@@ -11,7 +11,8 @@ import nl.atlas.gallery.featureperf.FrameStats
  */
 internal object SpeedTestReport {
     // v3: on-screen steps first, published membership instead of a forced in-memory rebuild.
-    const val VERSION = 3
+    // v4: scene search steps, background note, start/end conditions, frame cadence and janky stages (#2156).
+    const val VERSION = 4
     const val HEADER = "ATLAS speed test v$VERSION (numbers only)"
 
     /** One finished step: wall-clock ms per round, items handled per round, or why it did not run. */
@@ -32,7 +33,12 @@ internal object SpeedTestReport {
         val note: String? = null,
         /** The full trace of a discarded scan, even if its replacement succeeded. */
         val retried: String? = null
-    )
+    ) {
+        /** Skipped steps keep their reason only; a measured step gains what ran beside it. */
+        fun withBackground(before: String, after: String): Result =
+            if (skipped != null || frames != null) this
+            else copy(note = listOfNotNull(note, backgroundNote(before, after)).joinToString("; "))
+    }
 
     data class Stats(val min: Double, val median: Double, val max: Double)
 
@@ -72,6 +78,10 @@ internal object SpeedTestReport {
         else -> String.format(Locale.US, "%.1f ms", value)
     }
 
+    /** SPEED-TEST-4 (#2156): background work seen at a timed step's start and end. */
+    fun backgroundNote(before: String, after: String): String =
+        if (before == after) "background: $before" else "background: $before, then $after"
+
     /** One line per step. Only successful rounds contribute timings and item counts. */
     fun line(r: Result): String {
         val head = "${r.id} · ${r.label}: "
@@ -84,7 +94,7 @@ internal object SpeedTestReport {
             append(" · ").append(r.roundsMs.size).append(if (r.roundsMs.size == 1) " round" else " rounds")
             r.items?.let { append(" · ").append(it).append(" items") }
         }
-        return head + body +
+        return head + body + (r.note?.let { " · $it" } ?: "") +
             (if (r.retried != null) " · retried after a library change (see Problems)" else "") +
             (if (r.missed > 0) " · ${r.missed} not read (see Problems)" else "") +
             (r.failed?.let { " · stopped: " + it.lineSequence().first() + " (see Problems)" } ?: "")
@@ -141,6 +151,9 @@ internal object SpeedTestSteps {
     const val PHOTO_PEOPLE = "photo_people"
     const val SWAP_REFS = "swap_person_photos"
     const val FACE_FIND = "face_find"
+    // SPEED-TEST-4 (#2156): scene search ("describe what you see"), first query and later ones.
+    const val SCENE_COLD = "scene_search_first"
+    const val SCENE_WARM = "scene_search"
     // FEEL-1-PHONE (#1861): run while the caller still has Atlas on screen.
     const val FEEL_GRID_FLING = FrameBudgetJourneys.GRID_FLING
     const val FEEL_GRID_PINCH = FrameBudgetJourneys.GRID_PINCH
@@ -158,7 +171,7 @@ internal object SpeedTestSteps {
         FEEL_DETAILS to "Smoothness: open and close photo details",
         FEEL_FILMSTRIP to "Smoothness: scrub the viewer filmstrip",
         LIBRARY to "Read photo library (cold full scan)",
-        INCREMENTAL_RELOAD to "Reload photo library (previous inventory reuse)",
+        INCREMENTAL_RELOAD to "Reload photo library (full scan reusing objects; not the app's refresh)",
         SEARCH to "Search a year over all photos",
         THUMBS to "Make 30 thumbnails",
         FULL_PHOTO to "Open 3 photos at full size",
@@ -168,6 +181,8 @@ internal object SpeedTestSteps {
         PERSON_OPEN to "Open the biggest person",
         PHOTO_PEOPLE to "Who is in 20 photos",
         SWAP_REFS to "Swap person: find a person's photos",
-        FACE_FIND to "Find faces in 3 photos"
+        FACE_FIND to "Find faces in 3 photos",
+        SCENE_COLD to "Scene search: first query (text model loads)",
+        SCENE_WARM to "Scene search: next queries (text model loaded)"
     )
 }

@@ -20,6 +20,8 @@ The two library steps can each discard one scan if the provider changes. Atlas c
 
 `people_ready` waits for a readable publication under the current grant. `people_membership` reads aggregate membership from SQLite and reports the number of confirmed and automatically matched faces. Version 2's `people_rebuild` reconstructed a review snapshot from vectors, so those timings are incomparable. Use the recorded publication and restage durations in diagnostics to investigate actual background work. Progress can be unavailable during grouping.
 
+Version 4 (#2156) adds, all as numbers or fixed words: each smoothness row ends with the display rate reported and the frame cadence actually delivered (median vsync gap), and the FrameMetrics stages (input, animation, layout, draw, sync, commands, swap, gpu, delay) that the janky frames spent their time in. Timed rows end with the People background work state at their start and end. "Conditions at start/end" give battery, charging, thermal status and power save. `scene_search_first` (text model released first) and `scene_search` run the real Search-tab scene session on the fixed query "a person standing outside"; their phase split is in the "Scene search: …" rows. "App library scans this session" lists the app's own scans, which `library_incremental_reload` (a full scan reusing objects) is not. A missing cold start row says how to record one.
+
 Heap samples taken around the timed steps update the observed process high-water mark. Allocations between samples can still be missed. Sampling inside the speed test does not add A8 user actions.
 
 ## A1–A22 coverage

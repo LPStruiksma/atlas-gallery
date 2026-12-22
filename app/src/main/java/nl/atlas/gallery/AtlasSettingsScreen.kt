@@ -105,6 +105,8 @@ internal fun AtlasSettingsScreen(
     onUsageEnabled: (Boolean) -> Unit = {},
     onExportUsage: () -> UsageExportFile.Result = { UsageExportFile.Result.NOTHING_RECORDED },
     onClearUsage: () -> Unit = {},
+    /** USAGE-2 (#2160): daily upload and own-process trace; null hides both. */
+    usageSharing: nl.atlas.gallery.usageupload.UsageSharing? = null,
     onShowGestureHelp: () -> Unit = {},
     /** BENCH-PHONE-0: runs the speed test (progress: step, steps, label) and returns the report; null hides the row. */
     onRunSpeedTest: (suspend (progress: (Int, Int, String) -> Unit, stop: () -> Boolean) -> String)? = null,
@@ -394,6 +396,8 @@ internal fun AtlasSettingsScreen(
                             onClearUsage()
                             usageMessage("Usage cleared")
                         }) else null, enabled = usageHasData)
+                    if (usageSharing != null) UsageSharingRows(usageSharing,
+                        onTurnedOn = { if (!usageEnabled) onUsageEnabled(true) })
                 }
             }
         }
@@ -497,7 +501,7 @@ private fun SettingsGroup(
 }
 
 @Composable
-private fun SettingsActionRow(
+internal fun SettingsActionRow(
     label: String,
     tag: String,
     onClick: (() -> Unit)? = null,
