@@ -52,6 +52,26 @@ class GridFrameBudgetTest {
         assertEquals(16.666667, p.snapshot("grid_frame_budget_ms").p50!!, 1e-6)
     }
 
+    @Test fun nestedDecodeAndHeaderLayoutAreTracedSeparatelyFromComposition() {
+        val parts = mutableListOf<String>()
+        GridFramePath.sink = { part, _ -> parts += part }
+        val totals: GridFramePath.Totals
+        GridFramePath.begin()
+        try {
+            GridFramePath.measure(GridFramePath.MICRO_READ) {
+                GridFramePath.measure(GridFramePath.DECODE) { }
+            }
+            GridFramePath.measure(GridFramePath.HEADER_LAYOUT) { }
+            GridFramePath.measureComposition(GridFramePath.HEADER) { }
+        } finally {
+            GridFramePath.sink = null
+            totals = GridFramePath.end()
+        }
+        assertEquals(1, totals.headers)
+        assertEquals(listOf(GridFramePath.DECODE, GridFramePath.MICRO_READ,
+            GridFramePath.HEADER_LAYOUT, GridFramePath.HEADER), parts)
+    }
+
     @Test fun framePathPartsCountOnlyWhileAGridScrolls() {
         GridFramePath.measure(GridFramePath.TILE) { }
         GridFramePath.begin()

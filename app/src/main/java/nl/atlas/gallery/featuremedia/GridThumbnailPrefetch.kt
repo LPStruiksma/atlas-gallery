@@ -84,9 +84,7 @@ internal fun GridThumbnailPrefetch(
                     { loader.execute(request) }
                 } else {
                     // Micro thumbnails load off the main thread into their own cache.
-                    val key = microThumbnailMemoryKey(media, epoch) ?: return null
-                    if (MicroThumbnails.cached(key) != null) return null
-                    { MicroThumbnails.load(media, epoch) }
+                    MicroThumbnails.prefetchWork(media, epoch)
                 }
             }
 
