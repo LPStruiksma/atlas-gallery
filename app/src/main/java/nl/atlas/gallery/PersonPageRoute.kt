@@ -487,8 +487,9 @@ internal fun NativePersonAlbumRoute(
     LaunchedEffect(sortPrefix) {
         if (sortPrefs.readMediaSort(sortPrefix) != personSort) sortPrefs.writeMediaSort(sortPrefix, personSort)
     }
+    // Null (still reading) is another key than an empty list: every empty answer is the same list.
     val orderedSnapshot by produceState<PersonPageOrdered?>(null,
-        CatalogSourceKey(visibleMedia ?: emptyList<MediaRecord>()), personSort, sortSeed) {
+        visibleMedia?.let { CatalogSourceKey(it) }, personSort, sortSeed) {
         val source = visibleMedia ?: return@produceState
         if (personSort == MediaSort.default) return@produceState
         value = withContext(Dispatchers.Default) {
@@ -509,14 +510,16 @@ internal fun NativePersonAlbumRoute(
     var sceneSubmits by remember(request.opening, searchScope) { mutableIntStateOf(0) }
     val scene = if (sceneSubmits > 0) sceneSearch() else null
     val sceneState = scene?.session?.state?.collectAsState()?.value ?: SceneSearchState.Idle
-    if (scene != null) SceneSearchEffects(scene, sceneSubmits, active = media != null,
+    // A kept page can show this library before People follows it (#2181). Its index answers
+    // only then, so the search waits instead of saying that Visual search is off.
+    val peopleFollows = remember(host, version, galleryGrant) { host.publishedAvatarEpoch(galleryGrant) != null }
+    if (scene != null) SceneSearchEffects(scene, sceneSubmits, active = media != null && peopleFollows,
         facets = searchFacets.copy(text = searchText), media = media?.items.orEmpty(),
         people = facetPeople, epoch = galleryGrant.orEmpty(), nativePersonUris = emptyMap())
     val sceneResults = (sceneState as? SceneSearchState.Results)
         ?.takeIf { it.query == searchText.trim() }
     val sceneMerge by produceState<PersonSceneMerge?>(null, sceneResults,
-        CatalogSourceKey(orderedWords ?: emptyList<MediaRecord>()),
-        CatalogSourceKey(media?.items ?: emptyList<MediaRecord>())) {
+        orderedWords?.let { CatalogSourceKey(it) }, media?.items?.let { CatalogSourceKey(it) }) {
         val words = orderedWords
         val person = media?.items
         if (sceneResults == null || words == null || person == null) return@produceState
@@ -862,8 +865,8 @@ internal fun NativePersonAlbumRoute(
 
 /**
  * FIND-1A (#2098): this page's scene search, on the same visual index, language
- * file and grant as the Search tab's. The host is built with the first search, not
- * with the page: it checks the language file's bytes.
+ * file, feedback notes and grant as the Search tab's. Built with the first search,
+ * not with the page.
  */
 @Composable
 internal fun rememberPersonSceneSearch(host: PeopleDiscoveryHost, galleryGrant: String?): SceneSearchHost {

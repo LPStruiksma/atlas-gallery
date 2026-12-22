@@ -48,7 +48,6 @@ import java.util.Locale
 import java.util.Random
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.sqrt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -95,6 +94,7 @@ import nl.atlas.gallery.featurevisual.nls.SceneTextEncoder
 import nl.atlas.gallery.featurevisual.nls.feedback.SceneFeedbackLedger
 import nl.atlas.gallery.featurevisual.nls.feedback.SceneFeedbackPersistence
 import nl.atlas.gallery.featurevisual.nls.tokenizer.GemmaTokenizerSetup
+import nl.atlas.gallery.featurevisual.nls.tokenizer.TokenizerSetupState
 import nl.atlas.gallery.featurevisual.search.VisualVectorSource
 import nl.atlas.gallery.featurevisual.store.VisualIndexedVector
 import nl.atlas.gallery.featurevisual.store.VisualMedia
@@ -142,9 +142,10 @@ class PersonSceneSearchJvmTest {
 
     /** The shared port over an in-memory index; key and URI both follow the photo's id. */
     private inner class Port(rows: List<VisualIndexedVector>, private val ready: () -> Boolean,
+                             private val live: () -> Boolean = { true },
                              private val encode: (String) -> FloatArray) : SceneSearchPort {
         private val index = Index(rows)
-        override fun liveScope() = "s"
+        override fun liveScope() = if (live()) "s" else null
         override fun scopeCurrent(scope: String) = scope == "s"
         override fun source(scope: String) = index
         override fun mediaKey(record: MediaRecord) = key(record.id)
@@ -173,10 +174,8 @@ class PersonSceneSearchJvmTest {
     private fun axis(i: Int) = FloatArray(768).also { it[i] = 1f }
 
     private val tokenizerDir = Files.createTempDirectory("person-tokenizer").toFile()
-    private val fetches = AtomicInteger()
     private fun tokenizer(fetch: () -> Unit = { throw IOException("synthetic offline") }) =
         GemmaTokenizerSetup(tokenizerDir, 10L, "0".repeat(64)) { _: File, _: (Long) -> Unit ->
-            fetches.incrementAndGet()
             fetch()
         }
 
@@ -184,7 +183,7 @@ class PersonSceneSearchJvmTest {
 
     /** What the page's Search key asks for, answered by the real engine. */
     private fun search(rows: List<VisualIndexedVector>, query: FloatArray, person: List<MediaRecord>) = runBlocking {
-        val session = SceneSearchSession(Port(rows, { true }) { query }, Dispatchers.Default)
+        val session = SceneSearchSession(Port(rows, { true }, encode = { query }), Dispatchers.Default)
         val host = SceneSearchHost(CoroutineScope(SupervisorJob() + Dispatchers.Default), session,
             tokenizer(), SceneFeedbackLedger(Memory()))
         host.submit("beach at sunset", LocalSearchFacets(text = "beach at sunset"), person, emptyList(),
@@ -325,6 +324,7 @@ class PersonSceneSearchJvmTest {
 
     private var dark by mutableStateOf(false)
     private var fontScale by mutableStateOf(1f)
+    private var grant by mutableStateOf("1")
     @Volatile private var languageFile = true
     @Volatile private var failure: Throwable? = null
     @Volatile private var hold: CountDownLatch? = null
@@ -332,7 +332,8 @@ class PersonSceneSearchJvmTest {
     @Volatile private var shown: List<MediaRecord>? = null
 
     private val port by lazy {
-        Port(beachIndex, { languageFile }) { text ->
+        // As the app's port: no scope while People has not followed the shown library yet.
+        Port(beachIndex, { languageFile }, { people.publishedAvatarEpoch(grant) != null }) { text ->
             hold?.let { check(it.await(30, TimeUnit.SECONDS)) { "the held search was never released" } }
             failure?.let { throw it }
             axis(if ("beach" in text || "strand" in text) 0 else 5)
@@ -340,7 +341,8 @@ class PersonSceneSearchJvmTest {
     }
 
     /** [production]: the page's own scene host instead of the synthetic port. */
-    private fun openAda(with: Set<Long> = (1L..6L).toSet(), sort: MediaSort? = null, production: Boolean = false) {
+    private fun openAda(with: Set<Long> = (1L..6L).toSet(), sort: MediaSort? = null, production: Boolean = false,
+                        keep: Boolean = false) {
         val person = seedAda(with)
         val target = PersonPageTarget.Named(person)
         if (sort != null) app.getSharedPreferences(MEDIA_SORT_PREFS, 0)
@@ -361,9 +363,10 @@ class PersonSceneSearchJvmTest {
                             if (production) NativePersonAlbumRoute(people, "1", request, summary, library,
                                 rememberLazyGridState(), 1L, onBack = {}, onOpen = { _, _ -> },
                                 onSearchWholeLibrary = {}, hostedSelection = hosted)
-                            else NativePersonAlbumRoute(people, "1", request, summary, library,
-                                rememberLazyGridState(), 1L, onBack = {}, onOpen = { _, _ -> },
+                            else NativePersonAlbumRoute(people, grant, request, summary, library,
+                                rememberLazyGridState(), grant.toLong(), onBack = {}, onOpen = { _, _ -> },
                                 onSearchWholeLibrary = {}, hostedSelection = hosted,
+                                keepWhileRefreshing = keep, gridEpoch = 1L,
                                 sceneSearch = {
                                     val scope = rememberCoroutineScope()
                                     remember {
@@ -443,6 +446,27 @@ class PersonSceneSearchJvmTest {
         shows(3, 2, 4, 6, 1, 5)
     }
 
+    /** Past twelve words the word search gives up at once, with the same empty list as before. */
+    @Test fun aLongDescriptionFindsItsScenesUnderAChosenSort() {
+        openAda(sort = MediaSort(MediaSortKey.DATE_CREATED, SortDirection.ASCENDING))
+        search("a wide sandy beach with people and their dogs running in the evening light")
+        shows("atlas-scene-results-line")
+        shows(3, 2, 4, 6, 1, 5)
+    }
+
+    /** A photo's Details keep the page while People reads the changed library (#2181). */
+    @Test fun aSearchWaitsUntilPeopleFollowsAChangedLibrary() {
+        openAda(keep = true)
+        search("beach")
+        shows(2, 5, 3, 4, 6, 1)
+        compose.runOnIdle { grant = "2" }
+        repeat(20) { compose.waitForIdle(); Thread.sleep(20) }
+        assertTrue("Visual search is on", !exists(hasTestTag("atlas-scene-index-off")))
+        people.start("2", library.map(::faceMedia))
+        shows("atlas-scene-results-line")
+        shows(2, 5, 3, 4, 6, 1)
+    }
+
     @Test fun newWordsDropTheOldScenesUntilTheSearchKey() {
         openAda()
         search("beach")
@@ -459,7 +483,9 @@ class PersonSceneSearchJvmTest {
         openAda(production = true)
         search("on dad\u2019s shoulders at the beach")
         shows("atlas-scene-language-file")
-        assertEquals(0, fetches.get())
+        val language = SceneSearchDevice.of(app).tokenizer
+        assertEquals("nothing is downloaded before Download", TokenizerSetupState.Absent, language.state.value)
+        assertTrue(!File(app.noBackupFilesDir, "nls-tokenizer").exists())
         assertTrue(!exists(hasText("No photos yet")))
         compose.onNodeWithText("Not now").performClick()
         shows("atlas-person-search-empty")
