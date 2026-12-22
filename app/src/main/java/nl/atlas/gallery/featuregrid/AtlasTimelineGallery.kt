@@ -172,6 +172,16 @@ private class CrossGhost(
 )
 
 private const val CROSS_MAX_LEVEL = 4 // GridDensity.YEAR.ordinal
+
+/**
+ * #2209: request sizes of every timeline level except [ownPixels], the
+ * neighbouring levels first, then further ones by distance (the lower level
+ * first on a tie), so the closest decoded copy wins.
+ */
+internal fun timelineTileFallbackPixels(level: Int, ownPixels: Int, levelPixels: (Int) -> Int): IntArray =
+    (0..CROSS_MAX_LEVEL).filter { it != level }
+        .sortedWith(compareBy<Int>({ kotlin.math.abs(it - level) }, { it }))
+        .map(levelPixels).filter { it != ownPixels }.distinct().toIntArray()
 private const val CROSS_IDLE_PREFETCH_DELAY_MS = 600L
 
 private data class IncrementalScrollFocus(
@@ -748,12 +758,14 @@ fun AtlasTimelineGallery(
                     return gridPreviewRequestPixels(side, side)
                 }
                 // A tile of this level whose own size is still decoding shows the
-                // copy a neighbouring level already decoded: no grey blink at a
-                // pinch commit, and none when scrolling back after one.
+                // copy another level already decoded: no grey blink at a pinch
+                // commit, and none when scrolling back after one. #2209: every
+                // level, nearest size first, not only the two neighbours. A pinch
+                // can pass several stops at once (rows -> year), and the level it
+                // left (or the one the page opened on) is then the only one
+                // decoded; memory lookups only, so a miss costs nothing.
                 val tileFallback = remember(bounds, ready.density) {
-                    listOf(ready.density.ordinal - 1, ready.density.ordinal + 1)
-                        .filter { it in 0..CROSS_MAX_LEVEL }.map(::levelPixels)
-                        .filter { it != previewPixels }.distinct().toIntArray()
+                    timelineTileFallbackPixels(ready.density.ordinal, previewPixels, ::levelPixels)
                 }
                 // #1442 (GRID:G7): once both neighbours are planned and the grid is
                 // idle, warm the photos a pinch to either would show, so the entered
