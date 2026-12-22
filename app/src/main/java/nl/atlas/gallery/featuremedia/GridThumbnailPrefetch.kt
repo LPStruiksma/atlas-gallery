@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 import nl.atlas.gallery.LocalGalleryPublicationEpoch
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.mediaPreviewRequest
+import nl.atlas.gallery.featureperf.GridFramePath
 import nl.atlas.gallery.presentationCacheKeyOrNull
 
 /**
@@ -91,7 +92,7 @@ internal fun GridThumbnailPrefetch(
                     jobs[packed] = launch {
                         try { work() } finally {
                             jobs.remove(packed)
-                            pump()
+                            GridFramePath.measure(GridFramePath.PREFETCH) { pump() }
                         }
                     }
                 }
@@ -121,6 +122,7 @@ internal fun GridThumbnailPrefetch(
                     ThumbnailPrefetchPlan.rowsAhead(rowsPerSecond), scrub)
                 if (signature == lastSignature) return@collect
                 lastSignature = signature
+                GridFramePath.measure(GridFramePath.PREFETCH) {
                 // A fast-scroll handle drag jumps far each frame, so the rows
                 // next to the current screen are never shown: warming them
                 // would only take the read threads from the visible tiles.
@@ -136,6 +138,7 @@ internal fun GridThumbnailPrefetch(
                 val keep = next.toHashSet()
                 jobs.keys.filter { it !in keep }.forEach { jobs.remove(it)?.cancel() }
                 pump()
+                }
             }
         }
     }
