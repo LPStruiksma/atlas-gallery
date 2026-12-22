@@ -309,6 +309,7 @@ private fun checkVisibleTiles(
             hasContentDescription("IMG_HEADER_FIXTURE_$step.", substring = true)
         var lastRedraw = android.os.SystemClock.uptimeMillis()
         var nudges = 0
+        var captureError: AssertionError? = null
         try {
             // #1635: runs 48680104110, 48686849416 and 48734350755 timed out with
             // a window frame that disagreed with the laid-out rows: tile 7's
@@ -322,7 +323,18 @@ private fun checkVisibleTiles(
             while (!settled) {
                 try {
                     compose.waitUntil(5_000L) {
-                        val pixels = compose.onNode(stableTile).captureToImage().toPixelMap()
+                        // #1839: the rows can remount between frames, so the tile
+                        // may be out of the tree for a moment. Keep waiting for it;
+                        // the 30 s limit still fails a tile that does not return.
+                        val pixels = try {
+                            compose.onNode(stableTile).captureToImage().toPixelMap()
+                        } catch (error: AssertionError) {
+                            captureError = error
+                            android.util.Log.w("ATLAS_RATIO_556",
+                                "IMG_HEADER_FIXTURE_$step could not be captured", error)
+                            return@waitUntil false
+                        }
+                        captureError = null
                         // #570: after "Failed to find ColorBuffer" an idle window keeps
                         // showing the pre-scroll frame; ask it to draw again and re-check.
                         // At most twice a second: a redraw on every poll floods the
@@ -356,13 +368,14 @@ private fun checkVisibleTiles(
         } catch (timeout: ComposeTimeoutException) {
             // The job log shows only the exception message, so carry the
             // geometry and the first wrong pixel in it, not only in logcat.
-            val detail = "scrollNudges=$nudges " + try {
+            val detail = "scrollNudges=$nudges lastCaptureError=${captureError?.message} " + try {
                 captureOneColourTimeout(compose, step)
             } catch (diagnosticError: Throwable) {
                 timeout.addSuppressed(diagnosticError)
                 android.util.Log.e("ATLAS_RATIO_556", "diagnostic capture failed", diagnosticError)
                 "diagnostic capture failed: $diagnosticError"
             }
+            captureError?.let(timeout::addSuppressed)
             throw AssertionError("IMG_HEADER_FIXTURE_$step is not one colour after 30 s: $detail", timeout)
         }
         seen += step
