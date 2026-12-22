@@ -38,6 +38,10 @@ internal object PerformanceReport {
                 append(" · ")
                 append(String.format(Locale.US, "%.1f%% over frame budget", overBudget * 100.0))
             }
+            // #2158: the budget used, so a 60 Hz scroll on a 120 Hz panel reads as such.
+            p.snapshot("grid_frame_budget_ms").p50?.let { budget ->
+                append(String.format(Locale.US, " · budget %.1f ms (%.0f Hz)", budget, 1000.0 / budget))
+            }
         }
         val heap = p.snapshot("heap_fraction")
         val heapValue = if (heap.count == 0) NO_DATA else
@@ -61,6 +65,14 @@ internal object PerformanceReport {
         if (number > INSTRUMENTED_ACTIONS) Row(tag, label, NOT_MEASURED, false)
         else metric(p, key, label, ::ms).copy(tag = tag)
     } + metric(p, "warm_resume_ms", "Resume to photos", ::ms)
+
+    /** PERF-FLING-2 (#2158): what a grid scroll spent besides its frames, per scroll. */
+    fun gridScroll(p: PerformanceAggregates): List<Row> = listOf(
+        metric(p, "grid_scroll_gc_ms", "Grid scroll: blocking GC per scroll", ::ms),
+        metric(p, "grid_scroll_tile_ms", "Grid scroll: tile composition per scroll", ::ms),
+        metric(p, "grid_scroll_header_ms", "Grid scroll: date headers per scroll", ::ms),
+        metric(p, "grid_scroll_prefetch_ms", "Grid scroll: preparing photos ahead per scroll", ::ms)
+    )
 
     /** SWAP-L1 (#1531): "Swap person: …" rows, in flow order; keys from [PerformanceAggregates.SWAP_KEYS]. */
     val swapLabels = listOf(

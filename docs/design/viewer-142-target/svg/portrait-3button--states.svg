@@ -2,7 +2,7 @@
 <title>PROPOSED target state matrix — portrait-3button</title>
 <rect width="580.8" height="1751.6" fill="#FFFFFF"/>
 <text x="8" y="16" font-size="12" font-weight="600" fill="#111318">PROPOSED Lapis Atlas viewer states — portrait-3button (target concept, not captures)</text>
-<text x="8" y="30" font-size="8.5" fill="#4A4F59">Geometry from generate_target.py; insets from MEASURED photo/bright/dark/portrait/shown. Viewer ground is black in both themes; slab, sphere and ring are the same in both.</text>
+<text x="8" y="30" font-size="8.5" fill="#4A4F59">Geometry from generate_target.py; insets from MEASURED photo/bright/dark/portrait/shown. Viewer ground is black in both themes; slab and ring are the same in both.</text>
 <g transform="translate(8.0,42.0) scale(0.3)">
 <rect width="384.0" height="832.0" fill="#000"/>
 <rect width="384.0" height="832.0" fill="#F5F7FF"/>
@@ -16,14 +16,19 @@
 <rect width="384.0" height="138.44" fill="#000" opacity="0.35"/>
 <rect x="12.0" y="52.44" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
 <rect x="236.0" y="52.44" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
-<rect x="80.0" y="716.0" width="224.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="52.0" y="716.0" width="280.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="69.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="125.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="181.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="237.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<circle cx="297.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="304.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="311.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
 <rect x="27.4" y="96.44" width="329.2" height="30.0" rx="6" fill="#000" opacity="0.6"/>
 <text x="192.0" y="115.44" text-anchor="middle" fill="#F2F3F8" font-size="15.0">20 November 2026 at 14:32 in Utrecht</text>
 <rect x="170.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="167.5" y="645.5" width="49.0" height="61.0" rx="10.5" fill="none" stroke="#000" stroke-width="1.0"/>
 <rect x="169.0" y="647.0" width="46.0" height="58.0" rx="9.0" fill="none" stroke="#FFF" stroke-width="2.0"/>
-<circle cx="192.0" cy="640.0" r="5.0" fill="#000"/>
-<circle cx="192.0" cy="640.0" r="4.0" fill="#8C9BFF"/>
 <rect x="218.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="266.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="314.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
@@ -46,14 +51,19 @@
 <rect width="384.0" height="138.44" fill="#000" opacity="0.35"/>
 <rect x="12.0" y="52.44" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
 <rect x="236.0" y="52.44" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
-<rect x="80.0" y="716.0" width="224.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="52.0" y="716.0" width="280.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="69.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="125.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="181.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="237.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<circle cx="297.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="304.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="311.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
 <rect x="27.4" y="96.44" width="329.2" height="30.0" rx="6" fill="#000" opacity="0.6"/>
 <text x="192.0" y="115.44" text-anchor="middle" fill="#F2F3F8" font-size="15.0">20 November 2026 at 14:32 in Utrecht</text>
 <rect x="170.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="167.5" y="645.5" width="49.0" height="61.0" rx="10.5" fill="none" stroke="#000" stroke-width="1.0"/>
 <rect x="169.0" y="647.0" width="46.0" height="58.0" rx="9.0" fill="none" stroke="#FFF" stroke-width="2.0"/>
-<circle cx="192.0" cy="640.0" r="5.0" fill="#000"/>
-<circle cx="192.0" cy="640.0" r="4.0" fill="#8C9BFF"/>
 <rect x="218.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="266.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="314.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
@@ -76,14 +86,19 @@
 <rect width="384.0" height="138.44" fill="#000" opacity="0.35"/>
 <rect x="12.0" y="52.44" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
 <rect x="236.0" y="52.44" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
-<rect x="80.0" y="716.0" width="224.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="52.0" y="716.0" width="280.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="69.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="125.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="181.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="237.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<circle cx="297.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="304.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="311.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
 <rect x="27.4" y="96.44" width="329.2" height="30.0" rx="6" fill="#000" opacity="0.6"/>
 <text x="192.0" y="115.44" text-anchor="middle" fill="#F2F3F8" font-size="15.0">20 November 2026 at 14:32 in Utrecht</text>
 <rect x="170.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="167.5" y="645.5" width="49.0" height="61.0" rx="10.5" fill="none" stroke="#000" stroke-width="1.0"/>
 <rect x="169.0" y="647.0" width="46.0" height="58.0" rx="9.0" fill="none" stroke="#FFF" stroke-width="2.0"/>
-<circle cx="192.0" cy="640.0" r="5.0" fill="#000"/>
-<circle cx="192.0" cy="640.0" r="4.0" fill="#8C9BFF"/>
 <rect x="218.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="266.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="314.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
@@ -106,14 +121,19 @@
 <rect width="384.0" height="138.44" fill="#000" opacity="0.35"/>
 <rect x="12.0" y="52.44" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
 <rect x="236.0" y="52.44" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
-<rect x="80.0" y="716.0" width="224.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="52.0" y="716.0" width="280.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="69.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="125.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="181.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="237.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<circle cx="297.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="304.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="311.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
 <rect x="27.4" y="96.44" width="329.2" height="30.0" rx="6" fill="#000" opacity="0.6"/>
 <text x="192.0" y="115.44" text-anchor="middle" fill="#F2F3F8" font-size="15.0">20 November 2026 at 14:32 in Utrecht</text>
 <rect x="170.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="167.5" y="645.5" width="49.0" height="61.0" rx="10.5" fill="none" stroke="#000" stroke-width="1.0"/>
 <rect x="169.0" y="647.0" width="46.0" height="58.0" rx="9.0" fill="none" stroke="#FFF" stroke-width="2.0"/>
-<circle cx="192.0" cy="640.0" r="5.0" fill="#000"/>
-<circle cx="192.0" cy="640.0" r="4.0" fill="#8C9BFF"/>
 <rect x="218.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="266.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="314.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
@@ -138,30 +158,35 @@
 <rect width="384.0" height="138.44" fill="#000" opacity="0.35"/>
 <rect x="12.0" y="52.44" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
 <rect x="236.0" y="52.44" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
-<rect x="80.0" y="716.0" width="224.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="52.0" y="716.0" width="280.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="69.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="125.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="181.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="237.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<circle cx="297.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="304.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="311.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
 <rect x="27.4" y="96.44" width="329.2" height="30.0" rx="6" fill="#000" opacity="0.6"/>
 <text x="192.0" y="115.44" text-anchor="middle" fill="#F2F3F8" font-size="15.0">20 November 2026 at 14:32 in Utrecht</text>
 <rect x="170.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="167.5" y="645.5" width="49.0" height="61.0" rx="10.5" fill="none" stroke="#000" stroke-width="1.0"/>
 <rect x="169.0" y="647.0" width="46.0" height="58.0" rx="9.0" fill="none" stroke="#FFF" stroke-width="2.0"/>
-<circle cx="192.0" cy="640.0" r="5.0" fill="#000"/>
-<circle cx="192.0" cy="640.0" r="4.0" fill="#8C9BFF"/>
 <rect x="218.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="266.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="314.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="122.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="74.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="26.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
-<rect x="106.48" y="592.0" width="219.04" height="8.0" rx="4.0" fill="#000000" opacity="1"/>
-<rect x="108.48" y="594.0" width="86.02" height="4.0" rx="2.0" fill="#8C9BFF" opacity="1"/>
-<rect x="194.5" y="595.0" width="129.02" height="2.0" rx="1.0" fill="#ECEDF0" opacity="0.6"/>
-<circle cx="194.5" cy="596.0" r="8" fill="#000000" opacity="1"/>
-<circle cx="194.5" cy="596.0" r="6" fill="#ECEDF0" opacity="1"/>
-<rect x="56.0" y="586.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
-<text x="76.24" y="600.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:01</text>
-<rect x="335.52" y="586.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
-<text x="355.76" y="600.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:04</text>
-<circle cx="32.0" cy="596.0" r="20" fill="#14152A" opacity="0.8"/>
+<rect x="106.48" y="604.0" width="219.04" height="8.0" rx="4.0" fill="#000000" opacity="1"/>
+<rect x="108.48" y="606.0" width="86.02" height="4.0" rx="2.0" fill="#8C9BFF" opacity="1"/>
+<rect x="194.5" y="607.0" width="129.02" height="2.0" rx="1.0" fill="#ECEDF0" opacity="0.6"/>
+<circle cx="194.5" cy="608.0" r="8" fill="#000000" opacity="1"/>
+<circle cx="194.5" cy="608.0" r="6" fill="#ECEDF0" opacity="1"/>
+<rect x="56.0" y="598.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
+<text x="76.24" y="612.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:01</text>
+<rect x="335.52" y="598.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
+<text x="355.76" y="612.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:04</text>
+<circle cx="32.0" cy="608.0" r="20" fill="#14152A" opacity="0.8"/>
 </g>
 <text x="8.0" y="586.2" font-size="8.5" font-weight="600" fill="#111318">light · white video</text>
 <text x="8.0" y="596.2" font-size="7.5" fill="#4A4F59">shown playback + seek + strip</text>
@@ -180,30 +205,35 @@
 <rect width="384.0" height="138.44" fill="#000" opacity="0.35"/>
 <rect x="12.0" y="52.44" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
 <rect x="236.0" y="52.44" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
-<rect x="80.0" y="716.0" width="224.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="52.0" y="716.0" width="280.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="69.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="125.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="181.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="237.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<circle cx="297.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="304.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="311.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
 <rect x="27.4" y="96.44" width="329.2" height="30.0" rx="6" fill="#000" opacity="0.6"/>
 <text x="192.0" y="115.44" text-anchor="middle" fill="#F2F3F8" font-size="15.0">20 November 2026 at 14:32 in Utrecht</text>
 <rect x="170.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="167.5" y="645.5" width="49.0" height="61.0" rx="10.5" fill="none" stroke="#000" stroke-width="1.0"/>
 <rect x="169.0" y="647.0" width="46.0" height="58.0" rx="9.0" fill="none" stroke="#FFF" stroke-width="2.0"/>
-<circle cx="192.0" cy="640.0" r="5.0" fill="#000"/>
-<circle cx="192.0" cy="640.0" r="4.0" fill="#8C9BFF"/>
 <rect x="218.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="266.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="314.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="122.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="74.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="26.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
-<rect x="106.48" y="592.0" width="219.04" height="8.0" rx="4.0" fill="#000000" opacity="1"/>
-<rect x="108.48" y="594.0" width="86.02" height="4.0" rx="2.0" fill="#8C9BFF" opacity="1"/>
-<rect x="194.5" y="595.0" width="129.02" height="2.0" rx="1.0" fill="#ECEDF0" opacity="0.6"/>
-<circle cx="194.5" cy="596.0" r="8" fill="#000000" opacity="1"/>
-<circle cx="194.5" cy="596.0" r="6" fill="#ECEDF0" opacity="1"/>
-<rect x="56.0" y="586.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
-<text x="76.24" y="600.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:01</text>
-<rect x="335.52" y="586.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
-<text x="355.76" y="600.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:04</text>
-<circle cx="32.0" cy="596.0" r="20" fill="#14152A" opacity="0.8"/>
+<rect x="106.48" y="604.0" width="219.04" height="8.0" rx="4.0" fill="#000000" opacity="1"/>
+<rect x="108.48" y="606.0" width="86.02" height="4.0" rx="2.0" fill="#8C9BFF" opacity="1"/>
+<rect x="194.5" y="607.0" width="129.02" height="2.0" rx="1.0" fill="#ECEDF0" opacity="0.6"/>
+<circle cx="194.5" cy="608.0" r="8" fill="#000000" opacity="1"/>
+<circle cx="194.5" cy="608.0" r="6" fill="#ECEDF0" opacity="1"/>
+<rect x="56.0" y="598.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
+<text x="76.24" y="612.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:01</text>
+<rect x="335.52" y="598.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
+<text x="355.76" y="612.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:04</text>
+<circle cx="32.0" cy="608.0" r="20" fill="#14152A" opacity="0.8"/>
 </g>
 <text x="149.2" y="586.2" font-size="8.5" font-weight="600" fill="#111318">dark · white video</text>
 <text x="149.2" y="596.2" font-size="7.5" fill="#4A4F59">shown playback + seek + strip</text>
@@ -222,30 +252,35 @@
 <rect width="384.0" height="138.44" fill="#000" opacity="0.35"/>
 <rect x="12.0" y="52.44" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
 <rect x="236.0" y="52.44" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
-<rect x="80.0" y="716.0" width="224.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="52.0" y="716.0" width="280.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="69.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="125.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="181.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="237.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<circle cx="297.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="304.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="311.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
 <rect x="27.4" y="96.44" width="329.2" height="30.0" rx="6" fill="#000" opacity="0.6"/>
 <text x="192.0" y="115.44" text-anchor="middle" fill="#F2F3F8" font-size="15.0">20 November 2026 at 14:32 in Utrecht</text>
 <rect x="170.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="167.5" y="645.5" width="49.0" height="61.0" rx="10.5" fill="none" stroke="#000" stroke-width="1.0"/>
 <rect x="169.0" y="647.0" width="46.0" height="58.0" rx="9.0" fill="none" stroke="#FFF" stroke-width="2.0"/>
-<circle cx="192.0" cy="640.0" r="5.0" fill="#000"/>
-<circle cx="192.0" cy="640.0" r="4.0" fill="#8C9BFF"/>
 <rect x="218.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="266.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="314.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="122.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="74.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="26.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
-<rect x="106.48" y="592.0" width="219.04" height="8.0" rx="4.0" fill="#000000" opacity="1"/>
-<rect x="108.48" y="594.0" width="86.02" height="4.0" rx="2.0" fill="#8C9BFF" opacity="1"/>
-<rect x="194.5" y="595.0" width="129.02" height="2.0" rx="1.0" fill="#ECEDF0" opacity="0.6"/>
-<circle cx="194.5" cy="596.0" r="8" fill="#000000" opacity="1"/>
-<circle cx="194.5" cy="596.0" r="6" fill="#ECEDF0" opacity="1"/>
-<rect x="56.0" y="586.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
-<text x="76.24" y="600.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:01</text>
-<rect x="335.52" y="586.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
-<text x="355.76" y="600.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:04</text>
-<circle cx="32.0" cy="596.0" r="20" fill="#14152A" opacity="0.8"/>
+<rect x="106.48" y="604.0" width="219.04" height="8.0" rx="4.0" fill="#000000" opacity="1"/>
+<rect x="108.48" y="606.0" width="86.02" height="4.0" rx="2.0" fill="#8C9BFF" opacity="1"/>
+<rect x="194.5" y="607.0" width="129.02" height="2.0" rx="1.0" fill="#ECEDF0" opacity="0.6"/>
+<circle cx="194.5" cy="608.0" r="8" fill="#000000" opacity="1"/>
+<circle cx="194.5" cy="608.0" r="6" fill="#ECEDF0" opacity="1"/>
+<rect x="56.0" y="598.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
+<text x="76.24" y="612.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:01</text>
+<rect x="335.52" y="598.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
+<text x="355.76" y="612.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:04</text>
+<circle cx="32.0" cy="608.0" r="20" fill="#14152A" opacity="0.8"/>
 </g>
 <text x="290.4" y="586.2" font-size="8.5" font-weight="600" fill="#111318">light · black video</text>
 <text x="290.4" y="596.2" font-size="7.5" fill="#4A4F59">shown playback + seek + strip</text>
@@ -264,30 +299,35 @@
 <rect width="384.0" height="138.44" fill="#000" opacity="0.35"/>
 <rect x="12.0" y="52.44" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
 <rect x="236.0" y="52.44" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
-<rect x="80.0" y="716.0" width="224.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="52.0" y="716.0" width="280.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="69.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="125.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="181.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="237.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<circle cx="297.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="304.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="311.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
 <rect x="27.4" y="96.44" width="329.2" height="30.0" rx="6" fill="#000" opacity="0.6"/>
 <text x="192.0" y="115.44" text-anchor="middle" fill="#F2F3F8" font-size="15.0">20 November 2026 at 14:32 in Utrecht</text>
 <rect x="170.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="167.5" y="645.5" width="49.0" height="61.0" rx="10.5" fill="none" stroke="#000" stroke-width="1.0"/>
 <rect x="169.0" y="647.0" width="46.0" height="58.0" rx="9.0" fill="none" stroke="#FFF" stroke-width="2.0"/>
-<circle cx="192.0" cy="640.0" r="5.0" fill="#000"/>
-<circle cx="192.0" cy="640.0" r="4.0" fill="#8C9BFF"/>
 <rect x="218.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="266.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="314.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="122.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="74.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="26.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
-<rect x="106.48" y="592.0" width="219.04" height="8.0" rx="4.0" fill="#000000" opacity="1"/>
-<rect x="108.48" y="594.0" width="86.02" height="4.0" rx="2.0" fill="#8C9BFF" opacity="1"/>
-<rect x="194.5" y="595.0" width="129.02" height="2.0" rx="1.0" fill="#ECEDF0" opacity="0.6"/>
-<circle cx="194.5" cy="596.0" r="8" fill="#000000" opacity="1"/>
-<circle cx="194.5" cy="596.0" r="6" fill="#ECEDF0" opacity="1"/>
-<rect x="56.0" y="586.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
-<text x="76.24" y="600.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:01</text>
-<rect x="335.52" y="586.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
-<text x="355.76" y="600.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:04</text>
-<circle cx="32.0" cy="596.0" r="20" fill="#14152A" opacity="0.8"/>
+<rect x="106.48" y="604.0" width="219.04" height="8.0" rx="4.0" fill="#000000" opacity="1"/>
+<rect x="108.48" y="606.0" width="86.02" height="4.0" rx="2.0" fill="#8C9BFF" opacity="1"/>
+<rect x="194.5" y="607.0" width="129.02" height="2.0" rx="1.0" fill="#ECEDF0" opacity="0.6"/>
+<circle cx="194.5" cy="608.0" r="8" fill="#000000" opacity="1"/>
+<circle cx="194.5" cy="608.0" r="6" fill="#ECEDF0" opacity="1"/>
+<rect x="56.0" y="598.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
+<text x="76.24" y="612.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:01</text>
+<rect x="335.52" y="598.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
+<text x="355.76" y="612.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:04</text>
+<circle cx="32.0" cy="608.0" r="20" fill="#14152A" opacity="0.8"/>
 </g>
 <text x="431.6" y="586.2" font-size="8.5" font-weight="600" fill="#111318">dark · black video</text>
 <text x="431.6" y="596.2" font-size="7.5" fill="#4A4F59">shown playback + seek + strip</text>
@@ -317,14 +357,19 @@
 <rect width="384.0" height="138.44" fill="#000" opacity="0.35"/>
 <rect x="12.0" y="52.44" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
 <rect x="236.0" y="52.44" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
-<rect x="80.0" y="716.0" width="224.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="52.0" y="716.0" width="280.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="69.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="125.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="181.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="237.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<circle cx="297.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="304.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="311.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
 <rect x="75.25" y="96.44" width="233.5" height="30.0" rx="6" fill="#000" opacity="0.6"/>
 <text x="192.0" y="115.44" text-anchor="middle" fill="#F2F3F8" font-size="15.0">20 November 2026 at 14:32</text>
 <rect x="170.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="167.5" y="645.5" width="49.0" height="61.0" rx="10.5" fill="none" stroke="#000" stroke-width="1.0"/>
 <rect x="169.0" y="647.0" width="46.0" height="58.0" rx="9.0" fill="none" stroke="#FFF" stroke-width="2.0"/>
-<circle cx="192.0" cy="640.0" r="5.0" fill="#000"/>
-<circle cx="192.0" cy="640.0" r="4.0" fill="#8C9BFF"/>
 <rect x="218.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="266.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="314.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
@@ -347,12 +392,17 @@
 <rect width="384.0" height="112.44" fill="#000" opacity="0.35"/>
 <rect x="12.0" y="52.44" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
 <rect x="236.0" y="52.44" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
-<rect x="80.0" y="716.0" width="224.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="52.0" y="716.0" width="280.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="69.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="125.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="181.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="237.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<circle cx="297.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="304.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="311.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
 <rect x="170.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="167.5" y="645.5" width="49.0" height="61.0" rx="10.5" fill="none" stroke="#000" stroke-width="1.0"/>
 <rect x="169.0" y="647.0" width="46.0" height="58.0" rx="9.0" fill="none" stroke="#FFF" stroke-width="2.0"/>
-<circle cx="192.0" cy="640.0" r="5.0" fill="#000"/>
-<circle cx="192.0" cy="640.0" r="4.0" fill="#8C9BFF"/>
 <rect x="218.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="266.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="314.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
@@ -375,15 +425,20 @@
 <rect width="384.0" height="200.44" fill="#000" opacity="0.35"/>
 <rect x="12.0" y="52.44" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
 <rect x="236.0" y="52.44" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
-<rect x="80.0" y="716.0" width="224.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="52.0" y="716.0" width="280.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="69.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="125.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="181.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="237.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<circle cx="297.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="304.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="311.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
 <rect x="4.0" y="96.44" width="376.0" height="92.0" rx="6" fill="#000" opacity="0.6"/>
 <text x="192.0" y="130.44" text-anchor="middle" fill="#F2F3F8" font-size="30.0">20 November 2026 at…</text>
 <text x="192.0" y="172.44" text-anchor="middle" fill="#F2F3F8" font-size="28.0">Sint-Michielsgestel,…</text>
 <rect x="170.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="167.5" y="645.5" width="49.0" height="61.0" rx="10.5" fill="none" stroke="#000" stroke-width="1.0"/>
 <rect x="169.0" y="647.0" width="46.0" height="58.0" rx="9.0" fill="none" stroke="#FFF" stroke-width="2.0"/>
-<circle cx="192.0" cy="640.0" r="5.0" fill="#000"/>
-<circle cx="192.0" cy="640.0" r="4.0" fill="#8C9BFF"/>
 <rect x="218.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="266.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="314.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
@@ -408,30 +463,35 @@
 <rect width="384.0" height="138.44" fill="#000" opacity="0.35"/>
 <rect x="12.0" y="52.44" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
 <rect x="236.0" y="52.44" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
-<rect x="80.0" y="716.0" width="224.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="52.0" y="716.0" width="280.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="69.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="125.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="181.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="237.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<circle cx="297.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="304.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="311.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
 <rect x="27.4" y="96.44" width="329.2" height="30.0" rx="6" fill="#000" opacity="0.6"/>
 <text x="192.0" y="115.44" text-anchor="middle" fill="#F2F3F8" font-size="15.0">20 November 2026 at 14:32 in Utrecht</text>
 <rect x="170.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="167.5" y="645.5" width="49.0" height="61.0" rx="10.5" fill="none" stroke="#000" stroke-width="1.0"/>
 <rect x="169.0" y="647.0" width="46.0" height="58.0" rx="9.0" fill="none" stroke="#FFF" stroke-width="2.0"/>
-<circle cx="192.0" cy="640.0" r="5.0" fill="#000"/>
-<circle cx="192.0" cy="640.0" r="4.0" fill="#8C9BFF"/>
 <rect x="218.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="266.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="314.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="122.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="74.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="26.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
-<rect x="106.48" y="592.0" width="219.04" height="8.0" rx="4.0" fill="#000000" opacity="1"/>
-<rect x="108.48" y="594.0" width="86.02" height="4.0" rx="2.0" fill="#8C9BFF" opacity="1"/>
-<rect x="194.5" y="595.0" width="129.02" height="2.0" rx="1.0" fill="#ECEDF0" opacity="0.6"/>
-<circle cx="194.5" cy="596.0" r="8" fill="#000000" opacity="1"/>
-<circle cx="194.5" cy="596.0" r="6" fill="#ECEDF0" opacity="1"/>
-<rect x="56.0" y="586.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
-<text x="76.24" y="600.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:01</text>
-<rect x="335.52" y="586.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
-<text x="355.76" y="600.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:04</text>
-<circle cx="32.0" cy="596.0" r="20" fill="#14152A" opacity="0.8"/>
+<rect x="106.48" y="604.0" width="219.04" height="8.0" rx="4.0" fill="#000000" opacity="1"/>
+<rect x="108.48" y="606.0" width="86.02" height="4.0" rx="2.0" fill="#8C9BFF" opacity="1"/>
+<rect x="194.5" y="607.0" width="129.02" height="2.0" rx="1.0" fill="#ECEDF0" opacity="0.6"/>
+<circle cx="194.5" cy="608.0" r="8" fill="#000000" opacity="1"/>
+<circle cx="194.5" cy="608.0" r="6" fill="#ECEDF0" opacity="1"/>
+<rect x="56.0" y="598.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
+<text x="76.24" y="612.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:01</text>
+<rect x="335.52" y="598.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
+<text x="355.76" y="612.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:04</text>
+<circle cx="32.0" cy="608.0" r="20" fill="#14152A" opacity="0.8"/>
 </g>
 <text x="8.0" y="1153.4" font-size="8.5" font-weight="600" fill="#111318">video short 0:04 · playing</text>
 <text x="8.0" y="1163.4" font-size="7.5" fill="#4A4F59">pause glyph; seek 40%</text>
@@ -450,30 +510,35 @@
 <rect width="384.0" height="138.44" fill="#000" opacity="0.35"/>
 <rect x="12.0" y="52.44" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
 <rect x="236.0" y="52.44" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
-<rect x="80.0" y="716.0" width="224.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="52.0" y="716.0" width="280.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="69.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="125.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="181.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="237.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<circle cx="297.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="304.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="311.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
 <rect x="27.4" y="96.44" width="329.2" height="30.0" rx="6" fill="#000" opacity="0.6"/>
 <text x="192.0" y="115.44" text-anchor="middle" fill="#F2F3F8" font-size="15.0">20 November 2026 at 14:32 in Utrecht</text>
 <rect x="170.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="167.5" y="645.5" width="49.0" height="61.0" rx="10.5" fill="none" stroke="#000" stroke-width="1.0"/>
 <rect x="169.0" y="647.0" width="46.0" height="58.0" rx="9.0" fill="none" stroke="#FFF" stroke-width="2.0"/>
-<circle cx="192.0" cy="640.0" r="5.0" fill="#000"/>
-<circle cx="192.0" cy="640.0" r="4.0" fill="#8C9BFF"/>
 <rect x="218.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="266.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="314.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="122.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="74.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="26.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
-<rect x="130.84" y="592.0" width="170.32" height="8.0" rx="4.0" fill="#000000" opacity="1"/>
-<rect x="132.84" y="594.0" width="66.53" height="4.0" rx="2.0" fill="#8C9BFF" opacity="1"/>
-<rect x="199.37" y="595.0" width="99.79" height="2.0" rx="1.0" fill="#ECEDF0" opacity="0.6"/>
-<circle cx="199.37" cy="596.0" r="8" fill="#000000" opacity="1"/>
-<circle cx="199.37" cy="596.0" r="6" fill="#ECEDF0" opacity="1"/>
-<rect x="56.0" y="586.0" width="64.84" height="20.0" rx="4" fill="#000" opacity="0.6"/>
-<text x="88.42" y="600.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:33:30</text>
-<rect x="311.16" y="586.0" width="64.84" height="20.0" rx="4" fill="#000" opacity="0.6"/>
-<text x="343.58" y="600.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">1:23:45</text>
-<circle cx="32.0" cy="596.0" r="20" fill="#14152A" opacity="0.8"/>
+<rect x="130.84" y="604.0" width="170.32" height="8.0" rx="4.0" fill="#000000" opacity="1"/>
+<rect x="132.84" y="606.0" width="66.53" height="4.0" rx="2.0" fill="#8C9BFF" opacity="1"/>
+<rect x="199.37" y="607.0" width="99.79" height="2.0" rx="1.0" fill="#ECEDF0" opacity="0.6"/>
+<circle cx="199.37" cy="608.0" r="8" fill="#000000" opacity="1"/>
+<circle cx="199.37" cy="608.0" r="6" fill="#ECEDF0" opacity="1"/>
+<rect x="56.0" y="598.0" width="64.84" height="20.0" rx="4" fill="#000" opacity="0.6"/>
+<text x="88.42" y="612.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:33:30</text>
+<rect x="311.16" y="598.0" width="64.84" height="20.0" rx="4" fill="#000" opacity="0.6"/>
+<text x="343.58" y="612.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">1:23:45</text>
+<circle cx="32.0" cy="608.0" r="20" fill="#14152A" opacity="0.8"/>
 </g>
 <text x="149.2" y="1153.4" font-size="8.5" font-weight="600" fill="#111318">video long 1:23:45</text>
 <text x="149.2" y="1163.4" font-size="7.5" fill="#4A4F59">labels sized for h:mm:ss</text>
@@ -492,29 +557,34 @@
 <rect width="384.0" height="138.44" fill="#000" opacity="0.35"/>
 <rect x="12.0" y="52.44" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
 <rect x="236.0" y="52.44" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
-<rect x="80.0" y="716.0" width="224.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="52.0" y="716.0" width="280.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="69.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="125.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="181.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="237.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<circle cx="297.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="304.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="311.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
 <rect x="27.4" y="96.44" width="329.2" height="30.0" rx="6" fill="#000" opacity="0.6"/>
 <text x="192.0" y="115.44" text-anchor="middle" fill="#F2F3F8" font-size="15.0">20 November 2026 at 14:32 in Utrecht</text>
 <rect x="170.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="167.5" y="645.5" width="49.0" height="61.0" rx="10.5" fill="none" stroke="#000" stroke-width="1.0"/>
 <rect x="169.0" y="647.0" width="46.0" height="58.0" rx="9.0" fill="none" stroke="#FFF" stroke-width="2.0"/>
-<circle cx="192.0" cy="640.0" r="5.0" fill="#000"/>
-<circle cx="192.0" cy="640.0" r="4.0" fill="#8C9BFF"/>
 <rect x="218.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="266.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="314.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="122.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="74.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="26.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
-<rect x="106.48" y="592.0" width="219.04" height="8.0" rx="4.0" fill="#000000" opacity="1"/>
-<rect x="108.48" y="595.0" width="215.04" height="2.0" rx="1.0" fill="#ECEDF0" opacity="0.6"/>
-<circle cx="108.48" cy="596.0" r="8" fill="#000000" opacity="1"/>
-<circle cx="108.48" cy="596.0" r="6" fill="#ECEDF0" opacity="1"/>
-<rect x="56.0" y="586.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
-<text x="76.24" y="600.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:00</text>
-<rect x="335.52" y="586.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
-<text x="355.76" y="600.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:04</text>
-<circle cx="32.0" cy="596.0" r="20" fill="#14152A" opacity="0.8"/>
+<rect x="106.48" y="604.0" width="219.04" height="8.0" rx="4.0" fill="#000000" opacity="1"/>
+<rect x="108.48" y="607.0" width="215.04" height="2.0" rx="1.0" fill="#ECEDF0" opacity="0.6"/>
+<circle cx="108.48" cy="608.0" r="8" fill="#000000" opacity="1"/>
+<circle cx="108.48" cy="608.0" r="6" fill="#ECEDF0" opacity="1"/>
+<rect x="56.0" y="598.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
+<text x="76.24" y="612.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:00</text>
+<rect x="335.52" y="598.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
+<text x="355.76" y="612.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:04</text>
+<circle cx="32.0" cy="608.0" r="20" fill="#14152A" opacity="0.8"/>
 </g>
 <text x="290.4" y="1153.4" font-size="8.5" font-weight="600" fill="#111318">video seek start (0%)</text>
 <text x="290.4" y="1163.4" font-size="7.5" fill="#4A4F59">thumb inside hit, 8 dp inset</text>
@@ -533,29 +603,34 @@
 <rect width="384.0" height="138.44" fill="#000" opacity="0.35"/>
 <rect x="12.0" y="52.44" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
 <rect x="236.0" y="52.44" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
-<rect x="80.0" y="716.0" width="224.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="52.0" y="716.0" width="280.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="69.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="125.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="181.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="237.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<circle cx="297.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="304.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="311.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
 <rect x="27.4" y="96.44" width="329.2" height="30.0" rx="6" fill="#000" opacity="0.6"/>
 <text x="192.0" y="115.44" text-anchor="middle" fill="#F2F3F8" font-size="15.0">20 November 2026 at 14:32 in Utrecht</text>
 <rect x="170.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="167.5" y="645.5" width="49.0" height="61.0" rx="10.5" fill="none" stroke="#000" stroke-width="1.0"/>
 <rect x="169.0" y="647.0" width="46.0" height="58.0" rx="9.0" fill="none" stroke="#FFF" stroke-width="2.0"/>
-<circle cx="192.0" cy="640.0" r="5.0" fill="#000"/>
-<circle cx="192.0" cy="640.0" r="4.0" fill="#8C9BFF"/>
 <rect x="218.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="266.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="314.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="122.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="74.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="26.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
-<rect x="106.48" y="592.0" width="219.04" height="8.0" rx="4.0" fill="#000000" opacity="1"/>
-<rect x="108.48" y="594.0" width="215.04" height="4.0" rx="2.0" fill="#8C9BFF" opacity="1"/>
-<circle cx="323.52" cy="596.0" r="8" fill="#000000" opacity="1"/>
-<circle cx="323.52" cy="596.0" r="6" fill="#ECEDF0" opacity="1"/>
-<rect x="56.0" y="586.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
-<text x="76.24" y="600.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:04</text>
-<rect x="335.52" y="586.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
-<text x="355.76" y="600.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:04</text>
-<circle cx="32.0" cy="596.0" r="20" fill="#14152A" opacity="0.8"/>
+<rect x="106.48" y="604.0" width="219.04" height="8.0" rx="4.0" fill="#000000" opacity="1"/>
+<rect x="108.48" y="606.0" width="215.04" height="4.0" rx="2.0" fill="#8C9BFF" opacity="1"/>
+<circle cx="323.52" cy="608.0" r="8" fill="#000000" opacity="1"/>
+<circle cx="323.52" cy="608.0" r="6" fill="#ECEDF0" opacity="1"/>
+<rect x="56.0" y="598.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
+<text x="76.24" y="612.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:04</text>
+<rect x="335.52" y="598.0" width="40.48" height="20.0" rx="4" fill="#000" opacity="0.6"/>
+<text x="355.76" y="612.9" text-anchor="middle" fill="#F2F3F8" font-size="14.0">0:04</text>
+<circle cx="32.0" cy="608.0" r="20" fill="#14152A" opacity="0.8"/>
 </g>
 <text x="431.6" y="1153.4" font-size="8.5" font-weight="600" fill="#111318">video seek end (100%)</text>
 <text x="431.6" y="1163.4" font-size="7.5" fill="#4A4F59">thumb inside hit, 8 dp inset</text>
@@ -574,31 +649,36 @@
 <rect width="384.0" height="200.44" fill="#000" opacity="0.35"/>
 <rect x="12.0" y="52.44" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
 <rect x="236.0" y="52.44" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
-<rect x="80.0" y="716.0" width="224.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="52.0" y="716.0" width="280.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="69.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="125.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="181.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="237.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<circle cx="297.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="304.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="311.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
 <rect x="4.0" y="96.44" width="376.0" height="92.0" rx="6" fill="#000" opacity="0.6"/>
 <text x="192.0" y="130.44" text-anchor="middle" fill="#F2F3F8" font-size="30.0">20 November 2026 at…</text>
 <text x="192.0" y="172.44" text-anchor="middle" fill="#F2F3F8" font-size="28.0">Utrecht</text>
 <rect x="170.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="167.5" y="645.5" width="49.0" height="61.0" rx="10.5" fill="none" stroke="#000" stroke-width="1.0"/>
 <rect x="169.0" y="647.0" width="46.0" height="58.0" rx="9.0" fill="none" stroke="#FFF" stroke-width="2.0"/>
-<circle cx="192.0" cy="640.0" r="5.0" fill="#000"/>
-<circle cx="192.0" cy="640.0" r="4.0" fill="#8C9BFF"/>
 <rect x="218.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="266.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="314.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="122.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="74.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="26.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
-<rect x="70.0" y="592.0" width="300.0" height="8.0" rx="4.0" fill="#000000" opacity="1"/>
-<rect x="72.0" y="594.0" width="118.4" height="4.0" rx="2.0" fill="#8C9BFF" opacity="1"/>
-<rect x="190.4" y="595.0" width="177.6" height="2.0" rx="1.0" fill="#ECEDF0" opacity="0.6"/>
-<circle cx="190.4" cy="596.0" r="8" fill="#000000" opacity="1"/>
-<circle cx="190.4" cy="596.0" r="6" fill="#ECEDF0" opacity="1"/>
-<rect x="8.0" y="528.0" width="121.68" height="40.0" rx="4" fill="#000" opacity="0.6"/>
-<text x="68.84" y="557.8" text-anchor="middle" fill="#F2F3F8" font-size="28.0">0:33:30</text>
-<rect x="254.32" y="528.0" width="121.68" height="40.0" rx="4" fill="#000" opacity="0.6"/>
-<text x="315.16" y="557.8" text-anchor="middle" fill="#F2F3F8" font-size="28.0">1:23:45</text>
-<circle cx="32.0" cy="596.0" r="20" fill="#14152A" opacity="0.8"/>
+<rect x="70.0" y="604.0" width="300.0" height="8.0" rx="4.0" fill="#000000" opacity="1"/>
+<rect x="72.0" y="606.0" width="118.4" height="4.0" rx="2.0" fill="#8C9BFF" opacity="1"/>
+<rect x="190.4" y="607.0" width="177.6" height="2.0" rx="1.0" fill="#ECEDF0" opacity="0.6"/>
+<circle cx="190.4" cy="608.0" r="8" fill="#000000" opacity="1"/>
+<circle cx="190.4" cy="608.0" r="6" fill="#ECEDF0" opacity="1"/>
+<rect x="8.0" y="540.0" width="121.68" height="40.0" rx="4" fill="#000" opacity="0.6"/>
+<text x="68.84" y="569.8" text-anchor="middle" fill="#F2F3F8" font-size="28.0">0:33:30</text>
+<rect x="254.32" y="540.0" width="121.68" height="40.0" rx="4" fill="#000" opacity="0.6"/>
+<text x="315.16" y="569.8" text-anchor="middle" fill="#F2F3F8" font-size="28.0">1:23:45</text>
+<circle cx="32.0" cy="608.0" r="20" fill="#14152A" opacity="0.8"/>
 </g>
 <text x="8.0" y="1437.0" font-size="8.5" font-weight="600" fill="#111318">video 200% font long</text>
 <text x="8.0" y="1447.0" font-size="7.5" fill="#4A4F59">labels above bar</text>
@@ -609,14 +689,19 @@
 <rect width="384.0" height="138.44" fill="#000" opacity="0.35"/>
 <rect x="12.0" y="52.44" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
 <rect x="236.0" y="52.44" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
-<rect x="80.0" y="716.0" width="224.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="52.0" y="716.0" width="280.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="69.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="125.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="181.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="237.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<circle cx="297.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="304.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="311.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
 <rect x="27.4" y="96.44" width="329.2" height="30.0" rx="6" fill="#000" opacity="0.6"/>
 <text x="192.0" y="115.44" text-anchor="middle" fill="#F2F3F8" font-size="15.0">20 November 2026 at 14:32 in Utrecht</text>
 <rect x="170.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="167.5" y="645.5" width="49.0" height="61.0" rx="10.5" fill="none" stroke="#000" stroke-width="1.0"/>
 <rect x="169.0" y="647.0" width="46.0" height="58.0" rx="9.0" fill="none" stroke="#FFF" stroke-width="2.0"/>
-<circle cx="192.0" cy="640.0" r="5.0" fill="#000"/>
-<circle cx="192.0" cy="640.0" r="4.0" fill="#8C9BFF"/>
 <rect x="218.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="266.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="314.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
@@ -632,17 +717,22 @@
 <rect width="384.0" height="138.44" fill="#000" opacity="0.35"/>
 <rect x="12.0" y="52.44" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
 <rect x="236.0" y="52.44" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
-<rect x="80.0" y="716.0" width="224.0" height="56.0" rx="24.0" fill="#3448E0"/>
-<line x1="94.0" y1="730.0" x2="122.0" y2="758.0" stroke="#9A9EA8" stroke-width="2"/>
-<line x1="150.0" y1="730.0" x2="178.0" y2="758.0" stroke="#9A9EA8" stroke-width="2"/>
-<line x1="206.0" y1="730.0" x2="234.0" y2="758.0" stroke="#9A9EA8" stroke-width="2"/>
+<rect x="52.0" y="716.0" width="280.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="69.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="125.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="181.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="237.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<circle cx="297.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="304.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="311.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<line x1="66.0" y1="730.0" x2="94.0" y2="758.0" stroke="#9A9EA8" stroke-width="2"/>
+<line x1="122.0" y1="730.0" x2="150.0" y2="758.0" stroke="#9A9EA8" stroke-width="2"/>
+<line x1="178.0" y1="730.0" x2="206.0" y2="758.0" stroke="#9A9EA8" stroke-width="2"/>
 <rect x="27.4" y="96.44" width="329.2" height="30.0" rx="6" fill="#000" opacity="0.6"/>
 <text x="192.0" y="115.44" text-anchor="middle" fill="#F2F3F8" font-size="15.0">20 November 2026 at 14:32 in Utrecht</text>
 <rect x="170.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="167.5" y="645.5" width="49.0" height="61.0" rx="10.5" fill="none" stroke="#000" stroke-width="1.0"/>
 <rect x="169.0" y="647.0" width="46.0" height="58.0" rx="9.0" fill="none" stroke="#FFF" stroke-width="2.0"/>
-<circle cx="192.0" cy="640.0" r="5.0" fill="#000"/>
-<circle cx="192.0" cy="640.0" r="4.0" fill="#8C9BFF"/>
 <rect x="218.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="266.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="314.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
@@ -665,22 +755,27 @@
 <rect width="384.0" height="138.44" fill="#000" opacity="0.35"/>
 <rect x="12.0" y="52.44" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
 <rect x="236.0" y="52.44" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
-<rect x="80.0" y="716.0" width="224.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="52.0" y="716.0" width="280.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="69.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="125.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="181.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="237.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<circle cx="297.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="304.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="311.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
 <rect x="27.4" y="96.44" width="329.2" height="30.0" rx="6" fill="#000" opacity="0.6"/>
 <text x="192.0" y="115.44" text-anchor="middle" fill="#F2F3F8" font-size="15.0">20 November 2026 at 14:32 in Utrecht</text>
 <rect x="170.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="167.5" y="645.5" width="49.0" height="61.0" rx="10.5" fill="none" stroke="#000" stroke-width="1.0"/>
 <rect x="169.0" y="647.0" width="46.0" height="58.0" rx="9.0" fill="none" stroke="#FFF" stroke-width="2.0"/>
-<circle cx="192.0" cy="640.0" r="5.0" fill="#000"/>
-<circle cx="192.0" cy="640.0" r="4.0" fill="#8C9BFF"/>
 <rect x="218.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="266.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="314.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="122.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="74.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="26.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
-<rect x="0.0" y="632.0" width="24" height="76.0" fill="#000" opacity="0.6"/>
-<rect x="360.0" y="632.0" width="24" height="76.0" fill="#000" opacity="0.6"/>
+<rect x="0.0" y="644.0" width="24" height="64.0" fill="#000" opacity="0.6"/>
+<rect x="360.0" y="644.0" width="24" height="64.0" fill="#000" opacity="0.6"/>
 </g>
 <text x="431.6" y="1437.0" font-size="8.5" font-weight="600" fill="#111318">long filmstrip (30+)</text>
 <text x="431.6" y="1447.0" font-size="7.5" fill="#4A4F59">virtualized; fade at band ends</text>
@@ -697,14 +792,19 @@
 <rect width="384.0" height="138.44" fill="#000" opacity="0.35"/>
 <rect x="12.0" y="52.44" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
 <rect x="236.0" y="52.44" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
-<rect x="80.0" y="716.0" width="224.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="52.0" y="716.0" width="280.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="69.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="125.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="181.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="237.0" y="733.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<circle cx="297.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="304.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="311.0" cy="744.0" r="2.2" fill="#ECEDF0"/>
 <rect x="27.4" y="96.44" width="329.2" height="30.0" rx="6" fill="#000" opacity="0.6"/>
 <text x="192.0" y="115.44" text-anchor="middle" fill="#F2F3F8" font-size="15.0">20 November 2026 at 14:32 in Utrecht</text>
 <rect x="170.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="167.5" y="645.5" width="49.0" height="61.0" rx="10.5" fill="none" stroke="#000" stroke-width="1.0"/>
 <rect x="169.0" y="647.0" width="46.0" height="58.0" rx="9.0" fill="none" stroke="#FFF" stroke-width="2.0"/>
-<circle cx="192.0" cy="640.0" r="5.0" fill="#000"/>
-<circle cx="192.0" cy="640.0" r="4.0" fill="#8C9BFF"/>
 <rect x="218.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
 <rect x="266.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
 <rect x="314.0" y="648.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>

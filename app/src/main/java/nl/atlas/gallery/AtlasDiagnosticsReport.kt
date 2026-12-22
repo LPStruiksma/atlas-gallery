@@ -47,12 +47,13 @@ internal data class AtlasDiagnosticsSnapshot(
     val heapUsedBytes: Long = 0,
     val heapLimitBytes: Long = 0,
     val freeStorageBytes: Long = 0,
-    val images: Int = 0,
-    val videos: Int = 0,
+    /** Null: this process has no published library (a background run), never reported as 0. */
+    val images: Int? = 0,
+    val videos: Int? = 0,
     val mediaStoreImages: Int? = null,
     val mediaStoreVideos: Int? = null,
-    val volumes: Int = 0,
-    val folders: Int = 0,
+    val volumes: Int? = 0,
+    val folders: Int? = 0,
     val photoAccess: String = "NONE",
     val peoplePhase: String = "UNAVAILABLE",
     val peopleEligible: Int? = null,
@@ -168,13 +169,14 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     line("Free storage bytes", count(s.freeStorageBytes))
     line("Images", count(s.images))
     line("Videos", count(s.videos))
-    line("Published library items", count(s.images.toLong() + s.videos))
+    val published = if (s.images != null && s.videos != null) s.images.toLong() + s.videos else null
+    line("Published library items", count(published))
     line("MediaStore images", count(s.mediaStoreImages))
     line("MediaStore videos", count(s.mediaStoreVideos))
     line("MediaStore items", if (s.mediaStoreImages != null && s.mediaStoreVideos != null)
         count(s.mediaStoreImages.toLong() + s.mediaStoreVideos) else "unavailable")
-    line("Library minus MediaStore", if (s.mediaStoreImages != null && s.mediaStoreVideos != null)
-        (s.images.toLong() + s.videos - s.mediaStoreImages - s.mediaStoreVideos).toString()
+    line("Library minus MediaStore", if (published != null && s.mediaStoreImages != null && s.mediaStoreVideos != null)
+        (published - s.mediaStoreImages - s.mediaStoreVideos).toString()
         else "unavailable")
     line("Volumes", count(s.volumes))
     line("Folders", count(s.folders))

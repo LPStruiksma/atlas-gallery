@@ -233,6 +233,9 @@ internal fun GalleryViewer(
     onLibraryChanged: (() -> Unit)? = null,
     // VIDEO-AUTO (#1652): Settings → "Play videos automatically"; null keeps tap-to-play.
     videoAutoplay: ViewerVideoAutoplay? = null,
+    /** Recreated MainActivity's retained Details sheet, never a saved-instance state. */
+    restoredDetailsOpen: Boolean = false,
+    onDetailsOpenChanged: ((Boolean) -> Unit)? = null,
     onBack: () -> Unit
 ) {
     // A new immutable album OR an explicit different requested entry URI
@@ -251,7 +254,8 @@ internal fun GalleryViewer(
             favouriteOverrides, photoPeople, swapPerson, access, onHideToggle, hiddenMode, motionProbe,
             onPrepareSettledUri, returnRevealUri, onCommitGestureFrame, onViewerTimingUpdated,
             onFocusedUriChanged, onOpenDetailsFolder, onOpenDetailsDay, onFileRenamed, sameSpot, topLabel,
-            rotationPlayback, albums, onLibraryChanged, videoAutoplay, autoplayActivatedPage, onGesturePerformed, tipOverlay, onBack)
+            rotationPlayback, albums, onLibraryChanged, videoAutoplay, autoplayActivatedPage, onGesturePerformed, tipOverlay,
+            restoredDetailsOpen, onDetailsOpenChanged, onBack)
     }
 }
 
@@ -293,6 +297,8 @@ private fun GalleryViewerSnapshot(
     autoplayActivatedPage: MutableIntState,
     onGesturePerformed: ((GestureTips.Kind) -> Unit)?,
     tipOverlay: (@Composable (Modifier) -> Unit)?,
+    restoredDetailsOpen: Boolean,
+    onDetailsOpenChanged: ((Boolean) -> Unit)?,
     onBack: () -> Unit
 ) {
     if (items.isEmpty()) {
@@ -490,9 +496,10 @@ private fun GalleryViewerSnapshot(
     // details surface is on screen (from the first pixel of a swipe-up until
     // it has fully closed). detailsProgress: 0 closed .. 1 open, written by
     // the finger or the settle spring and read only in layout/draw lambdas.
-    var detailsMedia by remember { mutableStateOf<MediaRecord?>(null) }
-    var detailsShownMedia by remember { mutableStateOf<MediaRecord?>(null) }
-    val detailsProgress = remember { mutableFloatStateOf(0f) }
+    val restoredDetailsMedia = items[start].takeIf { restoredDetailsOpen && access.details }
+    var detailsMedia by remember { mutableStateOf(restoredDetailsMedia) }
+    var detailsShownMedia by remember { mutableStateOf(restoredDetailsMedia) }
+    val detailsProgress = remember { mutableFloatStateOf(if (restoredDetailsMedia != null) 1f else 0f) }
     var detailsJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val detailsShown by remember { derivedStateOf { detailsShownMedia != null } }
     var aiEditMenuOpen by remember { mutableStateOf(false) }
@@ -858,6 +865,7 @@ private fun GalleryViewerSnapshot(
     fun settleDetails(open: Boolean, velocityPerSecond: Float = 0f) {
         detailsJob?.cancel()
         detailsMedia = if (open) detailsShownMedia else null
+        onDetailsOpenChanged?.invoke(detailsMedia != null)
         val target = if (open) 1f else 0f
         if (detailsAnimationsDisabled(context)) {
             // System "remove animations": every transition cuts (Quiet Frame Motion).
@@ -3304,25 +3312,22 @@ private fun createAndroidViewerVideoPlayerHost(
     timingProbe: ViewerVideoTimingProbe? = null
 ): ViewerVideoPlayerHost<ExoPlayer> = ViewerVideoPlayerHost(
     createPlayer = {
-        android.os.Trace.beginSection("atlas_video_player_create")
         try {
-            ExoPlayer.Builder(appContext)
-                .setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
-                .setHandleAudioBecomingNoisy(true)
-                .build()
+            nl.atlas.gallery.featureperf.AppTraceSpans.section("atlas_video_player_create") {
+                ExoPlayer.Builder(appContext)
+                    .setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
+                    .setHandleAudioBecomingNoisy(true)
+                    .build()
+            }
         } finally {
-            android.os.Trace.endSection()
             timingProbe?.playerCreateCount?.incrementAndGet()
         }
     },
     loadMedia = { player, uri, startPositionMs ->
-        android.os.Trace.beginSection("atlas_video_player_swap")
-        try {
+        nl.atlas.gallery.featureperf.AppTraceSpans.section("atlas_video_player_swap") {
             player.playWhenReady = false
             player.setMediaItem(MediaItem.fromUri(Uri.parse(uri)), startPositionMs.coerceAtLeast(0L))
             player.prepare()
-        } finally {
-            android.os.Trace.endSection()
         }
     },
     pausePlayer = { player -> player.pause() },
@@ -3575,22 +3580,16 @@ internal fun createAndroidSeekPreviewSession(
     timingProbe: ViewerVideoTimingProbe? = null,
     allocate: () -> MediaMetadataRetriever = { MediaMetadataRetriever() },
     initialize: (MediaMetadataRetriever) -> Unit = { retriever ->
-        android.os.Trace.beginSection("atlas_video_seek_open")
-        try {
+        nl.atlas.gallery.featureperf.AppTraceSpans.section("atlas_video_seek_open") {
             retriever.setDataSource(context, Uri.parse(uri))
-        } finally {
-            android.os.Trace.endSection()
         }
     },
     decode: (MediaMetadataRetriever, Long) -> Bitmap? = { retriever, timeMs ->
-        android.os.Trace.beginSection("atlas_video_seek_frame")
-        try {
+        nl.atlas.gallery.featureperf.AppTraceSpans.section("atlas_video_seek_frame") {
             retriever.getScaledFrameAtTime(
                 timeMs.coerceAtMost(Long.MAX_VALUE / 1_000L) * 1_000L,
                 MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 240, 135
             )
-        } finally {
-            android.os.Trace.endSection()
         }
     },
     close: (MediaMetadataRetriever) -> Unit = { retriever -> retriever.release() },

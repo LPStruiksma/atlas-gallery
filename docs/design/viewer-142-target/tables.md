@@ -17,148 +17,142 @@
 |---|---|---|---|---|---|
 | portrait-3button | back | 19.9,56.5 → 60.1,96.7 (40.2×40.2) | 12.0,52.4 → 52.0,92.4 (40.0×40.0) | 8.0,48.4 → 56.0,96.4 (48.0×48.0) | ✓ |
 | portrait-3button | top-details | 323.9,56.5 → 364.1,96.7 (40.2×40.2) | inside top pill | 328.0,48.4 → 376.0,96.4 (48.0×48.0) | ✓ |
-| portrait-3button | action-favourite | 70.0,730.0 → 110.2,770.1 (40.2×40.2) | inside action pill | 84.0,720.0 → 132.0,768.0 (48.0×48.0) | ✓ |
-| portrait-3button | action-edit | 138.0,730.0 → 178.1,770.1 (40.2×40.2) | inside action pill | 140.0,720.0 → 188.0,768.0 (48.0×48.0) | ✓ |
-| portrait-3button | action-share | 205.9,730.0 → 246.0,770.1 (40.2×40.2) | inside action pill | 196.0,720.0 → 244.0,768.0 (48.0×48.0) | ✓ |
-| portrait-3button | action-delete | 273.8,730.0 → 314.0,770.1 (40.2×40.2) | inside action pill | 252.0,720.0 → 300.0,768.0 (48.0×48.0) | ✓ |
-| portrait-3button | filmstrip | 0.0,659.9 → 384.0,716.1 (384.0×56.2) | 0.0,632.0 → 384.0,708.0 (384.0×76.0) | band = touch region | band ✓ |
-| portrait-3button | tile-0 | 173.3,663.1 → 210.7,713.3 (37.3×50.2) | 170.0,648.0 → 214.0,704.0 (44.0×56.0) | 168.0,632.0 → 216.0,708.0 (48.0×76.0) | ✓ |
+| portrait-3button | action-share | 205.9,730.0 → 246.0,770.1 (40.2×40.2) | inside action pill | 56.0,720.0 → 104.0,768.0 (48.0×48.0) | ✓ |
+| portrait-3button | action-edit | 138.0,730.0 → 178.1,770.1 (40.2×40.2) | inside action pill | 112.0,720.0 → 160.0,768.0 (48.0×48.0) | ✓ |
+| portrait-3button | action-delete | 273.8,730.0 → 314.0,770.1 (40.2×40.2) | inside action pill | 224.0,720.0 → 272.0,768.0 (48.0×48.0) | ✓ |
+| portrait-3button | filmstrip | 0.0,659.9 → 384.0,716.1 (384.0×56.2) | 0.0,644.0 → 384.0,708.0 (384.0×64.0) | band = touch region | band ✓ |
+| portrait-3button | tile-0 | 173.3,663.1 → 210.7,713.3 (37.3×50.2) | 170.0,648.0 → 214.0,704.0 (44.0×56.0) | 168.0,644.0 → 216.0,708.0 (48.0×64.0) | ✓ |
 | landscape-3button | back | 64.4,36.3 → 104.5,76.4 (40.2×40.2) | 56.4,32.2 → 96.4,72.2 (40.0×40.0) | 52.4,28.2 → 100.4,76.2 (48.0×48.0) | ✓ |
 | landscape-3button | top-details | 723.9,36.3 → 764.1,76.4 (40.2×40.2) | inside top pill | 728.0,28.2 → 776.0,76.2 (48.0×48.0) | ✓ |
-| landscape-3button | action-favourite | 292.3,330.0 → 332.4,370.1 (40.2×40.2) | inside action pill | 306.2,320.0 → 354.2,368.0 (48.0×48.0) | ✓ |
-| landscape-3button | action-edit | 360.2,330.0 → 400.4,370.1 (40.2×40.2) | inside action pill | 362.2,320.0 → 410.2,368.0 (48.0×48.0) | ✓ |
-| landscape-3button | action-share | 428.1,330.0 → 468.3,370.1 (40.2×40.2) | inside action pill | 418.2,320.0 → 466.2,368.0 (48.0×48.0) | ✓ |
-| landscape-3button | action-delete | 496.0,330.0 → 536.2,370.1 (40.2×40.2) | inside action pill | 474.2,320.0 → 522.2,368.0 (48.0×48.0) | ✓ |
-| landscape-3button | filmstrip | 44.4,259.9 → 784.0,316.1 (739.6×56.2) | 44.4,232.0 → 784.0,308.0 (739.6×76.0) | band = touch region | band ✓ |
-| landscape-3button | tile-0 | 395.6,263.1 → 432.9,313.3 (37.3×50.2) | 392.2,248.0 → 436.2,304.0 (44.0×56.0) | 390.2,232.0 → 438.2,308.0 (48.0×76.0) | ✓ |
+| landscape-3button | action-share | 428.1,330.0 → 468.3,370.1 (40.2×40.2) | inside action pill | 496.0,320.0 → 544.0,368.0 (48.0×48.0) | ✓ |
+| landscape-3button | action-edit | 360.2,330.0 → 400.4,370.1 (40.2×40.2) | inside action pill | 552.0,320.0 → 600.0,368.0 (48.0×48.0) | ✓ |
+| landscape-3button | action-delete | 496.0,330.0 → 536.2,370.1 (40.2×40.2) | inside action pill | 664.0,320.0 → 712.0,368.0 (48.0×48.0) | ✓ |
+| landscape-3button | filmstrip | 44.4,259.9 → 784.0,316.1 (739.6×56.2) | 44.4,308.0 → 484.0,372.0 (439.6×64.0) | band = touch region | band ✓ |
+| landscape-3button | tile-0 | 395.6,263.1 → 432.9,313.3 (37.3×50.2) | 242.2,312.0 → 286.2,368.0 (44.0×56.0) | 240.2,308.0 → 288.2,372.0 (48.0×64.0) | ✓ |
 | portrait-gesture | back | 19.9,56.5 → 60.1,96.7 (40.2×40.2) | 41.9,63.8 → 81.9,103.8 (40.0×40.0) | 37.9,59.8 → 85.9,107.8 (48.0×48.0) | ✓ |
 | portrait-gesture | top-details | 323.9,56.5 → 364.1,96.7 (40.2×40.2) | inside top pill | 298.1,59.8 → 346.1,107.8 (48.0×48.0) | ✓ |
-| portrait-gesture | action-favourite | — (computed viewport) | inside action pill | 84.0,736.0 → 132.0,784.0 (48.0×48.0) | ✓ |
-| portrait-gesture | action-edit | — (computed viewport) | inside action pill | 140.0,736.0 → 188.0,784.0 (48.0×48.0) | ✓ |
-| portrait-gesture | action-share | — (computed viewport) | inside action pill | 196.0,736.0 → 244.0,784.0 (48.0×48.0) | ✓ |
-| portrait-gesture | action-delete | — (computed viewport) | inside action pill | 252.0,736.0 → 300.0,784.0 (48.0×48.0) | ✓ |
-| portrait-gesture | filmstrip | 0.0,731.7 → 384.0,787.9 (384.0×56.2) | 29.9,648.0 → 354.1,724.0 (324.3×76.0) | band = touch region | band ✓ |
-| portrait-gesture | tile-0 | — (computed viewport) | 170.0,664.0 → 214.0,720.0 (44.0×56.0) | 168.0,648.0 → 216.0,724.0 (48.0×76.0) | ✓ |
+| portrait-gesture | action-share | — (computed viewport) | inside action pill | 56.0,736.0 → 104.0,784.0 (48.0×48.0) | ✓ |
+| portrait-gesture | action-edit | — (computed viewport) | inside action pill | 112.0,736.0 → 160.0,784.0 (48.0×48.0) | ✓ |
+| portrait-gesture | action-delete | — (computed viewport) | inside action pill | 224.0,736.0 → 272.0,784.0 (48.0×48.0) | ✓ |
+| portrait-gesture | filmstrip | 0.0,731.7 → 384.0,787.9 (384.0×56.2) | 29.9,660.0 → 354.1,724.0 (324.3×64.0) | band = touch region | band ✓ |
+| portrait-gesture | tile-0 | — (computed viewport) | 170.0,664.0 → 214.0,720.0 (44.0×56.0) | 168.0,660.0 → 216.0,724.0 (48.0×64.0) | ✓ |
 | landscape-gesture | back | 64.4,36.3 → 104.5,76.4 (40.2×40.2) | 56.4,32.2 → 96.4,72.2 (40.0×40.0) | 52.4,28.2 → 100.4,76.2 (48.0×48.0) | ✓ |
 | landscape-gesture | top-details | 771.9,36.3 → 812.1,76.4 (40.2×40.2) | inside top pill | 746.1,28.2 → 794.1,76.2 (48.0×48.0) | ✓ |
-| landscape-gesture | action-favourite | — (computed viewport) | inside action pill | 315.3,288.0 → 363.3,336.0 (48.0×48.0) | ✓ |
-| landscape-gesture | action-edit | — (computed viewport) | inside action pill | 371.3,288.0 → 419.3,336.0 (48.0×48.0) | ✓ |
-| landscape-gesture | action-share | — (computed viewport) | inside action pill | 427.3,288.0 → 475.3,336.0 (48.0×48.0) | ✓ |
-| landscape-gesture | action-delete | — (computed viewport) | inside action pill | 483.3,288.0 → 531.3,336.0 (48.0×48.0) | ✓ |
-| landscape-gesture | filmstrip | 44.4,283.7 → 832.0,339.9 (787.6×56.2) | 44.4,200.0 → 802.1,276.0 (757.7×76.0) | band = touch region | band ✓ |
-| landscape-gesture | tile-0 | — (computed viewport) | 401.3,216.0 → 445.3,272.0 (44.0×56.0) | 399.3,200.0 → 447.3,276.0 (48.0×76.0) | ✓ |
+| landscape-gesture | action-share | — (computed viewport) | inside action pill | 514.1,288.0 → 562.1,336.0 (48.0×48.0) | ✓ |
+| landscape-gesture | action-edit | — (computed viewport) | inside action pill | 570.1,288.0 → 618.1,336.0 (48.0×48.0) | ✓ |
+| landscape-gesture | action-delete | — (computed viewport) | inside action pill | 682.1,288.0 → 730.1,336.0 (48.0×48.0) | ✓ |
+| landscape-gesture | filmstrip | 44.4,283.7 → 832.0,339.9 (787.6×56.2) | 44.4,276.0 → 502.1,340.0 (457.7×64.0) | band = touch region | band ✓ |
+| landscape-gesture | tile-0 | — (computed viewport) | 251.3,280.0 → 295.3,336.0 (44.0×56.0) | 249.3,276.0 → 297.3,340.0 (48.0×64.0) | ✓ |
 | landscape-narrow-computed | back | — (computed viewport) | 56.4,32.2 → 96.4,72.2 (40.0×40.0) | 52.4,28.2 → 100.4,76.2 (48.0×48.0) | ✓ |
 | landscape-narrow-computed | top-details | — (computed viewport) | inside top pill | 536.0,28.2 → 584.0,76.2 (48.0×48.0) | ✓ |
-| landscape-narrow-computed | action-favourite | — (computed viewport) | inside action pill | 210.2,296.0 → 258.2,344.0 (48.0×48.0) | ✓ |
-| landscape-narrow-computed | action-edit | — (computed viewport) | inside action pill | 266.2,296.0 → 314.2,344.0 (48.0×48.0) | ✓ |
-| landscape-narrow-computed | action-share | — (computed viewport) | inside action pill | 322.2,296.0 → 370.2,344.0 (48.0×48.0) | ✓ |
-| landscape-narrow-computed | action-delete | — (computed viewport) | inside action pill | 378.2,296.0 → 426.2,344.0 (48.0×48.0) | ✓ |
-| landscape-narrow-computed | filmstrip | — (computed viewport) | 44.4,208.0 → 592.0,284.0 (547.6×76.0) | band = touch region | band ✓ |
-| landscape-narrow-computed | tile-0 | — (computed viewport) | 296.2,224.0 → 340.2,280.0 (44.0×56.0) | 294.2,208.0 → 342.2,284.0 (48.0×76.0) | ✓ |
+| landscape-narrow-computed | action-share | — (computed viewport) | inside action pill | 304.0,296.0 → 352.0,344.0 (48.0×48.0) | ✓ |
+| landscape-narrow-computed | action-edit | — (computed viewport) | inside action pill | 360.0,296.0 → 408.0,344.0 (48.0×48.0) | ✓ |
+| landscape-narrow-computed | action-delete | — (computed viewport) | inside action pill | 472.0,296.0 → 520.0,344.0 (48.0×48.0) | ✓ |
+| landscape-narrow-computed | filmstrip | — (computed viewport) | 44.4,284.0 → 292.0,348.0 (247.6×64.0) | band = touch region | band ✓ |
+| landscape-narrow-computed | tile-0 | — (computed viewport) | 146.2,288.0 → 190.2,344.0 (44.0×56.0) | 144.2,284.0 → 192.2,348.0 (48.0×64.0) | ✓ |
 | landscape-narrow-gesture-computed | back | — (computed viewport) | 56.4,32.2 → 96.4,72.2 (40.0×40.0) | 52.4,28.2 → 100.4,76.2 (48.0×48.0) | ✓ |
 | landscape-narrow-gesture-computed | top-details | — (computed viewport) | inside top pill | 554.1,28.2 → 602.1,76.2 (48.0×48.0) | ✓ |
-| landscape-narrow-gesture-computed | action-favourite | — (computed viewport) | inside action pill | 219.3,264.0 → 267.3,312.0 (48.0×48.0) | ✓ |
-| landscape-narrow-gesture-computed | action-edit | — (computed viewport) | inside action pill | 275.3,264.0 → 323.3,312.0 (48.0×48.0) | ✓ |
-| landscape-narrow-gesture-computed | action-share | — (computed viewport) | inside action pill | 331.3,264.0 → 379.3,312.0 (48.0×48.0) | ✓ |
-| landscape-narrow-gesture-computed | action-delete | — (computed viewport) | inside action pill | 387.3,264.0 → 435.3,312.0 (48.0×48.0) | ✓ |
-| landscape-narrow-gesture-computed | filmstrip | — (computed viewport) | 44.4,176.0 → 610.1,252.0 (565.7×76.0) | band = touch region | band ✓ |
-| landscape-narrow-gesture-computed | tile-0 | — (computed viewport) | 305.3,192.0 → 349.3,248.0 (44.0×56.0) | 303.3,176.0 → 351.3,252.0 (48.0×76.0) | ✓ |
+| landscape-narrow-gesture-computed | action-share | — (computed viewport) | inside action pill | 322.1,264.0 → 370.1,312.0 (48.0×48.0) | ✓ |
+| landscape-narrow-gesture-computed | action-edit | — (computed viewport) | inside action pill | 378.1,264.0 → 426.1,312.0 (48.0×48.0) | ✓ |
+| landscape-narrow-gesture-computed | action-delete | — (computed viewport) | inside action pill | 490.1,264.0 → 538.1,312.0 (48.0×48.0) | ✓ |
+| landscape-narrow-gesture-computed | filmstrip | — (computed viewport) | 44.4,252.0 → 310.1,316.0 (265.7×64.0) | band = touch region | band ✓ |
+| landscape-narrow-gesture-computed | tile-0 | — (computed viewport) | 155.3,256.0 → 199.3,312.0 (44.0×56.0) | 153.3,252.0 → 201.3,316.0 (48.0×64.0) | ✓ |
 
 ### T3. Per-scenario checks (every viewport × scenario)
 
 | Viewport | Scenario | Reflow level | Metadata mode | Unobstructed media W×H / area dp² | Scene features (subject; need subject + ≥ 3 others = 4 of 6) | Video gap to strip dp (≥8) | Hit collisions | Outside safe | Outside envelope | Over cutout | <44 dp (non-tile) | Over back-gesture zone | In mandatory zone | Seek endpoints in hit, clear of zones | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| portrait-3button | photo | 0 | below-row-1-line | 384.0×493.56 / 189527.04 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — |  |
-| portrait-3button | photo-font200 | 0 | below-row-2-lines | 384.0×431.56 / 165719.04 | 5/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — | metadata ellipsized at 360.0 dp (estimate 435.0 dp) |
-| portrait-3button | photo-font200-longplace | 0 | below-row-2-lines | 384.0×431.56 / 165719.04 | 5/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — | metadata ellipsized at 360.0 dp (estimate 552.16 dp) |
-| portrait-3button | photo-no-place | 0 | below-row-1-line | 384.0×493.56 / 189527.04 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — |  |
-| portrait-3button | photo-no-date | 0 | none (no date) | 384.0×519.56 / 199511.04 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — |  |
-| portrait-3button | photo-1-top-action | 0 | inline-2-lines | 384.0×519.56 / 199511.04 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — |  |
-| portrait-3button | video-short | 0 | below-row-1-line | 384.0×433.56 / 166487.04 | 6/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | ✓ |  |
-| portrait-3button | video-long | 0 | below-row-1-line | 384.0×433.56 / 166487.04 | 6/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | ✓ |  |
-| portrait-3button | video-long-font200 | 0 | below-row-2-lines | 384.0×327.56 / 125783.04 | 5/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | ✓ | metadata ellipsized at 360.0 dp (estimate 435.0 dp); video time labels move above the seek bar (font 2.0, 1:23:45) |
+| portrait-3button | photo | 0 | below-row-1-line | 384.0×505.56 / 194135.04 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — |  |
+| portrait-3button | photo-font200 | 0 | below-row-2-lines | 384.0×443.56 / 170327.04 | 5/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — | metadata ellipsized at 360.0 dp (estimate 435.0 dp) |
+| portrait-3button | photo-font200-longplace | 0 | below-row-2-lines | 384.0×443.56 / 170327.04 | 5/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — | metadata ellipsized at 360.0 dp (estimate 552.16 dp) |
+| portrait-3button | photo-no-place | 0 | below-row-1-line | 384.0×505.56 / 194135.04 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — |  |
+| portrait-3button | photo-no-date | 0 | none (no date) | 384.0×531.56 / 204119.04 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — |  |
+| portrait-3button | photo-1-top-action | 0 | inline-2-lines | 384.0×531.56 / 204119.04 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — |  |
+| portrait-3button | video-short | 0 | below-row-1-line | 384.0×445.56 / 171095.04 | 6/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | ✓ |  |
+| portrait-3button | video-long | 0 | below-row-1-line | 384.0×445.56 / 171095.04 | 6/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | ✓ |  |
+| portrait-3button | video-long-font200 | 0 | below-row-2-lines | 384.0×339.56 / 130391.04 | 5/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | ✓ | metadata ellipsized at 360.0 dp (estimate 435.0 dp); video time labels move above the seek bar (font 2.0, 1:23:45) |
 | portrait-3button | hidden | — | — | full screen | context only | — | — | — | — | — | — | — | — | — | Chrome hidden: media only; status and navigation bars hidden with it. |
-| landscape-3button | photo | 0 | inline-1-line | 739.56×139.82 / 103405.28 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — |  |
-| landscape-3button | photo-font200 | 0 | inline-1-line-ellipsized | 739.56×139.82 / 103405.28 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — | landscape metadata ellipsized inline at 416.0 dp (estimate 626.4 dp) |
-| landscape-3button | photo-font200-longplace | 0 | inline-1-line-ellipsized | 739.56×139.82 / 103405.28 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — | landscape metadata ellipsized inline at 416.0 dp (estimate 1096.2 dp) |
-| landscape-3button | photo-no-place | 0 | inline-1-line | 739.56×139.82 / 103405.28 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — |  |
-| landscape-3button | photo-no-date | 0 | none (no date) | 739.56×139.82 / 103405.28 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — |  |
-| landscape-3button | photo-1-top-action | 0 | inline-1-line | 739.56×139.82 / 103405.28 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — |  |
-| landscape-3button | video-short | 0 | inline-1-line | 739.56×79.82 / 59031.68 | 6/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | ✓ |  |
-| landscape-3button | video-long | 0 | inline-1-line | 739.56×79.82 / 59031.68 | 6/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | ✓ |  |
-| landscape-3button | video-long-font200 | 0 | inline-1-line-ellipsized | 739.56×79.82 / 59031.68 | 5/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | ✓ | landscape metadata ellipsized inline at 416.0 dp (estimate 626.4 dp) |
+| landscape-3button | photo | 0 | inline-1-line | 739.56×215.82 / 159611.84 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — | landscape: side-by-side, strip visible in one bottom band (slab 492.0,316.0 → 772.0,372.0 (280.0×56.0)) |
+| landscape-3button | photo-font200 | 0 | inline-1-line-ellipsized | 739.56×215.82 / 159611.84 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — | landscape metadata ellipsized inline at 416.0 dp (estimate 626.4 dp); landscape: side-by-side, strip visible in one bottom band (slab 492.0,316.0 → 772.0,372.0 (280.0×56.0)) |
+| landscape-3button | photo-font200-longplace | 0 | inline-1-line-ellipsized | 739.56×215.82 / 159611.84 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — | landscape metadata ellipsized inline at 416.0 dp (estimate 1096.2 dp); landscape: side-by-side, strip visible in one bottom band (slab 492.0,316.0 → 772.0,372.0 (280.0×56.0)) |
+| landscape-3button | photo-no-place | 0 | inline-1-line | 739.56×215.82 / 159611.84 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — | landscape: side-by-side, strip visible in one bottom band (slab 492.0,316.0 → 772.0,372.0 (280.0×56.0)) |
+| landscape-3button | photo-no-date | 0 | none (no date) | 739.56×215.82 / 159611.84 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — | landscape: side-by-side, strip visible in one bottom band (slab 492.0,316.0 → 772.0,372.0 (280.0×56.0)) |
+| landscape-3button | photo-1-top-action | 0 | inline-1-line | 739.56×215.82 / 159611.84 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — | landscape: side-by-side, strip visible in one bottom band (slab 492.0,316.0 → 772.0,372.0 (280.0×56.0)) |
+| landscape-3button | video-short | 0 | inline-1-line | 739.56×151.82 / 112280.0 | 6/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | ✓ | landscape: side-by-side, strip visible in one bottom band (slab 492.0,316.0 → 772.0,372.0 (280.0×56.0)) |
+| landscape-3button | video-long | 0 | inline-1-line | 739.56×151.82 / 112280.0 | 6/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | ✓ | landscape: side-by-side, strip visible in one bottom band (slab 492.0,316.0 → 772.0,372.0 (280.0×56.0)) |
+| landscape-3button | video-long-font200 | 0 | inline-1-line-ellipsized | 739.56×151.82 / 112280.0 | 6/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | ✓ | landscape metadata ellipsized inline at 416.0 dp (estimate 626.4 dp); landscape: side-by-side, strip visible in one bottom band (slab 492.0,316.0 → 772.0,372.0 (280.0×56.0)) |
 | landscape-3button | hidden | — | — | full screen | context only | — | — | — | — | — | — | — | — | — | Chrome hidden: media only; status and navigation bars hidden with it. |
-| portrait-gesture | photo | 0 | below-row-2-lines | 324.26×478.18 / 155054.65 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — |  |
-| portrait-gesture | photo-font200 | 0 | below-row-2-lines | 324.26×436.18 / 141435.73 | 5/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — | metadata ellipsized at 300.26 dp (estimate 435.0 dp) |
-| portrait-gesture | photo-font200-longplace | 0 | below-row-2-lines | 324.26×436.18 / 141435.73 | 5/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — | metadata ellipsized at 300.26 dp (estimate 552.16 dp) |
-| portrait-gesture | photo-no-place | 0 | below-row-1-line | 324.26×498.18 / 161539.85 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — |  |
-| portrait-gesture | photo-no-date | 0 | none (no date) | 324.26×524.18 / 169970.61 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — |  |
-| portrait-gesture | photo-1-top-action | 0 | below-row-2-lines | 324.26×478.18 / 155054.65 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — |  |
-| portrait-gesture | video-short | 0 | below-row-2-lines | 324.26×418.18 / 135599.05 | 6/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | ✓ |  |
-| portrait-gesture | video-long | 0 | below-row-2-lines | 324.26×418.18 / 135599.05 | 6/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | ✓ |  |
-| portrait-gesture | video-long-font200 | 0 | below-row-2-lines | 324.26×332.18 / 107712.69 | 5/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | ✓ | metadata ellipsized at 300.26 dp (estimate 435.0 dp); video time labels move above the seek bar (font 2.0, 1:23:45) |
+| portrait-gesture | photo | 0 | below-row-2-lines | 324.26×490.18 / 158945.77 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — |  |
+| portrait-gesture | photo-font200 | 0 | below-row-2-lines | 324.26×448.18 / 145326.85 | 5/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — | metadata ellipsized at 300.26 dp (estimate 435.0 dp) |
+| portrait-gesture | photo-font200-longplace | 0 | below-row-2-lines | 324.26×448.18 / 145326.85 | 5/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — | metadata ellipsized at 300.26 dp (estimate 552.16 dp) |
+| portrait-gesture | photo-no-place | 0 | below-row-1-line | 324.26×510.18 / 165430.97 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — |  |
+| portrait-gesture | photo-no-date | 0 | none (no date) | 324.26×536.18 / 173861.73 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — |  |
+| portrait-gesture | photo-1-top-action | 0 | below-row-2-lines | 324.26×490.18 / 158945.77 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — |  |
+| portrait-gesture | video-short | 0 | below-row-2-lines | 324.26×430.18 / 139490.17 | 6/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | ✓ |  |
+| portrait-gesture | video-long | 0 | below-row-2-lines | 324.26×430.18 / 139490.17 | 6/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | ✓ |  |
+| portrait-gesture | video-long-font200 | 0 | below-row-2-lines | 324.26×344.18 / 111603.81 | 5/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | ✓ | metadata ellipsized at 300.26 dp (estimate 435.0 dp); video time labels move above the seek bar (font 2.0, 1:23:45) |
 | portrait-gesture | hidden | — | — | full screen | context only | — | — | — | — | — | — | — | — | — | Chrome hidden: media only; status and navigation bars hidden with it. |
-| landscape-gesture | photo | 0 | inline-1-line | 757.69×107.82 / 81694.14 | 4/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — |  |
-| landscape-gesture | photo-font200 | 0 | inline-1-line-ellipsized | 757.69×107.82 / 81694.14 | 4/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — | landscape metadata ellipsized inline at 452.26 dp (estimate 626.4 dp) |
-| landscape-gesture | photo-font200-longplace | 0 | inline-1-line-ellipsized | 757.69×107.82 / 81694.14 | 4/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — | landscape metadata ellipsized inline at 452.26 dp (estimate 1096.2 dp) |
-| landscape-gesture | photo-no-place | 0 | inline-1-line | 757.69×107.82 / 81694.14 | 4/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — |  |
-| landscape-gesture | photo-no-date | 0 | none (no date) | 757.69×107.82 / 81694.14 | 4/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — |  |
-| landscape-gesture | photo-1-top-action | 0 | inline-1-line | 757.69×107.82 / 81694.14 | 4/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — |  |
-| landscape-gesture | video-short | 0 | inline-1-line | 757.69×47.82 / 36232.74 | 4/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | ✓ |  |
-| landscape-gesture | video-long | 0 | inline-1-line | 757.69×47.82 / 36232.74 | 4/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | ✓ |  |
-| landscape-gesture | video-long-font200 | 1 | inline-1-line-ellipsized | 757.69×111.82 / 84724.9 | 5/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | ✓ | landscape metadata ellipsized inline at 452.26 dp (estimate 626.4 dp); level 1: actions move to a right-edge rail (hits x 738.13-786.13 dp) |
+| landscape-gesture | photo | 0 | inline-1-line | 757.69×183.82 / 139278.58 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — | landscape: side-by-side, strip visible in one bottom band (slab 510.1,284.0 → 790.1,340.0 (280.0×56.0)) |
+| landscape-gesture | photo-font200 | 0 | inline-1-line-ellipsized | 757.69×183.82 / 139278.58 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — | landscape metadata ellipsized inline at 452.26 dp (estimate 626.4 dp); landscape: side-by-side, strip visible in one bottom band (slab 510.1,284.0 → 790.1,340.0 (280.0×56.0)) |
+| landscape-gesture | photo-font200-longplace | 0 | inline-1-line-ellipsized | 757.69×183.82 / 139278.58 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — | landscape metadata ellipsized inline at 452.26 dp (estimate 1096.2 dp); landscape: side-by-side, strip visible in one bottom band (slab 510.1,284.0 → 790.1,340.0 (280.0×56.0)) |
+| landscape-gesture | photo-no-place | 0 | inline-1-line | 757.69×183.82 / 139278.58 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — | landscape: side-by-side, strip visible in one bottom band (slab 510.1,284.0 → 790.1,340.0 (280.0×56.0)) |
+| landscape-gesture | photo-no-date | 0 | none (no date) | 757.69×183.82 / 139278.58 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — | landscape: side-by-side, strip visible in one bottom band (slab 510.1,284.0 → 790.1,340.0 (280.0×56.0)) |
+| landscape-gesture | photo-1-top-action | 0 | inline-1-line | 757.69×183.82 / 139278.58 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — | landscape: side-by-side, strip visible in one bottom band (slab 510.1,284.0 → 790.1,340.0 (280.0×56.0)) |
+| landscape-gesture | video-short | 1 | inline-1-line | 757.69×191.82 / 145340.1 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | ✓ | filmstrip hidden: strip band would reach the image-centre zone (top 212.0 < 230.4 dp); slab and transport stay in the bottom band; landscape: side-by-side, strip hidden in one bottom band (slab 510.1,284.0 → 790.1,340.0 (280.0×56.0)) |
+| landscape-gesture | video-long | 1 | inline-1-line | 757.69×191.82 / 145340.1 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | ✓ | filmstrip hidden: strip band would reach the image-centre zone (top 212.0 < 230.4 dp); slab and transport stay in the bottom band; landscape: side-by-side, strip hidden in one bottom band (slab 510.1,284.0 → 790.1,340.0 (280.0×56.0)) |
+| landscape-gesture | video-long-font200 | 1 | inline-1-line-ellipsized | 757.69×191.82 / 145340.1 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | ✓ | landscape metadata ellipsized inline at 452.26 dp (estimate 626.4 dp); filmstrip hidden: strip band would reach the image-centre zone (top 212.0 < 230.4 dp); slab and transport stay in the bottom band; landscape: side-by-side, strip hidden in one bottom band (slab 510.1,284.0 → 790.1,340.0 (280.0×56.0)) |
 | landscape-gesture | hidden | — | — | full screen | context only | — | — | — | — | — | — | — | — | — | Chrome hidden: media only; status and navigation bars hidden with it. |
-| landscape-narrow-computed | photo | 0 | inline-2-lines | 547.56×115.82 / 63418.4 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — |  |
-| landscape-narrow-computed | photo-font200 | 0 | inline-1-line-ellipsized | 547.56×115.82 / 63418.4 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — | landscape metadata ellipsized inline at 224.0 dp (estimate 626.4 dp) |
-| landscape-narrow-computed | photo-font200-longplace | 0 | inline-1-line-ellipsized | 547.56×115.82 / 63418.4 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — | landscape metadata ellipsized inline at 224.0 dp (estimate 1096.2 dp) |
-| landscape-narrow-computed | photo-no-place | 0 | inline-1-line | 547.56×115.82 / 63418.4 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — |  |
-| landscape-narrow-computed | photo-no-date | 0 | none (no date) | 547.56×115.82 / 63418.4 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — |  |
-| landscape-narrow-computed | photo-1-top-action | 0 | inline-1-line | 547.56×115.82 / 63418.4 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — |  |
-| landscape-narrow-computed | video-short | 0 | inline-2-lines | 547.56×55.82 / 30564.8 | 5/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | ✓ |  |
-| landscape-narrow-computed | video-long | 0 | inline-2-lines | 547.56×55.82 / 30564.8 | 5/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | ✓ |  |
-| landscape-narrow-computed | video-long-font200 | 0 | inline-1-line-ellipsized | 547.56×55.82 / 30564.8 | 4/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | ✓ | landscape metadata ellipsized inline at 224.0 dp (estimate 626.4 dp) |
+| landscape-narrow-computed | photo | 0 | inline-2-lines | 547.56×191.82 / 105032.96 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — | landscape: side-by-side, strip visible in one bottom band (slab 300.0,292.0 → 580.0,348.0 (280.0×56.0)) |
+| landscape-narrow-computed | photo-font200 | 0 | inline-1-line-ellipsized | 547.56×191.82 / 105032.96 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — | landscape metadata ellipsized inline at 224.0 dp (estimate 626.4 dp); landscape: side-by-side, strip visible in one bottom band (slab 300.0,292.0 → 580.0,348.0 (280.0×56.0)) |
+| landscape-narrow-computed | photo-font200-longplace | 0 | inline-1-line-ellipsized | 547.56×191.82 / 105032.96 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — | landscape metadata ellipsized inline at 224.0 dp (estimate 1096.2 dp); landscape: side-by-side, strip visible in one bottom band (slab 300.0,292.0 → 580.0,348.0 (280.0×56.0)) |
+| landscape-narrow-computed | photo-no-place | 0 | inline-1-line | 547.56×191.82 / 105032.96 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — | landscape: side-by-side, strip visible in one bottom band (slab 300.0,292.0 → 580.0,348.0 (280.0×56.0)) |
+| landscape-narrow-computed | photo-no-date | 0 | none (no date) | 547.56×191.82 / 105032.96 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — | landscape: side-by-side, strip visible in one bottom band (slab 300.0,292.0 → 580.0,348.0 (280.0×56.0)) |
+| landscape-narrow-computed | photo-1-top-action | 0 | inline-1-line | 547.56×191.82 / 105032.96 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — | landscape: side-by-side, strip visible in one bottom band (slab 300.0,292.0 → 580.0,348.0 (280.0×56.0)) |
+| landscape-narrow-computed | video-short | 1 | inline-2-lines | 547.56×179.82 / 98462.24 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | ✓ | video time labels move above the seek bar (font 1.0, 0:04); filmstrip hidden: strip band would reach the image-centre zone (top 196.0 < 216.0 dp); slab and transport stay in the bottom band; landscape: side-by-side, strip hidden in one bottom band (slab 300.0,292.0 → 580.0,348.0 (280.0×56.0)) |
+| landscape-narrow-computed | video-long | 1 | inline-2-lines | 547.56×179.82 / 98462.24 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | ✓ | video time labels move above the seek bar (font 1.0, 1:23:45); filmstrip hidden: strip band would reach the image-centre zone (top 196.0 < 216.0 dp); slab and transport stay in the bottom band; landscape: side-by-side, strip hidden in one bottom band (slab 300.0,292.0 → 580.0,348.0 (280.0×56.0)) |
+| landscape-narrow-computed | video-long-font200 | 1 | inline-1-line-ellipsized | 547.56×159.82 / 87511.04 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | ✓ | landscape metadata ellipsized inline at 224.0 dp (estimate 626.4 dp); video time labels move above the seek bar (font 2.0, 1:23:45); filmstrip hidden: strip band would reach the image-centre zone (top 176.0 < 216.0 dp); slab and transport stay in the bottom band; landscape: side-by-side, strip hidden in one bottom band (slab 300.0,292.0 → 580.0,348.0 (280.0×56.0)) |
 | landscape-narrow-computed | hidden | — | — | full screen | context only | — | — | — | — | — | — | — | — | — | Chrome hidden: media only; status and navigation bars hidden with it. |
-| landscape-narrow-gesture-computed | photo | 0 | inline-2-lines | 565.69×83.82 / 47416.14 | 4/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — |  |
-| landscape-narrow-gesture-computed | photo-font200 | 0 | inline-1-line-ellipsized | 565.69×83.82 / 47416.14 | 4/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — | landscape metadata ellipsized inline at 260.26 dp (estimate 626.4 dp) |
-| landscape-narrow-gesture-computed | photo-font200-longplace | 0 | inline-1-line-ellipsized | 565.69×83.82 / 47416.14 | 4/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — | landscape metadata ellipsized inline at 260.26 dp (estimate 1096.2 dp) |
-| landscape-narrow-gesture-computed | photo-no-place | 0 | inline-1-line | 565.69×83.82 / 47416.14 | 4/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — |  |
-| landscape-narrow-gesture-computed | photo-no-date | 0 | none (no date) | 565.69×83.82 / 47416.14 | 4/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — |  |
-| landscape-narrow-gesture-computed | photo-1-top-action | 0 | inline-1-line | 565.69×83.82 / 47416.14 | 4/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — |  |
-| landscape-narrow-gesture-computed | video-short | 0 | inline-2-lines | 565.69×23.82 / 13474.74 | 4/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | ✓ |  |
-| landscape-narrow-gesture-computed | video-long | 0 | inline-2-lines | 565.69×23.82 / 13474.74 | 4/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | ✓ |  |
-| landscape-narrow-gesture-computed | video-long-font200 | 0 | inline-1-line-ellipsized | 565.69×23.82 / 13474.74 | 4/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | ✓ | landscape metadata ellipsized inline at 260.26 dp (estimate 626.4 dp) |
+| landscape-narrow-gesture-computed | photo | 0 | inline-2-lines | 565.69×159.82 / 90408.58 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — | landscape: side-by-side, strip visible in one bottom band (slab 318.1,260.0 → 598.1,316.0 (280.0×56.0)) |
+| landscape-narrow-gesture-computed | photo-font200 | 0 | inline-1-line-ellipsized | 565.69×159.82 / 90408.58 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — | landscape metadata ellipsized inline at 260.26 dp (estimate 626.4 dp); landscape: side-by-side, strip visible in one bottom band (slab 318.1,260.0 → 598.1,316.0 (280.0×56.0)) |
+| landscape-narrow-gesture-computed | photo-font200-longplace | 0 | inline-1-line-ellipsized | 565.69×159.82 / 90408.58 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — | landscape metadata ellipsized inline at 260.26 dp (estimate 1096.2 dp); landscape: side-by-side, strip visible in one bottom band (slab 318.1,260.0 → 598.1,316.0 (280.0×56.0)) |
+| landscape-narrow-gesture-computed | photo-no-place | 0 | inline-1-line | 565.69×159.82 / 90408.58 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — | landscape: side-by-side, strip visible in one bottom band (slab 318.1,260.0 → 598.1,316.0 (280.0×56.0)) |
+| landscape-narrow-gesture-computed | photo-no-date | 0 | none (no date) | 565.69×159.82 / 90408.58 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — | landscape: side-by-side, strip visible in one bottom band (slab 318.1,260.0 → 598.1,316.0 (280.0×56.0)) |
+| landscape-narrow-gesture-computed | photo-1-top-action | 0 | inline-1-line | 565.69×159.82 / 90408.58 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — | landscape: side-by-side, strip visible in one bottom band (slab 318.1,260.0 → 598.1,316.0 (280.0×56.0)) |
+| landscape-narrow-gesture-computed | video-short | 1 | inline-2-lines | 565.69×147.82 / 83620.3 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | ✓ | video time labels move above the seek bar (font 1.0, 0:04); filmstrip hidden: strip band would reach the image-centre zone (top 164.0 < 216.0 dp); slab and transport stay in the bottom band; landscape: side-by-side, strip hidden in one bottom band (slab 318.1,260.0 → 598.1,316.0 (280.0×56.0)) |
+| landscape-narrow-gesture-computed | video-long | 1 | inline-2-lines | 565.69×147.82 / 83620.3 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | ✓ | video time labels move above the seek bar (font 1.0, 1:23:45); filmstrip hidden: strip band would reach the image-centre zone (top 164.0 < 216.0 dp); slab and transport stay in the bottom band; landscape: side-by-side, strip hidden in one bottom band (slab 318.1,260.0 → 598.1,316.0 (280.0×56.0)) |
+| landscape-narrow-gesture-computed | video-long-font200 | 1 | inline-1-line-ellipsized | 565.69×127.82 / 72306.5 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | ✓ | landscape metadata ellipsized inline at 260.26 dp (estimate 626.4 dp); video time labels move above the seek bar (font 2.0, 1:23:45); filmstrip hidden: strip band would reach the image-centre zone (top 144.0 < 216.0 dp); slab and transport stay in the bottom band; landscape: side-by-side, strip hidden in one bottom band (slab 318.1,260.0 → 598.1,316.0 (280.0×56.0)) |
 | landscape-narrow-gesture-computed | hidden | — | — | full screen | context only | — | — | — | — | — | — | — | — | — | Chrome hidden: media only; status and navigation bars hidden with it. |
 
 ### T6. Media-dominance proof (chrome shown; per scene feature, fraction of its box not under chrome)
 
-A feature is *discernible* when at least **60%** of its box is not under chrome that covers at least 60% (pills, slab/rail, filmstrip tiles with ring and sphere, the 60% metadata and label fields, play, 8 dp seek backing with 16 dp thumb). The 35% top scrim dims but does not count as covering. Visibility is sampled on a 1 dp grid inside each feature box, boxes come from the same numbers that draw the scene. The proof **passes** when the subject (lighthouse) is discernible and so are at least **3 of the other 5** features (**4 of 6 in total**, subject included); otherwise the generator tries the next reflow rung (level 1 action rail, level 2 rail + 48 dp peek filmstrip) and, if none passes, reports the best rung as **FAIL**. Hidden chrome is context only and never counts.
+A feature is *discernible* when at least **60%** of its box is not under chrome that covers at least 60% (pills, slab/rail, filmstrip tiles with the selection ring, the 60% metadata and label fields, play, 8 dp seek backing with 16 dp thumb). The 35% top scrim dims but does not count as covering. Visibility is sampled on a 1 dp grid inside each feature box, boxes come from the same numbers that draw the scene. The proof **passes** when the subject (lighthouse) is discernible and so are at least **3 of the other 5** features (**4 of 6 in total**, subject included); otherwise the generator tries the next reflow rung (level 1 action rail, level 2 rail + 48 dp peek filmstrip) and, if none passes, reports the best rung as **FAIL**. Hidden chrome is context only and never counts.
 
 | Viewport | Scenario | Level | lighthouse | ridge-east | ridge-west | sailboat-east | sailboat-west | sun | Result |
 |---|---|---|---|---|---|---|---|---|---|
 | portrait-3button | photo | 0 | 100% | 100% | 100% | 100% | 100% | 100% | 6/6 PASS (ladder L0 6/6) |
 | portrait-3button | photo-font200-longplace | 0 | 100% | 100% | 100% | 100% | 100% | 41% | 5/6 PASS (ladder L0 5/6) |
 | portrait-3button | video-long | 0 | 100% | 100% | 100% | 100% | 100% | 100% | 6/6 PASS (ladder L0 6/6) |
-| portrait-3button | video-long-font200 | 0 | 100% | 100% | 100% | 71% | 71% | 41% | 5/6 PASS (ladder L0 5/6) |
-| landscape-3button | photo | 0 | 100% | 100% | 100% | 80% | 80% | 79% | 6/6 PASS (ladder L0 6/6) |
-| landscape-3button | photo-font200-longplace | 0 | 100% | 100% | 100% | 80% | 80% | 72% | 6/6 PASS (ladder L0 6/6) |
-| landscape-3button | video-long | 0 | 92% | 79% | 72% | 80% | 80% | 79% | 6/6 PASS (ladder L0 6/6) |
-| landscape-3button | video-long-font200 | 0 | 92% | 79% | 43% | 80% | 63% | 72% | 5/6 PASS (ladder L0 5/6) |
+| portrait-3button | video-long-font200 | 0 | 100% | 100% | 100% | 80% | 80% | 41% | 5/6 PASS (ladder L0 5/6) |
+| landscape-3button | photo | 0 | 100% | 100% | 100% | 100% | 100% | 79% | 6/6 PASS (ladder L0 6/6) |
+| landscape-3button | photo-font200-longplace | 0 | 100% | 100% | 100% | 100% | 100% | 72% | 6/6 PASS (ladder L0 6/6) |
+| landscape-3button | video-long | 0 | 100% | 100% | 100% | 100% | 81% | 79% | 6/6 PASS (ladder L0 6/6) |
+| landscape-3button | video-long-font200 | 0 | 100% | 100% | 100% | 100% | 81% | 72% | 6/6 PASS (ladder L0 6/6) |
 | portrait-gesture | photo | 0 | 100% | 100% | 100% | 100% | 100% | 98% | 6/6 PASS (ladder L0 6/6) |
 | portrait-gesture | photo-font200-longplace | 0 | 100% | 100% | 100% | 100% | 100% | 19% | 5/6 PASS (ladder L0 5/6) |
 | portrait-gesture | video-long | 0 | 100% | 100% | 100% | 100% | 100% | 98% | 6/6 PASS (ladder L0 6/6) |
-| portrait-gesture | video-long-font200 | 0 | 100% | 100% | 100% | 83% | 83% | 19% | 5/6 PASS (ladder L0 5/6) |
-| landscape-gesture | photo | 0 | 85% | 100% | 100% | 31% | 31% | 89% | 4/6 PASS (ladder L0 4/6) |
-| landscape-gesture | photo-font200-longplace | 0 | 85% | 100% | 100% | 31% | 31% | 69% | 4/6 PASS (ladder L0 4/6) |
-| landscape-gesture | video-long | 0 | 77% | 100% | 72% | 31% | 31% | 89% | 4/6 PASS (ladder L0 4/6) |
-| landscape-gesture | video-long-font200 | 1 | 94% | 100% | 100% | 65% | 54% | 69% | 5/6 PASS (ladder L0 3/6; L1 5/6) |
-| landscape-narrow-computed | photo | 0 | 98% | 100% | 100% | 67% | 67% | 64% | 6/6 PASS (ladder L0 6/6) |
-| landscape-narrow-computed | photo-font200-longplace | 0 | 98% | 100% | 100% | 67% | 67% | 64% | 6/6 PASS (ladder L0 6/6) |
-| landscape-narrow-computed | video-long | 0 | 89% | 78% | 49% | 67% | 67% | 64% | 5/6 PASS (ladder L0 5/6) |
-| landscape-narrow-computed | video-long-font200 | 0 | 90% | 80% | 23% | 64% | 58% | 64% | 4/6 PASS (ladder L0 4/6) |
-| landscape-narrow-gesture-computed | photo | 0 | 78% | 95% | 96% | 17% | 17% | 64% | 4/6 PASS (ladder L0 4/6) |
-| landscape-narrow-gesture-computed | photo-font200-longplace | 0 | 78% | 95% | 96% | 17% | 17% | 64% | 4/6 PASS (ladder L0 4/6) |
-| landscape-narrow-gesture-computed | video-long | 0 | 69% | 95% | 79% | 17% | 17% | 64% | 4/6 PASS (ladder L0 4/6) |
-| landscape-narrow-gesture-computed | video-long-font200 | 0 | 71% | 95% | 66% | 17% | 17% | 64% | 4/6 PASS (ladder L0 4/6) |
+| portrait-gesture | video-long-font200 | 0 | 100% | 100% | 100% | 92% | 92% | 19% | 5/6 PASS (ladder L0 5/6) |
+| landscape-gesture | photo | 0 | 100% | 100% | 100% | 100% | 100% | 89% | 6/6 PASS (ladder L0 6/6) |
+| landscape-gesture | photo-font200-longplace | 0 | 100% | 100% | 100% | 100% | 100% | 69% | 6/6 PASS (ladder L0 6/6) |
+| landscape-gesture | video-long | 1 | 100% | 100% | 100% | 100% | 100% | 89% | 6/6 PASS (ladder L0 6/6) |
+| landscape-gesture | video-long-font200 | 1 | 100% | 100% | 100% | 100% | 100% | 69% | 6/6 PASS (ladder L0 6/6) |
+| landscape-narrow-computed | photo | 0 | 100% | 100% | 100% | 100% | 100% | 64% | 6/6 PASS (ladder L0 6/6) |
+| landscape-narrow-computed | photo-font200-longplace | 0 | 100% | 100% | 100% | 100% | 100% | 64% | 6/6 PASS (ladder L0 6/6) |
+| landscape-narrow-computed | video-long | 1 | 100% | 100% | 100% | 100% | 100% | 64% | 6/6 PASS (ladder L0 6/6) |
+| landscape-narrow-computed | video-long-font200 | 1 | 100% | 100% | 100% | 100% | 100% | 64% | 6/6 PASS (ladder L0 6/6) |
+| landscape-narrow-gesture-computed | photo | 0 | 100% | 100% | 100% | 100% | 100% | 64% | 6/6 PASS (ladder L0 6/6) |
+| landscape-narrow-gesture-computed | photo-font200-longplace | 0 | 100% | 100% | 100% | 100% | 100% | 64% | 6/6 PASS (ladder L0 6/6) |
+| landscape-narrow-gesture-computed | video-long | 1 | 100% | 100% | 100% | 100% | 100% | 64% | 6/6 PASS (ladder L0 6/6) |
+| landscape-narrow-gesture-computed | video-long-font200 | 1 | 99% | 100% | 100% | 100% | 64% | 64% | 6/6 PASS (ladder L0 6/6) |
 
 Negative controls (832×384 scene, same measurement): the proof can fail.
 
@@ -175,63 +169,69 @@ Negative controls (832×384 scene, same measurement): the proof can fail.
 |---|---|---|---|
 | portrait-3button | back | 72.44 | stretch (top third) |
 | portrait-3button | top-details | 72.44 | stretch (top third) |
-| portrait-3button | video-play | 596.0 | easy (bottom third) |
-| portrait-3button | video-seek | 596.0 | easy (bottom third) |
-| portrait-3button | action-favourite | 744.0 | easy (bottom third) |
-| portrait-3button | action-edit | 744.0 | easy (bottom third) |
+| portrait-3button | video-play | 608.0 | easy (bottom third) |
+| portrait-3button | video-seek | 608.0 | easy (bottom third) |
 | portrait-3button | action-share | 744.0 | easy (bottom third) |
+| portrait-3button | action-save-frame | 744.0 | easy (bottom third) |
+| portrait-3button | action-add-to-album | 744.0 | easy (bottom third) |
 | portrait-3button | action-delete | 744.0 | easy (bottom third) |
+| portrait-3button | action-more | 744.0 | easy (bottom third) |
 | landscape-3button | back | 52.18 | stretch (top third) |
 | landscape-3button | top-details | 52.18 | stretch (top third) |
-| landscape-3button | video-play | 196.0 | ok (middle) |
-| landscape-3button | video-seek | 196.0 | ok (middle) |
-| landscape-3button | action-favourite | 344.0 | easy (bottom third) |
-| landscape-3button | action-edit | 344.0 | easy (bottom third) |
+| landscape-3button | video-play | 344.0 | easy (bottom third) |
+| landscape-3button | video-seek | 344.0 | easy (bottom third) |
 | landscape-3button | action-share | 344.0 | easy (bottom third) |
+| landscape-3button | action-save-frame | 344.0 | easy (bottom third) |
+| landscape-3button | action-add-to-album | 344.0 | easy (bottom third) |
 | landscape-3button | action-delete | 344.0 | easy (bottom third) |
+| landscape-3button | action-more | 344.0 | easy (bottom third) |
 | portrait-gesture | back | 83.82 | stretch (top third) |
 | portrait-gesture | top-details | 83.82 | stretch (top third) |
-| portrait-gesture | video-play | 612.0 | easy (bottom third) |
-| portrait-gesture | video-seek | 612.0 | easy (bottom third) |
-| portrait-gesture | action-favourite | 760.0 | easy (bottom third) |
-| portrait-gesture | action-edit | 760.0 | easy (bottom third) |
+| portrait-gesture | video-play | 624.0 | easy (bottom third) |
+| portrait-gesture | video-seek | 624.0 | easy (bottom third) |
 | portrait-gesture | action-share | 760.0 | easy (bottom third) |
+| portrait-gesture | action-save-frame | 760.0 | easy (bottom third) |
+| portrait-gesture | action-add-to-album | 760.0 | easy (bottom third) |
 | portrait-gesture | action-delete | 760.0 | easy (bottom third) |
+| portrait-gesture | action-more | 760.0 | easy (bottom third) |
 | landscape-gesture | back | 52.18 | stretch (top third) |
 | landscape-gesture | top-details | 52.18 | stretch (top third) |
-| landscape-gesture | video-play | 164.0 | ok (middle) |
-| landscape-gesture | video-seek | 164.0 | ok (middle) |
-| landscape-gesture | action-favourite | 312.0 | easy (bottom third) |
-| landscape-gesture | action-edit | 312.0 | easy (bottom third) |
+| landscape-gesture | video-play | 312.0 | easy (bottom third) |
+| landscape-gesture | video-seek | 312.0 | easy (bottom third) |
 | landscape-gesture | action-share | 312.0 | easy (bottom third) |
+| landscape-gesture | action-save-frame | 312.0 | easy (bottom third) |
+| landscape-gesture | action-add-to-album | 312.0 | easy (bottom third) |
 | landscape-gesture | action-delete | 312.0 | easy (bottom third) |
+| landscape-gesture | action-more | 312.0 | easy (bottom third) |
 | landscape-narrow-computed | back | 52.18 | stretch (top third) |
 | landscape-narrow-computed | top-details | 52.18 | stretch (top third) |
-| landscape-narrow-computed | video-play | 172.0 | ok (middle) |
-| landscape-narrow-computed | video-seek | 172.0 | ok (middle) |
-| landscape-narrow-computed | action-favourite | 320.0 | easy (bottom third) |
-| landscape-narrow-computed | action-edit | 320.0 | easy (bottom third) |
+| landscape-narrow-computed | video-play | 320.0 | easy (bottom third) |
+| landscape-narrow-computed | video-seek | 320.0 | easy (bottom third) |
 | landscape-narrow-computed | action-share | 320.0 | easy (bottom third) |
+| landscape-narrow-computed | action-save-frame | 320.0 | easy (bottom third) |
+| landscape-narrow-computed | action-add-to-album | 320.0 | easy (bottom third) |
 | landscape-narrow-computed | action-delete | 320.0 | easy (bottom third) |
+| landscape-narrow-computed | action-more | 320.0 | easy (bottom third) |
 | landscape-narrow-gesture-computed | back | 52.18 | stretch (top third) |
 | landscape-narrow-gesture-computed | top-details | 52.18 | stretch (top third) |
-| landscape-narrow-gesture-computed | video-play | 140.0 | ok (middle) |
-| landscape-narrow-gesture-computed | video-seek | 140.0 | ok (middle) |
-| landscape-narrow-gesture-computed | action-favourite | 288.0 | easy (bottom third) |
-| landscape-narrow-gesture-computed | action-edit | 288.0 | easy (bottom third) |
+| landscape-narrow-gesture-computed | video-play | 288.0 | easy (bottom third) |
+| landscape-narrow-gesture-computed | video-seek | 288.0 | easy (bottom third) |
 | landscape-narrow-gesture-computed | action-share | 288.0 | easy (bottom third) |
+| landscape-narrow-gesture-computed | action-save-frame | 288.0 | easy (bottom third) |
+| landscape-narrow-gesture-computed | action-add-to-album | 288.0 | easy (bottom third) |
 | landscape-narrow-gesture-computed | action-delete | 288.0 | easy (bottom third) |
+| landscape-narrow-gesture-computed | action-more | 288.0 | easy (bottom third) |
 
 ### T4. Legibility (WCAG contrast ratios, computed)
 
 Explicit IEC sRGB linearization: `c/12.92` at `c <= 0.04045`, otherwise `((c+0.055)/1.055)^2.4`; luminance uses 0.2126/0.7152/0.0722. Selected-mark contrast is the stronger visible member of each adjacent fill/keyline pair; worst cases are reported below.
 
-| Background | Ink on 35% scrim | Ink on 60% local scrim | Icon on top pill | White icon on lapis slab | Slab vs photo | Sphere vs photo | White ring vs photo | Ring + black keyline | Sphere + black keyline |
-|---|---|---|---|---|---|---|---|---|---|
-| bright photo (white worst case) | 2.2 | 5.18 | 8.63 | 6.67 | 6.67 | 2.55 | 1.0 | 21.0 | 21.0 |
-| dark photo (black) | 18.95 | 18.95 | 16.84 | 6.67 | 3.15 | 8.25 | 21.0 | 21.0 | 8.25 |
+| Background | Ink on 35% scrim | Ink on 60% local scrim | Icon on top pill | White icon on lapis slab | Slab vs photo | White ring vs photo | Ring + black keyline |
+|---|---|---|---|---|---|---|---|
+| bright photo (white worst case) | 2.2 | 5.18 | 8.63 | 6.67 | 6.67 | 1.0 | 21.0 |
+| dark photo (black) | 18.95 | 18.95 | 16.84 | 6.67 | 3.15 | 21.0 | 21.0 |
 
-Worst metadata contrast on the required 60% local scrim: **5.18:1** (PASS ≥ 4.5:1). Worst selected ring/keyline: **21.0:1**; worst sphere/keyline: **8.25:1**.
+Worst metadata contrast on the required 60% local scrim: **5.18:1** (PASS ≥ 4.5:1). Worst selected ring/keyline: **21.0:1**.
 
 ### Seek on bright and dark media
 
@@ -247,19 +247,96 @@ All boards use 48 dp minimum hits and a 12 dp video-to-strip gap. Segment length
 
 | Long video 200% | Seek | Elapsed | Played / unplayed dp | Level | Subject visible | Features | Boards |
 |---|---|---|---|---|---|---|---|
-| landscape-3button | 0% | 0:00:00 | — / 408.2 | 0 | 94% | 5/6 | [bright](boards/landscape-3button--video-long-font200--seek0--bright.png) · [dark](boards/landscape-3button--video-long-font200--seek0--dark.png) |
-| landscape-3button | 40% | 0:33:30 | 163.28 / 244.92 | 0 | 92% | 5/6 | [bright](boards/landscape-3button--video-long-font200--bright.png) · [dark](boards/landscape-3button--video-long-font200--dark.png) |
-| landscape-3button | 100% | 1:23:45 | 408.2 / — | 0 | 94% | 5/6 | [bright](boards/landscape-3button--video-long-font200--seek100--bright.png) · [dark](boards/landscape-3button--video-long-font200--seek100--dark.png) |
+| landscape-3button | 0% | 0:00:00 | — / 108.2 | 0 | 100% | 6/6 | [bright](boards/landscape-3button--video-long-font200--seek0--bright.png) · [dark](boards/landscape-3button--video-long-font200--seek0--dark.png) |
+| landscape-3button | 40% | 0:33:30 | 43.28 / 64.92 | 0 | 100% | 6/6 | [bright](boards/landscape-3button--video-long-font200--bright.png) · [dark](boards/landscape-3button--video-long-font200--dark.png) |
+| landscape-3button | 100% | 1:23:45 | 108.2 / — | 0 | 100% | 6/6 | [bright](boards/landscape-3button--video-long-font200--seek100--bright.png) · [dark](boards/landscape-3button--video-long-font200--seek100--dark.png) |
 | portrait-gesture | 0% | 0:00:00 | — / 236.26 | 0 | 100% | 5/6 | [bright](boards/portrait-gesture--video-long-font200--seek0--bright.png) · [dark](boards/portrait-gesture--video-long-font200--seek0--dark.png) |
 | portrait-gesture | 40% | 0:33:30 | 94.5 / 141.76 | 0 | 100% | 5/6 | [bright](boards/portrait-gesture--video-long-font200--bright.png) · [dark](boards/portrait-gesture--video-long-font200--dark.png) |
 | portrait-gesture | 100% | 1:23:45 | 236.26 / — | 0 | 100% | 5/6 | [bright](boards/portrait-gesture--video-long-font200--seek100--bright.png) · [dark](boards/portrait-gesture--video-long-font200--seek100--dark.png) |
-| landscape-gesture | 0% | 0:00:00 | — / 350.33 | 1 | 95% | 5/6 | [bright](boards/landscape-gesture--video-long-font200--seek0--bright.png) · [dark](boards/landscape-gesture--video-long-font200--seek0--dark.png) |
-| landscape-gesture | 40% | 0:33:30 | 140.13 / 210.2 | 1 | 94% | 5/6 | [bright](boards/landscape-gesture--video-long-font200--bright.png) · [dark](boards/landscape-gesture--video-long-font200--dark.png) |
-| landscape-gesture | 100% | 1:23:45 | 350.33 / — | 1 | 95% | 4/6 | [bright](boards/landscape-gesture--video-long-font200--seek100--bright.png) · [dark](boards/landscape-gesture--video-long-font200--seek100--dark.png) |
-| landscape-narrow-computed | 0% | 0:00:00 | — / 216.2 | 0 | 92% | 4/6 | [bright](boards/landscape-narrow-computed--video-long-font200--seek0--bright.png) · [dark](boards/landscape-narrow-computed--video-long-font200--seek0--dark.png) |
-| landscape-narrow-computed | 40% | 0:33:30 | 86.48 / 129.72 | 0 | 90% | 4/6 | [bright](boards/landscape-narrow-computed--video-long-font200--bright.png) · [dark](boards/landscape-narrow-computed--video-long-font200--dark.png) |
-| landscape-narrow-computed | 100% | 1:23:45 | 216.2 / — | 0 | 92% | 4/6 | [bright](boards/landscape-narrow-computed--video-long-font200--seek100--bright.png) · [dark](boards/landscape-narrow-computed--video-long-font200--seek100--dark.png) |
-| landscape-narrow-gesture-computed | 0% | 0:00:00 | — / 234.33 | 0 | 72% | 4/6 | [bright](boards/landscape-narrow-gesture-computed--video-long-font200--seek0--bright.png) · [dark](boards/landscape-narrow-gesture-computed--video-long-font200--seek0--dark.png) |
-| landscape-narrow-gesture-computed | 40% | 0:33:30 | 93.73 / 140.6 | 0 | 71% | 4/6 | [bright](boards/landscape-narrow-gesture-computed--video-long-font200--bright.png) · [dark](boards/landscape-narrow-gesture-computed--video-long-font200--dark.png) |
-| landscape-narrow-gesture-computed | 100% | 1:23:45 | 234.33 / — | 0 | 72% | 4/6 | [bright](boards/landscape-narrow-gesture-computed--video-long-font200--seek100--bright.png) · [dark](boards/landscape-narrow-gesture-computed--video-long-font200--seek100--dark.png) |
+| landscape-gesture | 0% | 0:00:00 | — / 126.33 | 1 | 100% | 6/6 | [bright](boards/landscape-gesture--video-long-font200--seek0--bright.png) · [dark](boards/landscape-gesture--video-long-font200--seek0--dark.png) |
+| landscape-gesture | 40% | 0:33:30 | 50.53 / 75.8 | 1 | 100% | 6/6 | [bright](boards/landscape-gesture--video-long-font200--bright.png) · [dark](boards/landscape-gesture--video-long-font200--dark.png) |
+| landscape-gesture | 100% | 1:23:45 | 126.33 / — | 1 | 100% | 6/6 | [bright](boards/landscape-gesture--video-long-font200--seek100--bright.png) · [dark](boards/landscape-gesture--video-long-font200--seek100--dark.png) |
+| landscape-narrow-computed | 0% | 0:00:00 | — / 159.56 | 1 | 100% | 6/6 | [bright](boards/landscape-narrow-computed--video-long-font200--seek0--bright.png) · [dark](boards/landscape-narrow-computed--video-long-font200--seek0--dark.png) |
+| landscape-narrow-computed | 40% | 0:33:30 | 63.82 / 95.74 | 1 | 100% | 6/6 | [bright](boards/landscape-narrow-computed--video-long-font200--bright.png) · [dark](boards/landscape-narrow-computed--video-long-font200--dark.png) |
+| landscape-narrow-computed | 100% | 1:23:45 | 159.56 / — | 1 | 100% | 6/6 | [bright](boards/landscape-narrow-computed--video-long-font200--seek100--bright.png) · [dark](boards/landscape-narrow-computed--video-long-font200--seek100--dark.png) |
+| landscape-narrow-gesture-computed | 0% | 0:00:00 | — / 177.69 | 1 | 99% | 6/6 | [bright](boards/landscape-narrow-gesture-computed--video-long-font200--seek0--bright.png) · [dark](boards/landscape-narrow-gesture-computed--video-long-font200--seek0--dark.png) |
+| landscape-narrow-gesture-computed | 40% | 0:33:30 | 71.08 / 106.61 | 1 | 99% | 6/6 | [bright](boards/landscape-narrow-gesture-computed--video-long-font200--bright.png) · [dark](boards/landscape-narrow-gesture-computed--video-long-font200--dark.png) |
+| landscape-narrow-gesture-computed | 100% | 1:23:45 | 177.69 / — | 1 | 99% | 6/6 | [bright](boards/landscape-narrow-gesture-computed--video-long-font200--seek100--bright.png) · [dark](boards/landscape-narrow-gesture-computed--video-long-font200--seek100--dark.png) |
+
+### T3b. Visible-layout checks (replaces the unconditional stacked-strip gap rule)
+
+A check applies only to parts the layout actually shows. **Stacked** (portrait): the 12 dp video-row ↔ strip gap must be ≥ 8 dp. **Side-by-side** (landscape, one bottom band): the slab sits right of the transport or strip with a horizontal gap ≥ 8 dp, and transport and strip stay out of the image-centre zone (the middle 20% × 20% of the window). When the strip would reach the centre zone, fit fewer than 3 tiles or leave no clear band under the top chrome it is **hidden**, and no strip gap is asserted. Subject occlusion is 1 − visibility of the lighthouse box under 60%+ chrome (COMPUTED, 1 dp grid).
+
+| Viewport | Scenario | Layout | Strip | Video ↔ strip gap dp (≥8) | Left cluster ↔ slab gap dp (≥8) | Centre-zone overlaps | Same bottom row | Subject occluded | Features | Collisions |
+|---|---|---|---|---|---|---|---|---|---|---|
+| portrait-3button | photo | stacked | shown | n/a (no video) | n/a (stacked) | none | n/a (stacked) | 0% | 6/6 | 0 |
+| portrait-3button | photo-font200-longplace | stacked | shown | n/a (no video) | n/a (stacked) | none | n/a (stacked) | 0% | 5/6 | 0 |
+| portrait-3button | video-long | stacked | shown | 12.0 ✓ | n/a (stacked) | none | n/a (stacked) | 0% | 6/6 | 0 |
+| portrait-3button | video-long-font200 | stacked | shown | 12.0 ✓ | n/a (stacked) | none | n/a (stacked) | 0% | 5/6 | 0 |
+| landscape-3button | photo | side-by-side, strip visible | shown | n/a (no video) | 15.78 ✓ | none | ✓ | 0% | 6/6 | 0 |
+| landscape-3button | photo-font200-longplace | side-by-side, strip visible | shown | n/a (no video) | 15.78 ✓ | none | ✓ | 0% | 6/6 | 0 |
+| landscape-3button | video-long | side-by-side, strip visible | shown | 12.0 ✓ | 15.78 ✓ | none | ✓ | 0% | 6/6 | 0 |
+| landscape-3button | video-long-font200 | side-by-side, strip visible | shown | 12.0 ✓ | 15.78 ✓ | none | ✓ | 0% | 6/6 | 0 |
+| portrait-gesture | photo | stacked | shown | n/a (no video) | n/a (stacked) | none | n/a (stacked) | 0% | 6/6 | 0 |
+| portrait-gesture | photo-font200-longplace | stacked | shown | n/a (no video) | n/a (stacked) | none | n/a (stacked) | 0% | 5/6 | 0 |
+| portrait-gesture | video-long | stacked | shown | 12.0 ✓ | n/a (stacked) | none | n/a (stacked) | 0% | 6/6 | 0 |
+| portrait-gesture | video-long-font200 | stacked | shown | 12.0 ✓ | n/a (stacked) | none | n/a (stacked) | 0% | 5/6 | 0 |
+| landscape-gesture | photo | side-by-side, strip visible | shown | n/a (no video) | 24.85 ✓ | none | ✓ | 0% | 6/6 | 0 |
+| landscape-gesture | photo-font200-longplace | side-by-side, strip visible | shown | n/a (no video) | 24.85 ✓ | none | ✓ | 0% | 6/6 | 0 |
+| landscape-gesture | video-long | side-by-side, strip hidden | hidden | n/a (strip hidden) | 88.84 ✓ | none | ✓ | 0% | 6/6 | 0 |
+| landscape-gesture | video-long-font200 | side-by-side, strip hidden | hidden | n/a (strip hidden) | 145.68 ✓ | none | ✓ | 0% | 6/6 | 0 |
+| landscape-narrow-computed | photo | side-by-side, strip visible | shown | n/a (no video) | 15.78 ✓ | none | ✓ | 0% | 6/6 | 0 |
+| landscape-narrow-computed | photo-font200-longplace | side-by-side, strip visible | shown | n/a (no video) | 15.78 ✓ | none | ✓ | 0% | 6/6 | 0 |
+| landscape-narrow-computed | video-long | side-by-side, strip hidden | hidden | n/a (strip hidden) | 20.0 ✓ | none | ✓ | 0% | 6/6 | 0 |
+| landscape-narrow-computed | video-long-font200 | side-by-side, strip hidden | hidden | n/a (strip hidden) | 20.0 ✓ | none | ✓ | 0% | 6/6 | 0 |
+| landscape-narrow-gesture-computed | photo | side-by-side, strip visible | shown | n/a (no video) | 24.85 ✓ | none | ✓ | 0% | 6/6 | 0 |
+| landscape-narrow-gesture-computed | photo-font200-longplace | side-by-side, strip visible | shown | n/a (no video) | 24.85 ✓ | none | ✓ | 0% | 6/6 | 0 |
+| landscape-narrow-gesture-computed | video-long | side-by-side, strip hidden | hidden | n/a (strip hidden) | 20.0 ✓ | none | ✓ | 0% | 6/6 | 0 |
+| landscape-narrow-gesture-computed | video-long-font200 | side-by-side, strip hidden | hidden | n/a (strip hidden) | 20.0 ✓ | none | ✓ | 1% | 6/6 | 0 |
+
+Negative controls for these layout checks (mutated copies of the 832×384 gesture long-video 200% layout; each check must fire):
+
+| Mutation | Check | Fired |
+|---|---|---|
+| slab Share hit moved onto the seek hit | hit collision | ✓ fired |
+| seek hit moved to the image centre | image-centre overlap | ✓ fired |
+| play hit shrunk to 40 dp | 48 dp semantic-size assertion | ✓ fired |
+| slab slid 150 dp toward the transport | side-by-side gap < 8 dp or collision | ✓ fired |
+
+### T7. Editorial details sheet and drag to full screen (PROPOSED metrics, ESTIMATED text widths)
+
+Sheet geometry, wrapped text lines and hits come from `sheet_layout()`. The photo sits below the top control row, so chrome covers 0% of it. Hits count as reachable when they end above the bottom mandatory-gesture edge; the rest scroll into view. No runtime observation backs any number here.
+
+| Board | Font | Data | Photo dp | Sheet dp | Content dp (est.) | Scroll extent dp | Headline lines | Actions | Reachable hits | Below reach (scroll) | <48 | Outside envelope | System zones | Collisions | Photo occluded |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| [portrait-gesture--sheet--light](boards/portrait-gesture--sheet--light.png) | 100% | full | 0.0,111.8 → 384.0,367.8 (384.0×256.0) | 0.0,379.8 → 384.0,832.0 (384.0×452.2) | 444.0 | 0.0 | 1 | labelled-row | 16 | 0 | 0 | 0 | 0 | 0 | 0% |
+| [portrait-gesture--sheet-font200-long--light](boards/portrait-gesture--sheet-font200-long--light.png) | 200% | long | 0.0,111.8 → 384.0,367.8 (384.0×256.0) | 0.0,379.8 → 384.0,832.0 (384.0×452.2) | 868.4 | 416.22 | 3 | named-list | 8 | 8 | 0 | 0 | 0 | 0 | 0% |
+| [portrait-gesture--sheet--dark](boards/portrait-gesture--sheet--dark.png) | 100% | full | 0.0,111.8 → 384.0,367.8 (384.0×256.0) | 0.0,379.8 → 384.0,832.0 (384.0×452.2) | 444.0 | 0.0 | 1 | labelled-row | 16 | 0 | 0 | 0 | 0 | 0 | 0% |
+| [portrait-gesture--sheet-font200-long--dark](boards/portrait-gesture--sheet-font200-long--dark.png) | 200% | long | 0.0,111.8 → 384.0,367.8 (384.0×256.0) | 0.0,379.8 → 384.0,832.0 (384.0×452.2) | 868.4 | 416.22 | 3 | named-list | 8 | 8 | 0 | 0 | 0 | 0 | 0% |
+| [landscape-gesture--sheet--light](boards/landscape-gesture--sheet--light.png) | 100% | full | 53.9,80.2 → 461.6,352.0 (407.7×271.8) | 483.0,0.0 → 832.0,384.0 (349.0×384.0) | 468.18 | 84.18 | 1 | labelled-row | 13 | 3 | 0 | 0 | 0 | 0 | 0% |
+| [landscape-gesture--sheet-font200-long--light](boards/landscape-gesture--sheet-font200-long--light.png) | 200% | long | 53.9,80.2 → 461.6,352.0 (407.7×271.8) | 483.0,0.0 → 832.0,384.0 (349.0×384.0) | 984.58 | 600.58 | 3+… | named-list | 5 | 11 | 0 | 0 | 0 | 0 | 0% |
+| [landscape-gesture--sheet--dark](boards/landscape-gesture--sheet--dark.png) | 100% | full | 53.9,80.2 → 461.6,352.0 (407.7×271.8) | 483.0,0.0 → 832.0,384.0 (349.0×384.0) | 468.18 | 84.18 | 1 | labelled-row | 13 | 3 | 0 | 0 | 0 | 0 | 0% |
+| [landscape-gesture--sheet-font200-long--dark](boards/landscape-gesture--sheet-font200-long--dark.png) | 200% | long | 53.9,80.2 → 461.6,352.0 (407.7×271.8) | 483.0,0.0 → 832.0,384.0 (349.0×384.0) | 984.58 | 600.58 | 3+… | named-list | 5 | 11 | 0 | 0 | 0 | 0 | 0% |
+
+| Other sheet boards | Result |
+|---|---|
+| [portrait-gesture--fallbacks--light](boards/portrait-gesture--fallbacks--light.png) | no-place, no-people, no-date and none all pass the same hit checks: True |
+| [portrait-gesture--drag-to-full-screen--light](boards/portrait-gesture--drag-to-full-screen--light.png) | full screen stacked; actions Share, Edit, Add to album, Delete, More; lighthouse 100% visible |
+| [portrait-gesture--fallbacks--dark](boards/portrait-gesture--fallbacks--dark.png) | no-place, no-people, no-date and none all pass the same hit checks: True |
+| [portrait-gesture--drag-to-full-screen--dark](boards/portrait-gesture--drag-to-full-screen--dark.png) | full screen stacked; actions Share, Edit, Add to album, Delete, More; lighthouse 100% visible |
+| [landscape-gesture--fallbacks--light](boards/landscape-gesture--fallbacks--light.png) | no-place, no-people, no-date and none all pass the same hit checks: True |
+| [landscape-gesture--drag-to-full-screen--light](boards/landscape-gesture--drag-to-full-screen--light.png) | full screen side-by-side, strip visible; actions Share, Edit, Add to album, Delete, More; lighthouse 100% visible |
+| [landscape-gesture--fallbacks--dark](boards/landscape-gesture--fallbacks--dark.png) | no-place, no-people, no-date and none all pass the same hit checks: True |
+| [landscape-gesture--drag-to-full-screen--dark](boards/landscape-gesture--drag-to-full-screen--dark.png) | full screen side-by-side, strip visible; actions Share, Edit, Add to album, Delete, More; lighthouse 100% visible |
+
+**Sheet text contrast (COMPUTED, WCAG, ≥ 4.5:1 asserted):**
+
+| Theme | Ground | 12.5 sp date/time (brand-text) | Headline ink | Secondary ink | Rule line vs ground (non-text) |
+|---|---|---|---|---|---|
+| light | #FBFBF8 | 8.07:1 | 17.84:1 | 6.04:1 | 1.22:1 |
+| dark | #000000 | 8.25:1 | 18.95:1 | 8.09:1 | 1.41:1 |
+
+### Ring-only selection at actual scale
+
+[bright](boards/selection-ring--bright.png) · [dark](boards/selection-ring--dark.png): 1 dp = 1 px strip and a 4× crop; the selected tile has a 2 dp white ring and a 1 dp black keyline and nothing above it. Contrast of the stronger of ring or keyline is in T4 (21.00:1 on both extremes).
 

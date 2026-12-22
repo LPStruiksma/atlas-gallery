@@ -107,14 +107,24 @@ class SpeedTestReportTest {
     }
 
     @Test fun everyStepHasAStableIdAndLabel() {
-        // the five FEEL-1 smoothness journeys, then 12 timed steps (#1861).
-        assertEquals(17, SpeedTestSteps.labels.size)
-        assertEquals("Reload photo library (previous inventory reuse)",
+        // the five FEEL-1 journeys and three v4 screens, then 12 timed steps (#1861), two scene steps,
+        // the app's refresh, Find similar and the first video frame (#2156).
+        assertEquals(25, SpeedTestSteps.labels.size)
+        assertEquals("Load with previous inventory (full scan)",
             SpeedTestSteps.labels.getValue(SpeedTestSteps.INCREMENTAL_RELOAD))
         SpeedTestSteps.labels.forEach { (id, label) ->
             assertTrue(id, id.matches(Regex("[a-z_]+")))
             assertTrue(label.isNotBlank())
         }
+    }
+
+    @Test fun timedStepsSayWhatRanBesideThem() {
+        val r = SpeedTestReport.Result("people_status", "People status", listOf(100.0, 200.0, 300.0))
+            .withBackground("people RUNNING", "people SUCCEEDED")
+        assertEquals("people_status · People status: median 200 ms (min 100 ms, max 300 ms) · 3 rounds" +
+            " · background: people RUNNING, then people SUCCEEDED", SpeedTestReport.line(r))
+        val skipped = SpeedTestReport.Result("scene_search", "Scene search", emptyList(), skipped = "x")
+        assertEquals(skipped, skipped.withBackground("people RUNNING", "people RUNNING"))
     }
 
     @Test fun spreadPicksEvenlyAcrossTheList() {

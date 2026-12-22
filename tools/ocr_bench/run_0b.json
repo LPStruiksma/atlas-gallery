@@ -1,0 +1,47 @@
+{
+  "base": "124379f6cb80bc750713d3582d9b8f8c49c47848",
+  "date_utc": "2026-12-22",
+  "host": {
+    "python": "3.14.4",
+    "platform": "Linux 7.0.0-48-generic x86_64",
+    "cpu": "Intel Xeon Processor (Skylake, IBRS, no TSX)",
+    "logical_cpus": 2,
+    "ram_kib": 3906212,
+    "providers": "NOT MEASURED"
+  },
+  "attempts": [
+    {
+      "command": "python3 -m venv /tmp/ocr874 && /tmp/ocr874/bin/python -m pip install --retries 0 onnx==1.20.1 -r tools/ocr_bench/requirements-ocr.txt",
+      "error": "ERROR: Could not find a version that satisfies the requirement onnx==1.20.1 (from versions: none)\nERROR: No matching distribution found for onnx==1.20.1"
+    },
+    {
+      "command": "curl -IsS https://pypi.org/simple/pillow/",
+      "error": "curl: (6) Could not resolve host: pypi.org"
+    },
+    {
+      "command": "curl -IsS https://huggingface.co",
+      "error": "curl: (6) Could not resolve host: huggingface.co"
+    },
+    {
+      "command": "python3 -m tools.ocr_bench.gen_corpus /tmp/ocr874/corpus --seed 873",
+      "error": "ModuleNotFoundError: No module named 'PIL'"
+    }
+  ],
+  "int8_bytes_sha256_session_inference": {
+    "ppocr_det": "NOT MEASURED",
+    "ppocr_rec": "NOT MEASURED",
+    "doctr_det": "NOT MEASURED",
+    "doctr_rec": "NOT MEASURED"
+  },
+  "fresh_cold_warm_decode_detector_recognizer_total_rss": "NOT MEASURED",
+  "prefilter_dev_threshold_test_recall_skips_pass_bytes_latency": "NOT MEASURED",
+  "historical_fp32": "python3 -m tools.ocr_bench.baseline_0b > tools/ocr_bench/baseline_0b.json",
+  "checks": {
+    "historical_test_rescore": "Both evaluate --split test outputs match OCR-0A byte for byte",
+    "python3 -m unittest discover -s tools/ocr_bench": "15 passed, 4 skipped without Pillow",
+    "gradle :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon": "gradle: command not found",
+    "exact_pr_head_ci": "NOT RUN, pending seat job commit and push"
+  },
+  "rights": "NOT CLEARED",
+  "packaging": "NO-GO"
+}
