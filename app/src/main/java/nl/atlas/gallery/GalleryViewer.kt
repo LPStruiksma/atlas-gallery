@@ -57,6 +57,14 @@ import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Print
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.focus.FocusRequester
@@ -1454,34 +1462,37 @@ private fun GalleryViewerSnapshot(
             val actionSet = mediaActionSet(MediaActionContext(MediaActionPlace.VIEWER,
                 if (current.isVideo) MediaActionKind.VIDEO else MediaActionKind.PHOTO), offeredActions, visibleLimit)
             val rows = actionSet.more.mapNotNull(::actionRow) + buildList {
-                if (aiEditOk && onAiEdit != null) add(ViewerMoreRow("atlas-viewer-ai-edit", "AI Edit") {
+                if (aiEditOk && onAiEdit != null) add(ViewerMoreRow("atlas-viewer-ai-edit", "AI Edit", Icons.Outlined.AutoAwesome) {
                     onAiEdit(current) })
                 if (aiEditOk && swapPort != null && swapOk)
-                    add(ViewerMoreRow("atlas-viewer-swap-person", "Swap person") { swapPort.open(current) })
+                    add(ViewerMoreRow("atlas-viewer-swap-person", "Swap person", Icons.Outlined.SwapHoriz) {
+                        swapPort.open(current) })
                 // Today's public ACTION_EDIT handoff, unchanged (SAMSUNG_EDITOR_HANDOFF.md).
-                if (offeredEdit && onEdit != null) add(ViewerMoreRow("atlas-viewer-samsung-editor", "Open in Samsung editor") {
+                if (offeredEdit && onEdit != null) add(ViewerMoreRow("atlas-viewer-samsung-editor", "Open in Samsung editor",
+                    Icons.AutoMirrored.Outlined.OpenInNew) {
                     val launched = onEdit(latestCurrent)
                     editorReturn = editorReturn.launched(latestCurrent.uri, launched)
                 })
                 if (printOk && onPrint != null)
-                    add(ViewerMoreRow("atlas-viewer-print", "Print") { onPrint(current) })
+                    add(ViewerMoreRow("atlas-viewer-print", "Print", Icons.Outlined.Print) { onPrint(current) })
                 if (hideOk && onHideToggle != null) add(ViewerMoreRow(
                     if (hiddenMode) "atlas-viewer-unhide" else "atlas-viewer-hide",
-                    if (hiddenMode) "Unhide" else "Hide") { onHideToggle(current) })
+                    if (hiddenMode) "Unhide" else "Hide",
+                    if (hiddenMode) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff) { onHideToggle(current) })
                 imageActions.wallpaper?.let { selection ->
-                    add(ViewerMoreRow("atlas-viewer-set-wallpaper", "Set as wallpaper") {
+                    add(ViewerMoreRow("atlas-viewer-set-wallpaper", "Set as wallpaper", Icons.Outlined.Wallpaper) {
                         imageActionError = runViewerImageAction(context, selection, access, latestCurrent)
                     })
                 }
                 imageActions.copy?.let { selection ->
-                    add(ViewerMoreRow("atlas-viewer-copy-image", "Copy image") {
+                    add(ViewerMoreRow("atlas-viewer-copy-image", "Copy image", Icons.Outlined.ContentCopy) {
                         imageActionError = runViewerImageAction(context, selection, access, latestCurrent)
                     })
                 }
             }
-            val closing = rows.map { ViewerMoreRow(it.tag, it.label) { moreOpen = false; it.onActivate() } }
+            val closing = rows.map { ViewerMoreRow(it.tag, it.label, it.icon) { moreOpen = false; it.onActivate() } }
             return ViewerActionBar(actionSet.visible.mapNotNull(::actionRow), hasMore = rows.isNotEmpty(),
-                moreFocus, onMore = { moreOpens++; moreOpen = true }) {
+                moreOpen, moreFocus, onMore = { moreOpens++; moreOpen = true }) {
                 // While one surface leaves and the other arrives, the menu belongs to the one that stays.
                 if (moreOpen && inSheet == detailsOpen && closing.isNotEmpty())
                     ViewerMoreMenu(current, closing, safeWindow, onDismiss = {

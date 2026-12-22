@@ -177,10 +177,11 @@ class ViewerSheetJvmTest {
         rule.activity.window.decorView.requestApplyInsets()
     }
 
-    private fun shot(name: String) {
+    /** [root] 1 is the open More menu, a window of its own. */
+    private fun shot(name: String, root: Int = 0) {
         rule.waitForIdle()
         val file = File(JVM_SCREENSHOT_DIR, "viewer-142-$name.png")
-        rule.onAllNodes(isRoot())[0].captureRoboImage(file.path,
+        rule.onAllNodes(isRoot())[root].captureRoboImage(file.path,
             roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
         assertTrue(file.path, file.length() > 0)
     }
@@ -409,6 +410,31 @@ class ViewerSheetJvmTest {
         rule.onNodeWithTag("atlas-viewer-find-similar").performClick(); rule.waitForIdle()
         rule.onAllNodesWithTag("atlas-viewer-more-menu").assertCountEquals(0)
         assertEquals(listOf("album 2", "album 2", "find similar"), actions.toList())
+    }
+
+    /** More says whether it is open, and each of its rows has an icon and its whole name. */
+    @Test fun moreOpensAMenuOfNamedRows() {
+        show()
+        fun more() = rule.onNodeWithTag("atlas-viewer-more").fetchSemanticsNode()
+            .config[androidx.compose.ui.semantics.SemanticsProperties.StateDescription]
+        assertEquals("Collapsed", more())
+        rule.onNodeWithTag("atlas-viewer-more").performClick(); rule.waitForIdle()
+        assertEquals("Expanded", more())
+        shot("more-light", root = 1)
+        rule.onNodeWithTag("atlas-viewer-favourite").assertIsDisplayed()
+        rule.onNodeWithTag("atlas-viewer-find-similar").performClick(); rule.waitForIdle()
+        assertEquals("Collapsed", more())
+    }
+
+    /** The menu is its own window and takes the device's text size, not the test's local one. */
+    @Test @Config(fontScale = 2f) fun moreKeepsWholeNamesAtLargeText() {
+        fontScale = 2f
+        show()
+        rule.onNodeWithTag("atlas-viewer-more").performScrollTo().performClick(); rule.waitForIdle()
+        shot("more-font200-light", root = 1)
+        // Its place on the screen is ViewerMoreMenuTest's; here only that names wrap instead of widening it.
+        assertTrue("${bounds("atlas-viewer-more-menu")}", bounds("atlas-viewer-more-menu").width <= 280 * dp + 1)
+        rule.onNodeWithTag("atlas-viewer-hide").performScrollTo().assertIsDisplayed()
     }
 
     /** At 200 % text every action is a full-width row with its whole name. */

@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -52,6 +53,8 @@ internal class ViewerActionBar(
     val actions: List<ViewerMoreRow>,
     /** False only for a viewer with nothing at all in More (a lock-screen review). */
     val hasMore: Boolean,
+    /** Spoken with the button: its menu is open or not. */
+    val moreOpen: Boolean,
     val moreFocus: FocusRequester,
     val onMore: () -> Unit,
     val moreMenu: @Composable () -> Unit
@@ -153,7 +156,9 @@ private fun ViewerActionBar.cells(): List<ActionCell> {
         .clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick)
     return actions.map { ActionCell(it.icon ?: Icons.Filled.MoreHoriz, it.label, button(it.tag, it.onActivate)) } +
         if (hasMore) listOf(ActionCell(Icons.Filled.MoreHoriz, MORE_LABEL,
-            Modifier.focusRequester(moreFocus).then(button("atlas-viewer-more", onMore)), moreMenu))
+            Modifier.focusRequester(moreFocus)
+                .semantics { stateDescription = if (moreOpen) "Expanded" else "Collapsed" }
+                .then(button("atlas-viewer-more", onMore)), moreMenu))
         else emptyList()
 }
 

@@ -15,7 +15,7 @@ test('the one named Edit opens Atlas Editor, More keeps the Samsung handoff', ()
   const pencil = viewer.slice(viewer.indexOf('"atlas-edit-photo"'), viewer.indexOf('"atlas-edit-photo"') + 200);
   assert.match(pencil, /atlasEditorUri = current\.uri/);
   assert.doesNotMatch(pencil, /onEdit/);
-  assert.match(viewer, /ViewerMoreRow\("atlas-viewer-samsung-editor", "Open in Samsung editor"\)/);
+  assert.match(viewer, /ViewerMoreRow\("atlas-viewer-samsung-editor", "Open in Samsung editor"[,)]/);
   assert.match(viewer, /AtlasEditorHost\(/);
 });
 

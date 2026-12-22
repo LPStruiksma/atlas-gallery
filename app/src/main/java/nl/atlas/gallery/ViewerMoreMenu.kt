@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -178,7 +179,7 @@ private tailrec fun Context.findViewerActivity(): Activity? = when (this) {
     else -> null
 }
 
-/** One viewer action: a row of the More menu, or a named button when it has an [icon] (ViewerActions.kt). */
+/** One viewer action: a row of the More menu, or a named button (ViewerActions.kt). */
 internal class ViewerMoreRow(
     val tag: String, val label: String, val icon: ImageVector? = null, val onActivate: () -> Unit)
 
@@ -313,6 +314,7 @@ private fun ViewerMoreRows(rows: List<ViewerMoreRow>, modifier: Modifier) {
                     .onGloballyPositioned { coords.value = it }) {
                     DropdownMenuItem(
                         text = { Text(row.label) },
+                        leadingIcon = row.icon?.let { { Icon(it, null) } },
                         modifier = Modifier.heightIn(min = 56.dp).testTag(row.tag),
                         onClick = {
                             if (viewerRowFullyShown(viewport.value, coords.value)) row.onActivate()

@@ -82,7 +82,7 @@ class ViewerVideoTransportJvmTest {
         bridge.positionMs = position
         val bright = BitmapFactory.decodeFile("../docs/design/trash-1-preflight/photos/s-coast.jpg").asImageBitmap()
         val bar = ViewerActionBar(List(4) { ViewerMoreRow("action-$it", "Share", Icons.Outlined.Share) {} },
-            true, FocusRequester(), {}, {})
+            hasMore = true, moreOpen = false, FocusRequester(), {}, {})
         rule.setContent {
             AtlasGalleryTheme(dark = true) {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
