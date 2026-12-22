@@ -29,6 +29,8 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -329,6 +331,8 @@ private fun checkVisibleTiles(
                         val pixels = try {
                             compose.onNode(stableTile).captureToImage().toPixelMap()
                         } catch (error: AssertionError) {
+                            // The first miss: record what is on screen instead.
+                            if (captureError == null) logScreenWithoutTile(compose, step)
                             captureError = error
                             android.util.Log.w("ATLAS_RATIO_556",
                                 "IMG_HEADER_FIXTURE_$step could not be captured", error)
@@ -390,6 +394,22 @@ private fun checkVisibleTiles(
         if (all.size == 1 && all.single().boundsInRoot.left > galleryBounds.left + 0.5f) continue
         val used = all.sumOf { it.size.width } + gapPx * (all.size - 1)
         assertEquals("row at $top must span the width", galleryBounds.width, used, 1.5f)
+    }
+}
+
+/**
+ * #1839: a tile has left the tree and may not return. Writes every semantics
+ * node of every window to logcat, one line each so nothing is truncated.
+ */
+private fun logScreenWithoutTile(compose: ComposeTestRule, step: Int) {
+    val tree = try {
+        compose.onAllNodes(isRoot(), useUnmergedTree = true).printToString()
+    } catch (error: AssertionError) {
+        android.util.Log.e("ATLAS_RATIO_556", "could not print the screen", error)
+        return
+    }
+    tree.lineSequence().forEach {
+        android.util.Log.w("ATLAS_RATIO_556", "IMG_HEADER_FIXTURE_$step gone, on screen: $it")
     }
 }
 
