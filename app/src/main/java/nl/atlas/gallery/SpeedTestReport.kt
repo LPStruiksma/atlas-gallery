@@ -113,7 +113,9 @@ internal object SpeedTestReport {
     data class HeapPeak(val step: String, val usedBytes: Long, val maxBytes: Long, val nativeBytes: Long?,
                         val parts: List<HeapPart>)
 
-    private fun mb(bytes: Long) = String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+    private fun mb(bytes: Long) = if (bytes in 0 until 1024L * 1024L)
+        String.format(Locale.US, "%.0f KB", bytes / 1024.0)
+        else String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
 
     /**
      * e.g. `62 % of maximum (318.0 MB of 512.0 MB) after people_status · native 41.0 MB ·

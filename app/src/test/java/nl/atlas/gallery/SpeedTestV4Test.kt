@@ -107,6 +107,8 @@ class SpeedTestV4Test {
         assertEquals("59 % of maximum (300.0 MB of 512.0 MB) after people_status · native 40.0 MB · " +
             "thumbnails in memory 96.0 MB (measured) · People cache no number (not measured: no byte count)",
             SpeedTestReport.heapPeak(peak))
+        assertTrue(SpeedTestReport.heapPeak(peak.copy(parts = listOf(
+            SpeedTestReport.HeapPart("inventory", 16_000, "estimate")))).endsWith("inventory 16 KB (estimate)"))
         // A store without a number never reads as 0 MB.
         assertFalse(SpeedTestReport.heapPeak(peak).contains("People cache 0"))
     }
