@@ -134,7 +134,7 @@ The fix round reran the boundary tests with the same Python environment.
 $ python -m pytest tools/places_boundaries
 ============================= test session starts ==============================
 platform linux -- Python 3.14.4, pytest-8.4.2, pluggy-1.6.0
-rootdir: /home/autodev/codex-seat/work/atlas-gallery-2109-cx-aba05e25202f85ea01a9ffedb40ebc56
+rootdir: <repository root>
 plugins: typeguard-4.4.4
 collected 3 items
 
