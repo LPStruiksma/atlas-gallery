@@ -1260,7 +1260,7 @@ fun AtlasTimelineGallery(
                                     .testTag("atlas-timeline-media-${media.id}")) {
                                     MediaPreview(media, Modifier.fillMaxSize(), ContentScale.Crop, previewPixels,
                                         gridTile = true, sharp = !scrubbing, mediaUri = mediaUri)
-                                    if (media.isVideo) Text("▶", Modifier.align(Alignment.BottomEnd).padding(6.dp))
+                                    if (media.isVideo) VideoTileMark(Modifier.align(Alignment.BottomEnd))
                                     val animated by androidx.compose.runtime.produceState(false, mediaUri) {
                                         value = isAnimatedMedia(warmContext, media)
                                     }
