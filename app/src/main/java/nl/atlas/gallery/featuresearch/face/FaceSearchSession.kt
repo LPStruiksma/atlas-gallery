@@ -120,6 +120,14 @@ class FaceSearchSession(
     var resultsGrid = LazyGridState()
         private set
 
+    /**
+     * A new Activity draws the results (rotation, #1944): the same scroll place, without the
+     * layout objects of the Activity that is gone.
+     */
+    fun rehostResultsGrid() {
+        resultsGrid = LazyGridState(resultsGrid.firstVisibleItemIndex, resultsGrid.firstVisibleItemScrollOffset)
+    }
+
     suspend fun search(query: QueryFace, mediaLimit: Int = MEDIA_LIMIT) {
         val request = generation.incrementAndGet()
         resultsGrid = LazyGridState()

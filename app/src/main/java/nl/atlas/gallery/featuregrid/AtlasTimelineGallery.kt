@@ -1,9 +1,13 @@
 package nl.atlas.gallery.featuregrid
 
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
+import nl.atlas.gallery.featuredesign.LocalAtlasResultClearance
+import nl.atlas.gallery.featuredesign.aboveResultCards
+import nl.atlas.gallery.featuredesign.atOwnEnd
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import androidx.compose.runtime.CompositionLocalProvider
 import nl.atlas.gallery.featuredesign.scrolledFromTop
+import nl.atlas.gallery.featuredesign.rememberOpenHeaderHeight
 import nl.atlas.gallery.featuredesign.LocalAtlasHeaderCollapsed
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
@@ -174,13 +178,17 @@ private class CrossGhost(
 )
 
 private const val CROSS_MAX_LEVEL = 4 // GridDensity.YEAR.ordinal
-private const val CROSS_IDLE_PREFETCH_DELAY_MS = 600L
 
-private data class IncrementalScrollFocus(
-    val mediaKey: String,
-    val fractionY: Float,
-    val focusYPx: Float
-)
+/**
+ * #2209: request sizes of every timeline level except [ownPixels], the
+ * neighbouring levels first, then further ones by distance (the lower level
+ * first on a tie), so the closest decoded copy wins.
+ */
+internal fun timelineTileFallbackPixels(level: Int, ownPixels: Int, levelPixels: (Int) -> Int): IntArray =
+    (0..CROSS_MAX_LEVEL).filter { it != level }
+        .sortedWith(compareBy<Int>({ kotlin.math.abs(it - level) }, { it }))
+        .map(levelPixels).filter { it != ownPixels }.distinct().toIntArray()
+private const val CROSS_IDLE_PREFETCH_DELAY_MS = 600L
 
 private data class PendingTimelineFocus(
     val sourceEpoch: GridCatalogIdentity,
@@ -216,6 +224,13 @@ fun AtlasTimelineGallery(
     catalogueEpoch: Long = 0L,
     /** Only for a same-grant observer publication; never for a regrant. */
     preserveScrollOnIncremental: Boolean = false,
+    /**
+     * VIEW-R2 (#2241): the media access and order the host shows these photos
+     * under. When the timeline mounts again for an equal value (Back from a photo,
+     * a tab switch) and the library changed meanwhile, it opens on the photos that
+     * were on screen, at the height they had. Null: the raw position, as before.
+     */
+    keepPlaceFor: Any? = null,
     /** #642: consecutive part-row days in one month share a header (person page). */
     mergeSparseDays: Boolean = false,
     /**
@@ -318,29 +333,51 @@ fun AtlasTimelineGallery(
     // Async sorting briefly supplies an empty list before a new publication's
     // sorted/hidden-photo projection lands. Carry the captured anchor over
     // that transient state without ever rendering an obsolete media plan.
-    val retainedIncrementalFocus = remember { arrayOfNulls<IncrementalScrollFocus>(1) }
+    val retainedIncrementalFocus = remember { arrayOfNulls<List<PlaceMark>>(1) }
+    /** The media tiles on screen in reading order, or null when [former] is not what is measured. */
+    fun visibleMarks(former: TimelinePlan?): List<PlaceMark>? {
+        val layout = gridState.layoutInfo
+        if (former == null || former.geometry.timeline.slots.size != layout.totalItemsCount ||
+            !former.bounds.matchesMeasuredViewport(
+                layout.viewportSize.width, layout.viewportSize.height)) return null
+        return layout.visibleItemsInfo.mapNotNull { visible ->
+            val slot = former.geometry.timeline.slots.getOrNull(visible.index)
+                as? TimelineSlot.Media ?: return@mapNotNull null
+            former.source.getOrNull(slot.mediaIndex)?.let { PlaceMark(it.uri, visible.offset.y) }
+        }.takeIf { it.isNotEmpty() }
+    }
     val incrementalFocus = remember(sourceKey) {
         if (!preserveScrollOnIncremental) {
             retainedIncrementalFocus[0] = null
             null
         } else retainedIncrementalFocus[0] ?: run {
             val former = displayedPlan
-            val layout = gridState.layoutInfo
             if (former == null || former.source === items ||
                 former.density != density || former.sort != sort ||
-                !gridState.canScrollBackward ||
-                former.geometry.timeline.slots.size != layout.totalItemsCount ||
-                !former.bounds.matchesMeasuredViewport(
-                    layout.viewportSize.width, layout.viewportSize.height)) null
-            else layout.visibleItemsInfo.firstNotNullOfOrNull { visible ->
-                val mediaSlot = former.geometry.timeline.slots.getOrNull(visible.index)
-                    as? TimelineSlot.Media ?: return@firstNotNullOfOrNull null
-                val oldItem = former.source.getOrNull(mediaSlot.mediaIndex)
-                    ?: return@firstNotNullOfOrNull null
-                IncrementalScrollFocus(
-                    oldItem.uri, .5f, visible.offset.y + visible.size.height / 2f
-                ).also { retainedIncrementalFocus[0] = it }
-            }
+                !gridState.canScrollBackward) null
+            else visibleMarks(former)?.also { retainedIncrementalFocus[0] = it }
+        }
+    }
+    // VIEW-R2 (#2241): the grid leaves the screen while a photo is open, and its
+    // state then only remembers a slot number. Keep the photos themselves.
+    val leftPlace = remember { arrayOfNulls<GridPlace>(1) }
+    val keepPlaceCurrent by rememberUpdatedState(keepPlaceFor)
+    DisposableEffect(gridState) {
+        leftPlace[0] = GridPlaces.take(gridState, keepPlaceFor, density,
+            gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
+        onDispose {
+            val plan = displayedPlan
+            val scope = keepPlaceCurrent
+            GridPlaces.leave(gridState, when {
+                scope == null || !gridState.scrolledFromTop() -> null
+                // Left again before the changed library was laid out: still the same place.
+                leftPlace[0] != null -> leftPlace[0]
+                plan == null -> null
+                else -> (retainedIncrementalFocus[0] ?: visibleMarks(plan))?.let { marks ->
+                    GridPlace(scope, plan.density, gridState.firstVisibleItemIndex,
+                        gridState.firstVisibleItemScrollOffset, marks, plan.source)
+                }
+            })
         }
     }
     var lastReanchoredPublication by remember {
@@ -452,7 +489,11 @@ fun AtlasTimelineGallery(
         }
     }
 
-    var shellHeaderPx by remember { mutableIntStateOf(0) }
+    // VIEW-R2 (#2241): the open height outlives the grid, which mounts again
+    // scrolled (header folded) after a photo or another tab.
+    val openHeader = rememberOpenHeaderHeight(gridState,
+        if (picturesAtlasAccess != null) "pictures" else viewKey)
+    var shellHeaderPx by openHeader::px
     // #641: the header stays pinned as a slim bar; its count line folds away
     // while the grid is off its top. Flips only when the grid crosses its top.
     val headerCollapsed by remember(gridState) { derivedStateOf { gridState.scrolledFromTop() } }
@@ -531,20 +572,14 @@ fun AtlasTimelineGallery(
             }
             // One level's complete plan. Neighbouring levels (FLOW-1) are planned
             // the same way, without the incremental re-anchor target.
-            suspend fun buildPlan(level: GridDensity, focus: IncrementalScrollFocus?): TimelinePlan {
+            suspend fun buildPlan(level: GridDensity, place: List<PlaceMark>?): TimelinePlan {
                 val parent = coroutineContext
                 return withContext(Dispatchers.Default) {
                     // PERF-6 (#127): no TimelineMedia projection and no URI
                     // string per row. Slots read keys from `items` on demand.
-                    val anchorKey = focus?.mediaKey
-                    val anchorHash = anchorKey?.hashCode() ?: 0
-                    var incrementalAnchorIndex = -1
-                    if (anchorKey != null) for (i in items.indices) {
-                        if ((i and 511) == 0) parent.ensureActive()
-                        val media = items[i]
-                        if (media.uriHashCodeWithoutAllocation() == anchorHash && media.uri == anchorKey) {
-                            incrementalAnchorIndex = i
-                        }
+                    val anchor = if (place == null) null else placeAnchorOrNull(place, items.size,
+                        { items[it].uriHashCodeWithoutAllocation() }, { items[it].uri }) {
+                        parent.ensureActive()
                     }
                     val byModified = mediaSort?.key == nl.atlas.gallery.MediaSortKey.DATE_MODIFIED
                     val index = buildGridTimelineIndex(items.size, { i ->
@@ -559,10 +594,7 @@ fun AtlasTimelineGallery(
                     }
                     val geometry = planTimelineVisualRows(index, columnsFor(level), bounds,
                         headerHeightPx) { parent.ensureActive() }
-                    val scrollTarget = if (incrementalAnchorIndex >= 0)
-                        geometry.targetMedia(incrementalAnchorIndex,
-                            focus!!.fractionY, focus.focusYPx)
-                    else null
+                    val scrollTarget = anchor?.let { geometry.placeMedia(it.mediaIndex, it.topPx) }
                     TimelinePlan(items, sourceKey, sort, level, bounds, geometry, scrollTarget)
                 }
             }
@@ -574,7 +606,7 @@ fun AtlasTimelineGallery(
                     return@LaunchedEffect
                 }
                 latestPlan = null // no stale plan while 150k rows are replanned
-                val computed = buildPlan(density, incrementalFocus)
+                val computed = buildPlan(density, incrementalFocus ?: leftPlace[0]?.marksFor(items))
                 recentPlans.putCompleted(density, computed)
                 latestPlan = computed
             }
@@ -643,17 +675,23 @@ fun AtlasTimelineGallery(
             // a prior-density latestPlan while a completed cache hit is shown.
             // SideEffect only publishes after a successful composition.
             SideEffect {
+                // Planning takes a moment; a tap on Pictures in the meantime
+                // already moved the grid to the top, and that wins.
+                val scrolledSince = leftPlace[0]?.stillAt(gridState.firstVisibleItemIndex,
+                    gridState.firstVisibleItemScrollOffset) == false
                 // Keep the previous plan available only for capturing a new
                 // source's anchor. It is NEVER rendered after source change.
                 if (ready != null) displayedPlan = ready
                 atlasMountedPlan[0] = if (atlasEnabled) ready else null
-                if (ready != null && ready.source.isNotEmpty())
+                if (ready != null && ready.source.isNotEmpty()) {
                     retainedIncrementalFocus[0] = null
+                    leftPlace[0] = null
+                }
                 val target = ready?.incrementalScrollTarget
                 if (target != null && ready.publication == sourceKey &&
                     lastReanchoredPublication != sourceKey) {
                     lastReanchoredPublication = sourceKey
-                    gridState.requestScrollToItem(
+                    if (!scrolledSince) gridState.requestScrollToItem(
                         target.firstSlotIndex, target.firstSlotScrollOffsetPx
                     )
                 }
@@ -750,12 +788,14 @@ fun AtlasTimelineGallery(
                     return gridPreviewRequestPixels(side, side)
                 }
                 // A tile of this level whose own size is still decoding shows the
-                // copy a neighbouring level already decoded: no grey blink at a
-                // pinch commit, and none when scrolling back after one.
+                // copy another level already decoded: no grey blink at a pinch
+                // commit, and none when scrolling back after one. #2209: every
+                // level, nearest size first, not only the two neighbours. A pinch
+                // can pass several stops at once (rows -> year), and the level it
+                // left (or the one the page opened on) is then the only one
+                // decoded; memory lookups only, so a miss costs nothing.
                 val tileFallback = remember(bounds, ready.density) {
-                    listOf(ready.density.ordinal - 1, ready.density.ordinal + 1)
-                        .filter { it in 0..CROSS_MAX_LEVEL }.map(::levelPixels)
-                        .filter { it != previewPixels }.distinct().toIntArray()
+                    timelineTileFallbackPixels(ready.density.ordinal, previewPixels, ::levelPixels)
                 }
                 // #1442 (GRID:G7): once both neighbours are planned and the grid is
                 // idle, warm the photos a pinch to either would show, so the entered
@@ -1002,7 +1042,7 @@ fun AtlasTimelineGallery(
                     state = gridState,
                     contentPadding = PaddingValues(start = 3.dp, end = 3.dp,
                         top = with(localDensity) { shellHeaderPx.toDp() },
-                        bottom = LocalAtlasBottomChrome.current),
+                        bottom = LocalAtlasBottomChrome.current).aboveResultCards(),
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                     modifier = Modifier.zIndex(if (liveOnTop) 1f else 0f)
@@ -1355,9 +1395,10 @@ private fun TimelineFastScrollLayer(
 ) {
     val timelineForCurrent by rememberUpdatedState(timelineFor)
     val timeline by remember { derivedStateOf { timelineForCurrent(gridState.layoutInfo) } }
-    val currentFraction by remember {
+    val clearance = LocalAtlasResultClearance.current
+    val currentFraction by remember(clearance) {
         derivedStateOf {
-            timeline?.thumbFraction(gridState.firstVisibleItemIndex, !gridState.canScrollForward) ?: 0f
+            timeline?.thumbFraction(gridState.firstVisibleItemIndex, gridState.atOwnEnd(clearance)) ?: 0f
         }
     }
     val scrolling by remember { derivedStateOf { gridState.isScrollInProgress } }

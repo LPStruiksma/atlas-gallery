@@ -27,12 +27,12 @@ test("viewer motion is bounded to matching URI and access epoch", () => {
 
 test("return still uses the settled Viewer URI, and never shrinks to a different photo", () => {
   assert.match(main, /onExitSettledUri\s*=\s*\{ lastViewedUri ->/);
-  assert.match(main, /val request = PendingViewerReturn\(contextItems, uri, returnRoute, publishedGallery\.epoch\)/);
+  assert.match(main, /val request = PendingViewerReturn\(contextItems, uri, returnRoute, grantAtOpen, scopeAtOpen,\s*publishedGallery\.epoch\)/);
   assert.match(main, /else pendingViewerReturn = request/);
   assert.match(main, /lastSettledViewerUri = lastViewedUri/);
   assert.match(main, /returnPreparation\?\.request\?\.uri == lastSettledViewerUri/);
   assert.match(main, /returnPreparation = MeasuredViewerReturn\(request\)/);
-  assert.match(main, /viewerReturnMatchesCurrentRoute\(preparation\.request, visible, returnRoute,/);
+  assert.match(main, /viewerReturnMatchesSamePublication\(preparation\.request, visible, returnRoute,/);
   assert.match(main, /measuredReturnOrigin = target/);
   assert.match(main, /returnOrigin = measuredReturnOrigin\?\.takeIf\s*\{\s*returnAuthorized && preparation\?\.measured\?\.bounds == it\.bounds/);
   assert.match(motion, /media\.uri != request\.uri \|\| epoch != request\.accessEpoch/);
@@ -86,7 +86,7 @@ test("idle settled photo prepositions without committing or freezing viewer inpu
   assert.match(main, /onPrepareSettledUri = \{ uri -> prepareViewerReturn\(uri\) \}/);
   assert.match(main, /if \(!returnCommitted\) return@LaunchedEffect/);
   assert.match(main, /if \(currentUri != null && returnCommitted\)/);
-  assert.match(main, /existing\.uri == uri &&\s*viewerReturnMatchesCurrentRoute/);
+  assert.match(main, /existing\.uri == uri &&\s*viewerReturnMatchesSamePublication/);
 });
 
 test("direct manipulation reveals only a measured settled return and fades chrome separately from the image", () => {

@@ -193,6 +193,8 @@ internal class MicroThumbnailMemory(maxBytes: Int) {
     fun get(key: String): Bitmap? = lru.get(key)
     fun put(key: String, bitmap: Bitmap) { lru.put(key, bitmap) }
     fun clear() = lru.evictAll()
+    /** Bytes held now (SPEED-TEST-4 heap peak breakdown). */
+    fun sizeBytes(): Long = lru.size().toLong()
 }
 
 /**

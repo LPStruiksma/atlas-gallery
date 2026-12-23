@@ -12,6 +12,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featureface.onnx.OnnxFaceDetector
+import nl.atlas.gallery.featureface.work.PeopleWorkStage
+import nl.atlas.gallery.featuremedia.MicroThumbnails
+import nl.atlas.gallery.featuresearch.visual.AppFindSimilarPort
+import nl.atlas.gallery.featuresearch.visual.FindSimilarReference
+import nl.atlas.gallery.featuresearch.visual.FindSimilarSession
+import nl.atlas.gallery.featuresearch.visual.FindSimilarState
 import nl.atlas.gallery.featureperf.FrameBudgetJourneys
 import nl.atlas.gallery.featureperf.ForegroundActivity
 import nl.atlas.gallery.featureidentity.profile.PeopleFacesRead
@@ -65,6 +71,7 @@ internal class SpeedTestRunner(
         val photos = media.filter { !it.isVideo }
         val sample = spread(photos, 30)
         PerformanceSession.sampleHeap(recordAction = false)
+        samplePeak(smoothness?.let { "smoothness journeys" } ?: "start")
         for ((i, entry) in steps.withIndex()) {
             if (stopRequested()) break
             if (entry.key in SpeedTestSteps.feelSteps) continue
@@ -73,6 +80,7 @@ internal class SpeedTestRunner(
             // The step runs first; background() after it is read when it ends.
             results += step(entry.key, entry.value, photos, sample).withBackground(before, background())
             PerformanceSession.sampleHeap(recordAction = false)
+            samplePeak(entry.key)
         }
         val cancelled = stopRequested()
         val total = (SystemClock.elapsedRealtimeNanos() - started) / 1e6
@@ -84,7 +92,8 @@ internal class SpeedTestRunner(
             } + listOfNotNull(appRefreshRow()) + PerformanceReport.actions(p).filter { it.hasData } +
                 PerformanceReport.swap(p).filter { it.hasData } +
                 PerformanceReport.scene(p).filter { it.hasData } +
-                PerformanceReport.gridScroll(p).filter { it.hasData }
+                PerformanceReport.gridScroll(p).filter { it.hasData } +
+                listOf(heapPeakRow())
         }.onFailure { android.util.Log.w("ATLAS_PERF", "Performance rows unavailable", it) }
             .getOrDefault(emptyList())
         SpeedTestReport.format(contextLines(photos.size, media.size - photos.size, results) +
@@ -151,6 +160,9 @@ internal class SpeedTestRunner(
         id: String, label: String, photos: List<MediaRecord>, sample: List<MediaRecord>
     ): SpeedTestReport.Result {
         if (id == SpeedTestSteps.SCENE_COLD || id == SpeedTestSteps.SCENE_WARM) return sceneSearch(id, label)
+        if (id == SpeedTestSteps.LIBRARY_REFRESH) return libraryRefresh(id, label)
+        if (id == SpeedTestSteps.FIND_SIMILAR) return findSimilar(id, label, photos)
+        if (id == SpeedTestSteps.VIDEO_FIRST_FRAME) return videoFirstFrame(id, label)
         if (id == SpeedTestSteps.PEOPLE_READY) return try {
             peopleReady(id, label, photos)
         } catch (failure: android.database.SQLException) {
@@ -220,6 +232,7 @@ internal class SpeedTestRunner(
                 stopRequested, SystemClock::elapsedRealtimeNanos,
                 libraryGrant = if (library) ({ readGalleryMediaGrant(context) }) else null,
                 scopeReason = { why -> skipReason(id, photos, why) },
+                roundContext = ::roundContext,
                 op = op)
             return result.copy(missed = missed, firstMiss = firstMiss?.stackTraceToString())
         } finally {
@@ -246,6 +259,7 @@ internal class SpeedTestRunner(
             .also { sceneSession = it }
         val cold = id == SpeedTestSteps.SCENE_COLD
         val times = ArrayList<Double>()
+        val contexts = ArrayList<String>()
         var items: Int? = null
         repeat(if (cold) 1 else rounds) {
             if (stopRequested() || grant != galleryGrant) return@repeat
@@ -254,7 +268,7 @@ internal class SpeedTestRunner(
             session.search(SCENE_QUERY, java.util.Locale.ENGLISH, media)
             val elapsed = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6
             when (val state = session.state.value) {
-                is SceneSearchState.Results -> { times += elapsed; items = state.tiles.size }
+                is SceneSearchState.Results -> { times += elapsed; items = state.tiles.size; contexts += roundContext() }
                 is SceneSearchState.Unavailable -> return SpeedTestReport.Result(id, label, times,
                     skipped = "scene search unavailable: ${state.problem.name}")
                 is SceneSearchState.Failed -> return SpeedTestReport.Result(id, label, times,
@@ -268,15 +282,178 @@ internal class SpeedTestRunner(
             }
         }
         session.clear()
-        return SpeedTestReport.Result(id, label, times, items)
+        return SpeedTestReport.Result(id, label, times, items, roundContexts = contexts)
     }
 
     private var sceneSession: SceneSearchSession? = null
 
+    /**
+     * The app's own refresh: [GalleryRepository.loadIncremental], the
+     * generation delta a MediaStore change notification runs, from a
+     * checkpoint read before the rounds, over the inventory the app shows. The
+     * provider's grant and generation checks stay inside it. When the delta is
+     * refused the app runs the full scan, so the round times that fallback and
+     * says so; below Android 11 there is no delta at all.
+     */
+    private suspend fun libraryRefresh(id: String, label: String): SpeedTestReport.Result {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return SpeedTestReport.Result(id, label, emptyList(),
+            skipped = "unavailable: the generation delta needs Android 11 or later")
+        if (galleryGrant == null) return SpeedTestReport.Result(id, label, emptyList(), skipped = "photo access not ready")
+        if (media.isEmpty()) return SpeedTestReport.Result(id, label, emptyList(),
+            skipped = "unavailable: no published library to refresh")
+        val repo = GalleryRepository(context)
+        val checkpoint = try {
+            repo.currentCheckpoint()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return SpeedTestReport.Result(id, label, emptyList(), failed = e.stackTraceToString())
+        }
+        val delta = LibraryRefreshRounds()
+        val result = measureSpeedRounds(id, label, max(1, rounds - 2), stopRequested,
+            SystemClock::elapsedRealtimeNanos,
+            libraryGrant = { readGalleryMediaGrant(context) },
+            scopeReason = { it },
+            roundContext = ::roundContext) {
+            delta.round(
+                delta = { repo.loadIncremental(media, checkpoint, emptyList()).items.size },
+                fullScan = { repo.loadWithCheckpoint(previous = media).items.size })
+        }
+        return delta.annotate(result)
+    }
+
+    /**
+     * Find similar to one photo, through the same session and port the
+     * viewer's "Find similar" opens, on the photo in the middle of the
+     * library. The first round also loads the image model.
+     */
+    private suspend fun findSimilar(id: String, label: String, photos: List<MediaRecord>): SpeedTestReport.Result {
+        if (galleryGrant == null) return SpeedTestReport.Result(id, label, emptyList(), skipped = "photo access not ready")
+        val reference = photos.getOrNull(photos.size / 2)
+            ?: return SpeedTestReport.Result(id, label, emptyList(), skipped = "no photos available")
+        val port = AppFindSimilarPort(context, people.faceSearchPort(currentGrant)) { people.visualSearchSource(it) }
+        val session = FindSimilarSession(port, records = { uris ->
+            media.filter { it.uri in uris }.associateBy { it.uri }
+        })
+        val times = ArrayList<Double>()
+        val contexts = ArrayList<String>()
+        var items: Int? = null
+        try {
+            repeat(rounds) {
+                if (stopRequested()) return@repeat
+                val t0 = SystemClock.elapsedRealtimeNanos()
+                session.search(FindSimilarReference(reference))
+                val elapsed = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6
+                findSimilarOutcome(session.state.value)?.let { (skip, fail) ->
+                    return when {
+                        fail != null -> SpeedTestReport.Result(id, label, times, items, failed = fail,
+                            roundContexts = contexts)
+                        times.isEmpty() -> SpeedTestReport.Result(id, label, times, skipped = skip)
+                        else -> SpeedTestReport.Result(id, label, times, items,
+                            failed = "stopped after ${times.size} rounds: $skip", roundContexts = contexts)
+                    }
+                }
+                times += elapsed
+                items = (session.state.value as FindSimilarState.Results).hits.size
+                contexts += roundContext()
+            }
+        } finally {
+            session.clear()
+            port.release()
+        }
+        val note = if (times.size > 1) "round 1 ${SpeedTestReport.ms(times.first())} (loads the image model)" else null
+        return SpeedTestReport.Result(id, label, times, items, note = note, roundContexts = contexts)
+    }
+
+    /**
+     * One sampled video (the middle one) opened the way the viewer opens it
+     * (ExoPlayer, media item, prepare), paused, onto an offscreen surface,
+     * timed to the decoder's first rendered frame.
+     */
+    private suspend fun videoFirstFrame(id: String, label: String): SpeedTestReport.Result {
+        if (galleryGrant == null) return SpeedTestReport.Result(id, label, emptyList(), skipped = "photo access not ready")
+        val videos = media.filter { it.isVideo }
+        val video = videos.getOrNull(videos.size / 2)
+            ?: return SpeedTestReport.Result(id, label, emptyList(), skipped = "no videos available")
+        val times = ArrayList<Double>()
+        val ready = ArrayList<Double>()
+        val contexts = ArrayList<String>()
+        repeat(minOf(rounds, VIDEO_ROUNDS)) {
+            if (stopRequested()) return@repeat
+            val attempt: VideoFirstFrame.Times? = try {
+                withContext(Dispatchers.Main) {
+                    kotlinx.coroutines.withTimeoutOrNull(FIRST_FRAME_TIMEOUT_MS) { VideoFirstFrame.open(context, video.uri) }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return SpeedTestReport.Result(id, label, times, failed = e.stackTraceToString(), roundContexts = contexts)
+            }
+            val once = attempt ?: return SpeedTestReport.Result(id, label, times,
+                failed = "no first frame within ${FIRST_FRAME_TIMEOUT_MS / 1000} s (round ${times.size + 1})",
+                roundContexts = contexts)
+            times += once.firstFrameMs
+            once.readyMs?.let { ready += it }
+            contexts += roundContext()
+        }
+        val note = SpeedTestReport.stats(ready)?.let { "player ready after median ${SpeedTestReport.ms(it.median)}" }
+        return SpeedTestReport.Result(id, label, times, items = 1,
+            note = listOfNotNull(note, "offscreen surface, audio muted").joinToString("; "), roundContexts = contexts)
+    }
+
+    /** Context per round: background work (with the shared worker's stage), thermal status and charging. */
+    private fun roundContext(): String = "${background()}, ${thermalAndCharging()}"
+
+    private fun thermalAndCharging(): String = runCatching {
+        val power = context.getSystemService(android.os.PowerManager::class.java)
+        val battery = context.getSystemService(android.os.BatteryManager::class.java)
+        val thermal = if (Build.VERSION.SDK_INT >= 29) power?.currentThermalStatus?.toString() else null
+        "thermal ${thermal ?: "unavailable"}, ${if (battery?.isCharging == true) "charging" else "not charging"}"
+    }.getOrElse { "conditions unavailable (${it::class.java.simpleName}: ${it.message})" }
+
+    /** The run's highest Java heap sample, with the stores read at that same moment. */
+    private var peak: SpeedTestReport.HeapPeak? = null
+
+    private fun samplePeak(step: String) {
+        val runtime = Runtime.getRuntime()
+        val used = runtime.totalMemory() - runtime.freeMemory()
+        if (used <= (peak?.usedBytes ?: -1L)) return
+        peak = SpeedTestReport.HeapPeak(step, used, runtime.maxMemory(),
+            runCatching { android.os.Debug.getNativeHeapAllocatedSize() }.getOrNull(), heapParts())
+    }
+
+    private fun heapParts(): List<SpeedTestReport.HeapPart> = listOf(
+        // Bitmap pixels live in native memory since Android 8, so this can exceed the Java heap.
+        part("thumbnails in memory", "measured: image cache and micro thumbnails, pixels in native memory") {
+            val coil = coil3.SingletonImageLoader.get(context).memoryCache?.size
+            val micro = MicroThumbnails.memory.sizeBytes()
+            if (coil == null) null else coil + micro
+        },
+        part("inventory", "estimate: ${media.size} rows from their fields and name lengths") {
+            HeapEstimate.inventoryBytes(media)
+        },
+        SpeedTestReport.HeapPart("People cache", null,
+            "not measured: People reads its catalogue from its database and keeps no byte count"),
+        SpeedTestReport.HeapPart("visual store", null,
+            "not measured: vectors stream from disk in pages and are not kept between queries")
+    )
+
+    private inline fun part(label: String, how: String, bytes: () -> Long?): SpeedTestReport.HeapPart = try {
+        bytes()?.let { SpeedTestReport.HeapPart(label, it, how) }
+            ?: SpeedTestReport.HeapPart(label, null, "unavailable in this process")
+    } catch (e: Exception) {
+        SpeedTestReport.HeapPart(label, null, "unavailable: ${e::class.java.simpleName}: ${e.message}")
+    }
+
+    private fun heapPeakRow(): PerformanceReport.Row = peak?.let {
+        PerformanceReport.Row("atlas-perf-heap-peak-parts", "Heap peak during this run", SpeedTestReport.heapPeak(it), true)
+    } ?: PerformanceReport.Row("atlas-perf-heap-peak-parts", "Heap peak during this run",
+        "no samples (the run stopped before its first step)", true)
+
     /** Background work that can compete with a step, as fixed WorkManager state names. */
     private fun background(): String {
         val people = peopleWorkDiagnostic(context)?.state ?: "unavailable"
-        return "people $people"
+        return "people $people (${PeopleWorkStage.now})"
     }
 
     /** Charging, battery, thermal status and power save, as numbers and fixed words. */
@@ -388,8 +565,10 @@ internal class SpeedTestRunner(
         const val DEFAULT_ROUNDS = 5
         /** A fixed English scene query; never the owner's own search text. */
         const val SCENE_QUERY = "a person standing outside"
-        const val COLD_START_HOW = "No data yet. To record it: swipe Atlas away in Recents, " +
-            "open it from the home screen, wait for your photos, then run the speed test again."
+        const val COLD_START_HOW = "No data yet. To record it: force stop Atlas (long-press its icon, " +
+            "App info, Force stop), open it from the home screen, wait for your photos, then run the speed test again."
+        const val VIDEO_ROUNDS = 3
+        const val FIRST_FRAME_TIMEOUT_MS = 15_000L
         /** A full 271k restage took 256 s on the owner's phone (0.19.3); wait a little longer. */
         const val PEOPLE_READY_WAIT_MS = 300_000L
         const val PEOPLE_READY_POLL_MS = 500L
@@ -423,9 +602,12 @@ internal suspend fun measureSpeedRounds(
     libraryGrant: (() -> GalleryMediaGrant)? = null,
     wait: (suspend (Long) -> Unit)? = null,
     scopeReason: (String) -> String = { it },
+    /** SPEED-TEST-4 (#2156): read after each successful round, kept in round order. */
+    roundContext: (() -> String)? = null,
     op: () -> Int?
 ): SpeedTestReport.Result {
     val times = ArrayList<Double>()
+    val contexts = ArrayList<String>()
     var items: Int? = null
     var retried: String? = null
     var failed: String? = null
@@ -448,6 +630,7 @@ internal suspend fun measureSpeedRounds(
                 continue
             }
             times += (nowNs() - started) / 1e6
+            roundContext?.let { contexts += it() }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -458,5 +641,5 @@ internal suspend fun measureSpeedRounds(
         }
     }
     return SpeedTestReport.Result(id, label, times, items, skipped = skipped, failed = failed,
-        retried = retried)
+        retried = retried, roundContexts = contexts)
 }
