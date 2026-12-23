@@ -45,6 +45,12 @@ elif args[0] == 'dumpsys':
     if left and os.environ.get('FAKE_LEAVES_ON_ITS_OWN'):
         with open(path('left'), 'a') as f: f.write('.')
         if os.path.getsize(path('left')) > 6: os.remove(path('left'))
+    if os.environ.get('FAKE_OLD_ANR'):
+        print('WINDOW MANAGER LAST ANR (dumpsys window lastanr)\\n  ANR time: Dec 23, 2026 5:04:03 AM')
+        print('  Window #0 Window{bb04335 u0 Splash Screen nl.atlas.gallery}:\\nLast ANR continued')
+        print('WINDOW MANAGER DISPLAY CONTENTS (dumpsys window displays)')
+        print('  mCurrentFocus=Window{c u0 Application Not Responding: com.android.launcher3}')
+    print('WINDOW MANAGER POLICY STATE (dumpsys window policy)')
     if left: print('  mTopFullscreenOpaqueWindowState=Window{4f18a18 u0 Splash Screen nl.atlas.gallery.test}')
     print('  mCurrentFocus=Window{a u0 com.android.launcher3/.QuickstepLauncher}')
     print('  mFocusedApp=ActivityRecord{b u0 com.android.launcher3/.QuickstepLauncher t7}')
@@ -92,4 +98,9 @@ test('a starting window that is still shown is waited for', () => {
     edit: (s) => s.replace('  adb shell am force-stop "$pkg.test"\n', '') });
   assert.equal(r.status, 0, r.out);
   assert.equal(r.covered, false);
+});
+
+test('the windows of an earlier ANR, which Android keeps for two hours, are not on the screen', () => {
+  const r = splashPhase({ env: { FAKE_OLD_ANR: '1' } });
+  assert.equal(r.status, 0, r.out);
 });

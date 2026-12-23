@@ -41,6 +41,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
+import nl.atlas.gallery.testkit.awaitInputBuffer
 import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.awaitWindowSettled
@@ -663,21 +664,13 @@ class Viewer142GestureNavigationEvidenceTest {
             encoder.start()
             encoderStarted = true
             for (frame in 0 until frameCount) {
-                var slot = encoder.dequeueInputBuffer(100_000L)
-                while (slot < 0) {
-                    drain(false)
-                    slot = encoder.dequeueInputBuffer(100_000L)
-                }
+                val slot = encoder.awaitInputBuffer("frame $frame") { drain(false) }
                 requireNotNull(encoder.getInputImage(slot)).use { fillColour(it, frame < frameCount / 2) }
                 encoder.queueInputBuffer(slot, 0, width * height * 3 / 2,
                     frame.toLong() * 1_000_000L / fps, 0)
                 drain(false)
             }
-            var eos = encoder.dequeueInputBuffer(100_000L)
-            while (eos < 0) {
-                drain(false)
-                eos = encoder.dequeueInputBuffer(100_000L)
-            }
+            val eos = encoder.awaitInputBuffer("end of stream") { drain(false) }
             encoder.queueInputBuffer(eos, 0, 0, frameCount.toLong() * 1_000_000L / fps,
                 MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             drain(true)

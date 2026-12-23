@@ -15,6 +15,7 @@ const part = (from, to) => {
 };
 const display = part('s24_display_968() {', '\n}\n');
 const cutout = part('wm_cutout_1635() {', '\n}\n');
+const listener = part('LISTENER=', '\n');
 const replay = part('retry_summary="ui-evidence/retry-summary.txt"', "# Defer the connected-test failure");
 
 function run(installStatus) {
@@ -22,7 +23,7 @@ function run(installStatus) {
   try {
     mkdirSync(join(dir, 'scripts'));
     writeFileSync(join(dir, 'scripts/ci_android_retry_methods.py'), 'print("a.B#c")\n');
-    const out = spawnSync('bash', ['-euo', 'pipefail', '-c', display + cutout + `
+    const out = spawnSync('bash', ['-euo', 'pipefail', '-c', display + cutout + listener + `
 size=1080x2400
 connected_status=1 SHARD_INDEX=1 NEW=new.apk TEST=test.apk RUNNER=r RUNNER_TEMP=.
 timeout() { shift; "$@"; }
@@ -32,7 +33,7 @@ adb() {
     "shell wm size reset") echo 1080x2400 > size ;;
     "shell dumpsys window displays") echo "mDisplayCutout=DisplayCutout{insets=Rect(0, 64 - 0, 0)" ;;
     install*) echo "at $(cat size): $*" >> calls; return ${installStatus} ;;
-    "shell am instrument"*) echo "at $(cat size): instrument" >> calls; echo "OK (1 test)" ;;
+    "shell am instrument"*" -e listener nl.atlas.gallery.testkit.AtlasRunListener "*) echo "at $(cat size): instrument" >> calls; echo "OK (1 test)" ;;
   esac
 }
 echo "$size" > size

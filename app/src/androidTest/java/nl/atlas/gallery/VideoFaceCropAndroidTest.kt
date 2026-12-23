@@ -37,6 +37,7 @@ import nl.atlas.gallery.featureface.work.runPeopleScanBatch
 import nl.atlas.gallery.featuremedia.video.VideoKeyframeSampler
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
+import nl.atlas.gallery.testkit.awaitInputBuffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -303,21 +304,13 @@ class VideoFaceCropAndroidTest {
             encoder.start()
             startedEncoder = true
             for (frame in 0 until frames) {
-                var slot = encoder.dequeueInputBuffer(100_000L)
-                while (slot < 0) {
-                    drain(expectEnd = false)
-                    slot = encoder.dequeueInputBuffer(100_000L)
-                }
+                val slot = encoder.awaitInputBuffer("frame $frame") { drain(expectEnd = false) }
                 requireNotNull(encoder.getInputImage(slot)).use { fill(it, scene(frame)) }
                 encoder.queueInputBuffer(slot, 0, SIDE * SIDE * 3 / 2,
                     frame.toLong() * 1_000_000L / fps, 0)
                 drain(expectEnd = false)
             }
-            var eos = encoder.dequeueInputBuffer(100_000L)
-            while (eos < 0) {
-                drain(expectEnd = false)
-                eos = encoder.dequeueInputBuffer(100_000L)
-            }
+            val eos = encoder.awaitInputBuffer("end of stream") { drain(expectEnd = false) }
             encoder.queueInputBuffer(eos, 0, 0, frames.toLong() * 1_000_000L / fps,
                 MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             drain(expectEnd = true)

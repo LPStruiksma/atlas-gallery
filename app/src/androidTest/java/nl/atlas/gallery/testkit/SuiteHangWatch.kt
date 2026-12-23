@@ -35,11 +35,18 @@ import java.util.concurrent.TimeUnit
  * goes to logcat under [HANG_LOG_TAG] and the test thread is interrupted, so that one test fails
  * where it stood and the rest of the shard still runs. The longest test takes 5.4 minutes.
  *
+ * **Records an activity that does not close (#1368).** `ActivityScenario.close()` sometimes ends
+ * after 45 seconds in "Activity never becomes requested state [DESTROYED] (last lifecycle
+ * transition = PAUSED)", which does not say what it waited for. When a finishing activity is still
+ * paused after [closingMs], the stacks of all threads and Android's own view of its activities and
+ * transitions go to logcat, once per test. This changes nothing for the test.
+ *
  * A test during which no window closes costs nothing but a sleeping thread.
  */
 internal class SuiteHangWatch(
     private val limitMs: Long = 600_000L,
     private val lookMs: Long = 1_000L,
+    private val closingMs: Long = 10_000L,
 ) : Application.ActivityLifecycleCallbacks {
     private class Closed(val root: View, val at: Long, var tries: Int = 0)
 
@@ -49,6 +56,11 @@ internal class SuiteHangWatch(
     private var registered = false
     private var dog: Thread? = null
     private var interrupted = false
+    private val paused = HashMap<Activity, Long>()
+
+    /** What the last test's record of an activity that does not close was about, or null. */
+    @Volatile var notClosing: String? = null
+        private set
 
     /** How often this watch gave a closed window its moment. */
     @Volatile var freed = 0
@@ -63,6 +75,7 @@ internal class SuiteHangWatch(
             registered = true
         }
         val testThread = Thread.currentThread()
+        notClosing = null
         dog = Thread({ watch(name, testThread) }, "atlas-suite-hang-watch").apply {
             isDaemon = true
             start()
@@ -75,6 +88,7 @@ internal class SuiteHangWatch(
             dog?.interrupt()
             dog = null
             closed.clear()
+            paused.clear()
             if (interrupted) Thread.interrupted() // not into the next test
             interrupted.also { interrupted = false }
         }
@@ -128,6 +142,7 @@ internal class SuiteHangWatch(
                     }
                     nextLimit = SystemClock.uptimeMillis() + AFTER_INTERRUPT_MS
                 }
+                if (notClosing == null) recordNotClosing(name, now, testThread)
                 val any = synchronized(lock) { closed.isNotEmpty() }
                 stuck = if (any && testThread.waitsForAFrame()) stuck + 1 else 0
                 if (stuck >= STUCK_LOOKS) {
@@ -140,6 +155,20 @@ internal class SuiteHangWatch(
             }
         } catch (_: InterruptedException) {
             // The test ended.
+        }
+    }
+
+    private fun recordNotClosing(name: String, now: Long, testThread: Thread) {
+        val (activity, since) = synchronized(lock) {
+            paused.entries.firstOrNull { it.key.isFinishing && now - it.value >= closingMs }?.toPair()
+        } ?: return
+        val what = "$name: $activity is finishing and still paused after ${now - since} ms (#1368)"
+        notClosing = what
+        dumpAll(what, testThread)
+        for (command in listOf("dumpsys activity activities", "dumpsys window transitions")) {
+            Log.w(HANG_LOG_TAG, "--- $command ---")
+            runCatching { testShell(command) }.getOrElse { "failed: $it" }.lineSequence()
+                .filter(String::isNotBlank).take(300).forEach { Log.w(HANG_LOG_TAG, it) }
         }
     }
 
@@ -161,7 +190,12 @@ internal class SuiteHangWatch(
             root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
                 override fun onViewAttachedToWindow(view: View) {
                     view.removeOnAttachStateChangeListener(this)
-                    main.post { host.windowManager.removeViewImmediate(view) }
+                    // [host] can be destroyed by now, which already took the window away.
+                    main.post {
+                        runCatching { host.windowManager.removeViewImmediate(view) }.onFailure {
+                            Log.w(HANG_LOG_TAG, "$name: $view was already gone", it)
+                        }
+                    }
                 }
                 override fun onViewDetachedFromWindow(view: View) = Unit
             })
@@ -178,13 +212,20 @@ internal class SuiteHangWatch(
     }
 
     override fun onActivityDestroyed(activity: Activity) {
+        synchronized(lock) { paused.remove(activity) }
         activity.window?.peekDecorView()?.let(::windowClosed)
     }
     override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
     override fun onActivityStarted(activity: Activity) = Unit
-    override fun onActivityResumed(activity: Activity) = Unit
-    override fun onActivityPaused(activity: Activity) = Unit
-    override fun onActivityStopped(activity: Activity) = Unit
+    override fun onActivityResumed(activity: Activity) {
+        synchronized(lock) { paused.remove(activity) }
+    }
+    override fun onActivityPaused(activity: Activity) {
+        synchronized(lock) { if (dog != null) paused[activity] = SystemClock.uptimeMillis() }
+    }
+    override fun onActivityStopped(activity: Activity) {
+        synchronized(lock) { paused.remove(activity) }
+    }
     override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
 
     private companion object {

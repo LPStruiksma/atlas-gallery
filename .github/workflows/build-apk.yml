@@ -328,20 +328,23 @@ jobs:
         with:
           gradle-version: '8.13'
       - name: Build both test apps
+        # Mirror and retries as in ci_android_upgrade_emulator.sh (#377).
+        run: >-
+          gradle --init-script scripts/ci/central-mirror.init.gradle
+          -Dorg.gradle.internal.network.retry.max.attempts=6
+          -Dorg.gradle.internal.network.retry.initial.backOff=5000
+          :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace
+      - name: Collect the Gradle build cache entries
         shell: bash
-        run: |
-          set -euo pipefail
-          touch "$RUNNER_TEMP/build-start"
-          gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace
-      - name: Collect the new Gradle build cache entries
-        shell: bash
-        # Entries over 64 MB stay out: the packed model files (377 MB) take seconds to make again.
+        # Also the entries this build took from a restored cache: an emulator job can restore an
+        # older one. Entries over 64 MB stay out: the packed model files (377 MB) take seconds to
+        # make again.
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/build-cache"
           find "${GRADLE_USER_HOME:-$HOME/.gradle}/caches/build-cache-1" -maxdepth 1 -type f \
-            -regextype posix-extended -regex '.*/[0-9a-f]{32}' -newer "$RUNNER_TEMP/build-start" \
-            -size -65536k -exec cp -t "$RUNNER_TEMP/build-cache" {} +
+            -regextype posix-extended -regex '.*/[0-9a-f]{32}' -size -65536k \
+            -exec cp -t "$RUNNER_TEMP/build-cache" {} +
           echo "Build cache entries: $(ls "$RUNNER_TEMP/build-cache" | wc -l), $(du -sm "$RUNNER_TEMP/build-cache" | cut -f1) MB"
       - name: Upload the Gradle build cache entries
         uses: actions/upload-artifact@v4
@@ -355,7 +358,11 @@ jobs:
     # Stateful upgrade and standalone process proofs, independent of the suite.
     # emulator-build is skipped for a clean merge of main; then this job compiles for itself.
     needs: [emulator-scope, emulator-build]
+<<<<<<< HEAD
     if: false
+=======
+    if: ${{ !cancelled() && (needs.emulator-build.result == 'success' || needs.emulator-build.result == 'skipped') && ((github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.emulator-scope.result == 'success' && needs.emulator-scope.outputs.ui != 'false')) }}
+>>>>>>> claude/closing-page-record-1368
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:

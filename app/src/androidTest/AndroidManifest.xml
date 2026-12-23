@@ -52,16 +52,5 @@
                 android:name="android.view.im"
                 android:resource="@xml/atlas_test_keyboard" />
         </service>
-        <activity
-            android:name="nl.atlas.gallery.testkit.QuietHomeActivity"
-            android:exported="true"
-            android:launchMode="singleTask"
-            android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.HOME" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity>
     </application>
 </manifest>

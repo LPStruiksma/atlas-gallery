@@ -1,1 +1,3 @@
-2 nl.atlas.gallery.testkit.LauncherHang1368ProbeTest
+16 nl.atlas.gallery.SystemDarkThemeJourneyTest#parityAlbumDetailAndHiddenPeopleRoutes
+4 nl.atlas.gallery.testkit.SuiteHangWatchTest
+4 nl.atlas.gallery.SystemDarkThemeJourneyTest
