@@ -141,7 +141,7 @@ class ViewerLightSystemBarsTest {
         assertEquals("ATLAS-680", facts.album)
         // The sheet covers the lower half; scroll it as a person does
         // before bringing the final value into view.
-        rule.onNodeWithTag("atlas-viewer-details").performTouchInput { swipeUp() }
+        rule.onNodeWithTag("atlas-details-content").performTouchInput { swipeUp() }
         rule.waitForIdle()
         rule.onNodeWithText("Album", substring = false).performScrollTo()
         val albumValue = rule.onNodeWithText(facts.album, substring = false)

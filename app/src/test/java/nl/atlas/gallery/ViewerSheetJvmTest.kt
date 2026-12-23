@@ -577,6 +577,17 @@ class ViewerSheetJvmTest {
         assertEquals(0, closed)
     }
 
+    /** The band under the rows, where the system draws its bar, belongs to the sheet and not to the photo. */
+    @Test fun aSwipeFromTheNavigationBandNeverHidesTheSheet() {
+        show(threeButtons = true)
+        val place = bounds("atlas-viewer-details")
+        rule.onNodeWithTag("atlas-viewer").performTouchInput {
+            swipe(Offset(centerX, height - 10f), Offset(centerX, place.top), 200) }
+        rule.waitForIdle()
+        assertTrue("the details are still there", sheetIsOpen())
+        assertEquals(place, bounds("atlas-viewer-details"))
+    }
+
     @Test fun theHandleMovesTheSheetWithTheFinger() {
         show()
         val rest = bounds("atlas-viewer-details").top
