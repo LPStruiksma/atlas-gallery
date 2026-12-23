@@ -63,7 +63,14 @@ class ViewerImageArrivalEvidenceTest {
     private class Frame(
         val ms: Long, val arrival: String, val bounds: Rect?, val lum: Double, var bitmap: Bitmap?,
         /** #1938: share of the whole screen that is black, to tell a window blank from a photo-area gap. */
-        val black: Double = -1.0
+        val black: Double = -1.0,
+        /**
+         * #2037: for a blank display shot, the same moment read from the app
+         * window's own layers (PixelCopy, SurfaceView included): its centre
+         * brightness and lit bounds, or null when not read.
+         */
+        val window: String? = null,
+        val windowLit: Boolean = false
     )
 
     // CI emulators run at animator scale 0; the fade is only drawn with animations on.
@@ -173,8 +180,9 @@ class ViewerImageArrivalEvidenceTest {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         val shots = mutableListOf<Frame>()
         val start = SystemClock.uptimeMillis()
-        // Phases: the page's still poster (before the player mounts), the
-        // player's first-frame poster (V0-V3, tag below), then live (V4).
+        // Phases: the window before the viewer has drawn, the page's still
+        // poster (before the player mounts), the player's first-frame poster
+        // (V0-V3, tag below), then live (V4).
         var posterSeenAt = -1L
         var posterGoneAt = -1L
         // Compose's clock only moves when the test moves it: one frame per shot,
@@ -190,13 +198,30 @@ class ViewerImageArrivalEvidenceTest {
             val posterNode = rule.onAllNodes(posterMatcher, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
             if (posterNode && posterSeenAt < 0) posterSeenAt = ms
             if (!posterNode && posterSeenAt >= 0 && posterGoneAt < 0) posterGoneAt = ms
+            val bounds = photoBounds(copy)
             val phase = when {
+                // #2270: the first shot can still be the host window's white ground, lit over
+                // its whole height (a poster has black above and below it). Read as the poster
+                // it set the brightness no real poster could reach.
+                posterSeenAt < 0 && bounds != null && bounds.height() >= copy.height - 1 -> "launch"
                 posterSeenAt < 0 -> "still"
                 posterGoneAt < 0 -> "player-poster"
                 else -> "live"
             }
             if (phase == "player-poster" && formats.size == 1) formats += "mount=${windowFormat()}"
-            shots += Frame(ms, phase, photoBounds(copy), centreLum(copy), copy, blackShare(copy))
+            val lum = centreLum(copy)
+            // #2037: the hosted emulator's display capture cannot read the
+            // video decoder's buffers ("Failed to find ColorBuffer" on every
+            // shot once the player mounts; the teal test video always reads
+            // black there). So a blank display shot before the poster is gone
+            // is read again from the app window's own layers. Lit there means
+            // the app showed the poster and only the display capture was black.
+            val stillLum = shots.filter { it.arrival == "still" }.maxOfOrNull { it.lum } ?: 0.0
+            val window = if (phase != "live" && stillLum > 3.0 && (bounds == null || lum < stillLum * 0.6))
+                windowRead() else null
+            shots += Frame(ms, phase, bounds, lum, copy, blackShare(copy),
+                window = window?.first, windowLit = window != null &&
+                    window.second != null && window.third >= stillLum * 0.6)
             if (posterGoneAt >= 0 && ms - posterGoneAt > 600) break
             // Keep pixels for the last 40 shots only (a full frame is ~10 MB).
             shots.getOrNull(shots.size - 41)?.let { it.bitmap?.recycle(); it.bitmap = null }
@@ -207,7 +232,7 @@ class ViewerImageArrivalEvidenceTest {
         // From the first frame showing the poster (a cold poster decode first
         // shows only the play icon on black, which is not this unit's arrival).
         val posterLum = shots.filter { it.arrival == "still" }.maxOfOrNull { it.lum } ?: 0.0
-        val lit = shots.dropWhile { it.bounds == null || it.lum < posterLum * 0.6 }
+        val lit = shots.dropWhile { it.arrival == "launch" || it.bounds == null || it.lum < posterLum * 0.6 }
         assertTrue("video: the poster never showed", lit.isNotEmpty())
         Log.i("ATLAS_FLOW6", "video: player poster from +$posterSeenAt ms, removed at +$posterGoneAt ms; " +
             "window format ${formats.joinToString()}; per shot ms/phase/bounds/lum/screen-black: " +
@@ -240,11 +265,23 @@ class ViewerImageArrivalEvidenceTest {
         assertTrue("video: no fully painted poster after mounting", lastOpaqueMounted >= firstMounted)
         // V0/V1: from the first lit still through the player's mount, every
         // shot shows the poster (#1938: a blank here is the window relayout).
-        val mountGaps = lit.subList(0, lastOpaqueMounted + 1)
+        val displayGaps = lit.subList(0, lastOpaqueMounted + 1)
             .filter { it.bounds == null || it.lum < posterLum * 0.6 }
+        // #2037: display-only blanks (window lit) are the emulator's capture,
+        // logged in full; a blank the window shows too fails.
+        displayGaps.filter { it.windowLit }.forEach {
+            Log.w("ATLAS_FLOW6", "video: display capture blank at +${it.ms} ms ${it.arrival} " +
+                "screen-black ${"%.2f".format(it.black)}, app window lit (${it.window}); not a gap (#2037)")
+        }
+        val mountGaps = displayGaps.filter { !it.windowLit }
         assertTrue("video: blank frame before or during player mount at " +
-            "${mountGaps.map { "+${it.ms} ms ${it.arrival} screen-black %.2f".format(it.black) }}; " +
-            "window format ${formats.joinToString()}", mountGaps.isEmpty())
+            "${mountGaps.map { "+${it.ms} ms ${it.arrival} screen-black ${"%.2f".format(it.black)} " +
+                "window ${it.window ?: "not read"}" }}; window format ${formats.joinToString()}",
+            mountGaps.isEmpty())
+        // #1938 guard, independent of capture: mounting the player keeps the
+        // window's pixel format (a switch relayouts the window with a blank frame).
+        assertEquals("video: the window format changed at player mount (#1938)",
+            formats.first().substringAfter('='), formats.getOrNull(1)?.substringAfter('='))
         // Once the still reached full strength it stays there until the player mounts.
         val stillFull = lit.indexOfFirst { it.lum >= posterLum * 0.97 }
         assertTrue("video: the poster dimmed before the player mounted",
@@ -255,6 +292,19 @@ class ViewerImageArrivalEvidenceTest {
             between.size >= 2 || abs(posterLum - live) <= 3.0)
         shots.forEach { it.bitmap?.recycle() }
     }
+
+    /**
+     * #2037: the app window's own pixels now (PixelCopy of its layers, the
+     * video SurfaceView included): a description, the lit bounds and the
+     * centre brightness; the description names a failed read.
+     */
+    private fun windowRead(): Triple<String, Rect?, Double> = runCatching {
+        val copy = rule.onRoot().captureWhole().asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, false)
+        val b = photoBounds(copy)
+        val l = centreLum(copy)
+        copy.recycle()
+        Triple("centre lum %.1f bounds %s".format(l, b?.toShortString()), b, l)
+    }.getOrElse { Triple("window read failed: ${it.stackTraceToString()}", null, 0.0) }
 
     private val posterMatcher = SemanticsMatcher("video first-frame poster") {
         it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag) ==

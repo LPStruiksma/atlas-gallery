@@ -9,12 +9,14 @@ const runner = read("SpeedTestRunner.kt");
 const journeys = read("featureperf/FrameBudgetJourneys.kt");
 const stats = read("featureperf/FrameBudgetStats.kt");
 
-test("the report has one step per FEEL-1 journey, after the timed steps", () => {
+test("the report has one step per FEEL-1 journey, before the timed steps", () => {
   for (const id of ["feel_grid_fling", "feel_grid_pinch", "feel_viewer_swipe", "feel_details", "feel_filmstrip"]) {
     assert.ok(journeys.includes(`"${id}"`), `missing journey id ${id}`);
   }
-  assert.match(report, /val feelSteps = listOf\(FEEL_GRID_FLING, FEEL_GRID_PINCH, FEEL_VIEWER_SWIPE, FEEL_DETAILS, FEEL_FILMSTRIP\)/);
+  // The five stay first and in this order; SPEED-TEST-4 (#2156) screens may follow them.
+  assert.match(report, /val feelSteps = listOf\(FEEL_GRID_FLING, FEEL_GRID_PINCH, FEEL_VIEWER_SWIPE, FEEL_DETAILS, FEEL_FILMSTRIP[,)]/);
   assert.match(runner, /if \(entry\.key in SpeedTestSteps\.feelSteps\) continue/);
+  assert.match(runner, /feel\(steps, onProgress, results\)[\s\S]*results \+= step\(entry\.key/);
 });
 
 test("journeys are measured with platform FrameMetrics, never while recording the screen", () => {
@@ -37,4 +39,9 @@ test("details keeps the swipe as the gesture and names any fallback on its row (
   assert.match(journeys, /"atlas-viewer-details-open"/);
   assert.match(journeys, /swipe up left details shut; opened with Info/);
   assert.match(journeys, /swipe down left details open; closed with Back/);
+});
+
+test("the open photo is closed before the speed test looks for Pictures, one Back per layer (#2237)", () => {
+  assert.match(journeys, /suspend fun showPictures\(act: Activity\): Node \{(?:\s*\/\/[^\n]*)*\s*closeViewer\(act\)/);
+  assert.match(journeys, /onBackPressed\(\)\s*(?:\/\/[^\n]*\s*)*awaitGone\(top, CLOSE_TIMEOUT_MS\)/);
 });

@@ -1,0 +1,69 @@
+package nl.atlas.gallery
+
+/**
+ * PERF-PEOPLE-READS-1 (#2157): where People reads spend their time, as
+ * aggregate numbers only (counts and milliseconds; no key, name or URI).
+ *
+ * The owner's speed test v3 saw People status, Swap person and person open
+ * take up to 5-7 s while background People work ran. Each of those reads goes
+ * through the People home summary, which a face-quality backfill used to throw
+ * away after every photo it scored, so the reads rebuilt the whole-library
+ * summary over and over. These counters show, on the next run, how often the
+ * home was served from memory versus rebuilt and how long a rebuild and the
+ * visual-index counts take.
+ */
+/**
+ * PERF-PEOPLE-READS-1 (#2157): how long a People home may keep the covers it
+ * was built with while a face-quality backfill writes new scores. Membership,
+ * names, counts and hidden items still move the home at once (they change the
+ * review generation or the hidden set); only the cover choice, which a better
+ * quality score can change, waits up to this long.
+ */
+internal const val HOME_COVER_REFRESH_MS = 60_000L
+
+/**
+ * True while a held People home may still be served: no quality-only write
+ * landed since it was built ([coversStaleSinceMs] null), or the first one
+ * landed less than [HOME_COVER_REFRESH_MS] ago.
+ */
+internal fun heldHomeCoversCurrent(coversStaleSinceMs: Long?, nowMs: Long): Boolean =
+    coversStaleSinceMs == null || nowMs - coversStaleSinceMs < HOME_COVER_REFRESH_MS
+
+internal class PeopleReadStats {
+    data class Snapshot(
+        val homeServed: Long, val homeBuilt: Long, val homeBuildMaxMs: Long, val homeBuildTotalMs: Long,
+        val visualCounts: Long, val visualCountsMaxMs: Long, val visualCountsTotalMs: Long
+    ) {
+        /** One line for diagnostics, numbers and fixed words only. */
+        fun line(): String =
+            "home served $homeServed, rebuilt $homeBuilt (max $homeBuildMaxMs ms, total $homeBuildTotalMs ms); " +
+                "visual counts $visualCounts (max $visualCountsMaxMs ms, total $visualCountsTotalMs ms)"
+    }
+
+    private var homeServed = 0L
+    private var homeBuilt = 0L
+    private var homeBuildMaxMs = 0L
+    private var homeBuildTotalMs = 0L
+    private var visualCounts = 0L
+    private var visualCountsMaxMs = 0L
+    private var visualCountsTotalMs = 0L
+
+    @Synchronized fun homeServed() { homeServed++ }
+
+    @Synchronized fun homeBuilt(ms: Long) {
+        val d = ms.coerceAtLeast(0L)
+        homeBuilt++
+        homeBuildTotalMs += d
+        if (d > homeBuildMaxMs) homeBuildMaxMs = d
+    }
+
+    @Synchronized fun visualCounts(ms: Long) {
+        val d = ms.coerceAtLeast(0L)
+        visualCounts++
+        visualCountsTotalMs += d
+        if (d > visualCountsMaxMs) visualCountsMaxMs = d
+    }
+
+    @Synchronized fun snapshot(): Snapshot = Snapshot(homeServed, homeBuilt, homeBuildMaxMs, homeBuildTotalMs,
+        visualCounts, visualCountsMaxMs, visualCountsTotalMs)
+}

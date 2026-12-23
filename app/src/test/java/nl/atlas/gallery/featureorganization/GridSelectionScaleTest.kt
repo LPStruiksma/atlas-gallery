@@ -63,6 +63,20 @@ class GridSelectionScaleTest {
         assertTrue(PositionKeySet.of(0) { null }.isEmpty())
     }
 
+    /** Counts lookups instead of time or bytes, so every machine gives the same answer. */
+    @Test fun selectAllLooksUpEachPhotoAboutTwiceForConsecutiveAddresses() {
+        for (address in listOf("content://synthetic/media/", "content://media/external/images/media/10000")) {
+            val uris = Array(total) { address + (100_000 + it) }
+            var lookups = 0L
+            val set = PositionKeySet.of(total) { lookups++; uris[it] }
+            assertEquals(total, set.size)
+            assertTrue("$address: building made $lookups lookups for $total photos", lookups <= total * 2L)
+            lookups = 0
+            assertTrue(uris.all { it in set })
+            assertTrue("$address: asking made $lookups lookups for $total photos", lookups <= total * 2L)
+        }
+    }
+
     @Test fun overlaySnapshotsStayStableAfterLaterSteps() {
         val before = setOf(keys[5], keys[6], "external")
         val drag = requireNotNull(DragSelectRange.start(0, before, keyAt))

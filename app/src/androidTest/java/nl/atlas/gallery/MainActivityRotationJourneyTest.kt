@@ -15,6 +15,9 @@ import android.net.Uri
 import android.provider.MediaStore
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.performScrollTo
+import nl.atlas.gallery.testkit.awaitWindowSettled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -61,7 +64,7 @@ class MainActivityRotationJourneyTest {
     private val compose = createAndroidComposeRule<MainActivity>()
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(KeyboardRule())
-        .around(S24DisplayRule()).around(fixtures).around(compose)
+        .around(S24DisplayRule()).around(VideoAutoplayRule(on = true)).around(fixtures).around(compose)
 
     @After
     fun unfreezeRotation() {
@@ -97,6 +100,95 @@ class MainActivityRotationJourneyTest {
         }
     }
 
+
+    /** ROT-1c: the real MainActivity holds a nested Details route over its original photo. */
+    @Test fun detailsFolderPhotoKeepsItsStackThroughBothRotations() {
+        awaitTimeline()
+        val originalId = fixtures.photoIds[0]
+        val siblingId = fixtures.photoIds[1]
+        compose.tap(hasTestTag("atlas-timeline-media-${originalId}"))
+        awaitViewerPhoto()
+        val original = settledPhotoName()
+
+        compose.tap(hasTestTag("atlas-viewer-details-open"))
+        compose.awaitThat("Details sheet is open", timeoutMs = 30_000L) {
+            compose.exists(hasTestTag("atlas-viewer-details"))
+        }
+        compose.onNodeWithTag("atlas-details-open-folder").performScrollTo().performClick()
+        compose.awaitThat("folder from Details", timeoutMs = 30_000L) {
+            compose.exists(hasTestTag("atlas-details-folder-album"))
+        }
+        val inFolder = hasAnyAncestor(hasTestTag("atlas-details-folder-album"))
+        compose.awaitThat("sibling in folder", timeoutMs = 60_000L) {
+            compose.exists(hasTestTag("atlas-grid-media-${siblingId}-photo") and inFolder)
+        }
+        compose.tap(hasTestTag("atlas-grid-media-${siblingId}-photo") and inFolder)
+        compose.awaitThat("nested photo above folder", timeoutMs = 30_000L) {
+            compose.exists(hasTestTag("atlas-details-layer-photo"))
+        }
+
+        rotateTo(landscape = true)
+        compose.awaitThat("landscape retains nested photo and folder", timeoutMs = 60_000L) {
+            compose.exists(hasTestTag("atlas-details-layer-photo"))
+        }
+        rotateTo(landscape = false)
+        compose.awaitThat("portrait retains nested photo and folder", timeoutMs = 60_000L) {
+            compose.exists(hasTestTag("atlas-details-layer-photo"))
+        }
+
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        compose.awaitThat("Back reveals folder", timeoutMs = 30_000L) {
+            !compose.exists(hasTestTag("atlas-details-layer-photo")) &&
+                compose.exists(hasTestTag("atlas-details-folder-album"))
+        }
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        compose.awaitThat("Back reveals original Details", timeoutMs = 30_000L) {
+            !compose.exists(hasTestTag("atlas-details-folder-album")) &&
+                compose.exists(hasTestTag("atlas-viewer-details"))
+        }
+        assertEquals("Details is on original photo", original, settledPhotoName())
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        compose.awaitThat("Back closes Details only", timeoutMs = 30_000L) {
+            !compose.exists(hasTestTag("atlas-viewer-details")) &&
+                compose.exists(hasTestTag("atlas-viewer"))
+        }
+        assertEquals("original viewer item remains", original, settledPhotoName())
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        compose.awaitThat("Back reaches grid", timeoutMs = 30_000L) {
+            !compose.exists(hasTestTag("atlas-viewer")) &&
+                compose.exists(hasTestTag("atlas-nav-photos"))
+        }
+    }
+
+    /** A dismissed Details stack cannot spring back on another ordinary rotation. */
+    @Test fun dismissedDetailsDoNotReappearAfterRotation() {
+        awaitTimeline()
+        compose.tap(hasTestTag("atlas-timeline-media-${fixtures.photoIds[0]}"))
+        awaitViewerPhoto()
+        compose.tap(hasTestTag("atlas-viewer-details-open"))
+        compose.awaitThat("Details", timeoutMs = 30_000L) {
+            compose.exists(hasTestTag("atlas-viewer-details"))
+        }
+        compose.onNodeWithTag("atlas-details-open-day").performScrollTo().performClick()
+        compose.awaitThat("day layer", timeoutMs = 30_000L) {
+            compose.exists(hasTestTag("atlas-details-layer-day"))
+        }
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.awaitThat("day dismissed", timeoutMs = 30_000L) {
+            !compose.exists(hasTestTag("atlas-details-layer-day"))
+        }
+        rotateTo(landscape = true)
+        rotateTo(landscape = false)
+        compose.awaitThat("day stays dismissed and Details stays open", timeoutMs = 30_000L) {
+            !compose.exists(hasTestTag("atlas-details-layer-day")) &&
+                compose.exists(hasTestTag("atlas-viewer-details"))
+        }
+    }
+
     /** 3: a playing video resumes at its position and keeps playing. */
     @Test fun playingVideoKeepsItsPositionAndPlayStateThroughRotation() {
         awaitTimeline()
@@ -105,7 +197,7 @@ class MainActivityRotationJourneyTest {
             compose.exists(hasTestTag("atlas-viewer-video-player")) &&
                 compose.exists(hasTestTag("atlas-video-play-pause"))
         }
-        compose.tap(hasTestTag("atlas-video-play-pause"))
+        // VIDEO-AUTO (#1652): "Play videos automatically" (default ON) starts it; no tap.
         compose.awaitThat("video is playing and past 3 s", timeoutMs = 30_000L) {
             compose.exists(hasContentDescription("Pause video")) && (videoSeconds() ?: 0) >= 3
         }
@@ -145,7 +237,7 @@ class MainActivityRotationJourneyTest {
         compose.awaitThat("paused at about the same place ($paused s)", timeoutMs = 10_000L) {
             videoSeconds()?.let { kotlin.math.abs(it - paused) <= 1 } == true
         }
-        compose.awaitThat("and still paused", timeoutMs = 5_000L) {
+        compose.awaitThat("and still paused: the restored entry is not a new autoplay (#1652)", timeoutMs = 5_000L) {
             compose.exists(hasContentDescription("Play video"))
         }
     }
@@ -174,6 +266,112 @@ class MainActivityRotationJourneyTest {
         compose.awaitThat("portrait keeps the text and its results", timeoutMs = 60_000L) {
             compose.exists(hasTestTag("atlas-search-field") and hasText("ATLAS_ROT1")) &&
                 compose.exists(hasTestTag("atlas-search-declutter"))
+        }
+    }
+
+    /**
+     * ROT-1b (#1944): the step and the photo it started from survive both rotations, and Back
+     * reopens that photo. The steps are opened on the retained stack directly, because this
+     * fixture has no face or visual index; real results: FaceSearchRotationJourneyTest.
+     */
+    @Test fun faceChooserAndSimilarStepKeepTheirReferenceThroughBothRotations() {
+        awaitTimeline()
+        val mediaId = fixtures.photoIds[2]
+        val name = openSearchStep(mediaId, face = true)
+        rotateTo(landscape = true)
+        assertReferenceAfterRotation(mediaId, face = true)
+        rotateTo(landscape = false)
+        assertReferenceAfterRotation(mediaId, face = true)
+        backReopens(name)
+
+        openSearchStep(mediaId, face = false)
+        rotateTo(landscape = true)
+        assertReferenceAfterRotation(mediaId, face = false)
+        rotateTo(landscape = false)
+        assertReferenceAfterRotation(mediaId, face = false)
+        backReopens(name)
+    }
+
+    /** ROT-1b (#1944): a search last checked on another grant or publication does not come back. */
+    @Test fun aSearchFromAnotherGrantOrPublicationClosesOnRotation() {
+        awaitTimeline()
+        val mediaId = fixtures.photoIds[2]
+        openSearchStep(mediaId, face = true)
+        staleGate { grants, epoch -> RotationRoutes.DeclutterGate(grants.copy(videos = !grants.videos), epoch) }
+        rotateTo(landscape = true)
+        assertTrue("another grant closes face search", !currentNav().holdsSearch)
+        assertTrue(!compose.exists(hasTestTag("atlas-face-search")))
+
+        openSearchStep(mediaId, face = false)
+        staleGate { grants, epoch -> RotationRoutes.DeclutterGate(grants, epoch + 1) }
+        rotateTo(landscape = false)
+        assertTrue("another publication closes Find similar", !currentNav().holdsSearch)
+        assertTrue(!compose.exists(hasTestTag("atlas-find-similar")))
+    }
+
+    private fun onViewModel(block: (GalleryViewModel) -> Unit) =
+        compose.activityRule.scenario.onActivity { activity ->
+            block(androidx.lifecycle.ViewModelProvider(activity)[GalleryViewModel::class.java])
+        }
+
+    /** Opens a search step as the viewer does, from [id] in the whole library; returns its file name. */
+    private fun openSearchStep(id: Long, face: Boolean): String {
+        var name = ""
+        onViewModel { vm ->
+            val items = vm.publishedInventory.value.items
+            val photo = items.first { it.id == id && !it.isVideo }
+            name = photo.name
+            val origin = Same(items to photo.uri)
+            vm.editNav {
+                if (face) it.copy(faceOrigin = origin,
+                    faceStep = nl.atlas.gallery.featuresearch.face.FaceSearchStep.PickFace(
+                        photo, fromChooser = false))
+                else it.copy(similarOrigin = origin,
+                    similarStep = nl.atlas.gallery.featuresearch.visual.FindSimilarStep.Results)
+            }
+            vm.settleNav()
+        }
+        compose.awaitThat("the search step is open and its grant recorded", timeoutMs = 30_000L) {
+            var recorded = false
+            onViewModel { recorded = it.rotation.resultGate != null }
+            recorded && compose.exists(hasTestTag(if (face) "atlas-face-search" else "atlas-find-similar"))
+        }
+        return name
+    }
+
+    private fun staleGate(change: (GalleryMediaGrant, Long) -> RotationRoutes.DeclutterGate) =
+        onViewModel { vm ->
+            val gate = requireNotNull(vm.rotation.resultGate)
+            vm.rotation.resultGate = change(gate.grants, gate.epoch)
+        }
+
+    private fun currentNav(): NavPageState {
+        lateinit var state: NavPageState
+        onViewModel { state = it.navView.value.state }
+        return state
+    }
+
+    private fun assertReferenceAfterRotation(id: Long, face: Boolean) {
+        compose.awaitThat("the search step is drawn again", timeoutMs = 30_000L) {
+            compose.exists(hasTestTag(if (face) "atlas-face-search" else "atlas-find-similar"))
+        }
+        val state = currentNav()
+        assertTrue("route remains open after Activity recreation",
+            if (face) state.faceStep is nl.atlas.gallery.featuresearch.face.FaceSearchStep.PickFace
+            else state.similarStep == nl.atlas.gallery.featuresearch.visual.FindSimilarStep.Results)
+        assertTrue("the exact original photo is retained",
+            (if (face) state.faceOrigin else state.similarOrigin)
+                ?.value?.second?.endsWith("/$id") == true)
+    }
+
+    /** Back from a step reopens the photo it started from; one more Back is the grid again. */
+    private fun backReopens(name: String) {
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        awaitViewerPhoto()
+        assertEquals("Back reopens the photo the search started from", name, settledPhotoName())
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.awaitThat("Back reaches the grid", timeoutMs = 30_000L) {
+            !compose.exists(hasTestTag("atlas-viewer")) && compose.exists(hasTestTag("atlas-nav-photos"))
         }
     }
 
@@ -214,6 +412,17 @@ class MainActivityRotationJourneyTest {
         compose.awaitThat("the Photos timeline with the fixtures", timeoutMs = 60_000L) {
             compose.exists(hasTestTag("atlas-nav-photos")) &&
                 fixtures.photoIds.all { compose.exists(hasTestTag("atlas-timeline-media-$it")) }
+        }
+        // The fixture inserts publish one by one (9 publications in ~2 s on the hosted
+        // emulator). A viewer opened on a publication that is then replaced closes at
+        // the access boundary, so tap only once the catalogue has stopped republishing.
+        val vm = androidx.lifecycle.ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
+        var epoch = vm.publishedInventory.value.epoch
+        var stableSince = android.os.SystemClock.uptimeMillis()
+        compose.awaitThat("the Photos catalogue stops republishing", timeoutMs = 60_000L) {
+            val now = vm.publishedInventory.value.epoch
+            if (now != epoch) { epoch = now; stableSince = android.os.SystemClock.uptimeMillis() }
+            !vm.busy.value && android.os.SystemClock.uptimeMillis() - stableSince >= 1_500L
         }
     }
 
@@ -283,6 +492,7 @@ class MainActivityRotationJourneyTest {
                 .maxByOrNull { it.boundsInRoot.width * it.boundsInRoot.height }?.boundsInRoot
             root != null && (root.width > root.height) == landscape
         }
+        compose.awaitWindowSettled()
         compose.waitForIdle()
     }
 

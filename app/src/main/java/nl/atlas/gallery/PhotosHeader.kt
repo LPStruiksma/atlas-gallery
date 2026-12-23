@@ -13,8 +13,9 @@ import nl.atlas.gallery.featuredesign.AtlasOrderLine
  * Photos route controls for the compact header (#492). They replace the
  * former count/sort toolbar row and the "Timeline & dates" / "Original
  * proportions" chip row, which together pushed photos ~110 dp down.
- * Original proportions has no menu entry: like Samsung Gallery, you pinch out
- * past the largest grid into it and pinch back in to leave (#494).
+ * Like Samsung Gallery, you pinch out past the largest grid into Original
+ * proportions and pinch back in to leave (#494); since ONE-2 (#1210) every
+ * stop is also one tap away in the View sheet ([PicturesViewSheet]).
  */
 internal fun photosHeaderStatus(isSorting: Boolean, isFiltering: Boolean, count: Int): String =
     when {
@@ -23,21 +24,24 @@ internal fun photosHeaderStatus(isSorting: Boolean, isFiltering: Boolean, count:
         else -> "${NumberFormat.getIntegerInstance().format(count)} photos & videos"
     }
 
-/** Overflow entries; the tags are the former chip/button tags so tests and tooling still find them. */
+/**
+ * Overflow entries: actions only (One Atlas). ONE-2 (#1210) moved the former
+ * "Timeline & dates" entry into Pictures' View sheet ([PicturesViewSheet]),
+ * where its switch keeps the `atlas-timeline-toggle` tag.
+ */
 internal fun photosHeaderMenu(
-    timelineSelected: Boolean,
     canDeclutter: Boolean,
-    onToggleTimeline: () -> Unit,
     onDeclutter: () -> Unit,
     folderRename: FolderRenameAvailability = FolderRenameAvailability.Absent,
     onRenameFolder: () -> Unit = {},
     /** #1855: an empty folder made in Atlas; Rename and Delete change only Atlas's own list. */
     emptyFolder: Boolean = false,
     onRenameEmptyFolder: () -> Unit = {},
-    onDeleteEmptyFolder: () -> Unit = {}
+    onDeleteEmptyFolder: () -> Unit = {},
+    /** #1854: a physical folder whose every item may go to Android's Trash. */
+    canDeleteFolder: Boolean = false,
+    onDeleteFolder: () -> Unit = {}
 ): List<AtlasHeaderMenuItem> = buildList {
-    add(AtlasHeaderMenuItem("Timeline & dates", "atlas-timeline-toggle",
-        checked = timelineSelected, onClick = onToggleTimeline))
     if (canDeclutter) add(AtlasHeaderMenuItem("Declutter", "atlas-open-declutter",
         onClick = onDeclutter))
     // #1853: folder page only. Dimmed with one line why when the folder can't be renamed now.
@@ -48,6 +52,8 @@ internal fun photosHeaderMenu(
             "atlas-folder-rename", enabled = false, subtitle = folderRename.reason, onClick = {}))
         FolderRenameAvailability.Absent -> Unit
     }
+    if (canDeleteFolder) add(AtlasHeaderMenuItem("Delete folder", "atlas-folder-delete",
+        subtitle = "Items go to Trash", onClick = onDeleteFolder))
     if (emptyFolder) {
         add(AtlasHeaderMenuItem("Rename folder", "atlas-folder-rename", onClick = onRenameEmptyFolder))
         add(AtlasHeaderMenuItem("Delete folder", "atlas-empty-folder-delete", onClick = onDeleteEmptyFolder))
@@ -90,11 +96,13 @@ internal fun MediaSortSelection.asStandardSort(): MediaSort? =
     MediaSortKey.entries.firstOrNull { it.name.lowercase() == key }
         ?.let { MediaSort(it, direction) }
 
+/** Pictures' five keys; a screen with a key of its own puts it before these. */
+internal val standardMediaSortOptions: List<MediaSortOption> =
+    MediaSort.standardOptions.map { MediaSortOption(it, mediaSortOptionLabel(it)) }
+
 /** The order line's keys for a media grid; tags keep the former sheet's row tags. */
 internal fun mediaOrderKeys(
-    options: List<MediaSortOption> = MediaSort.standardOptions.map {
-        MediaSortOption(it, mediaSortOptionLabel(it))
-    }
+    options: List<MediaSortOption> = standardMediaSortOptions
 ): List<AtlasOrderKey> = options.map {
     AtlasOrderKey(it.key, it.label, it.direction, "atlas-media-sort-" + it.key)
 }
@@ -110,15 +118,31 @@ internal fun PhotosOrderLine(
     onSort: (MediaSort) -> Unit,
     onShuffle: () -> Unit,
     modifier: Modifier = Modifier
+) {
+    PhotosOrderLine(
+        sort = sort.asSelection(),
+        onSort = { chosen -> chosen.asStandardSort()?.let(onSort) },
+        onShuffle = onShuffle,
+        options = standardMediaSortOptions,
+        modifier = modifier
+    )
+}
+
+/** The same line for a grid that adds a key of its own to [options] (Trash's "Days left", #2139). */
+@Composable
+internal fun PhotosOrderLine(
+    sort: MediaSortSelection,
+    onSort: (MediaSortSelection) -> Unit,
+    onShuffle: () -> Unit,
+    options: List<MediaSortOption>,
+    modifier: Modifier = Modifier
 ) = AtlasOrderLine(
-    keys = mediaOrderKeys(),
-    selectedId = sort.asSelection().key,
+    keys = mediaOrderKeys(options),
+    selectedId = sort.key,
     descending = sort.direction == SortDirection.DESCENDING,
-    onSelectKey = { id ->
-        MediaSortSelection(id, sort.direction).asStandardSort()?.let(onSort)
-    },
+    onSelectKey = { id -> onSort(sort.copy(key = id)) },
     onDirection = {
-        if (sort.key == MediaSortKey.RANDOM) onShuffle()
+        if (sort.asStandardSort()?.key == MediaSortKey.RANDOM) onShuffle()
         else onSort(sort.copy(direction =
             if (sort.direction == SortDirection.DESCENDING) SortDirection.ASCENDING
             else SortDirection.DESCENDING))

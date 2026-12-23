@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -45,6 +47,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -99,9 +102,12 @@ fun FaceSearchRoute(
     onOpenPeople: () -> Unit,
     onClose: () -> Unit,
     facetPeople: List<PersonEntry> = emptyList(),
-    onSearchWholeLibrary: (() -> Unit)? = null
+    onSearchWholeLibrary: (() -> Unit)? = null,
+    /** Runs a search; the app gives one that outlives a rotation (#1944). */
+    searchScope: CoroutineScope? = null
 ) {
     val scope = rememberCoroutineScope()
+    val workScope = searchScope ?: scope
     val close by rememberUpdatedState(onClose)
     // A revoke or replaced scope must drop results on the next host change.
     LaunchedEffect(session, portVersion) {
@@ -148,7 +154,7 @@ fun FaceSearchRoute(
                     is FaceReferencePreparation.Ready -> QueryFacePickerScreen(ready.source, ready.capture,
                         onFaceChosen = { face ->
                             onStep(FaceSearchStep.Results)
-                            scope.launch { session.search(face) }
+                            workScope.launch { session.search(face) }
                         },
                         onBack = back)
                 }
@@ -165,7 +171,8 @@ fun FaceSearchRoute(
                         }
                     },
                     onOpenAlbum = onOpenAlbum, onOpenPeople = onOpenPeople, onBack = onClose,
-                    facetPeople = facetPeople, onSearchWholeLibrary = onSearchWholeLibrary)
+                    facetPeople = facetPeople, onSearchWholeLibrary = onSearchWholeLibrary,
+                    gridState = session.resultsGrid)
             }
         }
     }
@@ -282,7 +289,8 @@ fun FaceSearchResultsScreen(
     onOpenPeople: () -> Unit,
     onBack: () -> Unit,
     facetPeople: List<PersonEntry> = emptyList(),
-    onSearchWholeLibrary: (() -> Unit)? = null
+    onSearchWholeLibrary: (() -> Unit)? = null,
+    gridState: LazyGridState = rememberLazyGridState()
 ) {
     var searchText by remember { mutableStateOf("") }
     var searchFacets by remember { mutableStateOf(LocalSearchFacets()) }
@@ -328,7 +336,7 @@ fun FaceSearchResultsScreen(
             })
         when (state) {
             is FaceSearchState.Results -> ResultsGrid(state, visibleRecords, onOpen, onOpenAlbum,
-                Modifier.weight(1f))
+                gridState, Modifier.weight(1f))
             else -> Box(Modifier.weight(1f)) { StateScreen(state, onOpenPeople, onBack) }
         }
         TextButton(onClick = onBack, modifier = Modifier.testTag("atlas-face-search-back")) {
@@ -397,6 +405,7 @@ private fun ResultsGrid(
     visibleRecords: List<MediaRecord>?,
     onOpen: (List<MediaRecord>, MediaRecord) -> Unit,
     onOpenAlbum: (PersonKey, String) -> Unit,
+    gridState: LazyGridState,
     modifier: Modifier
 ) {
     if (visibleRecords == null) {
@@ -411,6 +420,7 @@ private fun ResultsGrid(
     val possible = state.possible.filter { it.record.uri in allowed }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(104.dp),
+        state = gridState,
         modifier = modifier.testTag("atlas-face-results-grid"),
         contentPadding = PaddingValues(8.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),

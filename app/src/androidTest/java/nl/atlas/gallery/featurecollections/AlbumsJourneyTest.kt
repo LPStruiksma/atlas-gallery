@@ -162,7 +162,7 @@ class AlbumsJourneyDarkTest : AlbumsJourneyBase("dark")
  * first). The app's album ledger starts empty and is removed afterwards with
  * the fixture rows.
  */
-private class AlbumFixtures : TestRule {
+internal class AlbumFixtures : TestRule {
     private val uris = mutableListOf<Uri>()
     val ids: List<Long> get() = uris.map { ContentUris.parseId(it) }
     private lateinit var context: Context

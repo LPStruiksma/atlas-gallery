@@ -5,6 +5,7 @@ import androidx.activity.compose.setContent
 import androidx.lifecycle.ViewModelProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.performTextClearance
@@ -79,6 +80,7 @@ import nl.atlas.gallery.featurepeople.identity.TapCount
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepeopleui.PersonPageTarget
+import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -91,6 +93,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import nl.atlas.gallery.testkit.KeyboardRule
 import nl.atlas.gallery.testkit.KeyboardAfter
 import nl.atlas.gallery.testkit.TestKeyboard
+import nl.atlas.gallery.testkit.advanceVirtualTime
 import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
@@ -1121,6 +1124,73 @@ class PersonPageJourneyTest {
         val ada = request!!.person!!
         compose.waitForNode(hasText("Synthetic Ada"), WAIT_MS)
         assertEquals("Synthetic Ada", store.peopleReview(epoch)!!.names[ada])
+    }
+
+    /**
+     * #2247: naming a group replaces it with a person. The store and the review snapshot change
+     * on a worker first; the page hears about it a moment later. On a slow device the page saw
+     * the group gone and closed itself. The report is held here until the page has had time to
+     * act on the change: it stays open, and then follows the person.
+     */
+    @Test fun thePageWaitsForItsOwnNamingToReportBack() {
+        val host = host()
+        drain(host, "gallery-1")
+        val epoch = host.displayEpoch("gallery-1")!!
+        val start = checkNotNull(host.reviewState(epoch)) { "no review snapshot after the scan" }
+        val group = checkNotNull(start.clusters.unknownClusters.maxByOrNull { it.members.size }) {
+            "no unknown face group after the scan: ${start.clusters.faceCount} faces"
+        }
+        val unnamed = NativePersonAlbumRequest(PersonPageTarget.Unnamed(group.id), "")
+        var request by mutableStateOf<NativePersonAlbumRequest?>(unnamed)
+        var published by mutableStateOf<PeopleHomeSummary?>(null)
+        // Starts the edit at once and holds what comes back from the worker.
+        val held = object : kotlinx.coroutines.CoroutineDispatcher() {
+            val waiting = java.util.concurrent.ConcurrentLinkedQueue<Runnable>()
+            private val started = java.util.concurrent.atomic.AtomicBoolean()
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+                if (started.compareAndSet(false, true)) block.run() else waiting += block
+            }
+            fun release() { while (true) (waiting.poll() ?: return).run() }
+        }
+        val edits = UserEditScope(held)
+        try {
+            compose.setContent {
+                if (!composing) return@setContent
+                AtlasGalleryTheme(dark = true) {
+                    CompositionLocalProvider(LocalUserEdits provides edits) {
+                        val discovery = rememberPeopleDiscoveryOf(host, "gallery-1", inventory) { it }
+                        SideEffect { published = discovery.status?.people }
+                        val opened = request
+                        if (opened != null) NativePersonAlbumRoute(host, "gallery-1", opened,
+                            discovery.status?.people, records, rememberLazyGridState(), 1L,
+                            onBack = { request = null }, onOpen = { _, _ -> },
+                            onRetarget = { request = it })
+                    }
+                }
+            }
+            compose.waitForNode(hasText("Add name"), WAIT_MS)
+            compose.tap(hasTestTag("atlas-person-name"))
+            compose.typeText(hasTestTag("atlas-person-name-field"), "Synthetic Ada")
+            compose.tap(hasTestTag("atlas-person-name-save"))
+            compose.awaitThat("the naming to be stored and its report held", WAIT_MS) {
+                store.peopleReview(epoch)!!.names.containsValue("Synthetic Ada") &&
+                    held.waiting.isNotEmpty()
+            }
+            // The page reads the same published People state: once the name is in it, the page
+            // has seen its group go, and would have closed itself.
+            compose.awaitThat("the new name on the open page's People", WAIT_MS) {
+                published?.people?.values?.any { it.name == "Synthetic Ada" } == true
+            }
+            compose.advanceVirtualTime(1_000L)
+            assertEquals("the page closed on its own naming", unnamed, request)
+            compose.runOnUiThread { held.release() }
+            compose.awaitThat("page follows the named person", WAIT_MS) { request?.person != null }
+            assertEquals("Synthetic Ada",
+                store.peopleReview(epoch)!!.names[checkNotNull(request?.person)])
+            compose.waitForNode(hasText("Synthetic Ada"), WAIT_MS)
+        } finally {
+            edits.close()
+        }
     }
 
     /**

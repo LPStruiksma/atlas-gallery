@@ -374,7 +374,11 @@ object FaceClusterer {
         private var single = arrayOfNulls<FaceEmbedding>(capacity)
         private val decoded = FloatArray(dimension)
         private val faceUnit = FloatArray(dimension)
-        private var dirs = FloatArray(capacity * dimension)
+        // A clean restore needs norms for suggestions but never compares clusters.
+        // Materialize directions only at the first scan. With 128 dimensions each
+        // new page costs at most 128 KiB without copying any existing directions.
+        private val directionPages = arrayOfNulls<FloatArray>((faces.size + PAGE_SIZE - 1) / PAGE_SIZE)
+        private var comparing = false
         private var norms = DoubleArray(capacity)
         private var members = arrayOfNulls<MutableList<NativeFaceObservationId>>(capacity)
         private var anchors = arrayOfNulls<String>(capacity)
@@ -416,6 +420,7 @@ object FaceClusterer {
         fun isPlaced(face: NativeFaceObservationId) = face in handleOf
 
         fun containsCannotLinkPair(group: List<NativeFaceObservationId>): Boolean {
+            if (cannotLink.isEmpty() || group.size < 2) return false
             val set = group.toHashSet()
             return group.any { f -> cannotLink[f]?.any { it in set } == true }
         }
@@ -432,7 +437,6 @@ object FaceClusterer {
             frames = frames.copyOf(c)
             sums = sums.copyOf(c)
             single = single.copyOf(c)
-            dirs = dirs.copyOf(c * dimension)
             norms = norms.copyOf(c)
             members = members.copyOf(c)
             anchors = anchors.copyOf(c)
@@ -481,9 +485,8 @@ object FaceClusterer {
             return h
         }
 
-        /** Refreshes the cached norm and float direction after a change. */
+        /** Refreshes the cached norm and any active direction cache after a change. */
         private fun changed(h: Int) {
-            val base = h * dimension
             val sum = sums[h]
             var s = 0.0
             if (sum != null) {
@@ -492,22 +495,32 @@ object FaceClusterer {
                 single[h]!!.unitInto(decoded)
                 for (i in 0 until dimension) { val x = decoded[i].toDouble(); s += x * x }
             }
-            val n = sqrt(s)
-            norms[h] = n
-            if (sum != null) {
-                for (i in 0 until dimension) {
-                    dirs[base + i] = if (n == 0.0) 0f else (sum[i] / n).toFloat()
-                }
-            } else {
-                for (i in 0 until dimension) {
-                    dirs[base + i] = if (n == 0.0) 0f else (decoded[i].toDouble() / n).toFloat()
-                }
-            }
+            norms[h] = sqrt(s)
+            if (comparing) writeDirection(h)
             version[h] = ++clock
             scannedAt[h] = -1
             near[h]?.clear()
             unpend(h)
             pend(h)
+        }
+
+        private fun prepareDirections() {
+            if (comparing) return
+            comparing = true
+            for (k in 0 until liveCount) writeDirection(live[k])
+        }
+
+        private fun writeDirection(h: Int) {
+            val page = h / PAGE_SIZE
+            val dirs = directionPages[page] ?: FloatArray(
+                minOf(PAGE_SIZE, faces.size - page * PAGE_SIZE) * dimension
+            ).also { directionPages[page] = it }
+            val base = (h % PAGE_SIZE) * dimension
+            val sum = sumOf(h, sumScratchA)
+            val n = norms[h]
+            for (i in 0 until dimension) {
+                dirs[base + i] = if (n == 0.0) 0f else (sum[i] / n).toFloat()
+            }
         }
 
         private fun release(h: Int) {
@@ -560,7 +573,8 @@ object FaceClusterer {
 
         /** Float cosine between [probe] and slot [o]'s unit centroid. */
         private fun approx(o: Int): Float {
-            val base = o * dimension
+            val dirs = directionPages[o / PAGE_SIZE]!!
+            val base = (o % PAGE_SIZE) * dimension
             var a0 = 0f; var a1 = 0f; var a2 = 0f; var a3 = 0f
             var i = 0
             val end4 = dimension - 3
@@ -643,6 +657,7 @@ object FaceClusterer {
         }
 
         fun place(face: FaceEmbedding, policy: ClusterPolicy) {
+            prepareDirections()
             val unit = faceUnit
             face.unitInto(unit)
             unit.copyInto(probe)
@@ -720,7 +735,8 @@ object FaceClusterer {
          * [h] since, and recorded the pair if it was near.
          */
         private fun candidates(h: Int, cut: Float): Boolean {
-            val hBase = h * dimension
+            val dirs = directionPages[h / PAGE_SIZE]!!
+            val hBase = (h % PAGE_SIZE) * dimension
             for (i in 0 until dimension) probe[i] = dirs[hBase + i]
             val since = scannedAt[h]
             if (since < 0 || since < version[h]) {
@@ -757,6 +773,8 @@ object FaceClusterer {
 
         /** Union dirty clusters with their best partner until nothing changes. */
         fun mergeDirty(policy: ClusterPolicy) {
+            if (dirty.isEmpty()) return
+            prepareDirections()
             val mergeCut = (if (policy.groupMinSize > 0) minOf(policy.mergeThreshold, policy.groupThreshold)
                 else policy.mergeThreshold) - FILTER_SLACK
             while (dirty.isNotEmpty()) {
@@ -939,6 +957,7 @@ object FaceClusterer {
      * (under 1e-4 at the 1,024-d maximum), so 1e-3 is a wide safety margin.
      */
     private const val FILTER_SLACK = 1e-3f
+    private const val PAGE_SIZE = 256
 
     private fun addInto(sum: DoubleArray, unit: FloatArray) {
         for (i in sum.indices) sum[i] += unit[i]
