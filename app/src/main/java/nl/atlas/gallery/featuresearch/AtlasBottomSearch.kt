@@ -11,6 +11,7 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -43,6 +44,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -182,9 +184,13 @@ class AtlasBottomSearchState(reopen: Boolean = false) {
         return true
     }
 
+    /** Counts how often the bar was shown ([ActiveContent]). */
+    private var openings by mutableIntStateOf(0)
+
     private fun show(entry: Entry) {
         reopening = false
         headerTyping = false
+        openings++
         field = null
         sent.clear()
         active = entry
@@ -275,9 +281,19 @@ class AtlasBottomSearchState(reopen: Boolean = false) {
         drawn = to
     }
 
+    /**
+     * The bar's content belongs to the header: another composition, which updates it while it
+     * recomposes. Compose drops such an update when the content only enters the bar in that same
+     * pass, and opening does both at once: the bar then kept the first, empty search and never
+     * said that nothing matches. Composed while it is measured, the content is in place before
+     * the header can update it. Each opening starts again, also while the last one still collapses;
+     * a header that is rebuilt hands over in place, so typing keeps its cursor.
+     */
     @Composable
     internal fun ActiveContent() {
-        drawn?.content?.invoke()
+        key(openings) {
+            BoxWithConstraints(propagateMinConstraints = true) { drawn?.content?.invoke() }
+        }
     }
 }
 
