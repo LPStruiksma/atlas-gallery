@@ -2,6 +2,7 @@ package nl.atlas.gallery.featureorganization
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -166,7 +167,9 @@ fun SamsungSelectionBottomBar(
     onTrash: (() -> Unit)?,
     onFavourite: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    moreActions: List<SelectionMoreAction> = emptyList()
+    moreActions: List<SelectionMoreAction> = emptyList(),
+    /** #1196: why Share alone is off for this selection, shown before any tap; null when it is available. */
+    shareLimit: String? = null
 ) {
     val active = enabled && count > 0
     var moreOpen by remember { mutableStateOf(false) }
@@ -228,62 +231,76 @@ fun SamsungSelectionBottomBar(
         val showFavouriteDirect = onFavourite != null && directTransfer == null
         val overflowActions = moreActions.filter { it !== listAction }
         val overflowFavourite = onFavourite != null && !showFavouriteDirect
-        Surface(
-            // The height follows the text (#2287). The Scaffold measures it, so the page's last row
-            // clears a taller pill too.
-            modifier = Modifier.width(pillWidth).heightIn(min = AtlasTabPillHeight)
-                .testTag("atlas-selection-pill"),
-            shape = PillShape,
-            color = AtlasPillColor,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            shadowElevation = if (LocalAtlasDark.current) 0.dp else 4.dp
-        ) {
-            SelectionPillActions(Modifier.padding(horizontal = 4.dp)) {
-                if (showShareDirect && onShare != null) SelectionPillAction(
-                    "Share", Icons.Outlined.Share, active, "atlas-selection-share",
-                    onShare)
-                if (showTrashDirect && onTrash != null) SelectionPillAction(
-                    "Delete", Icons.Outlined.Delete, active, "atlas-selection-trash",
-                    onTrash)
-                if (directTransfer != null) SelectionPillAction(
-                    when (directTransfer.testTag) {
-                        SELECTION_ADD_TO_ALBUM_TAG -> "Add to album"
-                        SELECTION_REMOVE_FROM_ALBUM_TAG -> "Remove"
-                        "atlas-selection-move-to-album" -> "Move"
-                        else -> "Copy"
-                    },
-                    when (directTransfer.testTag) {
-                        SELECTION_ADD_TO_ALBUM_TAG -> Icons.Outlined.LibraryAdd
-                        SELECTION_REMOVE_FROM_ALBUM_TAG -> Icons.Outlined.RemoveCircleOutline
-                        else -> Icons.Outlined.ContentCopy
-                    },
-                    active, "atlas-selection-transfer",
-                    directTransfer.onClick)
-                if (showFavouriteDirect && onFavourite != null) SelectionPillFavourite(
-                    allFavourite, active, onFavourite)
-                if (overflowActions.isNotEmpty() || overflowFavourite) {
-                    Box {
-                        SelectionPillAction(
-                            "More", Icons.Filled.MoreVert, active, "atlas-selection-more",
-                            { moreOpen = true }, Modifier.fillMaxWidth())
-                        DropdownMenu(
-                            expanded = moreOpen && active,
-                            onDismissRequest = { moreOpen = false },
-                            modifier = Modifier.testTag("atlas-selection-more-menu")
-                        ) {
-                            if (overflowFavourite) {
-                                DropdownMenuItem(
-                                    text = { Text(if (allFavourite) "Unfavourite" else "Favourite") },
-                                    onClick = { moreOpen = false; onFavourite() },
-                                    modifier = Modifier.testTag("atlas-selection-more-favourite")
-                                )
-                            }
-                            overflowActions.forEach { action ->
-                                DropdownMenuItem(
-                                    text = { Text(action.label) },
-                                    onClick = { moreOpen = false; action.onClick() },
-                                    modifier = Modifier.testTag(action.testTag)
-                                )
+        Column(horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (shareLimit != null && showShareDirect && active) Surface(
+                shape = RoundedCornerShape(SelectionResultCornerRadius),
+                color = AtlasPillColor,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                shadowElevation = if (LocalAtlasDark.current) 0.dp else 4.dp
+            ) {
+                Text(shareLimit, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    .testTag("atlas-selection-share-limit"),
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            Surface(
+                // The height follows the text (#2287). The Scaffold measures it, so the page's last row
+                // clears a taller pill too.
+                modifier = Modifier.width(pillWidth).heightIn(min = AtlasTabPillHeight)
+                    .testTag("atlas-selection-pill"),
+                shape = PillShape,
+                color = AtlasPillColor,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                shadowElevation = if (LocalAtlasDark.current) 0.dp else 4.dp
+            ) {
+                SelectionPillActions(Modifier.padding(horizontal = 4.dp)) {
+                    if (showShareDirect && onShare != null) SelectionPillAction(
+                        "Share", Icons.Outlined.Share, active && shareLimit == null, "atlas-selection-share",
+                        onShare, if (shareLimit == null) Modifier
+                            else Modifier.semantics { stateDescription = shareLimit })
+                    if (showTrashDirect && onTrash != null) SelectionPillAction(
+                        "Delete", Icons.Outlined.Delete, active, "atlas-selection-trash",
+                        onTrash)
+                    if (directTransfer != null) SelectionPillAction(
+                        when (directTransfer.testTag) {
+                            SELECTION_ADD_TO_ALBUM_TAG -> "Add to album"
+                            SELECTION_REMOVE_FROM_ALBUM_TAG -> "Remove"
+                            "atlas-selection-move-to-album" -> "Move"
+                            else -> "Copy"
+                        },
+                        when (directTransfer.testTag) {
+                            SELECTION_ADD_TO_ALBUM_TAG -> Icons.Outlined.LibraryAdd
+                            SELECTION_REMOVE_FROM_ALBUM_TAG -> Icons.Outlined.RemoveCircleOutline
+                            else -> Icons.Outlined.ContentCopy
+                        },
+                        active, "atlas-selection-transfer",
+                        directTransfer.onClick)
+                    if (showFavouriteDirect && onFavourite != null) SelectionPillFavourite(
+                        allFavourite, active, onFavourite)
+                    if (overflowActions.isNotEmpty() || overflowFavourite) {
+                        Box {
+                            SelectionPillAction(
+                                "More", Icons.Filled.MoreVert, active, "atlas-selection-more",
+                                { moreOpen = true }, Modifier.fillMaxWidth())
+                            DropdownMenu(
+                                expanded = moreOpen && active,
+                                onDismissRequest = { moreOpen = false },
+                                modifier = Modifier.testTag("atlas-selection-more-menu")
+                            ) {
+                                if (overflowFavourite) {
+                                    DropdownMenuItem(
+                                        text = { Text(if (allFavourite) "Unfavourite" else "Favourite") },
+                                        onClick = { moreOpen = false; onFavourite() },
+                                        modifier = Modifier.testTag("atlas-selection-more-favourite")
+                                    )
+                                }
+                                overflowActions.forEach { action ->
+                                    DropdownMenuItem(
+                                        text = { Text(action.label) },
+                                        onClick = { moreOpen = false; action.onClick() },
+                                        modifier = Modifier.testTag(action.testTag)
+                                    )
+                                }
                             }
                         }
                     }

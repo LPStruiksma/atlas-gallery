@@ -16,6 +16,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -78,6 +80,8 @@ class SelectionPillTextSizeJvmTest {
     private var fontScale by mutableStateOf(1f)
     private var dark by mutableStateOf(false)
     private var actions by mutableStateOf(Actions.ADD)
+    /** #1196: more is selected than can be shared at once. */
+    private var limit by mutableStateOf(BatchShareLimit.NONE)
     private var opened: Long? = null
     private val photos = List(60) { i ->
         MediaRecord(i.toLong(), "content://atlas.test/2287/$i", "Still $i", "DCIM/ATLAS-TEST/", 1_000L + i,
@@ -91,7 +95,8 @@ class SelectionPillTextSizeJvmTest {
                 AtlasGalleryTheme(dark = dark) {
                     Scaffold(bottomBar = {
                         SamsungSelectionBottomBar(3, enabled = true, allFavourite = actions == Actions.UNFAVOURITE,
-                            onShare = {}, onTrash = {}, onFavourite = {}, moreActions = actions.more)
+                            onShare = {}, onTrash = {}, onFavourite = {}, moreActions = actions.more,
+                            shareLimit = batchShareLimitText(limit))
                     }) { insets ->
                         CompositionLocalProvider(LocalAtlasBottomChrome provides insets.calculateBottomPadding(),
                             LocalGalleryPublicationEpoch provides 2287L) {
@@ -190,7 +195,7 @@ class SelectionPillTextSizeJvmTest {
         repeat(3) { compose.onNodeWithTag(GRID).performTouchInput { swipeUp() } }
         compose.waitForIdle()
         val last = bounds(LAST)
-        val pill = bounds("atlas-selection-pill")
+        val pill = bounds(if (limit == BatchShareLimit.NONE) "atlas-selection-pill" else SHARE_LIMIT)
         assertTrue("$at: the last photo $last clears the pill $pill", last.bottom <= pill.top + 0.5f)
         opened = null
         compose.onNodeWithTag(LAST).performTouchInput { down(Offset(width / 2f, height - 4f)); up() }
@@ -216,6 +221,34 @@ class SelectionPillTextSizeJvmTest {
             assertLastRowClears("landscape, text $scale")
         }
     }
+
+    /** #1196: the line that says why Share is off stands whole above the pill, whose labels stay whole too. */
+    private fun shareLimitStandsAboveThePill(at: String) {
+        show()
+        for (scale in listOf(1f, 1.3f, 2f)) for (reached in listOf(BatchShareLimit.COUNT, BatchShareLimit.SIZE)) {
+            compose.runOnIdle { fontScale = scale; limit = reached }
+            compose.waitForIdle()
+            val now = "$at, text $scale, $reached"
+            assertWholeLabels(now)
+            val line = bounds(SHARE_LIMIT)
+            val laidOut = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithTag(SHARE_LIMIT).fetchSemanticsNode()
+                .config[SemanticsActions.GetTextLayoutResult].action!!(laidOut)
+            assertFalse("$now: the line is cut off", laidOut.single().didOverflowHeight ||
+                laidOut.single().size.height > line.height + 1f)
+            assertTrue("$now: the line $line is above the pill", line.bottom < bounds("atlas-selection-pill").top)
+            assertTrue("$now: the line $line is on the screen", line.top >= 0f && line.left >= 0f &&
+                line.right <= compose.onRoot().fetchSemanticsNode().boundsInRoot.right)
+            compose.onNodeWithTag("atlas-selection-share").assertIsNotEnabled()
+            compose.onNodeWithTag("atlas-selection-trash").assertIsEnabled()
+            assertLastRowClears(now)
+        }
+    }
+
+    @Test fun theShareLimitAndEveryLabelAreWhole() = shareLimitStandsAboveThePill("portrait")
+
+    @Test @Config(sdk = [35], qualifiers = LANDSCAPE)
+    fun theShareLimitAndEveryLabelAreWholeInLandscape() = shareLimitStandsAboveThePill("landscape")
 
     @Test fun theRoomIsSharedEvenlyUntilAWordNeedsMore() {
         assertEquals(listOf(82, 82, 82, 82), pillActionWidths(328, listOf(60, 48, 82, 48)))
@@ -253,6 +286,10 @@ class SelectionPillTextSizeJvmTest {
         compose.waitForIdle()
         assertLastRowClears("the frame")
         frame("pill-2287-last-row-font200")
+        compose.runOnIdle { limit = BatchShareLimit.COUNT }
+        frame("pill-2287-share-limit-font200")
+        compose.runOnIdle { dark = true }
+        frame("pill-2287-share-limit-dark-font200")
     }
 
     @Test @Config(sdk = [35], qualifiers = LANDSCAPE)
@@ -261,11 +298,14 @@ class SelectionPillTextSizeJvmTest {
         frame("pill-2287-landscape")
         compose.runOnIdle { fontScale = 2f }
         frame("pill-2287-landscape-font200")
+        compose.runOnIdle { limit = BatchShareLimit.COUNT }
+        frame("pill-2287-share-limit-landscape-font200")
     }
 
     private companion object {
         const val GRID = "atlas-feature-grid"
         const val LAST = "atlas-grid-media-59-photo"
+        const val SHARE_LIMIT = "atlas-selection-share-limit"
         const val LANDSCAPE = "w780dp-h360dp-land-480dpi"
         val COPY = SelectionMoreAction("Copy to folder", "atlas-selection-copy-to-album") {}
     }
