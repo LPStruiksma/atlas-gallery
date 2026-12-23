@@ -82,6 +82,7 @@ class RandomViewerScrubJourneyTest {
         val startId = records.first { it.name == expected[startIndex] }.id
         compose.onNode(tileOf(startId)).performClick()
         waitFor(hasTestTag("atlas-photo-counter"))
+        compose.showViewerFullScreen()
         compose.waitForIdle()
         assertEquals("viewer opens on the tapped photo", startIndex, selectedIndex())
         assertViewer("viewer opened", expected)
@@ -118,6 +119,7 @@ class RandomViewerScrubJourneyTest {
         saveUiEvidence("random-400-album-after-viewer.png")
         compose.onNode(tileOf(startId)).performClick()
         waitFor(hasTestTag("atlas-photo-counter"))
+        compose.showViewerFullScreen()
         compose.waitForIdle()
         assertEquals("reopened photo keeps its Random position", startIndex, selectedIndex())
         assertViewer("viewer reopened", expected)

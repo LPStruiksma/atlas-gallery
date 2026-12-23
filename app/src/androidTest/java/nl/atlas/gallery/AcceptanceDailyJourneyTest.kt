@@ -84,7 +84,7 @@ class AcceptanceDailyJourneyTest : AcceptanceJourney() {
             compose.awaitThat("the viewer counter", 20_000L) { compose.exists(counter) }
             compose.awaitWindowSettled()
             opened = viewerIndex()
-            compose.onNodeWithTag("atlas-main-pager").performTouchInput { swipeLeft() }
+            compose.swipeViewerPhoto()
             compose.awaitThat("the viewer to move to the next photo", 10_000L) {
                 viewerIndex() == opened + 1
             }
@@ -92,6 +92,7 @@ class AcceptanceDailyJourneyTest : AcceptanceJourney() {
         step(4, "Pinch to zoom the photo") {
             // The zoom pose is a test-only probe the real app does not publish, so the
             // observable is the viewer's own rule: a zoomed photo pans instead of paging.
+            compose.showViewerFullScreen()
             val before = viewerIndex()
             compose.onNodeWithTag("atlas-main-pager").performTouchInput {
                 pinch(center - Offset(40f, 0f), center - Offset(240f, 0f),
