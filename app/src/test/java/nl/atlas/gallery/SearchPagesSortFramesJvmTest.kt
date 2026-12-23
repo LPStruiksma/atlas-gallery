@@ -59,7 +59,7 @@ internal class SearchPagesSortFramesJvmTest : SortedPagesDriver() {
         openFromDetails("atlas-details-in-album-name", "atlas-details-list-album", opened = true)
         waitFor("the album") { ids(LIST).isNotEmpty() }
         frame("list-newest-$look")
-        back(); back(); back(); back()
+        back(); back(); back() // the album, the photo with its details, the search
 
         // The whole library.
         openSearch()
