@@ -12,6 +12,7 @@ import java.util.concurrent.RejectedExecutionException
 import nl.atlas.gallery.featureface.AsyncFaceLocator
 import nl.atlas.gallery.featureface.FaceDispatchNotStarted
 import nl.atlas.gallery.featureface.FacePixelBounds
+import nl.atlas.gallery.LazyStoreAdmission
 
 /**
  * On-device YuNet face detector on ONNX Runtime (CPU only, no NNAPI, no network).
@@ -22,11 +23,14 @@ import nl.atlas.gallery.featureface.FacePixelBounds
  * [asyncLocator], which satisfies P's [AsyncFaceLocator] contract.
  */
 class OnnxFaceDetector private constructor(
-    private val env: OrtEnvironment,
-    private val session: OrtSession,
-    private val options: OrtSession.SessionOptions,
+    private val runtime: LazyStoreAdmission<Runtime>,
     private val scoreThreshold: Float
 ) : Closeable {
+    private data class Runtime(
+        val env: OrtEnvironment,
+        val session: OrtSession,
+        val options: OrtSession.SessionOptions
+    )
     private val lock = Any()
     private var closed = false
     private val input = FloatArray(3 * YuNetModel.INPUT_SIZE * YuNetModel.INPUT_SIZE)
@@ -76,9 +80,10 @@ class OnnxFaceDetector private constructor(
         }, timeoutMillis = timeoutMillis)
 
     private fun run(pixels: FloatArray): Map<String, FloatArray> {
+        val runtime = runtime.get()
         val shape = longArrayOf(1, 3, YuNetModel.INPUT_SIZE.toLong(), YuNetModel.INPUT_SIZE.toLong())
-        OnnxTensor.createTensor(env, FloatBuffer.wrap(pixels), shape).use { tensor ->
-            session.run(mapOf(YuNetModel.INPUT_NAME to tensor)).use { result ->
+        OnnxTensor.createTensor(runtime.env, FloatBuffer.wrap(pixels), shape).use { tensor ->
+            runtime.session.run(mapOf(YuNetModel.INPUT_NAME to tensor)).use { result ->
                 return YuNetModel.outputNames().associateWith { name ->
                     val value = result.get(name).orElseThrow { IllegalStateException("YuNet output $name missing") }
                     val buffer = (value as OnnxTensor).floatBuffer
@@ -91,19 +96,22 @@ class OnnxFaceDetector private constructor(
     override fun close() = synchronized(lock) {
         if (!closed) {
             closed = true
-            try { session.close() } finally { options.close() }
+            runtime.getIfStarted()?.let { opened ->
+                try { opened.session.close() } finally { opened.options.close() }
+            }
         }
     }
 
     companion object {
-        /** Reads, verifies and loads the bundled model. Throws [FaceModelIntegrityFailure] on a pin mismatch. */
+        /** Reads and verifies the bundled model on the runtime worker at first inference. */
         fun fromAssets(
             assets: AssetManager,
             scoreThreshold: Float = YuNetModel.DEFAULT_SCORE_THRESHOLD,
             intraOpThreads: Int = FaceOnnxThreads.intraOp
         ): OnnxFaceDetector {
-            val bytes = assets.open(YuNetModel.ASSET_PATH).use { it.readBytes() }
-            return fromModelBytes(bytes, scoreThreshold, intraOpThreads)
+            return fromPinnedModel(scoreThreshold, intraOpThreads) {
+                YuNetModel.requirePinned(assets.open(YuNetModel.ASSET_PATH).use { it.readBytes() })
+            }
         }
 
         fun fromModelBytes(
@@ -111,21 +119,31 @@ class OnnxFaceDetector private constructor(
             scoreThreshold: Float = YuNetModel.DEFAULT_SCORE_THRESHOLD,
             intraOpThreads: Int = FaceOnnxThreads.intraOp
         ): OnnxFaceDetector {
+            val snapshot = YuNetModel.requirePinned(bytes.copyOf())
+            return fromPinnedModel(scoreThreshold, intraOpThreads) { snapshot }
+        }
+
+        private fun fromPinnedModel(
+            scoreThreshold: Float, intraOpThreads: Int, load: () -> ByteArray
+        ): OnnxFaceDetector {
             require(scoreThreshold in 0f..1f)
             require(intraOpThreads in 1..8)
-            YuNetModel.requirePinned(bytes)
-            val env = OrtEnvironment.getEnvironment()
-            val options = OrtSession.SessionOptions().apply { setIntraOpNumThreads(intraOpThreads) }
-            val session = try { env.createSession(bytes, options) }
-                catch (error: Throwable) { options.close(); throw error }
-            try {
-                check(session.inputNames == setOf(YuNetModel.INPUT_NAME)) { "Unexpected YuNet inputs ${session.inputNames}" }
-                check(session.outputNames.containsAll(YuNetModel.outputNames())) { "Unexpected YuNet outputs ${session.outputNames}" }
-            } catch (error: Throwable) {
-                try { session.close() } finally { options.close() }
-                throw error
+            val runtime = LazyStoreAdmission {
+                val bytes = load()
+                val env = OrtEnvironment.getEnvironment()
+                val options = OrtSession.SessionOptions().apply { setIntraOpNumThreads(intraOpThreads) }
+                val session = try { env.createSession(bytes, options) }
+                    catch (error: Throwable) { options.close(); throw error }
+                try {
+                    check(session.inputNames == setOf(YuNetModel.INPUT_NAME)) { "Unexpected YuNet inputs ${session.inputNames}" }
+                    check(session.outputNames.containsAll(YuNetModel.outputNames())) { "Unexpected YuNet outputs ${session.outputNames}" }
+                    Runtime(env, session, options)
+                } catch (error: Throwable) {
+                    try { session.close() } finally { options.close() }
+                    throw error
+                }
             }
-            return OnnxFaceDetector(env, session, options, scoreThreshold)
+            return OnnxFaceDetector(runtime, scoreThreshold)
         }
     }
 }

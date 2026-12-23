@@ -11,6 +11,7 @@ import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featureface.FaceQuality
 import nl.atlas.gallery.featureface.FaceQualityScorer
 import nl.atlas.gallery.featurepeople.cluster.FaceEmbedding
+import nl.atlas.gallery.LazyStoreAdmission
 
 /**
  * One on-device SFace embedding: 128 floats, L2-normalised, tagged with the embedder version.
@@ -45,10 +46,13 @@ class SFaceEmbedding(vector: FloatArray, val embedderVersion: String) {
  * vectors stay in the process; persisting them on the device is the caller's job.
  */
 class OnnxFaceEmbedder private constructor(
-    private val env: OrtEnvironment,
-    private val session: OrtSession,
-    private val options: OrtSession.SessionOptions
+    private val runtime: LazyStoreAdmission<Runtime>
 ) : Closeable {
+    private data class Runtime(
+        val env: OrtEnvironment,
+        val session: OrtSession,
+        val options: OrtSession.SessionOptions
+    )
     private val lock = Any()
     private var closed = false
     private val input = FloatArray(3 * SFaceModel.INPUT_SIZE * SFaceModel.INPUT_SIZE)
@@ -111,9 +115,10 @@ class OnnxFaceEmbedder private constructor(
         }
 
     private fun run(pixels: FloatArray): FloatArray {
+        val runtime = runtime.get()
         val size = SFaceModel.INPUT_SIZE.toLong()
-        OnnxTensor.createTensor(env, FloatBuffer.wrap(pixels), longArrayOf(1, 3, size, size)).use { tensor ->
-            session.run(mapOf(SFaceModel.INPUT_NAME to tensor)).use { result ->
+        OnnxTensor.createTensor(runtime.env, FloatBuffer.wrap(pixels), longArrayOf(1, 3, size, size)).use { tensor ->
+            runtime.session.run(mapOf(SFaceModel.INPUT_NAME to tensor)).use { result ->
                 val value = result.get(SFaceModel.OUTPUT_NAME)
                     .orElseThrow { IllegalStateException("SFace output ${SFaceModel.OUTPUT_NAME} missing") }
                 val buffer = (value as OnnxTensor).floatBuffer
@@ -125,41 +130,54 @@ class OnnxFaceEmbedder private constructor(
     override fun close() = synchronized(lock) {
         if (!closed) {
             closed = true
-            try { session.close() } finally { options.close() }
+            runtime.getIfStarted()?.let { opened ->
+                try { opened.session.close() } finally { opened.options.close() }
+            }
         }
     }
 
     companion object {
-        /** Reads, verifies and loads the bundled model. Throws [FaceModelIntegrityFailure] on a pin mismatch. */
+        /** Reads and verifies the bundled model on the runtime worker at first inference. */
         fun fromAssets(
             assets: AssetManager, intraOpThreads: Int = FaceOnnxThreads.intraOp
         ): OnnxFaceEmbedder {
-            val bytes = assets.open(SFaceModel.ASSET_PATH).use { it.readBytes() }
-            return fromModelBytes(bytes, intraOpThreads)
+            return fromPinnedModel(intraOpThreads) {
+                SFaceModel.requirePinned(assets.open(SFaceModel.ASSET_PATH).use { it.readBytes() })
+            }
         }
 
         fun fromModelBytes(
             bytes: ByteArray, intraOpThreads: Int = FaceOnnxThreads.intraOp
         ): OnnxFaceEmbedder {
+            val snapshot = SFaceModel.requirePinned(bytes.copyOf())
+            return fromPinnedModel(intraOpThreads) { snapshot }
+        }
+
+        private fun fromPinnedModel(
+            intraOpThreads: Int, load: () -> ByteArray
+        ): OnnxFaceEmbedder {
             require(intraOpThreads in 1..8)
-            SFaceModel.requirePinned(bytes)
-            val env = OrtEnvironment.getEnvironment()
-            val options = OrtSession.SessionOptions().apply {
-                setIntraOpNumThreads(intraOpThreads)
-                // The 2021dec export lists its weights as graph inputs; ORT warns once per
-                // initializer. Errors only, so the log stays readable.
-                setSessionLogLevel(ai.onnxruntime.OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR)
+            val runtime = LazyStoreAdmission {
+                val bytes = load()
+                val env = OrtEnvironment.getEnvironment()
+                val options = OrtSession.SessionOptions().apply {
+                    setIntraOpNumThreads(intraOpThreads)
+                    // The 2021dec export lists its weights as graph inputs; ORT warns once per
+                    // initializer. Errors only, so the log stays readable.
+                    setSessionLogLevel(ai.onnxruntime.OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR)
+                }
+                val session = try { env.createSession(bytes, options) }
+                    catch (error: Throwable) { options.close(); throw error }
+                try {
+                    check(session.inputNames == setOf(SFaceModel.INPUT_NAME)) { "Unexpected SFace inputs ${session.inputNames}" }
+                    check(SFaceModel.OUTPUT_NAME in session.outputNames) { "Unexpected SFace outputs ${session.outputNames}" }
+                    Runtime(env, session, options)
+                } catch (error: Throwable) {
+                    try { session.close() } finally { options.close() }
+                    throw error
+                }
             }
-            val session = try { env.createSession(bytes, options) }
-                catch (error: Throwable) { options.close(); throw error }
-            try {
-                check(session.inputNames == setOf(SFaceModel.INPUT_NAME)) { "Unexpected SFace inputs ${session.inputNames}" }
-                check(SFaceModel.OUTPUT_NAME in session.outputNames) { "Unexpected SFace outputs ${session.outputNames}" }
-            } catch (error: Throwable) {
-                try { session.close() } finally { options.close() }
-                throw error
-            }
-            return OnnxFaceEmbedder(env, session, options)
+            return OnnxFaceEmbedder(runtime)
         }
     }
 }
