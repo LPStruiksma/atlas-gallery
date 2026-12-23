@@ -155,6 +155,7 @@ import nl.atlas.gallery.featurepeopleui.peopleReviewRefusal
 import nl.atlas.gallery.featurepeopleui.REVIEW_LOG_TAG
 import nl.atlas.gallery.featurepeopleui.ReviewReferenceKey
 import nl.atlas.gallery.featurepeopleui.applyCurrentPeopleReviewCommand
+import nl.atlas.gallery.featurepeopleui.prepareSplit
 import nl.atlas.gallery.featurepeopleui.presentNativeFaceScan
 import nl.atlas.gallery.featurepeopleui.reviewRefusedLine
 import nl.atlas.gallery.featurepeopleui.reviewTally
@@ -171,6 +172,7 @@ import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.featurepersistence.IndexedFacePageCursor
 import nl.atlas.gallery.featurepersistence.IndexedMedia
 import nl.atlas.gallery.featurepersistence.PublishedPeopleCounts
+import nl.atlas.gallery.featurepeople.splitcommit.SplitCommitResult
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceFailure
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceGraph
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceResult
@@ -2786,8 +2788,7 @@ internal class PeopleDiscoveryHost(
 
     private fun commitReview(command: PeopleClusterReviewCommand): PeopleReviewOutcome {
         val epoch = command.expectedState.permissionEpoch
-        if (!scopeCurrent(epoch)) return PeopleReviewOutcome.Refused(
-            "SCOPE_REPLACED", "People permission or repository scope is no longer current")
+        scopeRefusal(epoch)?.let { return it.also { refused -> logSplit(command, refused) } }
         val result = synchronized(reviewLock) {
             val live = liveReview?.takeIf { it.state === command.expectedState }
                 ?: return@synchronized PeopleReviewOutcome.Refused(
@@ -2797,15 +2798,15 @@ internal class PeopleDiscoveryHost(
                     Log.e("PeopleDiscoveryHost", "People review reducer failed", error)
                     return@synchronized PeopleReviewOutcome.Refused(
                         "REDUCER_EXCEPTION", error.toString(), error)
-                } ?: return@synchronized PeopleReviewOutcome.Refused(
-                    "INVALID_ACTION", "Review reducer refused " +
-                        command.action.javaClass.name + " at " + live.storeGeneration)
+                } ?: return@synchronized reducerRefusal(command, live)
             val originalTally = reviewTally(live.state, command.action)
             val delta = PeopleUndoJournal.capture(live.state, next, command.action)
             val pending = delta?.let {
                 PendingPeopleUndo(UUID.randomUUID().toString(),
                     command.action.javaClass.simpleName, it, originalTally)
             }
+            // Planning a large split takes a while; access may be gone by now.
+            scopeRefusal(epoch)?.let { return@synchronized it }
             val generation = try {
                 store.commitPeopleReview(epoch, live.storeGeneration, next.clusters,
                     next.names, next.hidden, originalTally, pendingUndo = pending)
@@ -2815,10 +2816,13 @@ internal class PeopleDiscoveryHost(
                     "COMMIT_EXCEPTION", error.toString(), error)
             }
             if (generation == null) {
+                val now = try { store.peopleReviewGeneration(epoch) ?: "nothing readable in this epoch" }
+                    catch (error: SQLException) { error.toString() }
                 liveReview = null
                 liveHome = null
                 PeopleReviewOutcome.Refused("COMMIT_STALE",
-                    "Store rejected changed People epoch, model, publication or review generation")
+                    "Store rejected changed People epoch, model, publication or review generation: " +
+                        "expected ${live.storeGeneration}, the store has $now")
             } else {
                 // #2193: a restage may start before anything reads the review again. Its
                 // kept snapshot must already hold this change, or a person named a moment
@@ -2831,8 +2835,45 @@ internal class PeopleDiscoveryHost(
                     pending?.let { PeopleUndoToken(epoch, generation, it.id) })
             }
         }
+        logSplit(command, result)
         changed()
         return result
+    }
+
+    /** Null while [scopeCurrent]; otherwise the refusal with the part that is missing. */
+    private fun scopeRefusal(epoch: String): PeopleReviewOutcome.Refused? {
+        val missing = when {
+            !photoGrantCurrent() -> "photo access is not granted now"
+            !synchronized(lock) { optedIn } -> "People is turned off"
+            liveEpoch != epoch -> "another photo list replaced the one this was decided on"
+            else -> return null
+        }
+        return PeopleReviewOutcome.Refused("SCOPE_REPLACED",
+            "People permission or repository scope is no longer current: $missing")
+    }
+
+    /** A refused split names its own reason; other actions have none to give (#233). */
+    private fun reducerRefusal(
+        command: PeopleClusterReviewCommand, live: LiveReview
+    ): PeopleReviewOutcome.Refused {
+        val split = (command.action as? PeopleReviewAction.AcceptSplit)
+            ?.let { prepareSplit(live.state, it) }
+        return if (split is SplitCommitResult.Refused) PeopleReviewOutcome.Refused(split.code, split.detail)
+            else PeopleReviewOutcome.Refused("INVALID_ACTION", "Review reducer refused " +
+                command.action.javaClass.name + " at " + live.storeGeneration)
+    }
+
+    /** #233: one line per accepted or refused split: codes, counts and generations only. */
+    private fun logSplit(command: PeopleClusterReviewCommand, outcome: PeopleReviewOutcome) {
+        val action = command.action as? PeopleReviewAction.AcceptSplit ?: return
+        val shape = "groups=${action.approval.groups.map { it.members.size }} " +
+            "unsure=${action.approval.unsure.size} named=${action.approval.sourcePerson != null}"
+        when (outcome) {
+            is PeopleReviewOutcome.Accepted -> Log.i("ATLAS_SPLIT_COMMIT",
+                "accepted $shape generation=${outcome.generation} undo=${outcome.undo != null}")
+            is PeopleReviewOutcome.Refused -> Log.w("ATLAS_SPLIT_COMMIT",
+                "refused $shape code=${outcome.code} detail=${outcome.detail}", outcome.error)
+        }
     }
 
     /**
@@ -2882,7 +2923,7 @@ internal class PeopleDiscoveryHost(
             val generation = try {
                 store.commitPeopleReview(token.epoch, live.storeGeneration,
                     restored.clusters, restored.names, restored.hidden, tally,
-                    requiredUndoId = token.id)
+                    requiredUndoId = token.id, restoredCovers = saved.delta.covers)
             } catch (error: Exception) {
                 Log.e("PeopleDiscoveryHost", "People Undo commit failed", error)
                 return@synchronized PeopleReviewOutcome.Refused(

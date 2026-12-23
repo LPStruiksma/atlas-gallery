@@ -4,6 +4,8 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.EOFException
+import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterer
 import nl.atlas.gallery.featurepeople.cluster.MixedGroupMarks
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
@@ -17,10 +19,14 @@ data class PeopleUndoToken(val epoch: String, val generation: String, val id: St
 /** A changed key records both its prior and committed values; null means absent. */
 data class PeopleUndoMapDelta(
     val before: Map<String, String?>, val after: Map<String, String?>
-)
+) {
+    companion object { val NONE = PeopleUndoMapDelta(emptyMap(), emptyMap()) }
+}
 data class PeopleUndoSetDelta<T>(
     val removed: Set<T>, val added: Set<T>
-)
+) {
+    val empty: Boolean get() = removed.isEmpty() && added.isEmpty()
+}
 
 /**
  * The metadata that CHANGED in a single committed People review operation.
@@ -33,8 +39,32 @@ data class PeopleUndoDelta(
     val sameUnknown: PeopleUndoSetDelta<Pair<String, String>>,
     val mixedGroups: PeopleUndoSetDelta<Pair<String, String>>,
     val names: PeopleUndoMapDelta,
-    val hidden: PeopleUndoSetDelta<String>
-)
+    val hidden: PeopleUndoSetDelta<String>,
+    /** SPLIT-2A (#233): where an accepted split left faces nobody confirmed. */
+    val placed: PeopleUndoMapDelta = PeopleUndoMapDelta.NONE,
+    /**
+     * SPLIT-2A (#233): the group anchor of each face whose group changed, for
+     * a split or a change to what a split left. Grouping again from the facts
+     * would not give those groups back. Empty with [groupsRecorded]: no group
+     * changed, so they stay as they are.
+     */
+    val groups: PeopleUndoMapDelta = PeopleUndoMapDelta.NONE,
+    /** Person key to the chosen cover face that this write dropped (COVER-3). */
+    val covers: Map<String, String> = emptyMap(),
+    /** SPLIT-2A (#233): which of the [cannotLink] facts an accepted split wrote itself. */
+    val splitApart: PeopleUndoSetDelta<Pair<String, String>> = PeopleUndoSetDelta(emptySet(), emptySet())
+) {
+    /**
+     * Whether [PeopleUndoJournal.capture] looked at the groups: it does for a
+     * change to what a split left, also when that moves no face to another
+     * group. [covers] say nothing about it: any change can drop a cover.
+     */
+    internal val groupsRecorded: Boolean get() = placed.before.isNotEmpty() ||
+        groups.before.isNotEmpty() || !splitApart.empty
+
+    /** Only a journal that holds these needs the second format. */
+    internal val extended: Boolean get() = groupsRecorded || covers.isNotEmpty()
+}
 
 /**
  * Pure half of the durable inverse. The SQLite writer stores this delta with
@@ -46,9 +76,18 @@ object PeopleUndoJournal {
     fun supported(action: PeopleReviewAction): Boolean = when (action) {
         is PeopleReviewAction.SplitPerson, is PeopleReviewAction.UnassignFace,
         is PeopleReviewAction.SetPersonHidden, is PeopleReviewAction.NameCluster,
-        is PeopleReviewAction.RenamePerson -> true
+        is PeopleReviewAction.RenamePerson, is PeopleReviewAction.AcceptSplit -> true
         else -> false // No misleading Undo for a mutation without a proved inverse.
     }
+
+    /**
+     * SPLIT-2A (#233): giving faces to a person has a proved inverse only when
+     * it changes what an accepted split left, for then [capture] records the
+     * exact groups as well. A plain one stays without an Undo.
+     */
+    private fun supportedAfterSplit(action: PeopleReviewAction): Boolean =
+        action is PeopleReviewAction.AssignCluster || action is PeopleReviewAction.MergePeople ||
+            action is PeopleReviewAction.ReassignFace
 
     private fun mapChange(before: Map<String, String>, after: Map<String, String>): PeopleUndoMapDelta {
         val changed = (before.keys + after.keys).filterTo(LinkedHashSet()) { before[it] != after[it] }
@@ -63,9 +102,18 @@ object PeopleUndoJournal {
         before: PeopleClusterReviewState, after: PeopleClusterReviewState,
         action: PeopleReviewAction
     ): PeopleUndoDelta? {
-        if (!supported(action) || before.permissionEpoch != after.permissionEpoch) return null
+        val old = before.clusters.reviews
+        val new = after.clusters.reviews
+        val splitChanged = old.placed != new.placed || old.unsure != new.unsure ||
+            old.splitApart != new.splitApart
+        if (!supported(action) && !(splitChanged && supportedAfterSplit(action)) ||
+            before.permissionEpoch != after.permissionEpoch) return null
         val a = PeopleReviewRecords.rows(before.clusters.reviews)
         val b = PeopleReviewRecords.rows(after.clusters.reviews)
+        val groups = if (action is PeopleReviewAction.AcceptSplit || splitChanged)
+            mapChange(ClusterPublication.membership(before.clusters),
+                ClusterPublication.membership(after.clusters))
+            else PeopleUndoMapDelta.NONE
         return PeopleUndoDelta(
             mapChange(a.confirmed, b.confirmed),
             setChange(a.cannotLink, b.cannotLink),
@@ -75,7 +123,8 @@ object PeopleUndoJournal {
             mapChange(before.names.mapKeys { it.key.value },
                 after.names.mapKeys { it.key.value }),
             setChange(before.hidden.mapTo(HashSet()) { it.value },
-                after.hidden.mapTo(HashSet()) { it.value })
+                after.hidden.mapTo(HashSet()) { it.value }),
+            mapChange(a.placed, b.placed), groups, splitApart = setChange(a.splitApart, b.splitApart)
         )
     }
 
@@ -106,10 +155,23 @@ object PeopleUndoJournal {
             ?: return null
         val hidden = restoreSet(current.hidden.mapTo(HashSet()) { it.value }, delta.hidden)
             ?: return null
-        val restoredRows = PeopleReviewRecords.Rows(confirmed, cannotLink, rejected, same, mixed)
+        val placed = restoreMap(rows.placed, delta.placed) ?: return null
+        val splitApart = restoreSet(rows.splitApart, delta.splitApart) ?: return null
+        val restoredRows = PeopleReviewRecords.Rows(confirmed, cannotLink, rejected, same, mixed, placed,
+            splitApart)
         val restoredFacts = PeopleReviewRecords.facts(restoredRows)
         val priorFacts = current.clusters.reviews
         val clusters = when {
+            delta.groupsRecorded -> {
+                val members = restoreMap(ClusterPublication.membership(current.clusters), delta.groups)
+                    ?: return null
+                // The recorded groups with the recorded facts, "not one person"
+                // marks included: nothing is grouped or carried again.
+                FaceClusterer.restore(current.clusters.modelVersion, current.clusters.policy,
+                    current.clusters.faces.values,
+                    members.entries.groupBy({ it.value }, { NativeFaceObservationId(it.key) }).values,
+                    restoredFacts)
+            }
             restoredFacts == priorFacts -> current.clusters
             restoredFacts.copy(mixedGroups = priorFacts.mixedGroups) == priorFacts ->
                 current.clusters.withOnlyMixedGroupsChanged(restoredFacts)
@@ -123,10 +185,16 @@ object PeopleUndoJournal {
         return restored
     }
 
-    /** Versioned binary metadata journal; DataInputStream works in Android and JVM tests. */
+    /**
+     * Versioned binary metadata journal; DataInputStream works in Android and
+     * JVM tests. Version 2 is version 1 followed by [PeopleUndoDelta.placed],
+     * [PeopleUndoDelta.groups], [PeopleUndoDelta.covers] and
+     * [PeopleUndoDelta.splitApart]. A delta without those is still written as
+     * version 1, which an older build can read.
+     */
     fun encode(delta: PeopleUndoDelta): ByteArray = ByteArrayOutputStream().also { bytes ->
         DataOutputStream(bytes).use { out ->
-            out.writeInt(1)
+            out.writeInt(if (delta.extended) 2 else 1)
             fun map(value: PeopleUndoMapDelta) {
                 out.writeInt(value.before.size)
                 for (key in value.before.keys.sorted()) {
@@ -155,12 +223,19 @@ object PeopleUndoJournal {
             pairs(delta.mixedGroups)
             map(delta.names)
             set(delta.hidden) { out.writeUTF(it) }
+            if (delta.extended) {
+                map(delta.placed)
+                map(delta.groups)
+                map(PeopleUndoMapDelta(delta.covers, emptyMap()))
+                pairs(delta.splitApart)
+            }
         }
     }.toByteArray()
 
     fun decode(encoded: ByteArray): PeopleUndoDelta = DataInputStream(
         ByteArrayInputStream(encoded)).use { input ->
-        require(input.readInt() == 1) { "Unsupported People Undo journal version" }
+        val version = input.readInt()
+        require(version in 1..2) { "Unsupported People Undo journal version $version" }
         fun count(): Int = input.readInt().also { require(it >= 0) { "Negative People Undo journal count" } }
         fun map(): PeopleUndoMapDelta {
             val before = LinkedHashMap<String, String?>()
@@ -182,8 +257,15 @@ object PeopleUndoJournal {
         }
         fun pairs(): PeopleUndoSetDelta<Pair<String, String>> =
             set { input.readUTF() to input.readUTF() }
-        val delta = PeopleUndoDelta(map(), pairs(), pairs(), pairs(), pairs(), map(),
-            set { input.readUTF() })
+        val delta = try {
+            val first = PeopleUndoDelta(map(), pairs(), pairs(), pairs(), pairs(), map(),
+                set { input.readUTF() })
+            if (version == 1) first else first.copy(placed = map(), groups = map(),
+                covers = map().before.mapValues { requireNotNull(it.value) { "People Undo cover without a face" } },
+                splitApart = pairs())
+        } catch (error: EOFException) {
+            throw IllegalArgumentException("Truncated People Undo journal, version $version", error)
+        }
         require(input.read() == -1) { "Trailing People Undo journal bytes" }
         delta
     }
