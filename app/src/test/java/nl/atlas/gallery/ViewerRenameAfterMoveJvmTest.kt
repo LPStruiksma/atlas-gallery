@@ -9,6 +9,7 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.TextRange
 import androidx.core.app.ActivityOptionsCompat
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.featureorganization.AlbumTransferMode
@@ -73,6 +74,7 @@ class ViewerRenameAfterMoveJvmTest {
 
     private fun OpenWindows.rename(to: String) {
         click("atlas-details-rename-file")
+        select("atlas-file-rename-input", TextRange(0, text("atlas-file-rename-input").length))
         type("atlas-file-rename-input", to)
         click("atlas-file-rename-save")
         // The checks and the write run on their own thread.

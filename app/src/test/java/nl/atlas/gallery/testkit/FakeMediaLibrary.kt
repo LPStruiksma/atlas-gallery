@@ -220,12 +220,16 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
 
         private fun row(uri: Uri) = ContentUris.parseId(uri).let { id -> library.rows.firstOrNull { it.id == id } }
 
-        /** A finished picture's file is made at its first use; a pending one waits for its copied bytes. */
+        /**
+         * A finished picture's file is made at its first use; a pending one waits for its copied bytes.
+         * Every picture is one byte larger than the one before it, for the pages that sort by size.
+         */
         private fun file(row: Row): File = synchronized(this) {
             File(app.cacheDir, "fake-media-${row.id}.png").also { file ->
                 if (!file.exists() && !row.pending) Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888).run {
                     eraseColor(row.picture.color)
-                    file.outputStream().use { compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    val png = java.io.ByteArrayOutputStream().also { compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+                    file.writeBytes(png.copyOf(maxOf(png.size, 1_000 + row.id.toInt())))
                 }
             }
         }

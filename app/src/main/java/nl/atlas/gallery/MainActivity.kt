@@ -352,6 +352,7 @@ import nl.atlas.gallery.featuresearch.LocalSearchFacets
 import nl.atlas.gallery.featuresearch.SearchMediaKind
 import nl.atlas.gallery.featuresearch.SearchQuickFacet
 import nl.atlas.gallery.featuresearch.SearchStartSummary
+import nl.atlas.gallery.featuresearch.favouritesOn
 import nl.atlas.gallery.featuresearch.planSearchStart
 import nl.atlas.gallery.featuresearch.rememberFavouriteShown
 import nl.atlas.gallery.featuresearch.searchedLibrary
@@ -4088,14 +4089,17 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         if (current == null || focused == null || detailsLayers.isNotEmpty()) return
         // Hidden and the results of a search by picture do not go by folder; words may have found what a photo shows.
         val byPicture = hiddenViewer || faceStep != null || similarStep != null
+        val ofSearch = !byPicture && tab == 3 && personFilter == null
         val ofAlbums = !byPicture && tab != 3 && personFilter == null && personPageOpening == null
+        // Favourites follows Pictures, on its page and as a filter in Search (#1189).
+        val asPictures = if (ofSearch) searchFacets.favouritesOn
+            else ofAlbums && (albumRoute == null || albumRoute == FavouritesRoute.album)
         val left = viewerFolders.remaining(current, focused, ViewerPage(
             route = albumRoute?.takeIf { ofAlbums && openListUid == null },
-            hiddenFolders = if (ofAlbums && albumRoute == null) hiddenAlbums else emptySet(),
+            hiddenFolders = if (asPictures) hiddenAlbums else emptySet(),
             living = openListAlbum?.living?.takeIf { ofAlbums },
             searches = listOfNotNull(
-                searchFacets.takeIf { !byPicture && tab == 3 && personFilter == null }
-                    ?.let { if (sceneResults == null) it else it.copy(text = "") },
+                searchFacets.takeIf { ofSearch }?.let { if (sceneResults == null) it else it.copy(text = "") },
                 overviewSearch.facets.takeIf { !byPicture && scopedActive }?.copy(text = overviewQuery))))
         if (left == null) closeViewer()
         else if (left.first !== current) {

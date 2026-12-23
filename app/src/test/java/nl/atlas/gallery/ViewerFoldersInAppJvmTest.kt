@@ -22,6 +22,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
 import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.runBlocking
+import nl.atlas.gallery.featurealbums.AlbumBucketKey
+import nl.atlas.gallery.featurealbums.HiddenAlbums
 import nl.atlas.gallery.featurecollections.COLLECTION_ROUTE_VOLUME
 import nl.atlas.gallery.featurecollections.LivingRule
 import nl.atlas.gallery.featurecollections.LivingRuleFolder
@@ -263,10 +265,12 @@ class ViewerFoldersInAppJvmTest {
     @Test fun aListOfAYearKeepsTheMovedPhoto() {
         openStorageList("2026")
         openTile(2)
+        // Largest first, as every list of Library insights: the made files grow with their id.
+        assertShown(2, "4 of 5")
         pickFolder("move", HILLS)
         allow(2)
         waitFor("the result") { message() == "Moved 1 item to ATLAS-Hills" }
-        assertShown(2, "2 of 5")
+        assertShown(2, "4 of 5")
     }
 
     @Test fun theListOfVideosKeepsTheMovedVideo() {
@@ -311,6 +315,40 @@ class ViewerFoldersInAppJvmTest {
         allow(1)
         waitFor("the result") { message() == "Moved 1 item to ATLAS-Hills" }
         assertShown(2, "1 of 2")
+    }
+
+    /** Favourites leaves hidden folders out, as Pictures does: so does the photo open from it. */
+    @Test fun aFavouriteMovedToAHiddenFolderLeavesThePageOfFavourites() {
+        withTwoFavouritesAndHillsHidden()
+        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        waitFor("the row of Favourites") { exists("atlas-collections-favourites") }
+        compose.onNodeWithTag("atlas-collections-favourites").performClick()
+        waitFor("the favourites") { tiles().size == 2 }
+        frames(60)
+        openTile(1)
+        // To a folder that is not hidden it stays a favourite there.
+        pickFolder("move", MUSEUM)
+        allow(1)
+        waitFor("the result") { message() == "Moved 1 item to ATLAS-Museum" }
+        assertShown(1, "1 of 2")
+        pickFolder("move", HILLS)
+        allow(1)
+        waitFor("the second result") { message() == "Moved 1 item to ATLAS-Hills" }
+        assertShown(2, "1 of 1")
+    }
+
+    @Test fun aFavouriteMovedToAHiddenFolderLeavesTheSearchForFavourites() {
+        withTwoFavouritesAndHillsHidden()
+        compose.runOnIdle { NavFlags(gallery()).tab.value = 3 }
+        waitFor("the shortcut") { exists("atlas-search-start-FAVOURITES") }
+        compose.onNodeWithTag("atlas-search-start-FAVOURITES").performClick()
+        waitFor("two results") { results().size == 2 }
+        frames(60)
+        openTile(results().first { it.contains("-1") })
+        pickFolder("move", HILLS)
+        allow(1)
+        waitFor("the result") { message() == "Moved 1 item to ATLAS-Hills" }
+        assertShown(2, "1 of 1")
     }
 
     /** Moved, renamed by another app, then moved to a folder that has the old name: only that name is its own. */
@@ -376,6 +414,18 @@ class ViewerFoldersInAppJvmTest {
         openTile("atlas-hidden-tile")
     }
 
+    private fun withTwoFavouritesAndHillsHidden() {
+        waitFor("Pictures") { tiles().size == 5 }
+        library.setFavourite(setOf(1L, 2L), true)
+        library.add(FakePicture("IMG_1966_6.png", MUSEUM, 1_789_000_000_000L))
+        waitFor("the sixth") { tiles().size == 6 }
+        HiddenAlbums.write(HiddenAlbums.preferences(compose.activity),
+            setOf(AlbumBucketKey(MediaStore.VOLUME_EXTERNAL_PRIMARY, HILLS)))
+        compose.activityRule.scenario.recreate()
+        waitFor("Pictures without Hills") { tiles().size == 4 }
+        frames(30)
+    }
+
     /** Library insights, a row of it: the list it opens. */
     private fun openStorageList(row: String) {
         waitFor("Pictures") { tiles().size == 5 }
@@ -427,10 +477,9 @@ class ViewerFoldersInAppJvmTest {
         frames(60)
     }
 
-    /** Add to album is in the slab under a photo; under a video it is in More. */
+    /** Add to album is a button of its own, in the sheet below a photo and on the slab below a video. */
     private fun openSheet() {
         fun tap(tag: String) = compose.onAllNodes(hasTestTag(tag)).run { get(fetchSemanticsNodes().lastIndex) }.performClick()
-        if (!exists("atlas-viewer-add-to-album")) tap("atlas-viewer-more")
         waitFor("Add to album") { exists("atlas-viewer-add-to-album") }
         tap("atlas-viewer-add-to-album")
         waitFor("the sheet") { exists("atlas-add-sheet-new-album") }
