@@ -16,6 +16,7 @@ import nl.atlas.gallery.featureface.OnDeviceFaceLocator
 import nl.atlas.gallery.featureface.onnx.SFaceModel
 import nl.atlas.gallery.featureface.work.PeopleScanWorkRuntime
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featurepeople.cluster.SFaceMetricData
 import nl.atlas.gallery.featurepeople.splitinput.SplitSubject
 import nl.atlas.gallery.featurepeople.splitplan.SplitAcceptanceGroup
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
@@ -45,8 +46,9 @@ import org.robolectric.annotation.Config
 
 /**
  * SPLIT-2A (#233): an accepted split through the app's own host, real SQLite
- * and a real reopen. Every photo holds one invented face; all of them have the
- * same direction, so nothing but the stored decision tells the people apart.
+ * and a real reopen. Every photo holds one invented face; unless a test says
+ * otherwise all of them have the same direction, so nothing but the stored
+ * decision tells the people apart.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -107,15 +109,49 @@ class SplitCommitHostTest {
         sizeBytes = 1_000L + id, modifiedAtSeconds = 1_700_000_000L + id, editorRevision = 0L,
         widthPixels = 480, heightPixels = 480, orientationDegrees = 0)
 
-    private fun scan() {
+    private val sameLook = FloatArray(SFaceModel.DIMENSION) { if (it == 0) 1f else 0f }
+
+    /** Finds one face that looks like [look] in every photo not read yet, and groups again. */
+    private fun scan(look: FloatArray = sameLook) {
         val epoch = epoch()
         while (true) {
             val lease = store.claim(epoch, 1_000) ?: break
             assertTrue(store.completeEmbeddings(lease, listOf(IndexedFaceBox(0f, 0f, 1f, 1f)),
-                listOf(FloatArray(SFaceModel.DIMENSION) { if (it == 0) 1f else 0f }),
+                listOf(look),
                 SFaceModel.EMBEDDER_VERSION))
         }
         assertTrue(store.materializeClusters(epoch))
+    }
+
+    /**
+     * Invented faces that are compared as exactly the directions asked for.
+     * Grouping first takes the average face away and counts closeness to
+     * crowded regions against a face, so these add that average back and stand
+     * square to it and to every such region.
+     */
+    private val looks by lazy {
+        val size = SFaceMetricData.DIMENSION
+        val data = java.nio.ByteBuffer.wrap(java.util.Base64.getDecoder().decode(SFaceMetricData.BASE64))
+            .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val average = DoubleArray(size) { data.float.toDouble() }
+        repeat(SFaceMetricData.PROTOTYPES) { data.float }
+        val crowded = List(SFaceMetricData.PROTOTYPES) { DoubleArray(size) { data.get().toDouble() } }
+        fun dot(a: DoubleArray, b: DoubleArray) = a.indices.sumOf { a[it] * b[it] }
+        val square = ArrayList<DoubleArray>()
+        for (next in listOf(average) + crowded + List(3) { axis -> DoubleArray(size) { if (it == axis) 1.0 else 0.0 } }) {
+            val rest = next.copyOf()
+            for (done in square) dot(rest, done).let { d -> for (i in rest.indices) rest[i] -= d * done[i] }
+            val length = Math.sqrt(dot(rest, rest))
+            check(length > 1e-3) { "not a new direction: $length" }
+            square += DoubleArray(size) { rest[it] / length }
+        }
+        val axes = square.takeLast(3)
+        val reach = Math.sqrt(1 - dot(average, average))
+        fun(x: Double, y: Double, z: Double): FloatArray {
+            check(Math.abs(x * x + y * y + z * z - 1) < 1e-6) { "not a direction: $x $y $z" }
+            return FloatArray(size) {
+                (average[it] + reach * (x * axes[0][it] + y * axes[1][it] + z * axes[2][it])).toFloat() }
+        }
     }
 
     private fun epoch() = requireNotNull(store.activeEpoch())
@@ -483,6 +519,50 @@ class SplitCommitHostTest {
         assertTrue(hers.containsAll(faces.take(3)))
         assertTrue("an Unsure face got a name nobody gave it", unsure.none { it in hers })
         accepted(host.undoReview(token))
+        assertEquals(before, people())
+    }
+
+    /**
+     * The merge moves the lone face from "nobody's" to the person, which both
+     * mean a group of its own, so the Undo holds no group at all. That says the
+     * groups are as they were, not that they must be worked out again: the
+     * other group has grown since, and would now take the lone face in.
+     */
+    @Test fun undoOfAMergeLeavesAFaceThatFitsBothPeopleAlone() {
+        fun turned(degrees: Double) = Math.toRadians(degrees).let { looks(Math.cos(it), Math.sin(it), 0.0) }
+        val between = Math.toRadians(30.0)
+        var shown = photos.take(6)
+        /** [count] more photos of somebody who looks like [look]; the faces found in them. */
+        fun more(count: Int, look: FloatArray): Set<NativeFaceObservationId> {
+            val old = review().clusters.faces.keys
+            shown = shown + (1..count).map { photo(shown.size + it.toLong()) }
+            host.onGalleryPublication("gallery-of-${shown.size}") { shown }
+            scan(look)
+            return review().clusters.faces.keys - old
+        }
+        host.start("gallery-1", shown)
+        scan(turned(0.0))
+        val adas = review().clusters.faces.keys.toSet()
+        val evas = more(3, turned(60.0))
+        accepted(send(PeopleReviewAction.NameCluster(review().clusters.unknownClusters.single().id, ada, "Ada")))
+        accepted(send(split(SplitSubject.Named(ada), listOf(adas.toList(), evas.toList()))))
+        val eva = PersonKey("synthetic-eva")
+        accepted(send(PeopleReviewAction.NameCluster(
+            requireNotNull(review().clusters.clusterOf(evas.first())), eva, "Eva")))
+        // 0.40 like the lone face: too little for a group of two, enough for one of three.
+        val stranger = looks(0.4 * Math.cos(between), 0.4 * Math.sin(between), Math.sqrt(1 - 0.16))
+        val others = more(2, stranger)
+        val lone = more(1, turned(30.0))
+        val grown = others + more(1, stranger)
+        assertEquals("it fits Ada and Eva, so it is nobody's", setOf(grown, lone), groups())
+        val before = people()
+
+        val token = requireNotNull(accepted(send(PeopleReviewAction.MergePeople(eva, ada))).undo)
+        assertEquals("one person left, so it is hers", lone, review().clusters.matched.keys)
+        assertEquals("no group changed", PeopleUndoMapDelta.NONE,
+            requireNotNull(store.peopleUndo(epoch())).delta.groups)
+        accepted(host.undoReview(token))
+        assertEquals(setOf(grown, lone), groups())
         assertEquals(before, people())
     }
 

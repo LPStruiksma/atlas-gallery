@@ -45,7 +45,8 @@ data class PeopleUndoDelta(
     /**
      * SPLIT-2A (#233): the group anchor of each face whose group changed, for
      * a split or a change to what a split left. Grouping again from the facts
-     * would not give those groups back.
+     * would not give those groups back. Empty with [groupsRecorded]: no group
+     * changed, so they stay as they are.
      */
     val groups: PeopleUndoMapDelta = PeopleUndoMapDelta.NONE,
     /** Person key to the chosen cover face that this write dropped (COVER-3). */
@@ -53,9 +54,16 @@ data class PeopleUndoDelta(
     /** SPLIT-2A (#233): which of the [cannotLink] facts an accepted split wrote itself. */
     val splitApart: PeopleUndoSetDelta<Pair<String, String>> = PeopleUndoSetDelta(emptySet(), emptySet())
 ) {
+    /**
+     * Whether [PeopleUndoJournal.capture] looked at the groups: it does for a
+     * change to what a split left, also when that moves no face to another
+     * group. [covers] say nothing about it: any change can drop a cover.
+     */
+    internal val groupsRecorded: Boolean get() = placed.before.isNotEmpty() ||
+        groups.before.isNotEmpty() || !splitApart.empty
+
     /** Only a journal that holds these needs the second format. */
-    internal val extended: Boolean get() = placed.before.isNotEmpty() ||
-        groups.before.isNotEmpty() || covers.isNotEmpty() || !splitApart.empty
+    internal val extended: Boolean get() = groupsRecorded || covers.isNotEmpty()
 }
 
 /**
@@ -153,7 +161,7 @@ object PeopleUndoJournal {
         val restoredFacts = PeopleReviewRecords.facts(restoredRows)
         val priorFacts = current.clusters.reviews
         val clusters = when {
-            delta.groups.before.isNotEmpty() -> {
+            delta.groupsRecorded -> {
                 val members = restoreMap(ClusterPublication.membership(current.clusters), delta.groups)
                     ?: return null
                 // The recorded groups with the recorded facts, "not one person"

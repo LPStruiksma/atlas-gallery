@@ -2,6 +2,7 @@ package nl.atlas.gallery.featurepersistence
 
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeople.cluster.ClusterPolicy
+import nl.atlas.gallery.featurepeople.cluster.ClusterReviewFacts
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterState
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterer
 import nl.atlas.gallery.featurepeople.cluster.FaceEmbedding
@@ -174,6 +175,31 @@ class PeopleUndoJournalTest {
             stored.contentEquals(PeopleUndoJournal.encode(delta)))
         assertEquals(original.clusters.reviews, requireNotNull(PeopleUndoJournal.restore(
             apply(original, action), PeopleUndoJournal.decode(stored))).clusters.reviews)
+    }
+
+    /** An ordinary change drops the chosen cover too; its Undo still works the groups out again (#233). */
+    @Test fun aDroppedCoverDoesNotMeanTheGroupsWereRecorded() {
+        fun turned(n: Int, degrees: Double) = Math.toRadians(degrees).let {
+            face(n, Math.cos(it).toFloat(), Math.sin(it).toFloat()) }
+        // Face 5 looks like the two strangers, and like Ada once face 4 is no longer hers.
+        val original = PeopleClusterReviewState("epoch-1", "epoch-1|people-review:8", FaceClusterer.update(
+            FaceClusterState.empty("synthetic-v1", 2, ClusterPolicy.SFACE_MEASURED.copy(metric = null)),
+            add = (1..3).map { turned(it, 0.0) } + turned(4, 150.0) + turned(5, 55.0) +
+                turned(6, 75.0) + turned(7, 75.0),
+            reviews = ClusterReviewFacts(confirmed = (1..4).associate { faceId(it) to ada })),
+            names = mapOf(ada to "Ada"))
+        val strangers = listOf(faceId(5), faceId(6), faceId(7))
+        assertEquals(listOf(strangers), original.clusters.unknownClusters.map { it.members })
+        val action = PeopleReviewAction.UnassignFace(faceId(4))
+        val after = apply(original, action)
+        assertTrue(faceId(5) in after.clusters.matched)
+        val delta = requireNotNull(PeopleUndoJournal.capture(original, after, action))
+        for (covers in listOf(emptyMap(), mapOf(ada.value to faceId(4).localHex))) {
+            val restored = requireNotNull(PeopleUndoJournal.restore(after,
+                PeopleUndoJournal.decode(PeopleUndoJournal.encode(delta.copy(covers = covers)))))
+            assertEquals("$covers", listOf(strangers), restored.clusters.unknownClusters.map { it.members })
+            assertTrue(restored.clusters.matched.isEmpty())
+        }
     }
 
     @Test fun theSplitFormatRoundTripsAndABrokenOneIsRefused() {
