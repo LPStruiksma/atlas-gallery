@@ -602,25 +602,32 @@ private fun AtlasBottomSearchContents(
 
 @Composable
 private fun EntryChip(
-    state: AtlasBottomSearchState, entry: AtlasBottomSearchState.Entry, action: AtlasBottomSearchState.EntryAction
+    state: AtlasBottomSearchState, entry: AtlasBottomSearchState.Entry, action: AtlasBottomSearchState.EntryAction,
+    /** As high as the header's own chips beside it; the place to tap is 48 dp all the same. */
+    inHeader: Boolean = false
 ) = AssistChip(
     // Leaving for another flow closes the bar and clears this screen's query
     // first, unless that flow searches inside what it narrows (#181).
     onClick = { state.start(action, entry) },
     label = { Text(action.label, maxLines = 1, softWrap = false) },
-    modifier = Modifier.heightIn(min = AtlasTokens.Spacing.MinimumTarget).testTag(action.tag)
+    modifier = (if (inHeader) Modifier else Modifier.heightIn(min = AtlasTokens.Spacing.MinimumTarget))
+        .testTag(action.tag)
 )
 
 /** #181: the entries that search inside this page, in the header's own search too. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun HeaderSearchEntries(state: AtlasBottomSearchState, entry: AtlasBottomSearchState.Entry) {
-    val actions = state.entryActions.filter { it.staysInside }
-    if (actions.isNotEmpty()) FlowRow(
+    if (state.entryActions.any { it.staysInside }) FlowRow(
         Modifier.fillMaxWidth().testTag("atlas-header-search-entries"),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) { actions.forEach { EntryChip(state, entry, it) } }
+    ) { HeaderSearchEntryChips(state, entry) }
+}
+
+@Composable
+internal fun HeaderSearchEntryChips(state: AtlasBottomSearchState, entry: AtlasBottomSearchState.Entry) {
+    for (action in state.entryActions) if (action.staysInside) EntryChip(state, entry, action, inHeader = true)
 }
 
 /** Faces, a picture and details (#175): one line at the default text size, wrapped only on a narrow screen. */

@@ -96,6 +96,11 @@ open class ScopedSearchState(query: String = "", scope: AtlasSearchScope = Atlas
         submits++
     }
 
+    /** Other words are typed: the earlier ones, typed once more, are only words until the Search key takes them. */
+    internal fun forgetOtherWords() {
+        if (submitted != null && submitted?.words != query.trim()) submitted = null
+    }
+
     fun clear() {
         query = ""
         submitted = null

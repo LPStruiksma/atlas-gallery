@@ -31,6 +31,7 @@ internal class InventedVisualIndex(
     override fun access() = faces.access()
     override fun source(scope: String) = this
     override fun media(scope: String, record: MediaRecord) = media(record.id)
+    override fun mediaKey(record: MediaRecord) = media(record.id).key
     override fun authorizedUri(scope: String, media: VisualMedia) =
         photos.single { it.id == media.key.takeLast(16).toLong(16) }.uri
     override fun embed(reference: FindSimilarReference) = lookup(media(reference.record.id))

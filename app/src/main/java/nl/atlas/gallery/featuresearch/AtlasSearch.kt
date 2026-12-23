@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featuresearch
 
+import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -502,9 +503,16 @@ fun AtlasSearch(
                         .padding(bottom = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    val entries = bottom?.takeIf { inside != null && kept != null }
+                    // On its side the page is low and wide: one row holds both, and the photos keep their room.
+                    val together = showScopeChips && !singleRow &&
+                        LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
                     if (showScopeChips && !singleRow) {
                         // Large text puts the second chip on its own line instead of breaking its words.
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { scopeChips() }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            scopeChips()
+                            if (together && entries != null) HeaderSearchEntryChips(entries, bottomEntry)
+                        }
                     }
                     val offered = remember { OfferedSuggestions() }
                     val noMatch = noMatchBesideSuggestions(noMatchText, offered)
@@ -538,7 +546,7 @@ fun AtlasSearch(
                         )
                     }
                     OfferingSuggestions(offered) { suggestionsTool?.invoke() }
-                    if (bottom != null && inside != null && kept != null) HeaderSearchEntries(bottom, bottomEntry)
+                    if (entries != null && !together) HeaderSearchEntries(entries, bottomEntry)
                 }
             }
         )

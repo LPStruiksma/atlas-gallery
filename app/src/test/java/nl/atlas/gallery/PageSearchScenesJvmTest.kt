@@ -238,9 +238,13 @@ class PageSearchScenesJvmTest {
         )) {
             app.recreate(change)
             app.waitFor("$look: the short offer") { app.exists(OFFER) && !app.exists("atlas-scene-language-file") }
-            assertAMatchIsInView(look)
+            app.waitFor("$look: the matches") { app.photos().isNotEmpty() }
             app.frame("find1-180-language-offer-$look")
+            assertAMatchIsInView(look)
         }
+        val (scope, faces) = listOf("atlas-search-scope-screen", "atlas-bottom-search-faces")
+            .map { app.node(it).getUnclippedBoundsInRoot() }
+        assertEquals("on its side the page has one row of chips", scope.top to scope.bottom, faces.top to faces.bottom)
         assertFalse("nothing is downloaded without its size and source in view", app.exists(hasText("Download")))
         compose.onNode(hasContentDescription("More about search by what\u2019s in your photos")).performClick()
         app.waitFor("the whole offer") { app.exists(hasText("Download")) && !app.exists(OFFER) }
@@ -249,14 +253,15 @@ class PageSearchScenesJvmTest {
         app.waitFor("the matches alone") { !app.exists("atlas-scene-language-file") && !app.exists(OFFER) }
     }
 
-    /** A photo stands on the page where it can be tapped: at least half of a tile above the floating bar. */
+    /** At least half of a match lies on the page, clear of the floating bar. */
     private fun assertAMatchIsInView(where: String) {
-        val first = app.photos().first()
-        app.waitFor("$where: photo $first stands still") { app.photos().isNotEmpty() }
         val bar = compose.onNodeWithTag("atlas-nav-pill", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        val tile = app.photo(first).getUnclippedBoundsInRoot()
-        assertTrue("$where: the first match starts at ${tile.top}, the bar at ${bar.top}",
-            tile.top + (tile.bottom - tile.top) / 2 <= bar.top)
+        val page = compose.onAllNodes(isRoot()).onFirst().getUnclippedBoundsInRoot()
+        val tile = app.photo(app.photos().first()).getUnclippedBoundsInRoot()
+        // On its side the bar lies beside the first photo, not over it.
+        val floor = if (tile.right <= bar.left) page.bottom else bar.top
+        assertTrue("$where: the first match starts at ${tile.top} and the page ends at $floor",
+            tile.top + (tile.bottom - tile.top) / 2 <= floor)
     }
 
     /** On its side at 200% text the card is taller than the page: its buttons can be reached. */

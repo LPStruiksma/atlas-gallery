@@ -32,6 +32,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -49,6 +51,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import nl.atlas.gallery.featurecollections.albumCountWords
@@ -238,8 +241,11 @@ internal fun SearchInsideResults(
                     }
                 }
             }
+            // As in Find similar: with large text the tiles grow, so "Possible" stays whole beside the check
+            // circle and leaves the photo visible.
+            val tileMin = 104.dp * LocalDensity.current.fontScale.coerceIn(1f, MAX_TILE_TEXT_SCALE)
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(104.dp),
+                columns = GridCells.Adaptive(tileMin),
                 state = grid,
                 modifier = Modifier.fillMaxSize()
                     .gridSelection(grid, selection?.uris, selection?.let { it::select }, slots)
@@ -360,6 +366,8 @@ private fun Pose(pose: SearchInsidePose, onPose: (Boolean) -> Unit, modifier: Mo
     }
 }
 
+private const val MAX_TILE_TEXT_SCALE = 1.5f
+
 @Composable
 private fun Tile(
     tile: SearchInsideTile, index: Int, forFace: Boolean,
@@ -381,9 +389,13 @@ private fun Tile(
         .testTag("atlas-search-inside-result-$index")) {
         // The tile says it all in one go; the picture would read its file name out once more.
         preview(tile.record, Modifier.fillMaxSize().clearAndSetSemantics {}, 256)
-        if (moment != null) Badge("▶ $moment", Modifier.align(Alignment.BottomEnd))
-        // On the right: the check circle of a selection has the left corner on every page.
-        if (unsure && !tile.sure) Badge("Possible", Modifier.align(Alignment.TopEnd))
+        val density = LocalDensity.current
+        CompositionLocalProvider(LocalDensity provides
+            Density(density.density, density.fontScale.coerceAtMost(MAX_TILE_TEXT_SCALE))) {
+            if (moment != null) Badge("▶ $moment", Modifier.align(Alignment.BottomEnd))
+            // On the right: the check circle of a selection has the left corner on every page.
+            if (unsure && !tile.sure) Badge("Possible", Modifier.align(Alignment.TopEnd))
+        }
         if (selection?.selecting == true) SelectionCheckCircle(tile.record.uri in selection.uris.orEmpty(),
             Modifier.align(Alignment.TopStart).padding(5.dp))
     }

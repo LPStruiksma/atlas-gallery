@@ -8,6 +8,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
@@ -179,6 +180,7 @@ internal fun rememberPageScenes(
     // Words that were taken before this page came on screen: it came back.
     var resuming by remember(search) { mutableStateOf(search.asked > 0) }
     if (search.submits == 0) return null
+    LaunchedEffect(search, search.query) { search.forgetOtherWords() }
     val host = key(search) { sceneSearch() }
     val state by host.session.state.collectAsState()
     SceneSearchEffects(host, search.asked, active = photos != null, waiting = waiting,

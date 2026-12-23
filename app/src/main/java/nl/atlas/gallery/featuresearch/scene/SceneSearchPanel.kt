@@ -204,10 +204,9 @@ private fun ShortOffer(modifier: Modifier, onNotNow: () -> Unit, onMore: () -> U
         contentColor = MaterialTheme.colorScheme.onSurface) {
         // One row where it fits, else the buttons under the name.
         FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
             itemVerticalAlignment = Alignment.CenterVertically) {
             Text(OFFER, Modifier.padding(vertical = 4.dp), style = MaterialTheme.typography.titleMedium)
-            Row {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
                 TextButton(onNotNow, Modifier.heightIn(min = AtlasSpace.MinimumTarget)) { Text("Not now") }
                 TextButton(onMore, Modifier.heightIn(min = AtlasSpace.MinimumTarget)
                     .semantics { contentDescription = "More about search by what\u2019s in your photos" }) { Text("More") }
