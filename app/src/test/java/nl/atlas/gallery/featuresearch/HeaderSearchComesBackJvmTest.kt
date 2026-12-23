@@ -11,6 +11,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
@@ -22,6 +23,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
 import nl.atlas.gallery.JVM_SCREENSHOT_QUALIFIERS
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
@@ -143,6 +147,22 @@ class HeaderSearchComesBackJvmTest {
         // Not assertTextEquals: an empty field also reports its "Search" placeholder.
         assertEquals("", field.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
         field.assertIsFocused()
+    }
+
+    /** Two edits before the screen has drawn the first: the letter that was taken away stays away. */
+    @Test fun aLetterTypedAndRemovedInOneFrameDoesNotComeBack() {
+        show()
+        openSearch()
+        field.performTextInput("beach")
+        // The cursor elsewhere: Compose itself drops an edit that equals the drawn value whole.
+        field.performTextInputSelection(TextRange(2))
+        val set = field.fetchSemanticsNode().config[SemanticsActions.SetText].action!!
+        compose.runOnUiThread {
+            set(AnnotatedString("beache"))
+            set(AnnotatedString("beach"))
+        }
+        field.assertTextEquals("beach")
+        assertEquals("beach", query)
     }
 
     @Test fun aQueryTheScreenDropsItselfClosesAFieldThatOnlyCameBack() {
