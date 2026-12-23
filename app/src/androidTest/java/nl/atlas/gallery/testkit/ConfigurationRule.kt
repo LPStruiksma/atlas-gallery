@@ -10,7 +10,7 @@ import org.junit.runners.model.Statement
 /**
  * Device configuration a test may change mid-test, put back afterwards even
  * when the test fails (docs/testing/EMULATOR_TESTS.md, rule 7): night mode,
- * font scale, animator duration scale and rotation. Only what the test
+ * font scale, animator duration scale, the full-screen message and rotation. Only what the test
  * actually changed is restored, to the value it had before.
  *
  * A change of night mode, font scale or rotation recreates the Activity; call
@@ -41,6 +41,15 @@ class ConfigurationRule : TestRule {
     fun animatorScale(scale: Float) {
         rememberSetting("global", "animator_duration_scale")
         testShell("settings put global animator_duration_scale $scale")
+    }
+
+    /**
+     * As if somebody answered Android's own "Viewing full screen" message before. It comes the first
+     * time an app hides the system bars and takes the focus, and so every Back, until it is answered.
+     */
+    fun fullScreenMessageSeen() {
+        rememberSetting("secure", "immersive_mode_confirmations")
+        testShell("settings put secure immersive_mode_confirmations confirmed")
     }
 
     /** Freezes the display at 0° (portrait) or 90° (landscape). */

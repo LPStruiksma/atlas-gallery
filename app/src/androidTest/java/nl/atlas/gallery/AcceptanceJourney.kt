@@ -44,12 +44,13 @@ import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featuretrash.TrashLoad
 import nl.atlas.gallery.featuretrash.TrashRepository
 import nl.atlas.gallery.featuretrash.TrashRowState
+import nl.atlas.gallery.testkit.ConfigurationRule
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.awaitWindowSettled
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
-import nl.atlas.gallery.testkit.testShell
 import org.json.JSONObject
+import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
 import org.junit.rules.TestRule
 import org.junit.runners.model.Statement
@@ -90,12 +91,16 @@ abstract class AcceptanceJourney(private val traces: Boolean = false) {
         })
     protected val compose = createAndroidComposeRule<MainActivity>()
 
+    private val device = ConfigurationRule()
+
     /** The S24+ screen, the library, then [inner], and the app last. */
-    protected fun journeyRules(vararg inner: TestRule): RuleChain =
-        inner.fold(RuleChain.outerRule(S24DisplayRule()).around(FullScreenMessageSeen()).around(fixtures)) { chain, rule ->
-            chain.around(rule)
+    protected fun journeyRules(vararg inner: TestRule): RuleChain {
+        val message = object : ExternalResource() {
+            override fun before() = device.fullScreenMessageSeen()
         }
-            .around(compose)
+        val outer = RuleChain.outerRule(S24DisplayRule()).around(device).around(message).around(fixtures)
+        return inner.fold(outer) { chain, rule -> chain.around(rule) }.around(compose)
+    }
 
     /** Multiples of four years keep a Feb 29 run on a real leap day. */
     private fun onThisDay(step: Int): LocalDate = LocalDate.now(zone).minusYears(4L * step)
@@ -567,26 +572,4 @@ internal object JourneyTags {
     const val MOTION_BUTTON = "atlas-motion-button"
     // #142
     const val SHEET_HANDLE = "atlas-viewer-sheet-handle"
-}
-
-/**
- * As if somebody tapped "Got it" on Android's "Viewing full screen" once before. That message comes
- * the first time an app hides the system bars and takes every Back until it is answered: the first
- * run of the M3 journey lost five steps to it.
- */
-private class FullScreenMessageSeen : TestRule {
-    override fun apply(base: Statement, description: org.junit.runner.Description) = object : Statement() {
-        override fun evaluate() {
-            val before = testShell("settings get secure $KEY")
-            testShell("settings put secure $KEY confirmed")
-            try {
-                base.evaluate()
-            } finally {
-                if (before.isEmpty() || before == "null") testShell("settings delete secure $KEY")
-                else testShell("settings put secure $KEY $before")
-            }
-        }
-    }
-
-    private companion object { const val KEY = "immersive_mode_confirmations" }
 }
