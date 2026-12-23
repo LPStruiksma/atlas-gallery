@@ -158,6 +158,25 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - name: Name a test file this branch lacks before NO TESTS RAN hides it
+        # #2288: the checkout is the branch, but these steps come from its test merge with main.
+        # So the list of files, and the checker itself, are read from that merge commit. If it
+        # cannot be read there is no proof of a missing file, and the steps below decide.
+        shell: bash
+        env:
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+          MAIN_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          workflow="$RUNNER_TEMP/build-apk.yml"
+          checker="$RUNNER_TEMP/ci_require_test_files.py"
+          if ! git fetch --quiet --no-tags --depth=1 origin "$WORKFLOW_SHA" ||
+             ! git show "$WORKFLOW_SHA:.github/workflows/build-apk.yml" > "$workflow" ||
+             ! git show "$WORKFLOW_SHA:scripts/ci_require_test_files.py" > "$checker"; then
+            echo "::notice::Cannot read the running workflow at $WORKFLOW_SHA; missing test files are not named."
+            exit 0
+          fi
+          python3 "$checker" --workflow "$workflow" --job build --rev "$WORKFLOW_SHA" --main "$MAIN_SHA"
       - name: Test emulator scope classifier and trigger contract
         run: python3 -m unittest discover -s scripts -p 'test_ci_emulator_scope.py'
       - name: Test suite partition, carry-forward and UI evidence helpers
@@ -302,7 +321,18 @@ jobs:
           # independently checked-out baseline for manual RC acceptance.
           ref: ${{ github.event.pull_request.base.sha || 'main' }}
           path: upgrade-baseline
+          # A manual run also needs the commit before main, see the next step.
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && 2 || 1 }}
           persist-credentials: false
+      - name: Compare a manual run of main with the commit before it
+        # #24: main cannot be its own baseline. A manual run of another branch keeps main.
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$(git rev-parse HEAD)" == "$(git -C upgrade-baseline rev-parse HEAD)" ]]; then
+            git -C upgrade-baseline checkout --quiet --detach 'HEAD^1'
+          fi
       - name: Refuse falsely identical baseline and candidate APK sources
         shell: bash
         run: |
