@@ -145,6 +145,8 @@ internal abstract class ViewerVideoStage {
                             GalleryViewer(items, items[start].uri, onTrashed = {}, access = access,
                                 findSimilar = ViewerFindSimilar { _, _ -> asked += "find similar" },
                                 albums = ViewerAlbums({ emptyList() }, { asked += "album ${it.id}" }, {}),
+                                // Only photos print, so only a photo's More has this row.
+                                onPrint = { asked += "print" },
                                 sheetFirst = true, onBack = { closed++ })
                         }
                     }

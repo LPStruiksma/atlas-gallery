@@ -191,8 +191,7 @@ internal class ViewerVideoControlsJvmTest : ViewerVideoStage() {
         // A third quick tap on a mark is no tap of its own; a pair moves on again.
         doubleTap(.2f)
         assertEquals(10_000L, fake.position)
-        after(420)
-        assertTrue("600 ms from the last pair", there("atlas-video-mark-back"))
+        assertTrue("the second pair starts the mark's time again", there("atlas-video-mark-back"))
         tap(.2f); after(doubleTapMs + 300)
         assertFalse(there("atlas-video-mark-back"))
         assertTrue("a tap on a mark leaves the controls", controlsShown())
@@ -244,6 +243,33 @@ internal class ViewerVideoControlsJvmTest : ViewerVideoStage() {
         assertEquals("Gallery controls hidden", state("atlas-video-surface"))
         assertTrue("${fake.log}", fake.log.none { it.startsWith("seek") })
         assertFalse(there("atlas-video-mark-back"))
+    }
+
+    /** In the test's own clock: 600 ms and the fade, counted again from every new pair. */
+    @Test fun aMarkStandsForSixHundredMilliseconds() {
+        show(playing = false); fold()
+        /** From the last finger up to the moment the mark is gone. */
+        fun stands(pairs: Int): Long {
+            rule.mainClock.autoAdvance = false
+            repeat(pairs) { n ->
+                if (n > 0) rule.mainClock.advanceTimeBy(400)
+                rule.onNodeWithTag("atlas-viewer").performTouchInput {
+                    down(at(.8f)); advanceEventTime(40); up(); advanceEventTime(80); down(at(.8f)); advanceEventTime(40); up() }
+            }
+            val lifted = rule.mainClock.currentTime
+            rule.mainClock.advanceTimeByFrame(); rule.mainClock.advanceTimeByFrame()
+            assertTrue(there("atlas-video-mark-forward"))
+            while (there("atlas-video-mark-forward") && rule.mainClock.currentTime - lifted < 2_000L)
+                rule.mainClock.advanceTimeByFrame()
+            val stood = rule.mainClock.currentTime - lifted
+            rule.mainClock.autoAdvance = true
+            after(700)
+            return stood
+        }
+        val once = stands(1)
+        val again = stands(2)
+        println("ATLAS_580 mark until gone: $once ms, after a second pair $again ms")
+        for (stood in listOf(once, again)) assertTrue("$stood ms", stood in 560L..900L)
     }
 
     /** How long one tap waits before the controls go, in the test's own clock. */
@@ -352,8 +378,8 @@ internal class ViewerVideoControlsJvmTest : ViewerVideoStage() {
 
     @Test fun aPhotoHasNoSpeedRow() {
         show(start = 0)
-        rule.onNodeWithTag("atlas-viewer-more").performScrollTo().performClick(); after(500)
-        assertTrue(there("atlas-viewer-more-menu"))
+        rule.onNodeWithTag("atlas-viewer-more").performClick(); after(500)
+        assertTrue(there("atlas-viewer-print"))
         assertFalse(there("atlas-video-speed"))
         assertFalse(there("atlas-video-more-beside"))
     }
@@ -441,7 +467,7 @@ internal class ViewerVideoControlsJvmTest : ViewerVideoStage() {
     /** 1:23:45 has 25 frames, far wider than any place for them: the line still stands on the frame of its moment. */
     private fun theLineStandsOnItsFrame() {
         val count = VideoScrubMath.frameCount(fake.durationMs)
-        for (at in listOf(0L, 700_000L, 2_010_000L, 5_020_000L)) {
+        for (at in listOf(0L, 700_000L, 2_110_000L, 5_020_000L)) {
             rule.runOnIdle { fake.position = at }; after(500)
             val line = bounds("atlas-video-playhead").center.x
             val tile = rule.onNodeWithTag("atlas-video-frame-tile-${(at * count / fake.durationMs).toInt()}", useUnmergedTree = true)

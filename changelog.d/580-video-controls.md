@@ -5,3 +5,4 @@ type: feature
 - More on a video now opens beside the video, so you keep watching while you choose.
 - Hold the video in the row of small pictures, or the seek bar when the phone is on its side, to move through the video picture by picture.
 - With TalkBack, a video offers the same as actions: Play at 2×, Back or Forward 10 seconds, Zoom in, and Show frames.
+- On a long video, the picture under the line in the row of frames is now always the picture of that moment.
