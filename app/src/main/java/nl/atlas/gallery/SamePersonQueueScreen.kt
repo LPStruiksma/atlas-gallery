@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -42,6 +41,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -67,15 +67,20 @@ import nl.atlas.gallery.featuredesign.AtlasLoadingArc
 import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterId
+import nl.atlas.gallery.featurepeople.splitpreview.REVIEW_SETTLE_MS
 import nl.atlas.gallery.featurepeople.splitpreview.REVIEW_WIDE_DP
 import nl.atlas.gallery.featurepeople.splitpreview.ReviewAction
 import nl.atlas.gallery.featurepeople.splitpreview.ReviewButton
 import nl.atlas.gallery.featurepeople.splitpreview.ReviewButtonKind
 import nl.atlas.gallery.featurepeople.splitpreview.ReviewChoiceMark
+import nl.atlas.gallery.featurepeople.splitpreview.ReviewFacePair
 import nl.atlas.gallery.featurepeople.splitpreview.ReviewFaceTile
+import nl.atlas.gallery.featurepeople.splitpreview.ReviewFoldedLine
 import nl.atlas.gallery.featurepeople.splitpreview.ReviewLink
 import nl.atlas.gallery.featurepeople.splitpreview.ReviewRail
 import nl.atlas.gallery.featurepeople.splitpreview.reviewFaceCount
+import nl.atlas.gallery.featurepeople.splitpreview.reviewFoldedLine
+import nl.atlas.gallery.featurepeople.splitpreview.reviewSideBarPadding
 import nl.atlas.gallery.featurepeople.splitpreview.reviewStacked
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState
 import nl.atlas.gallery.featurepeopleui.QueueNameRequest
@@ -500,25 +505,9 @@ internal fun SamePersonQueueRoute(
                     onDismiss = { if (!nameBusy) { nameCandidate = null; nameError = null } },
                     onMerge = { if (portraitsReady) saveName(candidate.name, candidate) },
                     portraits = {
-                        Row(Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(sourcePortrait to (request.facts.name ?: "Unnamed group"),
-                                candidatePortrait to candidate.name)
-                                .forEachIndexed { index, (image, label) ->
-                                    Column(Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        ReviewFaceTile(Modifier.fillMaxWidth().aspectRatio(1f)
-                                            .testTag("atlas-same-queue-merge-face-$index")) {
-                                            if (image != null) {
-                                                Image(image, "Face", Modifier.fillMaxSize()
-                                                    .testTag("atlas-same-queue-merge-image-$index"),
-                                                    contentScale = ContentScale.Crop)
-                                            } else PersonPortraitFallback()
-                                        }
-                                        Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    }
-                                }
-                        }
+                        SamePersonMergeFaces(
+                            sourcePortrait to (request.facts.name ?: "Unnamed group"),
+                            candidatePortrait to candidate.name)
                     }, enabled = portraitsReady || portraitFailed, busy = nameBusy,
                     loading = !portraitsReady && !portraitFailed,
                     error = nameError ?: if (portraitFailed) "Face unavailable. Try again." else null,
@@ -533,6 +522,16 @@ internal fun SamePersonQueueRoute(
         }
     }
 }
+
+/** Both sides of the merge question; a portrait that is not there yet shows the placeholder. */
+@Composable
+internal fun SamePersonMergeFaces(vararg sides: Pair<ImageBitmap?, String>) =
+    ReviewFacePair(sides.map { it.second }, "atlas-same-queue-merge-face") { index ->
+        val image = sides[index].first
+        if (image != null) Image(image, "Face", Modifier.fillMaxSize()
+            .testTag("atlas-same-queue-merge-image-$index"), contentScale = ContentScale.Crop)
+        else PersonPortraitFallback()
+    }
 
 /** One answer of the queue screen, waiting for or past its commit. */
 internal class SamePersonQueueAnswer(
@@ -712,20 +711,30 @@ internal fun SamePersonQueueScreen(
     onNameOther: (() -> Unit)? = null,
     nameError: String? = null
 ) {
+    // A slow double tap on one question must not also answer the next: Yes has
+    // no Undo. The buttons stay enabled, so TalkBack notices nothing.
+    var settled by remember { mutableStateOf(item?.key) }
+    LaunchedEffect(item?.key) {
+        val asked = item?.key ?: return@LaunchedEffect
+        if (settled != null && settled != asked) delay(REVIEW_SETTLE_MS)
+        settled = asked
+    }
+    fun whenSettled(answer: () -> Unit) { if (settled == item?.key) answer() }
+    val count = when (open) {
+        0 -> null
+        1 -> "1 open question"
+        else -> "%,d open questions".format(Locale.US, open)
+    }
     Surface(color = MaterialTheme.colorScheme.background,
         modifier = Modifier.fillMaxSize().testTag("atlas-same-queue")) {
-        BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding()) {
+        BoxWithConstraints(Modifier.fillMaxSize().reviewSideBarPadding().statusBarsPadding()) {
             val wide = maxWidth >= REVIEW_WIDE_DP.dp
             Column(Modifier.fillMaxSize()) {
                 AtlasGalleryHeader(
                     title = "Same person?",
-                    subtitle = when (open) {
-                        0 -> null
-                        1 -> "1 open question"
-                        else -> "%,d open questions".format(Locale.US, open)
-                    },
+                    subtitle = count,
                     // A review you can leave at any question: a cross (ONE_ATLAS).
-                    onBack = { if (!actionBusy) onClose() },
+                    onBack = onClose, backEnabled = !actionBusy,
                     backDescription = "Close", backIcon = Icons.Filled.Close,
                     backTag = "atlas-same-queue-close", headline = AtlasHeadline.Sub
                 ) {
@@ -741,9 +750,12 @@ internal fun SamePersonQueueScreen(
                     color = MaterialTheme.colorScheme.error)
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     when {
-                        item != null -> SamePersonQuestion(item, wide, face, markSubject, markOther,
-                            onToggleSubject, onToggleOther, actionBusy, nameEnabled,
-                            onNameSubject, onNameOther)
+                        // Keyed, so the next question starts at its top with empty ticks.
+                        item != null -> key(item.key) {
+                            SamePersonQuestion(item, reviewFoldedLine(count), wide, face,
+                                markSubject, markOther, onToggleSubject, onToggleOther, actionBusy,
+                                nameEnabled, onNameSubject, onNameOther)
+                        }
                         !loaded -> AtlasLoadingArc(null, tag = "atlas-same-queue-loading")
                         else -> Column(horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -761,13 +773,13 @@ internal fun SamePersonQueueScreen(
                     ReviewRail(
                         listOf(
                             ReviewAction("No", "atlas-same-queue-no", enabled = !actionBusy) {
-                                onAnswer(false)
+                                whenSettled { onAnswer(false) }
                             },
                             ReviewAction("Skip", "atlas-same-queue-skip", ReviewButtonKind.Text,
-                                !actionBusy, onSkip),
+                                !actionBusy) { whenSettled(onSkip) },
                             ReviewAction("Yes", "atlas-same-queue-yes",
                                 if (marking) ReviewButtonKind.Outlined else ReviewButtonKind.Filled,
-                                !actionBusy) { onAnswer(true) }
+                                !actionBusy) { whenSettled { onAnswer(true) } }
                         ),
                         lead = if (!marking) null else ReviewAction(
                             if (markSubject && markOther) "Mark both groups" else "Mark this group",
@@ -785,6 +797,8 @@ internal fun SamePersonQueueScreen(
 @Composable
 private fun SamePersonQuestion(
     item: SamePersonQueueItem,
+    /** The open count, in a window too short to have it in the header. */
+    count: String?,
     wide: Boolean,
     face: @Composable (NativeFaceObservationId) -> Unit,
     markSubject: Boolean,
@@ -800,34 +814,41 @@ private fun SamePersonQuestion(
     val side = (maxWidth - gutter * 3) / 2
     // Portrait: as wide as the column, a little taller than wide, like the face
     // crops. Side by side with its words: as tall as the page allows.
-    val hero = if (wide) (maxHeight - gutter * 2).coerceIn(120.dp, 320.dp).let {
-        DpSize(minOf(it * HERO_ASPECT, side * 0.38f), it)
+    val above = if (count == null) gutter else 8.dp +
+        with(LocalDensity.current) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() }
+    val hero = if (wide) {
+        val width = minOf((maxHeight - above - gutter).coerceIn(120.dp, 320.dp) * HERO_ASPECT,
+            side * 0.38f)
+        DpSize(width, width / HERO_ASPECT)
     } else DpSize(side, side / if (reviewStacked()) 1f else HERO_ASPECT)
     val strip = item.subjectSamples.size > 1 || item.otherSamples.size > 1
-    Row(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(gutter),
-        horizontalArrangement = Arrangement.spacedBy(gutter)
-    ) {
-        SamePersonSide(
-            title = item.subjectName ?: "Unnamed person", count = reviewFaceCount(item.subjectFaces),
-            samples = item.subjectSamples, hero = hero, strip = strip, wide = wide, face = face,
-            tag = "atlas-same-queue-subject", nameTag = "atlas-same-queue-subject-name",
-            markTag = "atlas-same-queue-subject-mixed",
-            nameLabel = if (item.subjectName == null) "Name first group" else "Edit name",
-            nameDescription = if (item.subjectName == null) "Name first group"
-                else "Edit name ${item.subjectName}",
-            nameEnabled = nameEnabled && !actionBusy, onName = onNameSubject,
-            marked = markSubject, markDescription = "Not one person, first group",
-            markEnabled = !actionBusy, onToggle = onToggleSubject, modifier = Modifier.weight(1f))
-        SamePersonSide(
-            title = "Unnamed group", count = reviewFaceCount(item.otherFaces),
-            samples = item.otherSamples, hero = hero, strip = strip, wide = wide, face = face,
-            tag = "atlas-same-queue-other", nameTag = "atlas-same-queue-other-name",
-            markTag = "atlas-same-queue-other-mixed",
-            nameLabel = "Name second group", nameDescription = "Name second group",
-            nameEnabled = nameEnabled && !actionBusy, onName = onNameOther,
-            marked = markOther, markDescription = "Not one person, second group",
-            markEnabled = !actionBusy, onToggle = onToggleOther, modifier = Modifier.weight(1f))
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+        .padding(start = gutter, end = gutter, top = if (count == null) gutter else 0.dp,
+            bottom = gutter)) {
+        if (count != null) ReviewFoldedLine(count,
+            Modifier.padding(bottom = 8.dp).testTag("atlas-same-queue-open"))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gutter)) {
+            SamePersonSide(
+                title = item.subjectName ?: "Unnamed person", count = reviewFaceCount(item.subjectFaces),
+                samples = item.subjectSamples, hero = hero, strip = strip, wide = wide, face = face,
+                tag = "atlas-same-queue-subject", nameTag = "atlas-same-queue-subject-name",
+                markTag = "atlas-same-queue-subject-mixed",
+                nameLabel = if (item.subjectName == null) "Name first group" else "Edit name",
+                nameDescription = if (item.subjectName == null) "Name first group"
+                    else "Edit name ${item.subjectName}",
+                nameEnabled = nameEnabled && !actionBusy, onName = onNameSubject,
+                marked = markSubject, markDescription = "Not one person, first group",
+                markEnabled = !actionBusy, onToggle = onToggleSubject, modifier = Modifier.weight(1f))
+            SamePersonSide(
+                title = "Unnamed group", count = reviewFaceCount(item.otherFaces),
+                samples = item.otherSamples, hero = hero, strip = strip, wide = wide, face = face,
+                tag = "atlas-same-queue-other", nameTag = "atlas-same-queue-other-name",
+                markTag = "atlas-same-queue-other-mixed",
+                nameLabel = "Name second group", nameDescription = "Name second group",
+                nameEnabled = nameEnabled && !actionBusy, onName = onNameOther,
+                marked = markOther, markDescription = "Not one person, second group",
+                markEnabled = !actionBusy, onToggle = onToggleOther, modifier = Modifier.weight(1f))
+        }
     }
 }
 

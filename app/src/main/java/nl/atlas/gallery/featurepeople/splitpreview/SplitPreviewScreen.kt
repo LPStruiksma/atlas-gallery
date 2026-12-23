@@ -16,15 +16,21 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
@@ -59,6 +65,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -117,20 +124,30 @@ fun SplitPreviewScreen(
     val selectedFace = (model.groups.flatMap { it.faces } + model.unsure)
         .firstOrNull { it.handle == selectedFaceHandle }
     val ready = model.status == SplitPreviewStatus.READY
+    // Unsure faces need their page also when no group is suggested.
+    val hasFaces = ready && model.totalCount > 0
+    val result = when {
+        !hasFaces -> null
+        model.groups.size <= 1 -> "No clear split"
+        // One line in the shared header; each group states its own count below.
+        reviewStacked() -> "${model.groups.size} suggested people"
+        else -> "${model.groups.size} suggested people, ${reviewFaceCount(model.totalCount)}"
+    }
+    val foldedResult = reviewFoldedLine(result)
+    // Heads the first section, whichever that is.
+    val resultLine: @Composable (Boolean) -> Unit = { first ->
+        if (first && foldedResult != null) ReviewFoldedLine(foldedResult,
+            Modifier.padding(bottom = 8.dp).testTag("split-preview-result"))
+    }
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+            .reviewSideBarPadding(),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             AtlasGalleryHeader(
                 title = "Split this group",
                 modifier = Modifier.background(MaterialTheme.colorScheme.background).statusBarsPadding(),
-                subtitle = when {
-                    !ready || model.groups.isEmpty() -> null
-                    model.groups.size == 1 -> "No clear split"
-                    // One line in the shared header; each group states its own count below.
-                    reviewStacked() -> "${model.groups.size} suggested people"
-                    else -> "${model.groups.size} suggested people, ${reviewFaceCount(model.totalCount)}"
-                },
+                subtitle = result,
                 // A task you can leave: a cross, like Same person? (ONE_ATLAS).
                 onBack = onCancel, backDescription = "Close", backIcon = Icons.Filled.Close,
                 backTag = "split-preview-close", headline = AtlasHeadline.Sub
@@ -149,7 +166,7 @@ fun SplitPreviewScreen(
             })
         }
     ) { scaffoldPadding ->
-        if (!ready || model.groups.isEmpty()) {
+        if (!hasFaces) {
             Column(
                 Modifier.fillMaxSize().padding(scaffoldPadding).testTag("split-preview-screen"),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -185,6 +202,7 @@ fun SplitPreviewScreen(
             verticalArrangement = Arrangement.spacedBy(AtlasTokens.Spacing.Section)
         ) {
             itemsIndexed(displayGroups) { groupIndex, group ->
+                resultLine(groupIndex == 0)
                 SplitSection(
                     tag = "split-preview-group-${groupIndex + 1}",
                     title = group.label, count = reviewFaceCount(group.faces.size),
@@ -200,6 +218,7 @@ fun SplitPreviewScreen(
                 )
             }
             if (model.unsure.isNotEmpty()) item {
+                resultLine(displayGroups.isEmpty())
                 SplitSection(
                     tag = "split-preview-unsure",
                     title = "Unsure",
@@ -289,6 +308,59 @@ internal fun reviewStacked(): Boolean = LocalDensity.current.fontScale >= REVIEW
 
 internal fun reviewFaceCount(n: Int): String =
     if (n == 1) "1 face" else "%,d faces".format(Locale.US, n)
+
+/** What a new question ignores: the second tap of a double tap meant for the last one. */
+internal const val REVIEW_SETTLE_MS = 400L
+
+/** Keeps a page clear of a navigation bar at its side; the rail keeps clear of one below it. */
+@Composable
+internal fun Modifier.reviewSideBarPadding(): Modifier =
+    windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))
+
+/** The header's count line where a short window (landscape phone) folds it away, else null. */
+@Composable
+internal fun reviewFoldedLine(line: String?): String? =
+    line.takeIf { atlasShortWindow(LocalConfiguration.current.screenHeightDp) }
+
+/** That same line, small above the page's own content. */
+@Composable
+internal fun ReviewFoldedLine(line: String, modifier: Modifier = Modifier) = Text(line, modifier,
+    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+/**
+ * The two sides a confirm dialog joins: a face and its name each. A short
+ * window has no height to spare, so there the faces stay small, with the names
+ * beside them where the window is wide. The dialog scrolls what still does not fit.
+ */
+@Composable
+internal fun ReviewFacePair(
+    names: List<String>,
+    faceTag: String,
+    face: @Composable (Int) -> Unit
+) {
+    val window = LocalConfiguration.current
+    val short = atlasShortWindow(window.screenHeightDp)
+    val beside = short && window.screenWidthDp >= REVIEW_WIDE_DP
+    val name: @Composable (String) -> Unit = {
+        Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+        names.forEachIndexed { index, words ->
+            val tag = Modifier.testTag("$faceTag-$index")
+            if (beside) Row(Modifier.weight(1f), Arrangement.spacedBy(12.dp),
+                Alignment.CenterVertically) {
+                ReviewFaceTile(tag.size(SHORT_PAIR_FACE)) { face(index) }
+                name(words)
+            } else Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
+                ReviewFaceTile((if (short) tag.widthIn(max = SHORT_PAIR_FACE) else tag)
+                    .fillMaxWidth().aspectRatio(1f)) { face(index) }
+                name(words)
+            }
+        }
+    }
+}
+
+private val SHORT_PAIR_FACE = 112.dp
 
 /**
  * One face, as large as its slot: a square-cornered photo tile (4 dp), never a

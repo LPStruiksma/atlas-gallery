@@ -33,9 +33,11 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Person
@@ -782,7 +784,9 @@ internal fun PersonMergeConfirm(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(if (portraits == null) "Merge with ${into.name}?" else "Merge people?") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Scrolls when a short window or large text leaves too little room.
+            Column(Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 portraits?.invoke()
                 if (busy || loading) QueueNamingProgress()
                 Text(error ?: if (busy) "Saving name…" else if (loading) "Loading faces…"

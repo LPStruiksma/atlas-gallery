@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import android.view.View
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,24 +26,51 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas as BitmapCanvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import java.io.File
 import nl.atlas.gallery.featuredesign.AtlasDestination
 import nl.atlas.gallery.featuredesign.AtlasGalleryNavigation
@@ -53,6 +82,7 @@ import nl.atlas.gallery.featurepeople.cluster.FaceClusterState
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterer
 import nl.atlas.gallery.featurepeople.cluster.FaceEmbedding
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featurepeople.splitpreview.REVIEW_SETTLE_MS
 import nl.atlas.gallery.featurepeople.splitpreview.SplitPreviewFace
 import nl.atlas.gallery.featurepeople.splitpreview.SplitPreviewGroup
 import nl.atlas.gallery.featurepeople.splitpreview.SplitPreviewScreen
@@ -62,17 +92,20 @@ import nl.atlas.gallery.featurepeopleui.DetectedFaceReviewCandidate
 import nl.atlas.gallery.featurepeopleui.DetectedFaceReviewKey
 import nl.atlas.gallery.featurepeopleui.DetectionReviewChoice
 import nl.atlas.gallery.featurepeopleui.NativeFaceReviewQueue
+import nl.atlas.gallery.featurepeopleui.NativePersonAlbum
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepeopleui.PersonPageTarget
 import nl.atlas.gallery.featurepeopleui.SamePersonQueueItem
 import nl.atlas.gallery.featurepeopleui.UnknownFacesReviewScreen
 import nl.atlas.gallery.featurepeopleui.reviewPeopleCluster
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -96,9 +129,9 @@ class PeopleReviewJvmScreenshotTest {
     private var started = false
     private val files = mutableListOf<File>()
 
-    /** One state, light and dark; [act] brings the screen into the state first. */
-    private fun shoot(name: String, vararg scales: Float = floatArrayOf(1f), act: () -> Unit = {},
-                      content: @Composable () -> Unit) {
+    private fun show(scale: Float = 1f, dark: Boolean = false, name: String = "",
+                     content: @Composable () -> Unit) {
+        shot = Shot(name, scale, dark, content)
         if (!started) {
             started = true
             compose.setContent {
@@ -117,16 +150,24 @@ class PeopleReviewJvmScreenshotTest {
                 }
             }
         }
+        compose.waitForIdle()
+    }
+
+    /** One state, light and dark; [act] brings the screen into the state first. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun shoot(name: String, vararg scales: Float = floatArrayOf(1f), act: () -> Unit = {},
+                      dialog: Boolean = false, content: @Composable () -> Unit) {
         for (scale in scales) for (dark in listOf(false, true)) {
             val file = File(JVM_SCREENSHOT_DIR,
                 "$name-${(scale * 100).toInt()}-${if (dark) "dark" else "light"}.png")
             check(!file.exists() || file.delete()) { "cannot delete ${file.absolutePath}" }
-            shot = Shot(name, scale, dark, content)
-            compose.waitForIdle()
+            show(scale, dark, name, content)
             act()
             compose.waitForIdle()
-            compose.onRoot().captureRoboImage(file.path,
-                roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
+            val record = RoborazziOptions(taskType = RoborazziTaskType.Record)
+            // A dialog is a window of its own, so the whole screen is captured with it.
+            if (dialog) captureScreenRoboImage(file.path, roborazziOptions = record)
+            else compose.onRoot().captureRoboImage(file.path, roborazziOptions = record)
             files += file
         }
     }
@@ -144,11 +185,14 @@ class PeopleReviewJvmScreenshotTest {
     @Composable
     private fun SamePerson(item: SamePersonQueueItem?, open: Int = 12, loaded: Boolean = true,
                            skipped: Boolean = false, first: Boolean = false, second: Boolean = false,
-                           undo: Boolean = false, error: String? = null) = SamePersonQueueScreen(
+                           undo: Boolean = false, error: String? = null, busy: Boolean = false,
+                           onMark: () -> Unit = {}, onAnswer: (Boolean) -> Unit = {},
+                           face: @Composable (NativeFaceObservationId) -> Unit = { Portrait(it) }
+    ) = SamePersonQueueScreen(
         item = item, open = open, loaded = loaded, skippedSome = skipped, onShowSkipped = {},
-        markSubject = first, markOther = second, actionBusy = false, canUndoMixed = undo,
-        onToggleSubject = {}, onToggleOther = {}, onMarkMixed = {}, onUndoMixed = {},
-        face = { Portrait(it) }, onAnswer = {}, onSkip = {}, onClose = {},
+        markSubject = first, markOther = second, actionBusy = busy, canUndoMixed = undo,
+        onToggleSubject = {}, onToggleOther = {}, onMarkMixed = onMark, onUndoMixed = {},
+        face = face, onAnswer = onAnswer, onSkip = {}, onClose = {},
         onNameSubject = {}, onNameOther = {}, nameError = error)
 
     @Test fun recordsSamePersonStates() {
@@ -162,6 +206,160 @@ class PeopleReviewJvmScreenshotTest {
         shoot("v05-same-skipped", 1f, 2f) { SamePerson(null, open = 0, skipped = true) }
         shoot("v05-same-loading", 1f) { SamePerson(null, open = 0, loaded = false) }
         recorded()
+    }
+
+    /** The merge question as the queue asks it, both portraits in. */
+    @Composable
+    private fun MergeDialog(name: String? = null, error: String? = null, loading: Boolean = false) {
+        SamePerson(named)
+        PersonMergeConfirm(name, NativePersonAlbum(PersonKey("synthetic-ada"), "Ada", faces(ADA, 24), emptyList()),
+            onDismiss = {}, onMerge = {},
+            portraits = {
+                SamePersonMergeFaces(portraitBitmap(face(MILA, 0)) to (name ?: "Unnamed group"),
+                    portraitBitmap(face(ADA, 0)).takeIf { !loading } to "Ada")
+            }, loading = loading, error = error, onRetry = {})
+    }
+
+    private fun inDialog(text: String) =
+        compose.onNode(hasText(text) and hasAnyAncestor(isDialog()))
+
+    /** Every line can be brought fully into view, and the faces stay clear of the buttons. */
+    private fun assertDialogReachable(faceTag: String, confirmTag: String, vararg lines: String) {
+        val button = compose.onNodeWithTag(confirmTag).assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot.top
+        for (line in lines) {
+            val node = inDialog(line).performScrollTo().assertIsDisplayed().fetchSemanticsNode()
+            assertEquals("$line is cut", node.size.height.toFloat(), node.boundsInRoot.height, 1f)
+            assertTrue("$line under the buttons", node.boundsInRoot.bottom <= button)
+        }
+        for (index in 0..1) {
+            val face = compose.onNodeWithTag("$faceTag-$index").performScrollTo().fetchSemanticsNode()
+            assertTrue("face $index under the buttons", face.boundsInRoot.bottom <= button)
+        }
+    }
+
+    /** The phone's own text size: a dialog is a window of its own and only follows that one. */
+    private val phoneText get() = RuntimeEnvironment.getApplication().resources.configuration.fontScale
+
+    private fun assertMergeDialogsReachable() {
+        for ((name, error, loading, line) in listOf(
+            Merge(null, null, false, "These photos will be added to Ada."),
+            Merge("Mila Verbeek", null, false, "Mila Verbeek and Ada will become one person."),
+            Merge(null, null, true, "Loading faces…"),
+            Merge(null, "Couldn’t save name. Try again.", false, "Couldn’t save name. Try again."),
+            Merge(null, "Face unavailable. Try again.", false, "Face unavailable. Try again.")
+        )) {
+            show(phoneText) { MergeDialog(name, error, loading) }
+            assertDialogReachable("atlas-same-queue-merge-face", "atlas-person-merge-confirm",
+                name ?: "Unnamed group", "Ada", line)
+        }
+    }
+
+    private data class Merge(val name: String?, val error: String?, val loading: Boolean, val line: String)
+
+    @Config(qualifiers = LANDSCAPE)
+    @Test fun landscapeMergeDialogKeepsEveryLineReachable() {
+        assertMergeDialogsReachable()
+        // Small enough that the question is read without scrolling.
+        show { MergeDialog() }
+        assertTrue(inDialog("These photos will be added to Ada.").fetchSemanticsNode()
+            .let { it.boundsInRoot.height >= it.size.height - 1f })
+    }
+
+    @Config(qualifiers = LANDSCAPE, fontScale = 2f)
+    @Test fun landscapeLargeTextMergeDialogKeepsEveryLineReachable() = assertMergeDialogsReachable()
+
+    @Config(fontScale = 2f)
+    @Test fun largeTextMergeDialogKeepsEveryLineReachable() = assertMergeDialogsReachable()
+
+    private fun scrolled() = compose.onNode(
+        SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+        .fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+
+    @Test fun nextQuestionStartsAtItsTopWithEmptyTicks() {
+        var item by mutableStateOf(named)
+        show(2f) { SamePerson(item, first = item === named) }
+        compose.onNodeWithTag("atlas-same-queue-other-mixed").performScrollTo()
+        assertTrue("the question scrolls", scrolled() > 0f)
+        compose.onAllNodesWithTag("atlas-selection-sphere", useUnmergedTree = true).assertCountEquals(1)
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread { Snapshot.withMutableSnapshot { item = unnamed } }
+        // The tick takes 200 ms to fade.
+        compose.mainClock.advanceTimeBy(64)
+        compose.onNodeWithText("Name first group").assertExists()
+        compose.onAllNodesWithTag("atlas-selection-sphere", useUnmergedTree = true).assertCountEquals(0)
+        assertEquals(0f, scrolled(), 0f)
+    }
+
+    /** Marks the first question, then taps the same spot again on the question that replaces it. */
+    private fun assertSlowDoubleTapAnswersNothing(scale: Float) {
+        var item by mutableStateOf(named)
+        val answers = mutableListOf<Boolean>()
+        show(scale) {
+            SamePerson(item, second = item === named, onMark = { item = unnamed },
+                onAnswer = { answers += it })
+        }
+        val yes = compose.onNodeWithTag("atlas-same-queue-yes")
+        val spot = compose.onNodeWithTag("atlas-same-queue-confirm-mixed")
+            .fetchSemanticsNode().boundsInRoot.center
+        compose.mainClock.autoAdvance = false
+        compose.onRoot().performTouchInput { click(spot) }
+        compose.mainClock.advanceTimeBy(300)
+        assertTrue("the next question shows", item === unnamed)
+        assertTrue("Yes took the spot", yes.fetchSemanticsNode().boundsInRoot.contains(spot))
+        compose.onRoot().performTouchInput { click(spot) }
+        compose.mainClock.advanceTimeBy(50)
+        assertEquals("the second tap answered the next question", emptyList<Boolean>(), answers)
+        // TalkBack never sees a disabled button, and its own activation answers.
+        yes.assertIsEnabled()
+        compose.mainClock.advanceTimeBy(REVIEW_SETTLE_MS)
+        yes.performSemanticsAction(SemanticsActions.OnClick)
+        compose.mainClock.advanceTimeBy(50)
+        assertEquals(listOf(true), answers)
+    }
+
+    @Test fun largeTextSlowDoubleTapDoesNotAnswerTheNextQuestion() = assertSlowDoubleTapAnswersNothing(2f)
+
+    @Config(qualifiers = LANDSCAPE)
+    @Test fun landscapeSlowDoubleTapDoesNotAnswerTheNextQuestion() = assertSlowDoubleTapAnswersNothing(1f)
+
+    @Test fun firstQuestionAnswersAtOnceAndCloseRestsWhileBusy() {
+        val answers = mutableListOf<Boolean>()
+        var busy by mutableStateOf(false)
+        show { SamePerson(named, busy = busy, onAnswer = { answers += it }) }
+        compose.onNodeWithTag("atlas-same-queue-close").assertIsEnabled()
+        compose.onNodeWithTag("atlas-same-queue-no").performClick()
+        compose.runOnIdle { assertEquals(listOf(false), answers); busy = true }
+        compose.onNodeWithTag("atlas-same-queue-close").assertIsNotEnabled()
+    }
+
+    @Config(qualifiers = UNFOLDED)
+    @Test fun wideTallWindowKeepsTheWholeFace() {
+        shoot("v05-unfolded-same-question") { SamePerson(named) }
+        show { SamePerson(named, face = { Box(Modifier.fillMaxSize().testTag("face-${it.localHex}")) }) }
+        val face = compose.onNodeWithTag("face-${named.subjectSamples.first().localHex}")
+            .fetchSemanticsNode().size
+        assertEquals(0.78f, face.width.toFloat() / face.height, 0.02f)
+        recorded()
+    }
+
+    /** Three-button navigation in landscape: a 48 dp bar at the right. */
+    @Config(qualifiers = LANDSCAPE)
+    @Test fun sideNavigationBarCoversNothing() {
+        lateinit var view: View
+        val bar = WindowInsetsCompat.Builder().setInsets(
+            WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 48 * 3, 0)).build()
+        fun right(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.right
+        fun assertClear(vararg tags: String, content: @Composable () -> Unit) {
+            show { view = LocalView.current; content() }
+            compose.runOnUiThread { ViewCompat.dispatchApplyWindowInsets(view, bar) }
+            compose.waitForIdle()
+            for (tag in tags) assertTrue("$tag under the bar", right(tag) <= (780 - 48) * 3f)
+        }
+        assertClear("atlas-same-queue-other", "atlas-same-queue-yes", "atlas-same-queue-undo") {
+            SamePerson(named, undo = true)
+        }
+        assertClear("split-preview-group-1", "split-preview-accept") { Split(twoGroups) }
     }
 
     // ---- New faces ---------------------------------------------------------
@@ -244,6 +442,66 @@ class PeopleReviewJvmScreenshotTest {
         review(NOOR to 12, BEN to 5, people = listOf(MILA to "Mila Verbeek", ADA to "Ada"), near = 0)
     }
 
+    /** Opens "Add these faces to Mila Verbeek?". */
+    private fun openAdd() = compose.onNode(hasText("Add") and hasClickAction())
+        .performSemanticsAction(SemanticsActions.OnClick)
+
+    private fun assertAddDialogReachable() {
+        show(phoneText) { NewFaces(suggested) }
+        openAdd()
+        compose.waitForIdle()
+        inDialog("Add these faces to Mila Verbeek?").assertIsDisplayed()
+        assertDialogReachable("atlas-group-confirm-face", "atlas-group-1-destination-confirm",
+            "12 faces", "Mila Verbeek")
+    }
+
+    @Config(qualifiers = LANDSCAPE)
+    @Test fun landscapeAddDialogKeepsEveryLineReachable() = assertAddDialogReachable()
+
+    @Config(qualifiers = LANDSCAPE, fontScale = 2f)
+    @Test fun landscapeLargeTextAddDialogKeepsEveryLineReachable() = assertAddDialogReachable()
+
+    @Config(fontScale = 2f)
+    @Test fun largeTextAddDialogKeepsEveryLineReachable() = assertAddDialogReachable()
+
+    @Test fun recordsConfirmDialogs() = recordConfirmDialogs("v05")
+
+    @Config(fontScale = 2f)
+    @Test fun recordsLargeTextConfirmDialogs() = recordConfirmDialogs("v05")
+
+    @Config(qualifiers = LANDSCAPE)
+    @Test fun recordsLandscapeConfirmDialogs() = recordConfirmDialogs("v05-land")
+
+    @Config(qualifiers = LANDSCAPE, fontScale = 2f)
+    @Test fun recordsLandscapeLargeTextConfirmDialogs() = recordConfirmDialogs("v05-land")
+
+    private fun recordConfirmDialogs(prefix: String) {
+        shoot("$prefix-dialog-add", phoneText, act = { openAdd() }, dialog = true) { NewFaces(suggested) }
+        shoot("$prefix-dialog-merge", phoneText, dialog = true) { MergeDialog("Mila Verbeek") }
+        shoot("$prefix-dialog-merge-error", phoneText, dialog = true) {
+            MergeDialog(error = "Couldn’t save name. Try again.")
+        }
+        recorded()
+    }
+
+    /** Half a split screen: short like a landscape phone, but as narrow as a portrait one. */
+    @Config(qualifiers = "w360dp-h420dp-480dpi")
+    @Test fun shortNarrowWindowKeepsCountLinkAndSixFaces() {
+        val one = review(NOOR to 12)
+        shoot("v05-short-new-group", 1f, 2f) { NewFaces(one) }
+        for (scale in listOf(1f, 2f)) {
+            show(scale) { NewFaces(one) }
+            for (n in 1..6) compose.onNodeWithTag("atlas-group-face-$n").assertIsDisplayed()
+                .getUnclippedBoundsInRoot().let { assertTrue("face $n is cut", it.right <= 345.dp) }
+            for ((words, width) in listOf("12 faces" to 50.dp, "See all faces" to 70.dp))
+                compose.onNodeWithText(words).assertIsDisplayed()
+                    .getUnclippedBoundsInRoot().let {
+                        assertTrue("$words is squeezed", it.right - it.left >= width * scale)
+                    }
+        }
+        recorded()
+    }
+
     @Test fun recordsNewFacesGroups() {
         val one = review(NOOR to 12)
         shoot("v05-new-group", 1f, 2f) { NewFaces(one) }
@@ -307,9 +565,38 @@ class PeopleReviewJvmScreenshotTest {
             if (handle != null) Portrait(NativeFaceObservationId(handle), Modifier.size(48.dp))
         })
 
+    private val twoGroups = listOf(group("a", "Suggested person 1", NOOR, 41),
+        group("b", "Suggested person 2", BEN, 3))
+
+    @Test fun unsureFacesWithoutSuggestedGroupsKeepTheirActions() {
+        val unsure = splitFaces(ADA, 5)
+        var selected by mutableStateOf<String?>(null)
+        var adjusted = 0
+        val moved = mutableListOf<Pair<String, String?>>()
+        val page = @Composable {
+            SplitPreviewScreen(SplitPreviewUiModel(emptyList(), unsure), onAccept = {},
+                onAdjust = { adjusted++ }, onCancel = {}, onManualSplit = {},
+                onSelectFace = { selected = it }, onMoveFace = { face, to -> moved += face to to },
+                selectedFaceHandle = selected,
+                facePreview = { Portrait(NativeFaceObservationId(it!!), Modifier.size(48.dp)) })
+        }
+        shoot("v05-split-only-unsure", 1f, content = page)
+        compose.onNodeWithText("No faces to split.").assertDoesNotExist()
+        compose.onNodeWithText("No clear split").assertIsDisplayed()
+        compose.onNodeWithTag("split-preview-unsure").assertIsDisplayed()
+        compose.onNodeWithTag("split-preview-unsure-face-2").performClick()
+        compose.onNodeWithText("See all 5 unsure faces").performClick()
+        compose.onNodeWithTag("split-preview-move-to-unsure").performClick()
+        compose.runOnIdle {
+            assertEquals(unsure[1].handle, selected)
+            assertEquals(1, adjusted)
+            assertEquals(listOf<Pair<String, String?>>(unsure[1].handle to null), moved)
+        }
+        recorded()
+    }
+
     @Test fun recordsSplitPreviewStates() {
-        val two = listOf(group("a", "Suggested person 1", NOOR, 41),
-            group("b", "Suggested person 2", BEN, 3))
+        val two = twoGroups
         val unsure = splitFaces(ADA, 2)
         shoot("v05-split-ready", 1f, 2f) { Split(two, unsure) }
         shoot("v05-split-selected", 1f, 2f) { Split(two, unsure, selected = two[0].faces[1].handle) }
@@ -324,19 +611,30 @@ class PeopleReviewJvmScreenshotTest {
         recorded()
     }
 
-    @Config(qualifiers = "w780dp-h360dp-land-480dpi")
+    /** The folded header drops its count line, so the page itself carries it. */
+    @Config(qualifiers = LANDSCAPE)
+    @Test fun landscapeKeepsTheCountAndTheResult() {
+        show { SamePerson(named) }
+        compose.onNodeWithText("12 open questions").assertIsDisplayed()
+        show { Split(twoGroups) }
+        compose.onNodeWithText("2 suggested people, 44 faces").assertIsDisplayed()
+        shoot("v05-land-split-none") { Split(twoGroups.take(1)) }
+        compose.onNodeWithText("No clear split").assertIsDisplayed()
+        recorded()
+    }
+
+    @Config(qualifiers = LANDSCAPE)
     @Test fun recordsLandscape() {
-        shoot("v05-land-same-question") { SamePerson(named) }
+        shoot("v05-land-same-question", 1f, 2f) { SamePerson(named) }
         shoot("v05-land-same-marked") { SamePerson(named, first = true, second = true) }
-        shoot("v05-land-new-suggestion") { NewFaces(suggested) }
-        shoot("v05-land-split-ready") {
-            Split(listOf(group("a", "Suggested person 1", NOOR, 41),
-                group("b", "Suggested person 2", BEN, 3)))
-        }
+        shoot("v05-land-new-suggestion", 1f, 2f) { NewFaces(suggested) }
+        shoot("v05-land-split-ready") { Split(twoGroups) }
         recorded()
     }
 
     private companion object {
+        const val LANDSCAPE = "w780dp-h360dp-land-480dpi"
+        const val UNFOLDED = "w690dp-h840dp-480dpi"
         const val MILA = 0
         const val NOOR = 1
         const val BEN = 2
@@ -352,7 +650,16 @@ class PeopleReviewJvmScreenshotTest {
 
 /** A painted face: one look per invented person, a new pose and light per face. */
 @Composable
-private fun Portrait(id: NativeFaceObservationId, modifier: Modifier = Modifier.fillMaxSize()) {
+private fun Portrait(id: NativeFaceObservationId, modifier: Modifier = Modifier.fillMaxSize()) =
+    Canvas(modifier.clipToBounds()) { portrait(id) }
+
+private fun portraitBitmap(id: NativeFaceObservationId) = ImageBitmap(192, 192).also {
+    CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, BitmapCanvas(it), Size(192f, 192f)) {
+        portrait(id)
+    }
+}
+
+private fun DrawScope.portrait(id: NativeFaceObservationId) {
     val number = id.localHex.takeLast(4).toInt(16)
     val person = number / 0x100
     val i = number % 0x100
@@ -361,19 +668,17 @@ private fun Portrait(id: NativeFaceObservationId, modifier: Modifier = Modifier.
     val top = Color(listOf(0xFF7E3F3F, 0xFF3F5F7E, 0xFF4F6B4A, 0xFF8A7A3E, 0xFF5B4B7A, 0xFF40616B)[(person + i) % 6])
     val (sky, wall) = listOf(0xFFB9C7D8 to 0xFF8795A8, 0xFFE6D3B8 to 0xFFB79A78,
         0xFFC9D8C4 to 0xFF8CA28A, 0xFF6F7C90 to 0xFF3E4858)[(i + person) % 4]
-    Canvas(modifier.clipToBounds()) {
-        drawRect(Brush.verticalGradient(listOf(Color(sky), Color(wall))))
-        val c = Offset(size.width * (0.44f + (i % 3) * 0.06f), size.height * (0.42f + (i % 2) * 0.04f))
-        val r = size.minDimension * (0.25f + (i % 4) * 0.02f)
-        drawOval(top, Offset(c.x - r * 1.9f, c.y + r * 1.25f), Size(r * 3.8f, r * 4f))
-        drawRect(skin, Offset(c.x - r * 0.32f, c.y + r * 0.6f), Size(r * 0.64f, r * 0.9f))
-        drawOval(hair, Offset(c.x - r * 1.12f, c.y - r * 1.4f),
-            Size(r * 2.24f, r * (if (person % 2 == 0) 3.1f else 2.1f)))
-        drawOval(skin, Offset(c.x - r * 0.86f, c.y - r * 1.02f), Size(r * 1.72f, r * 2.12f))
-        val ink = Color(0xFF2B2B33)
-        drawCircle(ink, r * 0.08f, Offset(c.x - r * 0.36f, c.y - r * 0.08f))
-        drawCircle(ink, r * 0.08f, Offset(c.x + r * 0.36f, c.y - r * 0.08f))
-        drawArc(ink, 25f, 130f, false, Offset(c.x - r * 0.3f, c.y + r * 0.25f),
-            Size(r * 0.6f, r * 0.36f), style = androidx.compose.ui.graphics.drawscope.Stroke(r * 0.07f))
-    }
+    drawRect(Brush.verticalGradient(listOf(Color(sky), Color(wall))))
+    val c = Offset(size.width * (0.44f + (i % 3) * 0.06f), size.height * (0.42f + (i % 2) * 0.04f))
+    val r = size.minDimension * (0.25f + (i % 4) * 0.02f)
+    drawOval(top, Offset(c.x - r * 1.9f, c.y + r * 1.25f), Size(r * 3.8f, r * 4f))
+    drawRect(skin, Offset(c.x - r * 0.32f, c.y + r * 0.6f), Size(r * 0.64f, r * 0.9f))
+    drawOval(hair, Offset(c.x - r * 1.12f, c.y - r * 1.4f),
+        Size(r * 2.24f, r * (if (person % 2 == 0) 3.1f else 2.1f)))
+    drawOval(skin, Offset(c.x - r * 0.86f, c.y - r * 1.02f), Size(r * 1.72f, r * 2.12f))
+    val ink = Color(0xFF2B2B33)
+    drawCircle(ink, r * 0.08f, Offset(c.x - r * 0.36f, c.y - r * 0.08f))
+    drawCircle(ink, r * 0.08f, Offset(c.x + r * 0.36f, c.y - r * 0.08f))
+    drawArc(ink, 25f, 130f, false, Offset(c.x - r * 0.3f, c.y + r * 0.25f),
+        Size(r * 0.6f, r * 0.36f), style = Stroke(r * 0.07f))
 }

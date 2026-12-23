@@ -23,7 +23,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.AlertDialog
@@ -86,6 +88,7 @@ import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeople.cluster.UnknownFaceCluster
 import nl.atlas.gallery.featurepeople.splitpreview.ReviewButton
 import nl.atlas.gallery.featurepeople.splitpreview.ReviewButtonKind
+import nl.atlas.gallery.featurepeople.splitpreview.ReviewFacePair
 import nl.atlas.gallery.featurepeople.splitpreview.ReviewFaceTile
 import nl.atlas.gallery.featurepeople.splitpreview.ReviewLink
 import nl.atlas.gallery.featurepeople.splitpreview.reviewFaceCount
@@ -498,14 +501,31 @@ private fun UnknownGroupHeader(
                     style = MaterialTheme.typography.titleMedium)
             }
             val seeAll: @Composable () -> Unit = { ReviewLink("See all faces", { showAll = true }) }
-            if (atlasShortWindow(LocalConfiguration.current.screenHeightDp)) {
-                // A landscape phone: one row, or the pinned faces would leave no form.
-                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
-                    group.members.take(6).forEachIndexed { index, face ->
-                        GroupFace(index, Modifier.size(56.dp)) { preview(face) }
+            val words: @Composable () -> Unit = {
+                FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween,
+                    itemVerticalAlignment = Alignment.CenterVertically) { count(Modifier); seeAll() }
+            }
+            if (atlasShortWindow(LocalConfiguration.current.screenHeightDp)) BoxWithConstraints {
+                // One row of small faces, or the pinned header would leave no form. A landscape
+                // phone has width for the words beside them, half a split screen does not.
+                val gap = 4.dp
+                val faces = group.members.take(6)
+                val tile = minOf((maxWidth - gap * (faces.size - 1)) / faces.size, 56.dp)
+                val tiles: @Composable () -> Unit = {
+                    faces.forEachIndexed { index, face ->
+                        GroupFace(index, Modifier.size(tile)) { preview(face) }
                     }
-                    count(Modifier.padding(start = 12.dp).weight(1f))
-                    seeAll()
+                }
+                if (maxWidth >= (tile + gap) * faces.size +
+                    SHORT_HEADER_WORDS * LocalDensity.current.fontScale) {
+                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(gap), Alignment.CenterVertically) {
+                        tiles()
+                        count(Modifier.padding(start = 12.dp).weight(1f))
+                        seeAll()
+                    }
+                } else Column {
+                    Row(horizontalArrangement = Arrangement.spacedBy(gap)) { tiles() }
+                    words()
                 }
             } else if (group.members.size == 1) {
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
@@ -514,8 +534,7 @@ private fun UnknownGroupHeader(
                 }
             } else {
                 GroupFaces(group.members, preview)
-                FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween,
-                    itemVerticalAlignment = Alignment.CenterVertically) { count(Modifier); seeAll() }
+                words()
             }
             HorizontalDivider(Modifier.padding(top = 4.dp), color = atlasRuleColor())
         }
@@ -581,6 +600,9 @@ private fun GroupFaces(
         }
     }
 }
+
+/** Width the count and "See all faces" take beside the faces at 100% text. */
+private val SHORT_HEADER_WORDS = 185.dp
 
 /** Tallest a pinned face gets: with the keyboard open the name form still fits under it. */
 private val GROUP_FACE_MAX = 140.dp
@@ -705,7 +727,7 @@ private fun UnknownIdentityGroupCard(
                     Column(Modifier.weight(1f)) {
                         Text(match.value.name, style = MaterialTheme.typography.titleSmall,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text("${reviewFaceCount(match.value.observations.size)} confirmed",
+                        Text(confirmedFaceCount(match.value.observations.size),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -739,7 +761,7 @@ private fun UnknownIdentityGroupCard(
                     Column(Modifier.weight(1f)) {
                         Text(album.name, style = MaterialTheme.typography.titleSmall,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text("${reviewFaceCount(album.observations.size)} confirmed",
+                        Text(confirmedFaceCount(album.observations.size),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         FlowRow(itemVerticalAlignment = Alignment.CenterVertically,
@@ -836,20 +858,21 @@ private fun UnknownIdentityGroupCard(
         } else {
             AlertDialog(
                 onDismissRequest = { confirmPosition = null },
-                title = { Text("Add these faces to ${destination.name}?") },
+                title = {
+                    // A long name may not push the faces out of a short window.
+                    Text("Add these faces to ${destination.name}?", overflow = TextOverflow.Ellipsis,
+                        maxLines = if (atlasShortWindow(LocalConfiguration.current.screenHeightDp)) 2
+                            else Int.MAX_VALUE)
+                },
                 text = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val cover = coverByPerson[destination.person]
-                            ?.takeIf { it in destination.observations }
-                            ?: destination.observations.firstOrNull()
-                        listOf(group.members.first() to reviewFaceCount(group.members.size),
-                            cover to destination.name).forEach { (face, label) ->
-                            Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
-                                ReviewFaceTile(Modifier.fillMaxWidth().aspectRatio(1f)) {
-                                    if (face != null) preview(face)
-                                }
-                                Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
+                    val cover = coverByPerson[destination.person]
+                        ?.takeIf { it in destination.observations }
+                        ?: destination.observations.firstOrNull()
+                    // Scrolls when a short window or large text leaves too little room.
+                    Box(Modifier.verticalScroll(rememberScrollState())) {
+                        ReviewFacePair(listOf(reviewFaceCount(group.members.size), destination.name),
+                            "atlas-group-confirm-face") { index ->
+                            (if (index == 0) group.members.first() else cover)?.let { preview(it) }
                         }
                     }
                 },
@@ -901,7 +924,7 @@ private fun ReviewedIdentityCard(
             Column(Modifier.weight(1f)) {
                 Text(album.name, Modifier.semantics { heading() },
                     style = MaterialTheme.typography.titleMedium)
-                Text("${reviewFaceCount(album.observations.size)} confirmed",
+                Text(confirmedFaceCount(album.observations.size),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -984,6 +1007,9 @@ private fun FaceChoiceGrid(
         }
     }
 }
+
+internal fun confirmedFaceCount(n: Int): String =
+    if (n == 1) "1 confirmed face" else "%,d confirmed faces".format(java.util.Locale.US, n)
 
 /** One detected face that is not in a group: the face, and whether it is one. */
 @Composable
