@@ -21,6 +21,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.clearViewerMetadataCache
+import nl.atlas.gallery.featureperf.GridFramePath
 import nl.atlas.gallery.presentationCacheKeyOrNull
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -120,7 +121,9 @@ internal object MicroThumbnails {
         val stats = ThumbnailPipeline.stats
         try {
             val started = System.nanoTime()
-            val cached = withContext(readDispatcher) { readCached(currentStore, diskKey) }
+            val cached = withContext(readDispatcher) {
+                GridFramePath.measure(GridFramePath.MICRO_READ) { readCached(currentStore, diskKey) }
+            }
             if (cached != null) {
                 stats.diskHits.incrementAndGet()
                 stats.diskHitNanos.addAndGet(System.nanoTime() - started)
@@ -137,7 +140,9 @@ internal object MicroThumbnails {
                 val signal = CancellationSignal()
                 val handle = coroutineContext[Job]?.invokeOnCompletion { if (it != null) signal.cancel() }
                 try {
-                    makeAndStore(currentResolver, currentStore, MicroThumbnailData(media, diskKey), signal)
+                    GridFramePath.measure(GridFramePath.MICRO_MAKE) {
+                        makeAndStore(currentResolver, currentStore, MicroThumbnailData(media, diskKey), signal)
+                    }
                 } finally {
                     handle?.dispose()
                 }
@@ -175,6 +180,8 @@ internal class MicroThumbnailMemory(maxBytes: Int) {
     fun get(key: String): Bitmap? = lru.get(key)
     fun put(key: String, bitmap: Bitmap) { lru.put(key, bitmap) }
     fun clear() = lru.evictAll()
+    /** Bytes held now (SPEED-TEST-4 heap peak breakdown). */
+    fun sizeBytes(): Long = lru.size().toLong()
 }
 
 /**

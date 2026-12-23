@@ -63,6 +63,20 @@ class DayCrossGeometryTest {
     }
 
     @Test
+    fun ghostUnderAHeaderDrawnOverTheRowsStaysAtTheFingers() {
+        // #1439: the header covers the list's top padding, so row 0 rests below it.
+        val layout = plan(GalleryZoomStop.LARGE)
+        val padded = layout.dayCrossGhost(201, 0.5f, 900f, topPaddingPx = 300)!!
+        assertEquals(900f, padded.anchor.center.y, 1f)
+        assertTrue(padded.cells.any { !it.header && it.slotIndex == 201 && it.top.toFloat() == padded.anchor.top })
+        // The list is told the same place: its offsets count from below the padding.
+        assertEquals(padded.anchor,
+            layout.dayCrossAnchorRect(201, layout.scrollTopFor(padded.target) - 300))
+        val top = layout.dayCrossGhost(0, 0.5f, 1500f, topPaddingPx = 300)!!
+        assertEquals("the first row rests under the header", 300, top.cells.first().top)
+    }
+
+    @Test
     fun ghostClampsAtTheLibraryTopInsteadOfShowingSpaceAbove() {
         val layout = plan(GalleryZoomStop.MEDIUM)
         val ghost = layout.dayCrossGhost(0, 0.5f, 1500f)!!

@@ -39,12 +39,12 @@ class HeaderScrollAwayJourneyTest {
     private val compose = createAndroidComposeRule<MainActivity>()
 
     @get:Rule val chain: RuleChain =
-        RuleChain.outerRule(S24DisplayRule()).around(fixtures).around(compose)
+        RuleChain.outerRule(S24DisplayRule()).around(PicturesTestStopRule("MEDIUM")).around(fixtures).around(compose)
 
     @Test fun compactBarStaysAndCountLineFoldsAwayOnScroll() {
         waitFor(hasText("photos & videos", substring = true))
-        waitFor(hasTestTag("atlas-timeline-grid"))
-        hideThenReveal("atlas-timeline-grid", "photos", "atlas-photos-sort", hasCountLine = true)
+        waitFor(hasTestTag("atlas-ratio-gallery"))
+        hideThenReveal("atlas-ratio-gallery", "photos", "atlas-photos-sort", hasCountLine = true)
 
         compose.openAlbumsSection()
         waitFor(hasTestTag("atlas-album-card") and

@@ -113,7 +113,7 @@ test('the cue has a static glyph and a deferred cue consumes nothing', () => {
 });
 
 test('a square-grid pinch records GRID_SIZE from the committed resize, not the layout switch only', () => {
-  assert.match(timeline, /if \(cross != null\) settleCross\(target\.ordinal\) else density = target\s*squareResizeCurrent\?\.invoke\(\)/);
+  assert.match(timeline, /if \(cross != null\) settleCross\(target\.ordinal\) else if \(target != density\) \{\s*density = target\s*explicitDensityCurrent\?\.invoke\(target\)\s*\}\s*squareResizeCurrent\?\.invoke\(\)/);
   assert.match(main, /onSquareResizePerformed = \{ completeGesture\(GestureTips\.Kind\.GRID_SIZE\) \}/);
 });
 

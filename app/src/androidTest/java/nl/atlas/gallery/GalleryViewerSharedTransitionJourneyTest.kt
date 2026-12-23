@@ -7,12 +7,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import nl.atlas.gallery.featuregrid.ORIGINAL_PROPORTIONS_ACTION
 import nl.atlas.gallery.testkit.assertFullyVisible
+import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasContentDescription
@@ -101,7 +104,7 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
     private val mode = if (dark) "dark" else "light"
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
-        .around(SharedPhotoNightRule(dark)).around(SharedPhotoScaleRule()).around(fixtures).around(compose)
+        .around(SharedPhotoNightRule(dark)).around(SharedPhotoScaleRule()).around(PicturesTestStopRule("SMALL")).around(fixtures).around(compose)
 
     private val tile = SemanticsMatcher("authorized photo tile") { node ->
         val tag = node.config.getOrNull(SemanticsProperties.TestTag).orEmpty()
@@ -548,6 +551,8 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
         compose.waitForNode(hasTestTag("atlas-collections-category-stories"))
         compose.onNodeWithTag("atlas-collections-category-stories").performClick()
         compose.waitForNode(hasTestTag("atlas-story-on_this_day"))
+        val slab = compose.onNodeWithTag("atlas-nav-pill", useUnmergedTree = true)
+        slab.assertIsDisplayed()
         compose.onNodeWithTag("atlas-story-on_this_day").performClick()
         compose.waitForNode(hasTestTag("atlas-story-open-gallery"))
         val pause = hasContentDescription("Pause slideshow")
@@ -561,11 +566,13 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
         compose.waitForNode(moment)
         val before = compose.onNode(moment).fetchSemanticsNode()
             .config[SemanticsProperties.ContentDescription]
+        slab.assertDoesNotExist()
         saveUiEvidence("flow3-story-before-$mode.png")
         compose.onNodeWithTag("atlas-story-open-gallery").performClick()
         compose.waitForNode(hasTestTag("atlas-photo-counter"))
         compose.mainClock.advanceTimeBy(600L)
         compose.waitForIdle()
+        slab.assertDoesNotExist()
         compose.onNodeWithTag("atlas-shared-photo-enter").assertDoesNotExist()
         compose.mainClock.autoAdvance = false
         try {
@@ -591,7 +598,18 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
         assertTrue("No-target Back must restore the same story moment",
             compose.onNode(moment).fetchSemanticsNode()
                 .config[SemanticsProperties.ContentDescription] == before)
+        slab.assertDoesNotExist()
         saveUiEvidence("flow3-story-restored-$mode.png")
+
+        // #1826: only the real Activity hosts the Collections slab around Stories.
+        compose.tap(hasTestTag("atlas-story-close")) {
+            compose.exists(hasTestTag("atlas-stories-grid")) && compose.exists(hasTestTag("atlas-nav-pill"))
+        }
+        compose.awaitScreenStill("Stories grid after close")
+        compose.onNodeWithTag("atlas-story-player").assertDoesNotExist()
+        slab.assertIsDisplayed()
+        compose.onNodeWithTag("atlas-nav-albums").assertIsSelected()
+        saveUiEvidence("flow3-story-exit-$mode.png")
     }
 
 
@@ -759,7 +777,10 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
     }
 
     private companion object {
-        const val OFFSCREEN_COUNT = 40
+        // At the 7-column square stop (PicturesTestStopRule("SMALL"), #1439) all 40
+        // photos fit on one S24 screen, so the target is never off screen.
+        // 140 tiles are 20 rows, about 2,900 px, above the ~2,000 px viewport.
+        const val OFFSCREEN_COUNT = 140
         const val OFFSCREEN_FOLDER = "ATLAS-Flow3-Offscreen"
     }
 

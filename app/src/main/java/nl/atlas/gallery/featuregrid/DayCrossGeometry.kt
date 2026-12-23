@@ -96,10 +96,13 @@ internal class DayCrossGhost(
     val anchor: Rect
 )
 
-internal fun RatioLayout.dayCrossGhost(mediaIndex: Int, fractionY: Float, focusY: Float): DayCrossGhost? {
+/** [topPaddingPx]: the list's top content padding (the header drawn over it); [focusY] is a screen y. */
+internal fun RatioLayout.dayCrossGhost(
+    mediaIndex: Int, fractionY: Float, focusY: Float, topPaddingPx: Int = 0
+): DayCrossGhost? {
     if (mediaIndex !in 0 until mediaCount || !focusY.isFinite() || !fractionY.isFinite()) return null
-    val target = scrollTarget(mediaIndex, fractionY, focusY)
-    val top = scrollTopFor(target)
+    val target = scrollTarget(mediaIndex, fractionY, focusY - topPaddingPx)
+    val top = scrollTopFor(target) - topPaddingPx
     return DayCrossGhost(this, target, dayCrossVisibleCells(top, options.viewportHeightPx),
         dayCrossAnchorRect(mediaIndex, top))
 }
@@ -139,10 +142,12 @@ internal fun dayCrossOvershootScale(position: Float): Float {
  * as media index to the request size of its cell here. The idle warm puts
  * these in the memory cache, so the entering layer is never blank cells.
  */
-internal fun RatioLayout.dayCrossWarmTargets(anchors: List<Pair<Int, Float>>): Map<Int, Int> {
+internal fun RatioLayout.dayCrossWarmTargets(
+    anchors: List<Pair<Int, Float>>, topPaddingPx: Int = 0
+): Map<Int, Int> {
     val out = LinkedHashMap<Int, Int>()
     for ((mediaIndex, centreY) in anchors) {
-        val ghost = dayCrossGhost(mediaIndex, 0.5f, centreY) ?: continue
+        val ghost = dayCrossGhost(mediaIndex, 0.5f, centreY, topPaddingPx) ?: continue
         for (cell in ghost.cells) {
             if (cell.header || cell.slotIndex in out) continue
             out[cell.slotIndex] = gridPreviewRequestPixels(cell.width, cell.height)

@@ -22,6 +22,7 @@ object FaceMediaSourceKey {
     private const val VIDEO_REV_VERSION = "atlas-face-revision-video-v1"
     private const val UNKNOWN = "unknown"
     private const val WEAK_REV_VERSION = "atlas-face-revision-weak-v1"
+    private const val CONTENT_SIG_VERSION = "atlas-face-content-sig-v1"
     private val VOLUME_NAME = Regex("[A-Za-z0-9_-]{1,120}")
     private const val HEX = "0123456789abcdef"
 
@@ -84,6 +85,37 @@ object FaceMediaSourceKey {
             if (fullyValid) heightPixels.toString() else height,
             rotation, editor)
         return FaceMediaKey("atlas-face-media-v1:$canonical", "atlas-face-rev-v1:$revision")
+    }
+
+    /**
+     * #1765: the photo's content-oriented fields WITHOUT the MediaStore
+     * generation, which a favourite, rename or move also bumps. The revision
+     * above is unchanged (no photo is re-scanned by this). The store carries
+     * faces and owner decisions over a changed revision only while this
+     * signature is equal, so a real edit (size, modified second, dimensions,
+     * orientation or editor revision changes) still invalidates. Null for
+     * partial metadata: such a photo keeps the conservative generation rule.
+     * Not detected: a byte replacement keeping every one of those fields.
+     */
+    fun photoContentSignature(
+        providerVersion: String?,
+        generationModified: Long,
+        sizeBytes: Long,
+        modifiedAtSeconds: Long,
+        editorRevision: Long,
+        widthPixels: Int,
+        heightPixels: Int,
+        orientationDegrees: Int
+    ): String? {
+        val version = providerVersion?.takeIf {
+            it.isNotBlank() && it.length <= 256 && '\u0000' !in it
+        } ?: return null
+        if (generationModified <= 0 || sizeBytes <= 0 || modifiedAtSeconds < 0 ||
+            editorRevision < 0 || widthPixels <= 0 || heightPixels <= 0 ||
+            (orientationDegrees != Int.MIN_VALUE && orientationDegrees % 90 != 0)) return null
+        return digest(CONTENT_SIG_VERSION, version, sizeBytes.toString(),
+            modifiedAtSeconds.toString(), widthPixels.toString(), heightPixels.toString(),
+            rotationStamp(orientationDegrees), editorRevision.toString())
     }
 
     private fun rotationStamp(orientationDegrees: Int): String =

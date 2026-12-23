@@ -83,6 +83,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selected
@@ -112,6 +114,10 @@ import kotlin.coroutines.coroutineContext
 private const val TIMELINE_PREFS = "atlas_featuregrid_density"
 private const val TIMELINE_HEADER_CONTENT_TYPE = 0
 private const val TIMELINE_MEDIA_CONTENT_TYPE = 1
+
+// Instrumentation waits on the mounted plan, not a tag from the previous publication.
+internal val TimelineAnchorPublication = SemanticsPropertyKey<Long>("AtlasTimelineAnchorPublication")
+private var SemanticsPropertyReceiver.timelineAnchorPublication by TimelineAnchorPublication
 
 /** Accessibility action label that replaces the removed "Original" button (#494). */
 const val ORIGINAL_PROPORTIONS_ACTION = "Original proportions"
@@ -172,12 +178,23 @@ private class CrossGhost(
 )
 
 private const val CROSS_MAX_LEVEL = 4 // GridDensity.YEAR.ordinal
+
+/**
+ * #2209: request sizes of every timeline level except [ownPixels], the
+ * neighbouring levels first, then further ones by distance (the lower level
+ * first on a tie), so the closest decoded copy wins.
+ */
+internal fun timelineTileFallbackPixels(level: Int, ownPixels: Int, levelPixels: (Int) -> Int): IntArray =
+    (0..CROSS_MAX_LEVEL).filter { it != level }
+        .sortedWith(compareBy<Int>({ kotlin.math.abs(it - level) }, { it }))
+        .map(levelPixels).filter { it != ownPixels }.distinct().toIntArray()
 private const val CROSS_IDLE_PREFETCH_DELAY_MS = 600L
 
 private data class IncrementalScrollFocus(
     val mediaKey: String,
     val fractionY: Float,
-    val focusYPx: Float
+    val focusYPx: Float,
+    val verticalContentPaddingPx: Int
 )
 
 private data class PendingTimelineFocus(
@@ -205,6 +222,7 @@ fun AtlasTimelineGallery(
     items: List<MediaRecord>,
     sort: TimelineSort,
     gridState: LazyGridState,
+    relativeDayRevision: Int = 0,
     onOpen: (MediaRecord) -> Unit,
     modifier: Modifier = Modifier,
     viewKey: String = "photos",
@@ -263,6 +281,8 @@ fun AtlasTimelineGallery(
      * [onOriginalProportionsRequested] with that stop as destination.
      */
     realShapeDayStops: Boolean = false,
+    /** Pictures owns its versioned preference; only explicit settled choices reach this sink. */
+    onExplicitDensityChange: ((GridDensity) -> Unit)? = null,
     /** Only the Pictures host opts in; checked again on publication and jump. */
     picturesAtlasAccess: (() -> Boolean)? = null
 ) {
@@ -281,13 +301,17 @@ fun AtlasTimelineGallery(
     LaunchedEffect(viewKey, entryDensity) {
         if (entryDensity != null && density != entryDensity) density = entryDensity
     }
-    LaunchedEffect(viewKey, density) { prefs.edit().putInt(viewKey, density.columns).apply() }
+    LaunchedEffect(viewKey, density, onExplicitDensityChange == null) {
+        if (onExplicitDensityChange == null) prefs.edit().putInt(viewKey, density.columns).apply()
+    }
+    val explicitDensityCurrent by rememberUpdatedState(onExplicitDensityChange)
     val sourceKey = GridCatalogIdentity(items, catalogueEpoch)
     // Capture the actual visible photo, not a raw LazyGrid index: inserting
     // headers or rows above it otherwise jumps the viewport. The prior plan
     // is retained only as a non-rendered anchor while the new plan computes.
      val locale = Locale.getDefault()
     val zone = ZoneId.systemDefault()
+    val currentDay = java.time.LocalDate.now(zone)
     val localDensity = LocalDensity.current
     val gapPx = with(localDensity) { 3.dp.roundToPx() }
     val headerHeightPx = with(localDensity) { 42.dp.roundToPx() }
@@ -334,7 +358,8 @@ fun AtlasTimelineGallery(
                 val oldItem = former.source.getOrNull(mediaSlot.mediaIndex)
                     ?: return@firstNotNullOfOrNull null
                 IncrementalScrollFocus(
-                    oldItem.uri, .5f, visible.offset.y + visible.size.height / 2f
+                    oldItem.uri, .5f, visible.offset.y + visible.size.height / 2f,
+                    layout.beforeContentPadding + layout.afterContentPadding
                 ).also { retainedIncrementalFocus[0] = it }
             }
         }
@@ -397,7 +422,7 @@ fun AtlasTimelineGallery(
         }.orEmpty()
         originalCurrent?.invoke(GalleryZoomRequest(
             focalGridAnchor(cells, focusX, focusY), focusY, catalogueEpoch,
-            destination = destination, focusXPx = focusX
+            destination = destination
         ))
     }
 
@@ -445,6 +470,7 @@ fun AtlasTimelineGallery(
                 pending = anchor?.let { PendingTimelineFocus(sourceKey, it.mediaKey, it.itemIndex, it.fractionY, focusY) }
             } else pending = null
             density = next
+            explicitDensityCurrent?.invoke(next)
         }
     }
 
@@ -521,7 +547,7 @@ fun AtlasTimelineGallery(
             // Reuse only completed plans for this exact authorized inventory,
             // viewport, sort, locale and time zone. Remember invalidates the
             // entire bounded cache on a new catalogue/grant or layout geometry.
-            val recentPlans = remember(sourceKey, sort, mediaSort, bounds, headerHeightPx, locale, zone) {
+            val recentPlans = remember(sourceKey, sort, mediaSort, bounds, headerHeightPx, locale, zone, currentDay, relativeDayRevision) {
                 // FLOW-1: the shown level plus the two a pinch can enter.
                 RecentGridDensityPlans<TimelinePlan>(capacity = 3)
             }
@@ -557,12 +583,13 @@ fun AtlasTimelineGallery(
                         headerHeightPx) { parent.ensureActive() }
                     val scrollTarget = if (incrementalAnchorIndex >= 0)
                         geometry.targetMedia(incrementalAnchorIndex,
-                            focus!!.fractionY, focus.focusYPx)
+                            focus!!.fractionY, focus.focusYPx,
+                            verticalContentPaddingPx = focus.verticalContentPaddingPx)
                     else null
                     TimelinePlan(items, sourceKey, sort, level, bounds, geometry, scrollTarget)
                 }
             }
-            LaunchedEffect(sourceKey, sort, mediaSort, density, bounds, headerHeightPx, locale, zone) {
+            LaunchedEffect(sourceKey, sort, mediaSort, density, bounds, headerHeightPx, locale, zone, currentDay, relativeDayRevision) {
                 draggingFraction = null
                 val cached = recentPlans.get(density)
                 if (cached != null) {
@@ -746,12 +773,14 @@ fun AtlasTimelineGallery(
                     return gridPreviewRequestPixels(side, side)
                 }
                 // A tile of this level whose own size is still decoding shows the
-                // copy a neighbouring level already decoded: no grey blink at a
-                // pinch commit, and none when scrolling back after one.
+                // copy another level already decoded: no grey blink at a pinch
+                // commit, and none when scrolling back after one. #2209: every
+                // level, nearest size first, not only the two neighbours. A pinch
+                // can pass several stops at once (rows -> year), and the level it
+                // left (or the one the page opened on) is then the only one
+                // decoded; memory lookups only, so a miss costs nothing.
                 val tileFallback = remember(bounds, ready.density) {
-                    listOf(ready.density.ordinal - 1, ready.density.ordinal + 1)
-                        .filter { it in 0..CROSS_MAX_LEVEL }.map(::levelPixels)
-                        .filter { it != previewPixels }.distinct().toIntArray()
+                    timelineTileFallbackPixels(ready.density.ordinal, previewPixels, ::levelPixels)
                 }
                 // #1442 (GRID:G7): once both neighbours are planned and the grid is
                 // idle, warm the photos a pinch to either would show, so the entered
@@ -871,6 +900,7 @@ fun AtlasTimelineGallery(
                             densityHandoff = true
                         }
                         density = level
+                        explicitDensityCurrent?.invoke(level)
                     }
                     cross = null
                 }
@@ -988,7 +1018,10 @@ fun AtlasTimelineGallery(
                             } else {
                                 val target = checkNotNull(next.squareDensityOrNull())
                                 // No photo to anchor on (empty grid): just change level.
-                                if (cross != null) settleCross(target.ordinal) else density = target
+                                if (cross != null) settleCross(target.ordinal) else if (target != density) {
+                                    density = target
+                                    explicitDensityCurrent?.invoke(target)
+                                }
                                 squareResizeCurrent?.invoke()
                             }
                         })
@@ -1043,6 +1076,7 @@ fun AtlasTimelineGallery(
                         // (Lukas removed the visible button, #494).
                         .semantics {
                             stateDescription = "${columnsFor(ready.density)} columns"
+                            timelineAnchorPublication = catalogueEpoch
                             crossNeighboursPlanned = neighboursPlanned
                             crossNeighboursWarmed = neighboursPlanned && neighboursWarmedFor === ready
                             customActions = buildList {
@@ -1089,7 +1123,9 @@ fun AtlasTimelineGallery(
                         }
                     ) { _, slot ->
                         when (slot) {
-                            is TimelineSlot.Header -> {
+                            // PERF-FLING-2 (#2158): a named, timed frame-path part while a grid scrolls.
+                            is TimelineSlot.Header -> nl.atlas.gallery.featureperf.GridFramePath.measureComposition(
+                                nl.atlas.gallery.featureperf.GridFramePath.HEADER) {
                                 val selectingNow = selectedMediaUris != null && onSelectionChange != null
                                 val reviewableMonth = !selectingNow && onDeclutterMonth != null &&
                                     slot.stableKey.startsWith("header:MONTH:")
@@ -1155,7 +1191,9 @@ fun AtlasTimelineGallery(
                                     }
                                 }
                             }
-                            is TimelineSlot.Media -> {
+                            // PERF-FLING-2 (#2158): a named, timed frame-path part while a grid scrolls.
+                            is TimelineSlot.Media -> nl.atlas.gallery.featureperf.GridFramePath.measureComposition(
+                                nl.atlas.gallery.featureperf.GridFramePath.TILE) {
                                 val media = items[slot.mediaIndex]
                                 val mediaUri = remember(media) { media.uri }
                                 val selecting = selectedMediaUris != null && onMediaToggle != null

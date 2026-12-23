@@ -39,9 +39,9 @@ test("timeline LazyVerticalGrid separates header and media reuse pools via conte
 });
 
 test("grid tiles build Open/Select accessibility labels lazily inside semantics, not eagerly in clickable (#1216)", () => {
-  const timelineMedia = sliceBetween(timeline, "is TimelineSlot.Media -> {", "// Current authorized timeline's remembered-item scope.");
+  const timelineMedia = sliceBetween(timeline, "is TimelineSlot.Media -> nl.atlas.gallery.featureperf.GridFramePath.measureComposition(", "// Current authorized timeline's remembered-item scope.");
   const featureMedia = sliceBetween(featureGrid, "itemsIndexed(items, key = { index, _ -> gridLazySaveablePositionKey(index) })", "// End source/grant/layout keyed Compose subtree.");
-  const ratioMedia = sliceBetween(ratioGrid, "for (inRow in 0 until row.mediaCount) {", "// Scoped to this authorized ratio layout.");
+  const ratioMedia = sliceBetween(ratioGrid, "for (inRow in 0 until row.mediaCount) ", "// Scoped to this authorized ratio layout.");
 
   for (const [name, block] of [
     ["AtlasTimelineGallery media tile", timelineMedia],
@@ -54,9 +54,9 @@ test("grid tiles build Open/Select accessibility labels lazily inside semantics,
 });
 
 test("grid tiles read media.uri at most once per tile composition (#1216)", () => {
-  const timelineMedia = sliceBetween(timeline, "is TimelineSlot.Media -> {", "// Current authorized timeline's remembered-item scope.");
+  const timelineMedia = sliceBetween(timeline, "is TimelineSlot.Media -> nl.atlas.gallery.featureperf.GridFramePath.measureComposition(", "// Current authorized timeline's remembered-item scope.");
   const featureMedia = sliceBetween(featureGrid, "itemsIndexed(items, key = { index, _ -> gridLazySaveablePositionKey(index) })", "// End source/grant/layout keyed Compose subtree.");
-  const ratioMedia = sliceBetween(ratioGrid, "for (inRow in 0 until row.mediaCount) {", "// Scoped to this authorized ratio layout.");
+  const ratioMedia = sliceBetween(ratioGrid, "for (inRow in 0 until row.mediaCount) ", "// Scoped to this authorized ratio layout.");
 
   for (const [name, block] of [
     ["AtlasTimelineGallery media tile", timelineMedia],
