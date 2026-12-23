@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import android.app.Application
 import android.content.Context
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,13 +49,22 @@ internal abstract class SortedPagesDriver {
 
     /** Vera comes from an imported list, on the first twelve pictures. */
     private val importedList = object : ExternalResource() {
-        override fun before() {
-            PeopleRepository(RuntimeEnvironment.getApplication()).use { store ->
-                store.replaceFromV4Export("person_id,person_name,image_path,face_id,confidence\n" +
-                    VERA.joinToString("\n") { "77,Vera,/storage/emulated/0/Pictures/$HARBOUR/${name(it)},$it,0.9" })
+        override fun before() = write(VERA.map { "77,Vera,/storage/emulated/0/Pictures/$HARBOUR/${name(it)},$it,0.9" })
+        override fun after() = write(emptyList())
+
+        /**
+         * Into the app that view models get. In one test process AndroidX keeps the first app for
+         * all of them, so after another test class that is not the app of this test.
+         */
+        private fun write(rows: List<String>) {
+            val models = ViewModelProvider.AndroidViewModelFactory.getInstance(RuntimeEnvironment.getApplication())
+            PeopleRepository(models.create(AppOfModels::class.java).getApplication()).use { store ->
+                store.replaceFromV4Export((listOf("person_id,person_name,image_path,face_id,confidence") + rows)
+                    .joinToString("\n"))
             }
         }
     }
+    class AppOfModels(app: Application) : AndroidViewModel(app)
 
     @get:Rule(order = -2) val drain = DrainMainLooperRule()
     @get:Rule val chain: RuleChain = RuleChain.outerRule(FakeMediaLibrary((1..60).map { n ->
