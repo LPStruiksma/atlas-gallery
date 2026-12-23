@@ -1,5 +1,7 @@
 package nl.atlas.gallery.featuregrid
 
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -274,7 +276,14 @@ internal class StopLanding(
 internal object LadderHandoff {
     private var pending: StopLanding? = null
 
-    fun offer(landing: StopLanding) { pending = landing }
+    /** Whether a landing, with its whole list and plan, is kept in memory now. */
+    val waiting: Boolean get() = pending != null
+
+    fun offer(landing: StopLanding) {
+        pending = landing
+        // The page may be left just then, and nobody comes for it.
+        Handler(Looper.getMainLooper()).postDelayed({ withdraw(landing) }, MAX_AGE_MS + 1)
+    }
 
     /** The landing for a screen of day rows ([day]) or squares showing [items] at [epoch]; null if there is none. */
     fun take(

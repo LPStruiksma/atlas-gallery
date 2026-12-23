@@ -1,18 +1,22 @@
 package nl.atlas.gallery.featuregrid
 
+import android.os.Looper
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.MediaSort
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.time.Duration
 import java.time.ZoneOffset
 import java.util.Locale
 import kotlin.math.abs
@@ -155,6 +159,20 @@ class LadderCrossTest {
             assertNull(attempt(landing))
             assertNull("and it is gone", LadderHandoff.take(true, items, 7L, 1_100L))
         }
+    }
+
+    /** The page was left just then: the list and the plan of a landing nobody takes do not stay in memory. */
+    @Test fun aLandingNobodyTakesIsLetGo() {
+        val main = shadowOf(Looper.getMainLooper())
+        LadderHandoff.offer(landing(GalleryZoomStop.SMALL))
+        main.idleFor(Duration.ofMillis(LadderHandoff.MAX_AGE_MS / 2))
+        assertTrue("its screen can still come", LadderHandoff.waiting)
+        val later = landing(GalleryZoomStop.MEDIUM)
+        LadderHandoff.offer(later)
+        main.idleFor(Duration.ofMillis(LadderHandoff.MAX_AGE_MS / 2 + 10))
+        assertTrue("the first one's time does not count for the next", LadderHandoff.waiting)
+        main.idleFor(Duration.ofMillis(LadderHandoff.MAX_AGE_MS / 2 + 10))
+        assertFalse(LadderHandoff.waiting)
     }
 
     @Test fun aLayersPhotosAreWarmedAndLookedUpAtTheSizeItsScreenAsksFor() {

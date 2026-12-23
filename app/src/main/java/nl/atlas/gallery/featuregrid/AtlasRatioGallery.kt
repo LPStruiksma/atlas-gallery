@@ -762,7 +762,7 @@ fun AtlasRatioGallery(
             }) { next ->
                 val marks = if (!state.scrolledFromTop()) emptyList() else
                     ready.dayCrossVisibleCells(liveScrollTop(), heightPx).filter { !it.header }.mapNotNull { cell ->
-                        items.getOrNull(cell.slotIndex)?.let { PictureMark(it, cell.top + cell.height / 2f) }
+                        items.getOrNull(cell.slotIndex)?.let { PictureMark(it, cell.slotIndex, cell.top + cell.height / 2f) }
                     }
                 val same = next.items === items && next.catalogueEpoch == catalogueEpoch
                 val aspect = currentAspect

@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
@@ -23,6 +24,10 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -49,7 +54,7 @@ import kotlin.math.roundToInt
  * caller scales, moves and fades it with a graphicsLayer, so a gesture frame
  * redraws nothing here: the drawing is recorded once per set of cells.
  *
- * While selecting, the check circles are the same [SelectionCheckCircle]
+ * While selecting, the check circles are the picture of the [SelectionCheckCircle]
  * composable the grid uses, so a selection restyle reaches both layers.
  */
 @Composable
@@ -153,15 +158,7 @@ internal fun PinchCrossLayer(
                     }
                 }
             } }
-            if (selecting) {
-                val selected = selectedMediaUris.orEmpty()
-                cells.forEach { cell ->
-                    val media = (if (cell.header) null else mediaAt(cell.slotIndex)) ?: return@forEach
-                    Box(Modifier.offset { IntOffset(cell.left, cell.top) }.padding(5.dp)) {
-                        SelectionCheckCircle(media.uri in selected)
-                    }
-                }
-            }
+            if (selecting) PhotoCheckCircles(cells, mediaAt, selectedMediaUris.orEmpty())
         }
         val headings = remember(cells) { cells.filter { it.header } }
         if (headings.isNotEmpty()) Box(Modifier.fillMaxSize().then(headingLayer)) {
@@ -189,6 +186,34 @@ internal fun PinchCrossLayer(
             }
         }
     }
+}
+
+/**
+ * The grid's own check circle on every photo of a layer. The year shows about 1,700 photos, and a
+ * circle composed for each made the pinch's first frame wait: one empty and one checked circle are
+ * composed, and their picture is drawn at every photo.
+ */
+@Composable
+private fun PhotoCheckCircles(cells: List<CrossCell>, mediaAt: (slotIndex: Int) -> MediaRecord?, selected: Set<String>) {
+    val checked = remember(cells, mediaAt, selected) {
+        cells.map { cell -> if (cell.header) null else mediaAt(cell.slotIndex)?.let { it.uri in selected } }
+    }
+    val empty = rememberGraphicsLayer()
+    val full = rememberGraphicsLayer()
+    if (false in checked) SelectionCheckCircle(false, Modifier.drawnInto(empty))
+    if (true in checked) SelectionCheckCircle(true, Modifier.drawnInto(full))
+    Canvas(Modifier.fillMaxSize()) { PinchCrossTiming.measure("draw") {
+        val inset = 5.dp.toPx()
+        cells.forEachIndexed { i, cell ->
+            val circle = when (checked[i]) { null -> return@forEachIndexed; true -> full; false -> empty }
+            translate(cell.left + inset, cell.top + inset) { drawLayer(circle) }
+        }
+    } }
+}
+
+/** Draws only into [layer], not on the screen. */
+private fun Modifier.drawnInto(layer: GraphicsLayer) = drawWithContent {
+    layer.record { this@drawWithContent.drawContent() }
 }
 
 /** #1912: what a pinch layer needs of a date heading, from the square timeline or the day rows. */

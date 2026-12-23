@@ -22,6 +22,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 import org.robolectric.shadows.ShadowSystemClock
 import java.time.Duration
 
@@ -45,7 +46,7 @@ class PicturesKeeperTest {
     private var laidOut = CompletableDeferred<Unit>()
     private val prepared = ArrayList<Long>()
     private lateinit var shown: PicturesShown
-    private val keeper = PicturesKeeper()
+    private var keeper = PicturesKeeper()
 
     private fun open() {
         compose.setContent {
@@ -192,6 +193,20 @@ class PicturesKeeperTest {
         val last = Library(photos(20), 12L)
         publish(last)
         assertSame(last.items, shown.items)
+    }
+
+    /** Whatever keeps a screen busy: a library that changed may not stay hidden behind it. */
+    @Test fun aPageThatNeverRestsShowsTheNewerPhotosInTheEnd() {
+        keeper = PicturesKeeper(restMaxMs = 400L)
+        open()
+        busy = true
+        val newer = Library(photos(4), 2L)
+        publish(newer)
+        assertSame("not at once", old.items, shown.items)
+        compose.waitUntil("the newer photos, with the screen still busy", 20_000L) { shown.items === newer.items }
+        assertEquals("shown as they are", emptyList<Long>(), prepared)
+        assertTrue("and the log says why", ShadowLog.getLogsForTag("ATLAS_HOLD").any {
+            it.msg.endsWith("never at rest: 1 of 1 screens busy, selection ready true") })
     }
 
     @Test fun anotherAccessCountsAtOnce() {

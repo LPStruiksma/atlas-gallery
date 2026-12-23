@@ -307,6 +307,23 @@ perf_a1_reporter_stall() {
   (( last_choreo > first_choreo )) || { echo "reason=ui_thread_not_drawing"; return 1; }
   echo "reason=frame_reporter_stalled metric_cb=$first_metric choreo_cb=$first_choreo..$last_choreo"
 }
+# #1439: whether the first Pictures page of a cold start was drawn from the cache alone
+# ("cache"), or only once the scan had confirmed the cache unchanged ("scan_ticket_<n>").
+# The app logs one cached_draw per start; the first is the cold one.
+perf_a1_first_draw() {
+  local capture="$1" pid="$2" line
+  line="$(grep -E "^event=cached_draw pid=$pid( |$)" <<<"$capture" | head -1 || true)"
+  if [[ "$line" =~ \ confirmed_by_ticket=none$ ]]; then echo cache
+  elif [[ "$line" =~ \ confirmed_by_ticket=([0-9]+)$ ]]; then echo "scan_ticket_${BASH_REMATCH[1]}"
+  else echo "unknown(${line:-no cached_draw line})"; fi
+}
+# "OK (1 test)" is also what a test prints that never ran (assumeTrue: status -4, @Ignore: -3).
+# Only status 0, which the raw output has once per finished test, says that it ran.
+perf_a1_test_ran() {
+  local capture="$1"
+  grep -Fq 'OK (1 test)' "$capture" &&
+    [[ "$(tr -d '\r' <"$capture" | grep -Fxc 'INSTRUMENTATION_STATUS_CODE: 0' || true)" == "1" ]]
+}
 # PERF-A1A #546: six-row arm after the connected suite; scale arm on a dedicated hosted invocation.
 # The shell owns process-cold boundaries (the test runner cannot kill itself).
 # Every destructive action is scoped to one GitHub-hosted emulator.
@@ -356,9 +373,9 @@ run_perf_a1_cached_frame() (
       cat "${phase_record%.txt}-fixture-logcat.txt"
     fi
     echo "ATLAS_PERF_A1 phase=$phase fixture_rows=$fixture_count event=end exit=$instrument_status record=$phase_record"
-    if [[ "$instrument_status" != "0" ]] || ! grep -Fq 'OK (1 test)' "$capture"; then
+    if [[ "$instrument_status" != "0" ]] || ! perf_a1_test_ran "$capture"; then
       cat "$capture"
-      echo "::error::PERF-A1A $phase instrumentation did not pass"
+      echo "::error::PERF-A1A $phase instrumentation did not pass, or its test was skipped"
       timeout 30 adb logcat -d -b crash -t 200 || true
       return 1
     fi
@@ -393,7 +410,12 @@ run_perf_a1_cached_frame() (
   # a slow sample. Allow at most two such attempts per run, each a new process,
   # each printed; they never reach the latency aggregate. A cached draw whose
   # completed frame cannot be matched stays a hard failure.
-  local invalid_attempts=0 max_invalid_attempts=2
+  # #1439: the 150,000-row scan takes seconds, so there a first draw that came only once the scan
+  # had confirmed the cache means that the page waited for the scan: the same invalid attempt.
+  # The six-row scan is over in half a second, before any page can be drawn (all three starts of
+  # run 48248695158), so that arm cannot tell the two apart: it prints and counts them (after_scan).
+  # There PicturesTopJvmTest holds the scan and proves that the cached page does not wait for it.
+  local invalid_attempts=0 max_invalid_attempts=2 cold_first after_scan=0
   # #1051: the emulator sometimes reports no FrameMetrics at or after the one
   # frame that drew the cached grid (19 of 23 red PERF-A1A steps, 22-29 Nov:
   # eligible_draws=1, metric_cb frozen, nearest metric 12-16 frames earlier).
@@ -499,6 +521,21 @@ run_perf_a1_cached_frame() (
     [[ "$logged_pid" == "$pid" && "$(adb shell pidof "$pkg" | tr -d '\r')" == "$pid" ]] || {
       echo "::error::PERF-A1A cached draw belonged to a different process"; exit 1;
     }
+    cold_first="$(perf_a1_first_draw "$capture" "$pid")"
+    if [[ "$cold_first" != "cache" ]]; then
+      if [[ "$fixture_count" == "150000" ]]; then
+        printf '%s\n' "$capture"
+        (( invalid_attempts < max_invalid_attempts )) || {
+          echo "::error::PERF-A1A the first Pictures page waited for the scan: pid=$pid ms=$ms first_draw=$cold_first"; exit 1;
+        }
+        invalid_attempts=$(( invalid_attempts + 1 ))
+        # The app saved a cache with a checkpoint, which makes the next scan short: seed again.
+        reseed=1
+        echo "ATLAS_PERF_A1 invalid_attempt index=$i pid=$pid ms=$ms reason=first_draw_waited_for_scan first_draw=$cold_first count=$invalid_attempts max=$max_invalid_attempts retry=new_process"
+        continue
+      fi
+      after_scan=$(( after_scan + 1 ))
+    fi
     if [[ "$fixture_count" == "150000" ]]; then
       local scale_capture scale_first_draw
       scale_capture="$(timeout 30 adb logcat -d -v raw -s ATLAS_PICTURES_STARTUP:I)"
@@ -530,7 +567,7 @@ run_perf_a1_cached_frame() (
     if grep -q "^event=metrics_lost pid=$pid mode=cold " <<<"$capture"; then
       proved_by=commit; cold_by_commit=$(( cold_by_commit + 1 ))
     fi
-    echo "ATLAS_PERF_A1 sample mode=cold index=$i pid=$pid ms=$ms n=1 frame=completed cached=1 completed_by=$proved_by emulator=$model api=$api head=$head fixture_rows=$fixture_count zoom_stop=MEDIUM"
+    echo "ATLAS_PERF_A1 sample mode=cold index=$i pid=$pid ms=$ms n=1 frame=completed cached=1 first_draw=$cold_first completed_by=$proved_by emulator=$model api=$api head=$head fixture_rows=$fixture_count zoom_stop=MEDIUM"
 
     # #1045: a real stopped Activity must return in the same process.
     adb shell input keyevent KEYCODE_HOME
@@ -577,13 +614,13 @@ run_perf_a1_cached_frame() (
     echo "::error::PERF-A1A fewer than five independent process-cold samples"; exit 1;
   }
   printf '%s\n' "${times[@]}" | sort -n | awk \
-    -v model="$model" -v api="$api" -v head="$head" -v inv="$invalid_attempts" -v unrep="$unreported_frames" -v commit="$cold_by_commit" -v rows="$fixture_count" '{
+    -v model="$model" -v api="$api" -v head="$head" -v inv="$invalid_attempts" -v unrep="$unreported_frames" -v commit="$cold_by_commit" -v after="$after_scan" -v rows="$fixture_count" '{
       v[NR]=$1
     } END {
       p50=v[int((NR*50+99)/100)]
       p90=v[int((NR*90+99)/100)]
       p95=v[int((NR*95+99)/100)]
-      printf "ATLAS_PERF_A1 aggregate mode=cold n=%d p50_ms=%.3f p90_ms=%.3f p95_ms=%.3f frame=completed emulator=%s api=%s head=%s invalid_attempts=%d unmeasured_attempts=%d completed_by_commit=%d fixture_rows=%d zoom_stop=MEDIUM\n", NR, p50, p90, p95, model, api, head, inv, unrep, commit, rows
+      printf "ATLAS_PERF_A1 aggregate mode=cold n=%d p50_ms=%.3f p90_ms=%.3f p95_ms=%.3f frame=completed emulator=%s api=%s head=%s invalid_attempts=%d unmeasured_attempts=%d completed_by_commit=%d after_scan=%d fixture_rows=%d zoom_stop=MEDIUM\n", NR, p50, p90, p95, model, api, head, inv, unrep, commit, after, rows
     }'
   printf '%s\n' "${warm_times[@]}" | sort -n | awk \
     -v model="$model" -v api="$api" -v head="$head" -v commit="$warm_by_commit" -v rows="$fixture_count" '{

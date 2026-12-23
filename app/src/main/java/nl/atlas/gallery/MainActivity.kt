@@ -7121,7 +7121,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         if (shownScreen == 0 && albumRoute == null && pictures.items.isEmpty()) {
                             // The same quiet empty state as the square timeline; an
                             // outstanding sort or projection is not an empty library.
-                            if (!busy && !sortPending && !scopedPending)
+                            if (!busy && !sortPending && !albumSelectionPending && !scopedPending)
                                 AtlasEmptyState(title = "No photos yet", titleTag = "atlas-pictures-empty")
                         } else if (shownScreen == 0) {
                             // Source-reference key avoids Compose's 150k List.equals
@@ -7398,8 +7398,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     else GalleryZoomStop.forDensity(picturesTimelineDensity)).name,
                                 cachedOrder = {
                                     publishedGallery.items === media && visible.isNotEmpty() &&
-                                        matchingSort != null && matchingSort === photosShown &&
-                                        visible === matchingSort && !scopedActive && hiddenAlbums.isEmpty()
+                                        visible === sorted && sorted === photosShown &&
+                                        !scopedActive && hiddenAlbums.isEmpty()
                                 }, content = perfA1PhotosContent)
                         } else if (perfA1Probe != null) {
                             // Observe the *drawn* Photos subtree, not its Compose

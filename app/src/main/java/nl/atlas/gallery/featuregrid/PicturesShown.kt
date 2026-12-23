@@ -9,6 +9,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -105,7 +106,7 @@ internal interface PicturesScreen {
  * order and hidden photos ([keepPicturesFor]): anything else counts at once.
  * Everything outside the grids goes on with the newest list straight away.
  */
-internal class PicturesKeeper {
+internal class PicturesKeeper(private val restMaxMs: Long = REST_MAX_MS) {
     // Plain fields, so a page without anything to keep is composed once per list.
     private var shown: PicturesShown? = null
     private var shownFor: Any? = null
@@ -138,17 +139,28 @@ internal class PicturesKeeper {
             if (!keep) return@LaunchedEffect
             if (keptSince == 0L) keptSince = SystemClock.uptimeMillis()
             // Shown before MainActivity has brought it over, the selection would be gone for a moment.
-            fun atRest() = screens.none { it.busy } &&
-                selection()?.isCurrentFor(newest.items, publicationEpoch, true) != false
+            fun selectionReady() = selection()?.isCurrentFor(newest.items, publicationEpoch, true) != false
+            fun atRest() = screens.none { it.busy } && selectionReady()
+            // A page that never comes to rest again may not keep its old photos for ever.
+            var overdue by mutableStateOf(false)
+            val limit = launch {
+                val left = keptSince + restMaxMs - SystemClock.uptimeMillis()
+                withContext(Dispatchers.Default) { delay(left.coerceAtLeast(0L)) }
+                overdue = true
+            }
             if (newest.items.isEmpty()) withContext(Dispatchers.Default) { delay(ORDER_MAX_MS) }
             else do {
-                snapshotFlow { atRest() }.first { it }
+                snapshotFlow { overdue || atRest() }.first { it }
+                if (overdue) break
                 // A library that changes again and again (a long sync) is shown unprepared now and then.
                 val undisturbed = SystemClock.uptimeMillis() - keptSince >= KEEP_MAX_MS || prepareUndisturbed(newest)
                 // A pinch that began meanwhile goes first again; one that came and went left the page elsewhere.
             } while (!undisturbed || !atRest())
+            limit.cancel()
             android.util.Log.i("ATLAS_HOLD", "#1681 kept epoch ${old.publicationEpoch} (${old.items.size}) for " +
-                "$publicationEpoch (${items.size}) during ${SystemClock.uptimeMillis() - keptSince}ms")
+                "$publicationEpoch (${items.size}) during ${SystemClock.uptimeMillis() - keptSince}ms" +
+                if (!overdue) "" else "; never at rest: ${screens.count { it.busy }} of ${screens.size} screens busy, " +
+                    "selection ready ${selectionReady()}")
             shown = newest
             letGo++
         }
@@ -177,6 +189,9 @@ internal class PicturesKeeper {
 
         /** How long newer photos may go on replacing each other before one of them is shown as it is. */
         const val KEEP_MAX_MS = 10_000L
+
+        /** How long a page may go on without a moment of rest: longer than anyone pinches, scrolls or drags. */
+        const val REST_MAX_MS = 60_000L
     }
 }
 
@@ -205,17 +220,21 @@ internal fun KeepPictures(busy: () -> Boolean, place: () -> Any? = { null },
 
 /**
  * Opens the screen on [next] in place: the first of [marks] that is still there
- * keeps its height, the top of the library stays the top. [open] lays [next] out
- * with a photo's point at a screen height; off the main thread where it plans.
+ * keeps its height; when they are all gone, the photos that followed them take
+ * their place. Without marks the page is at its very top and stays there. [open]
+ * lays [next] out with a photo's point at a screen height; off the main thread where it plans.
  */
 internal suspend fun offerNewer(
     context: Context, next: PicturesShown, stop: GalleryZoomStop, topPaddingPx: Int, marks: List<PictureMark>,
     samePlan: Boolean, open: suspend (mediaIndex: Int, fractionY: Float, y: Float) -> LadderGhost?
 ) {
     val found = findMark(marks, next.items)
-    val index = found?.first ?: 0
-    val fraction = if (found == null) 0f else .5f
-    val y = found?.second?.centreY ?: topPaddingPx.toFloat()
+    val gone = marks.firstOrNull()?.takeIf { found == null }
+    val index = found?.first ?: gone?.index?.coerceIn(next.items.indices) ?: 0
+    val fraction = if (marks.isEmpty()) 0f else .5f
+    // The top of the page also shows the header unfolded and the first day's heading, so no photo
+    // marks it: the first one is asked for below every screen, and the scroll stops at 0.
+    val y = (found?.second ?: gone)?.centreY ?: BELOW_EVERY_SCREEN
     val ghost = open(index, fraction, y) ?: return
     // Photos are kept in memory per publication: read these first, or the page turns grey.
     val targets = LinkedHashMap<Int, Int>().also(ghost::warmTargets)
@@ -230,9 +249,10 @@ internal suspend fun offerNewer(
 
 private const val NEWER_PHOTOS_MAX_MS = 600L
 private const val NEWER_PHOTOS_TOP_MS = 250L
+private const val BELOW_EVERY_SCREEN = 1_000_000f
 
-/** A photo on screen with the height of its middle. */
-internal class PictureMark(val media: MediaRecord, val centreY: Float)
+/** A photo on screen: its place in the list it is drawn from and the height of its middle. */
+internal class PictureMark(val media: MediaRecord, val index: Int, val centreY: Float)
 
 /** Index of the first of [marks] (as listed) that is in [items] too, with its mark. Off the main thread. */
 internal suspend fun findMark(marks: List<PictureMark>, items: List<MediaRecord>): Pair<Int, PictureMark>? =

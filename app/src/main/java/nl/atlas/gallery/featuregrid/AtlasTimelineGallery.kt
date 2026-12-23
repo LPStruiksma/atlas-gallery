@@ -1094,9 +1094,9 @@ fun AtlasTimelineGallery(
                     val info = gridState.layoutInfo
                     val marks = if (!gridState.scrolledFromTop()) emptyList() else info.visibleItemsInfo.mapNotNull {
                         val slot = ready.geometry.timeline.slots.getOrNull(it.index) as? TimelineSlot.Media
-                        slot?.let { s -> items.getOrNull(s.mediaIndex) }?.let { media ->
-                            PictureMark(media, info.beforeContentPadding + it.offset.y + it.size.height / 2f)
-                        }
+                            ?: return@mapNotNull null
+                        items.getOrNull(slot.mediaIndex)?.let { media -> PictureMark(media, slot.mediaIndex,
+                            info.beforeContentPadding + it.offset.y + it.size.height / 2f) }
                     }
                     val level = density
                     val stop = GalleryZoomStop.forDensity(level)

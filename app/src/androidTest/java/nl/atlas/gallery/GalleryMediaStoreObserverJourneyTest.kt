@@ -306,6 +306,19 @@ private fun ComposeTestRule.sortNewestTakenFirst() {
     }
 }
 
+/** Where the day rows are, in pixels: the header's height, the first heading's top and the scroll. */
+private data class TopOfRows(val headerHeight: Float, val firstHeadingTop: Float, val scroll: Float)
+
+private fun ComposeTestRule.topOfRows(): TopOfRows {
+    val rows = onNodeWithTag("atlas-ratio-gallery").fetchSemanticsNode()
+    return TopOfRows(
+        onNodeWithTag("atlas-scrolling-header", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.height,
+        // A row that is only prefetched is in the tree too, at the list's corner.
+        onAllNodesWithTag("atlas-day-heading", useUnmergedTree = true).fetchSemanticsNodes()
+            .filter { it.layoutInfo.isPlaced }.minOf { it.boundsInRoot.top },
+        rows.config[SemanticsProperties.VerticalScrollAxisRange].value())
+}
+
 /** A tiny invented PNG. Timing starts AFTER IS_PENDING becomes visible. */
 internal fun insertPerf10Image(resolver: ContentResolver, index: Int): Pair<Uri, Long> {
     val values = ContentValues().apply {
@@ -384,6 +397,9 @@ class GalleryMediaStoreObserverDefaultStopJourneyTest {
             }
             compose.onNodeWithTag("atlas-ratio-gallery").performScrollToIndex(0)
             compose.waitForIdle()
+            val top = compose.topOfRows()
+            Log.i("ATLAS_PERF10", "event=top_before stop=MEDIUM $top")
+            assertEquals("the rows are at their very top: $top", 0f, top.scroll, 0f)
             val samples = ArrayList<Long>()
             repeat(5) { index ->
                 val (uri, writtenAt) = insertPerf10Image(resolver, index)
@@ -395,6 +411,11 @@ class GalleryMediaStoreObserverDefaultStopJourneyTest {
                         compose.exists(hasTestTag("atlas-ratio-media-$id-photo"))
                 }
                 samples += TimeUnit.NANOSECONDS.toMillis(SystemClock.elapsedRealtimeNanos() - writtenAt)
+                // #1681: at the top the page stays at the top: the large header open, the first heading under it.
+                compose.waitForIdle()
+                val after = compose.topOfRows()
+                Log.i("ATLAS_PERF10", "event=top_after stop=MEDIUM insert=$index $after")
+                assertEquals("a new photo moved the page (insert $index)", top, after)
             }
             val medianMs = samples.sorted()[samples.size / 2]
             Log.i("ATLAS_PERF10", "event=insert_to_rendered stop=MEDIUM samples_ms=$samples p50_ms=$medianMs")
