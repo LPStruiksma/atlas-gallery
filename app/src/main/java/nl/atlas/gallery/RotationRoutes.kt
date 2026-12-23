@@ -37,6 +37,9 @@ internal class RotationRoutes {
 
     var viewer: ViewerRoute? = null
 
+    /** #1966: the open viewer's folder picker, and what was moved from that viewer. */
+    val viewerFolders = ViewerFolders()
+
     /** #1920: the searches of the pages on the back stack, by the depth each was opened at. */
     private var searches: List<Pair<Int, SearchRoute>> = emptyList()
 

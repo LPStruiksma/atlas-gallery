@@ -1393,7 +1393,7 @@ private fun GalleryViewerSnapshot(
         // Pills follow the settled photo, so a scrub doesn't re-run the face
         // lookup or rebuild the pills on every frame. Details resolves the
         // photo the held scrub overlay shows at tap time instead.
-        val current = items[pagerState.currentPage.coerceIn(items.indices)]
+        val current = items[pagerState.currentPage.coerceIn(items.indices)].let { albums?.placed?.invoke(it) ?: it }
         // SHARE-1A (#1123): still photos open "Remove location" before the
         // chooser; videos keep the existing direct single-item handoff.
         var shareLocationFor by remember { mutableStateOf<MediaRecord?>(null) }
@@ -1886,7 +1886,7 @@ private fun GalleryViewerSnapshot(
         if (detailsShown) {
             val shownIndex by remember { derivedStateOf {
                 viewerVisibleActionIndex(scrubOverlayState.value, pagerState.currentPage, items.size) } }
-            val shown = items[shownIndex]
+            val shown = items[shownIndex].let { albums?.placed?.invoke(it) ?: it }
             // Fast swipes read nothing: a photo's metadata waits until it has settled.
             val settledForReads by produceState(false, shown.uri, detailsOpen) {
                 value = false

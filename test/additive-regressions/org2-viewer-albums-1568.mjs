@@ -22,7 +22,14 @@ assert.match(details, /Text\("In albums"/);
 // and an album opens as a layer above the viewer so Back returns to the photo.
 assert.equal((activity.match(/albums = viewerAlbums,/g) || []).length, 2);
 assert.match(activity, /openDetailsLayer\(DetailsLayer\.ListAlbum\(link\.uid\)\)/);
-// The viewer's sheet writes list rows only: no folder move or copy from here.
+// The viewer's sheet writes list rows for an album.
 assert.match(activity, /viewerAlbumActions\.add\(entry, viewerAlbumRecords\(uri\)\)/);
-assert.match(activity, /onMoveToFolder = null, onCopyToFolder = null/);
+// ALBUM-M1e (#1966): its two folder rows are the selection's own transfer, for the sheet's one item.
+for (const [row, mode] of [['Move', 'MOVE'], ['Copy', 'COPY']]) {
+  assert.match(activity, new RegExp(`on${row}ToFolder = if \\(folderRowsShown\\(\\) && !batchOperating\\) \\(\\{\\s*` +
+    `viewerFolders\\.pick\\(AlbumTransferMode\\.${mode}, uri\\)\\s*\\}\\) else null`));
+}
+assert.match(activity, /transferBatch\(picking\.mode, target, viewed = picking\.uri\)/);
+assert.match(activity, /transferBatch\(pickerMode, target, viewed = null\)/);
+assert.equal((activity.match(/planAlbumTransfer\(/g) || []).length, 1, 'one transfer path');
 console.log('org2-viewer-albums-1568 source contract OK');

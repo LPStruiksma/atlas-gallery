@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -16,16 +17,23 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import nl.atlas.gallery.LargeSelectionSteps
 import nl.atlas.gallery.MainActivity
 import nl.atlas.gallery.S24DisplayRule
+import nl.atlas.gallery.featurealbums.HiddenAlbums
 import nl.atlas.gallery.openViewerDetails
 import nl.atlas.gallery.saveUiEvidence
 import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.KeyboardAfter
 import nl.atlas.gallery.testkit.KeyboardRule
 import nl.atlas.gallery.testkit.TestKeyboard
+import nl.atlas.gallery.testkit.assertFullyVisible
+import nl.atlas.gallery.testkit.awaitCatalogueAtRest
 import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.awaitWindowSettled
 import nl.atlas.gallery.testkit.exists
+import nl.atlas.gallery.testkit.tap
 import nl.atlas.gallery.testkit.typeText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -83,6 +91,14 @@ abstract class ViewerAlbumsJourney(private val dark: Boolean, private val fontSc
 
         // 3. A second album: the photo is now in two lists, still one file.
         openAddSheet(capture = false)
+        // #1966: under the albums, the two rows that do touch the file.
+        val sheet = compose.onNode(hasScrollToNodeAction() and hasAnyAncestor(hasTestTag("atlas-add-to-album-sheet")))
+        sheet.performScrollToNode(hasTestTag("atlas-add-sheet-copy-to-folder"))
+        for (way in listOf("move", "copy")) compose.onNodeWithTag("atlas-add-sheet-$way-to-folder")
+            .assertFullyVisible().assertHeightIsAtLeast(56.dp)
+        compose.waitForIdle()
+        saveUiEvidence("viewer-folders-1966-sheet-$suffix.png")
+        sheet.performScrollToNode(hasTestTag("atlas-add-sheet-new-album"))
         compose.onNodeWithTag("atlas-add-sheet-new-album").performClick()
         compose.typeText(hasTestTag("atlas-album-name-field"), SECOND, KeyboardAfter.Shown)
         compose.onNodeWithTag("atlas-album-name-confirm").performClick()
@@ -178,3 +194,115 @@ class ViewerAlbumsJourneyDarkTest : ViewerAlbumsJourney(dark = true, fontScale =
 
 @RunWith(AndroidJUnit4::class)
 class ViewerAlbumsJourneyDark200Test : ViewerAlbumsJourney(dark = true, fontScale = 2f)
+
+/**
+ * ALBUM-M1e (#1966) with Android's own question, in the real Activity on invented PNGs: the second
+ * of three photos in a folder, open in the viewer. Back in the folder picker and Deny change
+ * nothing; a copy makes a second file and stays on the photo; a move puts exactly that file in the
+ * other folder and shows the next photo. Files are read from MediaStore itself.
+ */
+@RunWith(AndroidJUnit4::class)
+class ViewerFoldersJourneyTest {
+    private val fixtures = AlbumFixtures(otherFolder = OTHER)
+    private val compose = createAndroidComposeRule<MainActivity>()
+    private val steps = LargeSelectionSteps(compose)
+    private val otherFolder = hasTestTag("atlas-album-card") and hasText(OTHER_TITLE) and
+        hasAnyAncestor(hasTestTag("atlas-album-picker"))
+
+    @get:Rule val chain: RuleChain =
+        RuleChain.outerRule(KeyboardRule(TestKeyboard.Fixed)).around(DisplayPrefsRule(dark = false))
+            .around(S24DisplayRule()).around(fixtures).around(compose)
+
+    @Test fun theOpenPhotoIsCopiedAndMovedToAFolder() {
+        val ids = fixtures.ids
+        val here = mapOf(ids[0] to "org2-0.png", ids[1] to "org2-1.png", ids[2] to "org2-2.png")
+        val there = mapOf(ids[3] to "org2-3.png")
+        fun assertFiles(step: String, inFolder: Map<Long, String>, inOther: Collection<String>) {
+            assertEquals("$step: the folder", inFolder, fixtures.filesIn(AlbumFixtures.PATH))
+            assertEquals("$step: the other folder", inOther.sorted(), fixtures.filesIn(OTHER).values.sorted())
+        }
+        steps.openFolder("ATLAS-ORG2-Fixture")
+        compose.awaitCatalogueAtRest()
+        compose.tap(hasTestTag("atlas-timeline-media-${ids[1]}"))
+        assertOn("org2-1.png", "2 of 3")
+
+        // 1. Back in the picker closes only the picker.
+        openPicker("move", "Move to folder")
+        compose.waitForIdle()
+        saveUiEvidence("viewer-folders-1966-picker-light-100.png")
+        back()
+        compose.awaitThat("the picker is closed") { !compose.exists(hasTestTag("atlas-album-picker")) }
+        assertOn("org2-1.png", "2 of 3")
+        assertFiles("picker closed", here, there.values)
+
+        // 2. Deny in Android's own question.
+        openPicker("move", "Move to folder")
+        compose.tap(otherFolder)
+        steps.answerConsent(allow = false)
+        compose.awaitWindowSettled()
+        steps.awaitResult("Move canceled · your photos are unchanged")
+        assertOn("org2-1.png", "2 of 3")
+        assertFiles("refused", here, there.values)
+
+        // 3. A copy: a second file, and still the same photo. The first copy ever asks about the location.
+        HiddenAlbums.preferences(InstrumentationRegistry.getInstrumentation().targetContext)
+            .edit().remove("mediaLocationAsked").commit()
+        openPicker("copy", "Copy to folder")
+        compose.tap(otherFolder)
+        steps.shown(hasTestTag("atlas-copy-location-not-now"))
+        compose.tap(hasTestTag("atlas-copy-location-not-now"))
+        steps.awaitResult("Copied 1 item to $OTHER_TITLE")
+        assertOn("org2-1.png", "2 of 3")
+        assertFiles("copied", here, there.values + "org2-1.png")
+
+        // 4. A move out of the folder: exactly that file, and the next photo is shown.
+        compose.awaitCatalogueAtRest()
+        openPicker("move", "Move to folder")
+        compose.tap(otherFolder)
+        steps.answerConsent(allow = true) { ids[1] in fixtures.filesIn(OTHER) }
+        compose.awaitWindowSettled()
+        steps.awaitResult("Moved 1 item to $OTHER_TITLE")
+        assertOn("org2-2.png", "2 of 2")
+        compose.waitForIdle()
+        saveUiEvidence("viewer-folders-1966-after-move-light-100.png")
+        // The copy already had its name there, so the moved file got the next free one.
+        assertFiles("moved", here - ids[1], there.values + "org2-1.png" + "org2-1(1).png")
+        assertEquals("the same file, not a new one", "org2-1(1).png", fixtures.filesIn(OTHER)[ids[1]])
+
+        // 5. The grid has nothing selected.
+        back()
+        compose.awaitThat("the folder page") { !compose.exists(hasTestTag("atlas-viewer")) }
+        steps.shown(hasTestTag("atlas-timeline-media-${ids[2]}"))
+        assertTrue("no selection", !compose.exists(hasTestTag("atlas-selection-count")))
+    }
+
+    private fun openPicker(way: String, title: String) {
+        steps.shown(hasTestTag("atlas-viewer-add-to-album"))
+        compose.onNodeWithTag("atlas-viewer-add-to-album").performScrollTo()
+        compose.tap(hasTestTag("atlas-viewer-add-to-album"))
+        val row = hasTestTag("atlas-add-sheet-$way-to-folder")
+        steps.shown(row)
+        compose.tap(row)
+        steps.shown(hasTestTag("atlas-header-title") and hasText(title))
+        steps.shown(otherFolder)
+    }
+
+    /** The viewer shows this file, at this place in its list. */
+    private fun assertOn(name: String, place: String) {
+        compose.openViewerDetails()
+        compose.awaitThat("$name as $place", 60_000L) {
+            compose.exists(hasTestTag("atlas-photo-counter") and hasText(place)) &&
+                compose.exists(hasTestTag("atlas-details-value-Name") and hasText(name), useUnmergedTree = true)
+        }
+    }
+
+    private fun back() {
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+    }
+
+    private companion object {
+        const val OTHER_TITLE = "ATLAS-ORG2-Other"
+        const val OTHER = "Pictures/$OTHER_TITLE/"
+    }
+}

@@ -346,7 +346,7 @@ private const val COPIES = "ATLAS-Large-Copies"
 private const val MOVED = "ATLAS-Large-Moved"
 
 /** The steps a person takes, shared by the journeys above. */
-private class LargeSelectionSteps(private val compose: AndroidComposeTestRule<*, MainActivity>) {
+internal class LargeSelectionSteps(private val compose: AndroidComposeTestRule<*, MainActivity>) {
     fun shown(matcher: SemanticsMatcher) =
         compose.awaitThat("shown: ${matcher.description}", 60_000L) { compose.exists(matcher) }
 
