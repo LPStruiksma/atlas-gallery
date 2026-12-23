@@ -104,7 +104,7 @@ class ViewerMotionPhoto583JourneyTest {
         compose.tap(hasTestTag("atlas-timeline-media-${photos.ids[GOOGLE]}"))
         compose.awaitThat("the first photo") { photo(GOOGLE) }
         if (details) return
-        if (there("atlas-viewer-details")) compose.tap(hasTestTag("atlas-viewer-sheet-handle"))
+        compose.showViewerFullScreen()
         compose.awaitThat("the photo alone") { !there("atlas-viewer-details") && there("atlas-viewer-bottom-chrome") }
         compose.advanceVirtualTime(600)
     }
@@ -197,7 +197,7 @@ class ViewerMotionPhoto583JourneyTest {
         awaitButton("the Google photo")
         compose.advanceVirtualTime(800)
         saveUiEvidence("motion-583-details.png")
-        compose.tap(hasTestTag("atlas-viewer-sheet-handle"))
+        compose.showViewerFullScreen()
         compose.awaitThat("the photo alone") { !there("atlas-viewer-details") && there("atlas-viewer-bottom-chrome") }
         compose.advanceVirtualTime(600)
 
