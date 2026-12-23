@@ -143,7 +143,10 @@ class SearchInsideInTheAppJvmTest {
         waitFor("the People list") { !searching() && exists(hasTestTag("atlas-native-person-album")) }
 
         compose.onNodeWithTag("atlas-native-person-album").performClick()
-        waitFor("her page") { exists(hasTestTag("atlas-search-expand")) && exists(hasTestTag("atlas-person-page")) }
+        // Its header is replaced when the photos arrive, and a field opened just before goes with it.
+        waitFor("her page") {
+            exists(hasTestTag("atlas-search-expand")) && exists(hasTestTag("atlas-person-page")) && tiles().size == 3
+        }
         compose.onNodeWithTag("atlas-search-expand").performClick()
         startWithFaces()
         waitFor("her photos") { exists(hasText("Ada’s photos, 3 photos")) }
