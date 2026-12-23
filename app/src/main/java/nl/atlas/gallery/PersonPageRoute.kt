@@ -796,7 +796,9 @@ internal fun NativePersonAlbumRoute(
         searchAction = {
             AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                 historyScope = SearchHistoryScope.PERSON,
-                barNoMatchText = if (visibleMedia?.isEmpty() == true) "No pictures match “${searchText.trim()}”" else null,
+                // After the Search key the page itself says what the scene search found.
+                barNoMatchText = if (visibleMedia?.isEmpty() == true && sceneState == SceneSearchState.Idle)
+                    "No pictures match “${searchText.trim()}”" else null,
                 onScopeChange = { next ->
                     if (next == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                 },

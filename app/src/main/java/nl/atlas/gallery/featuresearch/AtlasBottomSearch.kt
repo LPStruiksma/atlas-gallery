@@ -311,6 +311,7 @@ internal fun AtlasBottomSearchRegistration(
     noMatchText: String?,
     history: SearchHistoryController?,
     historyScope: SearchHistoryScope?,
+    onSubmitted: () -> Unit,
     tools: @Composable () -> Unit,
     suggestions: @Composable () -> Unit
 ) {
@@ -323,7 +324,7 @@ internal fun AtlasBottomSearchRegistration(
     BackHandler(enabled = state.isActive(entry) && !state.covered) { state.dismiss() }
     val bar: @Composable () -> Unit = {
         AtlasBottomSearchContents(state, entry, query, onQueryChange, scope, onScope,
-            showScopeChips, noMatchText, history, historyScope, tools, suggestions)
+            showScopeChips, noMatchText, history, historyScope, onSubmitted, tools, suggestions)
     }
     SideEffect {
         entry.content = bar
@@ -353,6 +354,7 @@ private fun AtlasBottomSearchContents(
     noMatchText: String?,
     history: SearchHistoryController?,
     historyScope: SearchHistoryScope?,
+    onSubmitted: () -> Unit,
     tools: @Composable () -> Unit,
     suggestions: @Composable () -> Unit
 ) {
@@ -463,6 +465,7 @@ private fun AtlasBottomSearchContents(
                         edit(TextFieldValue(picked.text, TextRange(picked.text.length)))
                         history.remember(historyScope, picked)
                         showResults()
+                        onSubmitted()
                     },
                     onRemove = { history.remove(historyScope, it) },
                     onClear = { history.clear(historyScope) },
@@ -513,6 +516,8 @@ private fun AtlasBottomSearchContents(
                             history.remember(historyScope, SearchHistoryEntry(field.text.trim()))
                         }
                         showResults()
+                        // As in the header: a person's page also looks for the described scene (#2098).
+                        if (field.text.isNotBlank()) onSubmitted()
                     }),
                     modifier = fieldModifier.focusRequester(focus)
                         .semantics { traversalIndex = -3f }.testTag("atlas-scoped-search-field"),
