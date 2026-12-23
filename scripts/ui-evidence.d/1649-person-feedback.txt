@@ -1,0 +1,15 @@
+# PERSON-FEEDBACK (#1649): person page confirmation lines with Undo, face pencil and chooser (PersonPageJourneyTest).
+person-feedback-1649-face-chooser-light
+person-feedback-1649-face-edit-light
+person-feedback-1649-hidden-dark
+person-feedback-1649-hidden-landscape-dark
+person-feedback-1649-hidden-undone-dark
+person-feedback-1649-named-dark
+person-feedback-1649-named-undone-dark
+person-feedback-1649-removed-dark
+person-feedback-1649-removed-light
+person-feedback-1649-removed-light-200
+person-feedback-1649-removed-undone-light
+person-feedback-1649-rename-keyboard-dark
+person-feedback-1649-renamed-dark
+person-feedback-1649-renamed-dark-200

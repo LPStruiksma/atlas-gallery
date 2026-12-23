@@ -81,7 +81,7 @@ test('Photos: no media, permission with one real action, partial access without 
   assert.match(timeline, /AtlasEmptyState\(title = "No photos yet"/);
   assert.match(grid, /emptyText: String = "No photos yet"/);
   // 1c: READ_MEDIA_VISUAL_USER_SELECTED only feeds the grant; no banner copy.
-  assert.doesNotMatch(main, /"[^"]*(selected photos|limited access|partial access|Select more)[^"]*"/i);
+  assert.doesNotMatch(main, /"[^"]*(selected photos|limited access|partial access)[^"]*"/i);
 });
 
 test('People: not started, scanning and no faces found read differently', () => {

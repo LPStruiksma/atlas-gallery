@@ -19,6 +19,8 @@ import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import nl.atlas.gallery.featureorganization.SelectionRotationState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -101,6 +103,9 @@ class GalleryRepository(private val context: Context) {
         allowTrailingChanges: Boolean,
         checkActive: () -> Unit
     ): GalleryMediaScan {
+        val startedNanos = android.os.SystemClock.elapsedRealtimeNanos()
+        var queryNanos = 0L
+        var cursorNanos = 0L
         val result = ArrayList<MediaRecord>(maxOf(4096, previous.size))
         val reuse = GalleryScanRecordReuse(previous)
         // Snapshot versions once per mounted *specific* volume, never once per row.
@@ -116,7 +121,8 @@ class GalleryRepository(private val context: Context) {
         checkActive()
         appendMediaTypeOrRollbackOnDenial(result) {
             readMedia(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, false, result,
-                cancellationSignal, checkActive, versionsAtStart, scanZone, reuse)
+                cancellationSignal, checkActive, versionsAtStart, scanZone, reuse,
+                onTiming = { query, cursor -> queryNanos += query; cursorNanos += cursor })
         }
         checkActive()
         appendMediaTypeOrRollbackOnDenial(result) {
@@ -139,6 +145,11 @@ class GalleryRepository(private val context: Context) {
         // Counts only: how much of the previous inventory this scan shared.
         android.util.Log.i("ATLAS_SCAN", "event=scan_rows rows=${result.size} " +
             "reused=${reuse.reused} trailing=$trailing ${heapUseLogFields()}")
+        val totalNanos = android.os.SystemClock.elapsedRealtimeNanos() - startedNanos
+        android.util.Log.i("ATLAS_SCAN", "event=scan_profile rows=${result.size} " +
+            "query_ms=${queryNanos / 1_000_000} cursor_processing_ms=${cursorNanos / 1_000_000} " +
+            "other_ms=${(totalNanos - queryNanos - cursorNanos).coerceAtLeast(0) / 1_000_000} " +
+            "total_ms=${totalNanos / 1_000_000}")
         return if (trailing) GalleryMediaScan(result,
             GalleryMediaCheckpoint(versionsAtStart, generationsAtStart), trailingChanges = true)
         else GalleryMediaScan(result, GalleryMediaCheckpoint(versionsAtEnd, generationsAtEnd))
@@ -379,7 +390,8 @@ class GalleryRepository(private val context: Context) {
         reuse: GalleryScanRecordReuse,
         selection: String? = null,
         selectionArgs: Array<String>? = null,
-        maxRows: Int = Int.MAX_VALUE
+        maxRows: Int = Int.MAX_VALUE,
+        onTiming: ((Long, Long) -> Unit)? = null
     ) {
         val projection = mutableListOf(
             MediaStore.MediaColumns._ID,
@@ -407,9 +419,12 @@ class GalleryRepository(private val context: Context) {
             if (video) MediaStore.Video.Media.getContentUri(volume)
             else MediaStore.Images.Media.getContentUri(volume)
         }
+        val queryStarted = android.os.SystemClock.elapsedRealtimeNanos()
         val cursor = requireMediaCatalogueCursor(
             context.contentResolver.query(uri, projection.toTypedArray(), selection, selectionArgs,
                 "${MediaStore.MediaColumns.DATE_ADDED} DESC", cancellationSignal))
+        val queryElapsed = android.os.SystemClock.elapsedRealtimeNanos() - queryStarted
+        val cursorReadStarted = android.os.SystemClock.elapsedRealtimeNanos()
         cursor.use { cursor ->
             val idxId = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
             val idxName = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
@@ -471,6 +486,8 @@ class GalleryRepository(private val context: Context) {
                 )))
             }
         }
+        onTiming?.invoke(queryElapsed,
+            android.os.SystemClock.elapsedRealtimeNanos() - cursorReadStarted)
     }
 
     private fun Cursor.longOr(index: Int): Long =
@@ -504,13 +521,92 @@ private const val V4_NOT_LINKED = "No V4 live export linked"
 private const val V4_LINKED = "V4 live export linked"
 
 class GalleryViewModel(application: Application): AndroidViewModel(application) {
-    // Configuration-change only: neither the person key nor name is copied to
-    // saved instance state, preferences or process-death restoration.
-    internal val nativePersonAlbumState = mutableStateOf<NativePersonAlbumRequest?>(null)
+    // NAV-1 (#1808): the app's one back stack (NavPageState.kt). Kept here
+    // across rotation; MainActivity saves its route flags for process death.
+    // A person, results and a deck stay in memory only: never saved state.
+    internal val navBase = mutableStateOf(navRootOf(NavPageState()))
+    /** Flags written since the last settle; null when none are pending. */
+    internal val navDraft = mutableStateOf<NavPageState?>(null)
+    internal val navHow = mutableStateOf(NavCommit.FOLLOW)
+    /** What the app shows: the stack with the pending writes committed. */
+    internal val navView = derivedStateOf {
+        navDraft.value?.let { navBase.value.commit(it, navHow.value) } ?: navBase.value
+    }
+    internal var navRestoreChecked = false
+    /** FLOW-7A (#1592): told just before a write changes the shown page, while it is still drawn. */
+    internal var onNavWillMove: (() -> Unit)? = null
+    private var navMoveNoted = false
+    /** Slab taps so far: a reset cuts instead of animating a pop. */
+    internal var navResets = 0
+    private fun noteNavMove() {
+        if (navMoveNoted) return
+        navMoveNoted = true
+        onNavWillMove?.invoke()
+    }
+    private var navHost: Any? = null
+    internal fun <T> navField(get: (NavPageState) -> T, set: (NavPageState, T) -> NavPageState) =
+        NavField(this, get, set)
+    internal fun editNav(change: (NavPageState) -> NavPageState) {
+        val from = navDraft.value ?: navBase.value.state
+        val to = change(from)
+        if (to == from) return
+        if (to.page(true) != from.page(true) || to.level != from.level) noteNavMove()
+        navDraft.value = to
+    }
+    /** Ends one event's batch of writes: the stack takes what it shows. */
+    internal fun settleNav() {
+        navMoveNoted = false
+        if (navDraft.value == null && navHow.value == NavCommit.FOLLOW) return
+        val shown = navView.value
+        Snapshot.withMutableSnapshot {
+            navBase.value = shown
+            navDraft.value = null
+            navHow.value = NavCommit.FOLLOW
+        }
+    }
+    /** Back: the entry under the current one, exactly as it was. */
+    internal fun popNav(): Boolean {
+        settleNav()
+        val popped = navBase.value.popped() ?: return false
+        noteNavMove()
+        navBase.value = popped
+        return true
+    }
+    /** The writes that follow go to another place: Back comes back here. */
+    internal fun jumpNav() { settleNav(); noteNavMove(); navHow.value = NavCommit.JUMP; navDraft.value = navBase.value.state }
+    /** The writes that follow start over at a slab root. */
+    internal fun resetNav() { settleNav(); navResets++; navHow.value = NavCommit.RESET; navDraft.value = navBase.value.state }
+    /**
+     * A new Activity took over (rotation). What used to live in its
+     * `remember` (a person filter) still ends with it; the person page, as
+     * before, carries over.
+     */
+    internal fun adoptNavHost(host: Any) {
+        if (navHost === host) return
+        if (navHost != null) {
+            settleNav()
+            // ROT-1 (#1192): the Declutter deck rides along; the new Activity checks its grant and
+            // publication (RotationRoutes.declutterGate) before showing it.
+            // ROT-1b (#1944): so do search by face and Find similar, judged here on the live
+            // Android grant, before the new Activity draws a first frame.
+            val grant = readGalleryMediaGrant(getApplication<Application>())
+            val published = publishedInventory.value
+            val keepSearch = rotation.resultGateHolds(grant, published.epoch, published.showable(grant))
+            if (!keepSearch) rotation.logSearchClosed("new_activity", grant, published)
+            navBase.value = navBase.value.mapEntries {
+                it.withoutComposeOnly(keepDeclutter = true, keepSearch = keepSearch)
+            }
+            if (keepSearch) rotation.results?.face?.rehostResultsGrid() else rotation.clearResults()
+        }
+        navHost = host
+        navRestoreChecked = true
+    }
     // Pending photo/album selection only survives configuration changes; never Bundle saves.
     internal val pendingSelectionRotationState = mutableStateOf<SelectionRotationState?>(null)
     // Person selections share that configuration-only lifetime, never Android saved state.
     internal val pendingPersonSelectionRotationState = mutableStateOf<PersonSelectionRotationSnapshot?>(null)
+    // ROT-1 (#1192): open viewer, search, person page and Declutter review; same lifetime.
+    internal val rotation = RotationRoutes()
     private val repo = GalleryRepository(application)
     private val peopleRepo = PeopleRepository(application)
     // #435: opened and read on IO only; the first Photos grid never waits on its load.
@@ -739,6 +835,12 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     // share, or cache and scan would each hold a full copy of the library.
     private var cachedInventoryLoad: Job? = null
 
+    // HIDE-1 (#585): the Hidden set is read in the same IO pass as the cached
+    // catalogue and published just before it, so the first cached grid frame can
+    // draw already filtered. Null still means "unknown" (fail-closed in the UI).
+    internal val hiddenLive = nl.atlas.gallery.featurepersistence.HiddenLiveSet()
+    internal val hiddenPrefetch = hiddenLive.keys
+
     init {
         application.contentResolver.registerContentObserver(
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, mediaObserver
@@ -757,23 +859,24 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
      */
     private fun loadCachedInventory() {
         cachedInventoryLoad = viewModelScope.launch {
-            val cacheReadStarted = android.os.SystemClock.elapsedRealtimeNanos()
-            android.util.Log.i("ATLAS_PICTURES_PHASE",
-                "pid=${android.os.Process.myPid()} phase=cache_read_start uptime_ns=$cacheReadStarted")
-            val cached = try {
+            var hidden: Set<String>? = null
+            val read = try {
                 withContext(Dispatchers.IO) {
+                    hidden = try {
+                        nl.atlas.gallery.featurepersistence.HiddenMediaStore(getApplication<Application>())
+                            .use { it.readOrNull() }
+                    } catch (_: Exception) { null }
                     val readContext = currentCoroutineContext()
                     inventoryCache.read { readContext.ensureActive() }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                android.util.Log.e("ATLAS_PICTURES_PHASE", "phase=cache_read_failed", failure)
+                android.util.Log.e("ATLAS_SCAN", "cache read failed", failure)
                 null
             }
-            android.util.Log.i("ATLAS_PICTURES_PHASE",
-                "pid=${android.os.Process.myPid()} phase=cache_read_end uptime_ns=${android.os.SystemClock.elapsedRealtimeNanos()} elapsed_ms=${(android.os.SystemClock.elapsedRealtimeNanos() - cacheReadStarted) / 1_000_000L} found=${cached != null}")
-            if (cached == null) return@launch
+            hiddenLive.seedFromDisk(hidden)
+            val cached = read ?: return@launch
             val current = _publishedInventory.value
             val liveGrant = readGalleryMediaGrant(getApplication<Application>())
             if (mayShowCachedGalleryInventory(current, liveGrant, mediaAccessRevoked,

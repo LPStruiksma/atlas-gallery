@@ -439,7 +439,7 @@ run_perf_a1_cached_frame() (
     # Retain timed phase ordering for every attempt, including ones that fail
     # or are retried. Raw timestamped records are separate from the metric.
     local phase_record="ui-evidence/pictures-startup-phase-${#pids[@]}-pid${pid}.txt" phase_status=0
-    timeout 30 adb logcat -d -v threadtime -s ATLAS_PICTURES_PHASE:I ATLAS_PICTURES_PLAN:I ATLAS_PERF_A1:I ATLAS_SCAN:I > "$phase_record" 2>&1 || phase_status=$?
+    timeout 30 adb logcat -d -v threadtime -s ATLAS_PICTURES_PLAN:I ATLAS_PERF_A1:I ATLAS_SCAN:I > "$phase_record" 2>&1 || phase_status=$?
     echo "logcat exit=$phase_status" >> "$phase_record"
     [[ "$refreshed" == "1" ]] || {
       echo "::error::PERF-A1A fresh background publication did not follow cold render"; exit 1;
@@ -873,6 +873,14 @@ if [[ "$run_upgrade" == "1" ]]; then
 gradle -p upgrade-baseline :app:assembleDebug --no-daemon --stacktrace
 gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace
 
+# PRIV-4 #1239: once per run, on the fresh emulator before anything of ATLAS is
+# installed, check whether a D2D transfer carries baseline/candidate app data.
+# The probe restores the backup transport/settings and uninstalls ATLAS again,
+# so the People upgrade proof below starts from the same clean state.
+if [[ "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" ]]; then
+  bash scripts/ci_d2d_transfer_probe.sh "$BASE" "$NEW"
+fi
+
 adb install -r "$BASE"
 adb install -r "$TEST"
 
@@ -1116,7 +1124,12 @@ if [[ -f scripts/ci-opt-in/stress-classes && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !=
     for ((stress_run = 1; stress_run <= stress_count; stress_run++)); do
       adb logcat -c || true
       # </dev/null: adb shell would otherwise read the rest of the list.
-      adb shell am instrument -w -r -e class "$stress_target" "$RUNNER" \
+      # #440: the listener self-test needs its opt-in flag and the listener itself.
+      stress_extra=()
+      if [[ "$stress_target" == nl.atlas.gallery.testkit.AtlasRunListenerSelfTest* ]]; then
+        stress_extra=(-e atlas_listener_selftest true -e listener nl.atlas.gallery.testkit.AtlasRunListener)
+      fi
+      adb shell am instrument -w -r ${stress_extra[@]+"${stress_extra[@]}"} -e class "$stress_target" "$RUNNER" \
         > "$stress_out" 2>&1 < /dev/null || true
       if grep -Eq '^OK \([0-9]+ tests?\)' "$stress_out"; then
         echo "STRESS $stress_target run $stress_run/$stress_count: PASS"
@@ -1135,6 +1148,29 @@ if [[ -f scripts/ci-opt-in/stress-classes && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !=
   echo "NOTICE: opt-in stress head; full emulator suite skipped on purpose"
   exit "$stress_fail"
 fi
+
+# #440: normal suite shards check the emulator keyboard and record baseline drift
+# without changing U4 discovery, isolated tests, or the screenshot evidence.
+LISTENER=nl.atlas.gallery.testkit.AtlasRunListener
+keyboard_health_440() {
+  local health_out="ui-evidence/keyboard-health-shard${SHARD_INDEX}.txt"
+  local health_log="ui-evidence/keyboard-health-log-shard${SHARD_INDEX}.txt"
+  local status=0
+  mkdir -p ui-evidence
+  adb install -r "$NEW"
+  adb install -r "$TEST"
+  adb shell am instrument -w -r -e atlas_keyboard_health true -e listener "$LISTENER" \
+    -e class nl.atlas.gallery.testkit.KeyboardHealthTest "$RUNNER" > "$health_out" 2>&1 < /dev/null || status=$?
+  timeout 30 adb logcat -d -v brief -s ATLAS_KEYBOARD_HEALTH:V ATLAS_DIAG:V > "$health_log" 2>&1 || true
+  if [[ "$status" == "0" ]] && grep -Fq 'OK (1 test)' "$health_out" && grep -Fq 'PASS keyboard opened' "$health_log"; then
+    echo "PASS: keyboard health check: $(grep -F 'PASS keyboard opened' "$health_log" | head -1)"
+  else
+    cat "$health_out"
+    cat "$health_log"
+    echo "::error::IME unavailable on this emulator; status=$status; full device report in $health_log and instrumentation in $health_out"
+    return 1
+  fi
+}
 
 # Preserve normal viewer/filmstrip checks and their real PNG screenshots.
 # If the mismatch lane replaced the fixture with signer B, Gradle must
@@ -1155,6 +1191,8 @@ connected_status=0
 # fresh-process pass; ci_suite_partition.py ISOLATED_1040 must name the same set.
 isolated_1040_classes="nl.atlas.gallery.featureaiedit.provider.local.LocalEraseInstrumentedTest,nl.atlas.gallery.benchmark.ExecutionProviderBenchmarkTest,nl.atlas.gallery.benchmark.VisualSearchModelBenchmarkTest"
 isolated_1040_status=0
+# #1460: set here so the upgrade-only phase (no suite, no probe) still reads 0 at exit.
+probe_status=0
 if [[ "$run_suite" == "1" ]]; then
 adb logcat -G 16M || true
 adb logcat -c || true
@@ -1173,10 +1211,37 @@ if [[ "$PHASES" == "suite" ]]; then
   mkdir -p ui-evidence
   # Each shard independently discovers the unfiltered runner inventory, including
   # parameterized methods. No test body executes during the log-only pass.
-  timeout 120 adb shell am instrument -w -r -e log true "$RUNNER" > ui-evidence/suite-discovery.txt
-  selector="$(python3 scripts/ci_suite_partition.py select ui-evidence/suite-discovery.txt "$SHARD_INDEX")"
-  [[ -n "$selector" ]] || { echo "::error::Empty class selector"; exit 1; }
-  printf '%s\n' "$selector" > ui-evidence/suite-selector.txt
+  # #1460: @MediaLocationProbeOnly classes run only in the isolated permission
+  # probe and every shard run excludes them (notAnnotation below), so discovery
+  # leaves them out too; else verify expects them in a shard's XML.
+  timeout 120 adb shell am instrument -w -r -e log true -e notAnnotation nl.atlas.gallery.MediaLocationProbeOnly "$RUNNER" > ui-evidence/suite-discovery.txt
+  if [[ -n "${ATLAS_CARRY_PLAN:-}" ]]; then
+    # U6 (#991): a carry run executes on one shard only the classes whose source
+    # changed or that did not pass in the previous run; the emulator-ui aggregate
+    # proves every other discovered test passed there (ci_emulator_carry_forward.py).
+    [[ "$SHARD_INDEX" == "0" ]] || { echo "::error::Carry runs on shard 0 only"; exit 1; }
+    python3 scripts/ci_emulator_carry_forward.py rerun ui-evidence/suite-discovery.txt "$ATLAS_CARRY_PLAN" > ui-evidence/carry-selector.txt
+    cat ui-evidence/carry-selector.txt
+    selector="$(sed -n 's/^main=//p' ui-evidence/carry-selector.txt)"
+    carry_isolated_1040="$(sed -n 's/^isolated=//p' ui-evidence/carry-selector.txt)"
+    echo "ATLAS_CARRY rerun main=${selector:-(none)} isolated=${carry_isolated_1040:-(none)}"
+    if [[ -z "$selector" ]]; then
+      # An empty class filter would run every test. Skip only the next connected
+      # Gradle call, the main suite below, once; every other Gradle call runs.
+      gradle() {
+        if [[ "${1:-}" == ":app:connectedDebugAndroidTest" ]]; then
+          unset -f gradle
+          echo "ATLAS_CARRY no main-suite class to rerun; Gradle not started"
+          return 0
+        fi
+        command gradle "$@"
+      }
+    fi
+  else
+    selector="$(python3 scripts/ci_suite_partition.py select ui-evidence/suite-discovery.txt "$SHARD_INDEX")"
+    [[ -n "$selector" ]] || { echo "::error::Empty class selector"; exit 1; }
+    printf '%s\n' "$selector" > ui-evidence/suite-selector.txt
+  fi
   # Remove only the two disposable hosted-emulator packages so Gradle starts
   # the selected suite with the same fresh app state as before discovery.
   adb uninstall nl.atlas.gallery.test
@@ -1249,7 +1314,7 @@ display_boundary_file="ui-evidence/diag-1354-display-shard${SHARD_INDEX}.txt"
 display_boundary_1354_start() {
   if [[ "$SHARD_INDEX" == "1" || "$SHARD_COUNT" == "1" ]]; then
     mkdir -p ui-evidence
-    shard_args+=(-Pandroid.testInstrumentationRunnerArguments.listener=nl.atlas.gallery.ShardDisplayBoundaryListener)
+    shard_args[${#shard_args[@]}-1]=-Pandroid.testInstrumentationRunnerArguments.listener="$LISTENER,nl.atlas.gallery.ShardDisplayBoundaryListener"
     adb logcat -v threadtime -s ATLAS_DISPLAY_BOUNDARY:V '*:S' > "$display_boundary_file" 2>&1 &
     display_boundary_pid=$!
   fi
@@ -1287,6 +1352,112 @@ display_startup_1354() {
   } >>"$file" || echo "::warning::#1354 startup evidence write failed: $file"
   return 0
 }
+# #1460 checkpoint: record actual install grants and explicitly request the
+# location permission on one shard, without mixing it into ordinary tests.
+media_location_probe_1460() {
+  local mode p phase status=0 result=0
+  local pkg=nl.atlas.gallery
+  local location=android.permission.ACCESS_MEDIA_LOCATION
+  local images=android.permission.READ_MEDIA_IMAGES
+  local video=android.permission.READ_MEDIA_VIDEO
+  local selected=android.permission.READ_MEDIA_VISUAL_USER_SELECTED
+  local dir="ui-evidence/diag-1460-shard${SHARD_INDEX}"
+  mkdir -p "$dir"
+  # A fresh/reinstalled candidate must be observed before any explicit grant.
+  # Shard 0 built the APKs during upgrade; other shards skip that build.
+  if [[ "$SHARD_INDEX" != "0" ]]; then
+    gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace || return 1
+  fi
+  adb install -r "$NEW" 2>&1 | tee "$dir/install-app.txt" || return 1
+  adb install -r "$TEST" 2>&1 | tee "$dir/install-test.txt" || return 1
+  diag_full_1110 "$dir/grants.txt" post-install adb shell dumpsys package nl.atlas.gallery
+  adb shell pm revoke "$pkg" "$location" >>"$dir/grants.txt" 2>&1 || return 1
+  diag_full_1110 "$dir/grants.txt" initial-denied adb shell dumpsys package nl.atlas.gallery
+  if [[ "$SHARD_INDEX" != 0 ]]; then return 0; fi
+  for mode in full partial denied picker; do
+    # Revocations happen between instrumentation processes, never inside one.
+    for p in "$location" "$images" "$video" "$selected"; do
+      adb shell pm revoke "$pkg" "$p" >>"$dir/grants.txt" 2>&1 || return 1
+      adb shell pm clear-permission-flags "$pkg" "$p" user-set user-fixed >>"$dir/grants.txt" 2>&1 || return 1
+    done
+    case "$mode" in
+      full)
+        adb shell pm grant "$pkg" "$images" >>"$dir/grants.txt" 2>&1 || return 1
+        adb shell pm grant "$pkg" "$video" >>"$dir/grants.txt" 2>&1 || return 1 ;;
+      partial)
+        adb shell pm grant "$pkg" "$selected" >>"$dir/grants.txt" 2>&1 || return 1 ;;
+    esac
+    diag_full_1110 "$dir/grants.txt" "$mode-before" adb shell dumpsys package nl.atlas.gallery
+    status=0
+    adb shell am instrument -w -r -e atlasMediaLocationMode "$mode" \
+      -e class nl.atlas.gallery.MediaLocationPermissionProbeTest "$RUNNER" >"$dir/$mode-instrumentation.txt" 2>&1 || status=$?
+    echo "instrumentation exit=$status" >>"$dir/$mode-instrumentation.txt"
+    cat "$dir/$mode-instrumentation.txt"
+    diag_full_1110 "$dir/grants.txt" "$mode-after" adb shell dumpsys package nl.atlas.gallery
+    diag_full_1110 "$dir/$mode-logcat.txt" "$mode log" adb logcat -d -v threadtime -s ATLAS_LOCATION1460:I
+    cat "$dir/$mode-logcat.txt"
+    for phase in before after dialog picker-choice picker-grid picker-result settings-app settings-permissions settings-photo-detail; do
+      p="/data/local/tmp/atlas-ui-evidence/diag-1460-$mode-$phase.png"
+      if adb shell test -f "$p"; then
+        adb pull "$p" "$dir/$mode-$phase.png" || result=1
+        adb shell rm "$p" || result=1
+      elif [[ "$phase" == before || "$phase" == after || ( "$mode" == picker && "$phase" == picker-* ) || ( ( "$mode" == denied || "$mode" == picker ) && "$phase" == settings-* ) ]]; then
+        echo "::error::#1460 missing $mode $phase screenshot"
+        result=1
+      fi
+    done
+    for phase in dialog picker-choice picker-grid picker-result settings-app settings-permissions settings-photo-detail; do
+      p="/data/local/tmp/atlas-ui-evidence/diag-1460-$mode-$phase.txt"
+      if adb shell test -f "$p"; then
+        adb pull "$p" "$dir/$mode-$phase.txt" || result=1
+        adb shell rm "$p" || result=1
+      elif [[ ( "$mode" == picker && "$phase" == picker-* ) || ( ( "$mode" == denied || "$mode" == picker ) && "$phase" == settings-* ) ]]; then
+        echo "::error::#1460 missing $mode $phase hierarchy"
+        result=1
+      fi
+    done
+    if [[ "$status" != 0 ]] || ! grep -Fq 'OK (1 test)' "$dir/$mode-instrumentation.txt" ||
+      grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|shortMsg=' "$dir/$mode-instrumentation.txt"; then
+      echo "::error::#1460 $mode permission observation failed; raw output in $dir"
+      result=1
+    fi
+    # Full mode's explicit runtime request is the only grant source for
+    # this separate process. A denied or missing grant must fail its test.
+    if [[ "$mode" == "full" ]]; then
+      status=0
+      adb shell am instrument -w -r -e class nl.atlas.gallery.GrantedAlbumCopyMetadataTest,nl.atlas.gallery.GrantedSameSpotExifReaderTest "$RUNNER" >"$dir/granted-copy-instrumentation.txt" 2>&1 || status=$?
+      echo "instrumentation exit=$status" >>"$dir/granted-copy-instrumentation.txt"
+      cat "$dir/granted-copy-instrumentation.txt"
+      diag_full_1110 "$dir/granted-copy-logcat.txt" "granted copy log" adb logcat -d -v threadtime -s ATLAS_PERF10:I
+      cat "$dir/granted-copy-logcat.txt"
+      diag_full_1110 "$dir/grants.txt" granted-copy-after adb shell dumpsys package nl.atlas.gallery
+      # #1774: the same isolated grant also proves the SAME-SPOT EXIF reader.
+      if [[ "$status" != 0 ]] || ! grep -Fq 'OK (2 tests)' "$dir/granted-copy-instrumentation.txt" ||
+        ! grep -Fq 'INSTRUMENTATION_STATUS: class=nl.atlas.gallery.GrantedAlbumCopyMetadataTest' "$dir/granted-copy-instrumentation.txt" ||
+        ! grep -Fq 'INSTRUMENTATION_STATUS: class=nl.atlas.gallery.GrantedSameSpotExifReaderTest' "$dir/granted-copy-instrumentation.txt" ||
+        grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|shortMsg=' "$dir/granted-copy-instrumentation.txt"; then
+        echo "::error::#1460 isolated granted copy proof failed; raw output in $dir"
+        result=1
+      fi
+    fi
+    adb shell pm revoke "$pkg" "$location" >>"$dir/grants.txt" 2>&1 || return 1
+  done
+  # Leave the ordinary suite in a denied location state; Android tests assert
+  # it again after Gradle's own reinstall rather than relying on this snapshot.
+  for p in "$location" "$images" "$video" "$selected"; do
+    adb shell pm revoke "$pkg" "$p" >>"$dir/grants.txt" 2>&1 || return 1
+    adb shell pm clear-permission-flags "$pkg" "$p" user-set user-fixed >>"$dir/grants.txt" 2>&1 || return 1
+  done
+  diag_full_1110 "$dir/grants.txt" final-denied adb shell dumpsys package nl.atlas.gallery
+  return "$result"
+}
+media_location_probe_1460 || probe_status=$?
+# On an early error, try to revoke again before any ordinary instrumentation.
+adb shell pm revoke nl.atlas.gallery android.permission.ACCESS_MEDIA_LOCATION || exit 1
+if [[ "$probe_status" != 0 ]]; then
+  echo "::error::#1460 isolated permission probe failed (exit=$probe_status); ordinary suite still runs after location revoke"
+fi
+shard_args+=(-Pandroid.testInstrumentationRunnerArguments.notAnnotation=nl.atlas.gallery.MediaLocationProbeOnly)
 # #1635 entries 12-15 (Design6QuietStates x2, ViewerLightSystemBars x2): the AVD
 # is a pixel_6, but the emulator turns on its device-profile overlays
 # (com.android.internal/systemui.emulation.pixel_6) some time after boot. In 26
@@ -1331,6 +1502,10 @@ emulator_profile_1635() {
     sleep 2
   done
 }
+# Run only after U4 unfiltered discovery, before any normal selected tests.
+keyboard_health_440 || exit 1
+# Register baseline on every shard, retaining the #1354 observer on shard 1.
+shard_args+=(-Pandroid.testInstrumentationRunnerArguments.listener="$LISTENER")
 emulator_profile_1635
 display_boundary_1354_start
 display_startup_1354 before-set
@@ -1351,7 +1526,11 @@ fresh_process_1040() {
   # shard like any other test (exit status checked at the end of this script).
   local results=app/build/outputs/androidTest-results reports=app/build/reports/androidTests
   local park=/tmp/atlas-1040-main moved=0 status=0
-  if [[ "$SHARD_INDEX" != "$((SHARD_COUNT - 1))" ]]; then
+  if [[ -n "${ATLAS_CARRY_PLAN:-}" ]]; then
+    # U6 carry run: only the isolated classes the carry plan reruns, on shard 0.
+    local isolated_1040_classes="$carry_isolated_1040"
+    [[ -n "$isolated_1040_classes" ]] || { echo "#1040 carry run: no isolated class to rerun"; return 0; }
+  elif [[ "$SHARD_INDEX" != "$((SHARD_COUNT - 1))" ]]; then
     echo "#1040 isolated heavy native tests run on shard $((SHARD_COUNT - 1)), not here"
     return 0
   fi
@@ -1373,6 +1552,9 @@ fresh_process_1040() {
   return "$status"
 }
 fresh_process_1040 || isolated_1040_status=$?
+echo "::group::ATLAS_BASELINE drift and ATLAS_DIAG failure state (#440)"
+timeout 30 adb logcat -d -v brief -s ATLAS_BASELINE:V ATLAS_DIAG:V || echo "ATLAS_BASELINE logcat unavailable (device gone or timed out)"
+echo "::endgroup::"
 echo "::group::ATLAS_PERF10 synthetic MediaStore observer acceptance"
 # Synthetic-only metrics/flag categories from GalleryMediaStoreObserverJourneyTest.
 # Keep the bounded query even on a failed test so review can read the p50.
@@ -1466,6 +1648,7 @@ strictmode_baseline_417() {
 lapis_cold_start_splash_986() {
   local pkg=nl.atlas.gallery remote=/data/local/tmp/atlas-ui-evidence
   local original density theme night launch frame start_out start_pid selected note
+  local diag_file diag_pid
   local launch_failed=0 splash_failed=0
 
   adb install -r "$NEW" >/dev/null
@@ -1550,10 +1733,19 @@ cx, cy, radius, white = w // 2, h // 2, w // 6, 0
 for y in range(cy - radius, cy + radius, 6):
     for x in range(cx - radius, cx + radius, 6):
         white += near(rgb(x, y), (255, 255, 255))
-glyphs, band = 0, int(48 * density)
-for y in range(h - band, h, 2):
-    for x in range(0, w, 2): glyphs += min(rgb(x, y)) >= 190
-print(f"lapis={lapis}/{samples} white={white} nav_glyphs={glyphs}")
+# #997: Preserve the full nav-band pixel distribution; the starting window may
+# use dark glyphs even though the app requests light glyphs in its theme.
+from collections import Counter
+band = int(48 * density)
+colours = Counter(rgb(x, y) for y in range(h - band, h, 2) for x in range(0, w, 2))
+glyphs = sum(count for colour, count in colours.items() if min(colour) >= 190)
+nav_lapis = sum(count for colour, count in colours.items() if near(colour, (38, 57, 201)))
+nav_dark = sum(count for colour, count in colours.items() if max(colour) < 110)
+nav_mid = sum(colours.values()) - glyphs - nav_lapis - nav_dark
+top = ",".join("#%02X%02X%02X:%d" % (*colour, count) for colour, count in colours.most_common(6))
+print(f"lapis={lapis}/{samples} white={white} nav_dark={nav_dark} "
+      f"nav_lapis={nav_lapis} nav_mid={nav_mid} nav_light={glyphs} "
+      f"nav_top6={top} nav_glyphs={glyphs}")
 # Blocking: the splash is present (Lapis field + white mark). Nav-bar glyph contrast is reported
 # separately and is non-blocking until #997 is fixed (decision on #995, 2026-11-22).
 raise SystemExit(0 if lapis * 10 >= samples * 7 and white > 20 else 1)
@@ -1570,6 +1762,21 @@ PY
       start_out="/tmp/atlas-lapis-$theme-$launch-start.txt"
       adb shell am start -W -n "$pkg/.MainActivity" >"$start_out" 2>&1 &
       start_pid=$!
+      # Capture window flags during the actual launch, not after Activity takeover.
+      # Keep the entire raw output, command failures and API/navigation-mode data
+      # in the shard artifact. The asynchronous probe must not replace screenshot
+      # capture or turn its observational failures into an app test verdict.
+      diag_file="ui-evidence/diag-997-splash-$theme-$launch.txt"
+      mkdir -p ui-evidence
+      printf 'U2 #997 theme=%s launch=%s/3 density=%s\n' "$theme" "$launch" "$density" > "$diag_file"
+      (
+        diag_full_1110 "$diag_file" "window state during cold start" adb shell dumpsys window
+        diag_full_1110 "$diag_file" "navigation_mode" adb shell settings get secure navigation_mode
+        diag_full_1110 "$diag_file" "navigation overlay list" adb shell cmd overlay list
+        diag_full_1110 "$diag_file" "system night mode" adb shell cmd uimode night
+        diag_full_1110 "$diag_file" "Android API" adb shell getprop ro.build.version.sdk
+      ) &
+      diag_pid=$!
       mkdir -p "/tmp/atlas-lapis-$theme-$launch"
       # Capture immediately and concurrently with am start -W while the platform owns the window.
       for frame in $(seq 1 16); do
@@ -1577,9 +1784,17 @@ PY
       done
       launch_failed=0
       wait "$start_pid" || launch_failed=1
+      wait "$diag_pid" || true
       if [[ "$launch_failed" == 0 ]] && ! grep -Fq 'Status: ok' "$start_out"; then launch_failed=1; fi
+      {
+        echo "===== am start -W (exit_failed=$launch_failed) ====="
+        cat "$start_out"
+        echo "===== selected frame will be recorded below ====="
+      } >> "$diag_file"
       selected=
+      note=
       frame_notes=
+
       if [[ "$launch_failed" == 0 ]]; then
         for frame in $(seq 1 16); do
           frame="/tmp/atlas-lapis-$theme-$launch/$frame.png"
@@ -1587,6 +1802,11 @@ PY
           frame_notes+=" ${frame##*/}:[${note:-unreadable}]"
         done
       fi
+      {
+        printf 'selected_frame=%s metrics=%s\n' "${selected:-none}" "${note:-none}"
+        printf 'rejected_frames=%s\n' "${frame_notes:-none}"
+      } >> "$diag_file"
+      echo "U2 #997 raw window/navigation diagnostic: $diag_file"
       if [[ -n "$selected" ]]; then
         echo "PASS: U2 splash $theme launch $launch/3 ($note)"
         nav_glyphs="${note##*nav_glyphs=}"
@@ -1596,6 +1816,7 @@ PY
           echo "::warning::U2 NAV-CONTRAST $theme launch $launch/3: FAIL (nav_glyphs=${nav_glyphs:-?} < 40 near-white pixels in the nav band; non-blocking, #997)"
         fi
         adb push "$selected" "$remote/IMG_20010101_000000_lapis656-splash-$theme.png" >/dev/null
+        adb push "$selected" "$remote/IMG_20010101_000000_lapis997-nav-$theme-$launch.png" >/dev/null
       else
         echo "FAIL: U2 splash $theme launch $launch/3 (no qualifying frame; am-start status=$launch_failed)"
         echo "U2 splash $theme launch $launch frames (capture order):$frame_notes"
@@ -1642,9 +1863,12 @@ if [[ "$connected_status" != "0" ]]; then
     done
     retry_capture="$RUNNER_TEMP/atlas-connected-retry-shard-${SHARD_INDEX}.txt"
     retry_install=0
-    adb install -r "$NEW" || retry_install=$?
+    # connectedDebugAndroidTest uninstalled both APKs, so this is a fresh
+    # install: -g grants the runtime permissions the first run had (AGP
+    # installs with -g), or a photo test replays with no grant (#2153).
+    adb install -r -g "$NEW" || retry_install=$?
     if [[ "$retry_install" == "0" ]]; then
-      adb install -r "$TEST" || retry_install=$?
+      adb install -r -g "$TEST" || retry_install=$?
     fi
     replay_pass=0
     if [[ "$retry_install" == "0" ]]; then
@@ -1671,15 +1895,28 @@ if [[ "$connected_status" != "0" ]]; then
     done
   fi
 fi
-# Retain the first Gradle result regardless of the diagnostic retry.
-if [[ "$connected_status" != "0" ]]; then exit "$connected_status"; fi
+# Defer the connected-test failure until the PRIV-3 lifecycle evidence has run.
+# The suite failure remains blocking; it must not suppress the independent
+# saved-task and avatar lifecycle acceptance below.
+# The first Gradle result is retained; shard 0 exits after the PRIV-3 lifecycle evidence below, other shards exit now.
+if [[ "$connected_status" != "0" && ( "$SHARD_INDEX" != "0" || "$run_upgrade" != "1" ) ]]; then exit "$connected_status"; fi
 if [[ "$isolated_1040_status" != "0" ]]; then echo "::error::#1040 isolated heavy native tests failed (exit $isolated_1040_status); results in app/build/outputs/androidTest-results/connected-isolated-1040"; exit "$isolated_1040_status"; fi
+if [[ "$probe_status" != "0" ]]; then exit "$probe_status"; fi
 
 if [[ "$run_upgrade" == "1" && "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" ]]; then
   # The connected test task already uninstalled both APKs.
   adb install -r "$NEW"
   adb install -r "$TEST"
   run_perf_a1_cached_frame
+  # #1195: SystemUI overlay must not change in the shared connected suite.
+  # The isolated test verifies its original navigation mode is restored.
+  gesture1195_out=/tmp/atlas-declutter-gesture1195.txt
+  adb shell am instrument -w -r -e class nl.atlas.gallery.DeclutterGesture1195Test "$RUNNER" \
+    > "$gesture1195_out" 2>&1 || true
+  cat "$gesture1195_out"
+  if ! grep -Fq 'OK (1 test)' "$gesture1195_out"; then
+    echo "::error::#1195 isolated edge Back journey failed"; exit 1
+  fi
 fi
 
 # #31: the two real-process People/visual/grid/Albums phases cannot run in
@@ -1753,6 +1990,38 @@ if [[ "$run_upgrade" == "1" ]]; then
   adb shell pm clear nl.atlas.gallery
   echo "PASS: #1021 real pause and separate-process performance restoration"
 
+  # #1788 ORG-LIVE: living albums (category rule, saved search with a removal
+  # and a pin, folder rule) survive a real process restart. Seed writes the
+  # albums over invented PNGs and sees them in MainActivity; verify runs in a
+  # new target process and opens every album. Cleanup runs even when verify
+  # fails, then the phase failure fails the shard.
+  run_living_relaunch_phase() {
+    local phase="$1" method="$2"
+    local capture="/tmp/atlas-living-relaunch-$phase.txt"
+    adb shell am instrument -w -r -e atlasLivingRelaunchPhase "$phase" \
+      -e class "nl.atlas.gallery.featurecollections.LivingAlbumsProcessRelaunchTest#$method" "$RUNNER" \
+      > "$capture" 2>&1 || true
+    cat "$capture"
+    if ! grep -Fq 'OK (1 test)' "$capture"; then
+      echo "::error::#1788 $phase living-album process restart failed"
+      timeout 30 adb logcat -d -b crash -t 500 || true
+      timeout 30 adb logcat -d -v time -s ATLAS_ORGLIVE_RELAUNCH:I || true
+      return 1
+    fi
+  }
+  adb shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_IMAGES
+  adb shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_VIDEO
+  living_status=0
+  run_living_relaunch_phase seed seedBeforeForceStop || living_status=1
+  if [[ "$living_status" == 0 ]]; then
+    adb shell am force-stop nl.atlas.gallery
+    run_living_relaunch_phase verify verifyAfterForceStop || living_status=1
+  fi
+  run_living_relaunch_phase cleanup cleanupAfterForceStop || true
+  adb shell pm clear nl.atlas.gallery
+  [[ "$living_status" == 0 ]] || exit 1
+  echo "PASS: #1788 living albums survive a separate-process restart"
+
   # #620: a true Android photo-grant loss. Revoking a runtime permission kills
   # the app process, so seed and verify are separate instrumentation runs with
   # a real `pm revoke` between them. Invented PNGs and app-private data only.
@@ -1793,6 +2062,17 @@ if [[ "$run_upgrade" == "1" ]]; then
     echo "::error::#620 true grant-loss phases failed"; exit 1
   fi
   echo "PASS: #620 a real photo-grant revoke hides prior People, visual and gallery data"
+
+  # PRIV-3 (#1238): saved-task process death for the private-work sweep (AI Edit and Swap person).
+  # shellcheck source=scripts/ci/private_work_lifecycle.sh
+  source "$(dirname "${BASH_SOURCE[0]}")/ci/private_work_lifecycle.sh"
+  private_work_status=0
+  private_work_lifecycle || private_work_status=$?
+  if [[ "$connected_status" != "0" || "$private_work_status" != "0" ]]; then
+    echo "::error::Emulator acceptance failed (connectedDebugAndroidTest=$connected_status, PRIV-3=$private_work_status)"
+    if [[ "$connected_status" != "0" ]]; then exit "$connected_status"; fi
+    exit "$private_work_status"
+  fi
 
   # #43: real process death mid-scan. The seed opts in through the app's own
   # host while unplugged (chain enqueued, nothing scanned). Charging lets

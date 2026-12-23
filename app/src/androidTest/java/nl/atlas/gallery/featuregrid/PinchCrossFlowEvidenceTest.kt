@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.ComposeTestRule
@@ -44,6 +45,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.S24DisplayRule
 import nl.atlas.gallery.benchmark.BenchmarkReport
+import nl.atlas.gallery.featuremedia.MicroThumbnails
 import nl.atlas.gallery.saveUiEvidence
 import nl.atlas.gallery.testkit.advanceVirtualTime
 import nl.atlas.gallery.testkit.awaitScreenStill
@@ -53,6 +55,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -75,6 +78,18 @@ class PinchCrossFlowEvidenceTest {
     private val compose = createAndroidComposeRule<ComponentActivity>()
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(compose)
+
+    /**
+     * #2144: the handover frames assume the micro-thumbnail tier is on, as it
+     * is with full media access. That tier is process-wide state, and a test
+     * that ran earlier in the same shard process may have switched it off
+     * (PerfGrid3FlingRecompositionAndroidTest's cleanup does): the light run
+     * then logged `micro=false ... no_room=86` and a 57.1 handover diff.
+     * Set it here so the result never depends on shard order.
+     */
+    @Before fun microThumbnailsOn() {
+        MicroThumbnails.applyGrant(images = true, videos = true, selected = false)
+    }
 
     private val tile = SemanticsMatcher("timeline photo tile") {
         it.config.getOrElseNullable(SemanticsProperties.TestTag) { null }
@@ -772,6 +787,11 @@ class PinchCrossFlowLandscapeEvidenceTest {
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule(landscape = true)).around(compose)
 
+    /** Same as [PinchCrossFlowEvidenceTest.microThumbnailsOn] (#2144). */
+    @Before fun microThumbnailsOn() {
+        MicroThumbnails.applyGrant(images = true, videos = true, selected = false)
+    }
+
     @Test fun landscapePinch() {
         InstrumentationRegistry.getInstrumentation().targetContext
             .getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE).edit().clear().commit()
@@ -796,10 +816,15 @@ class PinchCrossFlowLandscapeEvidenceTest {
                     viewKey = "flow1-land", catalogueEpoch = 12L)
             }
         }
-        compose.waitUntil(30_000L) {
-            compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,
-                "4 columns")).fetchSemanticsNodes().isNotEmpty()
-        }
+        // LAND-1: landscape keeps the logical density but fills the wider window,
+        // so the announced count is the measured one (more than the portrait 4).
+        fun announcedColumns(): Int? = compose.onAllNodes(SemanticsMatcher("announces a column count") {
+            it.config.getOrNull(SemanticsProperties.StateDescription)?.endsWith(" columns") == true
+        }).fetchSemanticsNodes().firstOrNull()
+            ?.config?.getOrNull(SemanticsProperties.StateDescription)
+            ?.removeSuffix(" columns")?.toIntOrNull()
+        compose.waitUntil(30_000L) { (announcedColumns() ?: 0) > 4 }
+        val landscapeColumns4 = announcedColumns()!!
         compose.awaitNeighboursPlanned()
         val grid = compose.onNodeWithTag("atlas-timeline-grid")
         val g = grid.fetchSemanticsNode().boundsInRoot
@@ -814,7 +839,8 @@ class PinchCrossFlowLandscapeEvidenceTest {
         saveUiEvidence("flow1-landscape-in-50.png")
         grid.performTouchInput { up(0); up(1) }
         compose.waitForIdle()
-        grid.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "7 columns"))
+        assertTrue("landscape level 7 must announce more than level 4 ($landscapeColumns4) and at least 7",
+            (announcedColumns() ?: 0).let { it > landscapeColumns4 && it >= 7 })
         saveUiEvidence("flow1-landscape-settled-7.png")
         assertTrue(abs(g.width - 2340f) < 2340f) // sanity: measured
     }

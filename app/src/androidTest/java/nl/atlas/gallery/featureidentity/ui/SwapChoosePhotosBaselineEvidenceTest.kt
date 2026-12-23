@@ -25,7 +25,6 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.MainActivity
-import nl.atlas.gallery.PicturesTestStopRule
 import nl.atlas.gallery.S24DisplayRule
 import nl.atlas.gallery.clearGalleryInventoryCacheForTest
 import nl.atlas.gallery.featureface.onnx.OnnxFaceDetector
@@ -91,7 +90,7 @@ abstract class SwapChoosePhotosBaseline(
 ) {
     private val fixtures = ChooserFixtures(scenario, plainNewest, faceNewer)
     private val compose = createAndroidComposeRule<MainActivity>()
-    @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(PicturesTestStopRule("SMALL"))
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
         .around(DisplayPrefsRule(dark = false, fontScale = 1f))
         .around(fixtures)
         .around(compose)

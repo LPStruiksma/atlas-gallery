@@ -96,7 +96,7 @@ abstract class CollectionsRosterEvidenceJourney(
         capture("l5f-roster-count-$mode.png")
 
         compose.tap(hasTestTag("atlas-people-sort-open"))
-        compose.tap(hasTestTag("atlas-people-sort-MOST_RECENT-desc"))
+        compose.tap(hasTestTag("atlas-people-sort-MOST_RECENT"))
         compose.runOnIdle {
             assertEquals(PeopleSortChoice(PeopleSortKey.MOST_RECENT, true), sort.value)
         }

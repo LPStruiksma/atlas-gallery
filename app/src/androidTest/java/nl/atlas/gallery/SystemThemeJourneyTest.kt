@@ -68,7 +68,7 @@ class SystemDarkThemeJourneyTest : SystemThemeJourney(dark = true)
 abstract class SystemThemeJourney(private val dark: Boolean) {
     private val compose = createAndroidComposeRule<MainActivity>()
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
-        .around(NightModeRule(dark)).around(PicturesTestStopRule("SMALL")).around(ThemeFixtures()).around(compose)
+        .around(NightModeRule(dark)).around(ThemeFixtures()).around(compose)
 
     private val mode = if (dark) "dark" else "light"
 
@@ -200,6 +200,8 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
             hasText("ATLAS-Theme-Fixture", substring = true))
         settle()
         saveUiEvidence("parity-24-albums-detail-$mode.png")
+        // BRAND-V16 (#802): the detail count is the plain "3 photos", never "3 items".
+        waitFor(hasTestTag("atlas-header-subtitle") and hasText(" photo", substring = true))
         // On entry, the detail title, Back and sort remain visible in both themes.
         compose.onNodeWithTag("atlas-photos-sort").assertIsDisplayed()
         compose.onNodeWithTag("atlas-header-back").assertIsDisplayed()
@@ -474,7 +476,7 @@ private class NightModeRule(private val dark: Boolean) : TestRule {
 }
 
 /** Invented, locally drawn images: two identical copies and one different. */
-private class ThemeFixtures : TestRule {
+internal class ThemeFixtures : TestRule {
     private val inserted = mutableListOf<Uri>()
 
     override fun apply(base: Statement, description: Description): Statement =

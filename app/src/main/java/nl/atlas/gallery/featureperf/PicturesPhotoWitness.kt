@@ -1,0 +1,80 @@
+package nl.atlas.gallery.featureperf
+
+import android.util.Log
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.platform.LocalContext
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import nl.atlas.gallery.GalleryMediaGrant
+import nl.atlas.gallery.GalleryPublishedInventory
+import nl.atlas.gallery.PerfA1FrameProbe
+import nl.atlas.gallery.readGalleryMediaGrant
+
+/**
+ * PERF-A1A / #1439, synthetic CI witness only: a photo tile of the top-level
+ * Pictures page reports that it drew a decoded photo, for its publication.
+ * Null in every normal build and on every other page, where a tile then pays
+ * one local read and nothing else.
+ */
+internal val LocalPerfA1PhotoDraw = compositionLocalOf<((Long) -> Unit)?> { null }
+
+/** True only under the synthetic CI witness: gates the startup plan log. */
+internal val LocalPerfA1DebugWitness = compositionLocalOf { false }
+
+internal fun Modifier.photoDrawModifier(
+    witness: ((Long) -> Unit)?, epoch: Long, hasPhoto: () -> Boolean = { true }
+): Modifier = if (witness == null) this else drawWithContent {
+    drawContent()
+    if (size.width > 0f && size.height > 0f && hasPhoto()) witness(epoch)
+}
+
+/**
+ * Hands each drawn photo of [content] to [probe]. A cached cold start counts
+ * only when the drawn list is [cachedOrder]: the sorted, unfiltered catalogue
+ * of this publication. The startup matrix additionally logs the first photo of
+ * the process with the page ([surface]) and zoom [stop] that drew it.
+ */
+@Composable
+internal fun PicturesPhotoWitness(
+    probe: PerfA1FrameProbe,
+    publication: GalleryPublishedInventory,
+    grants: GalleryMediaGrant,
+    surface: String,
+    stop: String,
+    cachedOrder: () -> Boolean,
+    content: @Composable () -> Unit
+) {
+    val context = LocalContext.current
+    val matrixEnabled = remember(probe) {
+        File(context.noBackupFilesDir, "atlas-pictures-startup-matrix").isFile
+    }
+    val matrixFirstDraw = remember { AtomicBoolean(false) }
+    val photoDraw: (Long) -> Unit = photoDraw@{ epoch ->
+        // #1045: read in each tile's draw scope, so a warm return (onStarted
+        // bumps it) redraws retained tile layers.
+        if (probe.drawGeneration < 0) return@photoDraw
+        // Tiles report the grant-fenced publication epoch, not the layout's
+        // catalogue epoch, which an unchanged scan keeps.
+        if (epoch < 0L || epoch != publication.epoch || !publication.showable(grants)) return@photoDraw
+        if (matrixEnabled && matrixFirstDraw.compareAndSet(false, true)) {
+            probe.noteMatrixPhotoDraw(surface, stop)
+            Log.i("ATLAS_PICTURES_STARTUP",
+                "pid=${android.os.Process.myPid()} surface=$surface stop=$stop")
+        }
+        if (!probe.wantsDraws) return@photoDraw
+        val cachedPlan = cachedOrder() && readGalleryMediaGrant(context) == grants
+        if (cachedPlan || probe.isWarm) {
+            // An unchanged, grant-identical scan confirms the cached rows under a new ticket.
+            val confirmed = publication.catalogueEpoch != publication.epoch
+            val cached = cachedPlan && (publication.fromCache || confirmed)
+            probe.noteDraw(cached, if (cached && !publication.fromCache) publication.epoch else null)
+        }
+    }
+    CompositionLocalProvider(LocalPerfA1PhotoDraw provides photoDraw,
+        LocalPerfA1DebugWitness provides true, content = content)
+}

@@ -20,7 +20,6 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.MainActivity
-import nl.atlas.gallery.PicturesTestStopRule
 import nl.atlas.gallery.S24DisplayRule
 import nl.atlas.gallery.clearGalleryInventoryCacheForTest
 import nl.atlas.gallery.openAlbumsSection
@@ -57,7 +56,7 @@ abstract class AlbumsJourneyBase(private val theme: String) {
 
     @get:Rule val chain: RuleChain =
         RuleChain.outerRule(KeyboardRule(TestKeyboard.Fixed)).around(DisplayPrefsRule(dark = theme == "dark"))
-            .around(S24DisplayRule()).around(PicturesTestStopRule("SMALL")).around(fixtures).around(compose)
+            .around(S24DisplayRule()).around(fixtures).around(compose)
 
     @Test fun albumsAreListsThatNeverTouchAFile() {
         val ids = fixtures.ids
@@ -163,7 +162,7 @@ class AlbumsJourneyDarkTest : AlbumsJourneyBase("dark")
  * first). The app's album ledger starts empty and is removed afterwards with
  * the fixture rows.
  */
-private class AlbumFixtures : TestRule {
+internal class AlbumFixtures : TestRule {
     private val uris = mutableListOf<Uri>()
     val ids: List<Long> get() = uris.map { ContentUris.parseId(it) }
     private lateinit var context: Context

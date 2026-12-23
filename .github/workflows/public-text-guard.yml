@@ -106,6 +106,9 @@ jobs:
 
   posted:
     name: posted text
+    concurrency:
+      group: text-guard-${{ github.event.issue.number || github.event.pull_request.number }}
+      cancel-in-progress: false
     if: github.event_name == 'issues' || github.event_name == 'issue_comment'
     runs-on: ubuntu-latest
     timeout-minutes: 3
@@ -115,28 +118,73 @@ jobs:
       pull-requests: write
     steps:
       # Trusted code only: the default branch, never the PR ref. The posted
-      # text is read from the event payload, not from the checkout.
+      # text is read from current GitHub discussion, not from the checkout.
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
           sparse-checkout: scripts/public_text_guard.py
           sparse-checkout-cone-mode: false
-      - name: Scan the posted text
+      - name: Scan latest discussion text
         id: scan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
         run: |
+          set -euo pipefail
           if [ ! -f scripts/public_text_guard.py ]; then
             echo '::notice::No guard on the default branch yet; nothing to run.'
             echo "hit=0" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          set +e
-          python3 scripts/public_text_guard.py --event "$GITHUB_EVENT_PATH" --json > "$RUNNER_TEMP/findings.json"
-          code=$?
-          set -e
-          if [ "$code" -gt 1 ]; then exit "$code"; fi
-          echo "hit=$code" >> "$GITHUB_OUTPUT"
-          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("hits:", d["count"], d["kinds"])' "$RUNNER_TEMP/findings.json"
+          # Each surviving run scans the current item, not just its trigger:
+          # replacing a pending event therefore cannot hide an older comment.
+          gh api "repos/$REPO/issues/$NUMBER" > "$RUNNER_TEMP/item.json"
+          gh api --paginate --slurp "repos/$REPO/issues/$NUMBER/comments?per_page=100" > "$RUNNER_TEMP/comments.json"
+          if python3 -c 'import json,sys; sys.exit(0 if "pull_request" in json.load(open(sys.argv[1])) else 1)' "$RUNNER_TEMP/item.json"; then
+            gh api --paginate --slurp "repos/$REPO/pulls/$NUMBER/reviews?per_page=100" > "$RUNNER_TEMP/reviews.json"
+            gh api --paginate --slurp "repos/$REPO/pulls/$NUMBER/comments?per_page=100" > "$RUNNER_TEMP/review-comments.json"
+          else
+            echo '[]' > "$RUNNER_TEMP/reviews.json"
+            echo '[]' > "$RUNNER_TEMP/review-comments.json"
+          fi
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import json, pathlib, sys
+          base = pathlib.Path(sys.argv[1])
+          item = json.loads((base / "item.json").read_text())
+          records = [("issue", item)]
+          for name, kind in (("comments", "comment"), ("reviews", "review"), ("review-comments", "comment")):
+              for page in json.loads((base / (name + ".json")).read_text()):
+                  records.extend((kind, record) for record in page)
+          # Retain all comments and reviews: a planted hit in a superseded
+          # pending event must remain detectable even after 100 newer comments.
+          # Report a precise item URL, kind and source line, never the matched data.
+          records = [records[0]] + sorted(records[1:], key=lambda pair: pair[1].get("updated_at") or pair[1].get("created_at") or "", reverse=True)
+          with (base / "discussion.jsonl").open("w") as out:
+              for kind, record in records:
+                  text = (record.get("title", "") + "\n" if kind == "issue" else "") + (record.get("body") or "")
+                  out.write(json.dumps({"text": text, "source": kind + " " + record.get("html_url", "")}) + "\n")
+          PY
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import json, pathlib, sys
+          sys.path.insert(0, "scripts")
+          from public_text_guard import scan_text, report
+          base = pathlib.Path(sys.argv[1])
+          findings = []
+          for line in (base / "discussion.jsonl").read_text().splitlines():
+              item = json.loads(line)
+              findings.extend(scan_text(item["text"], item["source"]))
+          (base / "findings.json").write_text(report(findings, True))
+          print("hits:", len(findings), sorted({finding.kind for finding in findings}))
+          PY
+          count=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["count"])' "$RUNNER_TEMP/findings.json")
+          if [ "$count" -gt 0 ]; then
+            echo "hit=1" >> "$GITHUB_OUTPUT"
+            echo "::error::Public text guard found $count possible personal-data pattern(s) in this item's current discussion."
+          else
+            echo "hit=0" >> "$GITHUB_OUTPUT"
+          fi
       - name: Ask the author to edit and label the item
         if: steps.scan.outputs.hit == '1'
         env:
@@ -146,22 +194,13 @@ jobs:
         run: |
           python3 - "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/findings.json" > "$RUNNER_TEMP/comment.md" <<'PY'
           import json, sys
-          event = json.load(open(sys.argv[1]))
           found = json.load(open(sys.argv[2]))
-          item = event.get("comment") or event.get("review") or event.get("pull_request") or event.get("issue") or {}
-          author = (item.get("user") or {}).get("login") or (event.get("sender") or {}).get("login") or ""
-          where = found["findings"][0]["source"]
-          link = item.get("html_url") or ""
-          lines = sorted({(f["label"], f["line"]) for f in found["findings"]}, key=lambda x: (x[1], x[0]))
-          hits = "\n".join(f"- {label}, line {line}" for label, line in lines)
-          print(f"Public text guard: the {where} {link} may contain personal data.\n")
-          print(hits + "\n")
-          print(
-              (f"@{author}, " if author else "")
-              + "this repository is public. Please edit the text to remove it; the edit history stays visible,"
-              " so the owner may also delete the old revision. If the value is synthetic, add"
-              " `guard: allow-public` to that line. The matched text is not repeated here."
-          )
+          lines = sorted({(f["source"], f["label"], f["line"]) for f in found["findings"]}, key=lambda x: (x[0], x[2], x[1]))
+          print("Public text guard found possible personal data in this item:")
+          for source, label, line in lines:
+              print(f"- {source}: {label}, line {line}")
+          print("Please edit the source text, including older comments. Synthetic values may use `guard: allow-public`; matched content is not reproduced.")
           PY
           gh api "repos/$REPO/issues/$NUMBER/comments" -F "body=@$RUNNER_TEMP/comment.md" > /dev/null
           gh api "repos/$REPO/issues/$NUMBER/labels" -f "labels[]=leak-check" > /dev/null
+          exit 1
