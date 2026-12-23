@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -9,16 +10,20 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
+import androidx.compose.ui.test.swipeLeft
 import androidx.lifecycle.ViewModelProvider
 import nl.atlas.gallery.featuregrid.ORIGINAL_PROPORTIONS_ACTION
+import nl.atlas.gallery.featuregrid.SQUARE_GRID_ACTION
 import nl.atlas.gallery.testkit.FakeMediaLibrary
 import nl.atlas.gallery.testkit.FakePicture
 import org.junit.Assert.assertEquals
@@ -36,6 +41,8 @@ import org.robolectric.annotation.GraphicsMode
  * and the photos on screen stay where they were, in the square grid and in original proportions,
  * also under an open photo and in the page's own search. A new visit starts at the newest, as in
  * every album.
+ * And what its order line does to the rest (#641, #698): a new order starts Pictures at its top,
+ * but never takes the user away from a photo they went to in the meantime.
  * Synthetic pictures only.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -118,6 +125,71 @@ class FavouritesInTheAppJvmTest {
         heartsGoUnderAPhotoOf(ROWS)
     }
 
+    /** Pictures is not on screen here: its place must go all the same. */
+    @Test fun aNewOrderStartsPicturesAtItsTopAgain() {
+        waitFor("Pictures") { 1L in tops(SQUARE) }
+        scrollDown()
+        assertTrue("scrolled away from the newest", 1L !in tops(SQUARE))
+        openFavourites()
+        compose.onNodeWithTag(DIRECTION).performClick()
+        waitFor("Favourites, oldest first") { tops(SQUARE).keys.firstOrNull() == OLDEST_HEART }
+        frames(60)
+        compose.onNodeWithTag("atlas-nav-photos").performClick()
+        waitFor("Pictures, from its oldest") { !exists(TITLE) && tops(SQUARE).keys.firstOrNull() == 160L }
+        frames(60)
+        assertEquals("and it stays there", 160L, tops(SQUARE).keys.first())
+        // The same at the place where the order is changed.
+        compose.onNodeWithTag(DIRECTION).performClick()
+        waitFor("Pictures, from its newest") { tops(SQUARE).keys.firstOrNull() == 1L }
+    }
+
+    /** The new order moves that photo to the other end, and is first shown under it or after it. */
+    @Test fun aPhotoOpenedRightAfterANewOrderIsThereAfterBack() {
+        waitFor("Pictures") { 1L in tops(SQUARE) }
+        frames(60)
+        // Two taps before the next frame: from then on the old order is gone.
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag(DIRECTION).performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNode(tile(1L, SQUARE)).performSemanticsAction(SemanticsActions.OnClick)
+        compose.mainClock.autoAdvance = true
+        waitFor("photo 1") { counter() == "1 of 160" }
+        compose.onNodeWithTag("atlas-main-pager").performTouchInput { swipeLeft() }
+        waitFor("photo 2") { counter() == "2 of 160" }
+        systemBack()
+        waitFor("photo 2 in the grid") { !exists(hasTestTag("atlas-viewer")) && 2L in tops(SQUARE) }
+        frames(60)
+        assertOldestFirstWith(2L)
+    }
+
+    /** The timeline is first shown long after the new order here, and then at the photo in the rows. */
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun theSquareGridOpensAtThePhotoAfterANewOrderInOriginalProportions() {
+        waitFor("Pictures") { 1L in tops(SQUARE) }
+        toOriginalProportions()
+        // Only at the top there is an order line.
+        compose.onNodeWithTag(RATIO_GRID).performScrollToIndex(0)
+        waitFor("the order line") { exists(hasTestTag(DIRECTION)) }
+        compose.onNodeWithTag(DIRECTION).performClick()
+        waitFor("oldest first") { tops(ROWS).keys.firstOrNull() == 160L }
+        frames(60)
+        // Far enough that the top of the square grid does not show it too.
+        compose.onNodeWithTag(RATIO_GRID).performScrollToIndex(120)
+        frames(30)
+        val middle = tops(ROWS).keys.toList().let { it[it.size / 2] }
+        compose.onNodeWithTag(RATIO_GRID).performCustomAccessibilityActionWithLabel(SQUARE_GRID_ACTION)
+        waitFor("photo $middle in the square grid") { tops(ROWS).isEmpty() && middle in tops(SQUARE) }
+        frames(60)
+        assertOldestFirstWith(middle)
+    }
+
+    private fun assertOldestFirstWith(photo: Long) {
+        val shown = tops(SQUARE).keys.toList()
+        assertTrue("photo $photo stays on screen: $shown", photo in shown)
+        assertEquals("oldest first", shown.sortedDescending(), shown)
+    }
+
+    private fun tile(photo: Long, tiles: Regex) = SemanticsMatcher("photo $photo") { id(it, tiles) == photo }
+
     private fun heartsGoFrom(tiles: Regex) {
         scrollDown()
         val before = tops(tiles)
@@ -142,8 +214,7 @@ class FavouritesInTheAppJvmTest {
         val before = tops(tiles)
         val (first, next) = before.keys.toList()
         val open = before.keys.last { before[it] != before[first] }
-        compose.onNode(SemanticsMatcher("photo $open") { id(it, tiles) == open }, useUnmergedTree = true)
-            .performTouchInput { click() }
+        compose.onNode(tile(open, tiles), useUnmergedTree = true).performTouchInput { click() }
         waitFor("the photo") { exists(hasTestTag("atlas-viewer")) }
         // Three far above, and the first one on the page under the photo.
         library.setFavourite(setOf(1L, 2L, 5L, first), false)
@@ -154,6 +225,10 @@ class FavouritesInTheAppJvmTest {
         frames(60)
         assertEquals("photo $next after photo $open; on screen ${tops(tiles).keys}", before[next], tops(tiles)[next])
     }
+
+    /** "N of M" in the viewer; null while it has none. */
+    private fun counter(): String? =
+        compose.onAllNodesWithTag("atlas-photo-counter").fetchSemanticsNodes().firstOrNull()?.text()
 
     private fun systemBack() {
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
@@ -236,6 +311,8 @@ class FavouritesInTheAppJvmTest {
 
     private companion object {
         const val HEARTS = 120
+        const val OLDEST_HEART = 159L
+        const val DIRECTION = "atlas-photos-sort-direction"
         const val SQUARE_GRID = "atlas-timeline-grid"
         const val RATIO_GRID = "atlas-ratio-gallery"
         const val FIELD = "atlas-scoped-search-field"
