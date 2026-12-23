@@ -31,6 +31,8 @@ import nl.atlas.gallery.featurepeopleui.reviewPeopleCluster
 import nl.atlas.gallery.testkit.OpenWindows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -261,6 +263,8 @@ class NameFieldJvmTest {
     }
 
     @Test fun aFilesNameIsReplacedByTypingButNotItsExtension() = open({ FileName("IMG_0001.jpg") }) {
+        assertNull("the name it opens with is no mistake", find("atlas-file-rename-error"))
+        assertFalse(enabled("atlas-file-rename-save"))
         replaces(FILE, "IMG_0001", typed = "Harbour")
     }
 
@@ -268,6 +272,7 @@ class NameFieldJvmTest {
         type(FILE, ".hidden")
         done(FILE)
         assertEquals("a refused name stays on screen", 0, closed)
+        assertNotNull("and says why", find("atlas-file-rename-error"))
         assertFalse(enabled("atlas-file-rename-save"))
         select(FILE, TextRange(0, 7))
         type(FILE, "IMG_0001")

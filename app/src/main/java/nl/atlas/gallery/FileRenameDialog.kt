@@ -35,6 +35,7 @@ internal fun FileRenameDialog(
     onClose: () -> Unit
 ) {
     val draft = planFileNameRename(currentName, base, emptySet())
+    val unchanged = base.trim() == fileRenameStem(currentName)
     val field = rememberNameFieldText(base)
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -50,7 +51,7 @@ internal fun FileRenameDialog(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = {
                         when {
-                            base.trim() == fileRenameStem(currentName) -> onClose()
+                            unchanged -> onClose()
                             !busy && draft is FileNameRenameDecision.Ready -> onSave()
                             else -> defaultKeyboardAction(ImeAction.Done)
                         }
@@ -58,7 +59,8 @@ internal fun FileRenameDialog(
                     modifier = Modifier.fillMaxWidth().focusRequester(focus)
                         .testTag("atlas-file-rename-input")
                 )
-                val problem = error ?: (draft as? FileNameRenameDecision.Refused)?.reason
+                // The name the dialog opened with is no mistake: nothing to warn about yet.
+                val problem = error ?: (draft as? FileNameRenameDecision.Refused)?.reason?.takeUnless { unchanged }
                 if (problem != null) Text(problem,
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.testTag("atlas-file-rename-error"))
