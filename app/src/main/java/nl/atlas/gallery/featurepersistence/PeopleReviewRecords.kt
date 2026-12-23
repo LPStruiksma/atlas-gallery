@@ -27,6 +27,19 @@ data class StoredPeopleReview(
     val hidden: Set<PersonKey> = emptySet()
 )
 
+/**
+ * SWAP-L1 (#1531): the published faces of ONE person, as [FaceIndexStore.personFaces]
+ * reads them without the whole-library cluster state. Face uids only, each list in uid order.
+ */
+data class StoredPersonFaces(
+    /** Faces a person confirmed for this person. */
+    val confirmed: List<String>,
+    /** Faces grouping showed under this person on its own (#580), not confirmed for anyone. */
+    val autoAdded: List<String>,
+    /** Faces with a "not this person" decision for this person. */
+    val rejected: Set<String>
+)
+
 /** Lightweight, persisted-table-backed People home entry; no vectors or cluster state. */
 data class StoredPersonSummary(
     val name: String,

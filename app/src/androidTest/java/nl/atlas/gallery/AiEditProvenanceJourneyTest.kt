@@ -77,7 +77,7 @@ class AiEditProvenanceJourneyTest {
         waitFor("lineage loaded", hasText("AI edits (1)"))
         compose.onNodeWithTag("photo-dna-list").performScrollToNode(family)
         compose.onNode(family).assertIsDisplayed()
-        compose.onNodeWithText("Saved edit history · not a visual similarity match")
+        compose.onNodeWithText("Saved edit history. Not a visual similarity match.")
             .assertExists()
         // The provenance card is not a duplicate/Trash selection surface.
         compose.onAllNodes(family and hasAnyDescendant(hasTestTag("photo-dna-stage")))

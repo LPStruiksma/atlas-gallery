@@ -95,7 +95,14 @@ object MediaRefResolver {
         scope: MediaCatalogueScope,
         /** Bounded fingerprint of a current record in the given view, or null when unreadable. */
         fingerprintOf: (MediaRecord, MediaByteView) -> MediaFingerprint? = { _, _ -> null },
-        checkActive: () -> Unit = {}
+        checkActive: () -> Unit = {},
+        /**
+         * Indexes into [refs] whose bytes once disagreed with the file at their
+         * row or path (see [CollectionLedger.markReplaced]). For these only, a
+         * row or path match must also pass the stored fingerprint. Everything
+         * else keeps the zero-read row pass.
+         */
+        byteChecked: Set<Int> = emptySet()
     ): List<MediaRefResolution> {
         if (refs.isEmpty()) return emptyList()
         val results = arrayOfNulls<MediaRefResolution>(refs.size)
@@ -116,6 +123,7 @@ object MediaRefResolver {
         refs.forEachIndexed { index, ref ->
             val record = rowHit[index] ?: return@forEachIndexed
             val accepted = acceptRow(ref, record)
+                ?.takeUnless { index in byteChecked && bytesDisagree(ref, record, fingerprintOf) }
             if (accepted != null) results[index] = accepted else rowDisagrees[index] = true
         }
 
@@ -144,7 +152,8 @@ object MediaRefResolver {
         }
         for (index in open) {
             checkActive()
-            results[index] = relink(refs[index], rowDisagrees[index], bySize, atPath, scope, fingerprintOf)
+            results[index] = relink(refs[index], rowDisagrees[index], bySize, atPath, scope, fingerprintOf,
+                index in byteChecked)
         }
         return results.map { it!! }
     }
@@ -174,14 +183,16 @@ object MediaRefResolver {
         bySize: Map<Long, List<MediaRecord>>,
         atPath: Map<String, MediaRecord>,
         scope: MediaCatalogueScope,
-        fingerprintOf: (MediaRecord, MediaByteView) -> MediaFingerprint?
+        fingerprintOf: (MediaRecord, MediaByteView) -> MediaFingerprint?,
+        byteChecked: Boolean
     ): MediaRefResolution {
         val sameKind = bySize[ref.signature.sizeBytes].orEmpty().filter { it.isVideo == ref.isVideo }
 
         // 1. Same folder and name, agreeing signature: a restored library or a rebuilt provider.
         val pathMatches = sameKind.filter {
             it.relativePath == ref.path.relativePath && it.name == ref.path.displayName &&
-                ref.signature.agreesWith(MediaSignature.of(it))
+                ref.signature.agreesWith(MediaSignature.of(it)) &&
+                !(byteChecked && bytesDisagree(ref, it, fingerprintOf))
         }
         preferVolume(pathMatches, ref)?.let {
             return MediaRefResolution(ref, MediaRefState.RELINKED, it, MediaRefEvidence.PATH_AND_SIGNATURE)
@@ -248,6 +259,17 @@ object MediaRefResolver {
         if (!scope.fullAccess)
             return MediaRefResolution(ref, MediaRefState.INACCESSIBLE, reason = MediaRefReason.ACCESS_LIMITED)
         return MediaRefResolution(ref, MediaRefState.MISSING, reason = MediaRefReason.NO_CANDIDATE)
+    }
+
+    /** True only when both fingerprints were read in the same view and differ. */
+    private fun bytesDisagree(
+        ref: MediaRef,
+        record: MediaRecord,
+        fingerprintOf: (MediaRecord, MediaByteView) -> MediaFingerprint?
+    ): Boolean {
+        val stored = ref.fingerprint ?: return false
+        val now = fingerprintOf(record, stored.view) ?: return false
+        return stored.sameContentAs(now) == false
     }
 
     private fun preferVolume(matches: List<MediaRecord>, ref: MediaRef): MediaRecord? =

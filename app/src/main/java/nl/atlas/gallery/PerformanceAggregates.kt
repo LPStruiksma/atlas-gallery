@@ -1,6 +1,17 @@
 package nl.atlas.gallery
 
+import nl.atlas.gallery.featurevisual.nls.ScenePhaseTimings
 import kotlin.math.ceil
+
+// Choreographer timestamps have whole-nanosecond precision. At 120 Hz a single
+// refresh can take either 8,333,333 or 8,333,334 ns. Count both as one refresh.
+// #2158: a real panel's vsync timestamps also jitter by tens of microseconds, so
+// an interval counts as a missed refresh only past 1.2 budgets (a missed vsync is
+// at least 2 budgets).
+internal fun gridFrameOverBudget(frameMs: Double, budgetMs: Double): Boolean =
+    frameMs > maxOf(ceil(budgetMs * 1_000_000.0) / 1_000_000.0, budgetMs * GRID_FRAME_JITTER)
+
+private const val GRID_FRAME_JITTER = 1.2
 
 /**
  * Numeric-only performance samples. No IDs, paths, URIs, names, file access or
@@ -12,7 +23,8 @@ import kotlin.math.ceil
 class PerformanceAggregates(
     private val capacity: Int = 256,
     private val store: PerformanceStore? = null,
-    private val saveExecutor: java.util.concurrent.Executor? = null
+    private val saveExecutor: java.util.concurrent.Executor? = null,
+    private val onDurabilityFailure: ((Exception) -> Unit)? = null
 ) {
     init { require(capacity in 1..4096) }
 
@@ -23,16 +35,23 @@ class PerformanceAggregates(
         fun saveBatch(values: Map<String, List<Double>>) {
             values.forEach { (metric, samples) -> save(metric, samples) }
         }
+        /** A successful synchronous commit, not a queued in-memory apply. */
+        fun saveDurably(values: Map<String, List<Double>>): Boolean {
+            saveBatch(values)
+            return true
+        }
     }
 
     data class Summary(
         val count: Int, val p50: Double?, val p90: Double?, val p95: Double?,
         val max: Double? = null
     )
-    private val keys = setOf("cold_start_ms", "viewer_ms", "grid_frame_ms",
-        "grid_frame_over_budget",
+    private val keys = setOf("cold_start_ms", "warm_resume_ms", "viewer_ms", "grid_frame_ms",
+        "grid_frame_over_budget", "grid_frame_budget_ms",
+        // PERF-FLING-2 (#2158): per scroll, blocking GC and named frame-path totals.
+        "grid_scroll_gc_ms", "grid_scroll_tile_ms", "grid_scroll_header_ms", "grid_scroll_prefetch_ms",
         "face_photos_min", "visual_photos_min", "heap_fraction") +
-        (1..22).map { "action_a${it}_ms" }
+        (1..22).map { "action_a${it}_ms" } + SWAP_KEYS + ScenePhaseTimings.KEYS
     private class Ring(capacity: Int) {
         private val values = DoubleArray(capacity)
         private var next = 0
@@ -55,9 +74,13 @@ class PerformanceAggregates(
 
     private val samples = HashMap<String, Ring>()
     private val queued = HashSet<String>()
+    // Failed durable writes remain retryable after any intervening periodic save.
+    private val durabilityRetries = HashSet<String>()
     private val writeLock = Any()
     private var restored = false
     private var flushAfterRestore = false
+
+    @Synchronized internal fun hasRestored(): Boolean = restored
 
     /** Optional housekeeping must never prevent loading existing history. Called off Main. */
     internal fun restoreFromStore(prune: () -> Unit, onPruneFailure: (Exception) -> Unit) {
@@ -115,14 +138,15 @@ class PerformanceAggregates(
         if (!frameMs.isFinite() || frameMs <= 0.0 ||
             !budgetMs.isFinite() || budgetMs <= 0.0) return false
         appendLocked("grid_frame_ms", frameMs)
-        appendLocked("grid_frame_over_budget", if (frameMs > budgetMs) 1.0 else 0.0)
+        appendLocked("grid_frame_over_budget", if (gridFrameOverBudget(frameMs, budgetMs)) 1.0 else 0.0)
+        appendLocked("grid_frame_budget_ms", budgetMs)
         appendLocked("action_a2_ms", frameMs)
         if (person) appendLocked("action_a10_ms", frameMs)
         return true
     }
 
     /** Capture dirty rings under the sample lock, then persist outside it. */
-    private fun persist(metric: String?) {
+    private fun persist(metric: String?, durable: Boolean = false) {
         val target = store ?: return
         synchronized(writeLock) {
             val batch = synchronized(this) {
@@ -133,7 +157,8 @@ class PerformanceAggregates(
                 }
                 val result = HashMap<String, List<Double>>()
                 samples.forEach { (key, ring) ->
-                    if ((metric == null || metric == key) && ring.pending > 0) {
+                    if ((metric == null || metric == key) &&
+                        (ring.pending > 0 || (durable && key in durabilityRetries))) {
                         result[key] = ring.toList()
                         ring.pending = 0
                     }
@@ -141,22 +166,48 @@ class PerformanceAggregates(
                 result
             }
             if (batch.isEmpty()) return
-            try {
-                target.saveBatch(batch)
-            } catch (failure: Exception) {
-                synchronized(this) {
-                    batch.keys.forEach { key -> samples[key]?.let { it.pending = maxOf(1, it.pending) } }
+            if (durable) {
+                val saved = try { target.saveDurably(batch) }
+                catch (failure: Exception) {
+                    // Retain original exception and stack in the worker log.
+                    onDurabilityFailure?.invoke(failure)
+                    false
                 }
-                throw failure
+                synchronized(this) {
+                    if (saved) durabilityRetries.removeAll(batch.keys)
+                    else {
+                        durabilityRetries.addAll(batch.keys)
+                        batch.keys.forEach { key -> samples[key]?.let { it.pending = maxOf(1, it.pending) } }
+                    }
+                }
+            } else {
+                try { target.saveBatch(batch) }
+                catch (failure: Exception) {
+                    synchronized(this) {
+                        batch.keys.forEach { key -> samples[key]?.let { it.pending = maxOf(1, it.pending) } }
+                    }
+                    throw failure
+                }
             }
         }
     }
 
     /** Call on the persistence worker at scroll end or pause. */
-    fun flush() = persist(null)
+    fun flush() = persist(null, durable = true)
+
+    /** Scroll-end saves stay on their existing background worker path. */
+    fun flushAtScrollEnd() = persist(null)
 
     companion object {
-        private val FRAME_KEYS = setOf("grid_frame_ms", "grid_frame_over_budget", "action_a2_ms", "action_a10_ms")
+        /**
+         * SWAP-L1 (#1531): Swap person steps, in flow order: the S1 list ready, tap to the
+         * person's references, references to the face found, to the first version, and each
+         * later version. Milliseconds only; no person, photo or face reaches a sample.
+         */
+        val SWAP_KEYS = listOf("swap_people_ms", "swap_refs_ms", "swap_target_ms",
+            "swap_first_version_ms", "swap_version_ms")
+        private val FRAME_KEYS = setOf("grid_frame_ms", "grid_frame_over_budget", "grid_frame_budget_ms",
+            "action_a2_ms", "action_a10_ms")
         /** Non-frame metrics retain periodic saves; frame metrics flush at scroll end/pause. */
         const val SAVE_EVERY = 16
     }
@@ -226,7 +277,8 @@ internal object PerformanceSession {
         }.getOrNull() ?: return
         val installed = PerformancePrefsStore(context, version)
         store = installed
-        aggregate = PerformanceAggregates(store = installed, saveExecutor = persistence)
+        aggregate = PerformanceAggregates(store = installed, saveExecutor = persistence,
+            onDurabilityFailure = { failure -> android.util.Log.e("AtlasPerf", "Durable pause commit failed", failure) })
     }
 
     /**
@@ -243,22 +295,34 @@ internal object PerformanceSession {
         )
     }
 
+    /** On pause, enqueue a disk commit before Android can finish the lifecycle callback. */
+    fun flushOnPause() {
+        val current = aggregate
+        val completed = java.util.concurrent.CountDownLatch(1)
+        persistence.execute {
+            try { current.flush() }
+            finally { completed.countDown() }
+        }
+        try { completed.await() }
+        catch (failure: InterruptedException) {
+            Thread.currentThread().interrupt()
+            android.util.Log.e("AtlasPerf", "Durable pause wait interrupted", failure)
+        }
+    }
+
     fun flush() {
         val current = aggregate
         persistence.execute { current.flush() }
     }
 
     fun scrollEnded() {
-        flush()
+        val current = aggregate
+        persistence.execute { current.flushAtScrollEnd() }
         persistence.execute { UsageRecorder.log()?.flush() }
     }
     private val viewer = ViewerTimingProbe()
     private var lastForwardedViewer: ViewerTimingProbe.Sample? = null
     private var peakHeapFraction = 0.0
-    private val coldStart = ColdStartClock(
-        processStartElapsedMs = { android.os.Process.getStartElapsedRealtime() },
-        nowElapsedMs = { android.os.SystemClock.elapsedRealtime() }
-    )
     private var firstGridReported = false
     // Only the first preview after opening a viewer counts as A3; later
     // filmstrip selections are A4. No selected index or URI is retained here.
@@ -275,6 +339,14 @@ internal object PerformanceSession {
         return accepted
     }
 
+    /** SWAP-L1 (#1531): one Swap person step ([PerformanceAggregates.SWAP_KEYS]). */
+    fun recordSwapMs(metric: String, elapsedMs: Double): Boolean =
+        metric in PerformanceAggregates.SWAP_KEYS && aggregate.record(metric, elapsedMs)
+
+    /** PERF-SEARCH-1 (#2155): one scene search phase ([ScenePhaseTimings.KEYS]). */
+    fun recordSceneMs(metric: String, elapsedMs: Double): Boolean =
+        metric in ScenePhaseTimings.KEYS && aggregate.record(metric, elapsedMs)
+
     fun recordActionElapsedNs(action: Int, beganNs: Long): Boolean {
         if (action !in 1..11 || beganNs <= 0L) return false
         val elapsed = android.os.SystemClock.elapsedRealtimeNanos() - beganNs
@@ -282,10 +354,21 @@ internal object PerformanceSession {
         return recordActionMs(action, elapsed / 1_000_000.0)
     }
 
+    /**
+     * PERF-FLING-2 (#2158): one finished grid scroll's blocking GC time and the
+     * time its tiles and date headers took to compose and its photos ahead took to choose. Milliseconds only.
+     */
+    fun recordGridScrollCost(cost: nl.atlas.gallery.featureperf.GridScrollCost) {
+        cost.blockingGcMs?.let { aggregate.record("grid_scroll_gc_ms", it.toDouble()) }
+        if (cost.path.tiles > 0) aggregate.record("grid_scroll_tile_ms", cost.path.tileMs)
+        if (cost.path.headers > 0) aggregate.record("grid_scroll_header_ms", cost.path.headerMs)
+        if (cost.path.prefetches > 0) aggregate.record("grid_scroll_prefetch_ms", cost.path.prefetchMs)
+    }
+
     /** Only while a grid is actively scrolling; consecutive Compose/Choreographer frames. */
     fun recordGridFrame(frameMs: Double, budgetMs: Double, usageA2: Boolean = true, person: Boolean = false) {
         if (aggregate.recordGridFrame(frameMs, budgetMs, person) && usageA2) {
-            UsageRecorder.scrollFrame(2, frameMs, frameMs > budgetMs)
+            UsageRecorder.scrollFrame(2, frameMs, gridFrameOverBudget(frameMs, budgetMs))
         }
     }
 
@@ -308,14 +391,18 @@ internal object PerformanceSession {
 
     fun viewerProbe(): ViewerTimingProbe = viewer
 
-    @Synchronized fun firstGridFrame() {
-        if (firstGridReported) return
-        val elapsed = coldStart.elapsedMs() ?: return
-        if (aggregate.record("cold_start_ms", elapsed)) {
-            recordActionMs(1, elapsed)
-            firstGridReported = true
-        }
+    /** Renderer-completed cached Photos frame, once per process (A1). */
+    @Synchronized fun firstGridFrame(elapsedMs: Double): Boolean {
+        if (firstGridReported || elapsedMs <= 0.0) return false
+        if (!aggregate.record("cold_start_ms", elapsedMs)) return false
+        recordActionMs(1, elapsedMs)
+        firstGridReported = true
+        return true
     }
+
+    /** Separate sample: a same-Activity stopped -> started Photos return. */
+    fun warmGridFrame(elapsedMs: Double): Boolean =
+        elapsedMs > 0.0 && aggregate.record("warm_resume_ms", elapsedMs)
 
     @Synchronized fun updateViewer() {
         val samples = viewer.snapshot()
@@ -333,7 +420,7 @@ internal object PerformanceSession {
         lastForwardedViewer = samples.lastOrNull()
     }
 
-    @Synchronized fun sampleHeap() {
+    @Synchronized fun sampleHeap(recordAction: Boolean = true) {
         val startNs = android.os.SystemClock.elapsedRealtimeNanos()
         val runtime = Runtime.getRuntime()
         val maximum = runtime.maxMemory()
@@ -343,7 +430,7 @@ internal object PerformanceSession {
             aggregate.record("heap_fraction", peakHeapFraction)
             // A8 is the non-identifying cost of sampling memory; the heap
             // fraction itself remains a separate dimensionless metric.
-            recordActionElapsedNs(8, startNs)
+            if (recordAction) recordActionElapsedNs(8, startNs)
         }
     }
 }

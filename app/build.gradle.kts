@@ -121,6 +121,16 @@ if (atlasShareProof) {
     }
 }
 
+// #1233: Gradle hides successful JUnit stdout by default. Keep the 250k-row
+// before/after writes, bytes and timings in the exact-head CI job log.
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    if (name == "testDebugUnitTest") {
+        testLogging {
+            showStandardStreams = true
+        }
+    }
+}
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2026.04.01")
     implementation(composeBom)

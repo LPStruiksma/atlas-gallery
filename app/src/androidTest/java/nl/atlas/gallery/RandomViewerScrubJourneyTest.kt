@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import android.content.Context
 import android.net.Uri
 import android.provider.MediaStore
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -19,6 +20,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -49,6 +51,12 @@ class RandomViewerScrubJourneyTest {
 
     @get:Rule val chain: RuleChain =
         RuleChain.outerRule(S24DisplayRule()).around(fixtures).around(compose)
+
+    /** #1839: the Pictures order persists; the next test in this process must not meet Random. */
+    @After fun restoreDefaultOrder() {
+        InstrumentationRegistry.getInstrumentation().targetContext
+            .getSharedPreferences("atlas_media_sort", Context.MODE_PRIVATE).edit().clear().commit()
+    }
 
     @Test fun filmstripScrubAndReleaseNeverReshufflesRandomOrder() {
         val records = fixtureRecords()
@@ -120,7 +128,8 @@ class RandomViewerScrubJourneyTest {
         compose.onNodeWithTag("atlas-header-back").performClick()
         compose.onNodeWithTag("atlas-nav-photos").performClick()
         waitFor(hasText("photos & videos", substring = true))
-        pickInSortSheet("atlas-photos-reshuffle")
+        // SORT-UI #1797: Random reshuffles from the order line's direction part.
+        compose.tap(hasTestTag("atlas-photos-sort-direction"))
         waitFor(hasText("photos & videos", substring = true))
         compose.openAlbumsSection()
         waitFor(card)
@@ -212,13 +221,13 @@ class RandomViewerScrubJourneyTest {
 
     private fun waitFor(matcher: SemanticsMatcher) = compose.waitForNode(matcher)
 
-    /** Opens the Photos sort sheet, waits for [item] in it (rule 5), taps it and waits for the sheet to close. */
+    /** Opens the Photos sort dropdown, waits for [item] in it (rule 5), taps it and waits for it to close. */
     private fun pickInSortSheet(item: String) {
         compose.tap(hasTestTag("atlas-photos-sort"))
         compose.awaitThat("the sort sheet open with $item") { compose.exists(hasTestTag(item)) }
         compose.tap(hasTestTag(item))
         compose.awaitThat("the sort sheet closed after $item") {
-            !compose.exists(hasTestTag("atlas-photos-sort-sheet"))
+            !compose.exists(hasTestTag("atlas-photos-sort-menu"))
         }
     }
 

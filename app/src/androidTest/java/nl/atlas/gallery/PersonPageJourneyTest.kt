@@ -5,8 +5,10 @@ import androidx.activity.compose.setContent
 import androidx.lifecycle.ViewModelProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -16,6 +18,9 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
@@ -75,6 +80,7 @@ import nl.atlas.gallery.featurepeople.identity.TapCount
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepeopleui.PersonPageTarget
+import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -87,6 +93,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import nl.atlas.gallery.testkit.KeyboardRule
 import nl.atlas.gallery.testkit.KeyboardAfter
 import nl.atlas.gallery.testkit.TestKeyboard
+import nl.atlas.gallery.testkit.advanceVirtualTime
 import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
@@ -124,12 +131,19 @@ class PersonPageJourneyTest {
                 }
             }
     }
-    // Render journeys use no keyboard, but the IME-Done journey needs a real,
-    // deterministic test keyboard selected before the Activity is created.
+    // Render journeys use no keyboard, but the IME-Done journey and the FIND-COMBO
+    // keyboard-open captures need a real, deterministic test keyboard selected
+    // before the Activity is created.
     @get:Rule val chain: RuleChain = RuleChain.outerRule(fixtureLifetime)
         .around(KeyboardRule(
             TestKeyboard.None,
-            methodKeyboards = mapOf("keyboardDoneInTheNameDialogNamesThePerson" to TestKeyboard.Fixed)
+            methodKeyboards = mapOf(
+                "keyboardDoneInTheNameDialogNamesThePerson" to TestKeyboard.Fixed,
+                // FIND-COMBO (#1757): the suggestion captures need the real keyboard up.
+                "nameOnThePersonPageThenReopenShowsTheNameAndHideSurvivesRestart" to TestKeyboard.Fixed,
+                // PERSON-FEEDBACK (#1649): the rename capture shows the line above the keyboard.
+                "everyPageActionConfirmsWithAWorkingUndoAndTheFaceOpensTheChooser" to TestKeyboard.Fixed
+            )
         )).around(S24DisplayRule()).around(compose)
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -141,6 +155,10 @@ class PersonPageJourneyTest {
     private val specs = HashMap<String, SyntheticFace.Spec>()
     private lateinit var inventory: List<FaceVisibleMedia>
     private lateinit var records: List<MediaRecord>
+
+    /** FIND-COMBO (#1757): even-numbered photos live in a second synthetic album. */
+    private fun fixtureFolder(i: Int) =
+        if (i % 2 == 0) "Pictures/ATLAS-Person-Second/" else "Pictures/ATLAS-Person-Fixture/"
 
     @Before fun insertSyntheticFaces() {
         listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
@@ -155,7 +173,7 @@ class PersonPageJourneyTest {
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, "IMG_PERSON_PAGE_FIXTURE_$i.png")
                     put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/ATLAS-Person-Fixture/")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, fixtureFolder(i))
                     put(MediaStore.Images.Media.DATE_TAKEN, taken)
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 })) { "Could not create synthetic face fixture $i" }
@@ -182,7 +200,7 @@ class PersonPageJourneyTest {
                 sizeBytes = 1000 + id, modifiedAtSeconds = 1_700_000_000L, editorRevision = 0,
                 widthPixels = 480, heightPixels = 480, orientationDegrees = 0)
             rows += MediaRecord(id, canonical, "IMG_PERSON_PAGE_FIXTURE_$i.png",
-                "Pictures/ATLAS-Person-Fixture/", 1000 + id, taken, false,
+                fixtureFolder(i), 1000 + id, taken, false,
                 volumeName = "external_primary")
         }
         inventory = media
@@ -583,6 +601,71 @@ class PersonPageJourneyTest {
         compose.typeText(hasTestTag("atlas-scoped-search-field"), "FIXTURE_")
         compose.awaitScreenStill("find-0-person-scoped")
         saveUiEvidence("find-0-person-scoped.png")
+        // FIND-COMBO (#1757): on this person's page type an album name, pick the
+        // Album suggestion, and see only this person's photos in that album.
+        fun visibleTileIds(): Set<Long> = compose.onAllNodes(SemanticsMatcher("person tile") {
+            it.config.getOrElseNullable(SemanticsProperties.TestTag) { null }?.startsWith("atlas-timeline-media-") == true
+        }, useUnmergedTree = true).fetchSemanticsNodes().mapNotNull {
+            it.config.getOrElseNullable(SemanticsProperties.TestTag) { null }?.removePrefix("atlas-timeline-media-")?.toLongOrNull()
+        }.toSet()
+        compose.tap(hasTestTag("atlas-search-clear"))
+        compose.awaitThat("all of the person's photos are back", WAIT_MS) { visibleTileIds().isNotEmpty() }
+        val before = visibleTileIds()
+        val secondAlbum = records.filter { it.relativePath == "Pictures/ATLAS-Person-Second/" }
+            .map { it.id }.toSet()
+        val expected = before intersect secondAlbum
+        assertTrue("fixture spans both albums ($before)", expected.isNotEmpty() && expected.size < before.size)
+        // Keyboard stays UP for the suggestion captures (brief: safe insets with the IME open).
+        compose.typeText(hasTestTag("atlas-scoped-search-field"), "ATLAS-Person-Sec", KeyboardAfter.Shown)
+        compose.waitForNode(hasTestTag("atlas-scoped-suggestion"), WAIT_MS, useUnmergedTree = true)
+        compose.awaitScreenStill("find-combo-1757-suggestion")
+        saveUiEvidence("find-combo-1757-person-album-suggestion.png")
+        compose.activityRule.scenario.onActivity { applyAtlasSystemBars(it.window, dark = false) }
+        dark = false
+        compose.awaitScreenStill("find-combo-1757-suggestion-light")
+        saveUiEvidence("find-combo-1757-person-album-suggestion-light.png")
+        compose.tap(hasTestTag("atlas-scoped-suggestion"))
+        compose.waitForNode(hasTestTag("atlas-scoped-chip"), WAIT_MS, useUnmergedTree = true)
+        compose.awaitThat("only this person's photos in the picked album remain", WAIT_MS) {
+            visibleTileIds() == expected
+        }
+        compose.awaitScreenStill("find-combo-1757-chip-light")
+        saveUiEvidence("find-combo-1757-person-album-chip-light.png")
+        compose.activityRule.scenario.onActivity { applyAtlasSystemBars(it.window) }
+        dark = true
+        compose.awaitScreenStill("find-combo-1757-chip")
+        saveUiEvidence("find-combo-1757-person-album-chip.png")
+        // Removing the chip restores the person's whole set.
+        compose.tap(hasTestTag("atlas-scoped-chip"))
+        compose.awaitThat("chip removal restores the prior scoped set", WAIT_MS) {
+            visibleTileIds() == before
+        }
+        // FIND-COMBO-2 (#1919): type one photo's day in words, pick the Date row,
+        // and see only this person's photos of that day; the chip removes cleanly.
+        val newest = records.filter { it.id in before }.maxBy { it.takenAtMillis }
+        val dayWords = java.text.SimpleDateFormat("d MMMM yyyy", java.util.Locale.ENGLISH)
+            .format(java.util.Date(newest.takenAtMillis))
+        val dayWindow = requireNotNull(nl.atlas.gallery.featuresearch.parseSearchDatePhrase(
+            dayWords, System.currentTimeMillis())) { "no date phrase for $dayWords" }.window
+        val sameDay = records.filter { it.id in before && dayWindow.includes(it.takenAtMillis) }
+            .map { it.id }.toSet()
+        assertTrue("fixture day is a strict subset ($sameDay of $before)",
+            sameDay.isNotEmpty() && sameDay.size < before.size)
+        compose.typeText(hasTestTag("atlas-scoped-search-field"), dayWords, KeyboardAfter.Shown)
+        compose.waitForNode(hasTestTag("atlas-scoped-date-suggestion"), WAIT_MS, useUnmergedTree = true)
+        compose.awaitScreenStill("find-combo-1919-person-date-suggestion")
+        saveUiEvidence("find-combo-1919-person-date-suggestion.png")
+        compose.tap(hasTestTag("atlas-scoped-date-suggestion"))
+        compose.waitForNode(hasTestTag("atlas-scoped-date-chip"), WAIT_MS, useUnmergedTree = true)
+        compose.awaitThat("only this person's photos of that day remain", WAIT_MS) {
+            visibleTileIds() == sameDay
+        }
+        compose.awaitScreenStill("find-combo-1919-person-date-chip")
+        saveUiEvidence("find-combo-1919-person-date-chip.png")
+        compose.tap(hasTestTag("atlas-scoped-date-chip"))
+        compose.awaitThat("date chip removal restores the prior scoped set", WAIT_MS) {
+            visibleTileIds() == before
+        }
         compose.tap(hasContentDescription("Close search"))
         compose.awaitThat("scoped person search closes", WAIT_MS) {
             compose.onAllNodesWithTag("atlas-scoped-search-field").fetchSemanticsNodes().isEmpty()
@@ -1027,6 +1110,285 @@ class PersonPageJourneyTest {
         val ada = request!!.person!!
         compose.waitForNode(hasText("Synthetic Ada"), WAIT_MS)
         assertEquals("Synthetic Ada", store.peopleReview(epoch)!!.names[ada])
+    }
+
+    /**
+     * #2247: naming a group replaces it with a person. The store and the review snapshot change
+     * on a worker first; the page hears about it a moment later. On a slow device the page saw
+     * the group gone and closed itself. The report is held here until the page has had time to
+     * act on the change: it stays open, and then follows the person.
+     */
+    @Test fun thePageWaitsForItsOwnNamingToReportBack() {
+        val host = host()
+        drain(host, "gallery-1")
+        val epoch = host.displayEpoch("gallery-1")!!
+        val start = checkNotNull(host.reviewState(epoch)) { "no review snapshot after the scan" }
+        val group = checkNotNull(start.clusters.unknownClusters.maxByOrNull { it.members.size }) {
+            "no unknown face group after the scan: ${start.clusters.faceCount} faces"
+        }
+        val unnamed = NativePersonAlbumRequest(PersonPageTarget.Unnamed(group.id), "")
+        var request by mutableStateOf<NativePersonAlbumRequest?>(unnamed)
+        var published by mutableStateOf<PeopleHomeSummary?>(null)
+        // Starts the edit at once and holds what comes back from the worker.
+        val held = object : kotlinx.coroutines.CoroutineDispatcher() {
+            val waiting = java.util.concurrent.ConcurrentLinkedQueue<Runnable>()
+            private val started = java.util.concurrent.atomic.AtomicBoolean()
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+                if (started.compareAndSet(false, true)) block.run() else waiting += block
+            }
+            fun release() { while (true) (waiting.poll() ?: return).run() }
+        }
+        val edits = UserEditScope(held)
+        try {
+            compose.setContent {
+                if (!composing) return@setContent
+                AtlasGalleryTheme(dark = true) {
+                    CompositionLocalProvider(LocalUserEdits provides edits) {
+                        val discovery = rememberPeopleDiscoveryOf(host, "gallery-1", inventory) { it }
+                        SideEffect { published = discovery.status?.people }
+                        val opened = request
+                        if (opened != null) NativePersonAlbumRoute(host, "gallery-1", opened,
+                            discovery.status?.people, records, rememberLazyGridState(), 1L,
+                            onBack = { request = null }, onOpen = { _, _ -> },
+                            onRetarget = { request = it })
+                    }
+                }
+            }
+            compose.waitForNode(hasText("Add name"), WAIT_MS)
+            compose.tap(hasTestTag("atlas-person-name"))
+            compose.typeText(hasTestTag("atlas-person-name-field"), "Synthetic Ada")
+            compose.tap(hasTestTag("atlas-person-name-save"))
+            compose.awaitThat("the naming to be stored and its report held", WAIT_MS) {
+                store.peopleReview(epoch)!!.names.containsValue("Synthetic Ada") &&
+                    held.waiting.isNotEmpty()
+            }
+            // The page reads the same published People state: once the name is in it, the page
+            // has seen its group go, and would have closed itself.
+            compose.awaitThat("the new name on the open page's People", WAIT_MS) {
+                published?.people?.values?.any { it.name == "Synthetic Ada" } == true
+            }
+            compose.advanceVirtualTime(1_000L)
+            assertEquals("the page closed on its own naming", unnamed, request)
+            compose.runOnUiThread { held.release() }
+            compose.awaitThat("page follows the named person", WAIT_MS) { request?.person != null }
+            assertEquals("Synthetic Ada",
+                store.peopleReview(epoch)!!.names[checkNotNull(request?.person)])
+            compose.waitForNode(hasText("Synthetic Ada"), WAIT_MS)
+        } finally {
+            edits.close()
+        }
+    }
+
+    /**
+     * PERSON-FEEDBACK (#1649) on API35 over the real store: every person-page
+     * write says what it did on the app's one message line, and its Undo
+     * reverts exactly that write. Name an unnamed group, Undo (the page goes
+     * back to the group); name it again; remove two photos, Undo (count
+     * restored); the face opens Change profile picture; rename with the
+     * keyboard open, Undo; Hide (the page closes, the line stays), Undo.
+     * The line is the app's SelectionResultSnackbarHost, owned here as
+     * MainActivity owns it. The test's accessibility manager asks for a very
+     * long reading time, so the line stays up between captures (as TalkBack's
+     * recommended timeout would); expiry is the host's own tested timer.
+     */
+    @Test fun everyPageActionConfirmsWithAWorkingUndoAndTheFaceOpensTheChooser() {
+        // Matches the route's catalogueEpoch (1L): the page's selection fence
+        // needs grant == epoch, else selection never opens (CI runs 48784606672
+        // and 48781394085 timed out on "1 selected" with "gallery-1").
+        val grant = "1"
+        val host = host()
+        drain(host, grant)
+        val epoch = host.displayEpoch(grant)!!
+        val start = checkNotNull(host.reviewState(epoch)) { "no review snapshot after the scan" }
+        val group = checkNotNull(start.clusters.unknownClusters.maxByOrNull { it.members.size })
+        val count = group.members.size
+        assertTrue("one group of drawn faces", count >= 4)
+        val uris = checkNotNull(host.personPageFaces(grant, group.members)).keys
+        val ids = records.filter { it.uri in uris }.map { it.id }.take(2)
+        assertEquals(2, ids.size)
+        val unnamed = NativePersonAlbumRequest(PersonPageTarget.Unnamed(group.id), "")
+        var request by mutableStateOf<NativePersonAlbumRequest?>(unnamed)
+        var dark by mutableStateOf(true)
+        var fontScale by mutableStateOf<Float?>(null)
+        val messages = nl.atlas.gallery.featureorganization.SelectionResultMessages()
+        val longReading = object : androidx.compose.ui.platform.AccessibilityManager {
+            override fun calculateRecommendedTimeoutMillis(
+                originalTimeoutMillis: Long, containsIcons: Boolean, containsText: Boolean,
+                containsControls: Boolean
+            ): Long = 3_600_000L
+        }
+        compose.activityRule.scenario.onActivity { applyAtlasSystemBars(it.window) }
+        compose.setContent {
+            if (!composing) return@setContent
+            AtlasGalleryTheme(dark = dark) {
+                val density = LocalDensity.current
+                CompositionLocalProvider(
+                    LocalDensity provides Density(density.density, fontScale ?: density.fontScale),
+                    androidx.compose.ui.platform.LocalAccessibilityManager provides longReading
+                ) {
+                    Surface(Modifier.fillMaxSize(), color = DeepBg,
+                        contentColor = MaterialTheme.colorScheme.onBackground) {
+                        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+                            val discovery = rememberPeopleDiscoveryOf(host, grant, inventory) { it }
+                            val opened = request
+                            if (opened != null) NativePersonAlbumRoute(host, grant, opened,
+                                discovery.status?.people, records, rememberLazyGridState(), 1L,
+                                onBack = { request = null }, onOpen = { _, _ -> },
+                                onRetarget = { request = it }, messages = messages)
+                            nl.atlas.gallery.featureorganization.SelectionResultSnackbarHost(messages,
+                                Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
+                                    .navigationBarsPadding())
+                        }
+                    }
+                }
+            }
+        }
+        fun line(text: String) = compose.waitForNode(
+            hasTestTag("atlas-selection-result-text") and hasText(text), WAIT_MS, useUnmergedTree = true)
+        fun capture(name: String) {
+            compose.awaitScreenStill(name)
+            saveUiEvidence("$name.png")
+        }
+        fun light(on: Boolean) {
+            compose.activityRule.scenario.onActivity { applyAtlasSystemBars(it.window, dark = !on) }
+            dark = !on
+            compose.waitForIdle()
+        }
+
+        // 1. First name, then Undo: the page returns to the same unnamed group.
+        compose.waitForNode(hasText("Add name"), WAIT_MS)
+        compose.onNodeWithTag("atlas-person-portrait-edit", useUnmergedTree = true).assertDoesNotExist()
+        compose.tap(hasTestTag("atlas-person-name"))
+        compose.typeText(hasTestTag("atlas-person-name-field"), "Synthetic Ada")
+        compose.tap(hasTestTag("atlas-person-name-save"))
+        line("Named Synthetic Ada")
+        compose.awaitThat("page follows the named person", WAIT_MS) { request?.person != null }
+        compose.onNodeWithTag("atlas-person-undo").assertHeightIsAtLeast(48.dp)
+        capture("person-feedback-1649-named-dark")
+        compose.tap(hasTestTag("atlas-person-undo"))
+        line("No longer named Synthetic Ada")
+        compose.awaitThat("Undo returns to the unnamed group", WAIT_MS) {
+            request?.target == unnamed.target
+        }
+        compose.waitForNode(hasText("Add name"), WAIT_MS)
+        compose.onNodeWithTag("atlas-person-undo").assertDoesNotExist()
+        assertTrue("no name left in the store", store.peopleReview(epoch)!!.names.isEmpty())
+        capture("person-feedback-1649-named-undone-dark")
+
+        compose.tap(hasTestTag("atlas-person-name"))
+        compose.typeText(hasTestTag("atlas-person-name-field"), "Synthetic Ada")
+        compose.tap(hasTestTag("atlas-person-name-save"))
+        line("Named Synthetic Ada")
+        compose.awaitThat("named again", WAIT_MS) { request?.person != null }
+        val ada = request!!.person!!
+
+        // 2. Remove two photos, then Undo: the count comes back.
+        compose.waitForNode(hasText("$count photos"), WAIT_MS)
+        ids.forEach { compose.waitForNode(hasTestTag("atlas-timeline-media-$it"), WAIT_MS, useUnmergedTree = true) }
+        // In the app the line sits in the Scaffold slot above the selection
+        // pill; this standalone page draws its own Remove bar where the test's
+        // line is, so let the earlier line go before selecting (CI run
+        // 48794995426: the Remove tap landed on "Named Synthetic Ada").
+        messages.current?.let { messages.dismiss(it.generation) }
+        compose.awaitScreenStill("person-feedback-1649-before-select")
+        compose.onNodeWithTag("atlas-timeline-media-${ids[0]}").performTouchInput { longClick() }
+        compose.waitForNode(hasText("1 selected"), WAIT_MS)
+        compose.tap(hasTestTag("atlas-timeline-media-${ids[1]}"))
+        compose.waitForNode(hasText("2 selected"), WAIT_MS)
+        compose.onNodeWithTag("atlas-person-portrait-edit", useUnmergedTree = true).assertDoesNotExist()
+        compose.tap(hasTestTag("atlas-person-remove-confirm"))
+        line("Removed 2 photos from Synthetic Ada")
+        compose.waitForNode(hasText("${count - 2} photos"), WAIT_MS)
+        assertEquals(count - 2, store.peopleReview(epoch)!!.clusters.reviews.confirmed.count { it.value == ada })
+        capture("person-feedback-1649-removed-dark")
+        light(true)
+        capture("person-feedback-1649-removed-light")
+        fontScale = 2f
+        compose.waitForIdle()
+        capture("person-feedback-1649-removed-light-200")
+        fontScale = null
+        compose.waitForIdle()
+        compose.tap(hasTestTag("atlas-person-undo"))
+        line("2 photos are back in Synthetic Ada")
+        compose.waitForNode(hasText("$count photos"), WAIT_MS)
+        assertEquals(count, store.peopleReview(epoch)!!.clusters.reviews.confirmed.count { it.value == ada })
+        capture("person-feedback-1649-removed-undone-light")
+
+        // 3. The face opens Change profile picture; its pencil marks it.
+        compose.onNodeWithTag("atlas-person-portrait-edit", useUnmergedTree = true).assertExists()
+        capture("person-feedback-1649-face-edit-light")
+        compose.onNodeWithContentDescription("Change profile picture").assertHeightIsAtLeast(48.dp)
+        compose.tap(hasTestTag("atlas-person-portrait-target"))
+        compose.waitForNode(hasTestTag("atlas-person-cover-grid"), WAIT_MS, useUnmergedTree = true)
+        capture("person-feedback-1649-face-chooser-light")
+        compose.tap(hasTestTag("atlas-person-cover-back"))
+        compose.awaitThat("chooser closed", WAIT_MS) {
+            compose.onAllNodesWithTag("atlas-person-cover-grid", useUnmergedTree = true)
+                .fetchSemanticsNodes().isEmpty()
+        }
+
+        // 4. Rename with the keyboard open, long name at 200 %, then Undo.
+        light(false)
+        compose.tap(hasTestTag("atlas-person-name"))
+        // The cursor may sit at the start of the prefilled name: clear, then type it whole.
+        compose.onNodeWithTag("atlas-person-name-field").performTextClearance()
+        compose.typeText(hasTestTag("atlas-person-name-field"), "Synthetic Ada Lovelace-Montgomery",
+            KeyboardAfter.Shown)
+        capture("person-feedback-1649-rename-keyboard-dark")
+        compose.tap(hasTestTag("atlas-person-name-save"))
+        line("Renamed to Synthetic Ada Lovelace-Montgomery")
+        compose.waitForIdle()
+        capture("person-feedback-1649-renamed-dark")
+        fontScale = 2f
+        compose.waitForIdle()
+        capture("person-feedback-1649-renamed-dark-200")
+        fontScale = null
+        compose.waitForIdle()
+        compose.tap(hasTestTag("atlas-person-undo"))
+        line("Renamed back to Synthetic Ada")
+        compose.awaitThat("old name restored", WAIT_MS) {
+            store.peopleReview(epoch)!!.names[ada] == "Synthetic Ada"
+        }
+
+        // 5. Hide: the page closes and the line stays, with Undo.
+        compose.tap(hasTestTag("atlas-header-more"))
+        compose.waitForNode(hasTestTag("atlas-person-hide"), WAIT_MS, useUnmergedTree = true)
+        compose.tap(hasTestTag("atlas-person-hide"))
+        compose.awaitThat("page closed after hide", WAIT_MS) { request == null }
+        line("Synthetic Ada is hidden")
+        assertEquals(setOf(ada), store.peopleReview(epoch)!!.hidden)
+        capture("person-feedback-1649-hidden-dark")
+        compose.tap(hasTestTag("atlas-person-undo"))
+        line("Synthetic Ada is shown again")
+        compose.awaitThat("hide undone", WAIT_MS) { store.peopleReview(epoch)!!.hidden.isEmpty() }
+        capture("person-feedback-1649-hidden-undone-dark")
+
+        // 6. Landscape: the line on a reopened page, above the system bar.
+        request = NativePersonAlbumRequest(ada, "Synthetic Ada")
+        compose.waitForNode(hasText("$count photos"), WAIT_MS)
+        try {
+            instrumentation.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_90)
+            compose.awaitThat("landscape", WAIT_MS) {
+                val b = compose.onRoot().getUnclippedBoundsInRoot()
+                b.right - b.left > b.bottom - b.top
+            }
+            compose.tap(hasTestTag("atlas-header-more"))
+            compose.waitForNode(hasTestTag("atlas-person-hide"), WAIT_MS, useUnmergedTree = true)
+            compose.tap(hasTestTag("atlas-person-hide"))
+            line("Synthetic Ada is hidden")
+            val root = compose.onRoot().getUnclippedBoundsInRoot()
+            val undo = compose.onNodeWithTag("atlas-person-undo").getUnclippedBoundsInRoot()
+            assertTrue("Undo inside the landscape viewport", undo.bottom <= root.bottom &&
+                undo.right <= root.right)
+            capture("person-feedback-1649-hidden-landscape-dark")
+            compose.tap(hasTestTag("atlas-person-undo"))
+            compose.awaitThat("landscape hide undone", WAIT_MS) {
+                store.peopleReview(epoch)!!.hidden.isEmpty()
+            }
+        } finally {
+            instrumentation.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_0)
+            instrumentation.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE)
+        }
     }
 
     /** Android's own clipboard preview (System UI) is on screen. Window titles and ids only. */

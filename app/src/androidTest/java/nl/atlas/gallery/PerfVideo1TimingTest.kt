@@ -34,6 +34,7 @@ import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import java.io.File
+import java.security.MessageDigest
 import java.util.Locale
 
 /**
@@ -152,7 +153,10 @@ class PerfVideo1TimingTest {
             compose.setContent {
                 AtlasGalleryTheme(dark = true) {
                     CompositionLocalProvider(LocalViewerVideoTimingProbe provides probe) {
-                        GalleryViewer(listOf(record), record.uri, onBack = {})
+                        // VIDEO-V2 (#961): the full viewer scrubs through its
+                        // frame strip; the seek bar and its per-gesture
+                        // retriever remain on the standalone VideoPage.
+                        VideoPage(record.uri)
                     }
                 }
             }
@@ -244,7 +248,7 @@ class PerfVideo1TimingTest {
             }
             compose.waitUntil(25_000L) {
                 probe.snapshotLandings().size >= 1 &&
-                    runCatching { compose.onNodeWithTag("atlas-video-seek").assertIsEnabled() }.isSuccess
+                    compose.onAllNodesWithTag("atlas-video-frame-strip").fetchSemanticsNodes().isNotEmpty()
             }
             assertEquals(1, probe.playerCreateCount.get())
             assertEquals(0, probe.playerReleaseCount.get())
@@ -258,30 +262,29 @@ class PerfVideo1TimingTest {
             compose.awaitWindowSettled()
             compose.waitUntil(25_000L) {
                 probe.playerCreateCount.get() >= 2 &&
-                    runCatching { compose.onNodeWithTag("atlas-video-seek").assertIsEnabled() }.isSuccess
+                    compose.onAllNodesWithTag("atlas-video-frame-strip").fetchSemanticsNodes().isNotEmpty()
             }
             compose.awaitThat("video stays paused after returning from background") {
                 compose.exists(hasContentDescription("Play video"))
             }
 
-            // Start a seek gesture on video A, wait for a preview frame, then switch to video B
-            // without lifting the seek thumb first (tests mid-seek page change disposal).
-            val seek = compose.onNodeWithTag("atlas-video-seek")
-            seek.performTouchInput {
-                down(Offset(width * 0.20f, height * 0.5f))
-                moveTo(Offset(width * 0.60f, height * 0.5f))
+            // VIDEO-V2 (#961): start a frame-strip drag on video A, then switch
+            // to video B without lifting the finger (mid-scrub page change).
+            val strip = compose.onNodeWithTag("atlas-video-frame-strip")
+            strip.performTouchInput {
+                down(Offset(width * 0.5f, height * 0.6f))
+                moveTo(Offset(width * 0.35f, height * 0.6f))
+                moveTo(Offset(width * 0.25f, height * 0.6f))
             }
-            compose.waitUntil(15_000L) { probe.snapshotSeekSamples().isNotEmpty() }
-            assertEquals(1, probe.retrieverOpenCount.get())
-
             compose.onNodeWithTag("atlas-thumbnail-1").performSemanticsAction(
                 androidx.compose.ui.semantics.SemanticsActions.OnClick
             )
-            compose.waitUntil(15_000L) {
-                probe.retrieverReleaseCount.get() >= probe.retrieverOpenCount.get()
+            compose.waitUntil(25_000L) {
+                compose.onAllNodesWithTag("atlas-video-frame-strip").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.exists(hasContentDescription("Play video"))
             }
-            compose.awaitThat("no stale seek preview leaks onto video B") {
-                !compose.exists(hasTestTag("atlas-video-seek-preview"))
+            compose.awaitThat("video B is not left playing or scrubbing by A's gesture") {
+                compose.exists(hasContentDescription("Play video"))
             }
             // Still reusing the single foreground player across video A -> video B!
             assertEquals(2, probe.playerCreateCount.get())
@@ -334,7 +337,21 @@ class PerfVideo1TimingTest {
             assertTrue(ViewerSeekPreviewDiagnostics.snapshot().any { it.gestureId == 101L && it.stage == ViewerSeekPreviewFailureStage.OPEN })
 
             // Verify cleanup failure is distinguished from successful release on real MediaMetadataRetriever.
-            encodeSyntheticH264Video(valid, frameCount = 24)
+            val fixture = InstrumentationRegistry.getInstrumentation().context.assets
+                .open("perf_video_1/close-failure-24frames.mp4").use { it.readBytes() }
+            val fixtureDigest = MessageDigest.getInstance("SHA-256").digest(fixture)
+                .joinToString("") { "%02x".format(Locale.ROOT, it.toInt() and 0xff) }
+            // Original red/blue color cards (128x96, 12 fps, 24 frames). FFmpeg 7.1.6:
+            // lavfi `color=red:s=128x96:r=12:d=1[r];color=blue:s=128x96:r=12:d=1[b];[r][b]concat=n=2:v=1:a=0`
+            // -frames:v 24 -an -c:v libx264 -profile:v baseline -pix_fmt yuv420p -preset veryfast
+            // -tune zerolatency -g 12 -keyint_min 12 -sc_threshold 0 -threads 1 -fflags +bitexact
+            // -flags:v +bitexact -movflags +empty_moov+frag_keyframe+default_base_moof -f mp4 pipe:1
+            assertEquals(
+                "Keep the original synthetic 250ms retriever fixture",
+                "766319da3d0a3a41fd8475804d5b8dba58921b45fbe103acd814d66bee687394",
+                fixtureDigest
+            )
+            valid.writeBytes(fixture)
             val closeFailSession = createAndroidSeekPreviewSession(
                 context = context,
                 uri = Uri.fromFile(valid).toString(),
@@ -361,6 +378,62 @@ class PerfVideo1TimingTest {
         }
     }
 
+    @Test fun fixtureFrameAndEosInputStallsHaveBoundedRetries() {
+        for ((phase, frame) in listOf("frame input" to 3, "EOS input" to 24)) {
+            var now = 0L
+            val polls = mutableListOf<Long>()
+            val budget = EncoderFixtureBudget(240_000_000L) { now }
+            val failure = runCatching {
+                awaitFixtureInput(budget, phase, frame, { timeoutUs ->
+                    polls += timeoutUs
+                    now += timeoutUs * 1_000L
+                    MediaCodec.INFO_TRY_AGAIN_LATER
+                }, {
+                    now += 10_000_000L // Output drain spends the same budget.
+                })
+            }.exceptionOrNull()
+            assertTrue(failure is IllegalStateException)
+            assertTrue(failure?.message.orEmpty().contains("phase=$phase, frame=$frame, lastCodecStatus=-1"))
+            assertEquals(listOf(100_000L, 100_000L, 20_000L), polls)
+            assertEquals(240_000_000L, now)
+        }
+    }
+
+    @Test fun fixtureUnexpectedInputStatusFailsBeforeDrainOrRetry() {
+        for ((phase, frame) in listOf("frame input" to 3, "EOS input" to 24)) {
+            val budget = EncoderFixtureBudget(100_000_000L) { 0L }
+            val failure = runCatching {
+                awaitFixtureInput(budget, phase, frame, { -42 }) {
+                    error("Unexpected input status triggered a drain")
+                }
+            }.exceptionOrNull()
+            assertTrue(failure is IllegalStateException)
+            assertTrue(failure?.message.orEmpty().contains("phase=$phase, frame=$frame, lastCodecStatus=-42"))
+        }
+    }
+
+    @Test fun fixtureFrameAndEosProgressUseTheSameMonotonicBudget() {
+        var now = 0L
+        val budget = EncoderFixtureBudget(180_000_000L) { now }
+        val slots = ArrayDeque(listOf(MediaCodec.INFO_TRY_AGAIN_LATER, 2, 4))
+        val timeouts = mutableListOf<Long>()
+        val dequeue: (Long) -> Int = { timeoutUs ->
+            timeouts += timeoutUs
+            now += 25_000_000L
+            slots.removeFirst()
+        }
+        assertEquals(2, awaitFixtureInput(budget, "frame input", 0, dequeue) {
+            assertEquals(20_000L, budget.waitUs("drain output", 0, 20_000L, null))
+            now += 35_000_000L
+        })
+        assertEquals(4, awaitFixtureInput(budget, "EOS input", 24, dequeue) {
+            error("EOS input was available and should not drain")
+        })
+        assertTrue(slots.isEmpty())
+        assertEquals(listOf(100_000L, 100_000L, 95_000L), timeouts)
+        assertEquals(110_000_000L, now)
+    }
+
     private fun logLine(line: String) {
         Log.i("ATLAS_SCALE", line)
         Log.i("ATLAS_TESTKIT", line)
@@ -370,6 +443,52 @@ class PerfVideo1TimingTest {
         val sorted = values.sorted()
         val idx = ((sorted.size - 1) * p).toInt().coerceIn(0, sorted.lastIndex)
         return sorted[idx]
+    }
+
+    // One deadline for fixture setup, input retries, and output drains, not one fresh limit per retry.
+    // It bounds the polling logic, not the execution of a native codec call that never returns.
+    private class EncoderFixtureBudget(
+        private val limitNanos: Long,
+        private val nanoTime: () -> Long = System::nanoTime
+    ) {
+        private val startedAt = nanoTime()
+
+        fun waitUs(phase: String, frame: Int, capUs: Long, lastStatus: Int?): Long =
+            minOf(capUs, (remainingNanos(phase, frame, lastStatus) / 1_000L).coerceAtLeast(1L))
+
+        fun check(phase: String, frame: Int, lastStatus: Int?) {
+            remainingNanos(phase, frame, lastStatus)
+        }
+
+        private fun remainingNanos(phase: String, frame: Int, lastStatus: Int?): Long {
+            val elapsed = nanoTime() - startedAt
+            val left = limitNanos - elapsed
+            kotlin.check(left > 0) {
+                "Synthetic AVC fixture budget exhausted: phase=$phase, frame=$frame, " +
+                    "lastCodecStatus=$lastStatus, elapsedNs=$elapsed, limitNs=$limitNanos"
+            }
+            return left
+        }
+    }
+
+    private fun awaitFixtureInput(
+        budget: EncoderFixtureBudget,
+        phase: String,
+        frame: Int,
+        dequeue: (Long) -> Int,
+        onUnavailable: () -> Unit
+    ): Int {
+        var lastStatus: Int? = null
+        while (true) {
+            val slot = dequeue(budget.waitUs(phase, frame, 100_000L, lastStatus))
+            budget.check(phase, frame, slot)
+            if (slot >= 0) return slot
+            check(slot == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                "Unexpected AVC input status: phase=$phase, frame=$frame, lastCodecStatus=$slot"
+            }
+            lastStatus = slot
+            onUnavailable()
+        }
     }
 
     private fun encodeSyntheticH264Video(file: File, frameCount: Int) {
@@ -383,70 +502,94 @@ class PerfVideo1TimingTest {
         format.setInteger(MediaFormat.KEY_FRAME_RATE, fps)
         format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
 
+        val budget = EncoderFixtureBudget(30_000_000_000L)
         val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-        val muxer = MediaMuxer(file.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        var createdMuxer: MediaMuxer? = null
         var encoderStarted = false
         var muxerStarted = false
-        var track = -1
-        val info = MediaCodec.BufferInfo()
-        fun drain(expectEnd: Boolean) {
-            var attempts = 0
-            while (attempts++ < 500) {
-                when (val index = encoder.dequeueOutputBuffer(info, 20_000L)) {
-                    MediaCodec.INFO_TRY_AGAIN_LATER -> if (!expectEnd) return
-                    MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        check(!muxerStarted)
-                        track = muxer.addTrack(encoder.outputFormat)
-                        muxer.start()
-                        muxerStarted = true
-                    }
-                    else -> if (index >= 0) {
-                        val encoded = requireNotNull(encoder.getOutputBuffer(index))
-                        if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) info.size = 0
-                        if (info.size > 0) {
-                            check(muxerStarted && track >= 0)
-                            encoded.position(info.offset)
-                            encoded.limit(info.offset + info.size)
-                            muxer.writeSampleData(track, encoded, info)
+        var primaryFailure: Throwable? = null
+        try {
+            val muxer = MediaMuxer(file.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                .also { createdMuxer = it }
+            var track = -1
+            val info = MediaCodec.BufferInfo()
+
+            fun drain(expectEnd: Boolean, frame: Int) {
+                val phase = if (expectEnd) "drain EOS" else "drain output"
+                var lastStatus: Int? = null
+                repeat(500) {
+                    val index = encoder.dequeueOutputBuffer(info, budget.waitUs(phase, frame, 20_000L, lastStatus))
+                    lastStatus = index
+                    budget.check(phase, frame, index)
+                    when (index) {
+                        MediaCodec.INFO_TRY_AGAIN_LATER -> if (!expectEnd) return
+                        MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            check(!muxerStarted)
+                            track = muxer.addTrack(encoder.outputFormat)
+                            muxer.start()
+                            muxerStarted = true
                         }
-                        val end = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
-                        encoder.releaseOutputBuffer(index, false)
-                        if (end) return
+                        else -> if (index >= 0) {
+                            val encoded = requireNotNull(encoder.getOutputBuffer(index))
+                            if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) info.size = 0
+                            if (info.size > 0) {
+                                check(muxerStarted && track >= 0)
+                                encoded.position(info.offset)
+                                encoded.limit(info.offset + info.size)
+                                muxer.writeSampleData(track, encoded, info)
+                            }
+                            val end = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                            encoder.releaseOutputBuffer(index, false)
+                            budget.check(phase, frame, index)
+                            if (end) return
+                        }
                     }
                 }
+                error("Synthetic video encoder did not reach EOS: phase=$phase, frame=$frame, lastCodecStatus=$lastStatus")
             }
-            error("Synthetic video encoder did not reach EOS")
-        }
-        try {
+
             encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             encoder.start()
             encoderStarted = true
             for (frame in 0 until frameCount) {
-                var slot = encoder.dequeueInputBuffer(100_000L)
-                while (slot < 0) {
-                    drain(false)
-                    slot = encoder.dequeueInputBuffer(100_000L)
+                val slot = awaitFixtureInput(budget, "frame input", frame, encoder::dequeueInputBuffer) {
+                    drain(false, frame)
                 }
                 requireNotNull(encoder.getInputImage(slot)).use {
                     fillColour(it, (frame / fps) % 2 == 0)
                 }
                 encoder.queueInputBuffer(slot, 0, width * height * 3 / 2,
                     frame.toLong() * 1_000_000L / fps, 0)
-                drain(false)
+                drain(false, frame)
             }
-            var eos = encoder.dequeueInputBuffer(100_000L)
-            while (eos < 0) {
-                drain(false)
-                eos = encoder.dequeueInputBuffer(100_000L)
+            val eos = awaitFixtureInput(budget, "EOS input", frameCount, encoder::dequeueInputBuffer) {
+                drain(false, frameCount)
             }
             encoder.queueInputBuffer(eos, 0, 0, frameCount.toLong() * 1_000_000L / fps,
                 MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-            drain(true)
+            drain(true, frameCount)
+        } catch (failure: Throwable) {
+            primaryFailure = failure
+            throw failure
         } finally {
-            if (muxerStarted) muxer.stop()
-            muxer.release()
-            if (encoderStarted) encoder.stop()
-            encoder.release()
+            var retainedFailure = primaryFailure
+            fun cleanUp(action: () -> Unit) {
+                try {
+                    action()
+                } catch (failure: Throwable) {
+                    val first = retainedFailure
+                    if (first == null) retainedFailure = failure
+                    else if (first !== failure) first.addSuppressed(failure)
+                }
+            }
+            val muxer = createdMuxer
+            if (muxer != null) {
+                if (muxerStarted) cleanUp { muxer.stop() }
+                cleanUp { muxer.release() }
+            }
+            if (encoderStarted) cleanUp { encoder.stop() }
+            cleanUp { encoder.release() }
+            if (primaryFailure == null) retainedFailure?.let { throw it }
         }
     }
 

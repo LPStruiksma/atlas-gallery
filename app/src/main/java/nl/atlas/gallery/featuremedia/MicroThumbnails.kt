@@ -12,12 +12,16 @@ import android.os.OperationCanceledException
 import android.os.StatFs
 import android.util.Size as AndroidSize
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.clearViewerMetadataCache
+import nl.atlas.gallery.featureperf.GridFramePath
 import nl.atlas.gallery.presentationCacheKeyOrNull
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -65,11 +69,17 @@ internal object MicroThumbnails {
     fun install(context: Context) {
         if (store != null) return
         resolver = context.applicationContext.contentResolver
-        val total = runCatching { StatFs(context.filesDir.absolutePath).totalBytes }.getOrDefault(0L)
-        // Survive Android cache eviction between launches. The existing byte budget
-        // still caps this app-private tier, and applyGrant clears it on revoke.
-        store = MicroThumbnailStore(File(context.noBackupFilesDir, "atlas-micro-v1"),
-            microThumbnailDiskBudgetBytes(total))
+        // Existing grant-correct reads are available immediately. Do not use the
+        // provisional fallback to admit writes or evict entries before refinement.
+        val microStore = MicroThumbnailStore(
+            File(context.noBackupFilesDir, "atlas-micro-v1"),
+            microThumbnailDiskBudgetBytes(0L), budgetPending = true
+        )
+        store = microStore
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            val total = runCatching { StatFs(context.filesDir.absolutePath).totalBytes }.getOrDefault(0L)
+            microStore.updateBudget(microThumbnailDiskBudgetBytes(total))
+        }
     }
 
     /**
@@ -111,7 +121,9 @@ internal object MicroThumbnails {
         val stats = ThumbnailPipeline.stats
         try {
             val started = System.nanoTime()
-            val cached = withContext(readDispatcher) { readCached(currentStore, diskKey) }
+            val cached = withContext(readDispatcher) {
+                GridFramePath.measure(GridFramePath.MICRO_READ) { readCached(currentStore, diskKey) }
+            }
             if (cached != null) {
                 stats.diskHits.incrementAndGet()
                 stats.diskHitNanos.addAndGet(System.nanoTime() - started)
@@ -128,7 +140,9 @@ internal object MicroThumbnails {
                 val signal = CancellationSignal()
                 val handle = coroutineContext[Job]?.invokeOnCompletion { if (it != null) signal.cancel() }
                 try {
-                    makeAndStore(currentResolver, currentStore, MicroThumbnailData(media, diskKey), signal)
+                    GridFramePath.measure(GridFramePath.MICRO_MAKE) {
+                        makeAndStore(currentResolver, currentStore, MicroThumbnailData(media, diskKey), signal)
+                    }
                 } finally {
                     handle?.dispose()
                 }
@@ -166,6 +180,8 @@ internal class MicroThumbnailMemory(maxBytes: Int) {
     fun get(key: String): Bitmap? = lru.get(key)
     fun put(key: String, bitmap: Bitmap) { lru.put(key, bitmap) }
     fun clear() = lru.evictAll()
+    /** Bytes held now (SPEED-TEST-4 heap peak breakdown). */
+    fun sizeBytes(): Long = lru.size().toLong()
 }
 
 /**
@@ -203,7 +219,7 @@ internal fun makeAndStore(
     } catch (e: Exception) {
         null
     } ?: return null
-    if (!store.full()) {
+    if (store.budgetReady && !store.full()) {
         val bytes = ByteArrayOutputStream(4096).use { out ->
             if (bitmap.compress(Bitmap.CompressFormat.JPEG, MICRO_JPEG_QUALITY, out)) out.toByteArray() else null
         }

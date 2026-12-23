@@ -40,13 +40,17 @@ class ViewerGpsRedactionTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val target = instrumentation.targetContext
     private val displayName = "atlas_places0_${UUID.randomUUID().toString().take(8)}.jpg"
+    private var insertedUri: Uri? = null
     private val fixtureLat = 52.0907
     private val fixtureLon = 5.1214
 
     @After fun cleanUp() {
-        // Shared fixture: remove it so MediaStore counts used by other tests stay unchanged.
-        shell("content delete --uri content://media/external/images/media " +
-            "--where \"_display_name='$displayName'\"")
+        // Delete the exact shell-owned row; content's --where parser rejects the quoted
+        // _display_name selection and silently leaves this album in the shared catalogue.
+        insertedUri?.let { uri ->
+            shell("content delete --uri $uri")
+            assertNull("MediaStore fixture must be gone after cleanup: $displayName", queryId())
+        }
     }
 
     @Test fun foreignOwnedGpsIsRedactedForAtlasWithoutAccessMediaLocation() {
@@ -135,6 +139,8 @@ class ViewerGpsRedactionTest {
             "--bind relative_path:s:Pictures/AtlasPlaces0 --bind is_pending:i:0")
         val id = queryId() ?: error("shell insert did not create $displayName; output:\n$insertOutput")
         val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+        // Record ownership before writing bytes so @After can clean up even if the write fails.
+        insertedUri = uri
         val fds = instrumentation.uiAutomation.executeShellCommandRw(
             "content write --uri $uri")
         // executeShellCommandRw returns [stdout (stderr merged), stdin].

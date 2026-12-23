@@ -267,6 +267,43 @@ class CollectionLedgerTest {
         }
     }
 
+
+    @Test
+    fun foreignV1ManifestIsAdditiveAndKeepsLocalTitle() {
+        val existing = ledger.createList("Local title", 1, uid = "album-0001")
+        val ref = ledger.add(existing.id, listOf(photo(1)), 4).refIds.single()
+        val before = ledger.counts()
+        val foreign = java.io.File("../test-fixtures/collections-v1/same-uid-title.json").readText()
+        val parsed = CollectionManifestCodec.decode(foreign)
+        val result = ledger.importManifest(parsed)
+        assertEquals(0, result.newCollections)
+        assertEquals(1, result.newRefs)
+        assertEquals(1, result.newMemberships)
+        assertEquals("Local title", ledger.collection(existing.id)!!.title)
+        assertEquals(before.memberships + 1, ledger.counts().memberships)
+        assertEquals(ManifestImportResult(0, 0, 0), ledger.importManifest(parsed))
+        assertEquals("Local title", ledger.collection(existing.id)!!.title)
+        assertTrue(ledger.refs().any { it.ref.uid == "photo-0001" && it.state == MediaRefState.MISSING })
+        assertTrue(ledger.refs().any { it.id == ref })
+    }
+
+    @Test
+    fun rejectedV1FilesLeaveLedgerUnchanged() {
+        val album = ledger.createList("Unchanged", 1)
+        ledger.add(album.id, listOf(photo(1)), 2)
+        val beforeCounts = ledger.counts()
+        val beforeExport = CollectionManifestCodec.encode(ledger.exportManifest(3))
+        for (name in listOf("future-version.json", "duplicate-ref-uid.json")) {
+            assertThrows(CollectionManifestException::class.java) {
+                val parsed = CollectionManifestCodec.decode(
+                    java.io.File("../test-fixtures/collections-v1/$name").readText())
+                ledger.importManifest(parsed)
+            }
+            assertEquals(beforeCounts, ledger.counts())
+            assertEquals(beforeExport, CollectionManifestCodec.encode(ledger.exportManifest(3)))
+        }
+    }
+
     @Test
     fun titlesAreValidatedAndUnknownAlbumsRefused() {
         assertThrows(IllegalArgumentException::class.java) { ledger.createList("  ", 1) }
@@ -295,20 +332,30 @@ class CollectionLedgerTest {
         assertEquals(100_000, counts.refs)
         assertEquals(100_000 + 1_999 * 75, counts.memberships)
 
+        // The read and resolve run in their own function so their objects can
+        // be collected. The 250k-membership manifest is not encoded here: the
+        // in-memory JSON tree plus its 46 MiB string ran the shared 512 MiB test
+        // JVM out of memory (main run 47937200199, PR #1604 run 47949021384).
+        // A streaming export at this size belongs to ORG-7; the codec's own
+        // round-trip tests cover the format.
+        val (readMillis, resolveMillis) = readAndResolveEverything(big.id, catalogue)
+        val oneStart = System.nanoTime()
+        val albumsOfOne = ledger.collectionsOf(catalogue[5_000].volumeName, catalogue[5_000].id)
+        val oneMicros = (System.nanoTime() - oneStart) / 1_000
+        println("ORG-0 ledger at ${counts.memberships} memberships: write ${writeMillis} ms, " +
+            "read 100k-member album ${readMillis} ms, resolve ${resolveMillis} ms, " +
+            "albums of one photo ${oneMicros} us (${albumsOfOne.size} albums)")
+        assertTrue(albumsOfOne.isNotEmpty())
+    }
+
+    private fun readAndResolveEverything(albumId: Long, catalogue: List<MediaRecord>): Pair<Long, Long> {
         val readStart = System.nanoTime()
-        val members = ledger.members(big.id)
+        val members = ledger.members(albumId)
         val readMillis = (System.nanoTime() - readStart) / 1_000_000
         val resolveStart = System.nanoTime()
         val shown = CollectionView.of(members, MediaRefResolver.resolve(members.map { it.stored.ref }, catalogue, FULL))
         val resolveMillis = (System.nanoTime() - resolveStart) / 1_000_000
-        val oneStart = System.nanoTime()
-        val albumsOfOne = ledger.collectionsOf(catalogue[5_000].volumeName, catalogue[5_000].id)
-        val oneMicros = (System.nanoTime() - oneStart) / 1_000
-        val manifestBytes = CollectionManifestCodec.encode(ledger.exportManifest(9)).length
-        println("ORG-0 ledger at ${counts.memberships} memberships: write ${writeMillis} ms, " +
-            "read 100k-member album ${readMillis} ms, resolve ${resolveMillis} ms, " +
-            "albums of one photo ${oneMicros} us (${albumsOfOne.size} albums), manifest ${manifestBytes / 1024} KiB")
         assertEquals(100_000, shown.records.size)
-        assertTrue(albumsOfOne.isNotEmpty())
+        return readMillis to resolveMillis
     }
 }

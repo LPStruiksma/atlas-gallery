@@ -7,19 +7,22 @@ const header = readFileSync(
   "utf8",
 );
 
-// #19 regression: do not revert Photos Sort to the anchored overflow dropdown.
-test("Photos sort opens a modal bottom choice sheet, not an anchored dropdown", () => {
-  assert.match(header, /ModalBottomSheet\s*\(/);
-  assert.doesNotMatch(header, /\bDropdownMenu\s*\(/);
-  assert.match(header, /atlas-photos-sort-sheet/);
+// #19 asked for a compact choice that is not the overflow menu. SORT-UI #1797
+// (Lukas 2026-12-10) replaced the bottom sheet with the shared order line, so
+// Pictures must use AtlasOrderLine and build no sheet of its own.
+test("Pictures sorts on the shared order line, not a sheet of its own", () => {
+  assert.match(header, /AtlasOrderLine\(/);
+  assert.doesNotMatch(header, /ModalBottomSheet\s*\(/);
+  assert.doesNotMatch(header, /fun MediaSortSheet/);
+  assert.match(header, /keyTag = "atlas-photos-sort"/);
 });
 
-// The sort pipeline and all old choice/test tags are held by existing Android
-// journeys; this narrowly protects the size/Random affordances in the UI.
-test("size choices and deterministic Random Reshuffle remain reachable", () => {
-  assert.match(header, /SortOrder\.entries\.forEach/);
-  assert.match(header, /atlas-photos-sort-/);
-  assert.match(header, /SortOrder\.RANDOM/);
-  assert.match(header, /atlas-photos-reshuffle/);
-  assert.match(header, /onShuffle\(\)/);
+// Every key stays reachable and Random still reshuffles explicitly.
+test("all five keys and the deterministic Random reshuffle remain reachable", () => {
+  for (const key of ["DATE_CREATED", "DATE_MODIFIED", "FILE_NAME", "SIZE", "RANDOM"]) {
+    assert.match(header, new RegExp("MediaSortKey\\." + key));
+  }
+  assert.match(header, /MediaSort\.standardOptions/);
+  assert.match(header, /"atlas-media-sort-" \+ it\.key/);
+  assert.match(header, /if \(sort\.key == MediaSortKey\.RANDOM\) onShuffle\(\)/);
 });

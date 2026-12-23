@@ -2,7 +2,7 @@ package nl.atlas.gallery
 
 import android.content.Context
 import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.spring
+import nl.atlas.gallery.featuredesign.AtlasMotion
 import androidx.compose.runtime.staticCompositionLocalOf
 import kotlin.math.min
 
@@ -30,8 +30,7 @@ internal const val VIEWER_DETAILS_PROJECTION_S = 0.15f
  * Critically damped (no bounce) and soft enough that a release carries the
  * finger's speed into the settle instead of starting a fixed-length tween.
  */
-internal val VIEWER_DETAILS_SPRING: AnimationSpec<Float> =
-    spring(dampingRatio = 1f, stiffness = 500f)
+internal val VIEWER_DETAILS_SPRING: AnimationSpec<Float> = AtlasMotion.elastic()
 
 internal fun viewerDetailsPanelPx(viewerHeightPx: Float): Float =
     if (viewerHeightPx.isFinite() && viewerHeightPx > 0f)

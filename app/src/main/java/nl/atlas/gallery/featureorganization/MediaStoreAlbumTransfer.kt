@@ -26,7 +26,7 @@ import kotlinx.coroutines.withContext
  */
 object MediaStoreAlbumTransfer {
     /** MediaStore's "external" is the primary volume; inserts need a concrete name. */
-    private fun concreteVolume(volume: String): String =
+    internal fun concreteVolume(volume: String): String =
         if (volume == MediaStore.VOLUME_EXTERNAL) MediaStore.VOLUME_EXTERNAL_PRIMARY else volume
 
     /** Display names already in the target folder that ATLAS can see. */

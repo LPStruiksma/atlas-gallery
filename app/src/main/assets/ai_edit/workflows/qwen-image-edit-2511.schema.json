@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "id": "qwen-image-edit-2511",
+  "display_name": "Qwen Image Edit 2511",
+  "workflow_asset": "qwen-image-edit-2511.json",
+  "license": "Apache-2.0",
+  "source": "https://docs.comfy.org/tutorials/image/qwen/qwen-image-edit-2511",
+  "verified_on": "2026-12-13",
+  "required_models": [
+    "ComfyUI/models/diffusion_models/qwen_image_edit_2511_bf16.safetensors",
+    "ComfyUI/models/text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors",
+    "ComfyUI/models/vae/qwen_image_vae.safetensors"
+  ],
+  "options": {
+    "steps": {
+      "type": "integer",
+      "label": "Steps",
+      "placeholder": "{{steps}}",
+      "min": 1,
+      "max": 50,
+      "default": 20
+    },
+    "guidance": {
+      "type": "decimal",
+      "label": "Guidance (CFG)",
+      "placeholder": "{{guidance}}",
+      "min": 0.5,
+      "max": 20.0,
+      "default": 2.5
+    },
+    "size": {
+      "type": "choices",
+      "label": "Max input size",
+      "values": ["original", "1024", "1328"],
+      "default": "original"
+    }
+  }
+}
