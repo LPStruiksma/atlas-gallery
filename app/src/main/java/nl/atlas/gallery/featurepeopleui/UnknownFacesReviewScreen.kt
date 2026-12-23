@@ -18,8 +18,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import nl.atlas.gallery.featuredesign.AtlasSelectionSphere
+import nl.atlas.gallery.featuredesign.AtlasSpace
 import nl.atlas.gallery.featuredesign.AtlasTaskPage
-import nl.atlas.gallery.featuredesign.atlasEditorialColors
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -561,60 +561,58 @@ internal fun UnknownGroupFacesPage(
     preview: @Composable (NativeFaceObservationId) -> Unit,
     onBack: () -> Unit
 ) {
-    val c = atlasEditorialColors()
-    var selected by rememberSaveable(group) { mutableIntStateOf(0) }
+    val c = MaterialTheme.colorScheme
+    var selected by remember(group) { mutableIntStateOf(0) }
     val index = selected.coerceIn(0, group.members.lastIndex)
     // At large font sizes the hero gives room to the text; the grid still scrolls.
     val heroHeight = if (LocalDensity.current.fontScale >= 1.5f) 120.dp else 188.dp
-    run {
-        AtlasTaskPage(
-            title = "Faces",
-            sub = if (group.members.size == 1) "1 face in this group"
-                else "${group.members.size} faces in this group",
-            onBack = onBack,
-            backTag = "atlas-all-faces-back",
-            modifier = Modifier.testTag("atlas-all-faces-page"),
-            bottomBar = {
-                Button(onClick = onBack, shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = c.brandFill, contentColor = c.onBrand),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                        .testTag("atlas-all-faces-name")) {
-                    Text("Who is this?")
+    AtlasTaskPage(
+        title = "Faces",
+        sub = if (group.members.size == 1) "1 face in this group"
+            else "${group.members.size} faces in this group",
+        onBack = onBack,
+        backTag = "atlas-all-faces-back",
+        modifier = Modifier.testTag("atlas-all-faces-page"),
+        bottomBar = {
+            Button(onClick = onBack, shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(c.primaryContainer, c.onPrimaryContainer),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    .testTag("atlas-all-faces-name")) {
+                Text("Who is this?")
+            }
+        }
+    ) {
+        LazyVerticalGrid(columns = GridCells.Adaptive(72.dp),
+            contentPadding = PaddingValues(horizontal = AtlasSpace.Gutter, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxSize().testTag("atlas-all-faces-grid")) {
+            // The hero and its caption scroll with the grid, so a short (landscape)
+            // viewport always leaves every face reachable.
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column {
+                    Box(Modifier.fillMaxWidth().height(heroHeight)
+                        .clip(RoundedCornerShape(8.dp)).testTag("atlas-all-faces-hero"),
+                        contentAlignment = Alignment.Center) {
+                        preview(group.members[index])
+                    }
+                    Text("Face ${index + 1} of ${group.members.size}", color = c.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 6.dp, bottom = 4.dp))
                 }
             }
-        ) {
-            LazyVerticalGrid(columns = GridCells.Adaptive(72.dp),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxSize().testTag("atlas-all-faces-grid")) {
-                // The hero and its caption scroll with the grid, so a short (landscape)
-                // viewport always leaves every face reachable.
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Column {
-                        Box(Modifier.fillMaxWidth().height(heroHeight)
-                            .clip(RoundedCornerShape(8.dp)).testTag("atlas-all-faces-hero"),
-                            contentAlignment = Alignment.Center) {
-                            preview(group.members[index])
-                        }
-                        Text("Face ${index + 1} of ${group.members.size}", color = c.inkSecondary,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(top = 6.dp, bottom = 4.dp))
-                    }
-                }
-                gridItemsIndexed(group.members) { i, face ->
-                    val on = i == index
-                    Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(6.dp))
-                        .then(if (on) Modifier.border(2.dp, c.brandFill, RoundedCornerShape(6.dp)) else Modifier)
-                        .clickable(role = Role.Button,
-                            onClickLabel = "Show face ${i + 1} of ${group.members.size}") { selected = i }
-                        .semantics { contentDescription = "Face ${i + 1} of ${group.members.size}" }
-                        .testTag("atlas-all-faces-tile-$i"),
-                        contentAlignment = Alignment.Center) {
-                        preview(face)
-                        if (on) Box(Modifier.align(Alignment.TopStart).padding(4.dp)) {
-                            AtlasSelectionSphere(size = 20.dp)
-                        }
+            gridItemsIndexed(group.members) { i, face ->
+                val on = i == index
+                Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(6.dp))
+                    .then(if (on) Modifier.border(2.dp, c.primaryContainer, RoundedCornerShape(6.dp)) else Modifier)
+                    .clickable(role = Role.Button,
+                        onClickLabel = "Show face ${i + 1} of ${group.members.size}") { selected = i }
+                    .semantics { contentDescription = "Face ${i + 1} of ${group.members.size}" }
+                    .testTag("atlas-all-faces-tile-$i"),
+                    contentAlignment = Alignment.Center) {
+                    preview(face)
+                    if (on) Box(Modifier.align(Alignment.TopStart).padding(4.dp)) {
+                        AtlasSelectionSphere(size = 20.dp)
                     }
                 }
             }
