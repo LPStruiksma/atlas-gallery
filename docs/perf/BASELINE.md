@@ -40,8 +40,8 @@ Heap samples taken around the timed steps update the observed process high-water
 | A7 Return from viewer | Viewer close → next Compose frame | Proxy wired |
 | A8 Memory / stability | Duration of on-demand Java heap sample | Sampling proxy wired |
 | A9 Open People | People-tab selection → next Compose frame | Wired |
-| A10 Open person / scroll | Reviewed-person entry → next Compose frame; person-grid frame intervals | Wired |
-| A11 Search | Search-tab selection → next Compose frame | Wired |
+| A10 Open person / scroll | Person-page entry from anywhere (#1020) → next Compose frame; person-grid frame intervals | Wired |
+| A11 Search | Search entry, by its tab or "Whole library" (#1020) → next Compose frame | Wired |
 | A12–A22 | Fixed keys and Settings rows only; no source hooks | Explicit follow-up |
 
 Every wired action records milliseconds under `action_aN_ms`. Only measurements actually seen in a running process have samples. The A3/A4 split is assigned when samples are forwarded, using the first completed viewer-preview sample after an open as A3. Sampling may miss interrupted gestures or image loads; it does not manufacture completions.

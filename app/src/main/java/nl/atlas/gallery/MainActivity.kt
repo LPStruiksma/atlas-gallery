@@ -2022,7 +2022,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val collectionsScrollStates = rememberCollectionsScrollStates()
     // Only monotonic start ticks are retained, never query text or identities.
     var peopleTabStartNs by remember { mutableLongStateOf(0L) }
-    var searchTabStartNs by remember { mutableLongStateOf(0L) }
     var statusOpen by navFlags.statusOpen
     var settingsOpen by navFlags.settingsOpen
     var gesturesOpen by rememberSaveable { mutableStateOf(false) }
@@ -2625,7 +2624,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // In-memory per-roster state intentionally does not survive process death.
     var personFilter by navFlags.personFilter
     NavRosterReset(vm, peopleGeneration)
-    var personEntryStartNs by remember { mutableLongStateOf(0L) }
     var personBwFolderOnly by remember(peopleGeneration) { mutableStateOf(false) }
     // These are immutable gallery generations, NOT value-equal collections.
     // A newly refreshed but equal-content list must replace its predecessor
@@ -2712,7 +2710,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         viewerUri != null -> UsageScreen.D2
         storiesOpen -> UsageScreen.D15
         photoDnaOpen -> UsageScreen.D18
-        personFilter != null -> UsageScreen.D8
+        navigation.state.personKey != null -> UsageScreen.D8
         else -> when (tab) {
             1 -> UsageScreen.D5
             2 -> UsageScreen.D6
@@ -2740,28 +2738,16 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         usageLifecycle.lifecycle.addObserver(observer)
         onDispose { usageLifecycle.lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(tab, peopleTabStartNs, searchTabStartNs, settingsOpen, viewerUri) {
-        if (!settingsOpen && viewerUri == null) {
-            val started = when (tab) {
-                2 -> peopleTabStartNs
-                3 -> searchTabStartNs
-                else -> 0L
-            }
-            if (started > 0L) {
-                withFrameNanos { }
-                PerformanceSession.recordActionElapsedNs(if (tab == 2) 9 else 11, started)
-                if (tab == 2) peopleTabStartNs = 0L else searchTabStartNs = 0L
-            }
-        }
-    }
-    LaunchedEffect(personFilter, personEntryStartNs, viewerUri) {
-        val started = personEntryStartNs
-        if (personFilter != null && viewerUri == null && started > 0L) {
+    LaunchedEffect(tab, peopleTabStartNs, settingsOpen, viewerUri) {
+        val started = peopleTabStartNs
+        if (!settingsOpen && viewerUri == null && tab == 2 && started > 0L) {
             withFrameNanos { }
-            PerformanceSession.recordActionElapsedNs(10, started)
-            personEntryStartNs = 0L
+            PerformanceSession.recordActionElapsedNs(9, started)
+            peopleTabStartNs = 0L
         }
     }
+    ObservePageEntries(vm.pageEntries, person = navigation.state.personKey,
+        searching = tab == 3 && navigation.state.personKey == null, covered = settingsOpen || viewerUri != null)
     LaunchedEffect(viewerUri, viewerReturnStartNs) {
         val started = viewerReturnStartNs
         if (viewerUri == null && started > 0L && grants.hasAny) {
@@ -5305,6 +5291,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // the viewer it was tapped in, so Back returns to that photo.
     val detailsPhotoPeople = remember(discoveryHost) {
         viewerPhotoPeople(discoveryHost, { latestSearchGrant.value }) { person ->
+            vm.pageEntries.personStartNs = android.os.SystemClock.elapsedRealtimeNanos()
             openDetailsLayer(DetailsLayer.Person(
                 NativePersonAlbumRequest(person.person, person.name)))
         }
@@ -5398,6 +5385,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     .testTag("atlas-details-layer-person")) {
                     val gridState = rememberLazyGridState()
                     ObserveGridScrollFrames(gridState, UsageAction.A10)
+                    ObservePageEntries(vm.pageEntries, layer.request.opening, searching = false, covered = false)
                     NativePersonAlbumRoute(
                         host = discoveryHost,
                         galleryGrant = searchGrant,
@@ -6249,7 +6237,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     val entryNs = android.os.SystemClock.elapsedRealtimeNanos()
                     UsageRecorder.count(UsageAction.A15)
                     if (destination == AtlasDestination.PEOPLE) peopleTabStartNs = entryNs
-                    if (destination == AtlasDestination.SEARCH) searchTabStartNs = entryNs
                     // HABIT-1: re-tapping Pictures keeps an album open and moves the
                     // active grid to its first item; other destinations still navigate.
                     // The selected place decides (slabTab): a Collections album also
@@ -7367,7 +7354,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                                     it.personId == row.personId
                                                 } == true, refuse)) {
                                         personBwFolderOnly = false
-                                        personEntryStartNs = android.os.SystemClock.elapsedRealtimeNanos()
                                         personFilter = row.personId
                                     }
                                 })
@@ -7667,7 +7653,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             // Reuse the existing Person album, B&W folder filter,
                             // original media ordering and filmstrip viewer.
                             personBwFolderOnly = false
-                            personEntryStartNs = android.os.SystemClock.elapsedRealtimeNanos()
                             personFilter = selectedPerson
                         }
                         if (searchActive) sceneHost.Panel(
@@ -7925,7 +7910,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     discoveryHost.discoveryOptedIn(), discovery.status),
                                 onOpenProfile = { id ->
                                     personBwFolderOnly = false
-                                    personEntryStartNs = android.os.SystemClock.elapsedRealtimeNanos()
                                     personFilter = id
                                 },
                                 // The host's own single-use face epoch, never the gallery

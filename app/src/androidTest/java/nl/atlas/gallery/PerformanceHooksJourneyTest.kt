@@ -23,8 +23,8 @@ import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 
 /**
- * #1018, owner report: Performance rows said "No data yet" after their actions
- * had been done. Each photo grid is dragged in the REAL MainActivity and must
+ * #1018, #1020, owner report: Performance rows said "No data yet" after their
+ * actions had been done. Each photo grid is dragged in the REAL MainActivity and must
  * add samples to the aggregates the Performance page reads; nothing here calls
  * a record function itself. A person's page is dragged in
  * [PersonPageSelectionJourney], which already builds a scanned person.
@@ -71,7 +71,9 @@ class PerformanceHooksJourneyTest {
         compose.assertGridDragIsCounted(TIMELINE, "an album")
 
         // Search results.
+        freshPerformanceSamples()
         compose.tap(hasTestTag("atlas-nav-search")) { compose.exists(hasTestTag("atlas-search-field")) }
+        compose.assertEntryIsCounted("action_a11_ms", "the Search tab")
         compose.typeText(hasTestTag("atlas-search-field"), FOLDER, KeyboardAfter.Hidden)
         compose.waitForNode(hasTestTag(PLAIN))
         compose.waitForNode(FIRST_RESULT)
@@ -99,6 +101,14 @@ class PerformanceHooksJourneyTest {
                 ?.startsWith("atlas-grid-media-") == true
         }
     }
+}
+
+/** #1020: the page just opened added one sample to [metric]. Call after [freshPerformanceSamples] and the tap. */
+internal fun ComposeTestRule.assertEntryIsCounted(metric: String, what: String) {
+    awaitThat("a $metric sample for opening $what", 10_000L) {
+        PerformanceSession.aggregate.snapshot(metric).count > 0
+    }
+    assertEquals("$what is one entry", 1, PerformanceSession.aggregate.snapshot(metric).count)
 }
 
 /** An empty aggregate, as a new app version starts with: rings that are full cannot show a new sample. */

@@ -515,6 +515,8 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     internal var navRestoreChecked = false
     /** A6 (#1018): the publication whose first frame is still to be measured. */
     internal val publicationFrames = PublicationFrameTimer()
+    /** A10/A11 (#1020): when the person page or Search now opening was tapped. */
+    internal val pageEntries = PageEntryTimer()
     /** FLOW-7A (#1592): told just before a write changes the shown page, while it is still drawn. */
     internal var onNavWillMove: (() -> Unit)? = null
     private var navMoveNoted = false
@@ -533,6 +535,8 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         val to = change(from)
         if (to == from) return
         if (to.page(true) != from.page(true) || to.level != from.level) noteNavMove()
+        pageEntries.moved(from, to, fromSlab = navHow.value == NavCommit.RESET,
+            nowNs = android.os.SystemClock.elapsedRealtimeNanos())
         navDraft.value = to
     }
     /** Ends one event's batch of writes: the stack takes what it shows. */

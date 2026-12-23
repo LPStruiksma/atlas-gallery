@@ -106,3 +106,52 @@ internal class PublicationFrameTimer {
         return true
     }
 }
+
+/**
+ * A10 (open a person) and A11 (open Search), #1020: the tap that opened the page
+ * to the page's first frame. Drawn anywhere: [person] is the shown person page's
+ * [NavPageState.personKey] or [searching] whether Search is the page shown;
+ * neither while [covered] by the viewer or Settings.
+ */
+@Composable
+internal fun ObservePageEntries(entries: PageEntryTimer, person: Any?, searching: Boolean, covered: Boolean) {
+    LaunchedEffect(entries, person, searching, covered) {
+        if (covered) return@LaunchedEffect
+        val personStarted = if (person != null) entries.personStartNs else null
+        val searchStarted = if (searching) entries.searchStartNs else null
+        if (personStarted == null && searchStarted == null) return@LaunchedEffect
+        withFrameNanos { }
+        if (personStarted != null) {
+            entries.personStartNs = null
+            PerformanceSession.recordActionElapsedNs(10, personStarted)
+        }
+        if (searchStarted != null) {
+            entries.searchStartNs = null
+            PerformanceSession.recordActionElapsedNs(11, searchStarted)
+        }
+    }
+}
+
+/**
+ * When the page now opening was asked for. #1020: three of about twenty places
+ * that open a person or Search started a timer by hand, so the others never
+ * counted. Every one of them edits the one page stack, so [moved] sees them all
+ * ([GalleryViewModel.editNav]). Back pops the stack and starts nothing.
+ * Main thread; times only, never who was opened.
+ */
+internal class PageEntryTimer {
+    var personStartNs: Long? = null
+    var searchStartNs: Long? = null
+
+    /** One write of an event moved the shown page. [fromSlab]: the tap was on a bottom tab. */
+    fun moved(from: NavPageState, to: NavPageState, fromSlab: Boolean, nowNs: Long) {
+        if (to.personKey == null) personStartNs = null
+        else if (to.personKey != from.personKey) personStartNs = nowNs
+        if (to.tab != 3) searchStartNs = null
+        // A person opened from Search keeps its tab: only the Search tab itself leads back as an entry.
+        else if (from.tab != 3 || (fromSlab && from.personKey != null && to.personKey == null)) searchStartNs = nowNs
+    }
+}
+
+/** Which person's page this entry shows; a rename or a merge keeps the same opening. */
+internal val NavPageState.personKey: Any? get() = personFilter ?: nativePersonAlbum?.opening

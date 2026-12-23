@@ -243,9 +243,12 @@ abstract class PersonPageSelectionJourney(
         val tile = hasTestTag("atlas-native-person-album") and
             hasContentDescription(NAME, substring = true)
         compose.waitForNode(tile, WAIT_MS)
+        freshPerformanceSamples()
         compose.tap(tile, timeoutMs = WAIT_MS) {
             compose.exists(hasTestTag("atlas-person-page"), useUnmergedTree = true)
         }
+        // #1020: opening a discovered person counts for the Performance page's person row.
+        compose.assertEntryIsCounted("action_a10_ms", "a person's page")
         val ids = specs.keys.sorted()
         compose.awaitThat("the person page shows fixture photos", WAIT_MS) {
             ids.count { compose.exists(hasTestTag("atlas-timeline-media-$it"), useUnmergedTree = true) } >= 2
