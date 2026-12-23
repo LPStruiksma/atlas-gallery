@@ -34,6 +34,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import nl.atlas.gallery.testkit.KeyboardRule
 import nl.atlas.gallery.testkit.advanceVirtualTime
+import nl.atlas.gallery.testkit.awaitInputBuffer
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.awaitWindowSettled
 import nl.atlas.gallery.testkit.exists
@@ -335,11 +336,7 @@ class ViewerVideoControls580JourneyTest {
                 }
                 error("the synthetic clip never reached its end")
             }
-            fun input(): Int {
-                var index = encoder.dequeueInputBuffer(100_000L)
-                while (index < 0) { drain(false); index = encoder.dequeueInputBuffer(100_000L) }
-                return index
-            }
+            fun input() = encoder.awaitInputBuffer("the test clip") { drain(false) }
             try {
                 encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                 encoder.start(); started = true
