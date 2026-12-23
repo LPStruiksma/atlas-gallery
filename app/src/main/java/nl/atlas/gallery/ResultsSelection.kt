@@ -3,23 +3,31 @@ package nl.atlas.gallery
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -211,9 +219,16 @@ internal fun Modifier.resultTile(selection: ResultsSelection?, media: MediaRecor
     }
 }
 
-/** What the action pill covers at the bottom of a page drawn outside the app's scaffold. */
+/**
+ * What the action pill covers at the bottom of a page drawn outside the app's scaffold: as high as it
+ * stands there, which grows with large text and with the line that says how many Share takes.
+ */
+@Composable
 internal fun selectionPillRoom(selection: ResultsSelection?): Dp =
-    if (selection?.selecting == true) AtlasTabPillHeight + 16.dp else 0.dp
+    if (selection?.selecting == true) maxOf(LocalPillRoom.current, AtlasTabPillHeight + 16.dp) else 0.dp
+
+/** The measured height of the pill of [ResultsSelectionLayer], without the navigation bar under it. */
+private val LocalPillRoom = compositionLocalOf { 0.dp }
 
 /**
  * Search by face and Find similar take the place of the app's scaffold: this puts the scaffold's
@@ -226,14 +241,18 @@ internal fun ResultsSelectionLayer(
     /** The scaffold's other lines under [messages]: a running batch, an Undo. */
     lines: @Composable () -> Unit, pill: @Composable () -> Unit, content: @Composable () -> Unit
 ) = Box(Modifier.fillMaxSize()) {
-    content()
+    var pillHeight by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val underPill = WindowInsets.navigationBars.getBottom(density)
+    CompositionLocalProvider(LocalPillRoom provides with(density) { (pillHeight - underPill).coerceAtLeast(0).toDp() },
+        content = content)
     Column(Modifier.align(Alignment.BottomCenter)) {
         // Without the pill the line clears the page's own Back button.
         Column(if (selecting) Modifier else Modifier.navigationBarsPadding().padding(bottom = 48.dp)) {
             SelectionResultSnackbarHost(messages, onRetryLocation = onRetryLocation)
             lines()
         }
-        if (selecting) pill()
+        if (selecting) Box(Modifier.onSizeChanged { pillHeight = it.height }) { pill() }
     }
 }
 

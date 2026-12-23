@@ -1,10 +1,13 @@
 package nl.atlas.gallery
 
 import android.app.Activity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.lifecycle.ViewModelProvider
 import nl.atlas.gallery.featuresearch.visual.FindSimilarSession
 import nl.atlas.gallery.testkit.AppDriver
@@ -41,8 +44,8 @@ class LargeBatchOnResultsJvmTest {
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(library).around(people).around(compose)
 
-    /** The matches of photo 1 in Harbour, all chosen but the first three. */
-    private fun chooseAllButThree() {
+    /** The matches of photo 1 in Harbour, all chosen. */
+    private fun chooseAll(look: AppDriver.Look = AppDriver.Look.LIGHT) {
         app.waitFor("Pictures") { app.photos().isNotEmpty() }
         app.waitFor("People follows the library") { people.ready }
         compose.runOnUiThread {
@@ -63,11 +66,17 @@ class LargeBatchOnResultsJvmTest {
         app.tap("atlas-search-inside-photo-0")
         app.tap("atlas-search-inside-find")
         app.waitFor("the matches") { app.exists("${RESULT}0") }
+        app.recreate(look::apply)
         app.awaitStill(GRID)
+        app.waitFor("the first of them") { app.exists("${RESULT}0") }
         app.hold(app.node("${RESULT}0"))
         app.awaitSelection("1 selected")
         app.tap("atlas-selection-all")
         app.awaitSelection("${batch(SIZE - 1)} selected")
+    }
+
+    private fun chooseAllButThree() {
+        chooseAll()
         for (tile in 0..2) app.node("$RESULT$tile").performClick()
         app.awaitSelection("${batch(CHOSEN)} selected")
     }
@@ -110,6 +119,19 @@ class LargeBatchOnResultsJvmTest {
         app.awaitSelection("${batch(CHOSEN - 2)} selected")
         assertEquals("the three stay out of it", 3, app.tiles(RESULT).size - app.chosen(RESULT).size)
         assertTrue("still the matches", app.exists(GRID))
+    }
+
+    /** Large text makes the pill higher, and the line about Share stands above it: the page makes room for both. */
+    @Test fun theLastMatchesScrollClearOfWhatStandsAtTheBottom() {
+        chooseAll(AppDriver.Look.FONT200)
+        app.waitFor("why Share waits") { app.exists("atlas-selection-share-limit") }
+        app.node(GRID).performScrollToIndex(SIZE - 1)
+        app.node(GRID).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 10_000f) }
+        app.awaitStill(GRID)
+        app.frame("select-1187-last-row-inside-font200")
+        val last = app.node("$RESULT${SIZE - 2}").fetchSemanticsNode().boundsInRoot
+        val line = app.node("atlas-selection-share-limit").fetchSemanticsNode().boundsInRoot
+        assertTrue("the last match ends at ${last.bottom}, the line starts at ${line.top}", last.bottom <= line.top)
     }
 
     private companion object {
