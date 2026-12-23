@@ -408,7 +408,11 @@ internal class FrameBudgetJourneys(
     // ---- Screens -------------------------------------------------------------------------------
 
     /** Pictures with its grid on screen, from wherever the app is (Settings, the viewer). */
-    private suspend fun showPictures(act: Activity): Node {
+    internal suspend fun showPictures(act: Activity): Node {
+        // #2237: Pictures and its nav pill are mounted under a settled photo, for the way back,
+        // and the screen tree still lists them there. Close the photo first: a tap on the pill
+        // would land on the viewer's own controls.
+        closeViewer(act)
         // HABIT-1 (#1825): tapping Pictures while it is showing now scrolls the
         // grid back to the top with an animation, and a tile tapped while that
         // scroll runs only stops it (the viewer never opens). Already on the
@@ -517,10 +521,13 @@ internal class FrameBudgetJourneys(
 
     /** Back until neither the viewer nor its details are on screen. */
     private suspend fun closeViewer(act: Activity) {
+        val details = setOf(TAG_DETAILS, TAG_DETAILS_DRAG)
         repeat(4) {
-            if (nodeOf(setOf(TAG_PAGER, TAG_DETAILS, TAG_DETAILS_DRAG)) == null) return
+            val top = if (nodeOf(details) != null) details else setOf(TAG_PAGER)
+            if (nodeOf(top) == null) return
             (act as ComponentActivity).onBackPressedDispatcher.onBackPressed()
-            delay(400L)
+            // One Back per layer: a second one while the photo is still closing would leave Atlas.
+            awaitGone(top, CLOSE_TIMEOUT_MS)
         }
     }
 
@@ -535,7 +542,7 @@ internal class FrameBudgetJourneys(
 
     // ---- Semantics (the screens' test tags) ----------------------------------------------------
 
-    private class Node(val root: View, val tag: String, val bounds: Rect)
+    internal class Node(val root: View, val tag: String, val bounds: Rect)
 
     /** Every tagged node in every Atlas window (menus are their own windows). Main thread. */
     private fun nodes(): List<Node> {
@@ -837,6 +844,7 @@ internal class FrameBudgetJourneys(
 
         private const val SETTLE_MS = 400L
         private const val SETTLE_TIMEOUT_MS = 10_000L
+        private const val CLOSE_TIMEOUT_MS = 3_000L
         private const val POLL_MS = 50L
         /** LIFE-2: wait up to 10 min for the owner to return to Atlas for on-screen steps. */
         internal const val DEFAULT_FOREGROUND_WAIT_MS = 600_000L
