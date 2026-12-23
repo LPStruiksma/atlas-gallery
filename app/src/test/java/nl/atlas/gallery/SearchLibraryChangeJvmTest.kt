@@ -443,7 +443,8 @@ class SearchLibraryChangeJvmTest {
             app.waitFor("$what: ${left.size} results") { check(); app.tiles(tile).size == left.size }
             repeat(20) { app.frames(1); check() }
             assertEquals(what, left, shownBy(tile))
-            assertTrue("$what: $order", app.exists(hasContentDescription(order)))
+            // The line rests until the photos of a batch are read back and the selection ends (#1196).
+            app.waitFor("$what: $order") { app.exists(hasContentDescription(order)) }
         }
         app.hold(app.node("${tile}1"))
         app.awaitSelection("1 selected")

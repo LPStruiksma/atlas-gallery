@@ -223,14 +223,15 @@ internal fun selectionPillRoom(selection: ResultsSelection?): Dp =
 @Composable
 internal fun ResultsSelectionLayer(
     selecting: Boolean, messages: SelectionResultMessages, onRetryLocation: () -> Unit,
-    undo: @Composable () -> Unit, pill: @Composable () -> Unit, content: @Composable () -> Unit
+    /** The scaffold's other lines under [messages]: a running batch, an Undo. */
+    lines: @Composable () -> Unit, pill: @Composable () -> Unit, content: @Composable () -> Unit
 ) = Box(Modifier.fillMaxSize()) {
     content()
     Column(Modifier.align(Alignment.BottomCenter)) {
         // Without the pill the line clears the page's own Back button.
         Column(if (selecting) Modifier else Modifier.navigationBarsPadding().padding(bottom = 48.dp)) {
             SelectionResultSnackbarHost(messages, onRetryLocation = onRetryLocation)
-            undo()
+            lines()
         }
         if (selecting) pill()
     }

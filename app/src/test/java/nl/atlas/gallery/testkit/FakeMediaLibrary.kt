@@ -5,6 +5,7 @@ import android.app.Application
 import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ContentProvider
+import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Intent
@@ -14,6 +15,7 @@ import android.database.MatrixCursor
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.Environment
 import android.os.Looper
 import android.os.ParcelFileDescriptor
@@ -241,7 +243,18 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
         }
 
         override fun query(uri: Uri, projection: Array<String>?, selection: String?,
-            selectionArgs: Array<String>?, sortOrder: String?): Cursor {
+            selectionArgs: Array<String>?, sortOrder: String?): Cursor =
+            rows(uri, projection, selection, selectionArgs, withTrash = false)
+
+        /** #1196: a batch reads its own rows before and after a change, those in the trash too. */
+        override fun query(uri: Uri, projection: Array<String>?, queryArgs: Bundle?, signal: CancellationSignal?): Cursor? =
+            if (queryArgs?.getInt(MediaStore.QUERY_ARG_MATCH_TRASHED) != MediaStore.MATCH_INCLUDE)
+                super.query(uri, projection, queryArgs, signal)
+            else rows(uri, projection, queryArgs.getString(ContentResolver.QUERY_ARG_SQL_SELECTION),
+                queryArgs.getStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS), withTrash = true)
+
+        private fun rows(uri: Uri, projection: Array<String>?, selection: String?,
+            selectionArgs: Array<String>?, withTrash: Boolean): Cursor {
             val columns = projection ?: arrayOf(MediaStore.MediaColumns._ID)
             val cursor = MatrixCursor(columns)
             if ("images" !in uri.pathSegments && "file" !in uri.pathSegments) return cursor
@@ -253,7 +266,7 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
             val only = uri.lastPathSegment?.toLongOrNull()
             for (row in library.rows) {
                 // As MediaStore: what is in the trash is not there unless it is asked for by name.
-                if (only != null && only != row.id || row.modified <= since || row.trashed ||
+                if (only != null && only != row.id || row.modified <= since || row.trashed && !withTrash ||
                     folder != null && folder != row.folder) continue
                 cursor.addRow(columns.map { column -> value(column, row) })
             }
@@ -278,6 +291,7 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
             MediaStore.MediaColumns.IS_TRASHED -> if (row.trashed) 1 else 0
             MediaStore.MediaColumns.IS_PENDING -> 0
             MediaStore.MediaColumns.MIME_TYPE -> "image/png"
+            MediaStore.Files.FileColumns.MEDIA_TYPE -> MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE
             else -> null
         }
 

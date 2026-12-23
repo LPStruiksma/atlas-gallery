@@ -187,11 +187,17 @@ internal class AppDriver(private val compose: AndroidComposeTestRule<ActivitySce
             else send.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
     }
 
-    /** Android's own dialog, which the app opened last, closes with [result]. */
+    private var answered: Any? = null
+
+    /** Android's own dialog closes with [result], once the app has opened one that is not answered yet. */
     fun answerDialog(result: Int) {
+        waitFor("a dialog of Android") {
+            shadowOf(compose.activity).lastIntentSenderRequest.let { it != null && it !== answered }
+        }
         compose.runOnUiThread {
             val activity = shadowOf(compose.activity)
-            val asked = checkNotNull(activity.lastIntentSenderRequest) { "no dialog of Android was opened" }
+            val asked = checkNotNull(activity.lastIntentSenderRequest)
+            answered = asked
             activity.callOnActivityResult(asked.requestCode, result, null)
         }
         compose.waitForIdle()
