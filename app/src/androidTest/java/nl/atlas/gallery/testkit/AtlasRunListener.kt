@@ -35,6 +35,9 @@ const val DIAG_LOG_TAG = "ATLAS_DIAG"
  *   different is logged as one `ATLAS_BASELINE drift <what> left by <previous test>`
  *   line and put back: the keyboard is hidden (Back), a non-ATLAS app on top
  *   gets Back, settings and display size are restored.
+ * - When the app that was on top at the start is gone and the home screen shows
+ *   instead, Back cannot bring it back. The home screen becomes the baseline
+ *   and that is logged once (#2187: the wait repeated before 250 tests, 14 min).
  * - For each failing test it logs one `ATLAS_DIAG <test> <describeDevice()>` line.
  * - At the end it logs how often each test class left drift behind.
  *
@@ -88,13 +91,20 @@ class AtlasRunListener : RunListener() {
             val owner = previousTest.substringBefore('#')
             driftByClass[owner] = (driftByClass[owner] ?: 0) + 1
         }
-        val drift = settleAndCompare(base, if (first.anrDialog) DeviceBaseline.now() else first)
+        var drift = settleAndCompare(base, if (first.anrDialog) DeviceBaseline.now() else first)
         if (drift.isNotEmpty()) {
             Log.w(BASELINE_LOG_TAG, "drift ${drift.joinToString(", ") { it.what }} " +
                 "left by $previousTest")
             val owner = previousTest.substringBefore('#')
             driftByClass[owner] = (driftByClass[owner] ?: 0) + 1
-            restore(base, drift)
+            val target = base.withHomeIfTopAppIsGone(drift)
+            if (target != base) {
+                baseline = target
+                drift = drift.filter { it.kind != DriftKind.TopApp }
+                Log.w(BASELINE_LOG_TAG, "baseline top app ${base.topPackage} is gone; " +
+                    "from here the baseline is the home screen ${target.topPackage}")
+            }
+            if (drift.isNotEmpty()) restore(target, drift)
         }
     }
 
@@ -321,7 +331,8 @@ internal fun contextualFallback(before: WindowSnapshot, input: String, after: Wi
 
 internal enum class DriftKind { Keyboard, Display, Animator, Night, TopApp }
 
-internal data class Drift(val kind: DriftKind, val what: String)
+/** [topPackage] is the app on top now, for [DriftKind.TopApp] only. */
+internal data class Drift(val kind: DriftKind, val what: String, val topPackage: String? = null)
 
 /** Display size, density and rotation as the system reports them now. */
 internal data class DisplayState(val width: Int, val height: Int, val densityDpi: Int, val rotation: Int) {
@@ -341,11 +352,14 @@ internal data class DeviceBaseline(
     val nightMode: Int,
     val topPackage: String?,
     /** A system "isn't responding" dialog has focus. Answered, never compared. */
-    val anrDialog: Boolean = false
+    val anrDialog: Boolean = false,
+    /** The launcher's package, read once for the baseline of a run. */
+    val homePackage: String? = null
 ) {
     fun describe() = "keyboard ${keyboard.name.lowercase()}, display $display " +
         "(override size ${sizeOverride ?: "none"}, density ${densityOverride ?: "none"}), " +
-        "animator scale ${animatorScale ?: "default"}, night ${nightMode}, top ${topPackage ?: "?"}"
+        "animator scale ${animatorScale ?: "default"}, night ${nightMode}, top ${topPackage ?: "?"}, " +
+        "home ${homePackage ?: "?"}"
 
     /** What [now] has that differs from this baseline. The keyboard baseline is always hidden. */
     fun compare(now: DeviceBaseline): List<Drift> = buildList {
@@ -361,9 +375,15 @@ internal data class DeviceBaseline(
             add(Drift(DriftKind.Night, "night mode ${now.nightMode} (baseline $nightMode)"))
         }
         if (topPackage != null && now.topPackage != null && now.topPackage != topPackage) {
-            add(Drift(DriftKind.TopApp, "top app ${now.topPackage} (baseline $topPackage)"))
+            add(Drift(DriftKind.TopApp, "top app ${now.topPackage} (baseline $topPackage)", now.topPackage))
         }
     }
+
+    /** This baseline, with the home screen on top when [drift] shows it replaced the baseline app. */
+    fun withHomeIfTopAppIsGone(drift: List<Drift>): DeviceBaseline =
+        if (homePackage != null && drift.any { it.kind == DriftKind.TopApp && it.topPackage == homePackage }) {
+            copy(topPackage = homePackage)
+        } else this
 
     companion object {
         private val context: Context
@@ -387,7 +407,8 @@ internal data class DeviceBaseline(
                     Settings.Global.ANIMATOR_DURATION_SCALE),
                 nightMode = nightMode(),
                 topPackage = focus.topPackage,
-                anrDialog = focus.anrDialog
+                anrDialog = focus.anrDialog,
+                homePackage = if (withOverrides) homePackage() else null
             )
         }
 
@@ -447,6 +468,11 @@ internal data class DeviceBaseline(
             val metrics = DisplayMetrics().also { display.getRealMetrics(it) }
             DisplayState(metrics.widthPixels, metrics.heightPixels, metrics.densityDpi, display.rotation)
         }.getOrNull()
+
+        /** `--brief` ends with one `<package>/<activity>` line; the shell sees every package. */
+        private fun homePackage(): String? = shellOrEmpty(
+            "cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME"
+        ).lines().map { it.trim() }.lastOrNull { '/' in it && ' ' !in it }?.substringBefore('/')
 
         private fun override(command: String, prefix: String): String? =
             shellOrEmpty(command).lineSequence()

@@ -8,8 +8,10 @@ const sort = read('app/src/main/java/nl/atlas/gallery/PersonPageSort.kt');
 // SORT-1P (#1796): the person page uses the shared Pictures sort control and
 // its grid follows the chosen sort instead of a hard-coded Newest.
 assert.doesNotMatch(screen, /sort = TimelineSort\.NEWEST/);
-assert.match(screen, /PhotosSortAction\(sort = sort, onSort = onSort, onShuffle = onShuffle\)/);
-assert.match(screen, /sort = sort\.timelineSort\(\),\s*mediaSort = sort,/);
+assert.match(screen, /PhotosOrderLine\(sort = sort, onSort = onSort, onShuffle = onShuffle\)/);
+// FIND-1A (#2098): only a list with scene matches, which are best first, has no date order.
+assert.match(screen, /sort = if \(ranked\) TimelineSort\.RANDOM else sort\.timelineSort\(\),\s*mediaSort = if \(ranked\) null else sort,/);
+assert.match(screen, /val ranked = scene\?\.ranked == true/);
 // The choice is kept per person, in the same file as Pictures' sort.
 assert.match(sort, /internal const val MEDIA_SORT_PREFS = "atlas_media_sort"/);
 assert.match(sort, /"person:" \+ target\.person\.value/);

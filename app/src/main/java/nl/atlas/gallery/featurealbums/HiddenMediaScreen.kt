@@ -36,8 +36,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.AtlasHeadline
 import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
 import nl.atlas.gallery.featuredesign.AtlasSpace
+import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
+import nl.atlas.gallery.featuredesign.aboveResultCards
 import nl.atlas.gallery.featureorganization.SelectionCheckCircle
 
 /**
@@ -67,6 +70,7 @@ fun HiddenMediaScreen(
         .testTag("atlas-hidden")) {
         AtlasGalleryHeader(
             title = if (selecting) "${selected.size} selected" else "Hidden",
+            headline = AtlasHeadline.Sub,
             onBack = { if (selecting) selected = emptySet() else onClose() })
         when {
             items == null -> AtlasGalleryLoading("Loading hidden items…", bottomInset = 0.dp)
@@ -84,11 +88,14 @@ fun HiddenMediaScreen(
                 }
             }
             else -> {
+                // #2200: this page draws under the bar, so what ends it stays above the bar and
+                // above a result card: the last row, or the Unhide row while selecting.
+                val overBar = PaddingValues(bottom = 8.dp + LocalAtlasBottomChrome.current).aboveResultCards()
                 // Real shapes (the approved brief): three columns, each tile at its own
                 // aspect ratio, never a square crop.
                 LazyVerticalStaggeredGrid(
                     columns = StaggeredGridCells.Fixed(3),
-                    contentPadding = PaddingValues(bottom = 8.dp),
+                    contentPadding = if (selecting) PaddingValues(bottom = 8.dp) else overBar,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalItemSpacing = 2.dp,
                     modifier = Modifier.weight(1f).testTag("atlas-hidden-grid")
@@ -122,7 +129,7 @@ fun HiddenMediaScreen(
                     }
                 }
                 if (selecting) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                    Row(Modifier.fillMaxWidth().padding(overBar).padding(start = 12.dp, end = 12.dp, top = 6.dp),
                         horizontalArrangement = Arrangement.End) {
                         TextButton(
                             enabled = !submitting,

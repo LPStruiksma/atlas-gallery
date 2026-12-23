@@ -48,7 +48,7 @@ class PeopleCatalogueCarryOverTest {
     @Volatile private var token: String? = "images"
 
     /** Survives "process death" like the app's SharedPreferences. */
-    private class Memory : PeopleOptInMemory {
+    internal class Memory : PeopleOptInMemory {
         var optIn: PeopleOptIn? = null
         var visual = false
         var published: PublishedFaceScope? = null

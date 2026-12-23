@@ -17,17 +17,16 @@ data class AtlasHeaderAction(val label: String, val icon: ImageVector, val onCli
 @Composable
 fun AtlasPageHeader(title: String, variant: AtlasHeaderVariant, onNavigate: () -> Unit,
     actions: List<AtlasHeaderAction> = emptyList(), more: AtlasHeaderAction? = null,
-    modifier: Modifier = Modifier, navigateModifier: Modifier = Modifier,
-    titleModifier: Modifier = Modifier) {
+    modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().padding(horizontal = AtlasSpace.Gutter)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (variant != AtlasHeaderVariant.Place) {
-                IconButton(onClick = onNavigate, modifier = Modifier.size(AtlasSpace.MinimumTarget).then(navigateModifier)) {
+                IconButton(onClick = onNavigate, modifier = Modifier.size(AtlasSpace.MinimumTarget)) {
                     Icon(if (variant == AtlasHeaderVariant.Task) Icons.Filled.Close else Icons.AutoMirrored.Filled.ArrowBack,
                         if (variant == AtlasHeaderVariant.Task) "Close" else "Back")
                 }
             }
-            Text(title, Modifier.weight(1f).padding(vertical = AtlasSpace.Gutter).then(titleModifier),
+            Text(title, Modifier.weight(1f).padding(vertical = AtlasSpace.Gutter),
                 style = if (variant == AtlasHeaderVariant.Place) MaterialTheme.typography.displaySmall
                     else MaterialTheme.typography.titleLarge)
             actions.forEach { HeaderAction(it) }

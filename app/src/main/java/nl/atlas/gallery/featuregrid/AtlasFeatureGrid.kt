@@ -1,13 +1,15 @@
 package nl.atlas.gallery.featuregrid
 
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
+import nl.atlas.gallery.featuredesign.LocalAtlasResultClearance
+import nl.atlas.gallery.featuredesign.aboveResultCards
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import android.content.Context
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableFloatStateOf
@@ -19,6 +21,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.zIndex
 import nl.atlas.gallery.featuredesign.AtlasMotion
+import nl.atlas.gallery.featuredesign.scrolledFromTop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -75,8 +78,10 @@ import nl.atlas.gallery.featuremedia.isAnimatedMedia
 import nl.atlas.gallery.SharedPhotoOrigins
 import nl.atlas.gallery.measureViewerReturn
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.selected
 import nl.atlas.gallery.featureorganization.DragSelectRange
@@ -157,7 +162,9 @@ fun AtlasFeatureGrid(
     /** Long-press (and drag) selection; null turns selection off (Search, People). */
     onSelectionChange: ((Set<String>) -> Unit)? = null,
     /** A tap while selecting toggles the tile instead of opening it. */
-    onMediaToggle: ((MediaRecord) -> Unit)? = null
+    onMediaToggle: ((MediaRecord) -> Unit)? = null,
+    /** VIEW-R2 (#2241): as on the timeline; the grid opens on the photos that were on screen. */
+    keepPlaceFor: Any? = null
 ) {
     val context = LocalContext.current
     val prefs = remember(context) {
@@ -181,6 +188,10 @@ fun AtlasFeatureGrid(
     // In Compose effects and pointerInput keys, reference identity is O(1) and
     // distinguishes equal-looking catalogs published under different grants.
     val sourceEpoch = GridCatalogIdentity(items, catalogueEpoch)
+    // The logical density survives rotation; only the measured physical grid changes.
+    fun columnsFor(level: GridDensity, widthPx: Int, heightPx: Int): Int = landscapeGridColumns(
+        widthPx.coerceAtLeast(1), heightPx.coerceAtLeast(1), level.columns, gapPx)
+
     var pendingAnchor by remember { mutableStateOf<GridAnchorCommit?>(null) }
     val currentOpen by rememberUpdatedState(onOpen)
     val originalCurrent by rememberUpdatedState(onOriginalProportionsRequested)
@@ -204,6 +215,32 @@ fun AtlasFeatureGrid(
     val selectionChangeCurrent by rememberUpdatedState(onSelectionChange)
     val toggleCurrent by rememberUpdatedState(onMediaToggle)
     val dragHolder = remember { arrayOfNulls<DragSelectRange>(1) }
+
+    // VIEW-R2 (#2241): the grid leaves the screen while a photo is open (and on a
+    // republish, which mounts it anew); keep the photos, not an item number.
+    val leftPlace = remember { arrayOfNulls<GridPlace>(1) }
+    val densityCurrent by rememberUpdatedState(density)
+    val keepPlaceCurrent by rememberUpdatedState(keepPlaceFor)
+    val itemsCurrent by rememberUpdatedState(items)
+    DisposableEffect(state) {
+        leftPlace[0] = GridPlaces.take(state, keepPlaceFor, density,
+            state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset)
+        onDispose {
+            val info = state.layoutInfo
+            val shown = itemsCurrent
+            val scope = keepPlaceCurrent
+            GridPlaces.leave(state, when {
+                scope == null || !state.scrolledFromTop() -> null
+                // Left again before the changed list was laid out: still the same place.
+                leftPlace[0] != null -> leftPlace[0]
+                info.totalItemsCount != shown.size -> null
+                else -> GridPlace(scope, densityCurrent, state.firstVisibleItemIndex,
+                    state.firstVisibleItemScrollOffset, info.visibleItemsInfo.mapNotNull { cell ->
+                        shown.getOrNull(cell.index)?.let { PlaceMark(it.uri, cell.offset.y) }
+                    }, shown)
+            })
+        }
+    }
 
     fun requestOriginal(focus: Offset) {
         val info = state.layoutInfo
@@ -251,7 +288,7 @@ fun AtlasFeatureGrid(
                     mediaKey = focal.mediaKey,
                     mediaIndex = resolvedIndex,
                     destination = resolveGridAnchor(
-                        focal, resolvedIndex, next.columns, geometry, focus.y)
+                        focal, resolvedIndex, columnsFor(next, geometry.widthPx, geometry.heightPx), geometry, focus.y)
                 )
             } else pendingAnchor = null
         } else pendingAnchor = null
@@ -304,25 +341,46 @@ fun AtlasFeatureGrid(
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val viewportWidthPx = with(LocalDensity.current) { maxWidth.roundToPx() }
+            val actualColumns = columnsFor(density, viewportWidthPx,
+                with(LocalDensity.current) { maxHeight.roundToPx() })
             val cellPx = GridViewportGeometry(
                 viewportWidthPx.coerceAtLeast(1), 1, gapPx, gapPx, 0
-            ).cellSidePx(density.columns)
+            ).cellSidePx(actualColumns)
             val previewPixels = gridPreviewRequestPixels(cellPx, cellPx)
             val localDensity = LocalDensity.current
             val heightPx = with(localDensity) { maxHeight.roundToPx() }
             val startPadPx = with(localDensity) { 3.dp.roundToPx() }
             val tileGapPx = with(localDensity) { AtlasTokens.Spacing.GridGap.roundToPx() }
             val bottomPadPx = with(localDensity) { LocalAtlasBottomChrome.current.roundToPx() }
+            val resultRoom = LocalAtlasResultClearance.current
             val contentWidthPx = (viewportWidthPx - 2 * startPadPx).coerceAtLeast(0)
             fun levelPixels(level: Int): Int {
                 val side = GridViewportGeometry(viewportWidthPx.coerceAtLeast(1), 1, gapPx, gapPx, 0)
-                    .cellSidePx(GridDensity.entries[level.coerceIn(0, PLAIN_CROSS_MAX_LEVEL)].columns)
+                    .cellSidePx(columnsFor(GridDensity.entries[level.coerceIn(0, PLAIN_CROSS_MAX_LEVEL)], viewportWidthPx, heightPx))
                 return gridPreviewRequestPixels(side, side)
             }
             fun levelGeometry(level: Int) = UniformGridLevel(items.size,
                 composeGridColumnSlots(contentWidthPx, tileGapPx,
-                    GridDensity.entries[level.coerceIn(0, PLAIN_CROSS_MAX_LEVEL)].columns),
-                tileGapPx, startPadPx, heightPx, bottomPadPx)
+                    columnsFor(GridDensity.entries[level.coerceIn(0, PLAIN_CROSS_MAX_LEVEL)], viewportWidthPx, heightPx)),
+                tileGapPx, startPadPx, heightPx, bottomPadPx + resultRoom.heightPxNow())
+            // VIEW-R2: before the grid's first measure, so no frame shows other photos.
+            if (leftPlace[0] != null) SideEffect {
+                val place = leftPlace[0]
+                leftPlace[0] = null
+                val anchor = place?.marksFor(items)?.let { marks ->
+                    // On the main thread, so only near where it was: a library that
+                    // moved further than this keeps its raw position, as before.
+                    val from = (place.firstIndex - PLACE_SEARCH_ITEMS).coerceIn(0, items.size)
+                    val until = (place.firstIndex + PLACE_SEARCH_ITEMS).coerceIn(from, items.size)
+                    placeAnchorOrNull(marks, until - from,
+                        { items[from + it].uriHashCodeWithoutAllocation() }, { items[from + it].uri }
+                    )?.let { PlaceAnchor(from + it.mediaIndex, it.topPx) }
+                }
+                if (anchor != null) {
+                    val target = levelGeometry(density.ordinal).target(anchor.mediaIndex, 0f, anchor.topPx.toFloat())
+                    state.requestScrollToItem(target.firstSlotIndex, target.firstSlotScrollOffsetPx)
+                }
+            }
             // A tile whose own size is still decoding shows the copy a
             // neighbouring level already decoded: no grey blink at a commit.
             val tileFallback = remember(viewportWidthPx, density) {
@@ -437,7 +495,7 @@ fun AtlasFeatureGrid(
                     .let { if (it == 0 && shiftFrom != shiftTo) AtlasMotion.PINCH_SETTLE_MIN_MS else it }
                 crossJob[0]?.cancel()
                 crossJob[0] = frameScope.launch {
-                    if (ms > 0) animate(0f, 1f, animationSpec = tween(ms, easing = AtlasMotion.SineInOut80)) { t, _ ->
+                    if (ms > 0) animate(0f, 1f, animationSpec = AtlasMotion.layout(ms)) { t, _ ->
                         crossPosition.floatValue = from + (to - from) * t
                         crossShift.value = androidx.compose.ui.geometry.lerp(shiftFrom, shiftTo, t)
                     }
@@ -516,12 +574,12 @@ fun AtlasFeatureGrid(
                     if (cross != null) settleCross(it.ordinal) else chooseDensity(it, focus)
                 }
             })
-            key(sourceEpoch, density, viewKey) {
+            key(sourceEpoch, density, actualColumns, viewKey) {
             LazyVerticalGrid(
-            columns = GridCells.Fixed(density.columns),
+            columns = GridCells.Fixed(actualColumns),
             state = state,
             contentPadding = PaddingValues(start = 3.dp, end = 3.dp,
-                bottom = LocalAtlasBottomChrome.current),
+                bottom = LocalAtlasBottomChrome.current).aboveResultCards(),
             horizontalArrangement = Arrangement.spacedBy(AtlasTokens.Spacing.GridGap),
             verticalArrangement = Arrangement.spacedBy(AtlasTokens.Spacing.GridGap),
             modifier = Modifier.zIndex(if (liveOnTop) 1f else 0f).fillMaxSize()
@@ -569,7 +627,7 @@ fun AtlasFeatureGrid(
                     }
                 }
                 if (actions.isNotEmpty()) customActions = actions
-                stateDescription = "${density.columns} columns"
+                stateDescription = "${actualColumns} columns"
             }.testTag("atlas-feature-grid")
             // FLOW-1: only while a pinch runs or settles. Draw-phase reads only.
             .then(if (crossNow == null) Modifier else Modifier.graphicsLayer { PinchCrossTiming.measure("pose") {
@@ -584,43 +642,53 @@ fun AtlasFeatureGrid(
             } })
         ) {
             itemsIndexed(items, key = { index, _ -> gridLazySaveablePositionKey(index) }) { _, media ->
-                // Keep coordinates outside Compose state: scroll frames must not
-                // recompose every visible tile merely to track its rectangle.
-                val sourceBounds = remember(media.uri) { arrayOf<Rect?>(null) }
+                // Keep LayoutCoordinates outside Compose state and compute window
+                // bounds only on tap, not on every scroll frame (#1216).
+                val mediaUri = remember(media) { media.uri }
+                val tileCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
                 val selecting = selectedMediaUris != null && onMediaToggle != null
-                val isSelected = selecting && media.uri in selectedMediaUris.orEmpty()
+                val isSelected = selecting && mediaUri in selectedMediaUris.orEmpty()
+                val handleClick = {
+                    // Live state at click time: never open mid-selection.
+                    val toggle = toggleCurrent
+                    if (selectionCurrent != null && toggle != null) toggle(media)
+                    else {
+                        val bounds = tileCoordinates[0]?.takeIf { it.isAttached }?.boundsInWindow()
+                        SharedPhotoOrigins.offer(media, catalogueEpoch, bounds)
+                        currentOpen(media)
+                    }
+                }
                 Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(AtlasTokens.Radii.GridTile))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .onGloballyPositioned { sourceBounds[0] = it.boundsInWindow() }
+                    .onPlaced { tileCoordinates[0] = it }
                     .measureViewerReturn(media, catalogueEpoch)
                     // The pointer long press belongs to the grid's drag
                     // detector; TalkBack gets the same start as an action.
-                    .then(if (onSelectionChange != null && !selecting) Modifier.semantics {
-                        onLongClick("Select ${media.name}") {
-                            selectionChangeCurrent?.invoke(selectionCurrent.orEmpty() + media.uri)
+                    // Labels stay inside semantics so flings do not build them per frame (#1216).
+                    .semantics {
+                        onClick(label = if (selecting) "Select ${media.name}"
+                            else "Open ${media.name}") {
+                            handleClick()
                             true
                         }
-                    } else Modifier)
-                    .clickable(onClickLabel = if (selecting) "Select ${media.name}"
-                        else "Open ${media.name}") {
-                        // Live state at click time: never open mid-selection.
-                        val toggle = toggleCurrent
-                        if (selectionCurrent != null && toggle != null) toggle(media)
-                        else {
-                            SharedPhotoOrigins.offer(media, catalogueEpoch, sourceBounds[0])
-                            currentOpen(media)
+                        if (onSelectionChange != null && !selecting) {
+                            onLongClick("Select ${media.name}") {
+                                selectionChangeCurrent?.invoke(selectionCurrent.orEmpty() + mediaUri)
+                                true
+                            }
                         }
+                        if (selecting) selected = isSelected
                     }
-                    .then(if (selecting) Modifier.semantics { selected = isSelected }
-                        else Modifier)
+                    .clickable(onClick = handleClick)
                     .testTag("atlas-grid-media-${media.id}-${if (media.isVideo) "video" else "photo"}")) {
                     // Existing Coil media request and cache remain owned by the host.
                     // A fixed request size across 3/4/7 does not force extra decodes
                     // while the user is changing density.
-                    MediaPreview(media, Modifier.fillMaxSize(), ContentScale.Crop, previewPixels, gridTile = true)
+                    MediaPreview(media, Modifier.fillMaxSize(), ContentScale.Crop, previewPixels,
+                        gridTile = true, mediaUri = mediaUri)
                     if (media.isVideo) Text("▶", Modifier.align(Alignment.BottomEnd)
                         .padding(6.dp), style = MaterialTheme.typography.titleMedium)
-                    val animated by androidx.compose.runtime.produceState(false, media.uri) {
+                    val animated by androidx.compose.runtime.produceState(false, mediaUri) {
                         value = isAnimatedMedia(context, media)
                     }
                     // Layout-stable cell width (no layoutInfo read: scroll frames

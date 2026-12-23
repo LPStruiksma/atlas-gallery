@@ -223,3 +223,53 @@ The native People SQLite-to-CSV exporter contains **personal names and filesyste
 The protected local \`scripts/export_native_people_recovery.py\` exporter now repeats the standalone SQLite checksum, schema, integrity and assignment-count validation **after** all CSV rows have been written. This closes a time-of-check/time-of-use gap: a source file whose assignments changed mid-export without changing row count must not produce an apparently validated CSV. If the source, row count, output inode or restrictive permissions change during export, it refuses the result and attempts to remove **only the file inode it created itself**. If another process replaced the destination path after creation, the exporter will not delete the replacement by name. A successful return is still an offline-only conversion, not a phone restore or safe populated-target import.
 
 The additional synthetic regression mutates a fictional source person name after the CSV write, substitutes a different regular file at the output pathname, and relaxes output permissions during export. All must fail closed, with no unrelated file deletion. This cannot defend against a privileged concurrent actor swapping a file outside observed validation windows: use quiescent, private, separately backed-up source and destination directories. Do not run on ATLAS's live app database. Before **any authorized isolated recovery**, independently cross-check the completed CSV against the pinned source with \`scripts/verify_native_people_recovery_csv.py\`. This is still no authorization to install/uninstall or replace confirmed People on the actual S24+.
+
+## Automatic transfer vs the deliberate People backup (PRIV-4, #1239)
+
+ATLAS keeps `android:allowBackup="false"` and, since PRIV-4, also points
+`android:dataExtractionRules` at `app/src/main/res/xml/atlas_data_extraction_rules.xml`.
+On Android 12 and later those rules exclude path `.` in all nine documented
+domains (`root`, `file`, `database`, `sharedpref`, `external`, `device_root`,
+`device_file`, `device_database`, `device_sharedpref`) in both
+`<cloud-backup>` and `<device-transfer>`, with no `<include>`. Android's own
+documentation says that on some manufacturers' devices `allowBackup="false"`
+stops cloud backup but not a device-to-device (phone-to-phone, cable or
+Smart Switch style) transfer; the rules close that path too. The face
+database, People names, visual index, search history and settings therefore
+stay on the phone where they were made: their photo ids would point at
+different photos on the next phone. Keys and models were already in
+`noBackupFilesDir`.
+
+What this does **not** change:
+
+- **The deliberate People backup / recovery export above stays the supported
+  way to move People names** to another phone or install. PRIV-4 only stops
+  the *automatic* copy.
+- **In-place upgrades are untouched.** `adb install -r` or a store update keeps
+  app data exactly as before; the rules only apply to backup and transfer.
+  The emulator People upgrade proof is unchanged.
+- No data moves or is deleted, no store changes location, no permission or
+  backup agent is added, and cloud backup stays off. Android 11 and lower keep
+  the old behaviour (`allowBackup="false"` already covers both paths there).
+- Scope is cloud Auto Backup and Android-to-Android transfer only. Nothing is
+  claimed about other transfer mechanisms, including newer cross-platform
+  transfer.
+
+**Manufacturer limits.** The rules are what Android documents; a
+manufacturer's own transfer tool may still behave differently, and no
+emulator or static check proves what a Samsung transfer does.
+
+**Emulator probe.** `scripts/ci_d2d_transfer_probe.sh` runs once per workflow
+run in the upgrade phase, on the fresh hosted emulator before the People
+upgrade proof. For the baseline APK (main) and the candidate it seeds
+invented non-empty sentinels in all nine domains, runs Android's documented
+D2D simulation (D2D test mode + `D2dTransport`), reinstalls and reads every
+sentinel back, then restores the transport and settings and uninstalls ATLAS.
+Its summary (`ui-evidence/d2d-1239-summary.txt`) keeps four outcomes apart:
+transport unavailable (the default image has no Play services, so no
+`D2dTransport`), baseline not reproduced, candidate excluded against a
+reproduced baseline, and candidate transferred (the only outcome that fails
+the run). A second pass with AOSP's `LocalTransport` device-transfer test
+flag is recorded separately and is never D2D proof. The full command record
+is in `ui-evidence/d2d-1239-probe.txt`. Regression:
+`node test/additive-regressions/data-extraction-rules.mjs`.

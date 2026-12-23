@@ -40,6 +40,7 @@ import kotlinx.coroutines.withContext
 import nl.atlas.gallery.GalleryViewer
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.ViewerAccess
+import nl.atlas.gallery.ViewerVideoAutoplay
 import nl.atlas.gallery.featuredesign.AtlasQuietState
 import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
@@ -129,6 +130,11 @@ private fun ProbedExternalViewer(entry: ExternalEntry.Viewer, onClose: () -> Uni
             items = current.items,
             startUri = current.startUri,
             access = if (entry.kind.secure) ViewerAccess.SECURE else ViewerAccess.EXTERNAL,
+            // VIDEO-AUTO (#1652): the user's switch; the viewer never starts a
+            // video in the lock-screen camera review (SECURE).
+            videoAutoplay = LocalContext.current.let { c ->
+                remember(c) { ViewerVideoAutoplay.fromPrefs(c) }
+            },
             onBack = onClose
         )
         ExternalViewerState.Failed -> ExternalCantOpen(onClose)

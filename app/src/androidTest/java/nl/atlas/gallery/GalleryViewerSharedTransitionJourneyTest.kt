@@ -7,12 +7,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import nl.atlas.gallery.featuregrid.ORIGINAL_PROPORTIONS_ACTION
 import nl.atlas.gallery.testkit.assertFullyVisible
+import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasContentDescription
@@ -65,30 +68,47 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
                 nameOf = { step, taken -> datedFixtureName("F3S", step, taken) }
             ).apply(base, description)
         } else if (description.methodName != "offscreenSettledPhotoReturnsToItsOwnTile") {
-            SyntheticHeaderFixtures(sizes = mixedSizes).apply(base, description)
+            // A Pictures sort left by an earlier class (RandomViewerScrubJourneyTest
+            // leaves Random; PR #1886 run 48764059271 put it in this shard) reorders the
+            // mixed shapes, so the first ratio tile can be square: pin the dated order.
+            // #2084: the scanner drops DATE_TAKEN on these PNGs, so undated names fell back
+            // to the file's modified second. When the clock ticked over between two inserts
+            // the photos swapped places, the first ratio tile was one whose centre lies under
+            // the navigation pill, and the tap hit the pill. The date in the name keeps the
+            // made order, on one day (yesterday noon, never across midnight).
+            val noon = java.time.LocalDate.now().minusDays(1).atTime(12, 0)
+                .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            datedSort(SyntheticHeaderFixtures(
+                sizes = mixedSizes,
+                takenOf = { step, _ -> noon - step * 1_000L },
+                nameOf = { step, taken -> datedFixtureName("F3", step, taken) }
+            ).apply(base, description))
         } else {
-            object : Statement() {
-                override fun evaluate() {
-                    val context = InstrumentationRegistry.getInstrumentation().targetContext
-                    val prefs = context.getSharedPreferences("atlas_media_sort", Context.MODE_PRIVATE)
-                    val key = prefs.getString("pictures.key", null)
-                    val direction = prefs.getString("pictures.direction", null)
-                    try {
-                        check(prefs.edit().putString("pictures.key", "DATE_CREATED")
-                            .putString("pictures.direction", "DESCENDING").commit())
-                        SyntheticHeaderFixtures(
-                            sizes = List(OFFSCREEN_COUNT) { mixedSizes[it % mixedSizes.size] },
-                            folderOf = { OFFSCREEN_FOLDER },
-                            // The date is also in the name (IMG_yyyyMMdd_HHmmss), so the
-                            // dated order holds when the emulator's scanner drops
-                            // DATE_TAKEN on these PNGs (seen 12-08: all 40 under one day).
-                            nameOf = { step, taken -> datedFixtureName("F3O", step, taken) }
-                        ).apply(base, description).evaluate()
-                    } finally {
-                        check(prefs.edit().putString("pictures.key", key)
-                            .putString("pictures.direction", direction).commit())
-                    }
-                }
+            datedSort(SyntheticHeaderFixtures(
+                sizes = List(OFFSCREEN_COUNT) { mixedSizes[it % mixedSizes.size] },
+                folderOf = { OFFSCREEN_FOLDER },
+                // The date is also in the name (IMG_yyyyMMdd_HHmmss), so the
+                // dated order holds when the emulator's scanner drops
+                // DATE_TAKEN on these PNGs (seen 12-08: all 40 under one day).
+                nameOf = { step, taken -> datedFixtureName("F3O", step, taken) }
+            ).apply(base, description))
+        }
+    }
+
+    /** Runs [inner] with Pictures sorted newest first, then puts the saved sort back. */
+    private fun datedSort(inner: Statement) = object : Statement() {
+        override fun evaluate() {
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val prefs = context.getSharedPreferences("atlas_media_sort", Context.MODE_PRIVATE)
+            val key = prefs.getString("pictures.key", null)
+            val direction = prefs.getString("pictures.direction", null)
+            try {
+                check(prefs.edit().putString("pictures.key", "DATE_CREATED")
+                    .putString("pictures.direction", "DESCENDING").commit())
+                inner.evaluate()
+            } finally {
+                check(prefs.edit().putString("pictures.key", key)
+                    .putString("pictures.direction", direction).commit())
             }
         }
     }
@@ -496,7 +516,7 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
             val tag = node.config.getOrNull(SemanticsProperties.TestTag).orEmpty()
             tag.startsWith("atlas-ratio-media-") && tag.endsWith("-photo") &&
                 node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
-                    .any { it.startsWith("IMG_HEADER_FIXTURE_") } &&
+                    .any { "_F3-" in it } &&
                 node.boundsInRoot.width > 0f && node.boundsInRoot.height > 0f &&
                 kotlin.math.abs(node.boundsInRoot.width / node.boundsInRoot.height - 1f) > .15f
         }
@@ -542,6 +562,8 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
         compose.waitForNode(hasTestTag("atlas-collections-category-stories"))
         compose.onNodeWithTag("atlas-collections-category-stories").performClick()
         compose.waitForNode(hasTestTag("atlas-story-on_this_day"))
+        val slab = compose.onNodeWithTag("atlas-nav-pill", useUnmergedTree = true)
+        slab.assertIsDisplayed()
         compose.onNodeWithTag("atlas-story-on_this_day").performClick()
         compose.waitForNode(hasTestTag("atlas-story-open-gallery"))
         val pause = hasContentDescription("Pause slideshow")
@@ -555,11 +577,13 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
         compose.waitForNode(moment)
         val before = compose.onNode(moment).fetchSemanticsNode()
             .config[SemanticsProperties.ContentDescription]
+        slab.assertDoesNotExist()
         saveUiEvidence("flow3-story-before-$mode.png")
         compose.onNodeWithTag("atlas-story-open-gallery").performClick()
         compose.waitForNode(hasTestTag("atlas-photo-counter"))
         compose.mainClock.advanceTimeBy(600L)
         compose.waitForIdle()
+        slab.assertDoesNotExist()
         compose.onNodeWithTag("atlas-shared-photo-enter").assertDoesNotExist()
         compose.mainClock.autoAdvance = false
         try {
@@ -585,7 +609,18 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
         assertTrue("No-target Back must restore the same story moment",
             compose.onNode(moment).fetchSemanticsNode()
                 .config[SemanticsProperties.ContentDescription] == before)
+        slab.assertDoesNotExist()
         saveUiEvidence("flow3-story-restored-$mode.png")
+
+        // #1826: only the real Activity hosts the Collections slab around Stories.
+        compose.tap(hasTestTag("atlas-story-close")) {
+            compose.exists(hasTestTag("atlas-stories-grid")) && compose.exists(hasTestTag("atlas-nav-pill"))
+        }
+        compose.awaitScreenStill("Stories grid after close")
+        compose.onNodeWithTag("atlas-story-player").assertDoesNotExist()
+        slab.assertIsDisplayed()
+        compose.onNodeWithTag("atlas-nav-albums").assertIsSelected()
+        saveUiEvidence("flow3-story-exit-$mode.png")
     }
 
 
