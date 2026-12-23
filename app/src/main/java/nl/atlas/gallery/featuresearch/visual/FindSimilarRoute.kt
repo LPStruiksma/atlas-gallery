@@ -160,8 +160,10 @@ fun FindSimilarRoute(
                     val sort = rememberGridSort(similarResultsSort, session.searchId)
                     val gridState = session.resultsGrid
                     // Another filter shows another list: from its top, not where the last one was left.
-                    fun narrow(query: String = resultQuery, facets: LocalSearchFacets = resultFacets) {
-                        if (query == resultQuery && facets == resultFacets) return
+                    // One tap may change the filters and then the words (a Date pick, Close), so what
+                    // stays is read from [filter], never from what this composition drew.
+                    fun narrow(query: String = filter.query, facets: LocalSearchFacets = filter.facets) {
+                        if (query == filter.query && facets == filter.facets) return
                         filter.query = query
                         filter.facets = facets
                         gridState.requestScrollToItem(0)
@@ -214,7 +216,7 @@ fun FindSimilarRoute(
                         searchSuggestionsTool = {
                             ScopedFacetPanel(resultFacets, facetPeople, facetSuggestions,
                                 onFacetsChange = { narrow(facets = it) },
-                                onPick = { narrow(query = "", facets = resultFacets.withSuggestion(it)) },
+                                onPick = { narrow(query = "", facets = filter.facets.withSuggestion(it)) },
                                 typed = resultQuery, onTypedChange = { narrow(query = it) })
                         },
                         thumbnail = { media ->

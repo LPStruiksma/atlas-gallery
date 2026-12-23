@@ -206,7 +206,9 @@ fun AtlasSearch(
      */
     noMatchText: String? = null,
     /** FIND-COMBO: Close also drops the caller's facet chips, never leaving a hidden filter. */
-    onClosed: () -> Unit = {}
+    onClosed: () -> Unit = {},
+    /** #177: the caller's chips narrow the page, also without words: the folded icon says so. */
+    chipsActive: Boolean = false
 ) {
     val history = LocalSearchHistory.current.takeIf { historyScope != null }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -418,14 +420,15 @@ fun AtlasSearch(
                 modifier = Modifier.testTag("atlas-search-expand")
             ) { Icon(Icons.Filled.Search, "Search") }
         } else {
-            val active = query.isNotBlank()
+            val active = query.isNotBlank() || chipsActive
             IconButton(
                 onClick = { expanded = true },
                 modifier = Modifier.testTag("atlas-search-expand")
             ) {
                 Icon(
                     Icons.Filled.Search,
-                    if (active) "Search this screen, showing results for $query" else "Search this screen",
+                    "Search this screen" + (if (active) ", showing ${if (chipsActive) "filtered " else ""}results" else "") +
+                        if (query.isNotBlank()) " for $query" else "",
                     tint = if (active) MaterialTheme.colorScheme.primary else LocalContentColor.current
                 )
             }

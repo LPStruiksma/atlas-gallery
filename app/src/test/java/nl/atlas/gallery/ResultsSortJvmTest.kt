@@ -6,14 +6,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import java.util.Calendar
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.sqrt
@@ -639,5 +642,103 @@ class ResultsSortJvmTest {
         compose.waitUntil(10_000L) { screen.has("atlas-visual-search-pose-toggle") }
         assertEquals("Relevance shows the pose ranking", posed, openTile(0))
         assertNotEquals((1..38).toList(), openedIds())
+    }
+
+    // -------------------------------------------------- the search of both results screens
+
+    /** Opens the first photo and comes back, which folds the search: the list the viewer got. */
+    private fun listOpenedFrom(tile: String): List<Int> {
+        val before = opened.size
+        compose.waitUntil(10_000L) { screen.has("$tile-0") }
+        compose.onNodeWithTag("$tile-0").performClick()
+        compose.waitUntil(10_000L) { opened.size == before + 1 }
+        compose.runOnIdle { viewer = false }
+        return openedIds()
+    }
+
+    private fun pickInSearch(suggestion: String, chip: String) {
+        compose.waitUntil(10_000L) { screen.has(suggestion) }
+        compose.onNodeWithTag(suggestion).performClick()
+        compose.waitForIdle()
+        assertTrue("the filter's chip appears", screen.has(chip))
+    }
+
+    /** The Date row changes the filters and then the words: both must stay. */
+    private fun aDateBesideAWordBecomesAFilter(tile: String) {
+        val thirties = ranked(30..39)
+        val inNovember = thirties.filter { id ->
+            Calendar.getInstance().apply { timeInMillis = photo(id).takenAtMillis }.get(Calendar.MONTH) == Calendar.NOVEMBER
+        }
+        assertTrue("some of them are of November, not all", inNovember.size in 1 until thirties.size)
+        screen.filter("IMG_3 november 2025")
+        pickInSearch("atlas-scoped-date-suggestion", "atlas-scoped-date-chip")
+        compose.onNodeWithTag("atlas-scoped-search-field").assertTextContains("IMG_3")
+        assertEquals("the date and the other word narrow together", inNovember, listOpenedFrom(tile))
+    }
+
+    /** Close empties the field and then drops the filters: neither may bring the other back. */
+    private fun closeClearsTheWordAndTheFilter(tile: String) {
+        screen.filter("Camera")
+        pickInSearch("atlas-scoped-suggestion", "atlas-scoped-chip")
+        screen.filter("IMG_3")
+        compose.waitUntil(10_000L) { screen.has("$tile-9") && !screen.has("$tile-10") }
+        compose.onNodeWithTag("atlas-search-close").performClick()
+        assertEquals("the whole list is back", ranked(1..39), listOpenedFrom(tile))
+        assertFoldedSearch("Search this screen", active = false)
+    }
+
+    /** Back and a rotation fold the search and keep its filter: the icon must say so, also without words. */
+    private fun aFoldedSearchSaysThatAFilterIsOn(tile: String) {
+        compose.waitUntil(10_000L) { screen.has("$tile-0") }
+        assertFoldedSearch("Search this screen", active = false)
+        screen.filter("Camera")
+        pickInSearch("atlas-scoped-suggestion", "atlas-scoped-chip")
+        listOpenedFrom(tile)
+        assertFoldedSearch("Search this screen, showing filtered results", active = true)
+        screen.rotate()
+        assertFoldedSearch("Search this screen, showing filtered results", active = true)
+        screen.filter("IMG_3")
+        assertTrue("the open search shows the filter itself", screen.has("atlas-scoped-chip"))
+        listOpenedFrom(tile)
+        assertFoldedSearch("Search this screen, showing filtered results for IMG_3", active = true)
+    }
+
+    private fun assertFoldedSearch(label: String, active: Boolean) {
+        compose.waitForIdle()
+        assertTrue("the search is folded", !screen.has("atlas-search-expanded"))
+        compose.onNodeWithTag("atlas-search-expand").assertContentDescriptionEquals(label)
+        assertEquals("drawn as active: $label", active, screen.drawsInAccent("atlas-search-expand"))
+    }
+
+    private fun showManyFaces() = faceSession(count = 39).let { it.find(); showFaceRoute(it) }
+
+    @Test fun aDateInTheSearchOnFaceResultsBecomesAFilter() {
+        showManyFaces()
+        aDateBesideAWordBecomesAFilter("atlas-face-result")
+    }
+
+    @Test fun aDateInTheSearchOnSimilarPhotosBecomesAFilter() {
+        showSimilar(1..39)
+        aDateBesideAWordBecomesAFilter("atlas-visual-hit")
+    }
+
+    @Test fun closingTheSearchOnFaceResultsClearsItsWordAndItsFilter() {
+        showManyFaces()
+        closeClearsTheWordAndTheFilter("atlas-face-result")
+    }
+
+    @Test fun closingTheSearchOnSimilarPhotosClearsItsWordAndItsFilter() {
+        showSimilar(1..39)
+        closeClearsTheWordAndTheFilter("atlas-visual-hit")
+    }
+
+    @Test fun theFoldedSearchOnFaceResultsSaysThatAFilterIsOn() {
+        showManyFaces()
+        aFoldedSearchSaysThatAFilterIsOn("atlas-face-result")
+    }
+
+    @Test fun theFoldedSearchOnSimilarPhotosSaysThatAFilterIsOn() {
+        showSimilar(1..39)
+        aFoldedSearchSaysThatAFilterIsOn("atlas-visual-hit")
     }
 }

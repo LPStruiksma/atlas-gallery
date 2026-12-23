@@ -25,8 +25,12 @@ for (const f of ['PersonPageRoute.kt', 'featuresearch/face/FaceSearchResultsScre
   const text = source(dir + f);
   const [, words, narrowed] = text.match(/typed = (\w+), onTypedChange = \{ (?:\1 = it|(narrow\(query = it\))) \}/) ?? [];
   assert.ok(words, f);
-  // #177: results narrow through one function, which also goes to the top of the shorter list.
-  if (narrowed) assert.match(text, new RegExp(`fun narrow\\(query: String = ${words},[^)]*\\) \\{[^}]*\\b(?:${words}|filter\\.query) = query\\n`), f);
-  // The words may live with the search instead of in the screen; then the screen reads them from there.
-  if (narrowed && text.includes("filter.query = query")) assert.match(text, new RegExp(`val ${words} = filter\\.query\\n`), f);
+  // #177: results narrow through one function, which also goes to the top of the shorter list. A Date
+  // pick changes the chips and then the words in one tap, so narrow keeps what the filter holds now:
+  // the words and chips of the last drawing would undo the first change.
+  if (narrowed) {
+    assert.match(text, new RegExp(`val ${words} = filter\\.query\\n`), f);
+    assert.match(text, /fun narrow\(query: String = filter\.query, facets: LocalSearchFacets = filter\.facets\) \{/, f);
+    assert.match(text, /if \(query == filter\.query && facets == filter\.facets\) return\n\s*filter\.query = query\n\s*filter\.facets = facets\n/, f);
+  }
 }

@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
@@ -31,6 +32,9 @@ import coil3.asImage
 import coil3.decode.DataSource
 import coil3.intercept.Interceptor
 import coil3.request.SuccessResult
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.RoborazziTaskType
+import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -75,8 +79,11 @@ internal class SortScreensRule(private val compose: ComposeContentTestRule) : Ex
     /** Saves the screen's state, drops the screen and builds it again, as a rotation does. */
     fun rotate() = restoration.emulateSavedInstanceStateRestore()
 
+    private var accent = 0
+
     fun show(content: @Composable () -> Unit) = restoration.setContent {
         AtlasGalleryTheme(dark = dark) {
+            accent = MaterialTheme.colorScheme.primary.toArgb()
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 Box(Modifier.fillMaxSize().padding(top = 24.dp)) { content() }
             }
@@ -97,6 +104,15 @@ internal class SortScreensRule(private val compose: ComposeContentTestRule) : Ex
 
     fun has(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true)
         .fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+
+    /** Whether anything in the node [tag] is drawn in the theme's accent colour, as an active control is. */
+    fun drawsInAccent(tag: String): Boolean {
+        val file = File.createTempFile("atlas-$tag", ".png")
+        compose.onNodeWithTag(tag).captureRoboImage(file, RoborazziOptions(taskType = RoborazziTaskType.Record))
+        val image = checkNotNull(BitmapFactory.decodeFile(file.path)) { "no capture of $tag" }
+        file.delete()
+        return (0 until image.height).any { y -> (0 until image.width).any { x -> image.getPixel(x, y) == accent } }
+    }
 
     /** What [read] finds in each tile, in reading order: row by row, left to right. */
     fun <T : Any> tiles(property: String, read: (androidx.compose.ui.semantics.SemanticsConfiguration) -> T?): List<T> =

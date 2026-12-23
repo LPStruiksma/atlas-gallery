@@ -333,9 +333,11 @@ fun FaceSearchResultsScreen(
     }
     val facetSuggestions by rememberScopedFacetSuggestions(
         source, facetPeople, searchFacets, searchText)
-    // Another filter shows another list: from its top, not where the last one was left.
-    fun narrow(query: String = searchText, facets: LocalSearchFacets = searchFacets) {
-        if (query == searchText && facets == searchFacets) return
+    // Another filter shows another list: from its top, not where the last one was left. One tap may
+    // change the filters and then the words (a Date pick, Close), so what stays is read from [filter],
+    // never from what this composition drew.
+    fun narrow(query: String = filter.query, facets: LocalSearchFacets = filter.facets) {
+        if (query == filter.query && facets == filter.facets) return
         filter.query = query
         filter.facets = facets
         gridState.requestScrollToItem(0)
@@ -353,10 +355,11 @@ fun FaceSearchResultsScreen(
                     if (next == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                 },
                 onClosed = { narrow(facets = LocalSearchFacets()) },
+                chipsActive = facetsActive,
                 suggestionsTool = {
                     ScopedFacetPanel(searchFacets, facetPeople, facetSuggestions,
                         onFacetsChange = { narrow(facets = it) },
-                        onPick = { narrow(query = "", facets = searchFacets.withSuggestion(it)) },
+                        onPick = { narrow(query = "", facets = filter.facets.withSuggestion(it)) },
                         typed = searchText, onTypedChange = { narrow(query = it) })
                 })
         }

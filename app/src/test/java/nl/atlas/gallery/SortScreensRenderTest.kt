@@ -18,11 +18,15 @@ import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureScreenRoboImage
+import nl.atlas.gallery.SortScreensRule.Companion.NOW
 import nl.atlas.gallery.SortScreensRule.Companion.photo
 import nl.atlas.gallery.SortScreensRule.Companion.ranked
 import nl.atlas.gallery.SortScreensRule.Companion.stock
 import nl.atlas.gallery.featurealbums.HiddenMediaScreen
 import nl.atlas.gallery.featureface.search.FaceMatchTier
+import nl.atlas.gallery.featuresearch.LocalSearchFacets
+import nl.atlas.gallery.featuresearch.ResultsFilter
+import nl.atlas.gallery.featuresearch.SearchDateWindow
 import nl.atlas.gallery.featuresearch.face.FaceSearchHit
 import nl.atlas.gallery.featuresearch.face.FaceSearchResultsScreen
 import nl.atlas.gallery.featuresearch.face.FaceSearchState
@@ -90,6 +94,9 @@ class SortScreensRenderTest {
         screen.show {
             when (page) {
                 "face" -> FaceResults()
+                "filtered" -> FaceResults(remember { ResultsFilter().apply {
+                    facets = LocalSearchFacets(dateWindow = SearchDateWindow((NOW - 9 * 86_400L) * 1_000L, NOW * 1_000L))
+                } })
                 "similar" -> FindSimilar()
                 "stories" -> Stories()
                 "hidden" -> Hidden()
@@ -107,6 +114,10 @@ class SortScreensRenderTest {
             repeat(5) { Thread.sleep(50); compose.waitForIdle() } // the order is worked out off Main
             shot("$name-sorted-$look")
         }
+        // Behind a photo or a rotation the search is folded: its icon says that a filter is on.
+        compose.runOnIdle { page = "filtered" }
+        compose.waitUntil(10_000L) { screen.has("atlas-face-result-0") }
+        shot("face-filtered-$look")
     }
 
     /** At 200% text "Related" broke into "Relate" and "d" and hid most of the photo. */
@@ -130,14 +141,14 @@ class SortScreensRenderTest {
         assertTrue("$file", file.length() > 0)
     }
 
-    @Composable private fun FaceResults() {
+    @Composable private fun FaceResults(filter: ResultsFilter = remember { ResultsFilter() }) {
         val hits = (ranked(1..8).map { it to FaceMatchTier.SAME_PERSON } +
             ranked(9..16).map { it to FaceMatchTier.PROBABLE }).mapIndexed { rank, (id, tier) ->
             FaceSearchHit(photo(id), tier, 0.9f - rank * 0.01f, emptyList())
         }
         FaceSearchResultsScreen(FaceSearchState.Results("epoch-1", hits, null, null, truncated = false),
             onOpen = { _, _ -> }, onOpenAlbum = { _, _ -> }, onOpenPeople = {}, onBack = {},
-            onSearchWholeLibrary = {})
+            onSearchWholeLibrary = {}, filter = filter)
     }
 
     @Composable private fun FindSimilar() {

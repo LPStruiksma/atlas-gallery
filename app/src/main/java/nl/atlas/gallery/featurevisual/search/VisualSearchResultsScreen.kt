@@ -101,6 +101,7 @@ fun VisualSearchResultsScreen(
                         if (next == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                     },
                     onClosed = onSearchClosed,
+                    chipsActive = facetsActive,
                     suggestionsTool = searchSuggestionsTool)
             }
         }
