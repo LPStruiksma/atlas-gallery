@@ -253,12 +253,19 @@ fun rememberSceneSearchHost(
 
 /**
  * #2303: the Search tab's count of Search keys, for [SceneSearchEffects]. A turned phone gets a new
- * [host]: words that were sent and are still in the field are sent again, so their answer stays.
+ * [host]: words that were sent and are still in the field are sent again, so their answer stays, and
+ * so does "Not now".
  */
 @Composable
 internal fun rememberSceneSubmits(host: SceneSearchHost, kept: RotationRoutes): MutableIntState {
     val submits = remember { mutableIntStateOf(if (kept.scenesAsked) 1 else 0) }
-    DisposableEffect(host) { onDispose { kept.scenesAsked = host.requested != null } }
+    DisposableEffect(host) {
+        if (kept.scenesDeclined) host.notNow()
+        onDispose {
+            kept.scenesAsked = host.requested != null
+            kept.scenesDeclined = host.declined
+        }
+    }
     return submits
 }
 

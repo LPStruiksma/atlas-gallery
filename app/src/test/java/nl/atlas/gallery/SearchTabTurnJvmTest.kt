@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
@@ -15,6 +16,7 @@ import nl.atlas.gallery.testkit.FakeMediaLibrary
 import nl.atlas.gallery.testkit.FakePeople
 import nl.atlas.gallery.testkit.FakePicture
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -38,6 +40,28 @@ class SearchTabTurnJvmTest {
     @get:Rule val chain: RuleChain = RuleChain.outerRule(library).around(FakePeople()).around(compose)
 
     @Test fun theAnswerOfASentSearchAndItsColumnsStay() {
+        val chosen = sendASearch()
+        turn(S24_LANDSCAPE)
+        assertTrue("the answer is there in landscape", exists(ANSWER))
+        assertEquals("the same photos, as many as fit", "8 columns", columns())
+        turn(S24_PORTRAIT)
+        assertTrue("the answer is there again", exists(ANSWER))
+        assertEquals(chosen, columns())
+    }
+
+    @Test fun notNowOnTheCardStaysNotNow() {
+        sendASearch()
+        compose.onNodeWithText("Not now").performClick()
+        frames(30)
+        assertFalse("the card has gone", exists(ANSWER))
+        turn(S24_LANDSCAPE)
+        assertFalse("nor is it there in landscape", exists(ANSWER))
+        turn(S24_PORTRAIT)
+        assertFalse("nor back upright", exists(ANSWER))
+    }
+
+    /** Typed and sent on the Search tab, with the answer above the photos; gives their columns. */
+    private fun sendASearch(): String? {
         waitFor("Pictures") { exists("atlas-nav-search") && !exists("atlas-library-loading") }
         frames(60)
         compose.onNodeWithTag("atlas-nav-search").performClick()
@@ -51,12 +75,7 @@ class SearchTabTurnJvmTest {
         waitFor("the answer on scenes") { exists(ANSWER) }
         frames(60)
         assertEquals("the answer above them leaves the size of the photos", chosen, columns())
-        turn(S24_LANDSCAPE)
-        assertTrue("the answer is there in landscape", exists(ANSWER))
-        assertEquals("the same photos, as many as fit", "8 columns", columns())
-        turn(S24_PORTRAIT)
-        assertTrue("the answer is there again", exists(ANSWER))
-        assertEquals(chosen, columns())
+        return chosen
     }
 
     /** The phone is turned: Android makes a new MainActivity for it. */

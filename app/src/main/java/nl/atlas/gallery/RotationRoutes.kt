@@ -114,6 +114,8 @@ internal class RotationRoutes {
 
     /** #2303: the words in the Search tab's field were sent: a new Activity asks for their scenes again. */
     var scenesAsked = false
+    /** "Not now" on the card that offers the language file for them: a new Activity does not offer it again. */
+    var scenesDeclined = false
 
     /** Same People list object (by identity) keeps the same generation token across a recreation. */
     fun peopleGeneration(people: Any): String {
