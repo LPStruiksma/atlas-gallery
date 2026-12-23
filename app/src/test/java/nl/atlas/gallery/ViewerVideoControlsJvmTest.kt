@@ -249,10 +249,8 @@ internal class ViewerVideoControlsJvmTest : ViewerVideoStage() {
         assertTrue(videoActions().any { it.label == "Zoom in" })
     }
 
-    /** Pulls what is zoomed past its right edge, slowly, and ends the touch with [end]. */
+    /** Pulls what stands at its right edge further, slowly, and ends the touch with [end]. */
     private fun pullPastTheEdge(end: TouchInjectionScope.() -> Unit) {
-        // The edge itself first: a pull counts from a touch that begins there.
-        repeat(3) { touch { swipe(at(.9f, .3f), at(.1f, .3f), 300) }; after(400) }
         touch {
             down(at(.8f, .3f))
             for (i in 1..10) { advanceEventTime(20); moveTo(at(.8f - .05f * i, .3f)) }
@@ -263,6 +261,9 @@ internal class ViewerVideoControlsJvmTest : ViewerVideoStage() {
 
     private fun assertOnlyALiftedFingerTurnsThePage(here: String, next: String) {
         doubleTap(.5f); after(400)
+        // To the edge first: a pull counts only from a touch that begins there.
+        touch { swipe(at(.9f, .3f), at(.1f, .3f), 300) }; after(400)
+        assertEquals("only moved to its edge", here, counter())
         pullPastTheEdge { cancel() }
         assertEquals("the system took the touch away", here, counter())
         pullPastTheEdge { up() }
