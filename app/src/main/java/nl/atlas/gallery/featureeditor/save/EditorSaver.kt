@@ -17,7 +17,12 @@ import kotlinx.coroutines.withContext
 import nl.atlas.gallery.clearViewerMetadataCache
 import nl.atlas.gallery.featureaiedit.save.AiEditImageFormat
 import nl.atlas.gallery.featureaiedit.save.AiEditXmp
+import nl.atlas.gallery.featureeditor.engine.EditHistory
 import nl.atlas.gallery.featureeditor.engine.EditRecipe
+import nl.atlas.gallery.featureeditor.engine.RecipeJson
+import nl.atlas.gallery.featureeditor.engine.isContentHash
+import nl.atlas.gallery.featureeditor.tools.ai.AiPatchStore
+import nl.atlas.gallery.featureeditor.tools.ai.AiToolHost
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
@@ -91,6 +96,7 @@ internal class OpenedEditorSource internal constructor(
     val recipe: EditRecipe?,
     private val baseBytes: ByteArray,
 ) {
+    val aiTools by lazy { AiToolHost(UUID.randomUUID().toString(), readableSha) { UUID.randomUUID().toString() } }
     fun renderBytes(): ByteArray = baseBytes.copyOf()
 }
 
@@ -130,6 +136,25 @@ internal class EditorSaver(
         val name: String, val relativePath: String, val volume: String,
         val mime: String, val dateTaken: Long?, val identity: String,
     )
+
+    /** Saved copies and interrupted writes can reopen after the current editor is gone. */
+    suspend fun sweepPatches(patches: AiPatchStore, history: EditHistory) = withContext(Dispatchers.IO) {
+        if (!patches.hasFiles()) return@withContext
+        mutex.withLock {
+            val keep = history.referencedContentHashes().toMutableSet()
+            for (entry in store.entries()) {
+                store.recipe(entry.uri)?.let { keep += it.referencedContentHashes() }
+                val sha = entry.nextRecipeSha
+                if (sha.isNotEmpty()) {
+                    require(isContentHash(sha)) { "Invalid pending recipe hash $sha" }
+                    val bytes = File(store.dir(entry.uri), "recipe-$sha").readBytes()
+                    check(EditorSaveStore.sha256(bytes) == sha) { "Damaged pending recipe $sha" }
+                    keep += RecipeJson.decode(bytes.toString(Charsets.UTF_8)).referencedContentHashes()
+                }
+            }
+            patches.sweep(keep)
+        }
+    }
 
     // ------------------------------------------------------------------ public API
 
@@ -307,7 +332,7 @@ internal class EditorSaver(
         // The recipe returned by reopen applies to the actual base, not the rendered source.
         val recipeBase = if (unchanged) checkNotNull(store.baseFile(source.toString())).readBytes() else current
         val baseMime = if (unchanged) checkNotNull(record).baseMime else facts.mime
-        val encoded = encode(recipeBase, facts.copy(mime = baseMime), image, recipe, output.format, keepLocation)
+        val encoded = encode(recipeBase, baseMime, image, recipe, output.format, keepLocation, opened.aiTools)
         openedConflict(opened)?.let { return it }
         return when (mode) {
             SaveMode.IN_PLACE -> saveInPlace(source, facts, current, recipeBase, baseMime, encoded, recipe, output.format)
@@ -337,7 +362,7 @@ internal class EditorSaver(
         }
     }
 
-    private class Encoded(
+    internal class Encoded(
         val bytes: ByteArray, val clip: ClipOutcome, val hdr: HdrOutcome, val xmpCarried: Boolean,
     )
 
@@ -477,9 +502,9 @@ internal class EditorSaver(
 
     // ------------------------------------------------------------------ encode
 
-    private fun encode(
-        sourceBytes: ByteArray, facts: SourceFacts, image: EditedImageSource, recipe: EditRecipe,
-        format: AiEditImageFormat, keepLocation: Boolean,
+    internal fun encode(
+        sourceBytes: ByteArray, sourceMime: String, image: EditedImageSource, recipe: EditRecipe,
+        format: AiEditImageFormat, keepLocation: Boolean, aiTools: AiToolHost,
     ): Encoded {
         val sourceIsJpeg = JpegMetadata.isJpeg(sourceBytes)
         var hdr = HdrOutcome.NONE
@@ -519,8 +544,14 @@ internal class EditorSaver(
         }
 
         // XMP: carry the source's descriptive packet without its old layout; add a clip descriptor.
-        val sourceXmp = sourceXmp(sourceBytes, facts.mime)?.let { JpegMetadata.sanitizeForCarry(it, keepLocation) }
-        val carryBody = sourceXmp?.let(JpegMetadata::descriptions)
+        val label = aiTools.requiresAiLabel(EditHistory(recipe))
+        // The label owns CreatorTool and DigitalSourceType: the source's own values must go first.
+        val sourceXmp = sourceXmp(sourceBytes, sourceMime)?.let { JpegMetadata.sanitizeForCarry(it, keepLocation) }
+            ?.let { if (label) JpegMetadata.withoutAiLabelProperties(it) else it }
+        val sourceBody = sourceXmp?.let(JpegMetadata::descriptions)
+        val carryBody = if (label) {
+            checkNotNull(JpegMetadata.descriptions(AiEditXmp.packet)) { "Cannot parse AI label XMP" } + sourceBody.orEmpty()
+        } else sourceBody
         val motion = if (sourceIsJpeg) JpegMetadata.motion(sourceBytes) else JpegMetadata.Motion.None
         var clip = when {
             motion is JpegMetadata.Motion.None -> ClipOutcome.NONE
@@ -534,7 +565,9 @@ internal class EditorSaver(
             val encoderXmp = JpegMetadata.readXmp(bytes) // Ultra HDR writes its own packet
             var packet = when {
                 encoderXmp != null -> if (carryBody != null)
-                    JpegMetadata.appendDescriptions(encoderXmp, carryBody) ?: encoderXmp else encoderXmp
+                    (if (label) JpegMetadata.withoutAiLabelProperties(encoderXmp) else encoderXmp)
+                        ?.let { JpegMetadata.appendDescriptions(it, carryBody) } ?: encoderXmp else encoderXmp
+                label && sourceBody == null -> AiEditXmp.packet
                 carryBody != null -> JpegMetadata.packet(carryBody)
                 else -> null
             }
@@ -558,7 +591,7 @@ internal class EditorSaver(
                 bytes += sourceBytes.copyOfRange(sourceBytes.size - clipMotion.length, sourceBytes.size)
             }
         } else if (carryBody != null) {
-            val packet = JpegMetadata.packet(carryBody)
+            val packet = if (label && sourceBody == null) AiEditXmp.packet else JpegMetadata.packet(carryBody)
             if (JpegMetadata.validPacket(packet)) {
                 val embedded = AiEditXmp.embed(bytes, format, packet)
                 if (AiEditXmp.read(embedded, format)?.let(JpegMetadata::validPacket) == true) {
@@ -567,7 +600,13 @@ internal class EditorSaver(
                 }
             }
         }
-        return Encoded(bytes, clip, hdr, xmpCarried)
+        if (label) {
+            val written = if (format == AiEditImageFormat.JPEG) JpegMetadata.readXmp(bytes) else AiEditXmp.read(bytes, format)
+            check(written != null && written.contains(AiEditXmp.DIGITAL_SOURCE_TYPE) && written.contains(AiEditXmp.CREATOR_TOOL)) {
+                "Cannot safely embed the required AI label in $format XMP"
+            }
+        }
+        return Encoded(bytes, clip, hdr, xmpCarried && sourceBody != null)
     }
 
     private fun sourceXmp(bytes: ByteArray, mime: String): String? = runCatching {

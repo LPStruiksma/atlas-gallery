@@ -3,6 +3,7 @@ package nl.atlas.gallery.featurepeople.splitplan
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeople.cluster.ClusterReviewFacts
 import nl.atlas.gallery.featurepeople.cluster.FacePair
+import nl.atlas.gallery.featurepeople.cluster.MixedGroup
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeople.cluster.RejectedPerson
 import org.junit.Assert.assertEquals
@@ -308,5 +309,20 @@ class SplitAcceptancePlannerTest {
         assertEquals(5_000, output.unnamedGroups.sumOf { it.members.size })
         assertEquals(4, output.newCannotLinks.size)
         assertFalse(output.newCannotLinks.any { it.first == it.second })
+    }
+
+    @Test fun aNotOnePersonMarkMustBeAboutThisSourceAndIsCounted() {
+        val owner = PersonKey("synthetic-owner")
+        val named = snapshot(groups = listOf(group("keep", 1, 2, 3), group("new", 4, 5)),
+            sourcePerson = owner, confirmed = (1..4).associate { id(it) to owner })
+        val whole = MixedGroup.of((1..5).map(::id))
+        val confirmed = MixedGroup.of((1..4).map(::id))
+        for (mark in listOf(whole, confirmed)) plan(named.copy(existingMixedGroups = setOf(mark),
+            factCounts = named.factCounts.copy(mixedGroups = 1)))
+        rejected(named.copy(existingMixedGroups = setOf(MixedGroup.of((1..3).map(::id))),
+            factCounts = named.factCounts.copy(mixedGroups = 1)), SplitPlanRejection.FOREIGN_REVIEW_FACT)
+        rejected(named.copy(existingMixedGroups = setOf(whole)), SplitPlanRejection.INVALID_FACT_COUNTS)
+        rejected(named.copy(factCounts = named.factCounts.copy(
+            mixedGroups = ClusterReviewFacts.MAX_FACTS + 1L)), SplitPlanRejection.INVALID_FACT_COUNTS)
     }
 }
