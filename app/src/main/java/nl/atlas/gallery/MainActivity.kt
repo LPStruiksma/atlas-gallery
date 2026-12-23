@@ -3820,22 +3820,24 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             if (orderChanged || albumOpened) add(albumTimelineGridState)
         }
         if (reset.isEmpty()) return@LaunchedEffect
-        reset.forEach { it.scrollToItem(0) }
+        // Requested, as above: the album's timeline may never have been shown.
+        reset.forEach { it.requestScrollToItem(0) }
         // The new order (async sort, album selection) and its timeline plan
         // arrive later and mount a fresh grid; settle on the top again once
         // that plan is displayed for the new catalogue.
-        // #698: but never after the user has started scrolling: a drag on
-        // either timeline before the new plan is shown cancels this reset.
+        // #698: but never after the user has moved on: a drag on either
+        // timeline, an opened photo or another layout before the new plan is
+        // shown cancels this reset. The way back from a photo or a layout goes
+        // to the photo, not to the top.
         val shown = awaitReadyUnlessUserDrags(
-            reset.map { it.interactionSource.interactions }, 15_000L
+            reset.map { it.interactionSource.interactions },
+            snapshotFlow { viewerUri != null || originalProportions || !timelineEnabled }, 15_000L
         ) {
             snapshotFlow { timelineDisplayed?.source?.takeIf { it === latestVisible } }
                 .filterNotNull().first()
-        }
-        if (shown) {
             withFrameNanos { }
-            reset.forEach { it.scrollToItem(0) }
         }
+        if (shown) reset.forEach { it.requestScrollToItem(0) }
     }
     vm.rotation.TopOfEachPlace("search", searchGridState, searchFacets)
     vm.rotation.TopOfEachPlace("person", personGridState, personFilter to personBwFolderOnly)
