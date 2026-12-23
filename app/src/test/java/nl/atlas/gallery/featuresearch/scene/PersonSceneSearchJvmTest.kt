@@ -93,6 +93,7 @@ import nl.atlas.gallery.featuresearch.AtlasBottomSearchPanel
 import nl.atlas.gallery.featuresearch.AtlasBottomSearchState
 import nl.atlas.gallery.featuresearch.LocalAtlasBottomSearch
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
+import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featurevisual.nls.OfflineSceneTextEncoder
 import nl.atlas.gallery.featurevisual.nls.SceneTextEncoder
 import nl.atlas.gallery.featurevisual.nls.feedback.SceneFeedbackLedger
@@ -335,6 +336,9 @@ class PersonSceneSearchJvmTest {
     /** The exact list the page shows, as the app's shared selection and viewer get it. */
     @Volatile private var shown: List<MediaRecord>? = null
 
+    /** False while another page is open over Ada's. */
+    private var onPage by mutableStateOf(true)
+
     private val port by lazy {
         // As the app's port: no scope while People has not followed the shown library yet.
         Port(beachIndex, { languageFile }, { people.publishedAvatarEpoch(grant) != null }) { text ->
@@ -346,7 +350,7 @@ class PersonSceneSearchJvmTest {
 
     /** [production]: the page's own scene host instead of the synthetic port. */
     private fun openAda(with: Set<Long> = (1L..6L).toSet(), sort: MediaSort? = null, production: Boolean = false,
-                        keep: Boolean = false, bar: AtlasBottomSearchState? = null) {
+                        keep: Boolean = false, bar: AtlasBottomSearchState? = null, search: ScopedSearchState? = null) {
         val person = seedAda(with)
         val target = PersonPageTarget.Named(person)
         if (sort != null) app.getSharedPreferences(MEDIA_SORT_PREFS, 0)
@@ -365,13 +369,14 @@ class PersonSceneSearchJvmTest {
                     }) { insets ->
                         // The app ends this page above the slab.
                         Box(Modifier.fillMaxSize().padding(bottom = insets.calculateBottomPadding())) {
-                            if (production) NativePersonAlbumRoute(people, "1", request, summary, library,
+                            if (!onPage) Unit
+                            else if (production) NativePersonAlbumRoute(people, "1", request, summary, library,
                                 rememberLazyGridState(), 1L, onBack = {}, onOpen = { _, _ -> },
                                 onSearchWholeLibrary = {}, hostedSelection = hosted)
                             else NativePersonAlbumRoute(people, grant, request, summary, library,
                                 rememberLazyGridState(), grant.toLong(), onBack = {}, onOpen = { _, _ -> },
                                 onSearchWholeLibrary = {}, hostedSelection = hosted,
-                                keepWhileRefreshing = keep, gridEpoch = 1L,
+                                keepWhileRefreshing = keep, gridEpoch = 1L, search = search,
                                 sceneSearch = {
                                     val scope = rememberCoroutineScope()
                                     remember {
@@ -437,6 +442,30 @@ class PersonSceneSearchJvmTest {
         compose.onNodeWithTag("atlas-search-clear").performClick()
         shows(1, 2, 3, 4, 5, 6)
         waitFor("no scene line") { !exists(hasTestTag("atlas-scene-results-line")) }
+    }
+
+    /** #181: a search by face or with a picture opens over the page; Back must bring back what it searched in. */
+    @Test fun aPageThatKeptItsWordsBringsTheirScenesBackToo() {
+        openAda(search = ScopedSearchState())
+        search("beach")
+        shows(2, 5, 3, 4, 6, 1)
+        fun awayAndBack() {
+            onPage = false
+            waitFor("another page") { !exists(hasTestTag("atlas-person-page")) }
+            shown = null
+            onPage = true
+        }
+        awayAndBack()
+        shows("atlas-scene-results-line")
+        shows(2, 5, 3, 4, 6, 1)
+
+        compose.onNodeWithTag("atlas-search-clear").performClick()
+        shows(1, 2, 3, 4, 5, 6)
+        compose.onNodeWithTag("atlas-scoped-search-field").performTextInput("beach")
+        shows(2, 5)
+        awayAndBack()
+        shows(2, 5)
+        assertTrue("typed words were never a scene search", !exists(hasTestTag("atlas-scene-results-line")))
     }
 
     /** #660: the bar above the slab is the same search, so its Search key looks for scenes too. */

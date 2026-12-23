@@ -41,10 +41,15 @@ internal fun searchInsideGrid(
 /** "Ada's photos"; the page of a group without a name says "these photos". */
 private fun photosOf(name: String?): String = if (name.isNullOrBlank()) "these photos" else "$name’s photos"
 
-/** A person's page: that person's photos and videos, with the page's words, chips and order. */
+/**
+ * A person's page: that person's photos and videos, with the page's words, chips and order.
+ * [scenes] are the photos its scene search (#2098) added below the words' own. They stay
+ * part of the place after a change of the library, as far as they are still this person's.
+ */
 internal fun searchInsidePerson(
     target: PersonPageTarget, name: String?, words: String, facets: LocalSearchFacets,
-    sort: MediaSort, seed: Long, shown: List<MediaRecord>?, library: List<MediaRecord>
+    sort: MediaSort, seed: Long, shown: List<MediaRecord>?, library: List<MediaRecord>,
+    scenes: List<MediaRecord> = emptyList()
 ): SearchInside = SearchInside(
     SearchInsidePlace(photosOf(name), "Page order", narrowedBy(words, facets)),
     shown = shown?.let { it to library },
@@ -62,10 +67,19 @@ internal fun searchInsidePerson(
         if (found == null) null else withContext(Dispatchers.Default) {
             val worker = currentCoroutineContext()
             val theirs = selectPersonPageMedia(from.library, found) { worker.ensureActive() }
-            personPageOrder(scopedMediaMatches(theirs, theirs, from.people, words, facets = facets,
-                cancellationCheckpoint = { worker.ensureActive() }), sort, seed) { worker.ensureActive() }
+            withScenes(personPageOrder(scopedMediaMatches(theirs, theirs, from.people, words, facets = facets,
+                cancellationCheckpoint = { worker.ensureActive() }), sort, seed) { worker.ensureActive() }, theirs, scenes)
         }
     })
+
+/** [page], then those of [scenes] it does not hold yet, as [theirs] has them now. */
+internal fun withScenes(page: List<MediaRecord>, theirs: List<MediaRecord>, scenes: List<MediaRecord>): List<MediaRecord> {
+    if (scenes.isEmpty()) return page
+    val wanted = scenes.mapTo(HashSet()) { it.uri }
+    page.forEach { wanted.remove(it.uri) }
+    val now = theirs.filter { it.uri in wanted }.associateBy { it.uri }
+    return page + scenes.mapNotNull { now[it.uri] }
+}
 
 /**
  * The People list: the photos of everybody whose row it shows, in Pictures' order.

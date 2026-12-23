@@ -72,8 +72,12 @@ open class ScopedSearchState(query: String = "", scope: AtlasSearchScope = Atlas
      */
     internal var heldOpen = false
 
+    /** The words the page's own scene search (#2098) was asked for. Back looks for them again. */
+    internal var sceneWords: String? = null
+
     fun clear() {
         query = ""
+        sceneWords = null
         facets = LocalSearchFacets()
         personNames = emptyMap()
     }

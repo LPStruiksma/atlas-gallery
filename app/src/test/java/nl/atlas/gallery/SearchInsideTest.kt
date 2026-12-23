@@ -111,6 +111,15 @@ internal class SearchInsideTest {
         assertEquals("these photos", nameless.place.phrase)
     }
 
+    /** #2098: a person's page can also show scenes. They stay in the place after a change of the library. */
+    @Test fun theScenesAPageShowsStayPartOfItAsLongAsTheyAreTheirs() {
+        val (one, two, three) = harbour
+        assertEquals("below the words' own, in the scenes' order", listOf(3L, 5L, 2L),
+            withScenes(listOf(three), harbour + hills, listOf(hills[1], two)).map { it.id })
+        assertEquals("not a photo that is no longer theirs, and none twice", listOf(2L, 1L),
+            withScenes(listOf(two), harbour, listOf(hills[1], two, one)).map { it.id })
+    }
+
     private fun face(record: MediaRecord, at: Int, tier: FaceMatchTier, frameMs: Long? = null) =
         FaceSearchHit(record, tier, 0.9f, emptyList(), frameMs, at)
 

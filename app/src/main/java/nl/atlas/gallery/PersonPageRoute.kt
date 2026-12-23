@@ -466,6 +466,7 @@ internal fun NativePersonAlbumRoute(
         if (search != null && lastSearch !== pageSearch && !pageSearch.active) {
             pageSearch.query = lastSearch.query
             pageSearch.facets = lastSearch.facets
+            pageSearch.sceneWords = lastSearch.sceneWords
         }
         lastSearch = pageSearch
     }
@@ -530,7 +531,13 @@ internal fun NativePersonAlbumRoute(
     // FIND-1A (#2098): the Search key also looks for the described scene, as in the
     // Search tab but only inside this person's photos. Its matches follow the word
     // matches; without any, or once the words change, the list is the words' own.
-    var sceneSubmits by remember(request.opening, searchScope) { mutableIntStateOf(0) }
+    var sceneSubmits by remember(request.opening, searchScope) {
+        // Back to a page that kept its words brings their scenes back too (#181).
+        mutableIntStateOf(if (searchText.isNotBlank() && pageSearch.sceneWords == searchText.trim()) 1 else 0)
+    }
+    LaunchedEffect(pageSearch, searchText) {
+        if (pageSearch.sceneWords != searchText.trim()) pageSearch.sceneWords = null
+    }
     val scene = if (sceneSubmits > 0) sceneSearch() else null
     val sceneState = scene?.session?.state?.collectAsState()?.value ?: SceneSearchState.Idle
     // A kept page can show this library before People follows it (#2181). Its index answers
@@ -823,10 +830,12 @@ internal fun NativePersonAlbumRoute(
                 kept = search,
                 inside = {
                     searchInsidePerson(request.target, facts?.name ?: request.name.takeIf { request.person != null },
-                        searchText, searchFacets, personSort, sortSeed, orderedMedia, sorted)
+                        searchText, searchFacets, personSort, sortSeed, orderedMedia, sorted,
+                        scenes = merged?.let { it.items.drop(it.words.size) }.orEmpty())
                 },
                 scopeChip = rememberOverviewScopeChip(pageName, media?.items?.firstOrNull()),
                 onSubmitted = {
+                    pageSearch.sceneWords = searchText.trim()
                     sceneSubmits++
                     // The best matches are at the top of the new list.
                     gridState.requestScrollToItem(0)
