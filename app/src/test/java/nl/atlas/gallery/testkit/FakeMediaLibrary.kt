@@ -21,6 +21,7 @@ import android.os.UserHandle
 import android.os.storage.StorageManager
 import android.provider.MediaStore
 import android.provider.Settings
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
 import java.io.File
 import java.lang.reflect.Modifier
@@ -28,6 +29,7 @@ import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import nl.atlas.gallery.GALLERY_INVENTORY_CACHE_FILE
 import org.junit.rules.ExternalResource
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -141,6 +143,10 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
         // Robolectric's native buffers must be set up from the test thread: first used from one of
         // the app's own threads, they abort the test process ("Class not found: java/nio/FloatBuffer").
         Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.ByteBuffer.allocate(4))
+        // AndroidX gives every view model in this process the first test's Application, and with it
+        // that test's files. A phone opens on its own last library, never on another MediaStore's.
+        val kept = ViewModelProvider.AndroidViewModelFactory.getInstance(app).create(Keeper::class.java)
+        File(kept.getApplication<Application>().noBackupFilesDir, GALLERY_INVENTORY_CACHE_FILE).delete()
         // As on the emulator: animations are off.
         for (scale in listOf(Settings.Global.ANIMATOR_DURATION_SCALE, Settings.Global.TRANSITION_ANIMATION_SCALE,
             Settings.Global.WINDOW_ANIMATION_SCALE)) Settings.Global.putFloat(app.contentResolver, scale, 0f)
@@ -211,6 +217,9 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
             shadowOf(Looper.getMainLooper()).idle()
         }
     }
+
+    /** Shows which Application the app's view models get. */
+    class Keeper(app: Application) : AndroidViewModel(app)
 
     private class Provider(private val app: Application, private val library: Library) : ContentProvider() {
         override fun onCreate() = true

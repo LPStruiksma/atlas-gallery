@@ -41,7 +41,8 @@ import org.robolectric.shadows.ShadowLog
  */
 internal class FakePeople : ExternalResource() {
     private lateinit var store: FaceIndexStore
-    private lateinit var host: PeopleDiscoveryHost
+    lateinit var host: PeopleDiscoveryHost
+        private set
 
     /** The catalogue People serves now; another one after each library change it has followed. */
     val epoch: String? get() = store.activeEpoch()
@@ -59,6 +60,9 @@ internal class FakePeople : ExternalResource() {
             it.startsWith("publication_ready") || it.startsWith("publication_carry") }
     }
 
+    /** The photos scanned so far, the newest of each scan first. */
+    private val scanned = ArrayList<String>()
+
     /** Scans everything: the photos at [positions] (0 is the newest) show [person], the others nobody. */
     fun name(person: String, positions: Set<Int>) {
         scan { if (it in positions) 0 else null }
@@ -69,12 +73,24 @@ internal class FakePeople : ExternalResource() {
         check(host.nameUnknownCluster(PhotoPerson.Unnamed(epoch, anchor, anchor), person))
     }
 
-    /** Scans everything and groups it: [identityOf] a position (0 is the newest) is who is on it, or nobody. */
+    /**
+     * Scans what People has not read yet: the photos at [positions] of those (0 is the newest) show
+     * the one person of this test, the others nobody. The app hears of it, as after a real scan.
+     */
+    fun scan(positions: Set<Int>) {
+        val before = scanned.size
+        scan { if (it in positions) 0 else null }
+        check(scanned.size > before) { "People has nothing new to scan" }
+        host.resume()
+    }
+
+    /** Scans what People has not read yet and groups it: [identityOf] a position (0 is the newest) is who is on it. */
     fun scan(identityOf: (Int) -> Int?) {
         val epoch = checkNotNull(epoch) { "People has no catalogue yet" }
         var position = 0
         while (true) {
             val lease = store.claim(epoch, 1_000) ?: break
+            scanned += lease.media.key
             val shown = listOfNotNull(identityOf(position++))
             check(store.completeEmbeddings(lease, shown.map { IndexedFaceBox(0.2f, 0.2f, 0.8f, 0.8f) },
                 shown.map { identity -> FloatArray(SFaceModel.DIMENSION) { axis -> if (axis == identity) 1f else 0f } },
@@ -104,6 +120,18 @@ internal class FakePeople : ExternalResource() {
     private fun following(scanned: String) = "scanned catalogue $scanned, People serves ${this.epoch}; its log:\n" +
         ShadowLog.getLogsForTag("ATLAS_FACE").orEmpty().joinToString("\n") { it.msg }
 
+    /** The face on the photo that was scanned as number [photo] is taken out of the named person. */
+    fun takeOut(photo: Int) {
+        val state = checkNotNull(host.reviewState(checkNotNull(epoch))) { "People cannot be read" }
+        val faces = state.clusters.reviews.confirmed.keys + state.clusters.matched.keys
+        val media = checkNotNull(store.servedFaceMedia(state.permissionEpoch, faces.map { it.localHex }))
+        val face = faces.single { media[it.localHex]?.key == scanned[photo] }
+        check(host.review(PeopleClusterReviewCommand(state, PeopleReviewAction.UnassignFace(face))))
+    }
+
+    /** False: People answers nobody, as while it is off or has lost photo access. */
+    @Volatile var answers = true
+
     private val asked = AtomicInteger()
     @Volatile private var held: CountDownLatch? = null
 
@@ -129,7 +157,7 @@ internal class FakePeople : ExternalResource() {
             asked.incrementAndGet()
             wait.await(30, TimeUnit.SECONDS)
         }
-        return true
+        return answers
     }
 
     override fun before() {

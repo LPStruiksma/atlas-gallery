@@ -70,6 +70,12 @@ open class ScopedSearchState(query: String = "", scope: AtlasSearchScope = Atlas
     internal var inBar = false
 
     /**
+     * #181: the bar was open here when a search by face or with a picture went on
+     * inside this page. Back shows it again, also without words.
+     */
+    internal var heldOpen = false
+
+    /**
      * FIND-1A (#2098): what the Search key last asked for here. While those words are still typed,
      * a page that comes back asks for the same scenes again (#2266), in the order they stood in (#177).
      */

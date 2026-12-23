@@ -32,7 +32,8 @@ assert.match(main, /preserveScrollOnIncremental = if \(favouritesOpen\) sort\.ke
 // In every layout, within one visit, one search and one order of its own (#177), as every page's search (#2266).
 assert.match(main, /val keepPlaceFor = pageSearch\.placeIn\(grants, sort,\s+\(pageSorts\.album\(albumRoute, insightsReturn\)\?\.seed \?: pageSorts\.seed\),\s+album = albumRoute != null, visit = favouritesOpen\)/);
 assert.match(overview, /active \|\| visit -> listOf\(grants, sort, seed, search, search\.query, search\.facets, scenes\?\.sorting\)\s+album -> null\s+else -> Triple\(grants, sort, seed\)/);
-assert.equal(main.split('keepPlaceFor = keepPlaceFor,').length - 1, 3);
+// The three layouts of Pictures' own page; an imported person's page hands its own key on (#2266).
+assert.equal(main.split(`\n${' '.repeat(36)}keepPlaceFor = keepPlaceFor,`).length - 1, 3);
 // An opened album starts at its top: a scroll of a grid that was never shown would wait forever before that.
 assert.match(main, /LaunchedEffect\(albumRoute, sort, albumOrder\?\.seed, pageSorts\.pictures, pageSorts\.seed\) \{\n(?:\s+\/\/.*\n)+\s+photosGridState\.requestScrollToItem\(0\)/);
 assert.match(main, /if \(albumOpened\) ratioListState\.requestScrollToItem\(0\)/);

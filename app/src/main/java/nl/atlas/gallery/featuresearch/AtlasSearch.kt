@@ -26,6 +26,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
+import nl.atlas.gallery.SearchInside
 import nl.atlas.gallery.featuredesign.AtlasHeaderHeight
 import nl.atlas.gallery.featuredesign.AtlasHeaderSearchSlot
 import nl.atlas.gallery.featuredesign.AtlasSpace
@@ -251,6 +252,12 @@ fun AtlasSearch(
     /** #1920: the fixed chip naming the page the search stays in; null shows none. */
     scopeChip: AtlasSearchScopeChip? = null,
     /**
+     * #181: this page as a place to search in by face or with a picture, asked at the
+     * tap. The page must keep its search ([kept]): what narrows it is part of the place.
+     * Null sends both to the whole library.
+     */
+    inside: (() -> SearchInside?)? = null,
+    /**
      * FIND-1A (#2098): the words were committed, by the keyboard's Search key or
      * by picking a recent search. Typing alone never calls it; never for blank words.
      */
@@ -344,7 +351,8 @@ fun AtlasSearch(
         },
         suggestions = { suggestionsTool?.invoke() },
         scopeChip = scopeChip,
-        chipsActive = chipsActive
+        chipsActive = chipsActive,
+        inside = { inside?.takeIf { kept != null }?.invoke() }
     )
     // #1318: measure the host window here (the DropdownMenu popup below is
     // a separate window whose own inset does not describe the host). The
@@ -530,6 +538,7 @@ fun AtlasSearch(
                         )
                     }
                     OfferingSuggestions(offered) { suggestionsTool?.invoke() }
+                    if (bottom != null && inside != null && kept != null) HeaderSearchEntries(bottom, bottomEntry)
                 }
             }
         )

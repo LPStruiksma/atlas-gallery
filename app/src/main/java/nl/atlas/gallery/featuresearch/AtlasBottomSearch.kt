@@ -71,6 +71,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import nl.atlas.gallery.SearchInside
 import nl.atlas.gallery.featuredesign.AtlasMotion
 import nl.atlas.gallery.featuredesign.AtlasPageColor
 import nl.atlas.gallery.featuredesign.AtlasPillEdge
@@ -109,18 +110,26 @@ class AtlasBottomSearchState(reopen: Boolean = false) {
      */
     class Entry(internal val kept: ScopedSearchState? = null) {
         /** This page came back with a search that was open in the bar: the bar comes back with it. */
-        internal val comesBack: Boolean get() = kept != null && kept.active && kept.inBar
+        internal val comesBack: Boolean get() = kept != null && kept.inBar && (kept.active || kept.heldOpen)
+
+        /** #181: this page as a place to search in by face or with a picture; null offers the whole library. */
+        internal var inside: () -> SearchInside? = { null }
         internal var content by mutableStateOf<(@Composable () -> Unit)?>(null)
         internal var onOpened: () -> Unit = {}
         internal var onDismiss: () -> Unit = {}
         internal var onClearQuery: () -> Unit = {}
     }
 
-    /** One entry into the full suite (#175) that the host hands off to: faces, a picture, details. */
+    /**
+     * One entry into the full suite (#175) that the host hands off to: faces, a picture, details.
+     * One that is [staysInside] (#181) gets the page it was tapped on, where the page is a place to
+     * search in, and leaves that page's words and chips on: they are part of what is searched.
+     */
     class EntryAction(
         val label: String,
         val tag: String,
-        val onClick: () -> Unit
+        val staysInside: Boolean = false,
+        val onClick: (SearchInside?) -> Unit
     )
 
     /** Set by the host; shown in every bar under the screen's own history and tools. */
@@ -184,6 +193,7 @@ class AtlasBottomSearchState(reopen: Boolean = false) {
      */
     fun requestOpen(): Boolean {
         val entry = entries.lastOrNull() ?: return false
+        entry.kept?.heldOpen = false
         show(entry)
         focusRequests++
         entry.onOpened()
@@ -220,6 +230,7 @@ class AtlasBottomSearchState(reopen: Boolean = false) {
     fun dismiss() {
         val entry = active
         val earlier = replaced.toList()
+        entry?.kept?.heldOpen = false
         close()
         entry?.onDismiss?.invoke()
         earlier.forEach { it.onClearQuery() }
@@ -245,9 +256,24 @@ class AtlasBottomSearchState(reopen: Boolean = false) {
         endActive(keptToo = true)
     }
 
+    /** Follows [action] from [entry]'s search, in the bar or in the header. */
+    internal fun start(action: EntryAction, entry: Entry) {
+        val inside = if (action.staysInside) entry.inside() else null
+        if (inside == null) leaveSearch() else {
+            val held = isActive(entry)
+            reopening = false
+            headerTyping = false
+            endActive(keptToo = false)
+            entry.kept?.heldOpen = held
+        }
+        action.onClick(inside)
+    }
+
     private fun endActive(keptToo: Boolean) {
         val entry = active ?: return
         val ended = replaced + entry
+        // Held only for the way back to this page, not once the user went on from it.
+        if (keptToo || entry !in entries) entry.kept?.heldOpen = false
         close()
         ended.forEach { if (keptToo || it.kept == null) it.onClearQuery() }
     }
@@ -349,7 +375,9 @@ internal fun AtlasBottomSearchRegistration(
     /** #1920: names the page the field searches in. */
     scopeChip: AtlasSearchScopeChip? = null,
     /** #1920: chips narrow the page, also without words. */
-    chipsActive: Boolean = false
+    chipsActive: Boolean = false,
+    /** #181: the page as a place to search in. */
+    inside: () -> SearchInside? = { null }
 ) {
     DisposableEffect(state, entry) {
         state.register(entry)
@@ -368,6 +396,7 @@ internal fun AtlasBottomSearchRegistration(
         entry.onOpened = onOpened
         entry.onDismiss = onClose
         entry.onClearQuery = onClearQuery
+        entry.inside = inside
     }
 }
 
@@ -456,15 +485,7 @@ private fun AtlasBottomSearchContents(
     val entriesScroll = short || LocalDensity.current.fontScale >= ATLAS_BOTTOM_SEARCH_LARGE_FONT
     val entryActions: @Composable () -> Unit = {
         if (state.entryActions.isNotEmpty()) AtlasBottomSearchEntries(entriesScroll) {
-            state.entryActions.forEach { action ->
-                AssistChip(
-                    // Leaving for another flow closes the bar and clears
-                    // this screen's query first: no filter is left behind.
-                    onClick = { state.leaveSearch(); action.onClick() },
-                    label = { Text(action.label, maxLines = 1, softWrap = false) },
-                    modifier = Modifier.heightIn(min = AtlasTokens.Spacing.MinimumTarget).testTag(action.tag)
-                )
-            }
+            state.entryActions.forEach { EntryChip(state, entry, it) }
         }
     }
     Column(
@@ -577,6 +598,29 @@ private fun AtlasBottomSearchContents(
             ) { chips() }
         }
     }
+}
+
+@Composable
+private fun EntryChip(
+    state: AtlasBottomSearchState, entry: AtlasBottomSearchState.Entry, action: AtlasBottomSearchState.EntryAction
+) = AssistChip(
+    // Leaving for another flow closes the bar and clears this screen's query
+    // first, unless that flow searches inside what it narrows (#181).
+    onClick = { state.start(action, entry) },
+    label = { Text(action.label, maxLines = 1, softWrap = false) },
+    modifier = Modifier.heightIn(min = AtlasTokens.Spacing.MinimumTarget).testTag(action.tag)
+)
+
+/** #181: the entries that search inside this page, in the header's own search too. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun HeaderSearchEntries(state: AtlasBottomSearchState, entry: AtlasBottomSearchState.Entry) {
+    val actions = state.entryActions.filter { it.staysInside }
+    if (actions.isNotEmpty()) FlowRow(
+        Modifier.fillMaxWidth().testTag("atlas-header-search-entries"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) { actions.forEach { EntryChip(state, entry, it) } }
 }
 
 /** Faces, a picture and details (#175): one line at the default text size, wrapped only on a narrow screen. */

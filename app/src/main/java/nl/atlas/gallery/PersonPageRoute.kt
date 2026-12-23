@@ -788,6 +788,10 @@ internal fun NativePersonAlbumRoute(
                     if (next == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                 },
                 onClosed = { search.clear() },
+                inside = {
+                    searchInsidePerson(request.target, facts?.name ?: request.name.takeIf { request.person != null },
+                        searchText, searchFacets, personSort, sortSeed, orderedMedia, scenes)
+                },
                 scopeChip = rememberOverviewScopeChip(pageName, media?.items?.firstOrNull()),
                 onSubmitted = {
                     search.submit()

@@ -326,10 +326,14 @@ class SearchLibraryChangeJvmTest {
 
     // Search by face and Find similar
 
-    private fun searchByFace() {
+    private fun nameAda() {
         app.waitFor("People follows the library") { people.ready }
         people.name("Ada", ADA.mapTo(HashSet()) { it.toInt() - 1 })
         people.readyForFaceSearch()
+    }
+
+    private fun searchByFace() {
+        nameAda()
         openSearchTab()
         app.tap("atlas-search-by-face")
         app.tap("atlas-face-reference-0")
@@ -338,7 +342,7 @@ class SearchLibraryChangeJvmTest {
         assertEquals("one tile per photo of Ada", ADA.toSet(), shownBy(FACE).toSet())
     }
 
-    private fun findSimilar() {
+    private fun inventSimilar() {
         app.waitFor("People follows the library") { people.ready }
         compose.runOnUiThread {
             val vm = ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
@@ -348,6 +352,10 @@ class SearchLibraryChangeJvmTest {
                 vm::searchRows, library = vm::searchedLibrary))
         }
         app.recreate()
+    }
+
+    private fun findSimilar() {
+        inventSimilar()
         openSearchTab()
         app.tap("atlas-search-find-similar")
         app.tap("atlas-face-reference-0")
@@ -376,6 +384,37 @@ class SearchLibraryChangeJvmTest {
         findSimilar()
         largestFirst(HIT)
         followsTheLibrary(HIT) { viewModel().rotation.results!!.similar.revalidate() }
+    }
+
+    /** FIND-2 (#181): results inside one album are the same results, and follow the same way. */
+    @Test fun faceResultsInsideAnAlbumFollowTheLibrary() {
+        nameAda()
+        insideHarbour("faces")
+        app.tap("atlas-search-inside-person-0")
+        app.tap("atlas-search-inside-find")
+        app.awaitStill("atlas-search-inside-grid")
+        assertEquals("Ada's photos in Harbour", ADA.filter { it in harbour }.toSet(), shownBy(INSIDE).toSet())
+        followsTheLibrary(INSIDE) { viewModel().rotation.results!!.face.revalidate() }
+    }
+
+    @Test fun similarResultsInsideAnAlbumFollowTheLibraryInAnotherOrder() {
+        inventSimilar()
+        insideHarbour("picture")
+        app.tap("atlas-search-inside-photo-0")
+        app.tap("atlas-search-inside-find")
+        app.awaitStill("atlas-search-inside-grid")
+        assertEquals("the photos like it in Harbour", SIMILAR.filter { it in harbour }, shownBy(INSIDE))
+        largestFirst(INSIDE)
+        followsTheLibrary(INSIDE) { viewModel().rotation.results!!.similar.revalidate() }
+    }
+
+    private fun insideHarbour(entry: String) {
+        app.openCollection("albums", "atlas-album-card")
+        pickFolder(HARBOUR)
+        app.waitFor("the folder") { app.photos().take(4) == harbour.take(4) }
+        app.tap("atlas-search-expand")
+        app.tap("atlas-bottom-search-$entry")
+        app.waitFor("the choice") { app.exists("atlas-search-inside-photo-0") }
     }
 
     /** The invented photos grow with their number. */
@@ -447,9 +486,14 @@ class SearchLibraryChangeJvmTest {
 
     /**
      * The ids of the photos behind the tiles of a result page, in their order. A face tile says the name
-     * of its photo; a similar one does not, so its place comes from the session and the chosen [order].
+     * of its photo, as each one inside a page does; a similar one does not, so its place comes from the
+     * session and the chosen [order].
      */
     private fun shownBy(tile: String): List<Long> {
+        if (tile == INSIDE) return app.tiles(tile).keys.sorted().map { index ->
+            app.node("$tile$index").fetchSemanticsNode().config[SemanticsProperties.ContentDescription].first()
+                .substringAfter("IMG_2266_").substringBefore(".png").toLong() + 1
+        }
         val results = viewModel().rotation.results!!
         val tiles = app.tiles(tile).keys
         val found = if (tile == FACE) {
@@ -487,6 +531,7 @@ class SearchLibraryChangeJvmTest {
         val FOUR_COLUMNS = hasTestTag(GRID) and hasStateDescription("4 columns")
         const val FACE = "atlas-face-result-"
         const val HIT = "atlas-visual-hit-"
+        const val INSIDE = "atlas-search-inside-result-"
         const val CLEARED = "Photo access changed, so your search was cleared."
         val ADA = listOf(1L, 2L, 4L, 6L, 9L, 12L)
         val SIMILAR = listOf(3L, 5L, 8L, 9L, 14L)

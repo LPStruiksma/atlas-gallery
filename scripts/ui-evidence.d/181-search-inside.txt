@@ -1,0 +1,15 @@
+# FIND-2 #181, SearchInsideJourneyTest (light 100 %, dark 200 %), S24+ 1080x2340: real MainActivity,
+# People's own models over drawn faces in two folders. Faces and With a picture from the bar under the
+# thumb of one folder, its matches in the engine's order and in the folder's own, and Back to its bar.
+find-2-181-choose-light-100
+find-2-181-picked-light-100
+find-2-181-results-light-100
+find-2-181-folder-order-light-100
+find-2-181-back-light-100
+find-2-181-picture-light-100
+find-2-181-choose-dark-200
+find-2-181-picked-dark-200
+find-2-181-results-dark-200
+find-2-181-folder-order-dark-200
+find-2-181-back-dark-200
+find-2-181-picture-dark-200

@@ -95,6 +95,7 @@ import nl.atlas.gallery.featuresearch.AtlasBottomSearchState
 import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featuresearch.LocalAtlasBottomSearch
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
+import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featurevisual.nls.OfflineSceneTextEncoder
 import nl.atlas.gallery.featurevisual.nls.SceneTextEncoder
 import nl.atlas.gallery.featurevisual.nls.feedback.SceneFeedbackLedger
@@ -447,6 +448,31 @@ class PersonSceneSearchJvmTest {
         compose.onNodeWithTag("atlas-search-clear").performClick()
         shows(1, 2, 3, 4, 5, 6)
         waitFor("no scene line") { !exists(hasTestTag("atlas-scene-results-line")) }
+    }
+
+    /** #181: a search by face or with a picture opens over the page; Back must bring back what it searched in. */
+    @Test fun aPageThatKeptItsWordsBringsTheirScenesBackToo() {
+        openAda(search = ScopedSearchState())
+        search("beach")
+        shows(2, 5, 3, 4, 6, 1)
+        fun awayAndBack() {
+            away = true
+            waitFor("another page") { !exists(hasTestTag("atlas-person-page")) }
+            shown = null
+            away = false
+            shows("atlas-person-page")
+        }
+        awayAndBack()
+        shows("atlas-scene-results-line")
+        shows(2, 5, 3, 4, 6, 1)
+
+        compose.onNodeWithTag("atlas-search-clear").performClick()
+        shows(1, 2, 3, 4, 5, 6)
+        compose.onNodeWithTag("atlas-scoped-search-field").performTextInput("beach")
+        shows(2, 5)
+        awayAndBack()
+        shows(2, 5)
+        assertTrue("typed words were never a scene search", !exists(hasTestTag("atlas-scene-results-line")))
     }
 
     /** #660: the bar above the slab is the same search, so its Search key looks for scenes too. */

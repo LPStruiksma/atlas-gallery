@@ -219,4 +219,78 @@ class AtlasBottomSearchStateTest {
         state.register(after)
         assertTrue(state.isActive(after))
     }
+
+    // #181: a search by face or with a picture that stays inside the page it was started on.
+
+    private val inside = nl.atlas.gallery.SearchInside(
+        nl.atlas.gallery.SearchInsidePlace("Harbour", "Album order"), route = "album")
+
+    @Test fun aSearchInsideThePageKeepsItsWordsAndBackBringsTheBarBackAlsoWithoutWords() {
+        for (words in listOf("beach", "")) {
+            val state = AtlasBottomSearchState()
+            val kept = ScopedSearchState()
+            val (album, calls) = page(kept)
+            album.inside = { inside }
+            state.register(album)
+            state.requestOpen()
+            assertTrue(state.takeFocusRequest())
+            kept.query = words
+            var asked: Any? = null
+            state.start(AtlasBottomSearchState.EntryAction("Faces", "faces", staysInside = true) { asked = it }, album)
+            assertTrue("the page goes along", asked === inside)
+            assertFalse(state.open)
+            assertEquals("its words are part of what is searched", 0, calls.cleared + calls.dismissed)
+            assertEquals(words, kept.query)
+            // The chooser replaces the page; the host reports it.
+            state.unregister(album)
+            state.dismissForRoute()
+            assertFalse(state.open)
+            // Back.
+            val (again, _) = page(kept)
+            state.register(again)
+            state.dismissForRoute()
+            assertTrue("\"$words\": the bar is back", state.isActive(again))
+            assertFalse("without the keyboard", state.takeFocusRequest())
+            // From here the bar follows the ordinary rules: an album opens, and Back finds a closed bar without words.
+            state.unregister(again)
+            state.dismissForRoute()
+            state.register(page(kept).first)
+            assertEquals("\"$words\"", words.isNotEmpty(), state.open)
+        }
+    }
+
+    @Test fun aBarThatComesBackFromASearchInsideAndIsClosedStaysClosed() {
+        val state = AtlasBottomSearchState()
+        val kept = ScopedSearchState()
+        val (album, _) = page(kept)
+        album.inside = { inside }
+        state.register(album)
+        state.requestOpen()
+        state.start(AtlasBottomSearchState.EntryAction("Faces", "faces", staysInside = true) {}, album)
+        state.unregister(album)
+        val (again, _) = page(kept)
+        state.register(again)
+        assertTrue(state.isActive(again))
+        state.dismiss()
+        state.unregister(again)
+        state.register(page(kept).first)
+        assertFalse(state.open)
+    }
+
+    @Test fun detailsAndAPageThatIsNoPlaceToSearchInStillEndThePagesSearch() {
+        val details = AtlasBottomSearchState.EntryAction("Details", "details") { assertEquals(null, it) }
+        val faces = AtlasBottomSearchState.EntryAction("Faces", "faces", staysInside = true) { assertEquals(null, it) }
+        for ((action, place) in listOf(details to inside, faces to null)) {
+            val state = AtlasBottomSearchState()
+            val kept = ScopedSearchState()
+            val (header, calls) = page(kept)
+            header.inside = { place }
+            state.register(header)
+            state.requestOpen()
+            kept.query = "beach"
+            state.start(action, header)
+            assertFalse(state.open)
+            assertEquals(action.label, 1, calls.cleared)
+        }
+    }
 }
