@@ -23,11 +23,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.core.content.PermissionChecker
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import nl.atlas.gallery.testkit.awaitThat
 import org.junit.Assume.assumeTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
@@ -38,12 +41,15 @@ import java.util.concurrent.TimeUnit
 /**
  * Disposable, synthetic-only platform behavior probe for #1717.
  *
- * Run this class alone on a fresh AVD with -e probeSha <checked-out commit>.
- * Save the image source.properties, am instrument -w -r output and logcat.
+ * scripts/media-probe-ci/manage_media.sh runs this class alone on a fresh AVD per API level,
+ * with -e probeSha <checked-out commit>. Without that argument (the ordinary suite) it is skipped.
  * This is not shipping behavior and must not be merged into main.
  */
 @RunWith(AndroidJUnit4::class)
 class MediaManagementProbeTest {
+    /** For the kit's waits only; the probe opens its own activities. */
+    @get:Rule val compose = createEmptyComposeRule()
+
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private val resolver = context.contentResolver
@@ -65,10 +71,13 @@ class MediaManagementProbeTest {
     }
 
     private fun shell(command: String, input: ByteArray? = null): String {
-        val pipes = automation.executeShellCommandRw(command)
+        // Through sh when stdin is free: executeShellCommandRw drops stderr, where `content` says what failed.
+        val pipes = automation.executeShellCommandRw(if (input == null) "sh" else command)
         return ParcelFileDescriptor.AutoCloseInputStream(pipes[0]).bufferedReader().use { reader ->
             try {
-                ParcelFileDescriptor.AutoCloseOutputStream(pipes[1]).use { if (input != null) it.write(input) }
+                ParcelFileDescriptor.AutoCloseOutputStream(pipes[1]).use {
+                    it.write(input ?: "$command 2>&1\n".toByteArray())
+                }
             } catch (failure: Throwable) {
                 record(command, reader.readText())
                 throw failure
@@ -121,9 +130,8 @@ class MediaManagementProbeTest {
         val info = requireNotNull(observer.serviceInfo)
         info.flags = info.flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
         observer.serviceInfo = info
-        observer.waitForIdle(100, 5_000)
-        check(observer.rootInActiveWindow?.packageName?.toString() == context.packageName) {
-            "Atlas window unavailable before launch: ${observer.rootInActiveWindow}"
+        compose.awaitThat("the Atlas window before the request") {
+            observer.rootInActiveWindow?.packageName?.toString() == context.packageName
         }
         instrumentation.runOnMainSync {
             val launcher = activity.activityResultRegistry.register(
@@ -174,18 +182,15 @@ class MediaManagementProbeTest {
         check(producer.contains("_display_name=$name") &&
             !producer.contains("owner_package_name=${context.packageName}")) { "Unexpected producer row: $producer" }
         // The provider may rescan asynchronously when the shell closes the file.
-        val deadline = SystemClock.elapsedRealtime() + 5_000L
-        var row = state(uri)
-        while (row?.size != bytes.size.toLong() && SystemClock.elapsedRealtime() < deadline) {
-            SystemClock.sleep(100)
-            row = state(uri)
+        var initial: Row? = null
+        compose.awaitThat("the provider to know the size of $name") {
+            initial = state(uri)
+            initial?.size == bytes.size.toLong()
         }
-        val initial = row
         record("fixture", "uri=$uri row=$initial")
         // OWNER_PACKAGE_NAME can be hidden from the receiver on newer releases.
-        check(initial != null && initial.name == name && initial.owner != context.packageName &&
-            initial.size == bytes.size.toLong() && initial.path == source && initial.favorite == 0 &&
-            initial.trashed == 0)
+        check(initial?.let { it.name == name && it.owner != context.packageName && it.path == source &&
+            it.favorite == 0 && it.trashed == 0 } == true) { "Unexpected fixture: $initial" }
         if (operation == "restore") shell("content update --uri $uri --bind is_trashed:i:1")
         val before = state(uri)
         val priorGrant = hasWrite(uri)
@@ -247,7 +252,7 @@ class MediaManagementProbeTest {
             for (managed in listOf(false, true)) {
                 mode = if (managed) "allow" else "control"
                 operation = "setup"
-                if (managed) shell("appops set ${context.packageName} MANAGE_MEDIA allow")
+                shell("appops set ${context.packageName} MANAGE_MEDIA ${if (managed) "allow" else "default"}")
                 for (action in listOf("trash", "restore", "permanentDelete", "moveWrite", "favorite", "favoriteWrite")) {
                     operation = action
                     try {
