@@ -10,6 +10,7 @@ import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featureface.durableFaceKeyOrNull
 import nl.atlas.gallery.featureface.toFaceVisibleMedia
 import nl.atlas.gallery.featurepersistence.IndexedMedia
+import nl.atlas.gallery.featuresearch.UnreadablePicture
 import nl.atlas.gallery.featuresearch.face.FaceSearchPort
 import nl.atlas.gallery.featurevisual.onnx.SiglipImageEmbedder
 import nl.atlas.gallery.featurevisual.onnx.SiglipModel
@@ -60,8 +61,10 @@ class AppFindSimilarPort(
         faces.authorizedUri(scope, IndexedMedia(media.key, media.revision))
 
     override fun embed(reference: FindSimilarReference): FloatArray? {
-        val bitmap = decode(reference.record.uri, reference.record.isVideo, reference.frameMs)
-            ?: return null
+        val bitmap = decode(reference.record.uri, reference.record.isVideo, reference.frameMs) { unread ->
+            // The search shows and logs what stopped the picture from being read.
+            throw UnreadablePicture(unread)
+        } ?: return null
         try {
             return synchronized(lock) { embedder ?: SiglipImageEmbedder.open(app).also { embedder = it } }
                 .embed(bitmap)
@@ -95,14 +98,14 @@ class AppFindSimilarPort(
         }
     }
 
-    /** A fresh, upright bitmap of a photo or of a video frame; null when unreadable. */
-    private fun decode(uri: String, video: Boolean, frameMs: Long?): Bitmap? {
+    /** A fresh, upright bitmap of a photo or of a video frame; null when unreadable, after [unread] had the reason. */
+    private fun decode(uri: String, video: Boolean, frameMs: Long?, unread: (Exception) -> Unit = {}): Bitmap? {
         val parsed = Uri.parse(uri)
         if (!video) {
             return try {
                 SiglipImageEmbedder.decodeOriented(ImageDecoder.createSource(app.contentResolver, parsed))
             } catch (revoked: SecurityException) { throw revoked }
-            catch (_: Exception) { null }
+            catch (broken: Exception) { unread(broken); null }
         }
         val retriever = MediaMetadataRetriever()
         return try {
@@ -112,7 +115,7 @@ class AppFindSimilarPort(
             if (frame.config == Bitmap.Config.ARGB_8888) frame
             else frame.copy(Bitmap.Config.ARGB_8888, false).also { frame.recycle() }
         } catch (revoked: SecurityException) { throw revoked }
-        catch (_: Exception) { null }
+        catch (broken: Exception) { unread(broken); null }
         finally { runCatching { retriever.release() } }
     }
 

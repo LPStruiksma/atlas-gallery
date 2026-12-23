@@ -4,10 +4,17 @@ import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featureface.durableFaceKeyOrNull
+import nl.atlas.gallery.featureface.toFaceVisibleMedia
+import nl.atlas.gallery.featuresearch.SearchFailure
+import nl.atlas.gallery.featuresearch.screenPlaces
+import nl.atlas.gallery.featurevisual.search.OnlyTheseMedia
 import nl.atlas.gallery.featurevisual.search.VisualHit
 import nl.atlas.gallery.featurevisual.search.VisualPoseState
 import nl.atlas.gallery.featurevisual.search.VisualQuery
@@ -48,6 +55,12 @@ interface FindSimilarPort {
     /** [record]'s library identity under [scope]'s grant (frame null), or null. */
     fun media(scope: String, record: MediaRecord): VisualMedia?
 
+    /** [record]'s key in the index, whether or not it is indexed; null without a stable identity. */
+    fun mediaKey(record: MediaRecord): String? =
+        try { record.toFaceVisibleMedia(editorRevision = 0L).durableFaceKeyOrNull()?.canonicalMediaKey }
+        catch (_: IllegalArgumentException) { null }
+        catch (_: IllegalStateException) { null }
+
     /** The current-grant URI of [media] (key and revision; frame ignored), or null. */
     fun authorizedUri(scope: String, media: VisualMedia): String?
 
@@ -68,7 +81,13 @@ interface FindSimilarPort {
 }
 
 /** One tile: the gallery's own row, and for a video the matching moment. */
-data class SimilarHit(val record: MediaRecord, val frameMs: Long?, val hit: VisualHit)
+data class SimilarHit(
+    val record: MediaRecord,
+    val frameMs: Long?,
+    val hit: VisualHit,
+    /** #181: this item's place in the screen's own order; -1 in a search of the whole library. */
+    val at: Int = -1
+)
 
 /** Why a reference can't be searched yet; each has its own message (#478 follow-up). */
 enum class FindSimilarProblem {
@@ -128,7 +147,8 @@ sealed interface FindSimilarState {
  * while its scope is live, a newer [search] or [clear] wins over an older one,
  * and [revalidate] drops results as soon as their scope is gone. A snapshot
  * superseded mid-query (STALE) is queried once more on the new one. Holds no
- * vectors or pixels between searches; only record references and scores.
+ * vectors or pixels between searches; only record references, scores and the
+ * reason a search failed.
  *
  * [records] maps authorized URIs to the gallery's own current rows (the
  * permission-gated list the grid shows); a URI it does not know is left out.
@@ -142,11 +162,29 @@ class FindSimilarSession(
     private val mutableState = MutableStateFlow<FindSimilarState>(FindSimilarState.Idle)
     val state: StateFlow<FindSimilarState> get() = mutableState
 
-    suspend fun search(reference: FindSimilarReference, limit: Int = VisualQuery.DEFAULT_LIMIT) {
+    /** Why the last search ended without an answer, in its own words; null after one that answered. */
+    @Volatile
+    var failure: String? = null
+        private set
+
+    /**
+     * Searches the whole library, or only [inside]: the photos and videos of one
+     * screen, in that screen's order (#181). The same engine then ranks only those,
+     * so [limit] counts the screen's own items.
+     */
+    suspend fun search(
+        reference: FindSimilarReference,
+        limit: Int = VisualQuery.DEFAULT_LIMIT,
+        inside: List<MediaRecord>? = null
+    ) {
         val request = generation.incrementAndGet()
         mutableState.value = FindSimilarState.Searching
-        val outcome = guarded(request) { run(reference, limit) }
-        if (generation.get() == request) mutableState.value = outcome
+        val why = SearchFailure("find similar")
+        val outcome = guarded(request, why) { run(reference, limit, inside, why) }
+        if (generation.get() == request) {
+            failure = why.text
+            mutableState.value = outcome
+        }
     }
 
     /**
@@ -162,7 +200,8 @@ class FindSimilarSession(
             shown = current.semantic, poseEnabled = enabled)
         mutableState.value = semantic
         if (!enabled) return
-        val outcome = guarded(request) {
+        val why = SearchFailure("emphasise pose")
+        val outcome = guarded(request, why) {
             val byMedia = current.hits.associateBy { it.hit.media }
             val engine = VisualQueryEngine(NoVectors(port.modelVersion)) { port.scopeCurrent(current.scope) }
             val ranked = engine.emphasisePose(current.semantic,
@@ -176,7 +215,10 @@ class FindSimilarSession(
                 else -> semantic.copy(hits = reorder(current.hits, ranked), shown = ranked)
             }
         }
-        if (generation.get() == request) mutableState.value = outcome
+        if (generation.get() == request) {
+            failure = why.text
+            mutableState.value = outcome
+        }
     }
 
     /**
@@ -189,6 +231,7 @@ class FindSimilarSession(
             catch (_: SecurityException) { false }
         if (!live) {
             generation.incrementAndGet()
+            failure = "The library or photo access changed after the search"
             mutableState.value = FindSimilarState.Revoked
         }
         return live
@@ -201,61 +244,96 @@ class FindSimilarSession(
         try { port.release() } catch (_: RuntimeException) { }
     }
 
-    private suspend fun guarded(request: Long, block: suspend () -> FindSimilarState): FindSimilarState =
+    private suspend fun guarded(
+        request: Long, why: SearchFailure, block: suspend () -> FindSimilarState
+    ): FindSimilarState =
         try {
             withContext(worker) { block() }
         } catch (cancelled: CancellationException) {
             if (generation.get() == request) mutableState.value = FindSimilarState.Idle
             throw cancelled
-        } catch (_: SecurityException) {
+        } catch (refused: SecurityException) {
+            why.because(refused)
             FindSimilarState.Revoked
         } catch (interrupted: InterruptedException) {
             Thread.currentThread().interrupt()
+            why.because(interrupted)
             FindSimilarState.Failed
-        } catch (_: Exception) {
+        } catch (broken: Exception) {
             // A corrupt index or a broken query is a failure, never "nothing similar".
+            why.because(broken)
             FindSimilarState.Failed
         }
 
-    private fun run(reference: FindSimilarReference, limit: Int): FindSimilarState {
-        val scope = port.liveScope()
-            ?: return FindSimilarState.NotSearchable(FindSimilarProblem.INDEX_OFF)
+    private suspend fun run(
+        reference: FindSimilarReference, limit: Int, inside: List<MediaRecord>?, why: SearchFailure
+    ): FindSimilarState {
+        fun indexOff() = FindSimilarState.NotSearchable(FindSimilarProblem.INDEX_OFF).also {
+            why.because("The visual search index is off, or has not read this library yet")
+        }
+        fun changed() = FindSimilarState.Revoked.also {
+            why.because("The library or photo access changed during the search")
+        }
+        val scope = port.liveScope() ?: return indexOff()
         val own = port.media(scope, reference.record)
         val referenceMedia = own?.copy(frameMs = reference.frameMs)
+        val worker = currentCoroutineContext()
+        val keys = inside?.let { items ->
+            HashSet<String>(items.size * 2).also { keys ->
+                items.forEachIndexed { index, item ->
+                    if ((index and 511) == 0) worker.ensureActive()
+                    port.mediaKey(item)?.let(keys::add)
+                }
+            }
+        }
         var attempts = 0
         while (true) {
-            val source = port.source(scope)
-                ?: return if (port.scopeCurrent(scope))
-                    FindSimilarState.NotSearchable(FindSimilarProblem.INDEX_OFF)
-                    else FindSimilarState.Revoked
+            val index = port.source(scope) ?: return if (port.scopeCurrent(scope)) indexOff() else changed()
+            val source = if (keys == null) index else OnlyTheseMedia(index, keys) {
+                worker.ensureActive()
+                port.scopeCurrent(scope)
+            }
             var unreadable = false
             val embed: () -> FloatArray? = {
                 val vector = try { port.embed(reference) }
                     catch (revoked: SecurityException) { throw revoked }
-                    catch (_: RuntimeException) { null }
-                if (vector == null) unreadable = true
+                    catch (broken: RuntimeException) { why.because(broken); null }
+                if (vector == null) {
+                    unreadable = true
+                    if (why.text == null) why.because("The picture gave no image to compare")
+                }
                 vector
             }
             val engine = VisualQueryEngine(source) { port.scopeCurrent(scope) }
             val result = engine.search(VisualQuery(port.modelVersion,
                 VisualReference(referenceMedia, embed), limit))
             when (result.status) {
-                VisualQueryStatus.OK -> return resolve(scope, reference, own, result)
-                VisualQueryStatus.NOT_INDEXED -> return FindSimilarState.NotSearchable(
-                    if (unreadable) FindSimilarProblem.REFERENCE_UNREADABLE
-                    else FindSimilarProblem.INDEX_NOT_READY)
-                VisualQueryStatus.MODEL_MISMATCH -> return FindSimilarState.VersionMismatch
-                VisualQueryStatus.REVOKED -> return FindSimilarState.Revoked
+                VisualQueryStatus.OK -> return resolve(scope, reference, own, result,
+                    inside?.let { screenPlaces(it) { worker.ensureActive() } }) ?: changed()
+                VisualQueryStatus.NOT_INDEXED -> return if (unreadable)
+                    FindSimilarState.NotSearchable(FindSimilarProblem.REFERENCE_UNREADABLE)
+                    else FindSimilarState.NotSearchable(FindSimilarProblem.INDEX_NOT_READY).also {
+                        why.because(if (inside == null) "The visual search index is empty"
+                            else "None of these ${inside.size} photos and videos is in the visual search index yet")
+                    }
+                VisualQueryStatus.MODEL_MISMATCH -> return FindSimilarState.VersionMismatch.also {
+                    why.because("The picture is read with ${port.modelVersion}, the index with ${index.modelVersion}")
+                }
+                VisualQueryStatus.REVOKED -> return changed()
                 // A rescan replaced the snapshot mid-query: once more on the new one.
                 VisualQueryStatus.STALE -> if (++attempts > MAX_STALE_RETRIES)
-                    return FindSimilarState.NotSearchable(FindSimilarProblem.INDEX_NOT_READY)
+                    return FindSimilarState.NotSearchable(FindSimilarProblem.INDEX_NOT_READY).also {
+                        why.because("The visual search index was rewritten twice during the search")
+                    }
             }
         }
     }
 
+    /** The tiles of [result], or null once [scope] is gone. */
     private fun resolve(
-        scope: String, reference: FindSimilarReference, own: VisualMedia?, result: VisualQueryResult
-    ): FindSimilarState {
+        scope: String, reference: FindSimilarReference, own: VisualMedia?, result: VisualQueryResult,
+        places: Map<String, Int>?
+    ): FindSimilarState.Results? {
         // One tile per item (a video at its best moment), never the reference itself.
         val seen = HashSet<String>()
         own?.let { seen += it.key }
@@ -263,6 +341,7 @@ class FindSimilarSession(
         for (hit in result.hits) {
             if (!seen.add(hit.media.key)) continue
             val uri = port.authorizedUri(scope, hit.media) ?: continue
+            if (places != null && uri !in places) continue
             picked += hit to uri
         }
         if (reference.record.uri.isNotEmpty()) picked.removeAll { it.second == reference.record.uri }
@@ -271,9 +350,9 @@ class FindSimilarSession(
             val record = rows[uri] ?: return@mapNotNull null
             // A keyframe hit must land on a video row, an image hit on a photo.
             if (record.isVideo != (hit.media.frameMs != null)) return@mapNotNull null
-            SimilarHit(record, hit.media.frameMs, hit)
+            SimilarHit(record, hit.media.frameMs, hit, places?.get(uri) ?: -1)
         }
-        if (!port.scopeCurrent(scope)) return FindSimilarState.Revoked
+        if (!port.scopeCurrent(scope)) return null
         val semantic = result.copy(hits = hits.map { it.hit })
         return FindSimilarState.Results(scope, reference, hits, semantic, semantic, poseEnabled = false)
     }

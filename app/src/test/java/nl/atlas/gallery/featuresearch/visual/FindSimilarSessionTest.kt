@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featurepersistence.HiddenMedia
+import nl.atlas.gallery.featuresearch.UnreadablePicture
 import nl.atlas.gallery.featurevisual.pose.PoseDescriptor
 import nl.atlas.gallery.featurevisual.search.VisualMatchBand
 import nl.atlas.gallery.featurevisual.search.VisualPoseState
@@ -82,6 +83,7 @@ class FindSimilarSessionTest {
         override fun source(scope: String) = if (scopeCurrent(scope)) sources() else null
         override fun media(scope: String, record: MediaRecord): VisualMedia? =
             if (!scopeCurrent(scope)) null else media(record.id.toInt())
+        override fun mediaKey(record: MediaRecord): String? = if (record.id > 0) key(record.id.toInt()) else null
         override fun authorizedUri(scope: String, media: VisualMedia): String? {
             if (!scopeCurrent(scope)) return null
             val k = n(media.key)
@@ -288,5 +290,66 @@ class FindSimilarSessionTest {
     @Test fun aFrameTimeNeedsAVideo() {
         assertTrue(runCatching { FindSimilarReference(record(1), 10L) }.isFailure)
         assertTrue(runCatching { FindSimilarReference(record(30, video = true), -1L) }.isFailure)
+    }
+
+    // FIND-2 (#181): a search inside one screen.
+
+    private fun FindSimilarSession.searchInside(inside: List<MediaRecord>, reference: FindSimilarReference, limit: Int) =
+        runBlocking { search(reference, limit, inside) }.let { state.value }
+
+    @Test fun insideAScreenOnlyItsItemsAreRankedAndTheLimitCountsThoseOnly() {
+        val source = FakeSource(model, listOf(media(1) to at(0.93f, 1), media(2) to at(0.92f, 2),
+            media(3) to at(0.80f, 3), media(4) to at(0.85f, 4), media(5) to at(0.60f, 5),
+            media(30, 1000L) to at(0.78f, 6), media(30, 4000L) to at(0.82f, 7), media(31, 0L) to at(0.91f, 8)))
+        val port = FakePort({ source })
+        fun item(n: Int) = gallery.getValue(uri(n, isVideo(n)))
+        val everywhere = session(port).searchNow(photoRef()) as FindSimilarState.Results
+        val screen = listOf(item(3), item(5), item(30), item(4))
+        val state = session(port).searchInside(screen, photoRef(), limit = 3) as FindSimilarState.Results
+        assertEquals(listOf(uri(4), uri(30, true), uri(3)), state.records.map { it.uri })
+        assertEquals("the library's ranking, without the rest of the library",
+            everywhere.records.map { it.uri }.filter { uri -> screen.any { it.uri == uri } }, state.records.map { it.uri })
+        assertEquals("each with its place on the screen", listOf(3, 2, 0), state.hits.map { it.at })
+        assertEquals(listOf(null, 4000L, null), state.hits.map { it.frameMs })
+        assertFalse("nothing of the screen was cut", state.semantic.truncated)
+    }
+
+    /** A picture chosen in Android's picker has no place in the library; it is only compared with. */
+    @Test fun aPictureFromOutsideTheScreenNeverAddsItselfOrAnythingElseToIt() {
+        val source = FakeSource(model, listOf(media(1) to at(0.93f, 1), media(2) to at(0.92f, 2)))
+        val port = FakePort({ source })
+        val outside = object : FindSimilarPort by port {
+            override fun media(scope: String, record: MediaRecord): VisualMedia? =
+                if (record.id > 0) port.media(scope, record) else null
+        }
+        val phone = MediaRecord(-1L, "content://media/picker/0/synthetic/media/7", "x", "", 0L, 0L, false)
+        val state = session(outside).searchInside(listOf(record(2)), FindSimilarReference(phone), limit = 500)
+            as FindSimilarState.Results
+        assertEquals(listOf(uri(2)), state.records.map { it.uri })
+        assertEquals("the picture itself was read", 1, port.embedded)
+    }
+
+    @Test fun everySearchWithoutAnAnswerSaysWhy() {
+        val source = FakeSource(model, listOf(media(1) to at(0.9f)))
+        val port = FakePort({ source })
+        val s = session(port)
+        assertTrue(s.searchNow(photoRef()) is FindSimilarState.Results)
+        assertNull(s.failure)
+        port.embedding = { throw UnreadablePicture(java.io.FileNotFoundException("open failed: ENOENT")) }
+        s.searchNow(photoRef(99))
+        assertEquals("FileNotFoundException: open failed: ENOENT", s.failure)
+        port.embedding = { null }
+        s.searchNow(photoRef(99))
+        assertEquals("The picture gave no image to compare", s.failure)
+        port.embedding = { probe }
+        assertEquals(FindSimilarState.NotSearchable(FindSimilarProblem.INDEX_NOT_READY),
+            s.searchInside(listOf(record(8), record(9)), photoRef(), 500))
+        assertEquals("None of these 2 photos and videos is in the visual search index yet", s.failure)
+        port.sources = { throw IllegalStateException("corrupt index page 7") }
+        s.searchNow(photoRef())
+        assertEquals("IllegalStateException: corrupt index page 7", s.failure)
+        port.sources = { null }
+        s.searchNow(photoRef())
+        assertEquals("The visual search index is off, or has not read this library yet", s.failure)
     }
 }

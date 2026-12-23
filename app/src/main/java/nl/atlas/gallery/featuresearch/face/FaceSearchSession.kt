@@ -5,10 +5,13 @@ import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featureface.search.FaceMatchTier
 import nl.atlas.gallery.featureface.search.FaceQuery
 import nl.atlas.gallery.featureface.search.FaceQueryEngine
@@ -17,6 +20,8 @@ import nl.atlas.gallery.featureface.search.FaceSearchCorpus
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.featurepersistence.IndexedMedia
+import nl.atlas.gallery.featuresearch.SearchFailure
+import nl.atlas.gallery.featuresearch.screenPlaces
 
 /**
  * VS-F2b (#468): what search by face needs from the app's face-discovery
@@ -53,13 +58,29 @@ interface FaceSearchPort {
     fun indexedFaceCount(epoch: String, photo: MediaRecord): Int
 }
 
+/** What a search by face starts from. */
+sealed interface FaceReference {
+    /** A face picked on a photo. */
+    class Picked(val face: QueryFace) : FaceReference
+
+    /**
+     * Somebody named in Atlas (#181): the search starts from faces confirmed as
+     * theirs, [cover] first. It never changes who anybody is.
+     */
+    class Person(val person: PersonKey, val cover: NativeFaceObservationId? = null) : FaceReference
+}
+
 /** One photo in the result grid, with the matched face boxes to highlight. */
 data class FaceSearchHit(
     val record: MediaRecord,
     val tier: FaceMatchTier,
     val similarity: Float,
     /** Normalised (0..1) boxes of the faces that matched, best first. */
-    val boxes: List<IndexedFaceBox>
+    val boxes: List<IndexedFaceBox>,
+    /** #181: the moment of the best matching face in a video; null for a photo. */
+    val frameMs: Long? = null,
+    /** #181: this item's place in the screen's own order; -1 in a search of the whole library. */
+    val at: Int = -1
 )
 
 /** Typed states of the result screen. Look-alikes are never part of any state. */
@@ -101,7 +122,8 @@ sealed interface FaceSearchState {
  * the caller's thread. A result is published only while its epoch is live,
  * a newer [search] or [clear] wins over an older one, and [revalidate] drops
  * results as soon as their scope is revoked or replaced. Holds no corpus,
- * vectors or pixels between searches; only record references and boxes.
+ * vectors or pixels between searches; only record references, boxes and the
+ * reason a search failed.
  *
  * [records] maps authorized URIs to the gallery's own current rows (the
  * permission-gated list the grid shows); a URI it does not know is left out.
@@ -116,6 +138,11 @@ class FaceSearchSession(
     private val mutableState = MutableStateFlow<FaceSearchState>(FaceSearchState.Idle)
     val state: StateFlow<FaceSearchState> get() = mutableState
 
+    /** Why the last search ended without an answer, in its own words; null after one that answered. */
+    @Volatile
+    var failure: String? = null
+        private set
+
     /** Scroll place of the results grid, kept while a photo or person page covers it (#1884). */
     var resultsGrid = LazyGridState()
         private set
@@ -128,30 +155,49 @@ class FaceSearchSession(
         resultsGrid = LazyGridState(resultsGrid.firstVisibleItemIndex, resultsGrid.firstVisibleItemScrollOffset)
     }
 
-    suspend fun search(query: QueryFace, mediaLimit: Int = MEDIA_LIMIT) {
+    suspend fun search(query: QueryFace, mediaLimit: Int = MEDIA_LIMIT) =
+        search(FaceReference.Picked(query), mediaLimit = mediaLimit)
+
+    /**
+     * Searches the whole library, or only [inside]: the photos and videos of one
+     * screen, in that screen's order (#181). The engine and its ranking are the
+     * same; hits outside [inside] are left out, and no limit cuts the ranking
+     * before that, so a screen's own matches are never lost to better ones elsewhere.
+     */
+    suspend fun search(
+        reference: FaceReference, inside: List<MediaRecord>? = null, mediaLimit: Int = MEDIA_LIMIT
+    ) {
         val request = generation.incrementAndGet()
         resultsGrid = LazyGridState()
         mutableState.value = FaceSearchState.Searching
+        val why = SearchFailure("search by face")
         val outcome = try {
-            withContext(io) { run(query, mediaLimit) }
+            withContext(io) { run(reference, inside, mediaLimit, why) }
         } catch (cancelled: CancellationException) {
             if (generation.get() == request) mutableState.value = FaceSearchState.Idle
             throw cancelled
-        } catch (_: OutOfMemoryError) {
+        } catch (full: OutOfMemoryError) {
             // OOM is an Error, not an Exception. Keep it at the session
             // boundary so a large corpus cannot crash the whole gallery.
             // Discard the partial corpus; the next search starts fresh.
+            why.because(full)
             FaceSearchState.Unavailable
-        } catch (_: SecurityException) {
+        } catch (refused: SecurityException) {
+            why.because(refused)
             FaceSearchState.Revoked
         } catch (interrupted: InterruptedException) {
             Thread.currentThread().interrupt()
+            why.because(interrupted)
             FaceSearchState.Failed
-        } catch (_: Exception) {
+        } catch (broken: Exception) {
             // A corrupt index or broken query is a failure, never "no matches".
+            why.because(broken)
             FaceSearchState.Failed
         }
-        if (generation.get() == request) mutableState.value = outcome
+        if (generation.get() == request) {
+            failure = why.text
+            mutableState.value = outcome
+        }
     }
 
     /**
@@ -168,6 +214,7 @@ class FaceSearchSession(
             catch (_: SecurityException) { false }
         if (!live) {
             generation.incrementAndGet()
+            failure = "The library or photo access changed after the search"
             mutableState.value = FaceSearchState.Revoked
         }
         return live
@@ -180,44 +227,84 @@ class FaceSearchSession(
         mutableState.value = FaceSearchState.Idle
     }
 
-    private suspend fun run(query: QueryFace, mediaLimit: Int): FaceSearchState {
-        val epoch = port.liveEpoch() ?: return FaceSearchState.NotIndexed
+    private suspend fun run(
+        reference: FaceReference, inside: List<MediaRecord>?, mediaLimit: Int, why: SearchFailure
+    ): FaceSearchState {
+        val epoch = port.liveEpoch()
+            ?: return FaceSearchState.NotIndexed.also { why.because("People is off, or has not read this library yet") }
         val corpus = port.corpus(epoch)
-            ?: return if (port.scopeCurrent(epoch)) FaceSearchState.NotIndexed
-                else FaceSearchState.Revoked
-        if (corpus.faceCount == 0) return FaceSearchState.NotIndexed
-        // The grid shows photos only: videos get no share, so a library full of
-        // matching video moments can never crowd photos out of the limit.
-        val faceQuery = FaceQuery(query.modelVersion, listOf(query.embedding),
-            mediaLimit = mediaLimit, videoMediaLimit = 0)
+            ?: return if (port.scopeCurrent(epoch))
+                FaceSearchState.NotIndexed.also { why.because("People has not finished a first scan") }
+                else FaceSearchState.Revoked.also { why.because("The library changed before the search began") }
+        if (corpus.faceCount == 0)
+            return FaceSearchState.NotIndexed.also { why.because("People has not found a face yet") }
+        val worker = currentCoroutineContext()
+        val places = inside?.let { screenPlaces(it) { worker.ensureActive() } }
+        // The whole library's grid shows photos only: videos get no share, so a library full of
+        // matching video moments can never crowd photos out of the limit. Inside a screen
+        // nothing is cut before the screen's own items are picked out.
+        val photoLimit = if (inside == null) mediaLimit else FaceQuery.MAX_MEDIA_LIMIT
+        val videoLimit = if (inside == null) 0 else FaceQuery.MAX_MEDIA_LIMIT
+        val faceQuery = when (reference) {
+            is FaceReference.Picked -> FaceQuery(reference.face.modelVersion, listOf(reference.face.embedding),
+                mediaLimit = photoLimit, videoMediaLimit = videoLimit)
+            is FaceReference.Person -> {
+                val seeds = seedFaces(corpus, reference)
+                if (seeds.isEmpty()) return FaceSearchState.Failed.also {
+                    why.because("None of this person's confirmed faces is in the face index now")
+                }
+                FaceQuery(corpus.modelVersion, seedFaces = seeds,
+                    mediaLimit = photoLimit, videoMediaLimit = videoLimit)
+            }
+        }
         val result = withContext(cpu) { FaceQueryEngine.search(corpus, faceQuery) }
         when (result.status) {
-            FaceQueryStatus.MODEL_MISMATCH -> return FaceSearchState.VersionMismatch
-            FaceQueryStatus.UNAVAILABLE -> return FaceSearchState.Revoked
+            FaceQueryStatus.MODEL_MISMATCH -> return FaceSearchState.VersionMismatch.also {
+                why.because("The face was read with ${faceQuery.modelVersion}, the index with ${corpus.modelVersion}")
+            }
+            FaceQueryStatus.UNAVAILABLE ->
+                return FaceSearchState.Revoked.also { why.because("The face index was replaced during the search") }
             FaceQueryStatus.OK -> Unit
         }
-        if (!port.scopeCurrent(epoch)) return FaceSearchState.Revoked
+        if (!port.scopeCurrent(epoch)) return changedMeanwhile(why)
         // Only media that still resolve through the live grant at their exact
         // indexed revision; an edited, deleted or unpermitted photo is left out.
         val uris = LinkedHashMap<String, String>()
         for (hit in result.hits) {
             if (hit.tier == FaceMatchTier.LOOKALIKE_EXCLUDED) continue
             val uri = port.authorizedUri(epoch, hit.media) ?: continue
+            if (places != null && uri !in places) continue
             uris[hit.media.key] = uri
         }
         val rows = if (uris.isEmpty()) emptyMap() else records(uris.values.toHashSet())
         val hits = result.hits.mapNotNull { hit ->
             if (hit.tier == FaceMatchTier.LOOKALIKE_EXCLUDED) return@mapNotNull null
-            val record = uris[hit.media.key]?.let(rows::get) ?: return@mapNotNull null
-            if (record.isVideo) return@mapNotNull null
+            val uri = uris[hit.media.key] ?: return@mapNotNull null
+            val record = rows[uri] ?: return@mapNotNull null
+            if (record.isVideo != hit.isVideo || record.isVideo && places == null) return@mapNotNull null
             FaceSearchHit(record, hit.tier, hit.bestSimilarity,
-                hit.faces.filter { it.tier != FaceMatchTier.LOOKALIKE_EXCLUDED }.map { it.box })
+                // A box belongs to one moment of a video: it would lie wrong over the rest of it.
+                if (record.isVideo) emptyList()
+                else hit.faces.filter { it.tier != FaceMatchTier.LOOKALIKE_EXCLUDED }.map { it.box },
+                frameMs = hit.bestFrameMs.takeIf { record.isVideo }, at = places?.get(uri) ?: -1)
         }
         val name = result.resolvedPerson?.let { port.personName(epoch, it) }
-        if (!port.scopeCurrent(epoch)) return FaceSearchState.Revoked
+        if (!port.scopeCurrent(epoch)) return changedMeanwhile(why)
         if (hits.isEmpty()) return FaceSearchState.Empty(epoch)
         return FaceSearchState.Results(epoch, hits,
             result.resolvedPerson.takeIf { name != null }, name, result.truncated)
+    }
+
+    private fun changedMeanwhile(why: SearchFailure): FaceSearchState =
+        FaceSearchState.Revoked.also { why.because("The library or photo access changed during the search") }
+
+    /** Up to the engine's own number of faces confirmed as [reference], its cover first. */
+    private fun seedFaces(corpus: FaceSearchCorpus, reference: FaceReference.Person): Set<NativeFaceObservationId> {
+        val seeds = LinkedHashSet<NativeFaceObservationId>()
+        reference.cover?.takeIf { it.localHex in corpus.rowByFace }?.let(seeds::add)
+        corpus.confirmedFaces[reference.person].orEmpty().map { corpus.faceIds[it] }.sorted()
+            .forEach { if (seeds.size < FaceQuery.MAX_QUERY_FACES) seeds += NativeFaceObservationId(it) }
+        return seeds
     }
 
     companion object {
@@ -245,7 +332,15 @@ enum class FaceReferenceProblem {
 sealed interface FaceReferencePreparation {
     data object Loading : FaceReferencePreparation
     class Ready(val source: QueryFaceSource, val capture: QueryFaceCapture) : FaceReferencePreparation
-    data class Unavailable(val problem: FaceReferenceProblem) : FaceReferencePreparation
+    data class Unavailable(val problem: FaceReferenceProblem) : FaceReferencePreparation {
+        /** What failed, in its own words, when it was an error. */
+        var reason: String? = null
+            private set
+
+        internal fun because(error: Throwable) = apply {
+            reason = SearchFailure("face reference").also { it.because(error) }.text
+        }
+    }
 }
 
 /**
@@ -267,9 +362,9 @@ fun prepareFaceReference(port: FaceSearchPort, epoch: String?, photo: MediaRecor
                 if (port.scopeCurrent(epoch)) FaceReferenceProblem.MODELS_NOT_READY
                 else FaceReferenceProblem.NOT_INDEXED)
         FaceReferencePreparation.Ready(source, capture)
-    } catch (_: SecurityException) {
-        FaceReferencePreparation.Unavailable(FaceReferenceProblem.NOT_INDEXED)
-    } catch (_: RuntimeException) {
-        FaceReferencePreparation.Unavailable(FaceReferenceProblem.FAILED)
+    } catch (refused: SecurityException) {
+        FaceReferencePreparation.Unavailable(FaceReferenceProblem.NOT_INDEXED).because(refused)
+    } catch (broken: RuntimeException) {
+        FaceReferencePreparation.Unavailable(FaceReferenceProblem.FAILED).because(broken)
     }
 }
