@@ -25,7 +25,8 @@ assert.match(main, /albumRetryEpoch, enabled = collectionProjectionActive, scope
 assert.match(collection, /scope != null && counted\.scope == scope/);
 assert.match(collection, /if \(!enabled\) completed = null/);
 // The page stays mounted and keeps its place when photos leave it, except in Shuffle.
-assert.match(main, /key\(if \(albumRoute == null\) "photos-timeline" else if \(favouritesOpen\) grants\s+else CatalogSourceKey\(visible\)\)/);
+// A folder's timeline is keyed on the page before its search, so its header field outlives a letter (#1920).
+assert.match(main, /key\(if \(albumRoute == null\) "photos-timeline" else if \(favouritesOpen\) grants\s+else CatalogSourceKey\(overviewBase\)\)/);
 assert.match(main, /preserveScrollOnIncremental = if \(favouritesOpen\) sort\.key != MediaSortKey\.RANDOM\s+else publishedGallery\.incremental && albumRoute == null,/);
 // The row opens the page only while the grant and hidden albums it was drawn for still hold.
 assert.match(main, /favouritesLandingMember\(favourites\.projection, ::dateLabel\) \{\s+if \(actionCurrent\(\)\) \{/);

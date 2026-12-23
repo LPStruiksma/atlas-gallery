@@ -53,6 +53,8 @@ internal fun AtlasSearchBarOverSlab(
             riding = false
         }
     }
+    // The pair rides on the keyboard by itself; the system must not lift the window under it too.
+    AtlasWindowStaysPut(searchOpen || riding)
     Layout(contents = listOf(bar, slab)) { (bars, slabs), constraints ->
         val loose = constraints.copy(minHeight = 0)
         val slabPlaceables = slabs.map { it.measure(loose) }

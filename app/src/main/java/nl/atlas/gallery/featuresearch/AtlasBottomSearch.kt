@@ -11,6 +11,7 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -43,6 +44,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -100,8 +102,14 @@ private const val ATLAS_BOTTOM_SEARCH_LARGE_FONT = 1.3f
  * registers: a rotation keeps the query, so it must keep the bar that shows it.
  */
 class AtlasBottomSearchState(reopen: Boolean = false) {
-    /** One registered [AtlasSearch]: the content it draws in the bar and how it closes. */
-    class Entry {
+    /**
+     * One registered [AtlasSearch]: the content it draws in the bar and how it
+     * closes. [kept] is the page's own search when its host keeps it across
+     * Back and rotation (#1920); null for a screen that keeps nothing.
+     */
+    class Entry(internal val kept: ScopedSearchState? = null) {
+        /** This page came back with a search that was open in the bar: the bar comes back with it. */
+        internal val comesBack: Boolean get() = kept != null && kept.active && kept.inBar
         internal var content by mutableStateOf<(@Composable () -> Unit)?>(null)
         internal var onOpened: () -> Unit = {}
         internal var onDismiss: () -> Unit = {}
@@ -153,6 +161,12 @@ class AtlasBottomSearchState(reopen: Boolean = false) {
      */
     internal var field by mutableStateOf<TextFieldValue?>(null)
 
+    /**
+     * #1174: the header's own field is being typed in. A header rebuilt for a new result
+     * keeps the cursor and the keyboard; one that comes back later (a photo closed) does not.
+     */
+    internal var headerTyping = false
+
     /** Queries sent to the screen and not yet seen coming back ([bottomSearchAcknowledge]). */
     internal val sent = ArrayDeque<String>()
 
@@ -176,8 +190,14 @@ class AtlasBottomSearchState(reopen: Boolean = false) {
         return true
     }
 
+    /** Counts how often the bar was shown ([ActiveContent]). */
+    private var openings by mutableIntStateOf(0)
+
     private fun show(entry: Entry) {
+        openings++
+        entry.kept?.inBar = true
         reopening = false
+        headerTyping = false
         field = null
         sent.clear()
         active = entry
@@ -208,15 +228,28 @@ class AtlasBottomSearchState(reopen: Boolean = false) {
     /**
      * The host's page or photo access changed: the bar closes and its query
      * is cleared, so no filter is left that nobody can see. Unlike [dismiss]
-     * it never touches scope, which the new route owns.
+     * it never touches scope, which the new route owns. A page that keeps its
+     * search (#1920) is not cleared: Back brings it back with its bar.
      */
     fun dismissForRoute() {
         reopening = false
+        headerTyping = false
+        endActive(keptToo = false)
+        entries.lastOrNull()?.takeIf { it.comesBack }?.let(::show)
+    }
+
+    /** Leaving for another search (faces, a picture, details): this page's own search ends. */
+    fun leaveSearch() {
+        reopening = false
+        headerTyping = false
+        endActive(keptToo = true)
+    }
+
+    private fun endActive(keptToo: Boolean) {
         val entry = active ?: return
-        val earlier = replaced.toList()
+        val ended = replaced + entry
         close()
-        entry.onClearQuery()
-        earlier.forEach { it.onClearQuery() }
+        ended.forEach { if (keptToo || it.kept == null) it.onClearQuery() }
     }
 
     /** Hides the bar without touching the screen's query (the caller resets it or it stays visible). */
@@ -240,12 +273,17 @@ class AtlasBottomSearchState(reopen: Boolean = false) {
         entries.remove(entry)
         entries.add(entry)
         val current = active
-        if (reopening && !open) {
-            show(entry)
-        } else if (open && current != null && current !== entry && current !in entries) {
+        if (!open) {
+            if (reopening || entry.comesBack) show(entry)
+        } else if (current != null && current !== entry && current !in entries) {
             // The open bar's header came back (selection ended) as a new search:
             // the bar now draws that one, which holds the screen's current query.
-            handOver(current, entry)
+            if (current.kept === entry.kept) handOver(current, entry)
+            // #1920: another page with its own search. The bar shows that one or nothing.
+            else {
+                endActive(keptToo = false)
+                if (entry.comesBack) show(entry)
+            }
         }
     }
 
@@ -257,7 +295,7 @@ class AtlasBottomSearchState(reopen: Boolean = false) {
         // the screen. When the header returns, [register] hands the bar to it.
         // The host dismisses the bar on every route change.
         val next = entries.lastOrNull()
-        if (isActive(entry) && next != null) handOver(entry, next)
+        if (isActive(entry) && next != null && next.kept === entry.kept) handOver(entry, next)
     }
 
     private fun handOver(from: Entry, to: Entry) {
@@ -267,9 +305,19 @@ class AtlasBottomSearchState(reopen: Boolean = false) {
         drawn = to
     }
 
+    /**
+     * The bar's content belongs to the header: another composition, which updates it while it
+     * recomposes. Compose drops such an update when the content only enters the bar in that same
+     * pass, and opening does both at once: the bar then kept the first, empty search and never
+     * said that nothing matches. Composed while it is measured, the content is in place before
+     * the header can update it. Each opening starts again, also while the last one still collapses;
+     * a header that is rebuilt hands over in place, so typing keeps its cursor.
+     */
     @Composable
     internal fun ActiveContent() {
-        drawn?.content?.invoke()
+        key(openings) {
+            BoxWithConstraints(propagateMinConstraints = true) { drawn?.content?.invoke() }
+        }
     }
 }
 
@@ -296,7 +344,11 @@ internal fun AtlasBottomSearchRegistration(
     history: SearchHistoryController?,
     historyScope: SearchHistoryScope?,
     tools: @Composable () -> Unit,
-    suggestions: @Composable () -> Unit
+    suggestions: @Composable () -> Unit,
+    /** #1920: names the page the field searches in. */
+    scopeChip: AtlasSearchScopeChip? = null,
+    /** #1920: chips narrow the page, also without words. */
+    chipsActive: Boolean = false
 ) {
     DisposableEffect(state, entry) {
         state.register(entry)
@@ -307,7 +359,7 @@ internal fun AtlasBottomSearchRegistration(
     BackHandler(enabled = state.isActive(entry) && !state.covered) { state.dismiss() }
     val bar: @Composable () -> Unit = {
         AtlasBottomSearchContents(state, entry, query, onQueryChange, scope, onScope,
-            showScopeChips, noMatchText, history, historyScope, tools, suggestions)
+            showScopeChips, noMatchText, history, historyScope, tools, suggestions, scopeChip, chipsActive)
     }
     SideEffect {
         entry.content = bar
@@ -338,7 +390,9 @@ private fun AtlasBottomSearchContents(
     history: SearchHistoryController?,
     historyScope: SearchHistoryScope?,
     tools: @Composable () -> Unit,
-    suggestions: @Composable () -> Unit
+    suggestions: @Composable () -> Unit,
+    scopeChip: AtlasSearchScopeChip?,
+    chipsActive: Boolean
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -400,7 +454,7 @@ private fun AtlasBottomSearchContents(
                 AssistChip(
                     // Leaving for another flow closes the bar and clears
                     // this screen's query first: no filter is left behind.
-                    onClick = { state.dismissForRoute(); action.onClick() },
+                    onClick = { state.leaveSearch(); action.onClick() },
                     label = { Text(action.label, maxLines = 1, softWrap = false) },
                     modifier = Modifier.heightIn(min = AtlasTokens.Spacing.MinimumTarget).testTag(action.tag)
                 )
@@ -425,7 +479,7 @@ private fun AtlasBottomSearchContents(
                 .testTag("atlas-bottom-search-list"),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            if (noMatchText != null && field.text.isNotBlank()) {
+            if (noMatchText != null && (field.text.isNotBlank() || chipsActive)) {
                 Column(Modifier.padding(horizontal = AtlasTokens.Spacing.Gutter).padding(top = 8.dp)
                     .testTag("atlas-bottom-search-no-results")) {
                     Text(noMatchText, style = MaterialTheme.typography.bodyLarge)
@@ -439,7 +493,7 @@ private fun AtlasBottomSearchContents(
                 }
             }
             tools()
-            if (history != null && historyScope != null && field.text.isBlank()) {
+            if (history != null && historyScope != null && field.text.isBlank() && !chipsActive) {
                 RecentSearchPills(
                     entries = history.visible(historyScope),
                     labelOf = { it.text },
@@ -453,7 +507,8 @@ private fun AtlasBottomSearchContents(
                     oneLine = true
                 )
             }
-            suggestions()
+            // Chips and suggestions start where the entries and scope chips under them start.
+            Box(Modifier.padding(horizontal = AtlasTokens.Spacing.Gutter)) { suggestions() }
             if (entriesScroll) entryActions()
         }
         if (state.isActive(entry) && !entriesScroll) entryActions()
@@ -482,7 +537,10 @@ private fun AtlasBottomSearchContents(
                 modifier = Modifier.weight(1f),
                 closeModifier = Modifier.size(AtlasTokens.Spacing.MinimumTarget)
                     .semantics { traversalIndex = -0.5f },
-                clearModifier = Modifier.size(AtlasTokens.Spacing.MinimumTarget)
+                clearModifier = Modifier.size(AtlasTokens.Spacing.MinimumTarget),
+                scopeChip = scopeChip,
+                // TalkBack opens on the field, then hears which page it searches in.
+                scopeModifier = Modifier.semantics { traversalIndex = -2.5f }
             ) { fieldModifier, decoration ->
                 BasicTextField(
                     value = field,
@@ -568,7 +626,12 @@ fun AtlasBottomSearchPanel(
         }
         wasOpen = state.open
     }
-    DisposableEffect(state) { onDispose { state.barHeightPx = 0 } }
+    DisposableEffect(state) {
+        onDispose {
+            state.barHeightPx = 0
+            state.headerTyping = false // the page itself left (a photo opened), not only its header
+        }
+    }
     // The frame is as wide as the growth so far, pinned to the sphere's end.
     Box(modifier.fillMaxWidth().onSizeChanged { state.barHeightPx = it.height },
         contentAlignment = Alignment.BottomEnd) {

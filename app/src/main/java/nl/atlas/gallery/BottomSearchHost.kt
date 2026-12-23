@@ -40,6 +40,8 @@ internal fun rememberBottomSearch(
     val state = remember { AtlasBottomSearchState(reopen = rotation.bottomSearchOpen) }
     val place = page to grants
     var shownPlace by remember { mutableStateOf(place) }
+    // #1174: at once, before the new page's header asks whether it was being typed in.
+    if (shownPlace != place) state.headerTyping = false
     LaunchedEffect(place) {
         if (shownPlace != place) {
             shownPlace = place
@@ -55,13 +57,18 @@ internal fun rememberBottomSearch(
 }
 
 /**
- * The bar's no-results sentence while a changed query is still being read ([pending]): the last
+ * The bar's no-results sentence while changed words or chips are still being read ([pending]): the last
  * one stays, so the bar and its "Search whole library" button keep their height under the thumb
  * instead of leaving and coming back with every letter.
  */
 @Composable
-internal fun steadyNoMatchText(text: String?, pending: Boolean): String? {
-    val last = remember { arrayOfNulls<String>(1) }
+internal fun steadyNoMatchText(
+    text: String?,
+    pending: Boolean,
+    /** #1920: the search it belongs to; another page never starts with the last one's sentence. */
+    page: Any? = null
+): String? {
+    val last = remember(page) { arrayOfNulls<String>(1) }
     if (!pending) last[0] = text
     return last[0]
 }

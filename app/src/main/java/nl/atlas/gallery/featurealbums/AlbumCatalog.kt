@@ -316,7 +316,7 @@ private fun albumLocationContext(
         "$parent · ${albumStorageCaption(volumeName)}" else parent
 }
 
-private fun albumStorageCaption(volumeName: String): String = when (volumeName) {
+internal fun albumStorageCaption(volumeName: String): String = when (volumeName) {
     "external_primary" -> "Device storage"
     "external" -> "Shared storage"
     else -> "Storage " + volumeName

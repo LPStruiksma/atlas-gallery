@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -70,6 +71,7 @@ import nl.atlas.gallery.featuresearch.scopedMediaMatches
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
 import nl.atlas.gallery.featuresearch.ScopedFacetPanel
 import nl.atlas.gallery.featurecollections.LivingRulePerson
+import nl.atlas.gallery.featuresearch.describedSearch
 import nl.atlas.gallery.featuresearch.hasScopedChips
 import nl.atlas.gallery.featuresearch.rememberScopedFacetSuggestions
 import nl.atlas.gallery.featuresearch.withSuggestion
@@ -252,7 +254,12 @@ internal fun NativePersonAlbumRoute(
     // #1649: Undo of a first name removes the named person this page shows;
     // the page then returns to the unnamed group instead of closing.
     var undoingName by remember(request.opening) { mutableStateOf(false) }
-    val gone = !host.discoveryOptedIn() || (state != null && facts == null && !undoingName)
+    // #2247: naming, merging or a Same person answer ends the target this page shows a moment
+    // before the page follows its new one. Until the edit has reported back, a missing
+    // target is this page's own change, not a person who left.
+    var ownEdits by remember(request.opening) { mutableIntStateOf(0) }
+    val gone = !host.discoveryOptedIn() ||
+        (state != null && facts == null && !undoingName && ownEdits == 0)
     LaunchedEffect(gone, galleryGrant, request) {
         if (!gone) return@LaunchedEffect
         // A People catalogue that is still following the library says nothing about the
@@ -406,12 +413,15 @@ internal fun NativePersonAlbumRoute(
         val change = describe(action)
         // The write is process-owned (it finishes after Back); route callbacks (retarget,
         // reopen) only run while the page opening that started the edit is still active.
+        ownEdits++
         userEdits.submit("People review", {
             host.reviewWithResult(PeopleClusterReviewCommand(live, action))
         }, completed = { outcome ->
+            // In one turn: the page moves to its new target and may close again.
             if (outcome is PeopleReviewOutcome.Accepted && pageActive.get()) after(action)
+            ownEdits--
             show(personPageFeedback(outcome, change, returnTo))
-        })
+        }, failed = { ownEdits-- })
     }
     fun mergeInto(into: NativePersonAlbum) {
         dialog = null
@@ -713,18 +723,22 @@ internal fun NativePersonAlbumRoute(
         onChangePortrait = if (request.person != null && !facts?.faces.isNullOrEmpty())
             ({ choosingCover = true }) else null,
         searchAction = {
+            val pageName = facts?.name ?: request.name.takeIf { request.person != null } ?: "This person"
             AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                 historyScope = SearchHistoryScope.PERSON,
-                barNoMatchText = if (visibleMedia?.isEmpty() == true) "No pictures match “${searchText.trim()}”" else null,
+                barNoMatchText = if (visibleMedia?.isEmpty() == true) "No pictures match ${describedSearch(searchText)}" else null,
+                chipsActive = searchFacets.hasScopedChips(),
                 onScopeChange = { next ->
                     if (next == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                 },
                 onClosed = { searchFacets = LocalSearchFacets() },
+                scopeChip = rememberOverviewScopeChip(pageName, media?.items?.firstOrNull()),
                 suggestionsTool = {
                     ScopedFacetPanel(searchFacets, facetPeople, facetSuggestions,
                         onFacetsChange = { searchFacets = it },
                         onPick = { searchFacets = searchFacets.withSuggestion(it); searchText = "" },
                         typed = searchText, onTypedChange = { searchText = it },
+                        scopeLabel = pageName, preview = SearchPicture,
                         // A named person's page: the person joins the rule, as the page holds only their photos.
                         onSaveAsLivingAlbum = request.person?.let { person ->
                             onSaveAsLivingAlbum?.let { open ->

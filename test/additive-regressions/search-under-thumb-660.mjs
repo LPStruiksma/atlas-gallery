@@ -27,6 +27,8 @@ test('the bar sits right above the slab, which rides on the keyboard; the sphere
   assert.match(overSlab, /val y = -lift\(\)[\s\S]*?barPlaceables\.forEach \{ it\.place\(0, y\) \}/);
   assert.match(overSlab, /layout\(width, barHeight \+ slabHeight\)/);
   assert.match(design, /if \(!searchOpen\) AtlasSearchSphere\(/);
+  // The system must not push the window up for the same keyboard.
+  assert.match(overSlab, /AtlasWindowStaysPut\(searchOpen \|\| riding\)/);
 });
 
 test('opens focused with the keyboard and grows from the sphere in 200 ms', () => {
@@ -73,7 +75,7 @@ test('outside query changes reach the open bar; every scope feeds no-results; th
   // Face results own the whole screen (no slab, so no bar).
   for (const file of ['featurealbums/AtlasAlbumsScreen.kt', 'featurepeopleui/PeopleHomeScreen.kt', 'PersonPageRoute.kt',
     'PersonPageScreen.kt', 'featurestories/AtlasStoriesScreen.kt', 'featurealbums/HideAlbumsScreen.kt']) {
-    assert.match(read(`app/src/main/java/nl/atlas/gallery/${file}`), /barNoMatchText = if /, file);
+    assert.match(read(`app/src/main/java/nl/atlas/gallery/${file}`), /barNoMatchText = (?:steadyNoMatchText\(\s*)?if /, file);
   }
   for (const tag of ['faces', 'picture', 'details']) assert.match(host, new RegExp(`"atlas-bottom-search-${tag}"`));
   assert.match(activity, /BottomSearchEntryActions\(bottomSearch,\s*onFaces = /);

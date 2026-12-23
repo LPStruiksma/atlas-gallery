@@ -4,7 +4,7 @@ One pattern for every instrumented test in `app/src/androidTest`. It comes from 
 
 ## The ten rules
 
-**1. Wait for an outcome, never for a time.** Every wait is `awaitThat("label") { condition }` (or `waitForNode(matcher)` for "this node exists"). On timeout it reports the label, the test line, the screen and the device. No `Thread.sleep`, no bare `waitUntil`.
+**1. Wait for an outcome, never for a time.** Every wait is `awaitThat("label") { condition }` (or `waitForNode(matcher)` for "this node exists"). On timeout it reports the label, the test line, the screen and the device. No `Thread.sleep`, no bare `waitUntil`. A slow `captureWhole()` inside the condition (no frame within its own 2 s) is one failed look; the wait goes on until its own limit.
 
 ```kotlin
 compose.awaitThat("the person album to open") { compose.exists(hasTestTag("atlas-native-person-album")) }
@@ -43,7 +43,7 @@ compose.tap(hasTestTag("atlas-photos-sort-date"))
 
 **8. Product code does not wait a fixed time for the system.** React to the inset, layout or state itself. A refused action logs why.
 
-**9. Capture only a node that is whole on screen.** `captureToImage()` copies only the visible part of a node; `node.captureWhole()` scrolls it in and refuses a node that is still cut.
+**9. Capture only a node that is whole on screen.** `captureToImage()` copies only the visible part of a node; `node.captureWhole()` scrolls it in and refuses a node that is still cut. A lazy list prepares its next row in idle time: `onAllNodes` returns that row too, at the list's top-left corner. When a test reads positions, count only nodes with `layoutInfo.isPlaced` ([#1839](https://github.com/LPStruiksma/atlas-gallery/issues/1839)).
 
 Exception for **failure-only forensics**: `node.captureTimeoutViewport()` (testkit) intentionally records the current clipped viewport *without scrolling*. Use it only after an assertion timeout when the cut-off or moving state itself is evidence, never for passing assertions or acceptance screenshots. Compare it with the node's geometry in the same failure log.
 
@@ -244,6 +244,14 @@ Owner words (Lukas, 2026-11-22 16:49Z): "maybe we can do the testing in such a w
 **What the `emulator-ui` check proves.** `ci_emulator_carry_forward.py verify` downloads the earlier run's shard artifacts again and checks that the shard's selection equals the plan's, that every rerun test passed and the rerun XML has exactly the identities of the rerun classes, and that every other discovered test of the new head passed in the earlier run. Screenshots merge earlier run first, then this run (`ci_ui_evidence.sh merge`, newer file wins), and the usual declared-set check runs on the union. The log and the `ATLAS-android-UI-evidence` artifact carry `CARRIED from run <id> head <sha>: <n> tests carried, <m> rerun in <k> classes` and the rerun class list.
 
 **Review.** A receipt for a carried head names both runs: the earlier full run and its head, and the carry run on the exact head. A red earlier run is fine as the base: its failed tests are exactly what reruns. Rule 5 and the known-flake policy apply to the carry run like any other.
+
+## Clean merge of main: skip the suite after a tested, reviewed head (CI speed U6c, #2271)
+
+**Why.** Many open pull requests change the same few files, so after each merge the next one has to take in `main`. The merge rule ([AutoDev `AGENTS.md`, "Merge rule"](https://github.com/LPStruiksma/autodev/blob/main/AGENTS.md#merge-rule)) reuses the emulator result of the head below such a merge when the pull request's own change did not move. The merge check calls that `carried-merge` and needs the emulator jobs skipped on the new head. Without that, every merge cost the next pull request another full run.
+
+**When.** Automatically, in the `emulator-scope` job (`scripts/ci_emulator_main_merge.py`). `emulator-ui shard N` and `emulator-ui` are skipped when all of this is true: the head merges a commit of `main` into the earlier head of the pull request; Git makes exactly that tree by itself, without a conflict; the pull request's own added and removed lines are the same, or the whole tree is the same (the parent in a stack was just merged; name it with `Stacked on: #N`); `main` changed no workflow, build, protected or emulator-script file since; `build`, `emulator-upgrade` and `emulator-ui` ran on the earlier head and are green; and the newest Review receipt for that head says CLEAN. `build`, `emulator-upgrade` and the static checks always run. In every other case the suite runs, and the job log says why after `ATLAS_MAIN_MERGE`. The label `emulator:full-suite` forces the suite.
+
+**How to use it.** Wait for the CLEAN receipt, then merge `main` in once, right before the merge. The merge check takes the result only while that `main` is still the newest, and only from the head directly below: a second merge of `main` on top runs the suite again.
 
 ## Reliability audit follow-up (#437)
 

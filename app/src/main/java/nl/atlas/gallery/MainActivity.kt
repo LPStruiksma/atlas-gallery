@@ -79,6 +79,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -316,13 +317,9 @@ import nl.atlas.gallery.featurepeopleui.currentReviewedPeopleCollectionRowsOrNul
 import nl.atlas.gallery.featurepeopleui.NativePeopleCollectionProjection
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
-import nl.atlas.gallery.featuresearch.ScopedMediaSearchSnapshot
-import nl.atlas.gallery.featuresearch.currentScopedMediaSearchOrNull
-import nl.atlas.gallery.featuresearch.scopedMediaMatches
 import nl.atlas.gallery.featuresearch.LocalSearchControls
 import nl.atlas.gallery.featuresearch.personSearchLabel
 import nl.atlas.gallery.featuresearch.face.FaceSearchRoute
-import nl.atlas.gallery.featuresearch.face.FaceSearchSession
 import nl.atlas.gallery.featuresearch.face.FaceSearchState
 import nl.atlas.gallery.featuresearch.face.FaceSearchStep
 import nl.atlas.gallery.featuresearch.scene.Panel
@@ -334,7 +331,6 @@ import nl.atlas.gallery.featuresearch.scene.rememberSceneSearchHost
 import nl.atlas.gallery.featuresearch.visual.AppFindSimilarPort
 import nl.atlas.gallery.featuresearch.visual.FindSimilarReference
 import nl.atlas.gallery.featuresearch.visual.FindSimilarRoute
-import nl.atlas.gallery.featuresearch.visual.FindSimilarSession
 import nl.atlas.gallery.featuresearch.visual.FindSimilarState
 import nl.atlas.gallery.featuresearch.visual.FindSimilarStep
 import nl.atlas.gallery.featurevisual.search.VisualVectorSource
@@ -2597,21 +2593,16 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // The viewer list and photo "Find this person" started from; Back returns there.
     var faceOrigin by navFlags.faceOrigin
     val faceHostVersion by discoveryHost.changes.collectAsState()
-    val latestFaceMedia = rememberUpdatedState(media)
-    val facePort = remember(discoveryHost) { discoveryHost.faceSearchPort { latestSearchGrant.value } }
-    val faceSession = remember(facePort) {
-        FaceSearchSession(facePort, records = { uris ->
-            // On IO: one pass over the permission-gated gallery list.
-            latestFaceMedia.value.filter { it.uri in uris }.associateBy { it.uri }
-        })
-    }
+    // ROT-1b (#1944): the ports and sessions live in the ViewModel (SearchRetention.kt),
+    // so a running search and its results outlive a rotation.
+    val retainedSearch = remember(vm, discoveryHost) { vm.retainedSearch(discoveryHost) }
+    val facePort = retainedSearch.facePort
+    val faceSession = retainedSearch.face
     val faceState by faceSession.state.collectAsState()
     val faceResults = (faceState as? FaceSearchState.Results)
         ?.takeIf { faceStep == FaceSearchStep.Results }
     // A revoke, a new face epoch or a new grant drops results at once.
-    LaunchedEffect(faceSession, searchGrant, faceHostVersion) {
-        withContext(Dispatchers.IO) { faceSession.revalidate() }
-    }
+    SearchRetentionFence(vm, retainedSearch, grants, publishedGallery, searchGrant, faceHostVersion)
     fun closeFaceSearch() {
         faceStep = null
         faceOrigin = null
@@ -2621,20 +2612,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // visual index rides on the live face epoch and the current grant.
     var similarStep by navFlags.similarStep
     var similarOrigin by navFlags.similarOrigin
-    val similarPort = remember(facePort) {
-        AppFindSimilarPort(context, facePort) { faceEpoch -> visualSearchSource(discoveryHost, faceEpoch) }
-    }
-    val similarSession = remember(similarPort) {
-        FindSimilarSession(similarPort, records = { uris ->
-            latestFaceMedia.value.filter { it.uri in uris }.associateBy { it.uri }
-        })
-    }
+    val similarSession = retainedSearch.similar
     val similarState by similarSession.state.collectAsState()
     val similarResults = (similarState as? FindSimilarState.Results)
         ?.takeIf { similarStep == FindSimilarStep.Results }
-    LaunchedEffect(similarSession, searchGrant, faceHostVersion) {
-        withContext(Dispatchers.IO) { similarSession.revalidate() }
-    }
     fun closeFindSimilar() {
         similarStep = null
         similarOrigin = null
@@ -2656,9 +2637,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val sceneHost = rememberSceneSearchHost(context, facePort) { visualSearchSource(discoveryHost, it) }
     val sceneState by sceneHost.session.state.collectAsState()
     var sceneSubmits by remember { mutableIntStateOf(0) }
-    // Back from Find similar returns to the photo it started from, if that
-    // gallery list is still the one shown (same identity, same grant).
-    var similarReturn by remember {
+    // Back from Find similar returns to the photo it started from, once the
+    // browsing list is shown again (SearchOriginReturn).
+    var searchReturn by remember {
         mutableStateOf<Pair<List<MediaRecord>, String>?>(null, referentialEqualityPolicy())
     }
     // A V4 CSV replacement may reuse numeric Person IDs for different names.
@@ -2991,15 +2972,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val photosGridState = rememberLazyGridState()
     val searchGridState = rememberLazyGridState()
     val personGridState = rememberLazyGridState()
-
-    // Transient only: search text must not enter Android saved instance state.
-    // ROT-1 (#1192): a rotation keeps them (configuration-only, via the ViewModel).
-    val restoredSearch = remember(vm) { vm.rotation.search }
-    var searchRestore by remember { mutableStateOf(restoredSearch) }
-    var overviewQuery by remember { mutableStateOf(restoredSearch?.query ?: "") }
-    var overviewScope by remember {
-        mutableStateOf(restoredSearch?.scope ?: AtlasSearchScope.THIS_SCREEN)
-    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -3366,39 +3338,18 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // Compose remember keys here: their structural equals() can compare
     // 150,000 MediaRecords on the UI thread after a catalogue refresh.
     val overviewRoute = "$tab:$album:$albumVolume:$personFilter:$nativePersonAlbum:$storiesOpen:$photoDnaOpen"
-    LaunchedEffect(overviewRoute, searchGrant) {
-        val pending = searchRestore
-        if (pending != null) {
-            // After a rotation the text stays on the route and permission it was typed on, even when
-            // the recreated Activity republishes the same catalogue under a new epoch. A route
-            // change or the first edit ends the hold.
-            if (overviewRoute == pending.route && pending.grants == grants) return@LaunchedEffect
-            searchRestore = null
-        }
-        overviewQuery = ""
-        overviewScope = if (tab == 3) AtlasSearchScope.LIBRARY else AtlasSearchScope.THIS_SCREEN
+    // #1920: each page on the back stack has its own search. Back and a rotation (ROT-1 #1192)
+    // find it as it was; it lives in the ViewModel only, never in Android saved instance state.
+    val overviewSearch = remember(vm, navigation.depth, overviewRoute, grants) {
+        vm.rotation.searchAt(navigation.depth, overviewRoute, grants,
+            if (tab == 3) AtlasSearchScope.LIBRARY else AtlasSearchScope.THIS_SCREEN)
     }
+    var overviewQuery by overviewSearch.queryState
+    var overviewScope by overviewSearch.scopeState
     // BRAND-L7 (#660): above every early return below, so the open bar outlives them.
     val bottomSearch = rememberBottomSearch(vm.rotation,
         "$overviewRoute:${navigation.depth}:${navigation.current.page}:$trashOpen:${storyPlayback.route?.storyKey}",
         grants, photoOpen = viewerUri != null)
-    // Read in the composition body (not inside the SideEffect) so typing recomposes this scope
-    // and the mirror below sees every change.
-    val mirroredQuery = overviewQuery
-    val mirroredScope = overviewScope
-    SideEffect {
-        val kept = vm.rotation.search
-        // Not showable (grant flicker while the Activity goes away): keep what the user had typed.
-        if (searchGrant == null) {
-            // leave the kept route alone
-        } else if (mirroredQuery.isEmpty()) {
-            if (kept != null) vm.rotation.search = null
-        } else if (kept == null || kept.route != overviewRoute || kept.query != mirroredQuery ||
-            kept.scope != mirroredScope || kept.grants != grants) {
-            vm.rotation.search = RotationRoutes.SearchRoute(
-                overviewRoute, mirroredQuery, mirroredScope, grants)
-        }
-    }
     // SELECT-P1 (#1747): an open person page selects over the list it shows.
     val personPageOpening = nativePersonAlbum?.opening?.takeIf {
         tab == 2 && !peopleReviewOpen && personFilter == null
@@ -3410,30 +3361,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             sceneResults?.tiles.orEmpty())
         else -> albumItems
     }
-    var scopedResult by remember {
-        mutableStateOf<ScopedMediaSearchSnapshot?>(null, referentialEqualityPolicy())
-    }
-    val scopedActive = overviewQuery.isNotBlank() &&
+    val scopedActive = overviewSearch.active &&
         (tab == 0 || personFilter != null)
-    LaunchedEffect(CatalogSourceKey(overviewBase), CatalogSourceKey(sorted),
-        CatalogSourceKey(people), publishedGallery.epoch, overviewQuery,
-        overviewScope, scopedActive) {
-        scopedResult = null
-        if (scopedActive && searchGrant != null) {
-            val worker = currentCoroutineContext()
-            val matches = withContext(Dispatchers.Default) {
-                scopedMediaMatches(overviewBase, sorted, people, overviewQuery,
-                    AtlasSearchScope.THIS_SCREEN, cancellationCheckpoint = { worker.ensureActive() })
-            }
-            worker.ensureActive()
-            scopedResult = ScopedMediaSearchSnapshot(overviewBase, sorted, people,
-                publishedGallery.epoch.toString(), overviewQuery, overviewScope, matches)
-        }
-    }
-    val currentScopedResult = currentScopedMediaSearchOrNull(scopedResult,
-        overviewBase, sorted, people, publishedGallery.epoch.toString(), overviewQuery, overviewScope)
-    val scopedVisible = if (!scopedActive) overviewBase else currentScopedResult.orEmpty()
-    val scopedPending = scopedActive && currentScopedResult == null
+    val scopedPeople = rememberScopedNamedPeople(discoveryHost, searchGrant, namedSearchPeople, discovery.status)
+    val scopedMatches = rememberOverviewMatches(overviewSearch, scopedActive, overviewBase, sorted, people,
+        publishedGallery.epoch, searchGrant, scopedPeople, discovery.status?.people)
+    val scopedVisible = if (!scopedActive) overviewBase else scopedMatches.orEmpty()
+    val scopedPending = scopedActive && scopedMatches == null
+    val browsingPending = sortPending || albumSelectionPending || scopedPending || personAlbumPending
     val visible = when {
         // Face search results are the viewer's list while that route is open.
         faceStep == FaceSearchStep.Results -> faceResults?.records.orEmpty()
@@ -3443,7 +3378,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // VIEW-R1: stable route/scope identity, intentionally without publication epoch
     // or list identity. A fresh catalogue within this same scope stays eligible.
     val viewerReturnScope =
-        "$overviewRoute|$albumRoute|$overviewQuery|$overviewScope|$searchFacets"
+        "$overviewRoute|$albumRoute|$overviewQuery|$overviewScope|${overviewSearch.facets}|$searchFacets"
     // ROT-1 restored viewer: its scope is the recreated screen's scope.
     LaunchedEffect(Unit) {
         if (viewerUri != null && viewerReturnScopeAtOpen == null) viewerReturnScopeAtOpen = viewerReturnScope
@@ -4957,8 +4892,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     // NAV-1: Back from Search returns to this deck.
                     vm.jumpNav()
                     closeDeclutter()
-                    overviewQuery = ""
-                    overviewScope = AtlasSearchScope.LIBRARY
                     tab = 3
                 },
                 onTrashRequest = { selected ->
@@ -5769,7 +5702,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     similarOrigin = contextItems to record.uri
                     closeViewer()
                     similarStep = FindSimilarStep.Results
-                    atlasScope.launch { similarSession.search(FindSimilarReference(record, frameMs)) }
+                    vm.viewModelScope.launch { similarSession.search(FindSimilarReference(record, frameMs)) }
                 },
             videoStartPositions = (similarResults?.takeIf { contextItems === it.records }
                 ?.startPositions ?: sceneResults?.takeIf { tab == 3 }?.startPositions).orEmpty(),
@@ -5879,13 +5812,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // Special routes do not have a measurable grid destination. Preserve their
     // existing return path; never mount them as a shared-element underlay.
     if (currentUri == null) {
-    val pendingSimilarReturn = similarReturn
-    if (pendingSimilarReturn != null && similarStep == null) {
-        LaunchedEffect(pendingSimilarReturn) {
-            similarReturn = null
-            if (pendingSimilarReturn.first === visible)
-                openViewer(pendingSimilarReturn.first, pendingSimilarReturn.second)
-        }
+    // #1944: after a rotation the lists are new objects, so this goes by photo, not
+    // by list identity, on the current grant and publication only.
+    searchReturn?.takeIf { similarStep == null && faceStep == null }?.let {
+        SearchOriginReturn(it, visible, ::currentCoverSourceOrNull, hiddenKeys,
+            onHandled = { searchReturn = null }, onOpen = { items, uri -> openViewer(items, uri) })
     }
     val similarRoute = similarStep
     if (similarRoute != null) {
@@ -5893,6 +5824,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             FindSimilarRoute(
                 session = similarSession,
                 portVersion = faceHostVersion,
+                searchScope = vm.viewModelScope,
                 step = similarRoute,
                 photos = sorted,
                 onStep = { similarStep = it },
@@ -5914,7 +5846,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 onClose = {
                     // `visible` is still the results list in this frame: reopen the
                     // origin photo once the gallery list is shown again (below).
-                    similarReturn = similarOrigin
+                    searchReturn = similarOrigin
                     closeFindSimilar()
                 },
                 facetPeople = people,
@@ -5935,6 +5867,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             FaceSearchRoute(
                 port = facePort,
                 portVersion = faceHostVersion,
+                searchScope = vm.viewModelScope,
                 session = faceSession,
                 step = faceRoute,
                 photos = sorted,
@@ -5972,10 +5905,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     val returnTo = resolveFaceOriginReturn(
                         faceOrigin, scopedVisible, hiddenKeys,
                         authorized = currentCoverSourceOrNull() != null &&
-                            galleryAccessCurrent() &&
-                            !sortPending && !albumSelectionPending && !scopedPending &&
-                            !personAlbumPending
+                            galleryAccessCurrent() && !browsingPending
                     )
+                    // #1944: just after a rotation that list is still being sorted.
+                    if (browsingPending) searchReturn = faceOrigin
                     closeFaceSearch()
                     if (returnTo != null) openViewer(returnTo.first, returnTo.second)
                 },
@@ -6586,8 +6519,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             val renameFolderAvailability = rememberFolderRenameAvailability(renameFolderKey, hiddenKeys, publishedGallery.epoch)
             val canDeleteFolder = rememberFolderTrashOffer(renameFolderKey, hiddenKeys, publishedGallery.epoch)
             val galleryHeader: @Composable () -> Unit = {
-                AtlasGalleryHeader(
-                    title = when {
+                val pageTitle = when {
                         statusOpen -> "Library status"
                         insightsOpen -> "Library insights"
                         settingsOpen -> "Settings"
@@ -6601,7 +6533,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         tab == 2 -> "People"
                         tab == 3 -> "Search"
                         else -> "Pictures"
-                    },
+                    }
+                AtlasGalleryHeader(
+                    title = pageTitle,
                     // EDITORIAL-0B (#2044): places, albums, people and Settings take
                     // the 52 sp headline; Library status and insights are sub-screens.
                     headline = if (statusOpen || insightsOpen) AtlasHeadline.Sub else AtlasHeadline.Page,
@@ -6693,10 +6627,20 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         ) { Icon(Icons.Outlined.GridView, contentDescription = "View") }
                         if ((photosControls || personFilter != null) && !settingsOpen && !statusOpen) AtlasSearch(
                             query = overviewQuery,
-                            onQueryChange = { searchRestore = null; overviewQuery = it },
+                            onQueryChange = { overviewQuery = it },
                             selectedScope = overviewScope,
                             barNoMatchText = steadyNoMatchText(if (scopedActive && !scopedPending && visible.isEmpty())
-                                "No pictures match “${overviewQuery.trim()}”" else null, pending = scopedActive && scopedPending),
+                                "No pictures match ${overviewSearch.described}" else null,
+                                pending = scopedActive && scopedPending, page = overviewSearch),
+                            // #1920: the page's own search, its fixed scope chip and the shared chips.
+                            kept = overviewSearch,
+                            onClosed = { overviewSearch.clear() },
+                            scopeChip = rememberOverviewScopeChip(pageTitle,
+                                overviewBase.firstOrNull().takeIf { album != null || personFilter != null }),
+                            suggestionsTool = {
+                                OverviewFacetPanel(overviewSearch, pageTitle, overviewBase, people, scopedPeople,
+                                    overviewOwn(albumRoute, personFilter))
+                            },
                             historyScope = when {
                                 personFilter != null -> SearchHistoryScope.PERSON
                                 album != null -> SearchHistoryScope.ALBUM
@@ -6993,6 +6937,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             onToggleBlackAndWhite = {
                                 personBwFolderOnly = !personBwFolderOnly
                             },
+                            emptyText = if (scopedActive && !scopedPending) "No matching pictures" else "No photos yet",
                             onOpen = { openViewer(visible, it.uri) }
                         )
                     }
@@ -7013,7 +6958,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             arrived = if (originalProportions) ratioArrived
                                 else if (timelineEnabled) timelineDisplayed != null else true
                         ) { shownScreen, leaving ->
+                        // #1920: an emptied page says the search did it, not "No photos yet".
+                        val noMatch = "No matching pictures".takeIf { scopedActive && !scopedPending }
                         if (shownScreen == 0) {
+                            if (noMatch != null && visible.isEmpty()) AtlasEmptyState(title = noMatch,
+                                titleTag = "atlas-timeline-empty")
                             // Source-reference key avoids Compose's 150k List.equals
                             // inside G's remember(items)/LaunchedEffect(items).
                             key(CatalogSourceKey(visible)) {
@@ -7112,10 +7061,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             // The timeline's own publication key fences stale
                             // plans. Keep this composable mounted across deltas
                             // so it can preserve the visible media scroll anchor.
-                            // FAV-1 (#1189): Favourites stays mounted too (until the photo grant
-                            // changes), so the rest keeps its place when a photo leaves the page.
+                            // FAV-1 (#1189): Favourites stays mounted too, until the photo grant changes,
+                            // so the rest keeps its place when a photo leaves the page. #1920: a folder's
+                            // search narrows the same page, as on Pictures: its header holds the field,
+                            // so it must not be rebuilt per letter.
                             key(if (albumRoute == null) "photos-timeline" else if (favouritesOpen) grants
-                                else CatalogSourceKey(visible)) {
+                                else CatalogSourceKey(overviewBase)) {
                                 val atlasEpoch = publishedGallery.epoch
                                 AtlasTimelineGallery(
                                     items = visible,
@@ -7130,6 +7081,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     relativeDayRevision = relativeDayRevision,
                                     onOpen = { openViewer(visible, it.uri) },
                                     viewKey = "photos",
+                                    emptyTitle = noMatch,
                                     mediaSort = sort,
                                     onDeclutterMonth = if (albumRoute == null) ({ monthHeader, monthItems ->
                                         openDeclutter(
@@ -7255,6 +7207,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     busy = busy || sortPending || albumSelectionPending || scopedPending,
                                     onOpen = { openViewer(visible, it.uri) },
                                     viewKey = "photos",
+                                    emptyText = noMatch ?: "No photos yet",
                                     catalogueEpoch = publishedGallery.epoch,
                                     onOriginalProportionsRequested = { request ->
                                         if (!originalProportions && !timelineEnabled &&
@@ -7707,7 +7660,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     tab == 3 -> {
                         AtlasSearch(
                             query = overviewQuery,
-                            onQueryChange = { searchRestore = null; overviewQuery = it },
+                            onQueryChange = { overviewQuery = it },
                             initialExpanded = true,
                             persistentInline = true,
                             initialScope = AtlasSearchScope.LIBRARY,
@@ -8055,6 +8008,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 compactCover = { photo, coverModifier ->
                                     MediaPreview(photo, coverModifier, ContentScale.Crop, 400)
                                 },
+                                search = overviewSearch,
+                                albumSearch = rememberPeopleAlbumSearch(overviewSearch.active, curationSource,
+                                    people, scopedPeople, discovery.status?.people, grants, discoveryHost.changes),
                                 importedPhotoRows = currentImportedRows.orEmpty()
                                     .associate { it.personId to it.photos },
                                 nativePhotoRows = shownStrips,
@@ -8204,6 +8160,7 @@ internal fun PeopleAlbumContent(
     onBack: () -> Unit,
     onToggleBlackAndWhite: () -> Unit,
     catalogueEpoch: Long = 0L,
+    emptyText: String = "No photos yet",
     onOpen: (MediaRecord) -> Unit
 ) {
     // Explicitly own vertical layout. Previously the component relied on the
@@ -8265,6 +8222,7 @@ internal fun PeopleAlbumContent(
             busy = busy,
             onOpen = onOpen,
             viewKey = "people",
+            emptyText = emptyText,
             catalogueEpoch = catalogueEpoch,
             onOriginalProportionsRequested = { request ->
                 if (request.catalogueEpoch == catalogueEpoch &&

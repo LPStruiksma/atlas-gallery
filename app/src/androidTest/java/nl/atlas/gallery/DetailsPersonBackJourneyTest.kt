@@ -83,6 +83,12 @@ abstract class SyntheticPersonDetailsJourney(private val dark: Boolean, private 
     private lateinit var store: FaceIndexStore
     private lateinit var host: PeopleDiscoveryHost
 
+    /** How many pictures, which folder and which drawing each 1-based one is; FIND-COMBO-3 (#1920) uses two folders. */
+    protected open val pictures: Int = 6
+    protected open fun folderOf(i: Int): String = FOLDER
+    protected open fun specOf(i: Int): SyntheticFace.Spec =
+        SyntheticFace.Spec(480, 480, 0.4f + 0.02f * i, 0.5f, 0.8f + 0.01f * i)
+
     /** Six cartoon faces of one invented person, dated ahead so they lead Pictures. */
     private val fixtures = object : TestRule {
         override fun apply(base: Statement, description: Description): Statement = object : Statement() {
@@ -191,15 +197,15 @@ abstract class SyntheticPersonDetailsJourney(private val dark: Boolean, private 
     private fun insert() {
         val noon = java.time.LocalDate.now().plusDays(4).atTime(12, 0)
             .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-        for (i in 1..6) {
-            val spec = SyntheticFace.Spec(480, 480, 0.4f + 0.02f * i, 0.5f, 0.8f + 0.01f * i)
+        for (i in 1..pictures) {
+            val spec = specOf(i)
             val taken = noon - i * 60_000L
             val name = "IMG_details1802_person_$i.png"
             val uri = requireNotNull(target.contentResolver.insert(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, name)
                     put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                    put(MediaStore.Images.Media.RELATIVE_PATH, FOLDER)
+                    put(MediaStore.Images.Media.RELATIVE_PATH, folderOf(i))
                     put(MediaStore.Images.Media.DATE_TAKEN, taken)
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 })) { "Could not create synthetic face fixture $i" }
@@ -221,9 +227,9 @@ abstract class SyntheticPersonDetailsJourney(private val dark: Boolean, private 
     }
 
     private fun delete() {
-        runCatching {
+        for (folder in (1..pictures).map(::folderOf).toSet()) runCatching {
             target.contentResolver.delete(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                "${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(FOLDER))
+                "${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(folder))
         }
     }
 
