@@ -25,7 +25,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -66,6 +66,7 @@ internal const val NARROW_LANDSCAPE = "w640dp-h360dp-land-450dpi"
  * are the repo's licence-clean stock copies; names and dates are invented.
  */
 internal abstract class ViewerVideoStage {
+    /** The v2 rule: what a worker found comes back on the main thread, as in the app (v1 stays on the worker). */
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     protected val app get() = RuntimeEnvironment.getApplication()
