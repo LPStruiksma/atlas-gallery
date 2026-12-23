@@ -76,6 +76,7 @@ import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
+import nl.atlas.gallery.featuresearch.atlasBarSaysNoMatch
 import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featuresearch.hasScopedChips
 import nl.atlas.gallery.featuresearch.scopedNameMatches
@@ -369,7 +370,7 @@ fun PeopleHomeScreen(
             if (chipsPending) {
                 PeopleChipsProgress()
             } else if (tiles.isNotEmpty()) {
-                AtlasEmptyState(title = "No matching people",
+                if (!atlasBarSaysNoMatch()) AtlasEmptyState(title = "No matching people",
                     titleTag = "atlas-people-no-match")
             } else {
                 // A library with faces to name but nobody named yet still gets

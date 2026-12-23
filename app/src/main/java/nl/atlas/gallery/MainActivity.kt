@@ -168,6 +168,7 @@ import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
 import nl.atlas.gallery.featuredesign.AtlasGalleryNavigation
 import nl.atlas.gallery.featuresearch.AtlasBottomSearchPanel
 import nl.atlas.gallery.featuresearch.LocalAtlasBottomSearch
+import nl.atlas.gallery.featuresearch.atlasBarSaysNoMatch
 import nl.atlas.gallery.featuredesign.AtlasCollectionsSection
 import nl.atlas.gallery.featuredesign.AtlasCollectionsSections
 import nl.atlas.gallery.featuredesign.CollectionsLanding
@@ -6795,7 +6796,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         PeopleAlbumContent(
                             visible = visible,
                             gridState = personGridState,
-                            busy = busy || sortPending || personAlbumPending || scopedPending,
+                            busy = busy || sortPending || personAlbumPending || scopedPending ||
+                                visible.isEmpty() && scopedActive && atlasBarSaysNoMatch(),
                             catalogueEpoch = publishedGallery.epoch,
                             blackAndWhiteFolderOnly = personBwFolderOnly,
                             onBack = { personFilter = null },
@@ -6828,8 +6830,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         ) { shownScreen, leaving ->
                         // #1920: an emptied page says the search did it, not "No photos yet".
                         val noMatch = "No matching pictures".takeIf { scopedActive && !scopedPending }
+                        val barSays = noMatch != null && visible.isEmpty() && atlasBarSaysNoMatch()
                         if (shownScreen == 0) {
-                            if (noMatch != null && visible.isEmpty()) AtlasEmptyState(title = noMatch,
+                            if (noMatch != null && visible.isEmpty() && !barSays) AtlasEmptyState(title = noMatch,
                                 titleTag = "atlas-timeline-empty")
                             // Source-reference key avoids Compose's 150k List.equals
                             // inside G's remember(items)/LaunchedEffect(items).
@@ -6959,7 +6962,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             sourceSort = "${sort.key.name}:${sort.direction.name}"
                                         )
                                     }) else null,
-                                    busy = busy || sortPending || albumSelectionPending || scopedPending,
+                                    busy = busy || sortPending || albumSelectionPending || scopedPending || barSays,
                                     catalogueEpoch = publishedGallery.epoch,
                                     preserveScrollOnIncremental = publishedGallery.incremental && albumRoute == null,
                                     keepPlaceFor = keepPlaceFor,
@@ -7070,7 +7073,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             key(CatalogSourceKey(visible)) {
                                 AtlasFeatureGrid(
                                     items = visible, state = photosGridState,
-                                    busy = busy || sortPending || albumSelectionPending || scopedPending,
+                                    busy = busy || sortPending || albumSelectionPending || scopedPending || barSays,
                                     onOpen = { openViewer(visible, it.uri) },
                                     viewKey = "photos",
                                     emptyText = noMatch ?: "No photos yet",

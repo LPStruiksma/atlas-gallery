@@ -111,6 +111,7 @@ import nl.atlas.gallery.featurepeopleui.NativePersonAlbum
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
+import nl.atlas.gallery.featuresearch.atlasBarSaysNoMatch
 import nl.atlas.gallery.featuresearch.scopedNamedMatches
 
 /**
@@ -364,7 +365,8 @@ internal fun PersonPageScreen(
                 gridState = gridState,
                 onOpen = onOpen,
                 // Under a scene panel an empty list is still a search, never "No photos yet".
-                busy = searching || (scene != null && items.isEmpty()),
+                busy = searching || (items.isEmpty() && (scene != null || narrowed && atlasBarSaysNoMatch())),
+                emptyTitle = if (narrowed) "No matching pictures" else null,
                 onDisplayedSlots = { displayed = it },
                 viewKey = "people",
                 catalogueEpoch = catalogueEpoch,
@@ -948,7 +950,8 @@ internal fun HiddenPeopleScreen(
         }
         if (visiblePeople.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(if (searchText.isBlank()) "No hidden people" else "No matching people",
+                if (searchText.isBlank() || !atlasBarSaysNoMatch()) Text(
+                    if (searchText.isBlank()) "No hidden people" else "No matching people",
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             return@Column
