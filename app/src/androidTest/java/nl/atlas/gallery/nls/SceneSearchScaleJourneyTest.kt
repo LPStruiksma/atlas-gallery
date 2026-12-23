@@ -26,21 +26,45 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 
+/**
+ * NLS-4 (#249): the real scene search session over a large made-up library, in
+ * English and Dutch, first and repeated, with and without the negation rerank.
+ *
+ * Asserted: every index row is read once per search, exactly the best 100 are
+ * reranked, the right photo and video moment lead, and lost photo access stops
+ * or clears a search. Times and memory go to logcat (`NLS4`) and are never
+ * asserted: an emulator says nothing about a phone's speed.
+ *
+ * The suite runs [DEFAULT_ITEMS] items: about 12 s at the 36 microseconds per
+ * row measured on the CI emulator, where 250,000 items took 149 s. The full
+ * library is opt-in:
+ * `-e nlsItems 250000 -e nlsRepeats 20`
+ * (docs/visual-search/NLS_4_ON_DEVICE_MEASUREMENT.md).
+ */
 @RunWith(AndroidJUnit4::class)
 class SceneSearchScaleJourneyTest {
     private companion object {
-        const val PHOTOS = 240_000
-        const val ITEMS = 250_000
-        const val ROWS = PHOTOS + 2 * (ITEMS - PHOTOS)
+        const val DEFAULT_ITEMS = 20_000
+        const val DEFAULT_REPEATS = 2
         const val BEST = 42_000L
         const val EN = "two people dancing together without hats"
         const val NL = "twee mensen die samen dansen zonder hoeden"
         fun key(item: Int) = (1_000_000 + item).toString()
         fun heap() = Runtime.getRuntime().let { it.totalMemory() - it.freeMemory() }
+        fun argument(name: String, default: Int) =
+            InstrumentationRegistry.getArguments().getString(name)?.toInt() ?: default
+    }
+
+    /** One item in 25 is a video with two indexed moments, every other one a photo. */
+    private class Library(val items: Int) {
+        val photos = items - items / 25
+        val rows = photos + 2 * (items - photos)
+        /** The last item: the video whose second moment has to win. */
+        val video = key(items - 1)
     }
 
     // Only the catalogue scales with media count. The source streams immutable vector fixtures.
-    private class Fixture(val hybrid: Boolean) : SceneSearchPort, VisualVectorSource {
+    private class Fixture(val library: Library, val hybrid: Boolean) : SceneSearchPort, VisualVectorSource {
         var conditions = FaceScanConditions(optedIn = true, photosPermissionGranted = true,
             permissionSnapshotCurrent = true, batteryNotLow = true, storageNotLow = true,
             charging = false, pausedByUser = false, backgroundMaintenance = true)
@@ -82,7 +106,7 @@ class SceneSearchScaleJourneyTest {
         private val background = vector(.6f, .5f)
         private fun embedding(media: VisualMedia) = when (media.key) {
             key(0) -> photo
-            key(ITEMS - 1) -> if (media.frameMs == BEST) late else early
+            library.video -> if (media.frameMs == BEST) late else early
             else -> background
         }
 
@@ -93,10 +117,11 @@ class SceneSearchScaleJourneyTest {
 
         override fun page(after: VisualVectorCursor?, limit: Int): List<VisualIndexedVector> {
             check(after == last) { "Unexpected page cursor $after after $last at row $rows" }
-            val page = List(minOf(limit, ROWS - rows)) {
+            val page = List(minOf(limit, library.rows - rows)) {
                 val row = rows++
-                val item = if (row < PHOTOS) row else PHOTOS + (row - PHOTOS) / 2
-                val frame = if (row < PHOTOS) null else if (row % 2 == 0) 1000L else BEST
+                val moment = row - library.photos
+                val item = if (moment < 0) row else library.photos + moment / 2
+                val frame = if (moment < 0) null else if (moment % 2 == 0) 1000L else BEST
                 val media = VisualMedia(key(item), "r", frame)
                 val cursor = VisualVectorCursor("epoch", modelVersion, media.key, frame)
                 last = cursor
@@ -118,7 +143,7 @@ class SceneSearchScaleJourneyTest {
     }
 
     @Test fun revokedDuringReadStopsBeforeRerank() = runBlocking {
-        val fixture = Fixture(true).apply { revokeOnPage = true }
+        val fixture = Fixture(Library(DEFAULT_ITEMS), hybrid = true).apply { revokeOnPage = true }
         val session = SceneSearchSession(fixture)
         session.search(EN, Locale.ENGLISH, emptyList())
         assertEquals(SceneSearchState.Stopped(EN, "REVOKED"), session.state.value)
@@ -128,11 +153,13 @@ class SceneSearchScaleJourneyTest {
     }
 
     @Test fun pairedSearchAtScale() = runBlocking {
-        val repeats = InstrumentationRegistry.getArguments().getString("nlsRepeats")?.toInt() ?: 2
-        require(repeats > 0)
-        val library = List(ITEMS) { i ->
+        val repeats = argument("nlsRepeats", DEFAULT_REPEATS)
+        val library = Library(argument("nlsItems", DEFAULT_ITEMS))
+        require(repeats > 0) { "nlsRepeats $repeats" }
+        require(library.items >= 1_000) { "nlsItems ${library.items}: the best 100 need a larger library around them" }
+        val records = List(library.items) { i ->
             val key = key(i)
-            MediaRecord(i.toLong(), key, key, "", 1L, 1L, i >= PHOTOS, 60_000L)
+            MediaRecord(i.toLong(), key, key, "", 1L, 1L, i >= library.photos, 60_000L)
         }
         for ((language, query) in listOf("en" to EN, "nl" to NL)) {
             val locale = Locale.forLanguageTag(language)
@@ -142,7 +169,7 @@ class SceneSearchScaleJourneyTest {
                 var maxHeap = 0L
                 var maxPss = 0L
                 repeat(repeats) { round ->
-                    val fixture = Fixture(hybrid)
+                    val fixture = Fixture(library, hybrid)
                     fixture.conditions = fixture.conditions.copy(charging = round % 2 == 1)
                     assertEquals(if (fixture.conditions.charging) null else FaceScanPhase.CHARGER_REQUIRED,
                         fixture.conditions.holdReason())
@@ -150,19 +177,19 @@ class SceneSearchScaleJourneyTest {
                     for (samples in listOf(cold, warm)) {
                         fixture.reset()
                         val start = SystemClock.elapsedRealtimeNanos()
-                        session.search(query, locale, library)
+                        session.search(query, locale, records)
                         samples += SystemClock.elapsedRealtimeNanos() - start
                         maxHeap = maxOf(maxHeap, fixture.maxHeap, heap())
-                        maxPss = maxOf(maxPss, Debug.getPss().toLong())
+                        maxPss = maxOf(maxPss, Debug.getPss())
                         val result = session.state.value
                         if (result is SceneSearchState.Failed) throw result.cause
                         check(result is SceneSearchState.Results) { "Unexpected synthetic result $result" }
-                        assertEquals(ROWS, result.scanned)
-                        assertEquals(ROWS, fixture.rows)
+                        assertEquals(library.rows, result.scanned)
+                        assertEquals(library.rows, fixture.rows)
                         assertEquals(100, fixture.lookups.size)
                         assertEquals(100, fixture.lookups.toSet().size)
                         assertEquals(fixture.lookups, fixture.countReads)
-                        val video = key(ITEMS - 1)
+                        val video = library.video
                         assertEquals(if (hybrid) 1 else 0, result.tiles.indexOfFirst { it.record.uri == key(0) })
                         assertEquals(if (hybrid) 0 else 1, result.tiles.indexOfFirst { it.record.uri == video })
                         assertEquals(1, result.tiles.count { it.record.uri == video })
@@ -175,7 +202,8 @@ class SceneSearchScaleJourneyTest {
                 for ((phase, samples) in listOf("cold" to cold, "warm" to warm)) {
                     samples.sort()
                     fun ms(p: Int) = samples[(samples.size * p - 1) / 100] / 1e6
-                    Log.i("NLS4", "synthetic lang=$language hybrid=$hybrid phase=$phase n=$repeats " +
+                    Log.i("NLS4", "synthetic items=${library.items} rows=${library.rows} " +
+                        "lang=$language hybrid=$hybrid phase=$phase n=$repeats " +
                         "p50Ms=${ms(50)} p95Ms=${ms(95)} pairedMaxHeapBytes=$maxHeap pairedMaxPssKiB=$maxPss")
                 }
             }
