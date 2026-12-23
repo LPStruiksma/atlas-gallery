@@ -227,8 +227,7 @@ internal class SearchPagesSortJvmTest : SortedPagesDriver() {
         awaitGrid("the folder behind it", largest(harbour), FOLDER_PAGE)
         back() // the folder
         waitFor("Details") { !exists(hasTestTag("atlas-details-folder-album")) }
-        back() // Details
-        back() // the photo
+        back() // the photo, with its details
         waitFor("the album") { !exists(hasTestTag("atlas-viewer")) && ids().isNotEmpty() }
         compose.onNodeWithTag("atlas-timeline-grid").performScrollToIndex(0)
         awaitGrid("the album under it moved along", largest(harbour))
