@@ -39,6 +39,7 @@ import nl.atlas.gallery.SharedPhotoOrigins
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import kotlin.math.pow
 import kotlinx.coroutines.Job
@@ -88,6 +89,7 @@ import nl.atlas.gallery.featureorganization.DragSelectRange
 import nl.atlas.gallery.featureorganization.SelectionCheckCircle
 import kotlin.coroutines.coroutineContext
 import nl.atlas.gallery.featuredesign.AtlasMotion
+import nl.atlas.gallery.featuredesign.scrolledFromTop
 
 /**
  * Original-proportion preview, deliberately independent of Lane M's unmerged record API.
@@ -137,7 +139,9 @@ fun AtlasRatioGallery(
     /** Capture time for day headings and the sphere's month; null for undated sorts. */
     dateMillisOf: ((MediaRecord) -> Long)? = null,
     /** Tests and screenshots: keep the fast-scroll handle shown and grabbable. */
-    fastScrollAlwaysShown: Boolean = false
+    fastScrollAlwaysShown: Boolean = false,
+    /** VIEW-R2 (#2241): as on the timeline; the rows open on the photos that were on screen. */
+    keepPlaceFor: Any? = null
 ) {
     val dayMode = dayStop != null && dayStop.isDayStop()
     val dayStopChangeCurrent by rememberUpdatedState(onDayStopChange)
@@ -153,6 +157,38 @@ fun AtlasRatioGallery(
     val currentAspect by rememberUpdatedState(aspectRatioOf)
     val currentLayoutReady by rememberUpdatedState(onLayoutReady)
     val compactCurrent by rememberUpdatedState(onCompactGridRequested)
+    // VIEW-R2 (#2241): the rows leave the screen while a photo is open (and on a
+    // republish, which mounts them anew); keep the photos, not a row number.
+    val leftPlace = remember { arrayOfNulls<GridPlace>(1) }
+    val shownRows = remember { arrayOfNulls<Pair<RatioLayout, List<MediaRecord>>>(1) }
+    val dayStopCurrent by rememberUpdatedState(dayStop)
+    val keepPlaceCurrent by rememberUpdatedState(keepPlaceFor)
+    DisposableEffect(state) {
+        leftPlace[0] = GridPlaces.take(state, keepPlaceFor, dayStop,
+            state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset)
+        onDispose {
+            val shown = shownRows[0]
+            val scope = keepPlaceCurrent
+            GridPlaces.leave(state, when {
+                scope == null || !state.scrolledFromTop() -> null
+                // Left again before the changed library was laid out: still the same place.
+                leftPlace[0] != null -> leftPlace[0]
+                shown == null || shown.first.rows.size != state.layoutInfo.totalItemsCount -> null
+                else -> {
+                    val (rows, photos) = shown
+                    val marks = state.layoutInfo.visibleItemsInfo.flatMap { visible ->
+                        val row = rows.rows[visible.index]
+                        (0 until row.mediaCount).mapNotNull { inRow ->
+                            photos.getOrNull(row.firstMediaIndex + inRow)
+                                ?.let { PlaceMark(it.uri, visible.offset + row.headerPx) }
+                        }
+                    }
+                    GridPlace(scope, dayStopCurrent, state.firstVisibleItemIndex,
+                        state.firstVisibleItemScrollOffset, marks, photos)
+                }
+            })
+        }
+    }
     var pinchZoom by remember { mutableFloatStateOf(1f) }
     var pinchFocus by remember { mutableStateOf(Offset.Zero) }
     // Layer only while pinching or springing back; set at start and end only.
@@ -257,8 +293,16 @@ fun AtlasRatioGallery(
             val capturedAspect = currentAspect
             val capturedDate = if (dayOptions?.dayHeaderPx?.let { it > 0 } == true) dateOfCurrent else null
             val learnedNow = if (learnedGeneration == 0) emptyMap() else learned.toMap()
+            // Also on the list the rows left: the shapes learned from decoded previews went with
+            // them, so the same row number can hold other photos.
+            val leftMarks = if (plan == null) leftPlace[0]?.marks else null
+            var leftAnchor: PlaceAnchor? = null
             val parentContext = coroutineContext
             val computed = withContext(Dispatchers.Default) {
+                if (leftMarks != null) leftAnchor = placeAnchorOrNull(leftMarks, items.size,
+                    { items[it].uriHashCodeWithoutAllocation() }, { items[it].uri }) {
+                    parentContext.ensureActive()
+                }
                 if (dayOptions != null) {
                     val zone = planZone
                     val projection = ArrayList<DayMedia>(items.size)
@@ -284,6 +328,8 @@ fun AtlasRatioGallery(
             stopAnchor[0] = null
             // A re-plan may move rows; keep the photo at the top of the screen
             // where it was instead of jumping (first plan: host restores focus).
+            // VIEW-R2 (#2241): after a photo the rows mount again; when the library
+            // changed meanwhile, their raw row number shows other photos.
             val anchor = if (previous == null) null else {
                 val firstRow = previous.rows.getOrNull(state.firstVisibleItemIndex)
                 firstRow?.let { it.firstMediaIndex to state.firstVisibleItemScrollOffset }
@@ -301,9 +347,19 @@ fun AtlasRatioGallery(
                 state.requestScrollToItem(target.firstRowIndex, target.firstRowScrollOffsetPx)
             } else if (anchor != null && anchor.first < computed.mediaCount) {
                 state.requestScrollToItem(computed.rowIndexOf(anchor.first), anchor.second)
+            } else if (leftPlace[0]?.stillAt(state.firstVisibleItemIndex,
+                    state.firstVisibleItemScrollOffset) == true) leftAnchor?.let { place ->
+                val target = computed.placeMedia(place.mediaIndex, place.topPx)
+                state.requestScrollToItem(target.firstRowIndex, target.firstRowScrollOffsetPx)
             }
         }
         val ready = plan
+        SideEffect {
+            if (ready != null) {
+                shownRows[0] = ready to items
+                if (items.isNotEmpty()) leftPlace[0] = null
+            }
+        }
         // #1912: while idle, plan the other day stops a pinch from here can enter
         // (Default dispatcher, after the shown stop has settled; a pinch that
         // starts first simply finds no layer yet and shows the live rows alone).
@@ -340,6 +396,11 @@ fun AtlasRatioGallery(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("Arranging original proportions…", style = MaterialTheme.typography.bodyMedium)
             }
+        } else if (ready.rows.isEmpty() && leftPlace[0] != null) {
+            // Async sorting briefly supplies an empty list. A mounted empty list resets the
+            // position to the top: right for an album or a search that opens on these rows,
+            // wrong for the photos that are about to come back.
+            Box(Modifier.fillMaxSize())
         } else {
             // Observe only the active rows while pinching. The host checks the
             // request's permission epoch before entering the square timeline.

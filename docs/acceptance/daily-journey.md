@@ -52,7 +52,7 @@ The second test in `AcceptanceDailyJourneyTest` runs these nine steps on the rea
 | 5 | Share a JPEG with Remove location on | Only the original retains its GPS coordinates. |
 | 6 | Share a HEIC with Remove location on | Only the original retains its GPS coordinates. |
 | 7 | Scroll down in Pictures and tap Pictures again | The newest photo is on screen. |
-| 8 | Open a photo partway down the grid, add a photo to the library, then press Back | The same photo is first in the visible grid. |
+| 8 | Open a photo partway down the grid, add a photo to the library, then press Back | The photo that was first on screen is still on screen at the same height. (It may sit one column further, because the new photo moves every later one a place along.) |
 | 9 | Favourite a photo on a person page | The person's photo count stays the same. |
 
 The emulator writes `acceptance-m1-journey.jsonl` in the same format as the daily report. Look for the nine lines and `journey: atlas-m1 passed N/9` in the shard's `ATLAS_DIAG` log. The screenshot pull script collects only the daily JSONL by name. M1 adds no required renders or pass threshold.
