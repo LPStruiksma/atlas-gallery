@@ -27,3 +27,5 @@ for app in producer receiver; do
   "$sdk/apksigner" sign --ks "$out/probe.jks" --ks-pass pass:android --key-pass pass:android --out "$out/$app.apk" "$dir/aligned.apk"
   "$sdk/apksigner" verify --print-certs "$out/$app.apk"
 done
+# PROBE ONLY (#1717), never merged: manage_media.sh runs an instrumented test of the app.
+gradle :app:assembleDebugAndroidTest --no-daemon --stacktrace

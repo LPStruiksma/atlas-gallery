@@ -20,6 +20,9 @@ adb shell getprop > "$evidence/device-properties.txt"
 actual="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
 test "$actual" = "$PROBE_API"
 test "$(git rev-parse HEAD)" = "$PROBE_HEAD"
+# PROBE ONLY (#1717), never merged: this branch asks its own question here instead of the one below.
+bash scripts/media-probe-ci/manage_media.sh "$evidence"
+exit
 adb install app/build/outputs/apk/debug/app-debug.apk
 adb install media-probe-build/producer.apk
 adb install media-probe-build/receiver.apk
