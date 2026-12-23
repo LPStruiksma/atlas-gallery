@@ -21,7 +21,7 @@ test('the outer close/Details drag stands down on every move and on release (#58
   assert.match(viewer, /val quickClaimsAtDown = quickScaleOwner\.claims/);
   assert.match(viewer, /\?: break\s*\/\/ Checked on every move and on the release event\.\s*if \(quickScaleOwner\.claims != quickClaimsAtDown\) \{\s*cancelViewerDrag\(\)\s*break/);
   // #142: it also works above the open sheet, which then makes room for the zoomed photo.
-  assert.match(viewer, /if \(level > 1\.01f && detailsOpen\) settleDetails\(false\)/);
+  assert.match(viewer, /if \(level > 1\.01f && detailsOpen\) settleDetails\(false, chosen = false\)/);
 });
 
 test('pan loop, edge paging and the tap toggle yield to a claimed quick zoom (#588)', () => {
