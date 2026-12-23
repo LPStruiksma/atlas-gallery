@@ -785,9 +785,9 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             }
             // Main dispatcher: no suspend from the final provider/grant/
             // observer check through publication of the matched epoch+items.
-            _publishedInventory.value = GalleryPublishedInventory(
+            publish(GalleryPublishedInventory(
                 ticket, result.items, grant, incremental = true
-            )
+            ))
             publishedCheckpoint = result.checkpoint
             pendingChangedItems.clear()
             pendingUnknownChange = false
@@ -801,6 +801,12 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             android.util.Log.i("ATLAS_SCAN",
                 "event=delta_published changed=${hints.size} elapsed_ms=$elapsed")
         }
+    }
+
+    /** #1209: the fence decides first which decoded pictures this catalogue may still show. */
+    private fun publish(inventory: GalleryPublishedInventory) {
+        inventory.observedGrant?.let(decodedImageFence::publishing)
+        _publishedInventory.value = inventory
     }
 
     private fun cancelIncremental() {
@@ -858,8 +864,8 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             val liveGrant = readGalleryMediaGrant(getApplication<Application>())
             if (mayShowCachedGalleryInventory(current, liveGrant, mediaAccessRevoked,
                     cached.grant)) {
-                _publishedInventory.value = GalleryPublishedInventory(
-                    current.epoch, cached.items, liveGrant, fromCache = true)
+                publish(GalleryPublishedInventory(
+                    current.epoch, cached.items, liveGrant, fromCache = true))
                 cachedCheckpoint = cached.checkpoint?.takeIf {
                     cached.grant == liveGrant && galleryDeltaEligible(liveGrant)
                 }
@@ -981,6 +987,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         viewModelScope.launch(Dispatchers.IO) { inventoryCache.deleteIfRevoked() }
         val ticket = refreshQueue.pauseForAccessLoss()
         // The epoch-first snapshot equality never scans previous 150k items.
+        decodedImageFence.observe(GalleryMediaGrant(images = false, videos = false, selected = false))
         _publishedInventory.value = GalleryPublishedInventory(ticket, emptyList())
         _failedInventoryEpoch.value = 0L
         _error.value = null
@@ -1114,9 +1121,9 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                             observedGrantAtStart, grantAtPublication,
                             versionAtStart, changeVersionAtPublication,
                             changesFollowAsDelta = followsUp)) {
-                        _publishedInventory.value = GalleryPublishedInventory(
+                        publish(GalleryPublishedInventory(
                             ticket, inventory, observedGrantAtStart
-                        )
+                        ))
                         publishedCheckpoint = scan.checkpoint
                         // #676: a change during the scan (observed, or seen as
                         // moved generations) follows as the delta from the

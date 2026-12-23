@@ -21,6 +21,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.clearViewerMetadataCache
+import nl.atlas.gallery.decodedImageFence
 import nl.atlas.gallery.featureperf.GridFramePath
 import nl.atlas.gallery.presentationCacheKeyOrNull
 import java.io.ByteArrayOutputStream
@@ -68,6 +69,7 @@ internal object MicroThumbnails {
 
     fun install(context: Context) {
         if (store != null) return
+        decodedImageFence.emptyOnLoss { memory.clear() }
         resolver = context.applicationContext.contentResolver
         // Existing grant-correct reads are available immediately. Do not use the
         // provisional fallback to admit writes or evict entries before refinement.
@@ -185,15 +187,16 @@ internal class MicroThumbnailMemory(maxBytes: Int) {
 }
 
 /**
- * Durable key of one photo revision: the presentation key without the
- * session's catalogue epoch (which changes on every re-read), so a copy
- * survives restarts but not an edit, rotation, resize or provider reset.
+ * Durable key of one photo revision: the presentation key without this
+ * process's grant generation, so a copy survives restarts but not an edit,
+ * rotation, resize or provider reset. The files themselves are deleted when
+ * full access ends ([MicroThumbnails.applyGrant]).
  */
 internal fun microThumbnailDiskKey(media: MediaRecord): String? =
-    media.presentationCacheKeyOrNull(ThumbnailPipeline.MICRO_PIXELS, catalogueEpoch = 0L)
+    media.presentationCacheKeyOrNull(ThumbnailPipeline.MICRO_PIXELS, grantGeneration = 0L)
         ?.let { "atlas-micro-v1|$it" }
 
-/** In-memory key: scoped to the current catalogue publication, like every tile. */
+/** In-memory key: scoped to the current media grant ([DecodedImageFence]), like every tile. */
 internal fun microThumbnailMemoryKey(media: MediaRecord, epoch: Long): String? =
     media.presentationCacheKeyOrNull(ThumbnailPipeline.MICRO_PIXELS, epoch)?.let { "atlas-micro|$it" }
 

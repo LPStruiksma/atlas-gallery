@@ -171,11 +171,22 @@ class DetailsLayerLibraryChangeJourneyTest {
         leaveAndReturn()
         shown("nested photo after leaving and returning", nested)
 
+        // #1209: the pictures decoded so far go with the permission, every size of them.
+        val scope = decodedImageFence.generation.value
+        val pictures = onMainThread {
+            ViewModelProvider(compose.activity)[GalleryViewModel::class.java].publishedInventory.value.items
+        }.mapNotNull { it.presentationCacheKeyPrefixOrNull(scope) }
+        fun kept() = coil3.SingletonImageLoader.get(target).memoryCache!!.keys
+            .filter { key -> pictures.any { key.key.startsWith(it) } }
+        assertTrue("decoded pictures are in memory", kept().isNotEmpty())
+
         withDeniedPermissions(denied) {
             leaveAndReturn()
             compose.awaitThat("every place is closed", 30_000L) {
                 !compose.exists(nested) && !compose.exists(folder)
             }
+            assertTrue("no later screen can ask for them", decodedImageFence.generation.value > scope)
+            assertEquals("decoded under the old permission", emptyList<Any>(), kept())
         }
     }
 

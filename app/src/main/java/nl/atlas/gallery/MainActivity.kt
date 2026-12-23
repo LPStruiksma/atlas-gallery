@@ -379,7 +379,12 @@ private val Mint: Color
 internal fun visualSearchSource(host: PeopleDiscoveryHost, faceEpoch: String): VisualVectorSource? =
     host.visualSearchSource(faceEpoch)
 
-/** Scope version travels with every grid, filmstrip, viewer and People preview. */
+/**
+ * Scope version that travels with every grid, filmstrip, viewer and People
+ * preview, and goes into the key of every decoded picture. It is the grant
+ * generation of [DecodedImageFence] (#1209), not the catalogue's own epoch: a
+ * new photo must not throw away the pictures already decoded.
+ */
 internal val LocalGalleryPublicationEpoch = compositionLocalOf { -1L }
 
 /** #555: the micro-thumbnail warmer starts this long after a catalogue is published. */
@@ -851,8 +856,8 @@ class MainActivity : ComponentActivity() {
                     return@setContent
                 }
                 val galleryVm: GalleryViewModel = viewModel()
-                val inventory by galleryVm.publishedInventory.collectAsIdentityState()
-            CompositionLocalProvider(LocalGalleryPublicationEpoch provides inventory.epoch,
+                val imageScope by decodedImageFence.generation.collectAsState()
+            CompositionLocalProvider(LocalGalleryPublicationEpoch provides imageScope,
                 LocalUserEdits provides (application as AtlasApplication).userEdits) {
                 val dark = isSystemInDarkTheme()
                 AtlasSystemBarIcons(dark)
@@ -966,7 +971,7 @@ internal fun necessaryPermissions(): Array<String> = when {
 internal fun readGalleryMediaGrant(context: android.content.Context): GalleryMediaGrant {
     fun granted(name: String) =
         ContextCompat.checkSelfPermission(context, name) == PackageManager.PERMISSION_GRANTED
-    return when {
+    val grant = when {
         Build.VERSION.SDK_INT >= 34 -> GalleryMediaGrant(
             granted(Manifest.permission.READ_MEDIA_IMAGES),
             granted(Manifest.permission.READ_MEDIA_VIDEO),
@@ -982,6 +987,9 @@ internal fun readGalleryMediaGrant(context: android.content.Context): GalleryMed
             GalleryMediaGrant(storage, storage, false)
         }
     }
+    // #1209: whoever sees access shrink first, decoded pictures stop being reusable there and then.
+    decodedImageFence.observe(grant)
+    return grant
 }
 
 /**
