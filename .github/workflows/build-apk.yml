@@ -358,11 +358,7 @@ jobs:
     # Stateful upgrade and standalone process proofs, independent of the suite.
     # emulator-build is skipped for a clean merge of main; then this job compiles for itself.
     needs: [emulator-scope, emulator-build]
-<<<<<<< HEAD
     if: false
-=======
-    if: ${{ !cancelled() && (needs.emulator-build.result == 'success' || needs.emulator-build.result == 'skipped') && ((github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.emulator-scope.result == 'success' && needs.emulator-scope.outputs.ui != 'false')) }}
->>>>>>> claude/closing-page-record-1368
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
