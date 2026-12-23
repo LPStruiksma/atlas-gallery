@@ -52,7 +52,7 @@ import org.junit.runner.RunWith
  */
 abstract class SearchSelectionJourney(dark: Boolean, fontScale: Float, private val look: String) {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
-    private val target = instrumentation.targetContext
+    protected val target = instrumentation.targetContext
     protected val compose = createAndroidComposeRule<MainActivity>()
 
     @get:Rule val chain: RuleChain = RuleChain
@@ -91,7 +91,7 @@ abstract class SearchSelectionJourney(dark: Boolean, fontScale: Float, private v
     }
 
     /** The results on screen in reading order. */
-    private fun results(selectedOnly: Boolean = false): List<Long> = compose.onAllNodes(TILE, useUnmergedTree = true)
+    protected fun results(selectedOnly: Boolean = false): List<Long> = compose.onAllNodes(TILE, useUnmergedTree = true)
         .fetchSemanticsNodes(atLeastOneRootRequired = false)
         .filter { it.layoutInfo.isPlaced }
         .filter { !selectedOnly || it.config.getOrNull(SemanticsProperties.Selected) == true }
