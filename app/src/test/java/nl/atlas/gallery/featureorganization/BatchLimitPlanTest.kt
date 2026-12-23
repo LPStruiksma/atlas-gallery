@@ -54,6 +54,7 @@ import nl.atlas.gallery.featuredesign.AtlasTabPillHeight
 import nl.atlas.gallery.jvmScreenshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -280,7 +281,7 @@ class BatchOperationHostJvmTest {
         trashUntilAsked(rounds)
         compose.runOnIdle { operations.cancelRemaining() }
         compose.waitForIdle()
-        assertTrue("Android's question is still open, so nothing is decided", operations.running)
+        assertNotNull("Android's question still counts", operations.consent)
         assertNull(results.current)
 
         trashed += rounds[0].identities
@@ -297,7 +298,7 @@ class BatchOperationHostJvmTest {
         trashUntilAsked(ArrayList())
         compose.runOnIdle { operations.cancelRemaining() }
         compose.waitForIdle()
-        assertTrue(operations.running)
+        assertNotNull("Android's question still counts", operations.consent)
         answer(Activity.RESULT_CANCELED)
         finished()
         assertEquals("Trash canceled · your photos are unchanged", results.current!!.text)

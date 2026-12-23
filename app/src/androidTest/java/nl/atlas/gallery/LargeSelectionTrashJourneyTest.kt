@@ -30,7 +30,6 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
-import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -69,6 +68,7 @@ import nl.atlas.gallery.featureorganization.batchOutcomeText
 import nl.atlas.gallery.featureorganization.batchShareLimitText
 import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.Recreate
+import nl.atlas.gallery.testkit.awaitCatalogueAtRest
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.awaitWindowSettled
 import nl.atlas.gallery.testkit.exists
@@ -346,7 +346,7 @@ private const val COPIES = "ATLAS-Large-Copies"
 private const val MOVED = "ATLAS-Large-Moved"
 
 /** The steps a person takes, shared by the journeys above. */
-private class LargeSelectionSteps(private val compose: ComposeTestRule) {
+private class LargeSelectionSteps(private val compose: AndroidComposeTestRule<*, MainActivity>) {
     fun shown(matcher: SemanticsMatcher) =
         compose.awaitThat("shown: ${matcher.description}", 60_000L) { compose.exists(matcher) }
 
@@ -378,6 +378,8 @@ private class LargeSelectionSteps(private val compose: ComposeTestRule) {
         val tile = SemanticsMatcher("a photo") {
             it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("atlas-timeline-media-") == true
         }
+        // Thousands of fresh or changed rows reach Atlas in steps, and each step empties the open folder briefly.
+        compose.awaitCatalogueAtRest()
         shown(tile)
         compose.waitForIdle()
         compose.onAllNodes(tile)[0].performTouchInput { longClick() }
