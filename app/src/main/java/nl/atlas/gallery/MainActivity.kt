@@ -180,8 +180,12 @@ import nl.atlas.gallery.featuredesign.CollectionAccess
 import nl.atlas.gallery.featuredesign.CollectionLoad
 import nl.atlas.gallery.featuredesign.recentCollectionMembers
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
+import nl.atlas.gallery.featuredesign.LocalAtlasResultClearance
 import nl.atlas.gallery.featuredesign.LocalAtlasScaffoldBottomPadding
 import nl.atlas.gallery.featuredesign.atlasImePadding
+import nl.atlas.gallery.featuredesign.holdsResultRoom
+import nl.atlas.gallery.featuredesign.rememberAtlasResultClearance
+import nl.atlas.gallery.featuredesign.reportsResultCards
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -296,7 +300,6 @@ import nl.atlas.gallery.featureorganization.MAX_BATCH_SHARE_ITEMS
 import nl.atlas.gallery.featureorganization.MAX_BATCH_TRASH_ITEMS
 import nl.atlas.gallery.featureorganization.resolveBatchSelection
 import nl.atlas.gallery.featuregrid.RatioLayout
-import nl.atlas.gallery.featuregrid.rememberRowsPlace
 import nl.atlas.gallery.featurepeopleui.FaceDiscoveryUiState
 import nl.atlas.gallery.featurepeopleui.PeopleActionAvailability
 import nl.atlas.gallery.featurepeopleui.LocalReviewDisplay
@@ -699,26 +702,64 @@ internal class PerfA1FrameProbe(
                 val nowNs = System.nanoTime()
                 val nowElapsedNs = android.os.SystemClock.elapsedRealtimeNanos()
                 val elapsedNs = nowElapsedNs - (nowNs - completedNs) - originElapsedNs
-                if (totalNs > 0L && intendedNs > 0L &&
-                    elapsedNs > 0L && elapsedNs < 15_000_000_000L &&
-                    (mode == "warm" || cached)) {
-                    reported = true
-                    witnessedFrames.clear()
-                    choreographer.removeFrameCallback(frameCallback)
-                    diagnosticHandler.removeCallbacksAndMessages(null)
-                    unregister()
-                    val elapsedMs = elapsedNs / 1_000_000.0
-                    val accepted = if (mode == "cold") PerformanceSession.firstGridFrame(elapsedMs)
-                        else PerformanceSession.warmGridFrame(elapsedMs)
-                    if (debugWitness && accepted) Log.i("ATLAS_PERF_A1",
-                        "mode=$mode pid=${android.os.Process.myPid()} " +
-                        "elapsed_ms=${String.format(Locale.US, "%.3f", elapsedMs)} " +
-                        "cached=${if (cached) 1 else 0} draw=grid frame=completed")
+                if (totalNs > 0L && intendedNs > 0L && acceptable(elapsedNs, cached)) {
+                    report(elapsedNs, cached)
                 } else {
                     invalidCompletions++
                 }
             }
         }
+    }
+
+    private fun acceptable(elapsedNs: Long, cached: Boolean): Boolean =
+        elapsedNs > 0L && elapsedNs < 15_000_000_000L && (mode == "warm" || cached)
+
+    private fun report(elapsedNs: Long, cached: Boolean) {
+        reported = true
+        witnessedFrames.clear()
+        choreographer.removeFrameCallback(frameCallback)
+        diagnosticHandler.removeCallbacksAndMessages(null)
+        unregister()
+        val elapsedMs = elapsedNs / 1_000_000.0
+        val accepted = if (mode == "cold") PerformanceSession.firstGridFrame(elapsedMs)
+            else PerformanceSession.warmGridFrame(elapsedMs)
+        if (debugWitness && accepted) Log.i("ATLAS_PERF_A1",
+            "mode=$mode pid=${android.os.Process.myPid()} " +
+            "elapsed_ms=${String.format(Locale.US, "%.3f", elapsedMs)} " +
+            "cached=${if (cached) 1 else 0} draw=grid frame=completed")
+    }
+
+    // #1742, #1051: on the emulator Android can lose the FrameMetrics of a finished frame.
+    // CanvasContext::draw files a frame for its completion report only after eglSwapBuffers
+    // returns, and the emulator's eglSwapBuffers hands the frame over and then waits for the next
+    // buffer. When the screen shows the frame during that wait, the report finds nothing filed and
+    // is dropped; on a still screen no later frame follows. The commit callback comes from that
+    // same draw call, after the same swap, so it proves the same frame. Its time also holds the
+    // trip to the main thread, so it only counts when FrameMetrics stays silent for a second.
+    // Emulator witness only: normal builds never register it.
+    private val commitWatch = android.view.ViewTreeObserver.OnPreDrawListener {
+        val vsync = currentFrameVsyncNs
+        if (!closed && !stopped && !reported && photosActive && vsync > 0L) {
+            window.decorView.viewTreeObserver.registerFrameCommitCallback { committed(vsync) }
+        }
+        true
+    }
+
+    private fun committed(vsync: Long) {
+        if (closed || stopped || reported || !witnessedFrames.containsKey(vsync)) return
+        val elapsedNs = android.os.SystemClock.elapsedRealtimeNanos() - originElapsedNs
+        val generation = diagnosticGeneration
+        diagnosticHandler.postDelayed({
+            if (generation == diagnosticGeneration && !closed && !stopped && !reported) {
+                val cached = witnessedFrames.remove(vsync)
+                if (cached != null && acceptable(elapsedNs, cached)) {
+                    Log.i("ATLAS_PERF_A1",
+                        "event=metrics_lost pid=${android.os.Process.myPid()} mode=$mode " +
+                        "metric_cb=$metricsCallbacks completed_by=commit")
+                    report(elapsedNs, cached)
+                }
+            }
+        }, 1_000L)
     }
     init { register() }
 
@@ -728,6 +769,7 @@ internal class PerfA1FrameProbe(
         choreographer.postFrameCallback(frameCallback)
         window.addOnFrameMetricsAvailableListener(
             listener, android.os.Handler(android.os.Looper.getMainLooper()))
+        if (debugWitness) window.decorView.viewTreeObserver.addOnPreDrawListener(commitWatch)
         // Bound ordinary app sampling when there is no eligible grid.
         if (!debugWitness) diagnosticHandler.postDelayed({
             reported = true
@@ -740,6 +782,7 @@ internal class PerfA1FrameProbe(
         choreographer.removeFrameCallback(frameCallback)
         if (registered) {
             window.removeOnFrameMetricsAvailableListener(listener)
+            if (debugWitness) window.decorView.viewTreeObserver.removeOnPreDrawListener(commitWatch)
             registered = false
         }
     }
@@ -2300,7 +2343,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val picturesRatioListState = rememberLazyListState()
     val albumRatioListState = rememberLazyListState()
     val ratioListState = if (albumRoute == null) picturesRatioListState else albumRatioListState
-    val ratioPlace = rememberRowsPlace(picturesRatioListState, albumRatioListState, albumRoute == null)
     var ratioCatalog by remember {
         mutableStateOf<List<MediaRecord>?>(null, referentialEqualityPolicy())
     }
@@ -2838,6 +2880,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // VIEW-R1 (#1840): with the semantic route scope, it also admits the viewer's return.
     var viewerGrantAtOpen by remember { mutableStateOf(restoredViewer?.grants) }
     var viewerReturnScopeAtOpen by remember { mutableStateOf<String?>(null) }
+    // VIEW-R2 (#2241): the photo that was tapped, unlike one swiped to, was on screen.
+    val viewerOpenedUri = remember { arrayOfNulls<String>(1) }
     // ROT-1: keep the open viewer route in the Activity-retained ViewModel.
     SideEffect {
         val items = viewerItems
@@ -3718,7 +3762,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 request, visible, 0, liveGrant, returnAuthorized, viewerReturnScope
             ) { worker.ensureActive() }
         }
+        // VIEW-R2 (#2241): as on the timeline, only seek when the photo the user
+        // ended on is off screen; otherwise the rows stay where they were.
         if (pendingRatioReturn === request && found != null &&
+            !ratioListState.showsMediaOnceLaidOut(found, opened = visible[found].uri == viewerOpenedUri[0]) {
+                ratioLayout.takeIf { ratioCatalog === visible && ratioEpoch == publishedGallery.epoch }
+            } && pendingRatioReturn === request &&
             viewerReturnGrantLive(readGalleryMediaGrant(context)) &&
             viewerReturnScope == request.scope) {
             pendingRatioAnchor = found to visible[found].uri
@@ -3847,6 +3896,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         mounted == timeline.slots.size && mounted > slot
                 }.first { it }
             } != null
+            // VIEW-R2 (#2241): a changed library opens on the photos that were on
+            // screen; judge "off screen" once that position has been measured.
+            if (ready && request.source !== visible) withFrameNanos { }
             val applyGrant = readGalleryMediaGrant(context)
             val applyAuthorized = viewerReturnGrantLive(applyGrant)
             if (ready && pendingViewerReturn === request &&
@@ -3953,6 +4005,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         viewerDetailsOpen = false
         viewerRoute = Any()
         viewerFocusedUri = uri
+        viewerOpenedUri[0] = uri
         hiddenViewer = hiddenMode
         viewerItems = items
         viewerAccessEpoch = publishedGallery.epoch
@@ -6194,6 +6247,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         Modifier.clearAndSetSemantics {} else Modifier)) {
     CompositionLocalProvider(LocalSearchHistory provides searchHistory) {
     Box(Modifier.fillMaxSize()) {
+    // #2200: the last row of a page scrolls clear of the result cards above the bar.
+    val resultClearance = rememberAtlasResultClearance()
     Scaffold(
         containerColor = DeepBg,
         // DeepBg is not a colorScheme colour, so contentColorFor(DeepBg) fell
@@ -6205,7 +6260,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         // result follows whichever pill is visible (selection or nav) and stays
         // above the system navigation bar when neither is shown.
         snackbarHost = {
-            Column {
+            Column(Modifier.reportsResultCards(resultClearance)) {
                 GestureTipHost(
                     tipSession,
                     candidates = { scaffoldTipCandidates() }, blocked = { scaffoldTipBlocked() },
@@ -6424,9 +6479,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         val appliedBottom = if (drawUnderBar) 0.dp else insets.calculateBottomPadding()
         CompositionLocalProvider(LocalAtlasBottomChrome provides
             (if (drawUnderBar) insets.calculateBottomPadding() else 0.dp),
-            LocalAtlasScaffoldBottomPadding provides appliedBottom) {
+            LocalAtlasScaffoldBottomPadding provides appliedBottom,
+            LocalAtlasResultClearance provides resultClearance) {
         // BRAND-L4: the lapis slab is opaque, so no backdrop is captured or blurred.
-        val contentModifier = Modifier.fillMaxSize().pageLayer(pageMotion)
+        val contentModifier = Modifier.fillMaxSize().holdsResultRoom(resultClearance).pageLayer(pageMotion)
         Column(contentModifier.padding(
             start = insets.calculateStartPadding(layoutDirection),
             top = insets.calculateTopPadding(),
@@ -7035,6 +7091,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         val perfA1PhotosContent: @Composable () -> Unit = {
                         val photosSelecting = batchSelection != null && !originalProportions &&
                             timelineEnabled
+                        // VIEW-R2 (#2241): Pictures keeps the photos on screen across a changed
+                        // library, under the same access and order. An album starts at its top.
+                        val pictures = remember(grants, sort, randomSeed) { Triple(grants, sort, randomSeed) }
+                        val keepPlaceFor = pictures.takeIf { albumRoute == null && !scopedActive }
                         // #1836: the leaving layout stays drawn until the arriving one can draw.
                         // Pictures and an album are different pages: neither holds the other's screen.
                         key(albumRoute == null) { HoldLeavingScreen(
@@ -7057,7 +7117,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     aspectRatioOf = { it.displayAspectRatioOrNull() },
                                     onOpen = { openViewer(visible, it.uri) },
                                     state = ratioListState,
-                                    place = ratioPlace,
                                     catalogueEpoch = if (albumRoute == null) publishedGallery.catalogueEpoch else publishedGallery.epoch,
                                     publicationEpoch = publishedGallery.epoch,
                                     // BRAND-L8: from the timeline, the 1 / ~3 / ~4 real-shape day stops.
@@ -7144,6 +7203,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             batchSelection = selection.toggledKeepingMode(media)
                                         }
                                     },
+                                    keepPlaceFor = keepPlaceFor,
                                     onLayoutReady = { ready ->
                                         // No I/O or scrolling in G's callback.
                                         // The separate effect matches both the
@@ -7193,6 +7253,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     busy = busy || sortPending || albumSelectionPending || scopedPending,
                                     catalogueEpoch = publishedGallery.epoch,
                                     preserveScrollOnIncremental = publishedGallery.incremental && albumRoute == null,
+                                    keepPlaceFor = keepPlaceFor,
                                     picturesAtlasAccess = if (albumRoute == null && !scopedActive) ({
                                         galleryAccessCurrent() && publishedGallery.epoch == atlasEpoch &&
                                             readGalleryMediaGrant(context) == grants
@@ -7288,6 +7349,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     onOpen = { openViewer(visible, it.uri) },
                                     viewKey = "photos",
                                     catalogueEpoch = publishedGallery.epoch,
+                                    keepPlaceFor = keepPlaceFor,
                                     onOriginalProportionsRequested = { request ->
                                         if (!originalProportions && !timelineEnabled &&
                                             galleryAccessCurrent() &&

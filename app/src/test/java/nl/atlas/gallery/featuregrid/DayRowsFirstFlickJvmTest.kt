@@ -4,6 +4,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -25,7 +28,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * #1641: Pictures opens with the first screens' rows while the whole library is still being laid
- * out. A finger that is already scrolling when the rest arrives goes on scrolling. Invented
+ * out. A finger that is already scrolling or selecting when the rest arrives goes on. Invented
  * records only.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -82,6 +85,43 @@ class DayRowsFirstFlickJvmTest {
         assertEquals("the photos stay where they are", before, scrolled())
         drag(10)
         assertTrue("the same finger goes on scrolling: $before, now ${scrolled()}", scrolled() > before)
+        list.performTouchInput { up(0) }
+    }
+
+    @Test fun aSelectionDragGoesOnWhenTheWholeLibraryArrives() {
+        var rows = 0
+        var selected by mutableStateOf<Set<String>?>(null)
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalGalleryPublicationEpoch provides 1641L) {
+                    AtlasRatioGallery(items = items, aspectRatioOf = { 1.5f }, onOpen = {},
+                        modifier = Modifier.fillMaxSize(), onLayoutReady = { rows = it.rows.size },
+                        catalogueEpoch = 1641L, dayStop = GalleryZoomStop.MEDIUM,
+                        dateMillisOf = { it.takenAtMillis }, allowFirstViewportPrefix = true,
+                        selectedMediaUris = selected, onSelectionChange = { selected = it })
+                }
+            }
+        }
+        compose.waitUntil(20_000L) { rows > 0 }
+        val first = rows
+        val list = compose.onNodeWithTag("atlas-ratio-gallery")
+        fun slideTo(id: Int) {
+            val to = compose.onNodeWithTag("atlas-ratio-media-$id-photo").fetchSemanticsNode().boundsInRoot.center
+            val origin = list.fetchSemanticsNode().boundsInRoot.topLeft
+            repeat(4) { list.performTouchInput { moveTo(0, to - origin + Offset(it.toFloat(), 0f)) } }
+            compose.waitForIdle()
+        }
+        val from = compose.onNodeWithTag("atlas-ratio-media-0-photo").fetchSemanticsNode().boundsInRoot.center
+        list.performTouchInput { down(0, from) }
+        compose.mainClock.advanceTimeBy(700L)
+        compose.waitForIdle()
+        slideTo(2)
+        assertEquals("only the first rows so far", first, rows)
+        assertEquals(3, selected?.size)
+        theRest.countDown()
+        compose.waitUntil(20_000L) { rows > first }
+        slideTo(5)
+        assertEquals("the same finger goes on selecting", (0..5).map { items[it].uri }.toSet(), selected)
         list.performTouchInput { up(0) }
     }
 
