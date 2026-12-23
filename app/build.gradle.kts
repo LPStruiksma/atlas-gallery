@@ -68,7 +68,8 @@ android {
             }
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = providers.gradleProperty("atlasR8").orNull != "false"
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         // #1124: CI-only, non-distributable share-provider proof build type. It exists
         // only when the proof job passes -PatlasShareProof=true, so ordinary builds,
