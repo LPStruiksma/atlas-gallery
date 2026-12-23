@@ -985,14 +985,15 @@ private fun GalleryViewerSnapshot(
     }
     val detailsFlingPx = with(density) { VIEWER_DETAILS_FLING_DP.dp.toPx() }
     val detailsAnimationsDisabled = LocalViewerAnimationsDisabled.current
-    fun settleDetails(open: Boolean, velocityPerSecond: Float = 0f) {
+    /** [chosen]: the user asked for this, so the next photos open alike. */
+    fun settleDetails(open: Boolean, velocityPerSecond: Float = 0f, chosen: Boolean = true) {
         detailsJob?.cancel()
         // #580: 2x ends while its player is still there.
         if (open) videoControls.interrupt()
         detailsOpen = open
         if (open) detailsShown = true
         // A video always starts full screen; only photos remember the choice.
-        if (!items[pagerState.currentPage.coerceIn(items.indices)].isVideo) photoSheet.value = open
+        if (chosen && !items[pagerState.currentPage.coerceIn(items.indices)].isVideo) photoSheet.value = open
         onDetailsOpenChanged?.invoke(open)
         val target = if (open) 1f else 0f
         if (detailsAnimationsDisabled(context)) {
@@ -1010,7 +1011,7 @@ private fun GalleryViewerSnapshot(
     /** TIPS-1 (#1650): a drag that really lands open counts as the swipe-up gesture. */
     fun settleDetailsByDrag(open: Boolean, velocityPerSecond: Float) {
         val wasOpen = detailsOpen
-        settleDetails(open, velocityPerSecond)
+        settleDetails(open, velocityPerSecond, chosen = open != wasOpen)
         if (open && !wasOpen && access.details) onGesturePerformed?.invoke(GestureTips.Kind.VIEWER_DETAILS)
     }
     fun openDetails() {
@@ -1021,7 +1022,8 @@ private fun GalleryViewerSnapshot(
     }
     /** A touch that stopped a settle without dragging: finish it toward its goal. */
     fun resumeDetailsSettle() {
-        if (detailsShown && detailsProgress.floatValue != (if (detailsOpen) 1f else 0f)) settleDetails(detailsOpen)
+        if (detailsShown && detailsProgress.floatValue != (if (detailsOpen) 1f else 0f))
+            settleDetails(detailsOpen, chosen = false)
     }
     // A page change shows the next item the way its kind was left: photos keep the
     // sheet the user chose, a video starts full screen.
@@ -1030,7 +1032,7 @@ private fun GalleryViewerSnapshot(
         if (sheetPage != pagerState.currentPage) {
             sheetPage = pagerState.currentPage
             val open = access.details && photoSheet.value && !items[sheetPage.coerceIn(items.indices)].isVideo
-            if (open != detailsOpen) settleDetails(open)
+            if (open != detailsOpen) settleDetails(open, chosen = false)
         }
     }
     // The handle moves the sheet 1:1 with the finger. The rows under it only scroll:
@@ -1323,8 +1325,8 @@ private fun GalleryViewerSnapshot(
                     onZoomChanged = { level ->
                         if (focused) {
                             currentZoom.floatValue = level
-                            // Looking closer needs the whole screen.
-                            if (level > 1.01f && detailsOpen) settleDetails(false)
+                            // Looking closer needs the whole screen, for this photo only.
+                            if (level > 1.01f && detailsOpen) settleDetails(false, chosen = false)
                         }
                     },
                     onZoomGesturePerformed = {
@@ -1332,6 +1334,7 @@ private fun GalleryViewerSnapshot(
                     },
                     onToggleChrome = { chromeVisible = !chromeVisible },
                     detailsAction = detailsAction,
+                    detailsOpen = detailsOpen,
                     bottomClearance = bottomClearance,
                     canPinchDismiss = {
                         access == ViewerAccess.LIBRARY &&
@@ -1450,8 +1453,8 @@ private fun GalleryViewerSnapshot(
         val screenReader = rememberScreenReader()
         LaunchedEffect(videoControls, detailsShown, videoSheet) {
             videoControls.cover(detailsShown || videoSheet)
-            // The video stands whole beside the sheet.
-            if (videoSheet) videoControls.zoom.clear()
+            // The video stands whole beside either sheet, and its paging goes on.
+            if (detailsShown || videoSheet) videoControls.zoom.clear()
         }
         // An item, access or sheet change closes the menu with no action.
         LaunchedEffect(current.uri, access, detailsOpen) { moreOpen = false }
@@ -1671,10 +1674,13 @@ private fun GalleryViewerSnapshot(
             val namedSlab = !landscapeChrome ||
                 !largeChromeText && bandWidth >= namedWidth + 8.dp + besideMin
             val iconRoom = bandWidth - 8.dp - (if (current.isVideo) VIEWER_TARGET + 8.dp else 0.dp)
-            val iconCount = generateSequence(fullBar.count) { it - 1 }
-                .first { it <= 1 || viewerSlabIconWidth(it) <= iconRoom }
-            val bar = if (namedSlab || iconCount >= fullBar.count) fullBar
-                else actionBar(inSheet = false, visibleLimit = iconCount - 1)
+            // Upright, every named cell keeps a full target too: a narrow window holds fewer.
+            val slabCount = if (!landscapeChrome) viewerSlabEqualCells(maxWidth - SLAB_MARGIN * 2)
+                else if (namedSlab) fullBar.count
+                else generateSequence(fullBar.count) { it - 1 }
+                    .first { it <= 1 || viewerSlabIconWidth(it) <= iconRoom }
+            val bar = if (slabCount >= fullBar.count) fullBar
+                else actionBar(inSheet = false, visibleLimit = slabCount - 1)
             val slabWidth = when {
                 bar.isEmpty -> 0.dp
                 namedSlab -> namedWidth + 8.dp
@@ -1846,7 +1852,7 @@ private fun GalleryViewerSnapshot(
             // The one #3448E0 slab (24 dp radius) with the named actions.
             if (!bar.isEmpty) ViewerActionSlab(bar, named = namedSlab, equalCells = !landscapeChrome,
                 modifier = if (landscapeChrome) Modifier
-                    else Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 10.dp))
+                    else Modifier.fillMaxWidth().padding(horizontal = SLAB_MARGIN).padding(bottom = 10.dp))
             else if (!landscapeChrome) Spacer(Modifier.height(10.dp))
             }
             }
@@ -1981,6 +1987,8 @@ private val VIEWER_SHEET_SIDE_MAX = 360.dp
 private const val VIEWER_CENTRE_BOTTOM = .6f
 /** Beside a named slab the landscape transport keeps at least this. */
 private val VIEWER_TRANSPORT_MIN = 300.dp
+/** Beside the upright slab. */
+private val SLAB_MARGIN = 12.dp
 /** Provider reads for the sheet start this long after its photo is on screen. */
 private const val VIEWER_SHEET_READ_DELAY_MS = 150L
 private val STRIP_HEIGHT = 64.dp
@@ -2441,7 +2449,7 @@ private fun PhotoPage(
     forceFresh: Boolean, refreshRevision: Long,
     quickScale: ViewerQuickScaleOwner,
     onZoomChanged: (Float) -> Unit, onToggleChrome: () -> Unit,
-    detailsAction: CustomAccessibilityAction?, bottomClearance: Dp,
+    detailsAction: CustomAccessibilityAction?, detailsOpen: Boolean, bottomClearance: Dp,
     canPinchDismiss: () -> Boolean, onPinchDismiss: () -> Unit,
     takeDragExitPose: () -> ViewerPinchExitPose?,
     focusedPinchExitPose: MutableState<ViewerPinchExitPose>?,
@@ -2499,6 +2507,33 @@ private fun PhotoPage(
     val doubleTapZoom = remember(media.uri, focused, imageRevision) {
         arrayOfNulls<kotlinx.coroutines.Job>(1)
     }
+    // #142: Details stand under the whole photo, so a zoomed one returns to fit while they
+    // rise. The viewer counts it as whole from the start: paging and the sheet's own drag
+    // answer at once, and no report from under way closes the sheet again.
+    var fitting by remember(media.uri, focused, imageRevision) { mutableStateOf(false) }
+    fun reportZoom() = latestZoomChanged(if (fitting) 1f else zoomPose.scale)
+    /** A finger or TalkBack that comes meanwhile finds the photo whole. */
+    fun endFitting() {
+        if (fitting) { fitting = false; zoomPose = ViewerZoomPosition() }
+    }
+    val fitWithoutMotion = LocalViewerAnimationsDisabled.current
+    LaunchedEffect(detailsOpen, media.uri, focused, imageRevision) {
+        if (!detailsOpen || zoomPose == ViewerZoomPosition()) return@LaunchedEffect
+        val from = zoomPose
+        fitting = true
+        doubleTapZoom[0]?.cancel()
+        reportZoom()
+        try {
+            if (!fitWithoutMotion(context)) animate(0f, 1f,
+                animationSpec = AtlasMotion.rigid(AtlasMotion.DOUBLE_TAP_ZOOM_MS)) { progress, _ ->
+                if (fitting) zoomPose = viewerDoubleTapFrame(from, ViewerZoomPosition(),
+                    viewport.width / 2f, viewport.height / 2f, viewport.width, viewport.height,
+                    decodedSize.width, decodedSize.height, progress)
+            }
+        } finally {
+            endFitting()
+        }
+    }
     val localPinchExitPose = remember(media.uri, focused, imageRevision) {
         mutableStateOf(ViewerPinchExitPose())
     }
@@ -2531,6 +2566,7 @@ private fun PhotoPage(
     /** Accessibility zoom about the centre, inside the same limits as pinch. */
     fun zoomAroundCentre(factor: Float): Boolean {
         doubleTapZoom[0]?.cancel()
+        endFitting()
         val previous = zoomPose
         val next = viewerZoomGesture(previous, factor, 0f, 0f,
             viewport.width / 2f, viewport.height / 2f, viewport.width, viewport.height,
@@ -2543,7 +2579,7 @@ private fun PhotoPage(
     LaunchedEffect(viewport, decodedSize, tiledSize) {
         zoomPose = viewerReboundZoom(zoomPose, viewport.width, viewport.height,
             decodedSize.width, decodedSize.height, maxZoom())
-        onZoomChanged(zoomPose.scale)
+        reportZoom()
     }
     // The pager retains neighboring pages. Readiness belongs to the
     // *current resolution/focus mode*, not merely the photo URI: when scrub
@@ -2613,6 +2649,7 @@ private fun PhotoPage(
                         // FLOW-4 (#713): a new touch takes over from the
                         // animated double-tap zoom wherever it has got to.
                         doubleTapZoom[0]?.cancel()
+                        endFitting()
                         // ZOOM-1 (#588): no pan or edge paging from a quick zoom.
                         val quickClaimsAtDown = quickScale.claims
                         // A pinch is a single atomic gesture: when its second
@@ -2634,6 +2671,8 @@ private fun PhotoPage(
                         var inheritedPinchPose = regrabPinch
                         var freshPinchScale = 1f
                         var normalRelease = false
+                        // False when the system took the touch away: neither a pull nor a pinch counts then.
+                        var lifted = false
                         try {
                         do {
                             val event = awaitPointerEvent()
@@ -2715,8 +2754,11 @@ private fun PhotoPage(
                                     if (it.positionChanged()) it.consume()
                                 }
                             }
-                            if (activePointers == 0) normalRelease = event.changes.all {
-                                !it.previousPressed || it.changedToUpIgnoreConsumed()
+                            if (activePointers == 0) {
+                                normalRelease = event.changes.all {
+                                    !it.previousPressed || it.changedToUpIgnoreConsumed()
+                                }
+                                lifted = event.liftsFinger()
                             }
                         } while (event.changes.any { it.pressed })
                         } finally {
@@ -2726,12 +2768,12 @@ private fun PhotoPage(
                             }
                         }
                         if (pinchOwned && normalRelease) {
-                            if (viewerPinchExitCommits(pinchPose, latestCanPinchDismiss(),
+                            if (lifted && viewerPinchExitCommits(pinchPose, latestCanPinchDismiss(),
                                     inheritedPinchPose, freshPinchScale)) {
                                 latestPinchDismiss()
                             } else restorePinchPose()
                         }
-                        if (!multiTouch && quickScale.claims == quickClaimsAtDown && !pinchOwned) {
+                        if (lifted && !multiTouch && quickScale.claims == quickClaimsAtDown && !pinchOwned) {
                             val target = viewerEdgePageTarget(
                                 pageIndex, itemCount, edgeTravelX, viewport.width)
                             if (target != null) latestEdgeCallback(target)
@@ -2782,7 +2824,7 @@ private fun PhotoPage(
                                                     progress)
                                             }
                                         } finally {
-                                            latestZoomChanged(zoomPose.scale)
+                                            reportZoom()
                                         }
                                     }
                                 }

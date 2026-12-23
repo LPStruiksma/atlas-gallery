@@ -99,6 +99,8 @@ class ViewerSheetJvmTest {
 
     private var fontScale by mutableStateOf(1f)
     private var phoneDark by mutableStateOf(false)
+    /** Android's "Remove animations". */
+    private var withoutMotion = false
     private var closed = 0
     private var sheetOpen: Boolean? = null
     // The host as MainActivity has it: the open list, its entry, the retained sheet state and the messages.
@@ -161,6 +163,8 @@ class ViewerSheetJvmTest {
                     LocalViewerDimensionsReader provides ViewerDimensionsReader { _, _ -> null },
                     LocalAiEditDetailsReader provides AiEditDetailsReader { _, _ -> null },
                     LocalViewerMetadataReader provides ViewerMetadataReader { _, _ -> null },
+                    LocalViewerAnimationsDisabled provides { withoutMotion },
+                    LocalViewerZoomPoseProbe provides true,
                     LocalSharedPhotoRestFrame provides restFrame) {
                     Box(window) {
                     AtlasDarkRoute(pageColor = Color.Transparent) {
@@ -340,6 +344,33 @@ class ViewerSheetJvmTest {
     @Test @Config(qualifiers = "w640dp-h360dp-land-450dpi") fun threeButtonNarrowLandscapeHidesTheVideoStrip() =
         landscapeBands("landscape-640-buttons", threeButtons = true)
 
+    /** A small split-screen window: fewer actions in the slab, each still a full target, the rest in More. */
+    private fun narrowWindow(name: String, inSlab: List<String>, inMore: List<String>) {
+        show(library(2), start = 1)
+        val all = inSlab + inMore
+        fun fullTargets(where: String, tags: List<String>) = tags.forEach { tag -> bounds(tag).let {
+            assertTrue("$where: $tag $it", it.width >= 48 * dp - 1 && it.height >= 48 * dp - 1) } }
+        shot("$name-sheet")
+        // The sheet lists them as rows here, some below its edge.
+        (all + "atlas-viewer-more").forEach { tag ->
+            rule.onNodeWithTag(tag).performScrollTo(); fullTargets("sheet", listOf(tag)) }
+        rule.onNodeWithTag("atlas-viewer-sheet-handle").performClick(); rule.waitForIdle()
+        fullTargets("full screen", inSlab + "atlas-viewer-more")
+        inMore.forEach { rule.onAllNodesWithTag(it).assertCountEquals(0) }
+        shot("$name-full")
+        rule.onNodeWithTag("atlas-viewer-more").performClick(); rule.waitForIdle()
+        inMore.forEach { rule.onNodeWithTag(it).performScrollTo().assertIsDisplayed() }
+        shot("$name-more")
+    }
+
+    @Test @Config(qualifiers = "w240dp-h480dp-port-450dpi") fun aNarrowWindowKeepsFullTargets() =
+        narrowWindow("narrow-240", listOf("atlas-share-media", "atlas-edit-photo"),
+            listOf("atlas-viewer-trash", "atlas-viewer-add-to-album"))
+
+    @Test @Config(qualifiers = "w140dp-h360dp-port-450dpi") fun theNarrowestWindowKeepsMore() =
+        narrowWindow("narrow-140", emptyList(), listOf("atlas-share-media", "atlas-edit-photo",
+            "atlas-viewer-trash", "atlas-viewer-add-to-album"))
+
     // ---- the two states ------------------------------------------------------------
 
     @Test fun dragUpHidesTheSheetAndEveryWayBackShowsIt() {
@@ -441,6 +472,122 @@ class ViewerSheetJvmTest {
         assertEquals("5 of 12", counter())
         assertTrue(sheetIsOpen()); assertEquals(true, sheetOpen)
         rule.onAllNodesWithTag("atlas-viewer-action-slab").assertCountEquals(0)
+    }
+
+    // ---- a zoomed photo and its details ---------------------------------------------
+
+    private val whole = ViewerZoomPosition()
+    private fun zoom() = rule.onNode(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(ViewerZoomPoseKey))
+        .fetchSemanticsNode().config[ViewerZoomPoseKey]
+
+    private fun doubleTap(settle: Boolean = true) {
+        rule.onNodeWithTag("atlas-viewer").performTouchInput {
+            repeat(2) { down(Offset(width * .6f, height * .2f)); advanceEventTime(30); up(); advanceEventTime(80) } }
+        if (settle) { rule.mainClock.advanceTimeBy(600); rule.waitForIdle() }
+    }
+
+    /** Looks at every frame until the photo is whole. */
+    private fun framesUntilWhole(): List<Float> {
+        val scales = mutableListOf(zoom().scale)
+        while (zoom() != whole && scales.size < 60) { rule.mainClock.advanceTimeByFrame(); scales += zoom().scale }
+        assertEquals(whole, zoom())
+        return scales
+    }
+
+    /** Info on a zoomed photo: it returns to fit under the rising sheet, and paging works again. */
+    @Test fun detailsOnAZoomedPhotoShowItWhole() {
+        show(sheetFirst = false)
+        doubleTap()
+        assertEquals(2.5f, zoom().scale, .01f)
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("atlas-viewer-details-open").performClick()
+        val scales = framesUntilWhole()
+        assertTrue("a zoom, not a cut: $scales", scales.distinct().size > 5)
+        assertEquals("one way only: $scales", scales.sortedDescending(), scales)
+        rule.mainClock.autoAdvance = true; rule.waitForIdle()
+        assertTrue("the sheet stays", sheetIsOpen()); assertEquals(true, sheetOpen)
+        nextPhoto()
+        assertEquals("4 of 12", counter())
+        assertTrue(sheetIsOpen())
+        // TalkBack's way there is the same one.
+        rule.runOnIdle { mediaAction("Hide details").single().action() }; rule.waitForIdle()
+        doubleTap()
+        assertEquals(2.5f, zoom().scale, .01f)
+        rule.runOnIdle { mediaAction("Show details").single().action() }; rule.waitForIdle()
+        assertEquals(whole, zoom())
+        assertTrue(sheetIsOpen())
+    }
+
+    @Test fun withoutAnimationsDetailsCutAZoomedPhotoToWhole() {
+        withoutMotion = true
+        show(sheetFirst = false)
+        doubleTap()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("atlas-viewer-details-open").performClick()
+        val scales = framesUntilWhole()
+        assertEquals("no size in between: $scales", 2, scales.distinct().size)
+        assertTrue("$scales", scales.size <= 4)
+        rule.mainClock.autoAdvance = true; rule.waitForIdle()
+        assertTrue(sheetIsOpen())
+    }
+
+    /** Neither a zoom still under way nor a finger during the return closes the sheet or keeps the photo zoomed. */
+    @Test fun detailsStayOpenWhateverTheZoomWasDoing() {
+        show(sheetFirst = false)
+        rule.mainClock.autoAdvance = false
+        doubleTap(settle = false)
+        while (zoom().scale < 1.3f) rule.mainClock.advanceTimeByFrame()
+        assertTrue("still zooming in, ${zoom()}", zoom().scale < 2.4f)
+        rule.onNodeWithTag("atlas-viewer-details-open").performClick()
+        while (zoom().scale > 1.2f) rule.mainClock.advanceTimeByFrame()
+        assertTrue("still on its way back, ${zoom()}", zoom().scale > 1.01f)
+        rule.onNodeWithTag("atlas-viewer").performTouchInput { down(Offset(width * .6f, height * .15f)) }
+        rule.mainClock.advanceTimeByFrame(); rule.mainClock.advanceTimeByFrame()
+        assertEquals("whole under the finger", whole, zoom())
+        rule.onNodeWithTag("atlas-viewer").performTouchInput { up() }
+        rule.mainClock.autoAdvance = true
+        rule.mainClock.advanceTimeBy(600); rule.waitForIdle()
+        assertEquals(whole, zoom())
+        assertTrue(sheetIsOpen()); assertEquals(true, sheetOpen)
+    }
+
+    private fun assertZoomHidesDetailsHereOnly(zoomIn: () -> Unit) {
+        show()
+        assertTrue(sheetIsOpen())
+        zoomIn()
+        assertTrue("${zoom()}", zoom().scale > 1.5f)
+        assertFalse("looking closer needs the whole screen", sheetIsOpen())
+        doubleTap()
+        assertEquals(whole, zoom())
+        assertFalse("still hidden for this photo", sheetIsOpen())
+        nextPhoto()
+        assertEquals("4 of 12", counter())
+        assertTrue("the next photo opens with its details", sheetIsOpen()); assertEquals(true, sheetOpen)
+    }
+
+    @Test fun aDoubleTapHidesTheDetailsOfThisPhotoOnly() = assertZoomHidesDetailsHereOnly { doubleTap() }
+
+    /** Here the viewer's own drag also lets go of the sheet halfway; that is no choice either. */
+    @Test fun aPinchHidesTheDetailsOfThisPhotoOnly() = assertZoomHidesDetailsHereOnly {
+        rule.onNodeWithTag("atlas-viewer").performTouchInput {
+            val middle = Offset(centerX, height * .2f)
+            fun at(finger: Int, apart: Float) = middle + Offset(if (finger == 0) -apart else apart, 0f)
+            down(0, at(0, 60f)); down(1, at(1, 60f))
+            for (i in 1..10) { updatePointerTo(0, at(0, 60f + 12 * i)); updatePointerTo(1, at(1, 60f + 12 * i)); move() }
+            up(0); up(1)
+        }
+        rule.waitForIdle()
+    }
+
+    /** Letting the sheet spring back is no choice: what zooming hid returns with the next photo. */
+    @Test fun aDragThatSpringsBackKeepsTheChoice() {
+        show()
+        doubleTap(); doubleTap()
+        assertFalse(sheetIsOpen())
+        dragPhoto(.60f, .54f)
+        assertFalse(sheetIsOpen())
+        nextPhoto()
+        assertTrue(sheetIsOpen())
     }
 
     private fun assertFullScreenVideo() {
@@ -548,6 +695,17 @@ class ViewerSheetJvmTest {
         rows(.3f, .95f, 90)
         rows(.3f, .95f, 90)
         assertEquals(0, closed)
+    }
+
+    /** The band under the rows, where the system draws its bar, belongs to the sheet and not to the photo. */
+    @Test fun aSwipeFromTheNavigationBandNeverHidesTheSheet() {
+        show(threeButtons = true)
+        val place = bounds("atlas-viewer-details")
+        rule.onNodeWithTag("atlas-viewer").performTouchInput {
+            swipe(Offset(centerX, height - 10f), Offset(centerX, place.top), 200) }
+        rule.waitForIdle()
+        assertTrue("the details are still there", sheetIsOpen())
+        assertEquals(place, bounds("atlas-viewer-details"))
     }
 
     @Test fun theHandleMovesTheSheetWithTheFinger() {

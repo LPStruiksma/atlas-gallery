@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -80,6 +81,37 @@ class SpeedTestLeavesViewerTest {
             assertEquals("Backs while the photo closed", 1, backs)
             assertFalse("the photo is still open", viewer)
             assertFalse("Atlas was left", compose.activity.isFinishing)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    /** #142: the sheet's top moves once the opening photo's shape is known; the tap goes where it rests. */
+    @Test fun theDetailsHandleIsTappedWhereItRests() {
+        var settled by mutableStateOf(false)
+        var details by mutableStateOf(true)
+        var elsewhere = 0
+        compose.setContent {
+            Box(Modifier.fillMaxSize().testTag("atlas-main-pager").clickable { elsewhere++ })
+            if (details) Box(Modifier.padding(top = if (settled) 240.dp else 80.dp)
+                .fillMaxSize().testTag("atlas-viewer-details")) {
+                Box(Modifier.align(Alignment.TopCenter).size(96.dp, 48.dp).testTag("atlas-viewer-sheet-handle")
+                    .clickable { details = false })
+            }
+        }
+        compose.waitForIdle()
+
+        val scope = CoroutineScope(Dispatchers.Main)
+        try {
+            val hidden = scope.async { FrameBudgetJourneys { compose.activity }.hideDetails { delay(400); settled = true; delay(400) } }
+            repeat(100) {
+                if (hidden.isCompleted) return@repeat
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+                compose.waitForIdle()
+            }
+            assertTrue("the details were not hidden", hidden.isCompleted)
+            assertFalse("the details are still open", details)
+            assertEquals("taps beside the handle", 0, elsewhere)
         } finally {
             scope.cancel()
         }

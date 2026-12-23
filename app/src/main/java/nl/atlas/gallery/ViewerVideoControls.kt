@@ -49,6 +49,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.layout
@@ -372,6 +373,12 @@ internal fun Modifier.viewerVideoGestures(
             }
         }
 }
+
+/**
+ * A finger was lifted here. Compose hands out a touch that the system takes away (a Back
+ * swipe, a call) as a lift already consumed. Ask before consuming anything of the event.
+ */
+internal fun PointerEvent.liftsFinger(): Boolean = changes.any { it.changedToUp() }
 
 /** Where double-taps count and marks may stand, from the phone's edges and the controls on screen. */
 @OptIn(ExperimentalLayoutApi::class) // systemBarsIgnoringVisibility

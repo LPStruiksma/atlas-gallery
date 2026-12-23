@@ -531,15 +531,29 @@ internal class FrameBudgetJourneys(
         // Ready like Feel1FrameBudgetTest's openFirstPhoto: counter and filmstrip shown, opening settled.
         awaitNode(TAG_COUNTER, 5_000L) ?: throw Skip("viewer chrome not shown")
         // #142: a photo opens with its details; these journeys measure it full screen.
-        node(TAG_DETAILS_HANDLE)?.let { handle ->
-            awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
-            tap(handle)
-            if (!awaitGone(setOf(TAG_DETAILS, TAG_DETAILS_DRAG), SETTLE_TIMEOUT_MS))
-                throw Skip("details did not close (tap on $TAG_DETAILS_HANDLE)")
-        }
+        if (node(TAG_DETAILS_HANDLE) != null) hideDetails { awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS) }
         awaitNode(TAG_FILMSTRIP, 5_000L)
         awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
         return pager
+    }
+
+    /**
+     * Taps the details' handle where it rests: the sheet's top follows the photo's shape, which
+     * a photo that is still opening may not know yet, so the handle is looked up after [quiet].
+     */
+    internal suspend fun hideDetails(quiet: suspend () -> Unit) {
+        val open = setOf(TAG_DETAILS, TAG_DETAILS_DRAG)
+        val taps = ArrayList<Rect>()
+        repeat(HIDE_DETAILS_TAPS) {
+            quiet()
+            if (nodeOf(open) == null) return
+            val handle = node(TAG_DETAILS_HANDLE) ?: throw Skip("details show no $TAG_DETAILS_HANDLE")
+            taps += handle.bounds
+            tap(handle)
+            if (awaitGone(open, CLOSE_TIMEOUT_MS)) return
+        }
+        throw Skip("details did not close (tapped $TAG_DETAILS_HANDLE at ${taps.joinToString()}; " +
+            "it is now at ${node(TAG_DETAILS_HANDLE)?.bounds})")
     }
 
     /** Back until neither the viewer nor its details are on screen. */
@@ -873,6 +887,7 @@ internal class FrameBudgetJourneys(
         private const val SETTLE_MS = 400L
         private const val SETTLE_TIMEOUT_MS = 10_000L
         private const val CLOSE_TIMEOUT_MS = 3_000L
+        private const val HIDE_DETAILS_TAPS = 3
         private const val POLL_MS = 50L
         /** LIFE-2: wait up to 10 min for the owner to return to Atlas for on-screen steps. */
         internal const val DEFAULT_FOREGROUND_WAIT_MS = 600_000L

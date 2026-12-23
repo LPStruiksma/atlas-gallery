@@ -226,9 +226,10 @@ class AiEditMarkerEvidenceTest {
         assertTrue("marker below Name", marker.top > nameTop)
         if (expectEditedFrom) {
             compose.waitForNode(hasText("Edited from…"))
-            val editedFrom = compose.onNodeWithText("Edited from…")
-                .fetchSemanticsNode().boundsInRoot.top
-            assertTrue("marker above Edited from…", marker.bottom <= editedFrom)
+            // The row can still be below the open sheet's edge, where clipped bounds are empty (#142).
+            val markerBottom = compose.onNodeWithText(AI_EDITED_LABEL).getUnclippedBoundsInRoot().bottom
+            val editedFrom = compose.onNodeWithText("Edited from…").getUnclippedBoundsInRoot().top
+            assertTrue("marker ($markerBottom) above Edited from… ($editedFrom)", markerBottom <= editedFrom)
         }
     }
 

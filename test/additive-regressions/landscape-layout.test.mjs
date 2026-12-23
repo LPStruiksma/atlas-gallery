@@ -33,7 +33,7 @@ test("LAND-1: landscape viewer has one measured bottom control band, no elevated
   assert.match(viewer, /val bandWidth = \(maxWidth - 16\.dp\)/);
   assert.match(viewer, /bandWidth >= namedWidth \+ 8\.dp \+ besideMin/);
   assert.match(viewer, /viewerSlabIconWidth\(it\) <= iconRoom/);
-  assert.match(viewer, /actionBar\(inSheet = false, visibleLimit = iconCount - 1\)/);
+  assert.match(viewer, /actionBar\(inSheet = false, visibleLimit = slabCount - 1\)/);
   assert.match(viewer, /if \(current\.isVideo\) VIEWER_TARGET \+ 8\.dp else 0\.dp/);
   assert.doesNotMatch(viewer, /atlas-viewer-landscape-(top-)?overflow|atlas-viewer-landscape-menu/);
   // Landscape video: play, seek and times share that band, on the same scrub bridge; the strip

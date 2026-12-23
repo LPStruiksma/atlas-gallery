@@ -17,7 +17,7 @@ internal interface ViewerPressPan {
     fun pinched()
     /** Every event of a drag or a pinch, also the last. What is not consumed here goes on to the pager. */
     fun move(event: PointerEvent, pinched: Boolean)
-    /** The last finger of a drag or a pinch left. */
+    /** The last finger of a drag or a pinch was lifted; not asked when the system took the touch away. */
     fun lifted(pinched: Boolean)
 }
 
@@ -64,6 +64,7 @@ internal suspend fun PointerInputScope.viewerPresses(
             continue
         }
         val change = event.changes.firstOrNull { it.id == finger }
+        val lifted = event.liftsFinger()
         if (mine && down > 1 && !pinched) {
             pinched = true; moving = true; heldNow = false
             act(gestures.secondFinger(), place)
@@ -89,7 +90,7 @@ internal suspend fun PointerInputScope.viewerPresses(
             }
         }
         if (down == 0) {
-            if (moving) pan.lifted(pinched)
+            if (moving && lifted) pan.lifted(pinched)
             gestures.lifted()
             heldNow = false; moving = false
         }

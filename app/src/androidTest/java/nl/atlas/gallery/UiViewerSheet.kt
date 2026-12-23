@@ -4,8 +4,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import nl.atlas.gallery.testkit.assertFullyVisible
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
@@ -30,7 +32,11 @@ fun ComposeTestRule.showViewerFullScreen(timeoutMillis: Long = 60_000L) {
     awaitThat("the viewer with its sheet or Details button", timeoutMillis) {
         exists(sheet) || exists(detailsButton)
     }
-    if (exists(sheet)) tap(hasTestTag("atlas-viewer-sheet-handle"), timeoutMs = timeoutMillis) {
+    if (!exists(sheet)) return
+    // Not tap(): with animations off the sheet is gone in the frame the finger lifts,
+    // and tap() reads that as a handle that moved away under the finger.
+    onNodeWithTag("atlas-viewer-sheet-handle").assertFullyVisible().performClick()
+    awaitThat("the sheet to close after its handle was tapped", timeoutMillis) {
         !exists(sheet) && !exists(hasTestTag("atlas-details-drag-preview"))
     }
 }
