@@ -62,6 +62,8 @@ fun SceneSearchPanel(
     indexProgress: Pair<Int, Int>? = null,
     /** "Not now" was tapped for this Search visit: no setup card, lexical only. */
     setupDeclined: Boolean = false,
+    /** The results stand in the order the search ranked them in, not in another one the user chose (#177). */
+    ranked: Boolean = true,
     /** Null: the arc climbs on its own. A still frame (JVM renders) passes a fixed point. */
     searchingProgress: Float? = null
 ) {
@@ -124,7 +126,8 @@ fun SceneSearchPanel(
             .testTag("atlas-scene-results-line"), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 if (state.tiles.isEmpty()) "No scenes match \u201c${state.query}\u201d"
-                else "${count(state.tiles.size)} scene ${if (state.tiles.size == 1) "match" else "matches"}, best first",
+                else "${count(state.tiles.size)} scene ${if (state.tiles.size == 1) "match" else "matches"}" +
+                    if (ranked) ", best first" else "",
                 // Wraps at 200 % font rather than cutting the count off (preflight review).
                 Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.bodyMedium,

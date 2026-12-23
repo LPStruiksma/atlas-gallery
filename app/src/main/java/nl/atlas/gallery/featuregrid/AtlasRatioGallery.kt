@@ -211,8 +211,10 @@ fun AtlasRatioGallery(
     // #1681: one detector above the plan-ready branch and the keyed rows, so a
     // catalogue republish mid-pinch neither restarts nor removes it.
     val pinch = rememberGalleryPinchLadder()
+    val dragSelect = rememberDragSelectHold(items, enabled = onSelectionChange != null)
     BoxWithConstraints(modifier.fillMaxSize()
-        .then(if (onCompactGridRequested == null) Modifier else Modifier.galleryPinchLadder(pinch))) {
+        .then(if (onCompactGridRequested == null) Modifier else Modifier.galleryPinchLadder(pinch))
+        .dragSelectHold(dragSelect, pinchScope)) {
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.roundToPx() }
         val heightPx = with(density) { maxHeight.roundToPx() }
@@ -688,36 +690,37 @@ fun AtlasRatioGallery(
                         }
                     }
                 }
+            // Samsung long-press drag selection, as on the square grid.
+            // #2250: timed above the keyed rows too, so a new list never drops it.
+            dragSelect.Bind(if (onSelectionChange == null) null else DragSelectGrid(
+                layout = ready,
+                items = items,
+                hitSlot = { x, y -> state.ratioHitMedia(ready, x, y) },
+                mediaAt = { it },
+                visibleTop = { 0f },
+                scrollBy = { state.scrollBy(it) },
+                onStart = start@{ mediaIndex ->
+                    val sink = selectionChangeCurrent ?: return@start false
+                    val range = DragSelectRange.start(mediaIndex,
+                        selectionCurrent.orEmpty()) { items.getOrNull(it)?.uri }
+                        ?: return@start false
+                    dragHolder[0] = range
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    sink(range.selection)
+                    true
+                },
+                onExtend = { mediaIndex ->
+                    val range = dragHolder[0]
+                    if (range != null) selectionChangeCurrent?.invoke(range.extendTo(mediaIndex))
+                },
+                onEnd = { dragHolder[0] = null }
+            ))
             // Layout and grant changes remount positional remembered cells;
             // never serialize a raw MediaStore URI as a lazy saveable key.
             key(catalogEpoch, options, ready) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize().then(zoomOutModifier)
-                    // Samsung long-press drag selection, as on the square grid.
-                    .dragSelectGesture(
-                        enabled = onSelectionChange != null,
-                        key = ready,
-                        frameScope = pinchScope,
-                        hitSlot = { x, y -> state.ratioHitMedia(ready, x, y) },
-                        visibleTop = { 0f },
-                        scrollBy = { state.scrollBy(it) },
-                        isMediaSlot = { it in items.indices },
-                        onStart = start@{ mediaIndex ->
-                            val sink = selectionChangeCurrent ?: return@start false
-                            val range = DragSelectRange.start(mediaIndex,
-                                selectionCurrent.orEmpty()) { items.getOrNull(it)?.uri }
-                                ?: return@start false
-                            dragHolder[0] = range
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            sink(range.selection)
-                            true
-                        },
-                        onExtend = { mediaIndex ->
-                            val range = dragHolder[0]
-                            if (range != null) selectionChangeCurrent?.invoke(range.extendTo(mediaIndex))
-                        },
-                        onEnd = { dragHolder[0] = null }
-                    )
+                    .dragSelectPress(dragSelect)
                     .testTag("atlas-ratio-gallery")
                     .zoomEntryLayer(entryZoom) { options.targetRowHeightPx.toFloat() }
                     // Draw-phase reads only; pointer input above stays unscaled.

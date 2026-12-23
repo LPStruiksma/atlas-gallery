@@ -29,10 +29,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PeopleOutline
 import androidx.compose.material.icons.filled.PersonOutline
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Card
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,6 +42,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -64,6 +67,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.peopleScanLine
 import nl.atlas.gallery.peopleStatusLine
 import nl.atlas.gallery.steadyNoMatchText
@@ -80,6 +84,7 @@ import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featuresearch.hasScopedChips
 import nl.atlas.gallery.featuresearch.scopedNameMatches
 import nl.atlas.gallery.featureface.NativeFaceObservationId
+import nl.atlas.gallery.featurepeople.cluster.FaceClusterId
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeopleui.PeopleSortChoice
 import nl.atlas.gallery.featurepeopleui.PeopleSortKey
@@ -89,6 +94,7 @@ import nl.atlas.gallery.featurepeopleui.PeopleSortEntry
 import java.util.Locale
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items
@@ -175,6 +181,10 @@ fun PeopleHomeScreen(
     onPauseDiscovery: (() -> Unit)? = null,
     onResumeDiscovery: (() -> Unit)? = null,
     onOpenReview: (() -> Unit)? = null,
+    /** #1646: an "Add name" circle opens this group's own page, not the general review. */
+    onOpenUnnamedGroup: ((FaceClusterId) -> Unit)? = null,
+    /** #1646: the scroll place, held by the host while a page covers People. */
+    gridState: LazyGridState = rememberLazyGridState(),
     /** Native confirmed People, kept separate from imported V4 numeric IDs. */
     nativePeopleReview: PeopleHomeSummary? = null,
     nativePeopleSourceGeneration: String? = null,
@@ -322,8 +332,13 @@ fun PeopleHomeScreen(
         // #664: pause/resume have one home, under Settings > People.
     }
     val helpRows = peopleHelpRows(helpQueues, discovery.unknownObservations, scan.review)
+    /** Like a named person: only while the roster on screen is still the live one. */
+    fun openGroup(tile: PeopleGridTile.Unnamed): (() -> Unit)? {
+        val open = onOpenUnnamedGroup ?: return null
+        val live = liveNativePeopleAtAction ?: return null
+        return { if (currentNative != null && live() === currentNative) open(FaceClusterId(tile.face)) }
+    }
     var viewOpen by rememberSaveable { mutableStateOf(false) }
-    val gridState = rememberLazyGridState()
     val density = rememberTileDensityMotion(tileDensity, gridState, startPadding = 16.dp)
     Column(modifier.fillMaxSize().testTag("atlas-people-screen")) {
         AtlasGalleryHeader(
@@ -410,7 +425,8 @@ fun PeopleHomeScreen(
             items(filteredTiles, key = { tile -> when (tile) {
                 is PeopleGridTile.Imported -> "v4-${tile.profile.personId}"
                 is PeopleGridTile.Native -> "native-${tile.tile.person.value}"
-                is PeopleGridTile.Unnamed -> "unnamed-${unnamedTiles.indexOf(tile)}"
+                // The group, not its position: the list keeps its place when groups change order.
+                is PeopleGridTile.Unnamed -> "unnamed-${tile.face.localHex}"
             } }) { tile ->
                 if (compact) Box(Modifier.padding(bottom = 16.dp)) { when (tile) {
                     is PeopleGridTile.Imported -> {
@@ -450,11 +466,13 @@ fun PeopleHomeScreen(
                             }
                         }
                     }
-                    is PeopleGridTile.Unnamed ->
+                    is PeopleGridTile.Unnamed -> {
+                        val open = openGroup(tile)
                         CompactPersonTile("", null, description = null, tag = "atlas-people-unnamed",
-                            onOpen = onOpenReview, onAddName = onOpenReview) { m ->
+                            onOpen = open, onAddName = open) { m ->
                             Box(m) { nativePortrait(tile.face) }
                         }
+                    }
                 } } else Box(Modifier.padding(bottom = 20.dp)) { when (tile) {
                     is PeopleGridTile.Imported ->
                         ProfileTile(tile.profile, onOpenProfile, portrait, locale,
@@ -467,7 +485,7 @@ fun PeopleHomeScreen(
                             nativePhotoRows[tile.tile.person].orEmpty(), photoPreview,
                             Modifier.fillMaxWidth())
                     is PeopleGridTile.Unnamed ->
-                        UnnamedGroupTile(tile, onOpenReview, nativePortrait,
+                        UnnamedGroupTile(tile, openGroup(tile), nativePortrait,
                             Modifier.fillMaxWidth())
                 } }
             }
@@ -586,18 +604,18 @@ private sealed interface PeopleGridTile {
     data class Unnamed(val face: NativeFaceObservationId, val faceCount: Int) : PeopleGridTile
 }
 
-/** #579: an unnamed group; tapping opens review, where it can be named. */
+/** #579, #1646: an unnamed group; tapping opens its own page, where it can be named. */
 @Composable
 private fun UnnamedGroupTile(
     tile: PeopleGridTile.Unnamed,
-    onOpenReview: (() -> Unit)?,
+    onOpen: (() -> Unit)?,
     nativePortrait: @Composable (NativeFaceObservationId) -> Unit,
     modifier: Modifier
 ) {
     // Full-width list row: a 64 dp face, not a screen-wide circle (#1725 review).
     Row(
         modifier = modifier
-            .then(if (onOpenReview != null) Modifier.clickable { onOpenReview() } else Modifier)
+            .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
             .testTag("atlas-people-unnamed"),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -930,4 +948,63 @@ private fun RecentPersonStrip(
 private fun DefaultPortrait() {
     Icon(Icons.Filled.PersonOutline, "No verified portrait",
         Modifier.fillMaxSize(0.6f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/**
+ * A real, reversible Lane P detection-review operation. There is NO
+ * "Same person" button: locating a face is not identifying its owner.
+ * I/P must supply a confirmed, grant-scoped observation and journal callbacks.
+ */
+@Composable
+fun UnknownFaceReviewCard(
+    candidate: DetectedFaceReviewCandidate,
+    onDecide: (NativeFaceReviewCommand) -> Unit,
+    /** Current grant supplied by I; wrong epoch hides the entire review card. */
+    currentPermissionEpoch: String?,
+    modifier: Modifier = Modifier,
+    sourcePreview: @Composable () -> Unit = {
+        Icon(Icons.Filled.PhotoLibrary, "Photo preview not available",
+            Modifier.size(56.dp))
+    }
+) {
+    if (!candidate.key.validFor(currentPermissionEpoch)) return
+    // The source epoch and native UID are rechecked at click time; X checks
+    // current committed epoch + processed face UID atomically in SQLite.
+    fun sendDecision(decision: DetectionReviewChoice) {
+        nativeReviewCommandOrNull(candidate.key, decision, currentPermissionEpoch)
+            ?.let(onDecide)
+    }
+    // Stable, nonsensitive test tag. Never log a private MediaStore source key.
+    Card(modifier = modifier.fillMaxWidth().testTag("atlas-unknown-face-review"),
+        shape = RoundedCornerShape(AtlasTokens.Radii.PersonCard)) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.fillMaxWidth().height(168.dp)
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest,
+                    RoundedCornerShape(AtlasTokens.Radii.PersonCover)),
+                contentAlignment = Alignment.Center) { sourcePreview() }
+            Text(candidate.title, style = MaterialTheme.typography.titleMedium)
+            Text(candidate.explanation, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (candidate.decision == DetectionReviewChoice.UNREVIEWED) {
+                Row(Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { sendDecision(DetectionReviewChoice.LATER) }
+                    ) { Text("Later") }
+                    Button(onClick = {
+                        sendDecision(DetectionReviewChoice.NOT_A_FACE)
+                    }) { Text("Not a face") }
+                }
+            } else {
+                Text(
+                    if (candidate.decision == DetectionReviewChoice.LATER) "Postponed"
+                    else "Marked as not a face",
+                    style = MaterialTheme.typography.labelMedium
+                )
+                TextButton(onClick = {
+                    sendDecision(DetectionReviewChoice.UNREVIEWED)
+                }) { Text("Undo decision") }
+            }
+        }
+    }
 }

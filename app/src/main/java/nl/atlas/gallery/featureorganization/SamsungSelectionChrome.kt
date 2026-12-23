@@ -2,16 +2,17 @@ package nl.atlas.gallery.featureorganization
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -47,23 +48,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.Arrangement
 import nl.atlas.gallery.featuredesign.AtlasPillColor
 import nl.atlas.gallery.featuredesign.AtlasTabPillHeight
-import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.featuredesign.LocalAtlasDark
 import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
 
 /** Samsung's selection blue for checked circles. */
 val SelectionCheckBlue = nl.atlas.gallery.featuredesign.AtlasTokens.Colors.Selection.Accent
@@ -184,9 +180,8 @@ fun SamsungSelectionBottomBar(
         contentAlignment = Alignment.Center
     ) {
         // Tablet layouts stay compact; narrow phones divide available width
-        // among the actual actions rather than overflowing the edge. The compact
-        // width grows with the text (#2287), so a wide screen needs no taller pill.
-        val pillWidth = minOf(maxWidth, 360.dp * LocalDensity.current.fontScale.coerceAtLeast(1f))
+        // equally among the actual actions rather than overflowing the edge.
+        val pillWidth = minOf(maxWidth, 360.dp)
         // QUICK-1: the shared policy decides foreground and More for this host's
         // actual callbacks. No action is shown without a bound operation.
         val supplied = buildMap<MediaAction, SelectionMoreAction> {
@@ -244,23 +239,25 @@ fun SamsungSelectionBottomBar(
                     style = MaterialTheme.typography.bodySmall)
             }
             Surface(
-                // The height follows the text (#2287). The Scaffold measures it, so the page's last row
-                // clears a taller pill too.
+                // As high as the tab bar, and higher only when large text needs it.
                 modifier = Modifier.width(pillWidth).heightIn(min = AtlasTabPillHeight)
-                    .testTag("atlas-selection-pill"),
-                shape = PillShape,
+                    .height(IntrinsicSize.Min).testTag("atlas-selection-pill"),
+                shape = CircleShape,
                 color = AtlasPillColor,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 shadowElevation = if (LocalAtlasDark.current) 0.dp else 4.dp
             ) {
-                SelectionPillActions(Modifier.padding(horizontal = 4.dp)) {
+                Row(
+                    Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     if (showShareDirect && onShare != null) SelectionPillAction(
                         "Share", Icons.Outlined.Share, active && shareLimit == null, "atlas-selection-share",
-                        onShare, if (shareLimit == null) Modifier
-                            else Modifier.semantics { stateDescription = shareLimit })
+                        onShare, Modifier.weight(1f).then(if (shareLimit == null) Modifier
+                            else Modifier.semantics { stateDescription = shareLimit }))
                     if (showTrashDirect && onTrash != null) SelectionPillAction(
                         "Delete", Icons.Outlined.Delete, active, "atlas-selection-trash",
-                        onTrash)
+                        onTrash, Modifier.weight(1f))
                     if (directTransfer != null) SelectionPillAction(
                         when (directTransfer.testTag) {
                             SELECTION_ADD_TO_ALBUM_TAG -> "Add to album"
@@ -274,11 +271,11 @@ fun SamsungSelectionBottomBar(
                             else -> Icons.Outlined.ContentCopy
                         },
                         active, "atlas-selection-transfer",
-                        directTransfer.onClick)
+                        directTransfer.onClick, Modifier.weight(1f))
                     if (showFavouriteDirect && onFavourite != null) SelectionPillFavourite(
-                        allFavourite, active, onFavourite)
+                        allFavourite, active, onFavourite, Modifier.weight(1f))
                     if (overflowActions.isNotEmpty() || overflowFavourite) {
-                        Box {
+                        Box(Modifier.weight(1f)) {
                             SelectionPillAction(
                                 "More", Icons.Filled.MoreVert, active, "atlas-selection-more",
                                 { moreOpen = true }, Modifier.fillMaxWidth())
@@ -310,56 +307,6 @@ fun SamsungSelectionBottomBar(
     }
 }
 
-/** At any height the ends stay as round as those of the pill at normal text. */
-private val PillShape = RoundedCornerShape(AtlasTabPillHeight / 2)
-
-/**
- * The actions side by side and equally wide, as long as every word of their labels fits; at large text
- * a long word ("Favourite") takes room that shorter ones leave (#2287). All are as tall as the tallest.
- */
-@Composable
-private fun SelectionPillActions(modifier: Modifier, actions: @Composable () -> Unit) =
-    Layout(actions, modifier) { buttons, constraints ->
-        val target = AtlasTokens.Spacing.MinimumTarget.roundToPx()
-        val widths = pillActionWidths(constraints.maxWidth,
-            buttons.map { it.minIntrinsicWidth(Constraints.Infinity).coerceAtLeast(target) })
-        val height = buttons.indices.maxOfOrNull { buttons[it].minIntrinsicHeight(widths[it]) } ?: 0
-        val placeables = buttons.mapIndexed { index, button ->
-            button.measure(Constraints.fixed(widths[index], maxOf(height, constraints.minHeight, target)))
-        }
-        layout(constraints.maxWidth, maxOf(height, constraints.minHeight, target)) {
-            var x = 0
-            placeables.forEach { it.placeRelative(x, 0); x += it.width }
-        }
-    }
-
-/** Shares [room] over actions whose longest words need [needed]: evenly when that is enough for each. */
-internal fun pillActionWidths(room: Int, needed: List<Int>): List<Int> {
-    if (needed.isEmpty()) return emptyList()
-    val spare = room - needed.sum()
-    val exact = needed.map { word ->
-        when {
-            needed.all { it <= room / needed.size } -> room.toFloat() / needed.size
-            spare >= 0 -> word + spare.toFloat() / needed.size
-            // Narrower than their words: the last resort, all give up the same part.
-            else -> word * room.toFloat() / needed.sum()
-        }
-    }
-    // Whole pixels that add up to the room.
-    var end = 0f
-    return exact.map { width -> ((end + width).roundToInt() - end.roundToInt()).also { end += width } }
-}
-
-/** The icon over its label. At normal text exactly as high as the pill; larger text only adds below the icon. */
-@Composable
-private fun SelectionPillFace(icon: ImageVector, label: String, tint: Color) {
-    Icon(icon, contentDescription = null, tint = tint,
-        modifier = Modifier.padding(top = 6.dp).size(24.dp))
-    Text(label, color = tint, fontSize = 11.sp, lineHeight = 14.sp, textAlign = TextAlign.Center,
-        maxLines = 2, overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(start = 2.dp, end = 2.dp, top = 6.dp, bottom = 10.dp))
-}
-
 /** Large touch targets but no Material NavigationBar selection indicator. */
 @Composable
 private fun SelectionPillAction(
@@ -373,11 +320,17 @@ private fun SelectionPillAction(
     val ink = MaterialTheme.colorScheme.onSurface
     val tint = if (enabled) ink else ink.copy(alpha = .38f)
     Column(
-        modifier.fillMaxHeight().clip(PillShape)
+        modifier.fillMaxHeight().clip(CircleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .testTag(tag),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) { SelectionPillFace(icon, label, tint) }
+            .testTag(tag).padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.height(2.dp))
+        Text(label, color = tint, fontSize = 11.sp, maxLines = 1,
+            overflow = TextOverflow.Ellipsis)
+    }
 }
 
 /** A real toggleable favourite state for TalkBack (not a fake selected tab). */
@@ -395,14 +348,19 @@ private fun SelectionPillFavourite(
         else -> ink
     }
     Column(
-        modifier.fillMaxHeight().clip(PillShape)
+        modifier.fillMaxHeight().clip(CircleShape)
             .toggleable(
                 value = selected, enabled = enabled, role = Role.Checkbox,
                 onValueChange = { onClick() })
-            .testTag("atlas-selection-favourite"),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .testTag("atlas-selection-favourite").padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
-        SelectionPillFace(if (selected) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-            if (selected) "Unfavourite" else "Favourite", tint)
+        Icon(if (selected) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+            contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.height(2.dp))
+        Text(if (selected) "Unfavourite" else "Favourite",
+            color = tint, fontSize = 11.sp, maxLines = 1,
+            overflow = TextOverflow.Ellipsis)
     }
 }

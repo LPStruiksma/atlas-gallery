@@ -42,9 +42,6 @@ internal object GridFramePath {
     const val TILE = "atlas_grid_tile"
     const val HEADER = "atlas_grid_header"
 
-    const val HEADER_LAYOUT = "atlas_grid_header_layout"
-    const val DECODE = "atlas_grid_decode"
-
     /** Main thread: choosing and starting the thumbnails to warm ahead of the scroll. */
     const val PREFETCH = "atlas_grid_prefetch"
 
@@ -64,9 +61,6 @@ internal object GridFramePath {
     /** Test sink (benchmarks): each timed part's wall time. Null in production. */
     @Volatile var sink: ((part: String, wallNanos: Long) -> Unit)? = null
 
-    /** Benchmark only. Observe the actual active-scroll samples without starting another clock. */
-    @Volatile var intervalSink: ((startNs: Long, intervalMs: Double, budgetMs: Double, modeHz: Float?) -> Unit)? = null
-
     inline fun <T> measure(part: String, block: () -> T): T {
         if (!active && sink == null) return block()
         android.os.Trace.beginSection(part)
@@ -76,7 +70,7 @@ internal object GridFramePath {
         } finally {
             val wall = System.nanoTime() - start
             android.os.Trace.endSection()
-            if (part == PREFETCH || part == TILE || part == HEADER) add(part, wall)
+            add(part, wall)
             sink?.invoke(part, wall)
         }
     }
@@ -153,11 +147,8 @@ internal class GridScrollFrameCounter(
 
     private fun frame(frameTimeNanos: Long, timelines: LongArray?) {
         if (previousNs != 0L && frameTimeNanos > previousNs) {
-            val screen = display()
-            val budget = gridFrameBudgetMs(timelines, screen?.refreshRate?.toDouble())
-            val interval = (frameTimeNanos - previousNs) / 1_000_000.0
-            onFrame(interval, budget)
-            GridFramePath.intervalSink?.invoke(previousNs, interval, budget, screen?.mode?.refreshRate)
+            val budget = gridFrameBudgetMs(timelines, display()?.refreshRate?.toDouble())
+            onFrame((frameTimeNanos - previousNs) / 1_000_000.0, budget)
         }
         previousNs = frameTimeNanos
     }

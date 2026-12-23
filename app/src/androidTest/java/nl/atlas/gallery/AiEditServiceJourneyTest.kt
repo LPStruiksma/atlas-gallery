@@ -11,7 +11,6 @@ import android.net.Uri
 import android.provider.MediaStore
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -25,12 +24,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.featureaiedit.engine.AiEditRequestRecord
@@ -57,7 +54,6 @@ import nl.atlas.gallery.featureaiedit.ui.AiEditWorkingStore
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.testkit.KeyboardRule
 import nl.atlas.gallery.testkit.TestKeyboard
-import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.typeText
 import org.junit.Assert.assertEquals
@@ -230,7 +226,7 @@ class AiEditServiceJourneyTest {
                     exchange = fake, timing = FalTiming(pollWaitMs = 20, statusIntervalMs = 20))
             }
             val source = insertPng(app, "AIE20_SYNTHETIC_SOURCE_$tag.png", folder).also { inserted += it }
-            val editor: @Composable () -> Unit = {
+            compose.setContent {
                 val base = LocalDensity.current
                 CompositionLocalProvider(LocalContext provides synthetic,
                     LocalDensity provides Density(base.density, fontScale)) {
@@ -241,12 +237,6 @@ class AiEditServiceJourneyTest {
                         }
                     }
                 }
-            }
-            compose.setContent(editor)
-            // What Android does when the phone turns: a new Activity with the saved state.
-            fun recreate() {
-                compose.activityRule.scenario.recreate()
-                compose.activityRule.scenario.onActivity { it.setContent(content = editor) }
             }
             sessions += session
 
@@ -390,10 +380,6 @@ class AiEditServiceJourneyTest {
             // 8. Connect a service from there: back in the editor, Generate uses the new service.
             compose.onNodeWithTag("atlas-ai-edit-connect").performClick()
             compose.awaitThat("settings", 30_000L) { shown(hasTestTag("aie-settings-screen")) }
-            recreate()
-            compose.awaitThat("settings after a rotation", 30_000L) { shown(hasTestTag("aie-settings-screen")) }
-            compose.awaitScreenStill("one14b-settings-over-editor")
-            saveUiEvidence("one14b-settings-over-editor.png")
             settings.save(profile)
             settings.setDefault(profile.id)
             vault.put(profile.id, key)
@@ -404,28 +390,6 @@ class AiEditServiceJourneyTest {
             }
             val postsBeforeConnect = fake.posts()
             compose.typeText(hasTestTag("atlas-ai-edit-prompt"), "Soften the shadows")
-
-            // ONE-14B: a visit to Prompts, a rotation there, Clear history and Back keep the prompt.
-            compose.awaitThat("composer", 30_000L) { shown(hasTestTag("atlas-ai-edit-recent")) }
-            compose.onNodeWithTag("atlas-ai-edit-recent").performClick()
-            compose.awaitThat("Prompts", 30_000L) { shown(hasTestTag("atlas-ai-edit-history-sheet")) }
-            recreate()
-            compose.awaitThat("Prompts after a rotation", 30_000L) { shown(hasTestTag("atlas-ai-edit-history-sheet")) }
-            compose.awaitScreenStill("one14b-prompts-over-editor")
-            saveUiEvidence("one14b-prompts-over-editor.png")
-            compose.onNodeWithTag("atlas-ai-edit-clear-history").performClick()
-            compose.onNodeWithTag("atlas-ai-edit-clear-confirm").performClick()
-            compose.awaitThat("history cleared", 30_000L) {
-                compose.onNodeWithTag("atlas-ai-edit-clear-history").fetchSemanticsNode()
-                    .config.contains(androidx.compose.ui.semantics.SemanticsProperties.Disabled)
-            }
-            assertTrue("Clear history keeps the page", shown(hasTestTag("atlas-ai-edit-history-sheet")))
-            compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-            compose.awaitThat("the editor after Back", 30_000L) {
-                !shown(hasTestTag("atlas-ai-edit-history-sheet")) && shown(hasText("Soften the shadows"))
-            }
-            assertFalse("Back from Prompts never asks to discard", shown(hasTestTag("atlas-ai-edit-discard-confirm")))
-            assertEquals("nothing sent by visiting Prompts", postsBeforeConnect, fake.posts())
             compose.onNodeWithTag("atlas-ai-edit-generate").performClick()
             confirmGates()
             compose.awaitThat("result from the newly connected service", 30_000L) {

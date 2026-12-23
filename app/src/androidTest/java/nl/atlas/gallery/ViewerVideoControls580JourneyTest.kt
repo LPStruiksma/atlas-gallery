@@ -201,12 +201,19 @@ class ViewerVideoControls580JourneyTest {
 
     @Test fun aSpeedIsChosenUnderMoreAndSurvivesARotation() {
         openFirstClip()
-        compose.tap(hasTestTag("atlas-viewer-more"))
-        compose.awaitThat("More, with the speed first") {
-            compose.exists(hasTestTag("atlas-video-speed") and hasStateDescription("1 times, normal speed")) }
-        compose.advanceVirtualTime(600)
-        assertTrue("the video goes on beside the sheet", !paused())
-        saveUiEvidence("viewer-580-more.png")
+        fun more() {
+            compose.tap(hasTestTag("atlas-viewer-more"))
+            compose.awaitThat("More, with the speed first") {
+                compose.exists(hasTestTag("atlas-video-speed") and hasStateDescription("1 times, normal speed")) }
+            compose.advanceVirtualTime(600)
+        }
+        // No play button and no time stand beside the sheet: how far the clip got tells whether it went on.
+        val beside = pace("beside the sheet", seconds = 3, start = { more(); saveUiEvidence("viewer-580-more.png") }, stop = {
+            back()
+            compose.awaitThat("the sheet has gone") { !compose.exists(hasTestTag("atlas-viewer-more-menu")) }
+        })
+        assertTrue("the video goes on beside the sheet: $beside", beside > .5f)
+        more()
         compose.tap(hasTestTag("atlas-video-speed"))
         compose.awaitThat("the nine speeds") { compose.exists(hasTestTag("atlas-video-speed-4")) }
         saveUiEvidence("viewer-580-speeds.png")

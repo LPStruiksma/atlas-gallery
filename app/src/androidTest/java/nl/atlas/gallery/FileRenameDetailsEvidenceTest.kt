@@ -11,8 +11,6 @@ import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
@@ -24,7 +22,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
@@ -32,7 +29,6 @@ import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.KeyboardAfter
 import nl.atlas.gallery.testkit.KeyboardRule
 import nl.atlas.gallery.testkit.TestKeyboard
-import nl.atlas.gallery.testkit.awaitKeyboardShown
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.awaitWindowSettled
 import nl.atlas.gallery.testkit.exists
@@ -194,11 +190,6 @@ abstract class FileRenameDetailsJourney(
         compose.awaitThat("file rename dialog is open", 30_000L) {
             compose.exists(hasTestTag("atlas-file-rename-dialog"))
         }
-        // #1647: the name before the extension is selected and the keyboard is up.
-        assertTrue("the keyboard is up", compose.awaitKeyboardShown() > 0)
-        val field = compose.onNodeWithTag("atlas-file-rename-input").fetchSemanticsNode().config
-        val name = checkNotNull(field.getOrNull(SemanticsProperties.EditableText)).text
-        assertEquals(TextRange(0, name.length), field.getOrNull(SemanticsProperties.TextSelectionRange))
     }
 
     private fun typeName(name: String) {

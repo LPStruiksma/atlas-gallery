@@ -5,10 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -27,7 +25,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
@@ -53,7 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.featurepeopleui.FaceDiscoveryPhase
-import nl.atlas.gallery.featureaiedit.settings.AiEditSettingsPage
+import nl.atlas.gallery.featureaiedit.settings.AiEditSettingsDialog
 import nl.atlas.gallery.featureaiedit.settings.ProviderSettingsStore
 
 /**
@@ -115,11 +112,7 @@ internal fun AtlasSettingsScreen(
     onRunSpeedTest: (suspend (progress: (Int, Int, String) -> Unit, stop: () -> Boolean) -> String)? = null,
     onCopySpeedTest: (String) -> Unit = {},
     /** #675: release notes bundled by the signed release job; null in debug builds. */
-    changelog: AtlasChangelog? = LocalContext.current.let { c -> remember(c) { AtlasChangelog.load(c) } },
-    /** ONE-14B (#1899): the AI Edit page is shown instead of Settings; the host then hides its own header. */
-    aiEditOpen: MutableState<Boolean> = rememberSaveable { mutableStateOf(false) },
-    /** System bars the host already keeps clear, so the AI Edit page does not do it a second time. */
-    hostPadding: PaddingValues = PaddingValues()
+    changelog: AtlasChangelog? = LocalContext.current.let { c -> remember(c) { AtlasChangelog.load(c) } }
 ) {
     var advanced by rememberSaveable { mutableStateOf(false) }
     var crashExpanded by rememberSaveable { mutableStateOf(false) }
@@ -182,13 +175,9 @@ internal fun AtlasSettingsScreen(
     fun usageMessage(text: String) {
         usageScope.launch { usageSnackbar.currentSnackbarData?.dismiss(); usageSnackbar.showSnackbar(text) }
     }
-    // Kept here, so Settings is where it was when the AI Edit page closes.
-    val scroll = rememberScrollState()
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
-    if (aiEditOpen.value) AiEditSettingsPage(onClose = { aiEditOpen.value = false },
-        Modifier.consumeWindowInsets(hostPadding))
-    else Column(
-        Modifier.fillMaxSize().verticalScroll(scroll)
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .testTag("atlas-settings-screen")
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
@@ -234,12 +223,14 @@ internal fun AtlasSettingsScreen(
         SettingsGroup("Editing", "atlas-settings-ai-edit") {
             // #430: the row opens the "AI Edit" sub-screen; its label matches that title and
             // its value is the status (the default service), not a description.
+            var aiEditOpen by rememberSaveable { mutableStateOf(false) }
             val context = LocalContext.current
-            val defaultService = remember(context) {
+            val defaultService = remember(context, aiEditOpen) {
                 ProviderSettingsStore(context).defaultProvider()?.name
             }
             SettingsActionRow("AI Edit", "atlas-settings-ai-edit-open",
-                onClick = { aiEditOpen.value = true }, value = defaultService ?: "Not set up")
+                onClick = { aiEditOpen = true }, value = defaultService ?: "Not set up")
+            if (aiEditOpen) AiEditSettingsDialog(onClose = { aiEditOpen = false })
         }
         SettingsGroup("Advanced", "atlas-settings-advanced-group") {
             if (onRunSpeedTest != null) {
@@ -465,6 +456,7 @@ internal fun AtlasSettingsScreen(
 @Composable
 private fun AtlasWhatsNewDialog(changelog: AtlasChangelog?, installedVersion: String,
                                 onClose: () -> Unit) {
+    // Same full-screen sub-screen shape as AI Edit settings (#430).
     val dark = LocalAtlasDark.current
     Dialog(
         onDismissRequest = onClose,

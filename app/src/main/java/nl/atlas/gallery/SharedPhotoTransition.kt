@@ -84,15 +84,11 @@ internal class MeasuredViewerReturn(val request: PendingViewerReturn) {
     var measured by mutableStateOf<SharedPhotoOrigin?>(null)
         private set
 
-    /**
-     * The tile offers its place after every layout. The same place again is not a new
-     * measurement: the app reads [measured] at its root, and a value that differs only in its
-     * time made it redraw, lay out and measure again on every frame while the photo was open.
-     */
     fun offer(media: MediaRecord, epoch: Long, bounds: Rect, nowMillis: Long) {
         if (media.uri != request.uri || epoch != request.accessEpoch) return
-        val known = measured
-        if (known != null && known.media === media && known.bounds == bounds) return
+        // The app reads this value, so a new one lays the grid out again, which reports the same
+        // place again: only another place is news, never the time alone (it never came to rest).
+        measured?.let { if (it.media === media && it.bounds == bounds) return }
         measured = if (!media.isVideo && bounds.width > 0f && bounds.height > 0f &&
             listOf(bounds.left, bounds.top, bounds.right, bounds.bottom).all { it.isFinite() })
             SharedPhotoOrigin(media, epoch, bounds, nowMillis) else null

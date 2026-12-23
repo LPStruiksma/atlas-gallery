@@ -190,9 +190,9 @@ class UnknownFacesReviewScreenStateTest {
         }
         compose.onNodeWithText(
             "0 faces to review"
-        ).assertDoesNotExist()
+        ).assertExists()
         compose.onNodeWithText(
-            "No faces left to review."
+            "No unknown-face observations are awaiting review."
         ).assertExists()
         compose.runOnIdle {
             // An exhausted terminal page can be empty even though the current
@@ -206,7 +206,7 @@ class UnknownFacesReviewScreenStateTest {
         ).assertExists()
         compose.onNodeWithText("No more unknown faces on this page.").assertExists()
         compose.onNodeWithText(
-            "No faces left to review."
+            "No unknown-face observations are awaiting review."
         ).assertDoesNotExist()
     }
 
@@ -234,7 +234,7 @@ class UnknownFacesReviewScreenStateTest {
                 }
             }
         }
-        val count = "123,456 faces to review"
+        val count = "123456 faces to review"
         val unavailable = "More faces to review, but you can't view them right now."
         val list = compose.onNodeWithTag("atlas-unknown-face-review-screen")
         for (theme in listOf(false, true)) {

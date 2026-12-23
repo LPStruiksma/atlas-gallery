@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -18,6 +19,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -27,6 +30,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -93,6 +97,7 @@ import nl.atlas.gallery.featuresearch.AtlasBottomSearchPanel
 import nl.atlas.gallery.featuresearch.AtlasBottomSearchState
 import nl.atlas.gallery.featuresearch.LocalAtlasBottomSearch
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
+import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featurevisual.nls.OfflineSceneTextEncoder
 import nl.atlas.gallery.featurevisual.nls.SceneTextEncoder
 import nl.atlas.gallery.featurevisual.nls.feedback.SceneFeedbackLedger
@@ -334,6 +339,11 @@ class PersonSceneSearchJvmTest {
     @Volatile private var hold: CountDownLatch? = null
     /** The exact list the page shows, as the app's shared selection and viewer get it. */
     @Volatile private var shown: List<MediaRecord>? = null
+    /** Every list the page showed, the ids in order. */
+    private val lists = java.util.Collections.synchronizedList(ArrayList<List<Long>>())
+    private lateinit var grid: LazyGridState
+    /** A photo covers the page, or the phone turns: the page is gone, what the app keeps of it is not. */
+    private var away by mutableStateOf(false)
 
     private val port by lazy {
         // As the app's port: no scope while People has not followed the shown library yet.
@@ -346,7 +356,7 @@ class PersonSceneSearchJvmTest {
 
     /** [production]: the page's own scene host instead of the synthetic port. */
     private fun openAda(with: Set<Long> = (1L..6L).toSet(), sort: MediaSort? = null, production: Boolean = false,
-                        keep: Boolean = false, bar: AtlasBottomSearchState? = null) {
+                        keep: Boolean = false, search: ScopedSearchState? = null, bar: AtlasBottomSearchState? = null) {
         val person = seedAda(with)
         val target = PersonPageTarget.Named(person)
         if (sort != null) app.getSharedPreferences(MEDIA_SORT_PREFS, 0)
@@ -354,7 +364,7 @@ class PersonSceneSearchJvmTest {
         val review = requireNotNull(people.reviewState(requireNotNull(store.activeEpoch())))
         val summary = PeopleHomeSummary(review.permissionEpoch, review.sourceGeneration, emptyMap())
         val request = NativePersonAlbumRequest(target, "Ada")
-        val hosted = PersonPageHostedSelection(null, {}, { shown = it }, {})
+        val hosted = PersonPageHostedSelection(null, {}, { shown = it; if (it != null) lists += it.map { photo -> photo.id } }, {})
         compose.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale),
@@ -365,13 +375,14 @@ class PersonSceneSearchJvmTest {
                     }) { insets ->
                         // The app ends this page above the slab.
                         Box(Modifier.fillMaxSize().padding(bottom = insets.calculateBottomPadding())) {
-                            if (production) NativePersonAlbumRoute(people, "1", request, summary, library,
+                            if (away) Unit
+                            else if (production) NativePersonAlbumRoute(people, "1", request, summary, library,
                                 rememberLazyGridState(), 1L, onBack = {}, onOpen = { _, _ -> },
                                 onSearchWholeLibrary = {}, hostedSelection = hosted)
                             else NativePersonAlbumRoute(people, grant, request, summary, library,
-                                rememberLazyGridState(), grant.toLong(), onBack = {}, onOpen = { _, _ -> },
+                                rememberLazyGridState().also { grid = it }, grant.toLong(), onBack = {}, onOpen = { _, _ -> },
                                 onSearchWholeLibrary = {}, hostedSelection = hosted,
-                                keepWhileRefreshing = keep, gridEpoch = 1L,
+                                keepWhileRefreshing = keep, gridEpoch = 1L, keptSearch = search,
                                 sceneSearch = {
                                     val scope = rememberCoroutineScope()
                                     remember {
@@ -467,6 +478,104 @@ class PersonSceneSearchJvmTest {
         compose.onNodeWithTag("atlas-scoped-search-field").performTextInput("kind op het strand")
         compose.onNodeWithTag("atlas-scoped-search-field").performImeAction()
         shows(3, 2, 4, 6, 1, 5)
+    }
+
+    private fun line(text: String) =
+        compose.onNodeWithTag("atlas-photos-sort").assertContentDescriptionEquals("Sort: $text")
+    private fun pick(key: String) {
+        compose.onNodeWithTag("atlas-photos-sort").performClick()
+        compose.onNodeWithTag("atlas-media-sort-$key").performClick()
+    }
+
+    /** #177: scenes stand best first, so the line may not go on naming the page's own order. */
+    @Test fun theOrderLineSaysTheOrderInForceAndSortsScenesToo() {
+        openAda(sort = MediaSort(MediaSortKey.DATE_CREATED, SortDirection.ASCENDING))
+        line("Date taken, oldest first")
+        search("beach")
+        shows(5, 2, 3, 4, 6, 1)
+        line("Relevance")
+        compose.onNodeWithText("6 scene matches, best first").assertExists()
+        pick("size")
+        shows(6, 5, 4, 3, 2, 1)
+        line("Size, largest first")
+        compose.onNodeWithText("6 scene matches").assertExists()
+        pick("relevance")
+        shows(5, 2, 3, 4, 6, 1)
+        compose.onNodeWithText("6 scene matches, best first").assertExists()
+        pick("size")
+        shows(6, 5, 4, 3, 2, 1)
+        // Other words are another search, and the page itself never changed its order.
+        search("kind op het strand")
+        shows(3, 2, 4, 6, 1, 5)
+        line("Relevance")
+        compose.onNodeWithTag("atlas-search-clear").performClick()
+        shows(6, 5, 4, 3, 2, 1)
+        line("Date taken, oldest first")
+    }
+
+    /** #177: as in Pictures, only another order goes to the top. A low window, so that six photos scroll. */
+    @Config(qualifiers = "w412dp-h420dp-xxhdpi")
+    @Test fun anotherOrderOfTheScenesStartsAtItsTop() {
+        openAda()
+        search("beach")
+        shows(2, 5, 3, 4, 6, 1)
+        fun place() = grid.firstVisibleItemIndex to grid.firstVisibleItemScrollOffset
+        fun choose(key: String) {
+            for (tag in listOf("atlas-photos-sort", "atlas-media-sort-$key"))
+                compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
+        }
+        fun down(): Pair<Int, Int> {
+            compose.runOnIdle { grid.requestScrollToItem(5) }
+            compose.waitForIdle()
+            return place().also { assertTrue("scrolled: $it", it != 0 to 0) }
+        }
+        val before = down()
+        choose("relevance")
+        compose.waitForIdle()
+        assertEquals("the order it has is no other order", before, place())
+        choose("size")
+        shows(6, 5, 4, 3, 2, 1)
+        assertEquals(0 to 0, place())
+        down()
+        choose("random")
+        waitFor("another order") { shown != null && shown?.map { it.id } != listOf(6L, 5L, 4L, 3L, 2L, 1L) }
+        assertEquals(0 to 0, place())
+    }
+
+    /** #177: the page keeps its words over Back and a rotation, so also what the Search key found for them. */
+    @Test fun aPageThatComesBackAsksForItsScenesAgainInTheSameOrder() {
+        openAda(search = ScopedSearchState())
+        search("beach")
+        shows(2, 5, 3, 4, 6, 1)
+        pick("size")
+        shows(6, 5, 4, 3, 2, 1)
+        fun leaveAndReturn() {
+            compose.runOnIdle { away = true }
+            waitFor("no page") { shown == null }
+            lists.clear()
+            compose.runOnIdle { away = false }
+            // The write reaches the page only when the main looper runs, which waiting on [shown] alone does not do.
+            compose.waitForIdle()
+        }
+        leaveAndReturn()
+        shows(6, 5, 4, 3, 2, 1)
+        line("Size, largest first")
+        assertEquals("a shorter list first would lose the place", listOf(listOf(6L, 5L, 4L, 3L, 2L, 1L)), lists.distinct())
+
+        // Words that were only typed come back as words.
+        compose.onNodeWithTag("atlas-search-clear").performClick()
+        compose.onNodeWithTag("atlas-scoped-search-field").performTextInput("beach 5")
+        shows(5)
+        leaveAndReturn()
+        shows(5)
+        assertTrue(!exists(hasTestTag("atlas-scene-results-line")))
+
+        // Close ends the search: the same words again are a new one, on Relevance.
+        compose.onNodeWithTag("atlas-search-close").performClick()
+        shows(1, 2, 3, 4, 5, 6)
+        search("beach")
+        shows(2, 5, 3, 4, 6, 1)
+        line("Relevance")
     }
 
     /** Past twelve words the word search gives up at once, with the same empty list as before. */

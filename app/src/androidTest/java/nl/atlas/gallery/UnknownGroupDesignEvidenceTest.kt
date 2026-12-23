@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Icon
@@ -13,14 +14,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.featureface.NativeFaceObservationId
@@ -36,7 +35,6 @@ import nl.atlas.gallery.testkit.TestKeyboard
 import nl.atlas.gallery.testkit.assertAboveKeyboard
 import nl.atlas.gallery.testkit.hideKeyboard
 import nl.atlas.gallery.testkit.keyboardInsetPx
-import nl.atlas.gallery.testkit.tap
 import nl.atlas.gallery.testkit.typeText
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -95,7 +93,7 @@ class UnknownGroupDesignEvidenceTest {
                             liveClusterReviewAtAction = { state },
                             onClusterReviewCommand = {},
                             clusterFacePreview = {
-                                Box(Modifier.fillMaxSize()
+                                Box(Modifier.fillMaxSize().clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.secondaryContainer),
                                     contentAlignment = Alignment.Center) {
                                     Icon(Icons.Filled.Person, contentDescription = "Face",
@@ -131,15 +129,5 @@ class UnknownGroupDesignEvidenceTest {
         compose.onNodeWithTag("atlas-group-create-person").assertIsDisplayed()
         saveUiEvidence("group-sheet-266-typing-$mode.png")
         compose.hideKeyboard()
-
-        // BRAND-V05 (#789): picking the faces that belong elsewhere.
-        val list = compose.onNodeWithTag("atlas-unknown-face-review-screen")
-        list.performScrollToNode(hasText("Some faces are different"))
-        compose.tap(hasText("Some faces are different"))
-        val second = hasTestTag("atlas-group-1-destination-face-2")
-        list.performScrollToNode(second)
-        compose.tap(second)
-        compose.onNode(second).assertIsOn()
-        saveUiEvidence("group-sheet-789-split-$mode.png")
     }
 }

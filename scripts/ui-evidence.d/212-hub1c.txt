@@ -27,5 +27,3 @@ hub1c-journey-hidden-list
 hub1c-journey-back-to-hidden-list
 hub1c-hidden-scoped-filter
 hub1c-large-text-130
-# BRAND-V05 (#789): the same question at 200% text.
-hub1c-large-text-200

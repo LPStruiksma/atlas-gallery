@@ -79,9 +79,9 @@ internal abstract class ViewerVideoStage {
     protected val reads = java.util.concurrent.CopyOnWriteArrayList<String>()
     private val motionLookup = MotionPhotoLookup { uri -> reads += uri; clips(uri) }
     protected var animationsOff by mutableStateOf(false)
-    /** Another one is a library read again; [changedAt] is when its files were changed. */
+    /** Another one is a library read again; [changedAt] is when its files were changed, 0 when nobody says. */
     protected var edition by mutableStateOf(0)
-    protected var changedAt = 0L
+    protected var changedAt = 1_760_000_000L
     protected val asked = mutableListOf<String>()
     /** #1966: the folder picker over the viewer. */
     protected val folders = ViewerFolders()

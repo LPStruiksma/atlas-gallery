@@ -63,7 +63,6 @@ import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuredesign.AtlasSpace
 import nl.atlas.gallery.featuredesign.TileDensitySkip
-import nl.atlas.gallery.featuredesign.rememberNameFieldText
 
 /** Large type (font scale 1.5 and up) drops the Albums home to two columns (preflight A4). */
 @Composable
@@ -314,23 +313,20 @@ fun AlbumNameField(
     check: AlbumNameCheck,
     confirmLabel: String,
     placeholder: String = "New album",
-    /** #1647: the keyboard's Done when [check] has nothing to confirm (a rename left unchanged). */
-    onNothingToConfirm: () -> Unit = {},
     onConfirm: () -> Unit
 ) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    val field = rememberNameFieldText(value)
     val ok = check == AlbumNameCheck.Ok
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
-                value = field.value, onValueChange = { field.edit(it, onValueChange) }, singleLine = true,
+                value = value, onValueChange = onValueChange, singleLine = true,
                 placeholder = { Text(placeholder) },
                 isError = check is AlbumNameCheck.Problem,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences,
                     imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { if (ok) onConfirm() else onNothingToConfirm() }),
+                keyboardActions = KeyboardActions(onDone = { if (ok) onConfirm() }),
                 modifier = Modifier.weight(1f).focusRequester(focus).testTag("atlas-album-name-field")
             )
             Spacer(Modifier.width(8.dp))
@@ -383,8 +379,7 @@ fun NameSheet(
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(horizontal = 24.dp).semantics { heading() })
-            AlbumNameField(typed, { typed = it }, check(typed), confirmLabel, placeholder,
-                onNothingToConfirm = { if (initial.isNotBlank() && typed.trim() == initial.trim()) onDismiss() }) {
+            AlbumNameField(typed, { typed = it }, check(typed), confirmLabel, placeholder) {
                 onConfirm(typed.trim())
             }
         }

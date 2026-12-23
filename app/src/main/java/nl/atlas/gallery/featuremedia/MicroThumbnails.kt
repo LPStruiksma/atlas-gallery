@@ -115,19 +115,6 @@ internal object MicroThumbnails {
     suspend fun load(media: MediaRecord, epoch: Long, generate: Boolean = true): Bitmap? {
         if (!active) return null
         val memoryKey = microThumbnailMemoryKey(media, epoch) ?: return null
-        return load(media, memoryKey, generate)
-    }
-
-    /** Keep the epoch-scoped key from the prefetch probe through the queued load. */
-    fun prefetchWork(media: MediaRecord, epoch: Long): (suspend () -> Unit)? {
-        val key = microThumbnailMemoryKey(media, epoch) ?: return null
-        if (cached(key) != null) return null
-        return { load(media, key, generate = true) }
-    }
-
-    private suspend fun load(media: MediaRecord, memoryKey: String, generate: Boolean): Bitmap? {
-        // Grant and memory can change between planning and execution.
-        if (!active) return null
         memory.get(memoryKey)?.let { return it }
         val diskKey = microThumbnailDiskKey(media) ?: return null
         val currentStore = store ?: return null
@@ -176,7 +163,7 @@ internal object MicroThumbnails {
 
     private fun readCached(store: MicroThumbnailStore, diskKey: String): Bitmap? {
         val bytes = store.read(diskKey) ?: return null
-        val bitmap = GridFramePath.measure(GridFramePath.DECODE) { decodeMicro(bytes) }
+        val bitmap = decodeMicro(bytes)
         if (bitmap == null) store.remove(diskKey) // corrupt: make it again
         return bitmap
     }
@@ -226,7 +213,7 @@ internal fun makeAndStore(
     signal: CancellationSignal? = null
 ): Bitmap? {
     val bitmap = try {
-        GridFramePath.measure(GridFramePath.DECODE) { makeMicroThumbnail(resolver, data.media, signal) }
+        makeMicroThumbnail(resolver, data.media, signal)
     } catch (e: OperationCanceledException) {
         throw CancellationException("micro thumbnail cancelled")
     } catch (e: Exception) {

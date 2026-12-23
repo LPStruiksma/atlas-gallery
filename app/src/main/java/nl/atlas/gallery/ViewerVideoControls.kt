@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -218,8 +219,7 @@ internal class ViewerVideoControls(
         }
         val zoomed = zoom.zoomed
         add(if (zoomed) "Zoom out" else "Zoom in") {
-            zoom.toggle(null, scope, cut)
-            say(if (zoomed) "Zoomed out" else "Zoomed in")
+            if (zoom.toggle(null, scope, cut)) say(if (zoomed) "Zoomed out" else "Zoomed in")
         }
     }
 }
@@ -234,7 +234,8 @@ internal class ViewerVideoZoom(
     private var viewport = IntSize.Zero
     private var catalogueSize = IntSize.Zero
     private var job: Job? = null
-    val zoomed: Boolean get() = pose.scale > 1.01f
+    /** Derived: who reads this in a composition is not drawn again for every step of a pinch. */
+    val zoomed: Boolean by derivedStateOf { pose.scale > 1.01f }
 
     /** What the player shows once it is known, else what the catalogue says. */
     val source: IntSize get() = playerSize().takeIf { it != IntSize.Zero } ?: catalogueSize
@@ -254,14 +255,15 @@ internal class ViewerVideoZoom(
     fun step(change: Float, pan: Offset, centre: Offset) = put(viewerZoomGesture(pose, change, pan.x, pan.y,
         centre.x, centre.y, viewport.width, viewport.height, source.width, source.height))
 
-    /** Into the video around [at] (its middle for TalkBack), or back to the whole picture. */
-    fun toggle(at: Offset?, scope: CoroutineScope, cut: Boolean) {
+    /** Into the video around [at] (its middle for TalkBack), or back to the whole picture; false when that changes nothing. */
+    fun toggle(at: Offset?, scope: CoroutineScope, cut: Boolean): Boolean {
         job?.cancel()
         val from = pose
         val point = at ?: Offset(viewport.width / 2f, viewport.height / 2f)
         val to = if (zoomed) ViewerZoomPosition() else viewerZoomGesture(from, VIEWER_VIDEO_ZOOM / from.scale, 0f, 0f,
             point.x, point.y, viewport.width, viewport.height, source.width, source.height)
-        if (cut || to == from) { put(to); return }
+        if (to == from) return false
+        if (cut) { put(to); return true }
         // Zooming in locks the pager at once; zooming out unlocks it at the end.
         if (to.scale > from.scale) onScale(to.scale)
         job = scope.launch {
@@ -272,6 +274,7 @@ internal class ViewerVideoZoom(
                 }
             } finally { onScale(pose.scale) }
         }
+        return true
     }
 
     private fun put(next: ViewerZoomPosition) {
@@ -316,7 +319,10 @@ internal fun Modifier.viewerVideoGestures(
     val latestTap by rememberUpdatedState(onTap)
     val latestClaimed by rememberUpdatedState(onClaimed)
     val latestPull by rememberUpdatedState(onEdgePull)
-    onSizeChanged { if (latestOnScreen) controls.zoom.measured(it, catalogueSize) }
+    // The pager lays a page out before it comes on screen, and not again when it does.
+    var laidOut by remember { mutableStateOf(IntSize.Zero) }
+    SideEffect { if (onScreen && laidOut != IntSize.Zero) controls.zoom.measured(laidOut, catalogueSize) }
+    onSizeChanged { laidOut = it; if (latestOnScreen) controls.zoom.measured(it, catalogueSize) }
         .pointerInput(uri, controls) {
             val gestures = ViewerVideoGestures(viewConfiguration.doubleTapTimeoutMillis,
                 viewConfiguration.doubleTapMinTimeMillis, viewConfiguration.longPressTimeoutMillis,

@@ -31,8 +31,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.MoreVert
@@ -59,8 +57,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -73,7 +69,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -85,8 +80,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featuredesign.AtlasSelectionSphere
 import nl.atlas.gallery.featuredesign.AtlasTokens
-import nl.atlas.gallery.featuredesign.NameFieldFocus
-import nl.atlas.gallery.featuredesign.rememberNameFieldText
 import nl.atlas.gallery.featureeditor.engine.EditHistory
 import nl.atlas.gallery.featureeditor.engine.EditOperation
 import nl.atlas.gallery.featureeditor.engine.EditRecipe
@@ -519,25 +512,15 @@ internal fun validFilterName(name: String): Boolean {
 @Composable
 private fun NameFilterDialog(suggested: String, actions: FiltersPanelActions) {
     var name by rememberSaveable(suggested) { mutableStateOf(suggested) }
-    // #1647: the suggested name opens selected with the keyboard up, so typing replaces it.
-    val field = rememberNameFieldText(name)
-    val focus = remember { FocusRequester() }
     AlertDialog(
         onDismissRequest = actions::cancelName,
         title = { Text("Name filter") },
         text = {
             OutlinedTextField(
-                value = field.value, onValueChange = { next -> field.edit(next) { name = it.take(64) } },
-                singleLine = true,
+                value = name, onValueChange = { name = it.take(64) }, singleLine = true,
                 label = { Text("Filter name") },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = {
-                    if (validFilterName(name)) actions.saveName(name.trim())
-                    else defaultKeyboardAction(ImeAction.Done)
-                }),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("atlas-filters-name-field"),
+                modifier = Modifier.fillMaxWidth().testTag("atlas-filters-name-field"),
             )
-            NameFieldFocus(focus)
         },
         confirmButton = {
             TextButton(onClick = { actions.saveName(name.trim()) }, enabled = validFilterName(name),

@@ -20,6 +20,7 @@ import android.os.UserHandle
 import android.os.storage.StorageManager
 import android.provider.MediaStore
 import android.provider.Settings
+import androidx.lifecycle.ViewModelProvider
 import java.io.File
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicInteger
@@ -33,6 +34,8 @@ import org.robolectric.shadows.StorageVolumeBuilder
 
 /** One synthetic picture of a [FakeMediaLibrary], or with [isVideo] a video that nothing can play. */
 data class FakePicture(val name: String, val folder: String, val takenAtMillis: Long, val color: Int = 0xFF2F7F86.toInt(),
+    /** Has Android's own heart. */
+    val favourite: Boolean = false,
     val isVideo: Boolean = false)
 
 /**
@@ -70,7 +73,14 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
             else MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
     }
 
-    /** The rows, their ids 1, 2, 3… and the provider generation each was last changed at. */
+    /** Android's own hearts on the pictures with these [ids] go on or off, as after its question or by another app. */
+    fun setFavourite(ids: Set<Long>, on: Boolean) {
+        library.setFavourite(ids, on)
+        RuntimeEnvironment.getApplication().contentResolver.notifyChange(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI, null)
+    }
+
+    /** The rows, their ids 1, 2, 3… and the provider generation each was added or last changed at. */
     private class Library(pictures: List<FakePicture>) {
         /** Another library is another MediaStore: the app may not know its rows from the last test. */
         val version = "atlas-test:${libraries.incrementAndGet()}"
@@ -95,10 +105,21 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
             generation++
             return row
         }
+
+        @Synchronized fun setFavourite(ids: Set<Long>, on: Boolean) {
+            rows = rows.map { row ->
+                if (row.id in ids) row.copy(picture = row.picture.copy(favourite = on), generation = generation + 1) else row
+            }
+            generation++
+        }
     }
 
     override fun before() {
         val app = RuntimeEnvironment.getApplication()
+        // AndroidX keeps the first Application of the process for every view model. Without this the
+        // app starts from the library and the lists that an earlier test class left in its files.
+        ViewModelProvider.AndroidViewModelFactory::class.java.getDeclaredField("_instance")
+            .apply { isAccessible = true }.set(null, null)
         // Robolectric's native buffers must be set up from the test thread: first used from one of
         // the app's own threads, they abort the test process ("Class not found: java/nio/FloatBuffer").
         Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.ByteBuffer.allocate(4))
@@ -159,7 +180,7 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
             selectionArgs: Array<String>?, sortOrder: String?): Cursor {
             val columns = projection ?: arrayOf(MediaStore.MediaColumns._ID)
             val cursor = MatrixCursor(columns)
-            // Changes since a generation: only what changed after it. Or the files of one folder.
+            // Changes since a generation: only what was added or changed after it. Or the files of one folder.
             val since = if (selection.orEmpty().contains(MediaStore.MediaColumns.GENERATION_MODIFIED))
                 selectionArgs.orEmpty().firstOrNull()?.toLongOrNull() ?: 0L else 0L
             val folder = if (selection == "${MediaStore.MediaColumns.RELATIVE_PATH} = ?") selectionArgs?.single() else null
@@ -188,7 +209,8 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
             MediaStore.MediaColumns.HEIGHT -> HEIGHT
             MediaStore.MediaColumns.ORIENTATION -> 0
             MediaStore.MediaColumns.GENERATION_MODIFIED, MediaStore.MediaColumns.GENERATION_ADDED -> row.generation
-            MediaStore.MediaColumns.IS_FAVORITE, MediaStore.MediaColumns.IS_TRASHED -> 0
+            MediaStore.MediaColumns.IS_FAVORITE -> if (row.picture.favourite) 1 else 0
+            MediaStore.MediaColumns.IS_TRASHED -> 0
             MediaStore.MediaColumns.IS_PENDING -> if (row.pending) 1 else 0
             MediaStore.MediaColumns.MIME_TYPE -> type(row)
             MediaStore.Files.FileColumns.MEDIA_TYPE -> if (row.picture.isVideo) MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO

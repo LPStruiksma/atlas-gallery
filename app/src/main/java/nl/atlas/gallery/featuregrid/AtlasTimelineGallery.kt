@@ -97,7 +97,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaPreview
-import nl.atlas.gallery.featureperf.GridFramePath
 import nl.atlas.gallery.featuremedia.GridThumbnailPrefetch
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuremedia.AnimatedImageBadge
@@ -107,7 +106,6 @@ import nl.atlas.gallery.measureViewerReturn
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.semantics.onClick
 import java.time.YearMonth
@@ -132,6 +130,8 @@ private class TimelinePlan(
     val density: GridDensity,
     val bounds: GridViewportGeometry,
     val geometry: TimelineGridGeometry,
+    /** What else decides which photo stands where; the current day only renames headings. */
+    val grouping: List<Any?>,
     val incrementalScrollTarget: TimelineScrollTarget? = null
 )
 
@@ -547,8 +547,10 @@ fun AtlasTimelineGallery(
     // a new publication is planned), so a pinch in flight is never dropped.
     // #494: Initial-pass parent detector; tiles can't swallow it.
     val pinch = rememberGalleryPinchLadder()
+    val dragSelect = rememberDragSelectHold(items, enabled = onSelectionChange != null)
     Box(modifier.then(if (header != null) Modifier.clipToBounds() else Modifier).then(atlasModifier)) {
-        BoxWithConstraints(Modifier.fillMaxSize().galleryPinchLadder(pinch)) {
+        BoxWithConstraints(Modifier.fillMaxSize().galleryPinchLadder(pinch)
+            .dragSelectHold(dragSelect, frameScope)) {
             val widthPx = with(localDensity) { maxWidth.roundToPx() }
             val heightPx = with(localDensity) { maxHeight.roundToPx() }
             fun columnsFor(level: GridDensity): Int = landscapeGridColumns(
@@ -572,6 +574,7 @@ fun AtlasTimelineGallery(
                 // FLOW-1: the shown level plus the two a pinch can enter.
                 RecentGridDensityPlans<TimelinePlan>(capacity = 3)
             }
+            val grouping = listOf(mediaSort, headerHeightPx, locale, zone)
             // One level's complete plan. Neighbouring levels (FLOW-1) are planned
             // the same way, without the incremental re-anchor target.
             suspend fun buildPlan(level: GridDensity, place: List<PlaceMark>?): TimelinePlan {
@@ -597,9 +600,13 @@ fun AtlasTimelineGallery(
                     val geometry = planTimelineVisualRows(index, columnsFor(level), bounds,
                         headerHeightPx) { parent.ensureActive() }
                     val scrollTarget = anchor?.let { geometry.placeMedia(it.mediaIndex, it.topPx) }
-                    TimelinePlan(items, sourceKey, sort, level, bounds, geometry, scrollTarget)
+                    TimelinePlan(items, sourceKey, sort, level, bounds, geometry, grouping, scrollTarget)
                 }
             }
+            fun matchingPlanFor(plan: TimelinePlan, level: GridDensity): Boolean =
+                plan.source === items && plan.publication == sourceKey &&
+                plan.density == level && plan.sort == sort && plan.bounds == bounds
+            fun matchingPlan(plan: TimelinePlan): Boolean = matchingPlanFor(plan, density)
             LaunchedEffect(sourceKey, sort, mediaSort, density, bounds, headerHeightPx, locale, zone, currentDay, relativeDayRevision) {
                 draggingFraction = null
                 val cached = recentPlans.get(density)
@@ -607,15 +614,14 @@ fun AtlasTimelineGallery(
                     latestPlan = cached
                     return@LaunchedEffect
                 }
-                latestPlan = null // no stale plan while 150k rows are replanned
+                // No stale plan while 150k rows are replanned. #2260: a new day keeps every
+                // photo where it is, so the shown plan stays until its successor is ready;
+                // clearing it emptied the page at midnight.
+                if (latestPlan?.let { matchingPlan(it) && it.grouping == grouping } != true) latestPlan = null
                 val computed = buildPlan(density, incrementalFocus ?: leftPlace[0]?.marksFor(items))
                 recentPlans.putCompleted(density, computed)
                 latestPlan = computed
             }
-            fun matchingPlanFor(plan: TimelinePlan, level: GridDensity): Boolean =
-                plan.source === items && plan.publication == sourceKey &&
-                plan.density == level && plan.sort == sort && plan.bounds == bounds
-            fun matchingPlan(plan: TimelinePlan): Boolean = matchingPlanFor(plan, density)
             // A repeat density can show its cached layout on the very first
             // composition, instead of flashing "Arranging timeline…" while an
             // effect waits for its first frame.
@@ -647,8 +653,9 @@ fun AtlasTimelineGallery(
             // one either side of the shown level while idle, and the pair a
             // running pinch is between. Completed plans only (bounded cache).
             val idleLevel = ready?.density?.takeIf { ready.density == density }
+            // [recentPlans] starts empty on a new day while the shown level stays (#2260).
             LaunchedEffect(sourceKey, sort, mediaSort, bounds, headerHeightPx, locale, zone,
-                idleLevel, crossLevels) {
+                recentPlans, idleLevel, crossLevels) {
                 val base = idleLevel ?: return@LaunchedEffect
                 val pair = crossLevels
                 val wanted = (if (pair != null) listOf(pair.first, pair.second)
@@ -1043,6 +1050,40 @@ fun AtlasTimelineGallery(
                                 squareResizeCurrent?.invoke()
                             }
                         })
+                // #556 Samsung long-press drag selection with edge auto-scroll.
+                // #2250: timed above the keyed grid too, so a new list never drops it.
+                val slots = ready.geometry.timeline.slots
+                dragSelect.Bind(if (onSelectionChange == null) null else gridDragSelect(
+                    layout = ready,
+                    items = items,
+                    gridState = gridState,
+                    mediaAt = { (slots.getOrNull(it) as? TimelineSlot.Media)?.mediaIndex },
+                    onStart = start@{ mediaIndex ->
+                        val sink = selectionChangeCurrent ?: return@start false
+                        val range = DragSelectRange.start(mediaIndex,
+                            selectionCurrent.orEmpty()) { items.getOrNull(it)?.uri }
+                            ?: return@start false
+                        dragHolder[0] = range
+                        rangeDragExtended[0] = false
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        sink(range.selection)
+                        true
+                    },
+                    onExtend = { mediaIndex ->
+                        val range = dragHolder[0]
+                        if (range != null) {
+                            if (mediaIndex != range.anchor) rangeDragExtended[0] = true
+                            selectionChangeCurrent?.invoke(range.extendTo(mediaIndex))
+                        }
+                    },
+                    onEnd = {
+                        if (rangeDragExtended[0]) {
+                            dragHolder[0]?.selection?.let { rangeDragSelectionCurrent?.invoke(it) }
+                        }
+                        dragHolder[0] = null
+                        rangeDragExtended[0] = false
+                    }
+                ))
                 key(sourceKey, sort, ready, columnsFor(ready.density)) {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(columnsFor(ready.density)),
@@ -1054,42 +1095,7 @@ fun AtlasTimelineGallery(
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                     modifier = Modifier.zIndex(if (liveOnTop) 1f else 0f)
                         .fillMaxSize().testTag("atlas-timeline-grid")
-                        // #556 Samsung long-press drag selection with edge auto-scroll.
-                        .gridDragSelect(
-                            enabled = onSelectionChange != null,
-                            gridState = gridState,
-                            frameScope = frameScope,
-                            isMediaSlot = { ready.geometry.timeline.slots.getOrNull(it) is TimelineSlot.Media },
-                            onStart = start@{ slotIndex ->
-                                val sink = selectionChangeCurrent ?: return@start false
-                                val slot = ready.geometry.timeline.slots.getOrNull(slotIndex)
-                                    as? TimelineSlot.Media ?: return@start false
-                                val range = DragSelectRange.start(slot.mediaIndex,
-                                    selectionCurrent.orEmpty()) { items.getOrNull(it)?.uri }
-                                    ?: return@start false
-                                dragHolder[0] = range
-                                rangeDragExtended[0] = false
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                sink(range.selection)
-                                true
-                            },
-                            onExtend = { slotIndex ->
-                                val range = dragHolder[0]
-                                val slot = ready.geometry.timeline.slots.getOrNull(slotIndex)
-                                    as? TimelineSlot.Media
-                                if (range != null && slot != null) {
-                                    if (slot.mediaIndex != range.anchor) rangeDragExtended[0] = true
-                                    selectionChangeCurrent?.invoke(range.extendTo(slot.mediaIndex))
-                                }
-                            },
-                            onEnd = {
-                                if (rangeDragExtended[0]) {
-                                    dragHolder[0]?.selection?.let { rangeDragSelectionCurrent?.invoke(it) }
-                                }
-                                dragHolder[0] = null
-                                rangeDragExtended[0] = false
-                            }
-                        )
+                        .dragSelectPress(dragSelect)
                         // Non-gesture route into original proportions for TalkBack
                         // (Lukas removed the visible button, #494).
                         .semantics {
@@ -1161,12 +1167,6 @@ fun AtlasTimelineGallery(
                                 }
                                 Row(
                                     Modifier.fillMaxWidth().height(with(localDensity) { headerHeightPx.toDp() })
-                                        .layout { measurable, constraints ->
-                                            GridFramePath.measure(GridFramePath.HEADER_LAYOUT) {
-                                                val child = measurable.measure(constraints)
-                                                layout(child.width, child.height) { child.place(0, 0) }
-                                            }
-                                        }
                                         .then(if (selectingNow) Modifier.semantics {
                                             selected = groupChecked
                                             onClick(label = if (groupChecked) "Deselect ${slot.label}"

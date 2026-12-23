@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AlertDialog
@@ -49,7 +47,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -279,15 +276,6 @@ internal fun PhotoPersonNameDialog(onDismiss: () -> Unit, onDone: suspend (Strin
     var failed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val name = photoPersonNameOrNull(text)
-    fun save() {
-        val chosen = name ?: return
-        if (saving) return
-        saving = true
-        failed = false
-        scope.launch {
-            if (!onDone(chosen)) { saving = false; failed = true }
-        }
-    }
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("atlas-details-name-dialog"),
@@ -307,10 +295,6 @@ internal fun PhotoPersonNameDialog(onDismiss: () -> Unit, onDone: suspend (Strin
                     failed -> { { Text("Couldn't save this name") } }
                     else -> null
                 },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = {
-                    if (name != null) save() else defaultKeyboardAction(ImeAction.Done)
-                }),
                 modifier = Modifier.fillMaxWidth().testTag("atlas-details-name-field")
             )
         },
@@ -319,7 +303,14 @@ internal fun PhotoPersonNameDialog(onDismiss: () -> Unit, onDone: suspend (Strin
             TextButton(
                 enabled = name != null && !saving,
                 modifier = Modifier.testTag("atlas-details-name-done"),
-                onClick = { save() }
+                onClick = {
+                    val chosen = name ?: return@TextButton
+                    saving = true
+                    failed = false
+                    scope.launch {
+                        if (!onDone(chosen)) { saving = false; failed = true }
+                    }
+                }
             ) { Text("Done") }
         }
     )

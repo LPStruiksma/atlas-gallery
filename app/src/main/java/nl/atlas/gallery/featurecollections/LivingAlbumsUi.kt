@@ -72,7 +72,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuredesign.AtlasSpace
-import nl.atlas.gallery.featuredesign.rememberNameFieldText
 import nl.atlas.gallery.featurealbums.albumDisplayName
 import nl.atlas.gallery.featuresearch.SearchMediaKind
 import nl.atlas.gallery.featuresearch.SearchPeopleModeSwitch
@@ -170,10 +169,8 @@ fun NewAlbumSheetContent(
                 modifier = Modifier.semantics { heading() })
             val focus = remember { androidx.compose.ui.focus.FocusRequester() }
             if (autoFocus) androidx.compose.runtime.LaunchedEffect(Unit) { focus.requestFocus() }
-            // #1647: a name suggested from a search opens selected, so typing replaces it.
-            val field = rememberNameFieldText(typed)
             OutlinedTextField(
-                value = field.value, onValueChange = { next -> field.edit(next) { typed = it } }, singleLine = true,
+                value = typed, onValueChange = { typed = it }, singleLine = true,
                 placeholder = { Text("New album") },
                 isError = check is AlbumNameCheck.Problem,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences,

@@ -36,6 +36,16 @@ class MotionPhotoLookupTest {
         assertEquals(listOf(0L, 999_760L, 0L, 999_760L), reads)
     }
 
+    /** The same address, another file: an app that opens its photos here gives no date with them. */
+    @Test fun answerWithoutADateOfChangeIsNotKept() = runBlocking {
+        val clip = MotionPhotoDetectionResult.Found(MotionVideoRange(100, 50))
+        var now: MotionPhotoDetectionResult = MotionPhotoDetectionResult.NotFound
+        val lookup = MotionPhotoLookup { now }
+        assertEquals(MotionPhotoDetectionResult.NotFound, lookup.lookup(uri, null, 0))
+        now = clip
+        assertEquals(clip, lookup.lookup(uri, null, 0))
+    }
+
     @Test fun hitRefreshesLeastRecentlyUsedOrder() = runBlocking {
         var opens = 0
         val lookup = MotionPhotoLookup(capacity = 2) {
@@ -107,6 +117,35 @@ class MotionPhotoLookupTest {
             release.countDown()
         }
         assertEquals(MotionPhotoDetectionResult.NotFound, slow.await())
+    }
+
+    @Test fun aFileThatDoesNotOpenHoldsUpNoOtherAndIsReadOnce() = runBlocking {
+        val clip = MotionPhotoDetectionResult.Found(MotionVideoRange(100, 50))
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val opened = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val lookup = MotionPhotoLookup {
+            opened += it
+            if (it == "cloud") {
+                started.countDown()
+                check(release.await(30, TimeUnit.SECONDS)) { "the slow read was never released" }
+            }
+            clip
+        }
+        val slow = async { lookup.lookup("cloud", "a", 1) }
+        try {
+            while (started.count > 0) delay(1)
+            // Swiped away and back: it waits for the read that is under way.
+            val again = async { lookup.lookup("cloud", "a", 1) }
+            assertEquals("another photo", clip, withTimeout(10_000) { lookup.lookup(uri, "b", 1) })
+            assertTrue(slow.isActive && again.isActive)
+            release.countDown()
+            assertEquals(clip, slow.await())
+            assertSame(clip, again.await())
+        } finally {
+            release.countDown()
+        }
+        assertEquals(listOf("cloud", uri), opened)
     }
 
     /** An app that rewrites a photo keeps the XMP and drops the clip: there is nothing to play. */

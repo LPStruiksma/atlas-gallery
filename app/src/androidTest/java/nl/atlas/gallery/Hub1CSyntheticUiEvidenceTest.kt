@@ -21,7 +21,6 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -237,10 +236,9 @@ class Hub1CSyntheticUiEvidenceTest {
 
     @Test fun largeTextKeepsMixedChoicesAccessible() {
         val asked = question()
-        var fontScale by mutableStateOf(1.3f)
         compose.setContent {
             val baseDensity = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale)) {
+            CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, 1.3f)) {
                 AtlasEvidenceHarness(edgeToEdge = true) {
                     SamePersonQueueScreen(
                         item = asked, open = 1, loaded = true, skippedSome = false,
@@ -263,20 +261,6 @@ class Hub1CSyntheticUiEvidenceTest {
             compose.onNodeWithTag(tag).assertIsDisplayed().assertHasClickAction()
         }
         saveUiEvidence("hub1c-large-text-130.png")
-
-        // BRAND-V05 (#789): at 200% the faces scroll and the answers stay put.
-        fontScale = 2f
-        compose.waitForIdle()
-        for (tag in listOf("atlas-same-queue-no", "atlas-same-queue-skip",
-            "atlas-same-queue-yes")) {
-            compose.onNodeWithTag(tag).assertIsDisplayed().assertHasClickAction()
-        }
-        saveUiEvidence("hub1c-large-text-200.png")
-        for (tag in listOf("atlas-same-queue-subject-mixed",
-            "atlas-same-queue-other-mixed")) {
-            compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
-                .assertHasClickAction().assertHeightIsAtLeast(48.dp)
-        }
     }
 
     @androidx.compose.runtime.Composable
