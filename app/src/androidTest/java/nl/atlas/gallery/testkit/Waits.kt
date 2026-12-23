@@ -27,14 +27,16 @@ fun ComposeTestRule.awaitThat(
     label: String, timeoutMs: Long = 15_000L, condition: () -> Boolean
 ) {
     // Compose's own captureToImage() throws the same exception when the window
-    // draws no frame within 2 s. Inside a poll that is "not yet" (#2259).
-    var slowPoll: ComposeTimeoutException? = null
+    // draws no frame within 2 s, and an AssertionError when Android does not
+    // hand over the drawn pixels within 1 s. Inside a poll both are "not yet" (#2259).
+    var slowPoll: Throwable? = null
     var slowPolls = 0
     try {
         waitUntil(timeoutMs) {
             try {
                 condition()
-            } catch (inner: ComposeTimeoutException) {
+            } catch (inner: Throwable) {
+                if (!inner.isSlowCapture()) throw inner
                 slowPoll = inner
                 slowPolls++
                 false
@@ -47,6 +49,9 @@ fun ComposeTestRule.awaitThat(
             "$label$polls; on screen: ${screenDump(label)}; device: ${describeDevice()}", timeout)
     }
 }
+
+private fun Throwable.isSlowCapture(): Boolean = this is ComposeTimeoutException ||
+    this is AssertionError && message.orEmpty().startsWith("Failed waiting for PixelCopy")
 
 /** Whether a node matching [matcher] is in the tree right now. For use inside [awaitThat]. */
 fun ComposeTestRule.exists(matcher: SemanticsMatcher, useUnmergedTree: Boolean = false): Boolean =
