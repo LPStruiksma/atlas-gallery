@@ -39,7 +39,7 @@ This map gives each component its owning unit for each part. A component without
 | People groups | PEOPLE-GROUPS [#1756](https://github.com/LPStruiksma/atlas-gallery/issues/1756) | #1756 (amended from "Quiet gallery" to Editorial) |
 | Stories and trip route | n/a | BRAND-V08 [#792](https://github.com/LPStruiksma/atlas-gallery/issues/792), hold; TRIP-ROUTE #1786, done on C |
 | Clean up (copies, similar, largest, keep or delete, Photo DNA) | ONE-7 [#1222](https://github.com/LPStruiksma/atlas-gallery/issues/1222), hold | ONE-7 #1222 (amended); BRAND-V06 #790, Lapis done |
-| Search bar | BRAND-L7 [#660](https://github.com/LPStruiksma/atlas-gallery/issues/660), PR #1154 waits for a MainActivity slot | BRAND-L7 #660 (Editorial, per its 12-13 note) |
+| Search bar | BRAND-L7 [#660](https://github.com/LPStruiksma/atlas-gallery/issues/660), PR #1154: the header's search pill, opened above the slab by the sphere | BRAND-L7 #660 (Editorial, per its 12-13 note) |
 | Search filters and results | ONE-11 [#1228](https://github.com/LPStruiksma/atlas-gallery/issues/1228), hold; FIND-COMBO-2 #1919 | ONE-11 #1228 (amended); BRAND-V13 [#799](https://github.com/LPStruiksma/atlas-gallery/issues/799), hold |
 | Viewer chrome, four actions, More | ONE-8 [#1224](https://github.com/LPStruiksma/atlas-gallery/issues/1224), hold | ONE-8 #1224 (amended: Editorial details sheet replaces the lapis slab) |
 | Viewer details sheet | BRAND-V02 #786, done; #1813, done | ONE-8 #1224 (Editorial sheet type and paper) |
@@ -54,6 +54,6 @@ This map gives each component its owning unit for each part. A component without
 
 1. **ONE-2 #1210 shared parts.** ONE-3, 4, 5, 6, 7, 9, 10, 11 and 12 all wait on it. Phase A is on main. Phase B needs `MainActivity.kt`, and 36 open PRs mention that file. ONE-2 now has priority:max. The coordinator assigns the MainActivity slot (12-13 order: #1872, then #2025 APP-SIZE, then ready-first among #2023, #1877, #2024 and ONE-2, with ONE-2 first once its PR is CLEAN).
 2. **ONE-1 #1208 wording.** ONE-4, 6, 11 and 12 wait on it. Its first draft, #1394, is held behind #1154.
-3. **The MainActivity single-writer rule.** BRAND-L7 #1154 and EDITORIAL-1 (if it needs the host) queue behind ONE-2.
+3. **The MainActivity single-writer rule.** EDITORIAL-1 (if it needs the host) queues behind ONE-2.
 
 EDITORIAL-0 touches only `featuredesign/**`, so it can land now and changes the look of every screen that uses the shared header and tokens.

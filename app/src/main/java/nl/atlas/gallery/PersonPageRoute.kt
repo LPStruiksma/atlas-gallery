@@ -15,7 +15,9 @@ import nl.atlas.gallery.featureorganization.SelectionResultMessages
 import nl.atlas.gallery.featureorganization.SelectionResultSnackbarHost
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -46,7 +48,6 @@ import nl.atlas.gallery.featurepeopleui.NativePersonAlbum
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState
 import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
-import nl.atlas.gallery.featurepeopleui.PeopleListPlaces
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepeopleui.PersonNaming
 import nl.atlas.gallery.featurepeopleui.PersonPageTarget
@@ -59,7 +60,6 @@ import nl.atlas.gallery.featurepeopleui.nameSuggestions
 import nl.atlas.gallery.featurepeopleui.peopleAlbumsForGrant
 import nl.atlas.gallery.featurepeopleui.personNaming
 import nl.atlas.gallery.featurepeopleui.personPageFacts
-import nl.atlas.gallery.featurepeopleui.rememberPeopleListPlaces
 import nl.atlas.gallery.featurepeopleui.removeAction
 import nl.atlas.gallery.featurepeopleui.samePersonAnswer
 import nl.atlas.gallery.featurepeopleui.samePersonQuestion
@@ -72,7 +72,9 @@ import nl.atlas.gallery.featuresearch.currentScopedMediaSearchOrNull
 import nl.atlas.gallery.featuresearch.scopedMediaMatches
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
 import nl.atlas.gallery.featuresearch.ScopedFacetPanel
+import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featurecollections.LivingRulePerson
+import nl.atlas.gallery.featuresearch.describedSearch
 import nl.atlas.gallery.featuresearch.hasScopedChips
 import nl.atlas.gallery.featuresearch.rememberScopedFacetSuggestions
 import nl.atlas.gallery.featuresearch.withSuggestion
@@ -724,17 +726,22 @@ internal fun NativePersonAlbumRoute(
         onChangePortrait = if (request.person != null && !facts?.faces.isNullOrEmpty())
             ({ choosingCover = true }) else null,
         searchAction = {
+            val pageName = facts?.name ?: request.name.takeIf { request.person != null } ?: "This person"
             AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                 historyScope = SearchHistoryScope.PERSON,
+                barNoMatchText = if (visibleMedia?.isEmpty() == true) "No pictures match ${describedSearch(searchText)}" else null,
+                chipsActive = searchFacets.hasScopedChips(),
                 onScopeChange = { next ->
                     if (next == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                 },
                 onClosed = { searchFacets = LocalSearchFacets() },
+                scopeChip = rememberOverviewScopeChip(pageName, media?.items?.firstOrNull()),
                 suggestionsTool = {
                     ScopedFacetPanel(searchFacets, facetPeople, facetSuggestions,
                         onFacetsChange = { searchFacets = it },
                         onPick = { searchFacets = searchFacets.withSuggestion(it); searchText = "" },
                         typed = searchText, onTypedChange = { searchText = it },
+                        scopeLabel = pageName, preview = SearchPicture,
                         // A named person's page: the person joins the rule, as the page holds only their photos.
                         onSaveAsLivingAlbum = request.person?.let { person ->
                             onSaveAsLivingAlbum?.let { open ->
@@ -841,8 +848,9 @@ internal fun HiddenPeopleRoute(
     onOpen: (NativePersonAlbumRequest) -> Unit,
     onSearchWholeLibrary: (() -> Unit)? = null,
     onOpenNeedsSplitting: (() -> Unit)? = null,
-    /** #1646: kept by the host while a person page covers this list. */
-    places: PeopleListPlaces = rememberPeopleListPlaces()
+    /** #1646: the scroll place and the search, kept by the host while a person page covers this list. */
+    listState: LazyListState = rememberLazyListState(),
+    search: ScopedSearchState? = null
 ) {
     val version by host.changes.collectAsState()
     val state = rememberReviewState(host, version, people)
@@ -862,7 +870,8 @@ internal fun HiddenPeopleRoute(
     }
     HiddenPeopleScreen(
         people = hidden,
-        places = places,
+        listState = listState,
+        search = search,
         portrait = { album ->
             PersonFaceImage(host, authorized?.permissionEpoch,
                 hiddenPortraitFace(album.observations, hiddenCovers[album.person]))

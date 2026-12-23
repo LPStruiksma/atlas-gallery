@@ -3,6 +3,7 @@ package nl.atlas.gallery
 import java.time.LocalDate
 import java.time.ZoneOffset
 import nl.atlas.gallery.featureinsights.computeLibraryInsights
+import nl.atlas.gallery.featurepeopleui.FaceDiscoveryPhase
 import nl.atlas.gallery.featurepeopleui.FaceDiscoveryUiState
 import nl.atlas.gallery.featurepeopleui.PeopleActionAvailability
 import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
@@ -11,6 +12,7 @@ import nl.atlas.gallery.featurepeopleui.PeopleHomeGroup
 import nl.atlas.gallery.featurepeopleui.peopleHomeAlbumsForGrant
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepersistence.HiddenMedia
+import nl.atlas.gallery.featuresearch.NamedRoster
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -109,6 +111,22 @@ class HiddenSurfacesTest {
         assertNull(fresh.gatedForHidden(null).people)
         // A status built before the host ever received a generation is stale too.
         assertNull(status(null, home).gatedForHidden(g1).people)
+    }
+
+    /** #1920: the gate takes the names away for a moment; search must not read that as "nobody is named". */
+    @Test fun gatedPeopleAreAWaitForSearchAndNotAnEmptyRoster() {
+        val generation = Any()
+        val served = status(generation, home)
+        assertEquals(NamedRoster.COMPLETE, namedRoster(served.gatedForHidden(generation)))
+        assertEquals(NamedRoster.PENDING, namedRoster(served.gatedForHidden(Any())))
+        assertEquals("a recreated Activity's first frame", NamedRoster.PENDING, namedRoster(null))
+        assertEquals("names of another publication", NamedRoster.PENDING, namedRoster(status(generation,
+            PeopleHomeSummary("earlier", "gen", emptyMap(), emptyList()))))
+        fun without(phase: FaceDiscoveryPhase) = namedRoster(PeopleDiscoveryStatus(
+            FaceDiscoveryUiState(phase), "epoch", PeopleActionAvailability()))
+        assertEquals("People is off: nobody is named", NamedRoster.COMPLETE, without(FaceDiscoveryPhase.READY))
+        assertEquals("a stopped scan names nobody, and nobody is gone", NamedRoster.UNREADABLE,
+            without(FaceDiscoveryPhase.FAILED))
     }
 
     @Test fun delayedCatalogueWithSamePersistedHiddenSetCannotReusePeopleHomeOrSuggestions() {
