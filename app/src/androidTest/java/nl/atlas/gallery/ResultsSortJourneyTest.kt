@@ -21,7 +21,6 @@ import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertContentDescriptionEquals
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -70,8 +69,10 @@ import nl.atlas.gallery.featurevisual.store.VisualMedia
 import nl.atlas.gallery.featurevisual.store.VisualVectorCursor
 import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.captureWhole
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
+import nl.atlas.gallery.testkit.visibilityProblem
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -316,10 +317,10 @@ abstract class ResultsSortLooks(private val dark: Boolean, fontScale: Float) {
                 val inView = compose.onAllNodes(SemanticsMatcher("a tile of $screen") { node ->
                     tile.matches(node.config.getOrElseNullable(SemanticsProperties.TestTag) { null }.orEmpty())
                 }, useUnmergedTree = true).fetchSemanticsNodes(atLeastOneRootRequired = false)
-                    .filter { it.boundsInRoot.height >= it.size.height - 1f } // not cut off by the edge
+                    .filter { it.visibilityProblem() == null } // the last row may be cut off
                     .sortedWith(compareBy({ it.positionInRoot.y }, { it.positionInRoot.x }))
                 if (inView.size < 2) return@awaitThat false
-                val pixels = compose.onRoot().captureToImage().asAndroidBitmap()
+                val pixels = compose.onRoot().captureWhole().asAndroidBitmap()
                 drawn = inView.map { node ->
                     val at = node.boundsInRoot
                     val shown = pixels.getPixel(at.center.x.toInt(), (at.top + at.height / 10f).toInt())
