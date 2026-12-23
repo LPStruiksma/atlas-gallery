@@ -181,8 +181,9 @@ class ViewerImageArrivalEvidenceTest {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         val shots = mutableListOf<Frame>()
         val start = SystemClock.uptimeMillis()
-        // Phases: the page's still poster (before the player mounts), the
-        // player's first-frame poster (V0-V3, tag below), then live (V4).
+        // Phases: the window before the viewer has drawn, the page's still
+        // poster (before the player mounts), the player's first-frame poster
+        // (V0-V3, tag below), then live (V4).
         var posterSeenAt = -1L
         var posterGoneAt = -1L
         // Compose's clock only moves when the test moves it: one frame per shot,
@@ -198,13 +199,17 @@ class ViewerImageArrivalEvidenceTest {
             val posterNode = rule.onAllNodes(posterMatcher, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
             if (posterNode && posterSeenAt < 0) posterSeenAt = ms
             if (!posterNode && posterSeenAt >= 0 && posterGoneAt < 0) posterGoneAt = ms
+            val bounds = photoBounds(copy)
             val phase = when {
+                // #2270: the first shot can still be the host window's white ground, lit over
+                // its whole height (a poster has black above and below it). Read as the poster
+                // it set the brightness no real poster could reach.
+                posterSeenAt < 0 && bounds != null && bounds.height() >= copy.height - 1 -> "launch"
                 posterSeenAt < 0 -> "still"
                 posterGoneAt < 0 -> "player-poster"
                 else -> "live"
             }
             if (phase == "player-poster" && formats.size == 1) formats += "mount=${windowFormat()}"
-            val bounds = photoBounds(copy)
             val lum = centreLum(copy)
             // #2037: the hosted emulator's display capture cannot read the
             // video decoder's buffers ("Failed to find ColorBuffer" on every
@@ -228,7 +233,7 @@ class ViewerImageArrivalEvidenceTest {
         // From the first frame showing the poster (a cold poster decode first
         // shows only the play icon on black, which is not this unit's arrival).
         val posterLum = shots.filter { it.arrival == "still" }.maxOfOrNull { it.lum } ?: 0.0
-        val lit = shots.dropWhile { it.bounds == null || it.lum < posterLum * 0.6 }
+        val lit = shots.dropWhile { it.arrival == "launch" || it.bounds == null || it.lum < posterLum * 0.6 }
         assertTrue("video: the poster never showed", lit.isNotEmpty())
         Log.i("ATLAS_FLOW6", "video: player poster from +$posterSeenAt ms, removed at +$posterGoneAt ms; " +
             "window format ${formats.joinToString()}; per shot ms/phase/bounds/lum/screen-black: " +

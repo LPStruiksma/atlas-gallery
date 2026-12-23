@@ -422,6 +422,7 @@ class AcceptanceDailyJourneyTest {
                 pictures()
                 scrollDown()
                 val mark = checkNotNull(firstTile())
+                val before = tileTops()
                 val library = ids("%ATLAS-Journey-%")
                 val visible = tiles().filter { it in library }
                 check(visible.isNotEmpty()) { "No synthetic journey tiles in ${tiles()}" }
@@ -431,7 +432,14 @@ class AcceptanceDailyJourneyTest {
                 back()
                 compose.awaitThat("Pictures after Back") { compose.exists(gridMatcher) && tiles().isNotEmpty() }
                 compose.awaitWindowSettled()
-                check(firstTile() == mark) { "First tile was $mark before the insert, now ${firstTile()}" }
+                // The new photo moves every later tile one place along its row, so the photo
+                // that was first may sit one column further: its height is what must not change.
+                val after = tileTops()
+                val top = checkNotNull(before[mark])
+                check(after[mark]?.let { kotlin.math.abs(it - top) <= 2 } == true) {
+                    "Photo $mark was first at height $top before the insert, now ${after[mark]}; " +
+                        "before=$before after=$after"
+                }
             }
             step(9, "Favourite a photo without changing the person's photo count") {
                 pictures()
@@ -762,6 +770,13 @@ class AcceptanceDailyJourneyTest {
         .mapNotNull { tileId(it.config[SemanticsProperties.TestTag]) }.distinct()
 
     private fun firstTile(): Long? = tiles().firstOrNull()
+
+    /** Tops of the visible media tiles in px (unclipped), by photo id, in reading order. */
+    private fun tileTops(): Map<Long, Int> = compose.onAllNodes(SemanticsMatcher("a media tile") {
+        tileId(it.config.getOrNull(SemanticsProperties.TestTag).orEmpty()) != null
+    }, useUnmergedTree = true).fetchSemanticsNodes(atLeastOneRootRequired = false)
+        .sortedWith(compareBy({ it.positionInRoot.y }, { it.positionInRoot.x }))
+        .associate { checkNotNull(tileId(it.config[SemanticsProperties.TestTag])) to it.positionInRoot.y.toInt() }
 
     private fun viewerIndex(): Int = compose.onNodeWithTag("atlas-photo-counter")
         .fetchSemanticsNode().config[SemanticsProperties.Text]
