@@ -253,6 +253,8 @@ Owner words (Lukas, 2026-11-22 16:49Z): "maybe we can do the testing in such a w
 
 **How to use it.** Wait for the CLEAN receipt, then merge `main` in once, right before the merge. The merge check takes the result only while that `main` is still the newest, and only from the head directly below: a second merge of `main` on top runs the suite again.
 
+**Old branches stop with `NO TESTS RAN`.** `build` checks out the pull request head, but each step it runs comes from the workflow on `main`. When `main` adds a test script to `build` (#2272 added `scripts/test_ci_emulator_main_merge.py` on 2026-12-23), a branch that does not contain that `main` lacks the file. `unittest discover` then finds nothing, prints `NO TESTS RAN`, and the job ends with `Process completed with exit code 5`. That says nothing about the pull request. The cure is a normal merge of live `main` in the same push. So when you push to an open pull request, merge `main` first if the branch is behind. Example: #2261, [job](https://github.com/LPStruiksma/atlas-gallery/actions/runs/51237308320/job/158264978979). A named error for this case is planned (see the unit linked in #2271).
+
 ## Reliability audit follow-up (#437)
 
 Of the cases below, only the four-column fling remains in the [known-flake register](https://github.com/LPStruiksma/autodev/blob/main/docs/agents/known-flakes.json) at this review. The historical cases help distinguish failures that look alike in a shard summary. This review uses the linked issue reports and their original runs.
