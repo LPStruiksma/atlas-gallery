@@ -328,6 +328,9 @@ internal class SyntheticHeaderFixtures(
         sizes.forEachIndexed { i, (width, height) ->
             val step = i + 1
             val taken = takenOf(step, now)
+            // PROBE: photos 1-2 in one clock second, 3 and later in the next (#2084).
+            if (sizes.size <= 12 && (step == 1 || step == 3))
+                Thread.sleep(1_030L - System.currentTimeMillis() % 1_000L)
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, nameOf(step, taken))
                 put(MediaStore.Images.Media.MIME_TYPE, "image/png")

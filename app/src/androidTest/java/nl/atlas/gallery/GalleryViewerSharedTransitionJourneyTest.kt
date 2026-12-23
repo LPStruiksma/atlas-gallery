@@ -45,7 +45,10 @@ class SharedPhotoLightJourneyTest : SharedPhotoJourneyTest(dark = false)
 @RunWith(AndroidJUnit4::class)
 class SharedPhotoDarkJourneyTest : SharedPhotoJourneyTest(dark = true)
 
-abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
+@RunWith(AndroidJUnit4::class)
+class SharedPhotoUndatedProbeTest : SharedPhotoJourneyTest(dark = false, undated = true)
+
+abstract class SharedPhotoJourneyTest(private val dark: Boolean, private val undated: Boolean = false) {
     private val compose = createAndroidComposeRule<MainActivity>()
     private val mixedSizes = listOf(
         240 to 160, 160 to 240, 180 to 180, 320 to 100, 100 to 320, 240 to 180)
@@ -78,7 +81,8 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
             // made order, on one day (yesterday noon, never across midnight).
             val noon = java.time.LocalDate.now().minusDays(1).atTime(12, 0)
                 .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-            datedSort(SyntheticHeaderFixtures(
+            if (undated) datedSort(SyntheticHeaderFixtures(sizes = mixedSizes).apply(base, description))
+            else datedSort(SyntheticHeaderFixtures(
                 sizes = mixedSizes,
                 takenOf = { step, _ -> noon - step * 1_000L },
                 nameOf = { step, taken -> datedFixtureName("F3", step, taken) }
@@ -516,7 +520,7 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
             val tag = node.config.getOrNull(SemanticsProperties.TestTag).orEmpty()
             tag.startsWith("atlas-ratio-media-") && tag.endsWith("-photo") &&
                 node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
-                    .any { "_F3-" in it } &&
+                    .any { "_F3-" in it || it.startsWith("IMG_HEADER_FIXTURE_") } &&
                 node.boundsInRoot.width > 0f && node.boundsInRoot.height > 0f &&
                 kotlin.math.abs(node.boundsInRoot.width / node.boundsInRoot.height - 1f) > .15f
         }
