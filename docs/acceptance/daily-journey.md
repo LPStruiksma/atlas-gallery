@@ -56,3 +56,39 @@ The second test in `AcceptanceDailyJourneyTest` runs these nine steps on the rea
 | 9 | Favourite a photo on a person page | The person's photo count stays the same. |
 
 The emulator writes `acceptance-m1-journey.jsonl` in the same format as the daily report. Look for the nine lines and `journey: atlas-m1 passed N/9` in the shard's `ATLAS_DIAG` log. The screenshot pull script collects only the daily JSONL by name. M1 adds no required renders or pass threshold.
+
+## M2: Search and sort on every screen
+
+`AcceptanceM2JourneyTest` ([#2283](https://github.com/LPStruiksma/atlas-gallery/issues/2283)) runs these ten steps on the real app, over the same synthetic library and with the same runner and report. It records every result and continues after failures. Every step starts from Pictures and sets up its own photos, search and person, so a step fails only for its own reason. A step whose unit is not merged yet fails with the raw error.
+
+| # | What the person does | Observable success |
+|---|---|---|
+| 1 | Open Search and type a folder name | The field is in the lower third of the screen, and only photos from that folder are shown. |
+| 2 | Add a filter, open a result and press Back | The field, the words, the filter and the same photos are still on screen. |
+| 3 | Sort the results oldest first | The oldest photo of the folder is first. |
+| 4 | Select two results and favourite them | Both photos are favourites, for Android and in Atlas. |
+| 5 | Add a photo to the library while the results are open | The words, the filter, the order and the photos on screen stay. |
+| 6 | Search with a date chip on an album page | Only the album's own photo of that day is shown, although another album has one too. |
+| 7 | Describe a scene on a person's page | All results are photos of that person. |
+| 8 | Open the Favourites album, then the Favourites filter in Search | Both show exactly the photos with a heart. |
+| 9 | Choose a sort order in Trash | Trash opens with Days left; by size the largest photo is first, and the other direction turns the order around. |
+| 10 | Search with a face from a photo on an album page | The results are that album's photos of the person and name the album; Back leads to the album. |
+
+The emulator writes `acceptance-m2-journey.jsonl` in the same format. Look for the ten lines and `journey: atlas-m2 passed N/10` in the shard's `ATLAS_DIAG` log. M2 adds no required renders or pass threshold.
+
+## M3: Video and motion photos
+
+`AcceptanceM3JourneyTest` ([#2284](https://github.com/LPStruiksma/atlas-gallery/issues/2284)) runs these eight steps in the same way. The videos and the motion photo are made by the test: clips that are plain red and then plain blue, and plain green photos, so the colour on screen tells which one is shown. Position and speed are read from the viewer's own player.
+
+| # | What the person does | Observable success |
+|---|---|---|
+| 1 | Open a video | It plays and its position moves on. |
+| 2 | Hold the picture, then let go | It plays at twice the speed, and afterwards at the speed it had. |
+| 3 | Double-tap the right side, then the left side | The video stays paused, and its position moves ten seconds on, then ten seconds back. |
+| 4 | Choose 2x under More, pause and play | The video still plays at twice the speed. |
+| 5 | Save the current frame | A new photo is in Pictures and the video file is unchanged. |
+| 6 | Look for a motion photo | Its mark is on the tile in the grid and in the viewer. |
+| 7 | Hold the motion photo, then let go | Its clip plays from red to blue under the finger, and the photo is back afterwards. |
+| 8 | Pull the details up on a photo and on a video, then press Back | At least half of the picture stays visible above the details, and Back closes only the details: the same photo or video is still open. |
+
+The emulator writes `acceptance-m3-journey.jsonl` in the same format. Look for the eight lines and `journey: atlas-m3 passed N/8` in the shard's `ATLAS_DIAG` log. In M2 and M3 the `reason` of a failed step is its whole stack trace, so the log shows a long line in pieces. M3 adds no required renders or pass threshold.
