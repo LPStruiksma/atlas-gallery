@@ -1,0 +1,5 @@
+1 nl.atlas.gallery.PerformanceHooksJourneyTest
+1 nl.atlas.gallery.PersonPageSelectionJourneyTest
+1 nl.atlas.gallery.NavBackHistoryJourneyTest#wholeLibraryFromACollectionsAlbumComesBackToThatAlbum
+1 nl.atlas.gallery.DetailsPersonBackLightJourneyTest
+1 nl.atlas.gallery.ViewerDetailsFolderDark200JourneyTest#openDayAndAlbumFromDetailsThenBackReturnsToThePhoto
