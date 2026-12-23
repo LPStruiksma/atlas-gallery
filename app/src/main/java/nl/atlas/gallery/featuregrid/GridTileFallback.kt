@@ -32,8 +32,8 @@ internal fun gridLevelPreviewPixels(bounds: GridViewportGeometry, preferredPixel
 /**
  * The best memory-cached bitmap of [media] among [candidatePixels], then its
  * micro thumbnail. Memory lookups only: never decodes, never touches disk, so
- * it is safe on every frame of a gesture. The keys carry the publication
- * epoch, so a revoked or republished catalogue never reuses a bitmap.
+ * it is safe on every frame of a gesture. The keys carry the grant generation
+ * ([nl.atlas.gallery.DecodedImageFence]), so access that shrank never reuses a bitmap.
  */
 internal fun cachedGridTileBitmap(
     context: Context, media: MediaRecord, publicationEpoch: Long, candidatePixels: IntArray

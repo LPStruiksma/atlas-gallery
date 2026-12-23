@@ -131,3 +131,23 @@ Note: `GridThumbnailFlingBenchmarkTest` is the opt-in 20k-photo placeholder benc
 **Read with care.** The two arms ran on different hosts: composing a tile, which did not change, also came out 18 to 34% cheaper after, so part of every gain is a faster host. Against that yardstick, preparing photos went from 1.2 to 0.4 times the tile cost at 4 columns and from 1.4 to 0.4 at 7. Total frame time and the FrameMetrics janky share (92 to 100% in both arms) are set by software rendering; more than half of the stack samples in long frames wait for it. Blocking GC was zero in 14 of 16 runs in each arm. Texture upload (FrameMetrics sync) had a p95 of 1.98 to 5.09 ms per run. The fixture shows almost no date headers (64 composed in all 32 runs), so their cost is not judged here.
 
 **Not explained here:** which part filled the owner's 117 ms p99 frame. The speed test now also lists "Grid scroll: preparing photos ahead per scroll", so the next run on the phone can say. Targets there stay at most 5% janky and p99 at most 33 ms.
+
+## PERF-KEY-1 (#1209): pictures read again after a library change
+
+Every key of a decoded picture carried the catalogue's publication counter, so each publication made the app read and decode all of them again. The key now carries the media grant's generation (`featuremedia/DecodedImageFence.kt`), which a library change does not move.
+
+JVM, `DecodedImageFenceTest`: a library of 2,000 invented photos, 62 pictures in memory (60 grid tiles of four columns, and one opened photo at 800 and 2400 px), real Coil requests and memory cache.
+
+| Pictures read again | Before | After |
+|---|---:|---:|
+| Refresh that changed nothing (also every cold start) | 62 of 62 | 0 |
+| One photo added | 62 of 62 | 3 (the new tile, and the two sizes of the photo now opened) |
+| One photo edited | all (same rule, not run) | 1 |
+| Access shrank, was lost, or hand-picked photos were published again | all (same rule, not run) | 62 of 62, by design |
+
+Emulator, the real Pictures screen of 24 drawn photos, one photo added (`LibraryChangeKeepsPicturesJourneyTest`, API 35):
+
+| | Before | After |
+|---|---|---|
+| Unchanged photos read again | yes, the test fails ([run 51231179596](https://github.com/LPStruiksma/atlas-gallery/actions/runs/51231179596)) | 0 on four of four emulators ([run 51231176623](https://github.com/LPStruiksma/atlas-gallery/actions/runs/51231176623)) |
+| Picture memory, before and after the change (`ATLAS_PINCH`) | 22.2 MB → 44.8 MB: every picture decoded a second time | 22.2 MB → 23.1 MB: the new photo at two sizes |

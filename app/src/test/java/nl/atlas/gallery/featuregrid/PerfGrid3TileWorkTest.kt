@@ -85,7 +85,7 @@ class PerfGrid3TileWorkTest {
 
     @Test fun gridTileMicroMemoryKeyMatchesMicroThumbnailMemoryKeyExactly() {
         val valid = syntheticPhoto(101)
-        val sharpKey = valid.presentationCacheKeyOrNull(requestedPixels = 400, catalogueEpoch = 7L)
+        val sharpKey = valid.presentationCacheKeyOrNull(requestedPixels = 400, grantGeneration = 7L)
         assertNotNull(sharpKey)
         assertEquals(
             microThumbnailMemoryKey(valid, 7L),
