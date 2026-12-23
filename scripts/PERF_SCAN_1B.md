@@ -51,6 +51,10 @@ waited for the provider, `provider_ms` the provider's own time (pages are fetche
 while the previous one is processed), `cursor_processing_ms` the time spent turning
 rows into records, each again with a `video_` prefix for the videos.
 
+Compare builds on the three `event=measure` times only. Before #1547 the provider ran
+its sorted query again while the rows were read, so that build's
+`cursor_processing_ms` also holds provider time.
+
 ## Running it
 
 Dispatch `perf-scan-1b.yml` on ref `main` with `candidate_sha=<full commit SHA>`, or

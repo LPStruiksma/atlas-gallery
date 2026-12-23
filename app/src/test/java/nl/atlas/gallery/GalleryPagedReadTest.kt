@@ -50,6 +50,8 @@ class GalleryPagedReadTest {
         var ignoreLimit = false
         var denyVideo = false
         var failAfterPages = Int.MAX_VALUE
+        /** Runs once, after the first page was read: another app changing MediaStore mid-scan. */
+        var afterFirstPage: (() -> Unit)? = null
 
         override fun onCreate(): Boolean {
             db.execSQL("CREATE TABLE files(_id INTEGER PRIMARY KEY, video INTEGER, _display_name TEXT, " +
@@ -66,6 +68,7 @@ class GalleryPagedReadTest {
             if (video && denyVideo) throw SecurityException("no video grant")
             val args = queryArgs ?: Bundle()
             queries += args
+            if (queries.size == 2) afterFirstPage?.also { afterFirstPage = null }?.invoke()
             if (queries.size > failAfterPages) throw IllegalStateException("provider died")
             val selection = args.getString(ContentResolver.QUERY_ARG_SQL_SELECTION)
             var order = args.getString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER)
@@ -186,6 +189,48 @@ class GalleryPagedReadTest {
         val failure = assertThrows(IllegalStateException::class.java) { GalleryRepository(app).load() }
         assertEquals("provider died", failure.message)
         assertTrue(provider.opened.all { it.isClosed })
+    }
+
+    @Test fun photosAddedAndDeletedBetweenPagesAreNeverPublishedAsOneState() {
+        fun changeAfterFirstPage() {
+            provider.queries.clear()
+            provider.afterFirstPage = {
+                // One of the first page goes, one that sorts into the first page's dates arrives.
+                val gone = singleCursorIds().min()
+                provider.db.execSQL("DELETE FROM files WHERE _id = $gone")
+                provider.generation++
+                provider.db.execSQL("INSERT INTO files(_id, video, _display_name, relative_path, date_added, " +
+                    "volume_name, generation_added, generation_modified) SELECT MAX(_id) + 1, 0, 'new.jpg', 'DCIM/', " +
+                    "1800000000, '$volume', ${provider.generation}, ${provider.generation} FROM files")
+            }
+        }
+        seed(images = 9_500, videos = 0)
+        val repo = GalleryRepository(app)
+        changeAfterFirstPage()
+        assertThrows("A mixed list is refused", GalleryProviderSnapshotChanged::class.java) { repo.load() }
+
+        // The one caller that takes such a list runs the change read right after it (#676).
+        changeAfterFirstPage()
+        val mixed = repo.loadWithCheckpoint(allowTrailingChanges = true)
+        assertTrue(mixed.trailingChanges)
+        val settled = repo.loadSinceCheckpoint(mixed.items, mixed.checkpoint).items
+        assertEquals(singleCursorIds(), settled.map { it.id })
+        assertEquals(settled.size, settled.distinctBy { it.id }.size)
+    }
+
+    @Test fun aSecondStorageVolumeKeepsItsOwnAddresses() {
+        shadowOf(app.getSystemService(StorageManager::class.java)).addStorageVolume(
+            StorageVolumeBuilder("card", java.io.File(app.cacheDir, "card"), "Card", Process.myUserHandle(),
+                Environment.MEDIA_MOUNTED).setIsPrimary(false).setFsUuid("1234-5678").build())
+        val card = MediaStore.getExternalVolumeNames(app).single { it != volume }
+        seed(images = 9_500, videos = 20)
+        provider.db.execSQL("UPDATE files SET volume_name = '$card' WHERE _id % 3 = 0")
+        val items = GalleryRepository(app).load()
+        assertEquals(singleCursorIds(), items.map { it.id })
+        items.forEach {
+            val home = if (it.id % 3 == 0L) card else volume
+            assertEquals("content://media/$home/${if (it.isVideo) "video" else "images"}/media/${it.id}", it.uri)
+        }
     }
 
     @Test fun aCancelledScanClosesThePageBeingFetched() {
