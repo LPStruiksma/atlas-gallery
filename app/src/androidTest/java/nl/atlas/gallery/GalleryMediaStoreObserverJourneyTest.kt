@@ -19,6 +19,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -104,24 +105,7 @@ class GalleryMediaStoreObserverJourneyTest {
                     publication.observedGrant?.videos == true &&
                     publication.items.count { it.name.startsWith("IMG_HEADER_FIXTURE_") } >= 240
             }
-            // SORT-0 (#176): newest first is Date taken + Newest first. SORT-UI
-            // #1797: the key comes from the dropdown, the direction from the line.
-            compose.tap(hasTestTag("atlas-photos-sort"))
-            compose.awaitThat("Date taken in the sort dropdown", timeoutMs = 10_000L) {
-                compose.exists(hasTestTag("atlas-media-sort-date_created"))
-            }
-            compose.tap(hasTestTag("atlas-media-sort-date_created"))
-            compose.awaitThat("sort dropdown closed", timeoutMs = 10_000L) {
-                !compose.exists(hasTestTag("atlas-photos-sort-menu"))
-            }
-            if (compose.exists(hasTestTag("atlas-photos-sort-direction") and
-                    hasContentDescription("Oldest first", substring = true))) {
-                compose.tap(hasTestTag("atlas-photos-sort-direction"))
-            }
-            compose.awaitThat("order line reads Newest first", timeoutMs = 10_000L) {
-                compose.exists(hasTestTag("atlas-photos-sort-direction") and
-                    hasContentDescription("Newest first", substring = true))
-            }
+            compose.sortNewestTakenFirst()
             compose.onNodeWithTag("atlas-timeline-grid").performScrollToIndex(0)
             compose.waitForIdle()
 
@@ -301,6 +285,27 @@ class GalleryMediaStoreObserverJourneyTest {
     }
 }
 
+private fun ComposeTestRule.sortNewestTakenFirst() {
+    // SORT-0 (#176): newest first is Date taken + Newest first. SORT-UI
+    // #1797: the key comes from the dropdown, the direction from the line.
+    tap(hasTestTag("atlas-photos-sort"))
+    awaitThat("Date taken in the sort dropdown", timeoutMs = 10_000L) {
+        exists(hasTestTag("atlas-media-sort-date_created"))
+    }
+    tap(hasTestTag("atlas-media-sort-date_created"))
+    awaitThat("sort dropdown closed", timeoutMs = 10_000L) {
+        !exists(hasTestTag("atlas-photos-sort-menu"))
+    }
+    if (exists(hasTestTag("atlas-photos-sort-direction") and
+            hasContentDescription("Oldest first", substring = true))) {
+        tap(hasTestTag("atlas-photos-sort-direction"))
+    }
+    awaitThat("order line reads Newest first", timeoutMs = 10_000L) {
+        exists(hasTestTag("atlas-photos-sort-direction") and
+            hasContentDescription("Newest first", substring = true))
+    }
+}
+
 /** A tiny invented PNG. Timing starts AFTER IS_PENDING becomes visible. */
 internal fun insertPerf10Image(resolver: ContentResolver, index: Int): Pair<Uri, Long> {
     val values = ContentValues().apply {
@@ -370,17 +375,7 @@ class GalleryMediaStoreObserverDefaultStopJourneyTest {
                     publication.observedGrant?.videos == true &&
                     publication.items.count { it.name.startsWith("IMG_HEADER_FIXTURE_") } >= 240
             }
-            for (choice in listOf("atlas-media-sort-date_created",
-                    "atlas-media-sort-direction-descending")) {
-                compose.tap(hasTestTag("atlas-photos-sort"))
-                compose.awaitThat("sort option $choice in the sheet", timeoutMs = 10_000L) {
-                    compose.exists(hasTestTag(choice))
-                }
-                compose.tap(hasTestTag(choice))
-                compose.awaitThat("sort sheet closed after $choice", timeoutMs = 10_000L) {
-                    !compose.exists(hasTestTag("atlas-photos-sort-sheet"))
-                }
-            }
+            compose.sortNewestTakenFirst()
             compose.awaitThat("MEDIUM real-shape rows", timeoutMs = 20_000L) {
                 compose.onAllNodesWithTag("atlas-ratio-gallery").fetchSemanticsNodes().any {
                     it.config.getOrElseNullable(SemanticsProperties.StateDescription) { null } ==
