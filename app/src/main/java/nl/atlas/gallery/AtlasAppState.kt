@@ -34,8 +34,6 @@ internal class AtlasAppState {
 
     // Only monotonic start ticks are retained, never query text or identities.
     var peopleTabStartNs by mutableLongStateOf(0L)
-    var searchTabStartNs by mutableLongStateOf(0L)
-    var personEntryStartNs by mutableLongStateOf(0L)
 
     // People tools in Settings.
     var visualIndexOpen by mutableStateOf(false)
