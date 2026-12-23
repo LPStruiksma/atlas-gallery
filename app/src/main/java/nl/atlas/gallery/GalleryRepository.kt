@@ -729,6 +729,8 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     private var pendingUnknownChange = false
     private var incrementalJob: Job? = null
     private var firstBurstObservedNanos = 0L
+    /** [refresh] was called and no scan has published since. */
+    private var publicationAsked = false
     // Prevent an unbounded automatic rescan loop on a busy import/reindex.
     // A second provider change requires a later explicit refresh/resume.
     private val automaticRetryBudget = GalleryAutomaticRetryBudget()
@@ -799,11 +801,11 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 // Do not discard a callback while a full scan is in flight.
                 // Queue exactly one authoritative follow-up via the existing
                 // refresh gate; its finally block starts the queued scan.
-                refresh()
+                rescan()
                 return@launch
             }
             if (pendingUnknownChange && !resumeCheck) {
-                refresh() // no safely identifiable delta: authoritative scan
+                rescan() // no safely identifiable delta: authoritative scan
                 return@launch
             }
             val snapshot = _publishedInventory.value
@@ -815,7 +817,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 snapshot.fromCache || snapshot.observedGrant != grant) {
                 // A resume check has no callback to wait for: without a usable
                 // delta, the moved generation still needs the full scan.
-                if (resumeCheck) { inventoryDirty = true; refresh() }
+                if (resumeCheck) { inventoryDirty = true; rescan() }
                 return@launch
             }
             val hints = pendingChangedItems.values.toList()
@@ -837,7 +839,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             } catch (_: Exception) {
                 // Unsupported provider filters, snapshot churn and ambiguous
                 // IDs fail closed to the existing fully validated inventory read.
-                if (!clearing && !mediaAccessRevoked) refresh()
+                if (!clearing && !mediaAccessRevoked) rescan()
                 return@launch
             }
             val liveGrant = readGalleryMediaGrant(getApplication<Application>())
@@ -858,7 +860,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             }
             val ticket = refreshQueue.request()
             if (refreshQueue.begin() != ticket) {
-                refresh()
+                rescan()
                 return@launch
             }
             // Main dispatcher: no suspend from the final provider/grant/
@@ -885,6 +887,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     private fun publish(inventory: GalleryPublishedInventory) {
         inventory.observedGrant?.let(decodedImageFence::publishing)
         _publishedInventory.value = inventory
+        if (!inventory.fromCache) publicationAsked = false
     }
 
     private fun cancelIncremental() {
@@ -973,7 +976,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         // #676: a running delta-following scan picks the change up itself.
         if (_busy.value && runningScanFollowsUp) return
         if (inventoryDirty) {
-            refresh()
+            rescan()
             return
         }
         // Resume can miss a provider notification (including changes while the
@@ -996,7 +999,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             } catch (e: Exception) {
                 android.util.Log.w("ATLAS_SCAN", "event=resume_freshness_failed", e)
                 inventoryDirty = true
-                if (!_busy.value && !clearing && !mediaAccessRevoked) refresh()
+                if (!_busy.value && !clearing && !mediaAccessRevoked) rescan()
                 return@launch
             }
             if (clearing || mediaAccessRevoked || _publishedInventory.value !== atStart ||
@@ -1106,7 +1109,14 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         return ticket
     }
 
+    /** Asked for by the user or a page: always ends in a new publication, also when nothing changed. */
     fun refresh() {
+        publicationAsked = true
+        rescan()
+    }
+
+    /** The app's own look for changes: publishes only when there are any (#2280). */
+    private fun rescan() {
         if (mediaAccessRevoked) return
         cancelIncremental()
         pendingSnapshotRetry?.cancel()
@@ -1201,7 +1211,8 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                             changesFollowAsDelta = followsUp)) {
                         // #2280: a scan that found nothing new leaves the page alone. A new
                         // publication makes every grid plan again, and the page is empty meanwhile.
-                        val keepsShown = scan.nothingChanged && publishedCheckpoint != null &&
+                        val keepsShown = scan.nothingChanged && !publicationAsked &&
+                            publishedCheckpoint != null &&
                             _publishedInventory.value.let { shown ->
                                 shown.items === shownAtStart &&
                                     shown.staysAfterUnchangedScan(observedGrantAtStart,

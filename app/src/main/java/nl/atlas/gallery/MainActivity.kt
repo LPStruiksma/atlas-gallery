@@ -4041,7 +4041,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         )
     }
     // Focus only once the new MediaStore copy has appeared in the refreshed catalogue.
-    LaunchedEffect(pendingAiSavedUri, CatalogSourceKey(media), publishedGallery.epoch) {
+    LaunchedEffect(pendingAiSavedUri, aiEditSourceUri, CatalogSourceKey(media), publishedGallery.epoch) {
         val focus = pendingAiSavedUri
         if (focus != null && aiEditSourceUri == null && swapPersonSourceUri == null && galleryAccessCurrent() &&
             media.any { it.uri == focus }) {

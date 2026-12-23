@@ -238,7 +238,7 @@ class GalleryMediaStoreObserverJourneyTest {
 
             // A provider callback overlapping a manual full scan must queue
             // a bounded authoritative follow-up (not be silently dropped).
-            // Counted by finished scans: a scan that finds nothing new publishes nothing (#2280).
+            // Counted by finished scans: the follow-up finds nothing new and publishes nothing (#2280).
             val scanBefore = AtlasDiagnosticsRing.scans().lastOrNull()
             instrumentation.runOnMainSync {
                 vm.refresh()

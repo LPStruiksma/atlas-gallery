@@ -83,23 +83,28 @@ class PublicationFenceTest {
     }
 
     /** Runs [start] and waits until its scan has ended, published or not. */
-    private fun GalleryViewModel.scanned(start: () -> Unit) {
+    private fun GalleryViewModel.scanned(scanFails: Boolean = false, start: () -> Unit) {
         val last = AtlasDiagnosticsRing.scans().lastOrNull()
         start()
         val deadline = System.nanoTime() + 20_000_000_000L
         while (busy.value || AtlasDiagnosticsRing.scans().lastOrNull() === last) {
             assertTrue("the scan does not end: error=${error.value} busy=${busy.value}", System.nanoTime() < deadline)
-            shadowOf(Looper.getMainLooper()).idle()
+            // Runs the main thread and its short waits (a burst of notices is gathered for 120 ms).
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(10))
             Thread.sleep(2)
         }
+        assertEquals("no scan failed", scanFails, error.value != null)
     }
+
+    /** Android says that something in the library changed, without saying what: Atlas reads it again. */
+    private fun GalleryViewModel.notice() =
+        scanned { app.contentResolver.notifyChange(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, null) }
 
     /** Scans once more; returns how often the picture caches were emptied for it. */
     private fun GalleryViewModel.rescan(): Int {
         val before = emptied
         val generation = decodedImageFence.generation.value
         scanned { refresh() }
-        assertEquals("no scan failed", null, error.value)
         assertEquals("the number moves with each emptying",
             generation + (emptied - before), decodedImageFence.generation.value)
         return emptied - before
@@ -138,18 +143,27 @@ class PublicationFenceTest {
         val shown = vm.publishedInventory.value
         assertEquals(listOf(1L, 2L), shown.items.map { it.id })
         repeat(3) {
-            vm.rescan()
+            vm.notice()
             assertSame("nothing changed", shown, vm.publishedInventory.value)
         }
 
         provider.images = sortedMapOf(1L to 10L, 2L to 21L)
-        vm.rescan()
+        vm.notice()
         val edited = vm.publishedInventory.value
         assertTrue("an edited photo is shown", edited.epoch > shown.epoch)
         assertEquals(listOf(10L, 21L), edited.items.map { it.sizeBytes })
         provider.images = sortedMapOf(2L to 21L)
-        vm.rescan()
-        assertEquals("a deleted photo is gone", listOf(2L), vm.publishedInventory.value.items.map { it.id })
+        vm.notice()
+        val fewer = vm.publishedInventory.value
+        assertEquals("a deleted photo is gone", listOf(2L), fewer.items.map { it.id })
+
+        // Refresh, or a page that asks for it, always gets an answer: some work starts again on it.
+        vm.scanned { vm.refresh() }
+        val asked = vm.publishedInventory.value
+        assertTrue(asked.epoch > fewer.epoch)
+        assertEquals(fewer.items, asked.items)
+        vm.notice()
+        assertSame("one answer for one question", asked, vm.publishedInventory.value)
     }
 
     @Test fun thePageThatWaitsForANewerScanStillGetsOne() {
@@ -165,10 +179,10 @@ class PublicationFenceTest {
 
         // After a failed scan it waits for one newer than the failure.
         provider.broken = true
-        vm.scanned { vm.refresh() }
+        vm.scanned(scanFails = true) { app.contentResolver.notifyChange(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, null) }
         assertTrue("the scan failed", vm.failedInventoryEpoch.value > vm.publishedInventory.value.epoch)
         provider.broken = false
-        vm.rescan()
+        vm.notice()
         assertTrue(vm.publishedInventory.value.epoch > vm.failedInventoryEpoch.value)
         assertEquals(listOf(1L), vm.publishedInventory.value.items.map { it.id })
     }
