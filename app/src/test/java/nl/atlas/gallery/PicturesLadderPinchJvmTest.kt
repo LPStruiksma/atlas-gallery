@@ -82,7 +82,7 @@ class PicturesLadderPinchJvmTest {
     @Test fun rowsToSquaresAndBackWithReducedMotion() = roundTrip(null)
 
     private fun roundTrip(name: String?) {
-        waitFor("the day rows, with the squares behind them planned") { stop("Medium rows, real shape") }
+        waitFor("the day rows, with the squares behind them planned") { stop("Medium rows, real shape") && planned() }
         compose.onNodeWithTag(ROWS).performScrollToIndex(20)
         frames(20)
         waitFor("the stops beside the rows") { planned() }
@@ -142,41 +142,75 @@ class PicturesLadderPinchJvmTest {
         assertEquals("MEDIUM", prefs.getString("photos.zoom.v1", null))
     }
 
-    /** A photo comes in while the fingers are on the screen (#1836). */
-    @Test fun aNewPhotoDuringAPinchFromTheRowsAnimated() = republish(inwards = true)
-    @Test fun aNewPhotoDuringAPinchFromTheSquaresAnimated() = republish(inwards = false)
+    /** A photo comes in while the fingers are on the screen (#1681). */
+    @Test fun aNewPhotoDuringAPinchFromTheRowsAnimated() = photoDuringPinch(inwards = true)
+    @Test fun aNewPhotoDuringAPinchFromTheSquaresAnimated() = photoDuringPinch(inwards = false)
 
-    private fun republish(inwards: Boolean) {
-        if (!inwards) {
-            waitFor("the day rows") { stop("Medium rows, real shape") && planned() }
-            pinch(tileNear(Offset(screen().width * .4f, screen().height * .6f)), inwards = true, name = null)
-            waitFor("7 columns") { stop("7 columns") && !exists(LAYER) }
-        }
-        waitFor("the stops beside this one") { planned() }
+    private fun photoDuringPinch(inwards: Boolean) {
+        val photo = openAt(rows = inwards)
         val header = bounds(HEADER)
-        val at = tile(tileNear(Offset(screen().width * .4f, screen().height * .6f))).center
+        val at = tile(photo).center
         val from = if (inwards) 560f else 380f
-        val seen = StringBuilder()
-        fun look() {
-            seen.append(if (exists(LAYER)) 'L' else if (exists(TILE)) 'p' else '.')
-            assertEquals("the header is drawn once, in its place", listOf(header),
-                compose.onAllNodesWithTag(HEADER, useUnmergedTree = true).fetchSemanticsNodes()
-                    .map { it.boundsInRoot }.distinct())
-        }
         fingers(at, from, down = true)
         for (step in 1..18) {
             fingers(at, from * STOP.pow(if (inwards) -step / 20f else step / 20f))
-            if (step == 10) {
-                pictures += FakePicture("IMG_1912_new.png", "Pictures/ATLAS-Ladder/", 1_790_000_100_000L, COLORS[0])
-                ViewModelProvider(compose.activity)[GalleryViewModel::class.java].refresh()
+            if (step == 10) addPhoto()
+            repeat(3) {
+                frames(1)
+                if (step >= 6) assertTrue("the pinch goes on at step $step", exists(LAYER))
+                assertEquals("one header, in its place", listOf(header), compose.onAllNodesWithTag(HEADER,
+                    useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot }.distinct())
             }
-            repeat(3) { frames(1); look() }
         }
         lift()
-        repeat(90) { frames(1); look() }
-        println("#1836 republish inwards=$inwards: $seen")
-        waitFor("photos, and no pinch left on the screen") { exists(TILE) && !exists(LAYER) }
-        assertTrue("the new photo is there", held("${PICTURES + 1}", if (exists(hasTestTag(SQUARES))) SQUARES else ROWS))
+        val rest = if (inwards) landed(photo, "7 columns", SQUARES)
+            else landed(photo, "Medium rows, real shape", ROWS)
+        newPhotoComesIn(photo, rest, if (inwards) SQUARES else ROWS)
+    }
+
+    /** A photo comes in while nobody touches the screen, somewhere down the page. */
+    @Test fun aNewPhotoLeavesTheRowsWhereTheyAre() = photoWhileBrowsing(rows = true)
+    @Test fun aNewPhotoLeavesTheSquaresWhereTheyAre() = photoWhileBrowsing(rows = false)
+
+    private fun photoWhileBrowsing(rows: Boolean) {
+        val photo = openAt(rows)
+        val place = tile(photo)
+        addPhoto()
+        newPhotoComesIn(photo, place, if (rows) ROWS else SQUARES)
+    }
+
+    /** Pictures in day rows or squares, scrolled down; a photo in the middle of the screen. */
+    private fun openAt(rows: Boolean): String {
+        waitFor("the day rows, with the squares behind them planned") { stop("Medium rows, real shape") && planned() }
+        compose.onNodeWithTag(ROWS).performScrollToIndex(20)
+        frames(20)
+        waitFor("the stops beside the rows") { planned() }
+        val photo = tileNear(Offset(screen().width * .4f, screen().height * .6f))
+        if (!rows) {
+            pinch(photo, inwards = true, name = null)
+            landed(photo, "7 columns", SQUARES)
+            waitFor("the stops beside the squares") { planned() }
+        }
+        return photo
+    }
+
+    private val library get() = ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
+
+    private fun addPhoto() {
+        pictures += FakePicture("IMG_1681_new.png", "Pictures/ATLAS-Ladder/", 1_790_000_100_000L, COLORS[0])
+        library.refresh()
+    }
+
+    /** The photos on screen stay in their places, with their pictures, until and after the new one is in. */
+    private fun newPhotoComesIn(photo: String, place: Rect, tag: String) {
+        fun still() {
+            assertTrue("no empty screen", exists(TILE))
+            assertEquals("the photos stay where they are", place(place, tag), place(tile(photo, tag), tag))
+        }
+        waitFor("the scan with the new photo") { still(); library.publishedInventory.value.items.size == PICTURES + 1 }
+        repeat(60) { frames(1); still() }
+        compose.onNodeWithTag(tag).performScrollToIndex(0)
+        waitFor("the new photo at the top") { held("${PICTURES + 1}", tag) }
     }
 
     /** One step, with a picture at a quarter, half and three quarters. */
@@ -198,6 +232,13 @@ class PicturesLadderPinchJvmTest {
     /** Where the fingers are, and so where the photo has to stay. */
     private var focusY = 0f
 
+    /**
+     * What stays the same when photos are added above. The squares run on through the month, so
+     * there one more photo moves the others a column along; their row stays at its height.
+     */
+    private fun place(tile: Rect, tag: String): Any =
+        if (tag == SQUARES && pictures.size > PICTURES) tile.top to tile.bottom else tile
+
     /** The next screen's first frame already shows the photo where it stays. */
     private fun landed(photo: String, stop: String, tag: String): Rect {
         var first: Rect? = null
@@ -208,7 +249,7 @@ class PicturesLadderPinchJvmTest {
         }
         frames(30)
         val rest = tile(photo, tag)
-        assertEquals("the photo did not move after its first frame", first ?: rest, rest)
+        assertEquals("the photo did not move after its first frame", place(first ?: rest, tag), place(rest, tag))
         assertTrue("the photo $rest is at the fingers ($focusY)", rest.top - 1f <= focusY && rest.bottom + 1f >= focusY)
         assertTrue("on screen", rest.left >= -1f && rest.right <= screen().right + 1f)
         return rest

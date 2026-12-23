@@ -39,12 +39,13 @@ test('the first screenful is not mistaken for the whole library', () => {
 
 test('zoom requests carry the epoch the host checks them against', () => {
   // The rows are planned per catalogueEpoch (kept across an unchanged scan) but
-  // the host fences requests with publishedGallery.epoch; sending the former
-  // dropped every "Square grid" request after a rescan (#1641).
+  // the host fences requests with the publication the rows show (#1681);
+  // sending the former dropped every "Square grid" request after a rescan (#1641).
   const call = between(app('MainActivity'),
-    'catalogueEpoch = if (albumRoute == null) publishedGallery.catalogueEpoch',
+    'catalogueEpoch = if (albumRoute == null) pictures.catalogueEpoch',
     'onCompactGridRequested = { request ->');
-  assert.match(call, /publicationEpoch = publishedGallery\.epoch,/);
+  assert.match(call, /publicationEpoch = pictures\.publicationEpoch,/);
+  assert.match(app('MainActivity'), /request\.isCurrentFor\(pictures\.publicationEpoch,/);
   const rows = app('featuregrid/AtlasRatioGallery');
   assert.match(rows, /ZoomEntryHandoff\.offer\(false, publicationEpoch,/);
   assert.match(rows, /rememberZoomEntry\(true, publicationEpoch,/);
@@ -53,9 +54,9 @@ test('zoom requests carry the epoch the host checks them against', () => {
 test('an unchanged rescan re-stamps the rows instead of clearing them', () => {
   // ui-choice MEDIUM -> SMALL timed out on cdee71a7 (run 48301407228 attempt 2).
   const effect = between(app('MainActivity'),
-    'LaunchedEffect(CatalogSourceKey(visible), publishedGallery.epoch) {',
+    'LaunchedEffect(CatalogSourceKey(pictures.items), pictures.publicationEpoch) {',
     'val albumCards = rememberAsyncAlbumCards(');
-  assert.match(effect, /ratioCatalogueEpoch == publishedGallery\.catalogueEpoch\)\s*\{[\s\S]*?ratioEpoch = publishedGallery\.epoch\s*\} else if/);
+  assert.match(effect, /ratioCatalogueEpoch == pictures\.catalogueEpoch\)\s*\{[\s\S]*?ratioEpoch = pictures\.publicationEpoch\s*\} else if/);
 });
 
 test('the per-photo draw witness exists only under the synthetic CI switch', () => {

@@ -197,7 +197,9 @@ import nl.atlas.gallery.featuredesign.LocalAtlasDark
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.ReadOnlyComposable
 import nl.atlas.gallery.featuregrid.HoldLeavingScreen
+import nl.atlas.gallery.featuregrid.PicturesKeeper
 import nl.atlas.gallery.featuregrid.dateMillisOf
+import nl.atlas.gallery.featuregrid.keepPicturesFor
 import nl.atlas.gallery.featuregrid.timelineSort
 import nl.atlas.gallery.featuregrid.AtlasFeatureGrid
 import nl.atlas.gallery.featuregrid.awaitReadyUnlessUserDrags
@@ -3458,6 +3460,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         similarStep == FindSimilarStep.Results -> similarResults?.records.orEmpty()
         else -> scopedVisible
     }
+    // #1681: the photos on the Pictures page, changed only once their successors are ready
+    // and never under a pinch; within the same access, order and hidden photos.
+    val pictures = remember { PicturesKeeper() }.show(visible, publishedGallery.catalogueEpoch, publishedGallery.epoch,
+        keepFor = if (albumRoute == null && !scopedActive && tab == 0) keepPicturesFor(
+            publishedGallery, grants, sort, randomSeed, hiddenAlbums, hiddenKeys) else null, pending = browsingPending)
     // VIEW-R1: stable route/scope identity, intentionally without publication epoch
     // or list identity. A fresh catalogue within this same scope stays eligible.
     val viewerReturnScope =
@@ -3604,18 +3611,18 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
         }
     }
-    LaunchedEffect(CatalogSourceKey(visible), publishedGallery.epoch) {
-        if (albumRoute == null && ratioLayout != null && ratioCatalog === visible &&
-            ratioEpoch != publishedGallery.epoch && ratioCatalogueEpoch >= 0L &&
-            ratioCatalogueEpoch == publishedGallery.catalogueEpoch) {
+    LaunchedEffect(CatalogSourceKey(pictures.items), pictures.publicationEpoch) {
+        if (albumRoute == null && ratioLayout != null && ratioCatalog === pictures.items &&
+            ratioEpoch != pictures.publicationEpoch && ratioCatalogueEpoch >= 0L &&
+            ratioCatalogueEpoch == pictures.catalogueEpoch) {
             // #1641: an unchanged, grant-identical scan bumps the publication
             // epoch but keeps catalogueEpoch (same items, same grant), and the
             // Pictures ratio plan is keyed on catalogueEpoch, so it never calls
             // onLayoutReady again. Re-stamp the still-valid plan instead of
             // clearing it; clearing left ratioEpoch at -1 and silently refused
             // every Square grid / pinch request after a rescan.
-            ratioEpoch = publishedGallery.epoch
-        } else if (ratioCatalog !== visible || ratioEpoch != publishedGallery.epoch) {
+            ratioEpoch = pictures.publicationEpoch
+        } else if (ratioCatalog !== pictures.items || ratioEpoch != pictures.publicationEpoch) {
             ratioLayout = null
             ratioCatalog = null
             ratioEpoch = -1L
@@ -6624,7 +6631,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             // BRAND-V16 (#802, Quiet Frame v3 Type): folder albums say the
                             // same plain count as list albums, "12,305 photos and 45 videos".
                             albumDetailCount
-                        else photosHeaderStatus(sortPending, albumSelectionPending, visible.size)
+                        else photosHeaderStatus(sortPending && pictures.items.isEmpty(),
+                            albumSelectionPending && pictures.items.isEmpty(), pictures.items.size)
                     } else null,
                     onBack = when {
                         statusOpen -> ({ statusOpen = false })
@@ -6743,7 +6751,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             // #1912: albums too, so a pinch between rows and squares moves only photos.
             // Empty pages and the plain grid's rows keep the one above.
             val ratioHeaderScrollsWithGrid = photosControls && originalProportions &&
-                ratioReturnToTimeline && visible.isNotEmpty() && !settingsOpen && !statusOpen
+                ratioReturnToTimeline && pictures.items.isNotEmpty() && !settingsOpen && !statusOpen
             val scrollingPhotosHeader: @Composable () -> Unit = {
                 Box(Modifier.fillMaxWidth().background(DeepBg)) {
                     val selecting = batchSelection
@@ -7039,10 +7047,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         // Pictures and an album are different pages: neither holds the other's screen.
                         key(albumRoute == null) { HoldLeavingScreen(
                             screen = if (originalProportions) 0 else if (timelineEnabled) 1 else 2,
-                            arrived = if (originalProportions) ratioArrived || visible.isEmpty()
-                                else if (timelineEnabled) timelineDisplayed != null else true
+                            arrived = if (originalProportions) ratioArrived || pictures.items.isEmpty()
+                                else if (timelineEnabled) timelineDisplayed != null else true,
+                            pictures = pictures
                         ) { shownScreen, leaving ->
-                        if (shownScreen == 0 && albumRoute == null && visible.isEmpty()) {
+                        if (shownScreen == 0 && albumRoute == null && pictures.items.isEmpty()) {
                             // The same quiet empty state as the square timeline; an
                             // outstanding sort or projection is not an empty library.
                             if (!busy && !sortPending && !scopedPending)
@@ -7050,15 +7059,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         } else if (shownScreen == 0) {
                             // Source-reference key avoids Compose's 150k List.equals
                             // inside G's remember(items)/LaunchedEffect(items).
-                            key(CatalogSourceKey(visible)) {
+                            key(if (albumRoute == null) "photos-rows" else CatalogSourceKey(visible)) {
                                 AtlasRatioGallery(
-                                    items = visible,
+                                    items = pictures.items,
                                     relativeDayRevision = relativeDayRevision,
                                     aspectRatioOf = { it.displayAspectRatioOrNull() },
-                                    onOpen = { openViewer(visible, it.uri) },
+                                    onOpen = { openViewer(visible.ifEmpty { pictures.items }, it.uri) },
                                     state = ratioListState,
-                                    catalogueEpoch = if (albumRoute == null) publishedGallery.catalogueEpoch else publishedGallery.epoch,
-                                    publicationEpoch = publishedGallery.epoch,
+                                    catalogueEpoch = if (albumRoute == null) pictures.catalogueEpoch else publishedGallery.epoch,
+                                    publicationEpoch = pictures.publicationEpoch,
                                     // BRAND-L8: from the timeline, the 1 / ~3 / ~4 real-shape day stops.
                                     dayStop = if (ratioReturnToTimeline) ratioDayStop else null,
                                     allowFirstViewportPrefix = albumRoute == null,
@@ -7080,10 +7089,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     // photo once its URI is re-proven for this epoch.
                                     onCompactGridRequested = { request ->
                                         if (originalProportions && galleryAccessCurrent() &&
-                                            ratioCatalog === visible &&
-                                            ratioEpoch == publishedGallery.epoch &&
-                                            request.isCurrentFor(publishedGallery.epoch,
-                                                visible.size) { visible.getOrNull(it)?.uri }) {
+                                            ratioCatalog === pictures.items &&
+                                            ratioEpoch == pictures.publicationEpoch &&
+                                            request.isCurrentFor(pictures.publicationEpoch,
+                                                pictures.items.size) { pictures.items.getOrNull(it)?.uri }) {
                                             pendingRatioAnchor = null
                                             pendingRatioReturn = null
                                             // A pinch keeps the selection at every stop (#1912);
@@ -7144,9 +7153,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         // The separate effect matches both the
                                         // plan and deferred media URI to this epoch.
                                         ratioLayout = ready
-                                        ratioCatalog = visible
-                                        ratioEpoch = publishedGallery.epoch
-                                        ratioCatalogueEpoch = publishedGallery.catalogueEpoch
+                                        ratioCatalog = pictures.items
+                                        ratioEpoch = pictures.publicationEpoch
+                                        ratioCatalogueEpoch = pictures.catalogueEpoch
                                         ratioArrived = true
                                     }
                                 )
@@ -7160,13 +7169,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             // plans. Keep this composable mounted across deltas
                             // so it can preserve the visible media scroll anchor.
                             key(if (albumRoute == null) "photos-timeline" else CatalogSourceKey(visible)) {
-                                val atlasEpoch = publishedGallery.epoch
+                                val atlasEpoch = pictures.publicationEpoch
                                 AtlasTimelineGallery(
-                                    items = visible,
+                                    items = pictures.items,
                                     sort = sort.timelineSort(),
                                     gridState = timelineGridState,
                                     relativeDayRevision = relativeDayRevision,
-                                    onOpen = { openViewer(visible, it.uri) },
+                                    onOpen = { openViewer(visible.ifEmpty { pictures.items }, it.uri) },
                                     viewKey = "photos",
                                     mediaSort = sort,
                                     onDeclutterMonth = if (albumRoute == null) ({ monthHeader, monthItems ->
@@ -7180,7 +7189,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         )
                                     }) else null,
                                     busy = busy || sortPending || albumSelectionPending || scopedPending,
-                                    catalogueEpoch = publishedGallery.epoch,
+                                    catalogueEpoch = pictures.publicationEpoch,
                                     preserveScrollOnIncremental = publishedGallery.incremental && albumRoute == null,
                                     picturesAtlasAccess = if (albumRoute == null && !scopedActive) ({
                                         galleryAccessCurrent() && publishedGallery.epoch == atlasEpoch &&
@@ -7196,8 +7205,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         val dayStop = request.destination
                                         if (!originalProportions && galleryAccessCurrent() &&
                                             dayStop != null && dayStop.isDayStop() &&
-                                            request.isCurrentFor(publishedGallery.epoch,
-                                                visible.size) { visible.getOrNull(it)?.uri }) {
+                                            request.isCurrentFor(pictures.publicationEpoch,
+                                                pictures.items.size) { pictures.items.getOrNull(it)?.uri }) {
                                             if (!request.landed) {
                                                 batchSelection = null
                                                 pendingSelectionRestore = null

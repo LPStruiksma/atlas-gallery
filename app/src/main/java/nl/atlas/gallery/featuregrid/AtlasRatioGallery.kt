@@ -183,12 +183,15 @@ fun AtlasRatioGallery(
     val pinchJob = remember { arrayOfNulls<Job>(1) }
     val pinchScope = rememberCoroutineScope()
     // #1912: a pinch that began on the squares and settled on one of these stops.
-    val landing = remember { LadderHandoff.take(day = true, items, publicationEpoch) }
+    // #1681: or newer photos this screen has laid out before showing them.
+    val landing = remember(GridCatalogIdentity(items, catalogueEpoch)) {
+        LadderHandoff.take(day = true, items, publicationEpoch)
+    }
     // The Pictures header lies over the rows, as over the square timeline: the
     // same page at every zoom stop. The rows keep the open header's height as
     // their top padding, so folding the headline never moves a photo.
     val openHeader = rememberRowsHeaderHeight(state, if (allowFirstViewportPrefix) "pictures" else "album")
-    remember { landing?.let { openHeader.px = it.topPaddingPx } }
+    remember(landing) { landing?.let { openHeader.px = it.topPaddingPx } }
     val shellHeaderPx = if (header == null) 0 else openHeader.px
     val headerCollapsed by remember(state) { derivedStateOf { state.scrolledFromTop() } }
     // PINCH-FLOW-1 (#1912): the FLOW-1 two-layer pinch from these rows. While
@@ -249,17 +252,16 @@ fun AtlasRatioGallery(
         val catalogEpoch = GridCatalogIdentity(items, catalogueEpoch)
         // #1912: the stop a pinch from the squares settled on opens with the plan
         // and scroll its layer was drawn from, on the very first frame.
-        val firstSource = remember { catalogEpoch }
-        val landedUsed = remember { booleanArrayOf(false) }
+        val landedUsed = remember(catalogEpoch) { booleanArrayOf(false) }
         val landed = remember(catalogEpoch, widthPx, density.density) {
-            landing?.takeIf { catalogEpoch == firstSource && it.stop == dayStop }
+            landing?.takeIf { it.stop == dayStop }
                 ?.let { it.plan as? StopPlan.Day }
                 ?.takeIf { it.layout.options == options && it.layout.mediaCount == items.size }
         }
         var plan by remember(catalogEpoch, widthPx, density.density) {
             mutableStateOf<RatioLayout?>(landed?.layout)
         }
-        remember {
+        remember(landing) {
             if (landed != null) dayCommit = DayCrossCommit(landed.layout, landed.target)
             else if (landing != null) stopAnchor[0] = PendingStopAnchor(landing.anchorIndex, landing.anchorKey,
                 landing.fractionY, landing.focusY - landing.topPaddingPx)
@@ -291,7 +293,7 @@ fun AtlasRatioGallery(
         // screen does it (same planner, bounds and heading height).
         val squareGapPx = with(density) { SQUARE_GAP_DP.dp.roundToPx() }
         val squareHeadingPx = with(density) { SQUARE_HEADING_DP.dp.roundToPx() }
-        val squareBounds = remember(items, widthPx, heightPx, squareGapPx) {
+        val squareBounds = remember(catalogEpoch, widthPx, heightPx, squareGapPx) {
             GridViewportGeometry(widthPx, heightPx, squareGapPx, squareGapPx, items.size)
         }
         fun squareColumns(level: GridDensity) = landscapeGridColumns(widthPx, heightPx, level.columns, squareGapPx)
@@ -654,6 +656,27 @@ fun AtlasRatioGallery(
                     state.requestScrollToItem(commit.target.firstRowIndex, commit.target.firstRowScrollOffsetPx)
                     dayCommit = null
                     dayCross = null
+                }
+            }
+            // #1681: newer photos are laid out here first, then replace these in place.
+            if (dayMode && dayOptions != null) KeepPictures(busy = {
+                dayCross != null || dayCommit != null || handedOver != null || state.isScrollInProgress
+            }) { next ->
+                val marks = if (!state.scrolledFromTop()) emptyList() else
+                    ready.dayCrossVisibleCells(liveScrollTop(), heightPx).filter { !it.header }.mapNotNull { cell ->
+                        items.getOrNull(cell.slotIndex)?.let { PictureMark(it, cell.top + cell.height / 2f) }
+                    }
+                val same = next.items === items && next.catalogueEpoch == catalogueEpoch
+                val aspect = currentAspect
+                val learnedNow = learned.toMap()
+                offerNewer(crossContext, next, currentStop, shellHeaderPx, marks, same) { index, fraction, y ->
+                    val layout = if (same && completePlan) ready else withContext(Dispatchers.Default) {
+                        planDayRows(dayProjection(next.items, aspect, learnedNow,
+                            if (headerPx > 0) dateOfCurrent else null, planZone) { ensureActive() }, dayOptions) {
+                            ensureActive()
+                        }
+                    }
+                    layout.ladderGhost(index, fraction, y, shellHeaderPx)
                 }
             }
             // #494: original rows are the most zoomed-in stop of the same ladder;

@@ -480,7 +480,8 @@ fun AtlasTimelineGallery(
     }
 
     // #1912: a pinch that began on the day rows and settled on one of these stops.
-    val landing = remember { LadderHandoff.take(day = false, items, catalogueEpoch) }
+    // #1681: or newer photos this screen has laid out before showing them.
+    val landing = remember(sourceKey) { LadderHandoff.take(day = false, items, catalogueEpoch) }
     var shellHeaderPx by remember { mutableIntStateOf(landing?.topPaddingPx ?: 0) }
     // #641: the header stays pinned as a slim bar; its count line folds away
     // while the grid is off its top. Flips only when the grid crosses its top.
@@ -564,7 +565,7 @@ fun AtlasTimelineGallery(
                 RecentGridDensityPlans<TimelinePlan>(capacity = 3)
             }
             // #1912: open with the plan and scroll the pinch's last layer was drawn from.
-            remember {
+            remember(landing) {
                 val squares = landing?.plan as? StopPlan.Squares
                 when {
                     landing == null -> Unit
@@ -1041,6 +1042,29 @@ fun AtlasTimelineGallery(
                                 commit.second.firstSlotScrollOffsetPx)
                             commitScroll = null
                         }
+                    }
+                }
+                // #1681: newer photos are laid out here first, then replace these in place.
+                KeepPictures(busy = {
+                    cross != null || handedOver != null || commitScroll != null ||
+                        draggingState.value != null || gridState.isScrollInProgress
+                }) { next ->
+                    val info = gridState.layoutInfo
+                    val marks = if (!gridState.scrolledFromTop()) emptyList() else info.visibleItemsInfo.mapNotNull {
+                        val slot = ready.geometry.timeline.slots.getOrNull(it.index) as? TimelineSlot.Media
+                        slot?.let { s -> items.getOrNull(s.mediaIndex) }?.let { media ->
+                            PictureMark(media, info.beforeContentPadding + it.offset.y + it.size.height / 2f)
+                        }
+                    }
+                    val level = density
+                    val stop = GalleryZoomStop.forDensity(level)
+                    val same = next.items === items && next.publicationEpoch == catalogueEpoch
+                    offerNewer(context, next, stop, info.beforeContentPadding, marks, same) { index, fraction, y ->
+                        withContext(Dispatchers.Default) {
+                            planSquareStop(next.items, sort, mediaSort, level, columnsFor(level),
+                                GridViewportGeometry(widthPx, heightPx, gapPx, gapPx, next.items.size),
+                                headerHeightPx, zone, locale, mergeSparseDays) { ensureActive() }
+                        }.ladderGhost(index, fraction, y, info.beforeContentPadding)
                     }
                 }
                 // #555: warm the rows the grid is about to show.
