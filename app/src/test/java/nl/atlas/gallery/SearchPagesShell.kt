@@ -76,6 +76,8 @@ internal class SearchPagesShell {
     var page by mutableStateOf(Page.PICTURES)
     /** Another value is another Activity: everything remembered is gone, the ViewModel's store stays. */
     var activity by mutableStateOf(0)
+    /** A photo takes the page's place, header and slab included, as the viewer does. */
+    var photoOpen by mutableStateOf(false)
     var keyboardDp by mutableStateOf(0)
     val routes = RotationRoutes()
     lateinit var bar: AtlasBottomSearchState
@@ -101,13 +103,13 @@ internal class SearchPagesShell {
         val shown = page
         val search = remember(shown) { this.search }
         val base = if (shown == Page.ALBUM) harbour else library
-        val bottom = rememberBottomSearch(routes, shown.route, GRANTS)
+        val bottom = rememberBottomSearch(routes, shown.route, GRANTS, photoOpen)
         bar = bottom
         BottomSearchEntryActions(bottom, {}, {}, {})
         Keyboard()
         CompositionLocalProvider(LocalAtlasBottomSearch provides bottom,
             LocalSearchHistory provides recentPictureSearches(emptyList())) {
-            Box(Modifier.fillMaxSize()) {
+            if (photoOpen) Text("A photo") else Box(Modifier.fillMaxSize()) {
                 Scaffold(containerColor = AtlasPageColor, bottomBar = {
                     AtlasGalleryNavigation(selected = when (shown) {
                         Page.PICTURES -> AtlasDestination.PHOTOS
@@ -138,7 +140,8 @@ internal class SearchPagesShell {
             AtlasGalleryHeader(title = shown.title, headline = AtlasHeadline.Page, actions = {
                 AtlasSearch(query = search.query, onQueryChange = { search.query = it },
                     historyScope = SearchHistoryScope.PHOTOS,
-                    barNoMatchText = if (nothing) "No pictures match ${search.described}" else null,
+                    barNoMatchText = steadyNoMatchText(if (nothing) "No pictures match ${search.described}" else null,
+                        pending = search.active && matches == null, page = search),
                     kept = search, onClosed = { search.clear() },
                     scopeChip = rememberOverviewScopeChip(shown.title, base.first().takeIf { shown == Page.ALBUM }, Tile),
                     suggestionsTool = {

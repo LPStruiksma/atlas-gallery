@@ -10,8 +10,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
@@ -34,6 +36,7 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = JVM_SCREENSHOT_QUALIFIERS)
 class SearchPagesFramesJvmTest {
+    @get:Rule(order = -2) val drain = DrainMainLooperRule()
     @get:Rule val compose = createComposeRule()
 
     private val ada = LocalSearchFacets(nativePersonKeys = setOf("ada"))
@@ -57,8 +60,13 @@ class SearchPagesFramesJvmTest {
         }
         for (mode in listOf("light", "dark")) {
             compose.runOnIdle { dark = mode == "dark" }
-            compose.waitUntil(awaitText, 10_000L) {
-                compose.onAllNodes(hasText(awaitText, substring = true)).fetchSemanticsNodes().isNotEmpty()
+            try {
+                compose.waitUntil(awaitText, 10_000L) {
+                    compose.onAllNodes(hasText(awaitText, substring = true)).fetchSemanticsNodes().isNotEmpty()
+                }
+            } catch (timeout: Throwable) {
+                throw AssertionError("$awaitText; words '${shell.search.query}', chips ${shell.search.facets}, bar " +
+                    "open ${shell.bar.open}; on screen:\n${compose.onAllNodes(isRoot()).printToString(Int.MAX_VALUE)}", timeout)
             }
             compose.waitForIdle()
             val file = File(JVM_SCREENSHOT_DIR, "$name-$mode.png")

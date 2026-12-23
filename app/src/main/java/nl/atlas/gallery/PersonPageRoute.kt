@@ -70,6 +70,7 @@ import nl.atlas.gallery.featuresearch.scopedMediaMatches
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
 import nl.atlas.gallery.featuresearch.ScopedFacetPanel
 import nl.atlas.gallery.featurecollections.LivingRulePerson
+import nl.atlas.gallery.featuresearch.describedSearch
 import nl.atlas.gallery.featuresearch.hasScopedChips
 import nl.atlas.gallery.featuresearch.rememberScopedFacetSuggestions
 import nl.atlas.gallery.featuresearch.withSuggestion
@@ -716,7 +717,8 @@ internal fun NativePersonAlbumRoute(
             val pageName = facts?.name ?: request.name.takeIf { request.person != null } ?: "This person"
             AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                 historyScope = SearchHistoryScope.PERSON,
-                barNoMatchText = if (visibleMedia?.isEmpty() == true) "No pictures match “${searchText.trim()}”" else null,
+                barNoMatchText = if (visibleMedia?.isEmpty() == true) "No pictures match ${describedSearch(searchText)}" else null,
+                chipsActive = searchFacets.hasScopedChips(),
                 onScopeChange = { next ->
                     if (next == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                 },

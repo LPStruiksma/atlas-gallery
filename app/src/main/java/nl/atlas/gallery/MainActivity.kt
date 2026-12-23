@@ -3338,7 +3338,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var overviewScope by overviewSearch.scopeState
     // BRAND-L7 (#660): above every early return below, so the open bar outlives them.
     val bottomSearch = rememberBottomSearch(vm.rotation,
-        "$overviewRoute:${navigation.depth}:${navigation.current.page}:$trashOpen", grants)
+        "$overviewRoute:${navigation.depth}:${navigation.current.page}:$trashOpen:${storyPlayback.route?.storyKey}",
+        grants, photoOpen = viewerUri != null)
     // SELECT-P1 (#1747): an open person page selects over the list it shows.
     val personPageOpening = nativePersonAlbum?.opening?.takeIf {
         tab == 2 && !peopleReviewOpen && personFilter == null
@@ -6610,8 +6611,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             query = overviewQuery,
                             onQueryChange = { overviewQuery = it },
                             selectedScope = overviewScope,
-                            barNoMatchText = if (scopedActive && !scopedPending && visible.isEmpty())
+                            barNoMatchText = steadyNoMatchText(if (scopedActive && !scopedPending && visible.isEmpty())
                                 "No pictures match ${overviewSearch.described}" else null,
+                                pending = scopedActive && scopedPending, page = overviewSearch),
                             // #1920: the page's own search, its fixed scope chip and the shared chips.
                             kept = overviewSearch,
                             onClosed = { overviewSearch.clear() },

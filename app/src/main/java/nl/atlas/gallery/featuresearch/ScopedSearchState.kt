@@ -32,7 +32,7 @@ open class ScopedSearchState(query: String = "", scope: AtlasSearchScope = Atlas
     val active: Boolean get() = query.isNotBlank() || facets.hasScopedChips()
 
     /** This search in a "no results" sentence: its words, or else its chips. */
-    internal val described: String get() = if (query.isNotBlank()) "“${query.trim()}”" else "these filters"
+    internal val described: String get() = describedSearch(query)
 
     /** The search was last open in the bar above the slab, not in the header. */
     internal var inBar = false
@@ -42,6 +42,9 @@ open class ScopedSearchState(query: String = "", scope: AtlasSearchScope = Atlas
         facets = LocalSearchFacets()
     }
 }
+
+/** How a "no results" sentence names a search: its words, or else its chips. */
+internal fun describedSearch(words: String): String = if (words.isNotBlank()) "“${words.trim()}”" else "these filters"
 
 /**
  * Signature idea 5: the fixed chip the search field starts with. It names the

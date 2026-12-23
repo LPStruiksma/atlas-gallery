@@ -157,6 +157,22 @@ abstract class SearchUnderThumbJourney(private val dark: Boolean) {
         compose.awaitScreenStill("l7-660-results-$mode")
         saveUiEvidence("l7-660-results-$mode.png")
 
+        // A photo from the results, long enough for the filtered grid to be mounted under it:
+        // one system Back closes the photo, and the bar, its word and the results are still there.
+        val results = tiles()
+        compose.tap(hasTestTag(results.first())) { compose.exists(hasTestTag("atlas-viewer")) }
+        compose.awaitThat("the filtered grid under the photo") { tiles() == results }
+        systemBack()
+        compose.awaitThat("one Back closed the photo", timeoutMs = 30_000L) {
+            !compose.exists(hasTestTag("atlas-viewer"))
+        }
+        compose.waitForNode(hasTestTag("atlas-bottom-search"))
+        compose.waitForNode(hasText("beach"))
+        assertEquals("the same results", results, tiles())
+        assertEquals("no keyboard after a photo", 0, compose.keyboardInsetPx())
+        compose.awaitScreenStill("l7-660-after-photo-$mode")
+        saveUiEvidence("l7-660-after-photo-$mode.png")
+
         // Selection on the results: the selection bar replaces the slab and
         // the search bar; leaving selection gives both back, query and results intact.
         val first = compose.onAllNodes(tileMatcher, useUnmergedTree = true).fetchSemanticsNodes()
@@ -259,8 +275,13 @@ abstract class SearchUnderThumbJourney(private val dark: Boolean) {
         compose.assertAboveKeyboard(hasTestTag("atlas-nav-pill"))
     }
 
-    private fun tileCount(): Int =
-        compose.onAllNodes(tileMatcher, useUnmergedTree = true).fetchSemanticsNodes().size
+    private fun tileCount(): Int = tiles().size
+
+    /** The composed tiles, top to bottom and left to right; also those under an open photo. */
+    private fun tiles(): List<String> =
+        compose.onAllNodes(tileMatcher, useUnmergedTree = true).fetchSemanticsNodes()
+            .sortedWith(compareBy({ it.boundsInRoot.top }, { it.boundsInRoot.left }))
+            .map { it.config[SemanticsProperties.TestTag] }
 
     /** The real system Back key, through the window (the keyboard takes it first). */
     private fun systemBack() {

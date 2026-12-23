@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.peopleScanLine
 import nl.atlas.gallery.peopleStatusLine
+import nl.atlas.gallery.steadyNoMatchText
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.AtlasHeadline
 import nl.atlas.gallery.featuredesign.AtlasOrderDirection
@@ -343,8 +344,10 @@ fun PeopleHomeScreen(
                 }
                 AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                     historyScope = SearchHistoryScope.PEOPLE,
-                    barNoMatchText = if (filteredTiles.isEmpty() && tiles.isNotEmpty() && !chipsPending)
-                        "No people match ${tabSearch.described}" else null,
+                    barNoMatchText = steadyNoMatchText(
+                        if (filteredTiles.isEmpty() && tiles.isNotEmpty() && !chipsPending)
+                            "No people match ${tabSearch.described}" else null,
+                        pending = chipsPending, page = tabSearch),
                     onScopeChange = { scope ->
                         if (scope == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                     },

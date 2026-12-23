@@ -13,12 +13,14 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.unit.Density
 import nl.atlas.gallery.SearchPagesShell.Page
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
@@ -41,6 +43,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = JVM_SCREENSHOT_QUALIFIERS)
 class SearchPagesJvmTest {
+    @get:Rule(order = -2) val drain = DrainMainLooperRule()
     @get:Rule val compose = createComposeRule()
     private val shell = SearchPagesShell()
 
@@ -58,7 +61,13 @@ class SearchPagesJvmTest {
 
     private val field get() = compose.onNodeWithTag("atlas-scoped-search-field")
     private fun exists(matcher: SemanticsMatcher) = compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
-    private fun await(what: String, condition: () -> Boolean) = compose.waitUntil(what, 10_000L, condition)
+    /** A timeout also says what was on screen, and what the page's search held. */
+    private fun await(what: String, condition: () -> Boolean) = try {
+        compose.waitUntil(what, 10_000L, condition)
+    } catch (timeout: Throwable) {
+        throw AssertionError("$what; words '${shell.search.query}', chips ${shell.search.facets}, bar open " +
+            "${shell.bar.open}; on screen:\n${compose.onAllNodes(isRoot()).printToString(Int.MAX_VALUE)}", timeout)
+    }
     private fun awaitNode(matcher: SemanticsMatcher) = await(matcher.description) { exists(matcher) }
 
     private fun openInHeader() = compose.onNodeWithTag("atlas-search-expand").performClick()
@@ -129,6 +138,8 @@ class SearchPagesJvmTest {
         assertFalse(shell.search.active)
     }
 
+    /** Tall enough for all four people: the list only composes what is in view. */
+    @Config(sdk = [35], qualifiers = "w360dp-h1600dp-480dpi")
     @Test fun thePeopleTabKeepsWhoIsInTheAlbumsPhotosAndNamesStillFilter() {
         show(Page.PEOPLE)
         assertEquals(listOf("Ada", "Bo", "Mila", "Daan"), peopleShown())
@@ -159,6 +170,30 @@ class SearchPagesJvmTest {
         compose.onNode(hasContentDescription("Person Ada, remove filter")).assertExists()
         compose.onNodeWithTag("atlas-search-bar").assertExists()
         assertFalse(shell.bar.open)
+    }
+
+    @Test fun aPhotoAndBackKeepAChipWithoutWordsInSight() {
+        for (inBar in listOf(false, true)) {
+            if (!inBar) {
+                show(Page.ALBUM)
+                openInHeader()
+            } else {
+                // A search the page itself drops takes its field along (#1174).
+                compose.runOnIdle { shell.search.clear() }
+                compose.waitForIdle()
+                compose.onAllNodesWithTag("atlas-search-bar").assertCountEquals(0)
+                openInBar()
+            }
+            pick("ada", "Person Ada")
+            compose.runOnIdle { shell.photoOpen = true }
+            awaitNode(hasText("A photo"))
+            compose.runOnIdle { shell.photoOpen = false }
+            awaitPhotos(ada(shell.harbour))
+            // #1174: a filter is never on while its field is out of sight.
+            compose.onNode(hasContentDescription("Person Ada, remove filter")).assertExists()
+            field.assertIsNotFocused()
+            assertEquals(inBar, shell.bar.open)
+        }
     }
 
     @Test fun backAndRotationKeepWordsAndChipsInTheBar() {
@@ -199,7 +234,7 @@ class SearchPagesJvmTest {
         show(Page.PICTURES)
         openInBar()
         pick("hill", "Album Hills")
-        compose.onNodeWithTag("atlas-bottom-search-faces").performScrollTo().performClick()
+        compose.onNodeWithTag("atlas-bottom-search-faces").performClick()
         compose.waitForIdle()
         assertFalse(shell.bar.open)
         assertFalse(shell.search.active)

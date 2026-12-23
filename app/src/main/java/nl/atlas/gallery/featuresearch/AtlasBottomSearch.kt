@@ -11,6 +11,7 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -43,6 +44,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -138,6 +140,13 @@ class AtlasBottomSearchState(reopen: Boolean = false) {
     var reopening by mutableStateOf(reopen)
         private set
 
+    /**
+     * True while a photo lies over the screen. The viewer mounts the screen under itself to
+     * measure the way back, so the open bar's Back would be registered after the viewer's own
+     * and take it: the search would go and the photo stay. Back belongs to the photo until then.
+     */
+    var covered by mutableStateOf(false)
+
     /** True when the current screen has a search the sphere can open. */
     val available: Boolean get() = entries.isNotEmpty()
 
@@ -151,6 +160,12 @@ class AtlasBottomSearchState(reopen: Boolean = false) {
      * the entry) on every result, and typing must not lose the cursor.
      */
     internal var field by mutableStateOf<TextFieldValue?>(null)
+
+    /**
+     * #1174: the header's own field is being typed in. A header rebuilt for a new result
+     * keeps the cursor and the keyboard; one that comes back later (a photo closed) does not.
+     */
+    internal var headerTyping = false
 
     /** Queries sent to the screen and not yet seen coming back ([bottomSearchAcknowledge]). */
     internal val sent = ArrayDeque<String>()
@@ -175,9 +190,14 @@ class AtlasBottomSearchState(reopen: Boolean = false) {
         return true
     }
 
+    /** Counts how often the bar was shown ([ActiveContent]). */
+    private var openings by mutableIntStateOf(0)
+
     private fun show(entry: Entry) {
+        openings++
         entry.kept?.inBar = true
         reopening = false
+        headerTyping = false
         field = null
         sent.clear()
         active = entry
@@ -213,6 +233,7 @@ class AtlasBottomSearchState(reopen: Boolean = false) {
      */
     fun dismissForRoute() {
         reopening = false
+        headerTyping = false
         endActive(keptToo = false)
         entries.lastOrNull()?.takeIf { it.comesBack }?.let(::show)
     }
@@ -220,6 +241,7 @@ class AtlasBottomSearchState(reopen: Boolean = false) {
     /** Leaving for another search (faces, a picture, details): this page's own search ends. */
     fun leaveSearch() {
         reopening = false
+        headerTyping = false
         endActive(keptToo = true)
     }
 
@@ -283,9 +305,19 @@ class AtlasBottomSearchState(reopen: Boolean = false) {
         drawn = to
     }
 
+    /**
+     * The bar's content belongs to the header: another composition, which updates it while it
+     * recomposes. Compose drops such an update when the content only enters the bar in that same
+     * pass, and opening does both at once: the bar then kept the first, empty search and never
+     * said that nothing matches. Composed while it is measured, the content is in place before
+     * the header can update it. Each opening starts again, also while the last one still collapses;
+     * a header that is rebuilt hands over in place, so typing keeps its cursor.
+     */
     @Composable
     internal fun ActiveContent() {
-        drawn?.content?.invoke()
+        key(openings) {
+            BoxWithConstraints(propagateMinConstraints = true) { drawn?.content?.invoke() }
+        }
     }
 }
 
@@ -324,7 +356,7 @@ internal fun AtlasBottomSearchRegistration(
     }
     // Added with the screen, so it outranks the screen's own Back also when the
     // screen came back (from a photo, a story) under a bar that stayed open.
-    BackHandler(enabled = state.isActive(entry)) { state.dismiss() }
+    BackHandler(enabled = state.isActive(entry) && !state.covered) { state.dismiss() }
     val bar: @Composable () -> Unit = {
         AtlasBottomSearchContents(state, entry, query, onQueryChange, scope, onScope,
             showScopeChips, noMatchText, history, historyScope, tools, suggestions, scopeChip, chipsActive)
@@ -475,7 +507,8 @@ private fun AtlasBottomSearchContents(
                     oneLine = true
                 )
             }
-            suggestions()
+            // Chips and suggestions start where the entries and scope chips under them start.
+            Box(Modifier.padding(horizontal = AtlasTokens.Spacing.Gutter)) { suggestions() }
             if (entriesScroll) entryActions()
         }
         if (state.isActive(entry) && !entriesScroll) entryActions()
@@ -593,7 +626,12 @@ fun AtlasBottomSearchPanel(
         }
         wasOpen = state.open
     }
-    DisposableEffect(state) { onDispose { state.barHeightPx = 0 } }
+    DisposableEffect(state) {
+        onDispose {
+            state.barHeightPx = 0
+            state.headerTyping = false // the page itself left (a photo opened), not only its header
+        }
+    }
     // The frame is as wide as the growth so far, pinned to the sphere's end.
     Box(modifier.fillMaxWidth().onSizeChanged { state.barHeightPx = it.height },
         contentAlignment = Alignment.BottomEnd) {
@@ -609,7 +647,7 @@ fun AtlasBottomSearchPanel(
         ) {
             DisposableEffect(state) { onDispose { state.released() } }
             // Added when the bar opens, so it outranks every earlier route handler.
-            BackHandler(enabled = state.open) { state.dismiss() }
+            BackHandler(enabled = state.open && !state.covered) { state.dismiss() }
             // The page's own colour with a rule around it: the field inside is
             // the same mist pill as the header's search (#1599).
             Surface(

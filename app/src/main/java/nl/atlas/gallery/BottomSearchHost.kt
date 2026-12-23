@@ -25,18 +25,23 @@ import nl.atlas.gallery.featuresearch.SearchHistorySnackbarHost
  * Another [page] or another photo [grants] closes it as its own Close would
  * (the query is cleared, so no filter is left that nobody can see). The
  * selection bar and an open photo only hide it: both belong to the filtered
- * results, and the bar comes back with its query afterwards. A new library
- * version is not another page: main already resets the text it must reset.
+ * results, and the bar comes back afterwards with the query its screen kept.
+ * A new library version is not another page: main already resets the text it
+ * must reset. [photoOpen] keeps Back with the photo while the filtered screen
+ * is already mounted under it.
  *
- * A rotation keeps the search text (ROT-1), so it keeps the bar that shows it.
+ * A rotation keeps the search text of Pictures and folders (ROT-1), so it
+ * keeps the bar that shows it.
  */
 @Composable
 internal fun rememberBottomSearch(
-    rotation: RotationRoutes, page: String, grants: GalleryMediaGrant
+    rotation: RotationRoutes, page: String, grants: GalleryMediaGrant, photoOpen: Boolean
 ): AtlasBottomSearchState {
     val state = remember { AtlasBottomSearchState(reopen = rotation.bottomSearchOpen) }
     val place = page to grants
     var shownPlace by remember { mutableStateOf(place) }
+    // #1174: at once, before the new page's header asks whether it was being typed in.
+    if (shownPlace != place) state.headerTyping = false
     LaunchedEffect(place) {
         if (shownPlace != place) {
             shownPlace = place
@@ -44,8 +49,28 @@ internal fun rememberBottomSearch(
         }
     }
     val kept = state.open || state.reopening
-    SideEffect { if (grants.hasAny) rotation.bottomSearchOpen = kept }
+    SideEffect {
+        if (grants.hasAny) rotation.bottomSearchOpen = kept
+        state.covered = photoOpen
+    }
     return state
+}
+
+/**
+ * The bar's no-results sentence while changed words or chips are still being read ([pending]): the last
+ * one stays, so the bar and its "Search whole library" button keep their height under the thumb
+ * instead of leaving and coming back with every letter.
+ */
+@Composable
+internal fun steadyNoMatchText(
+    text: String?,
+    pending: Boolean,
+    /** #1920: the search it belongs to; another page never starts with the last one's sentence. */
+    page: Any? = null
+): String? {
+    val last = remember(page) { arrayOfNulls<String>(1) }
+    if (!pending) last[0] = text
+    return last[0]
 }
 
 /**
