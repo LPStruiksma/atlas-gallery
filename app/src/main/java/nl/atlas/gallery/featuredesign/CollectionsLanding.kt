@@ -123,7 +123,7 @@ internal fun CollectionsLanding(
             contentPadding = PaddingValues(
                 start = AtlasSpace.Gutter, end = AtlasSpace.Gutter,
                 bottom = AtlasSpace.Section + LocalAtlasBottomChrome.current
-            )
+            ).aboveResultCards()
         ) {
             if (frame.access == CollectionAccess.OFF) {
                 item {

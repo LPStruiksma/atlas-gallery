@@ -96,11 +96,13 @@ internal fun MediaSortSelection.asStandardSort(): MediaSort? =
     MediaSortKey.entries.firstOrNull { it.name.lowercase() == key }
         ?.let { MediaSort(it, direction) }
 
+/** Pictures' five keys; a screen with a key of its own puts it before these. */
+internal val standardMediaSortOptions: List<MediaSortOption> =
+    MediaSort.standardOptions.map { MediaSortOption(it, mediaSortOptionLabel(it)) }
+
 /** The order line's keys for a media grid; tags keep the former sheet's row tags. */
 internal fun mediaOrderKeys(
-    options: List<MediaSortOption> = MediaSort.standardOptions.map {
-        MediaSortOption(it, mediaSortOptionLabel(it))
-    }
+    options: List<MediaSortOption> = standardMediaSortOptions
 ): List<AtlasOrderKey> = options.map {
     AtlasOrderKey(it.key, it.label, it.direction, "atlas-media-sort-" + it.key)
 }
@@ -116,15 +118,31 @@ internal fun PhotosOrderLine(
     onSort: (MediaSort) -> Unit,
     onShuffle: () -> Unit,
     modifier: Modifier = Modifier
+) {
+    PhotosOrderLine(
+        sort = sort.asSelection(),
+        onSort = { chosen -> chosen.asStandardSort()?.let(onSort) },
+        onShuffle = onShuffle,
+        options = standardMediaSortOptions,
+        modifier = modifier
+    )
+}
+
+/** The same line for a grid that adds a key of its own to [options] (Trash's "Days left", #2139). */
+@Composable
+internal fun PhotosOrderLine(
+    sort: MediaSortSelection,
+    onSort: (MediaSortSelection) -> Unit,
+    onShuffle: () -> Unit,
+    options: List<MediaSortOption>,
+    modifier: Modifier = Modifier
 ) = AtlasOrderLine(
-    keys = mediaOrderKeys(),
-    selectedId = sort.asSelection().key,
+    keys = mediaOrderKeys(options),
+    selectedId = sort.key,
     descending = sort.direction == SortDirection.DESCENDING,
-    onSelectKey = { id ->
-        MediaSortSelection(id, sort.direction).asStandardSort()?.let(onSort)
-    },
+    onSelectKey = { id -> onSort(sort.copy(key = id)) },
     onDirection = {
-        if (sort.key == MediaSortKey.RANDOM) onShuffle()
+        if (sort.asStandardSort()?.key == MediaSortKey.RANDOM) onShuffle()
         else onSort(sort.copy(direction =
             if (sort.direction == SortDirection.DESCENDING) SortDirection.ASCENDING
             else SortDirection.DESCENDING))
