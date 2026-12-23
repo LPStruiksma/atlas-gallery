@@ -44,7 +44,9 @@ internal data class GalleryMediaScan(
      * #676: generations moved while the scan read; [checkpoint] is then the
      * scan's START, and the caller must run the generation delta from it.
      */
-    val trailingChanges: Boolean = false
+    val trailingChanges: Boolean = false,
+    /** A full scan that answered with exactly the previous inventory's own rows (#2280). */
+    val nothingChanged: Boolean = false
 )
 internal class GalleryDeltaUnavailable : RuntimeException("Incremental provider query unavailable")
 
@@ -164,9 +166,12 @@ class GalleryRepository(private val context: Context) {
         android.util.Log.i("ATLAS_SCAN", "event=scan_profile rows=${result.size} " +
             imageTiming.logFields("") + " " + videoTiming.logFields("video_") + " " +
             "other_ms=${otherNanos.coerceAtLeast(0) / 1_000_000} total_ms=${totalNanos / 1_000_000}")
+        val nothingChanged = reuse.isPrevious(result)
         return if (trailing) GalleryMediaScan(result,
-            GalleryMediaCheckpoint(versionsAtStart, generationsAtStart), trailingChanges = true)
-        else GalleryMediaScan(result, GalleryMediaCheckpoint(versionsAtEnd, generationsAtEnd))
+            GalleryMediaCheckpoint(versionsAtStart, generationsAtStart), trailingChanges = true,
+            nothingChanged = nothingChanged)
+        else GalleryMediaScan(result, GalleryMediaCheckpoint(versionsAtEnd, generationsAtEnd),
+            nothingChanged = nothingChanged)
     }
 
     /**
@@ -1194,7 +1199,15 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                             observedGrantAtStart, grantAtPublication,
                             versionAtStart, changeVersionAtPublication,
                             changesFollowAsDelta = followsUp)) {
-                        publish(GalleryPublishedInventory(
+                        // #2280: a scan that found nothing new leaves the page alone. A new
+                        // publication makes every grid plan again, and the page is empty meanwhile.
+                        val keepsShown = scan.nothingChanged && publishedCheckpoint != null &&
+                            _publishedInventory.value.let { shown ->
+                                shown.items === shownAtStart &&
+                                    shown.staysAfterUnchangedScan(observedGrantAtStart,
+                                        _failedInventoryEpoch.value)
+                            }
+                        if (!keepsShown) publish(GalleryPublishedInventory(
                             ticket, inventory, observedGrantAtStart
                         ))
                         publishedCheckpoint = scan.checkpoint
@@ -1211,7 +1224,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                             firstBurstObservedNanos = 0L
                         }
                         _error.value = null
-                        if (observedGrantAtStart.hasAny)
+                        if (!keepsShown && observedGrantAtStart.hasAny)
                             saveInventoryCache(observedGrantAtStart, inventory, scan.checkpoint)
                         diagnosticRows = inventory.size
                         diagnosticReused = repo.lastReusedCount
@@ -1220,7 +1233,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                         // publication is now observable without logging media.
                         android.util.Log.i("ATLAS_SCAN",
                             galleryScanPublicationLogLine(
-                                ticket, scanElapsedMilliseconds()))
+                                ticket, scanElapsedMilliseconds(), changed = !keepsShown))
                     } else {
                         // Preserve the last successfully published catalogue;
                         // the old scan must not become a new permission epoch.

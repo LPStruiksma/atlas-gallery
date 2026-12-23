@@ -16,6 +16,7 @@ import android.os.Process
 import android.os.storage.StorageManager
 import android.provider.MediaStore
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -31,15 +32,33 @@ import org.robolectric.shadows.StorageVolumeBuilder
  * PERF-KEY-1 (#1209): the real [GalleryViewModel] publishes real scans. Under
  * hand-picked access each one drops the decoded pictures, because Android lets
  * the user pick other photos without changing a permission bit; under full
- * access none does. An empty invented library is enough: only the publication counts.
+ * access none does, and a scan that finds the same library publishes nothing (#2280).
+ * The library is invented: ids and sizes only.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class PublicationFenceTest {
-    class EmptyMediaProvider : ContentProvider() {
+    class InventedMediaProvider : ContentProvider() {
+        /** Image id to file size. */
+        @Volatile var images = sortedMapOf<Long, Long>()
+        @Volatile var broken = false
         override fun onCreate() = true
-        override fun query(u: Uri, p: Array<String>?, s: String?, a: Array<String>?, o: String?): Cursor =
-            MatrixCursor(p ?: arrayOf(MediaStore.MediaColumns._ID))
+        override fun query(u: Uri, p: Array<String>?, s: String?, a: Array<String>?, o: String?): Cursor {
+            if (broken) throw IllegalStateException("synthetic provider failure")
+            val columns = p ?: arrayOf(MediaStore.MediaColumns._ID)
+            val cursor = MatrixCursor(columns)
+            val after = a?.singleOrNull()?.toLongOrNull() ?: Long.MIN_VALUE
+            if ("video" !in u.pathSegments) for ((id, size) in images) if (id > after)
+                cursor.addRow(columns.map { column -> when (column) {
+                    MediaStore.MediaColumns._ID -> id
+                    MediaStore.MediaColumns.SIZE -> size
+                    MediaStore.MediaColumns.VOLUME_NAME -> "external_primary"
+                    MediaStore.MediaColumns.DISPLAY_NAME -> "invented-$id.jpg"
+                    MediaStore.MediaColumns.RELATIVE_PATH -> "DCIM/Synthetic/"
+                    else -> 1L
+                } })
+            return cursor
+        }
         override fun call(method: String, arg: String?, extras: Bundle?) = Bundle().apply {
             putString(Intent.EXTRA_TEXT, "v1")
             putLong(Intent.EXTRA_INDEX, 10L)
@@ -51,10 +70,10 @@ class PublicationFenceTest {
     }
 
     private val app: Application get() = RuntimeEnvironment.getApplication()
+    private val provider = InventedMediaProvider()
     private var emptied = 0
 
     @Before fun setUp() {
-        val provider = EmptyMediaProvider()
         provider.attachInfo(app, ProviderInfo().apply { authority = "media" })
         ShadowContentResolver.registerProviderInternal("media", provider)
         shadowOf(app.getSystemService(StorageManager::class.java)).addStorageVolume(
@@ -63,18 +82,24 @@ class PublicationFenceTest {
         decodedImageFence.emptyOnLoss { emptied++ }
     }
 
-    /** Scans and publishes once more; returns how often the picture caches were emptied for it. */
-    private fun GalleryViewModel.rescan(): Int {
-        val shown = publishedInventory.value.epoch
-        val before = emptied
-        val generation = decodedImageFence.generation.value
-        refresh()
+    /** Runs [start] and waits until its scan has ended, published or not. */
+    private fun GalleryViewModel.scanned(start: () -> Unit) {
+        val last = AtlasDiagnosticsRing.scans().lastOrNull()
+        start()
         val deadline = System.nanoTime() + 20_000_000_000L
-        while (publishedInventory.value.epoch == shown) {
-            assertTrue("no publication: error=${error.value} busy=${busy.value}", System.nanoTime() < deadline)
+        while (busy.value || AtlasDiagnosticsRing.scans().lastOrNull() === last) {
+            assertTrue("the scan does not end: error=${error.value} busy=${busy.value}", System.nanoTime() < deadline)
             shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(2)
         }
+    }
+
+    /** Scans once more; returns how often the picture caches were emptied for it. */
+    private fun GalleryViewModel.rescan(): Int {
+        val before = emptied
+        val generation = decodedImageFence.generation.value
+        scanned { refresh() }
+        assertEquals("no scan failed", null, error.value)
         assertEquals("the number moves with each emptying",
             generation + (emptied - before), decodedImageFence.generation.value)
         return emptied - before
@@ -89,13 +114,62 @@ class PublicationFenceTest {
     }
 
     @Test fun aScanUnderFullAccessDropsNothing() {
-        shadowOf(app).grantPermissions(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
+        allowEverything()
         val vm = GalleryViewModel(app)
         vm.rescan()
         assertEquals(0, vm.rescan())
+        provider.images = sortedMapOf(1L to 10L)
+        assertEquals("a new photo", 0, vm.rescan())
         // The user takes the videos away: the next live read of the grant, here by the scan, sees it.
         shadowOf(app).denyPermissions(Manifest.permission.READ_MEDIA_VIDEO)
         assertEquals(1, vm.rescan())
         assertEquals(0, vm.rescan())
+    }
+
+    private fun allowEverything() = shadowOf(app).grantPermissions(
+        Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
+
+    /** #2280: a new publication makes every grid plan again, so the page is empty for a moment. */
+    @Test fun aScanThatFindsTheSameLibraryLeavesThePageAlone() {
+        allowEverything()
+        provider.images = sortedMapOf(1L to 10L, 2L to 20L)
+        val vm = GalleryViewModel(app)
+        vm.rescan()
+        val shown = vm.publishedInventory.value
+        assertEquals(listOf(1L, 2L), shown.items.map { it.id })
+        repeat(3) {
+            vm.rescan()
+            assertSame("nothing changed", shown, vm.publishedInventory.value)
+        }
+
+        provider.images = sortedMapOf(1L to 10L, 2L to 21L)
+        vm.rescan()
+        val edited = vm.publishedInventory.value
+        assertTrue("an edited photo is shown", edited.epoch > shown.epoch)
+        assertEquals(listOf(10L, 21L), edited.items.map { it.sizeBytes })
+        provider.images = sortedMapOf(2L to 21L)
+        vm.rescan()
+        assertEquals("a deleted photo is gone", listOf(2L), vm.publishedInventory.value.items.map { it.id })
+    }
+
+    @Test fun thePageThatWaitsForANewerScanStillGetsOne() {
+        allowEverything()
+        provider.images = sortedMapOf(1L to 10L)
+        val vm = GalleryViewModel(app)
+        vm.rescan()
+
+        // After a change of access the page waits for that very ticket.
+        var ticket = 0L
+        vm.scanned { ticket = vm.refreshForAccessChange() }
+        assertTrue(vm.publishedInventory.value.satisfies(ticket))
+
+        // After a failed scan it waits for one newer than the failure.
+        provider.broken = true
+        vm.scanned { vm.refresh() }
+        assertTrue("the scan failed", vm.failedInventoryEpoch.value > vm.publishedInventory.value.epoch)
+        provider.broken = false
+        vm.rescan()
+        assertTrue(vm.publishedInventory.value.epoch > vm.failedInventoryEpoch.value)
+        assertEquals(listOf(1L), vm.publishedInventory.value.items.map { it.id })
     }
 }
