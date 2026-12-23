@@ -167,6 +167,8 @@ abstract class ViewerDetailsFolderJourney(private val dark: Boolean, private val
             hasAnyAncestor(hasTestTag("atlas-details-day-lede")))
         compose.waitForIdle()
         saveUiEvidence("details-taps-1653-$suffix-day.png")
+        // #1018: its rows are a grid like any other, so scrolling them counts frames.
+        compose.assertGridDragIsCounted(REAL_SHAPE_ROWS, "the day page of Details")
 
         // 2. A photo from the day page, then Back, Back: the same Details.
         compose.onNode(hasTestTag("atlas-ratio-media-${b[0]}-photo") and inDay).performClick()

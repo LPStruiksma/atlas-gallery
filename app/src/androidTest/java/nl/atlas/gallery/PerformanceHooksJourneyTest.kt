@@ -27,7 +27,8 @@ import org.junit.runner.RunWith
  * actions had been done. Each photo grid is dragged in the REAL MainActivity and must
  * add samples to the aggregates the Performance page reads; nothing here calls
  * a record function itself. A person's page is dragged in
- * [PersonPageSelectionJourney], which already builds a scanned person.
+ * [PersonPageSelectionJourney], which already builds a scanned person, and the day
+ * page of Details in [ViewerDetailsFolderJourneyTest].
  *
  * 90 invented, locally drawn images in one folder: every grid can scroll.
  */
@@ -61,10 +62,11 @@ class PerformanceHooksJourneyTest {
         compose.tap(hasTestTag("atlas-timeline-toggle")) { compose.exists(hasTestTag(TIMELINE)) }
         compose.tap(hasTestTag("one2-view-close")) { !compose.exists(hasTestTag("atlas-timeline-toggle")) }
 
-        // An album, from Collections.
+        // The covers on Albums, then one album.
         compose.openAlbumsSection()
         val card = hasTestTag("atlas-album-card") and hasText(FOLDER, substring = true)
         compose.waitForNode(card)
+        compose.assertGridDragIsCounted("atlas-album-grid", "the Albums covers")
         val album = hasTestTag("atlas-header-title") and hasText(FOLDER)
         compose.tap(card) { compose.exists(album) }
         compose.waitForNode(hasTestTag(TIMELINE))
@@ -81,26 +83,38 @@ class PerformanceHooksJourneyTest {
 
         // Real-shape rows, reached the way a person does: one pinch.
         compose.tap(hasTestTag("atlas-nav-photos")) { compose.exists(hasTestTag(TIMELINE)) }
-        compose.waitForIdle()
-        compose.onNodeWithTag(TIMELINE).performTouchInput {
-            val reach = width * 0.4f
-            pinch(start0 = center - Offset(40f, 0f), end0 = center - Offset(reach, 0f),
-                start1 = center + Offset(40f, 0f), end1 = center + Offset(reach, 0f), durationMillis = 400L)
-        }
-        compose.waitForNode(hasTestTag(RATIO))
-        compose.assertGridDragIsCounted(RATIO, "real-shape rows")
+        compose.pinchToRealShapes()
+        compose.assertGridDragIsCounted(REAL_SHAPE_ROWS, "real-shape rows")
     }
 
     private companion object {
         const val FOLDER = "ATLAS-Hooks-Fixture"
-        const val TIMELINE = "atlas-timeline-grid"
         const val PLAIN = "atlas-feature-grid"
-        const val RATIO = "atlas-ratio-gallery"
         val FIRST_RESULT = SemanticsMatcher("a search result tile") { node ->
             node.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.TestTag) { null }
                 ?.startsWith("atlas-grid-media-") == true
         }
     }
+}
+
+private const val TIMELINE = "atlas-timeline-grid"
+internal const val REAL_SHAPE_ROWS = "atlas-ratio-gallery"
+
+/** Spreads two fingers on the date grid until the real-shape rows show; the ladder may need more than one. */
+internal fun ComposeTestRule.pinchToRealShapes() {
+    for (attempt in 1..3) {
+        // A pinch that worked can leave a moment with neither view in the tree (#614).
+        awaitThat("the date grid or the real-shape rows", 30_000L) { exists(hasTestTag(REAL_SHAPE_ROWS)) || exists(hasTestTag(TIMELINE)) }
+        if (exists(hasTestTag(REAL_SHAPE_ROWS))) break
+        waitForIdle()
+        onNodeWithTag(TIMELINE).performTouchInput {
+            val reach = width * 0.4f
+            pinch(start0 = center - Offset(40f, 0f), end0 = center - Offset(reach, 0f),
+                start1 = center + Offset(40f, 0f), end1 = center + Offset(reach, 0f), durationMillis = 400L)
+        }
+        waitForIdle()
+    }
+    waitForNode(hasTestTag(REAL_SHAPE_ROWS), 30_000L)
 }
 
 /** #1020: the page just opened added one sample to [metric]. Call after [freshPerformanceSamples] and the tap. */

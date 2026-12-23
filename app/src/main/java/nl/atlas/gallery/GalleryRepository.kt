@@ -535,8 +535,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         val to = change(from)
         if (to == from) return
         if (to.page(true) != from.page(true) || to.level != from.level) noteNavMove()
-        pageEntries.moved(from, to, fromSlab = navHow.value == NavCommit.RESET,
-            nowNs = android.os.SystemClock.elapsedRealtimeNanos())
+        pageEntries.moved(from, to, navHow.value, android.os.SystemClock.elapsedRealtimeNanos())
         navDraft.value = to
     }
     /** Ends one event's batch of writes: the stack takes what it shows. */

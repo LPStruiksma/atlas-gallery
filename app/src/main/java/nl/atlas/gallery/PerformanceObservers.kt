@@ -143,15 +143,28 @@ internal class PageEntryTimer {
     var personStartNs: Long? = null
     var searchStartNs: Long? = null
 
-    /** One write of an event moved the shown page. [fromSlab]: the tap was on a bottom tab. */
-    fun moved(from: NavPageState, to: NavPageState, fromSlab: Boolean, nowNs: Long) {
+    /**
+     * One write of an event moved the shown page; [how] is what the event asked of
+     * the stack. Results and a person opened from Search keep its tab, so Search
+     * counts by the page shown, not by the tab: "Whole library" on such a page opens
+     * Search (a jump), closing the page only uncovers it again (a step back).
+     */
+    fun moved(from: NavPageState, to: NavPageState, how: NavCommit, nowNs: Long) {
         if (to.personKey == null) personStartNs = null
         else if (to.personKey != from.personKey) personStartNs = nowNs
-        if (to.tab != 3) searchStartNs = null
-        // A person opened from Search keeps its tab: only the Search tab itself leads back as an entry.
-        else if (from.tab != 3 || (fromSlab && from.personKey != null && to.personKey == null)) searchStartNs = nowNs
+        if (!to.showsSearch) searchStartNs = null
+        else if (!from.showsSearch && (how != NavCommit.FOLLOW || to.level >= from.level)) searchStartNs = nowNs
     }
 }
+
+/**
+ * True while the Search page itself is shown, not a person, results, a Clean up deck
+ * or Settings opened from it. Flags of the other tabs' pages may still be set: a jump
+ * to Search leaves them, and the Search tab does not look at them.
+ */
+internal val NavPageState.showsSearch: Boolean
+    get() = tab == 3 && personKey == null && !holdsSearch && declutterFolder == null &&
+        !settingsOpen && !statusOpen && !insightsOpen && !peopleNumbersOpen
 
 /** Which person's page this entry shows; a rename or a merge keeps the same opening. */
 internal val NavPageState.personKey: Any? get() = personFilter ?: nativePersonAlbum?.opening

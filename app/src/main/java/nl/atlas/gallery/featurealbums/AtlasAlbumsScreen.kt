@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featurealbums
 
+import nl.atlas.gallery.ObserveGridScrollFrames
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -455,6 +456,7 @@ fun AtlasAlbumsScreen(
     }
     // One grid state for every size, so the View sheet can anchor on the top album.
     val gridState = rememberLazyGridState()
+    ObserveGridScrollFrames(gridState, usage = null)
     var holding by remember { mutableStateOf(false) }
     // Leading albums (lists) anchor like folders; headings and the New album
     // card are keyed TileDensitySkip so they never do.

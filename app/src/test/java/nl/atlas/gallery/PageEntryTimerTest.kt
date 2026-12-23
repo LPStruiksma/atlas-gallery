@@ -2,6 +2,8 @@ package nl.atlas.gallery
 
 import android.app.Application
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featuresearch.face.FaceSearchStep
+import nl.atlas.gallery.featuresearch.visual.FindSimilarStep
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -75,6 +77,43 @@ class PageEntryTimerTest {
             assertNotNull(origin, entries.searchStartNs)
             assertNull("$origin: Search is not a person page", entries.personStartNs)
         }
+    }
+
+    /** Results and an imported person keep the Search tab, so the tab alone says nothing. */
+    @Test fun wholeLibraryOnAPageOpenedFromSearchIsAnEntryAndClosingThatPageIsNot() {
+        val pages = linkedMapOf<String, Pair<() -> Unit, () -> Unit>>(
+            "search by face" to ({ nav.faceStep.value = FaceSearchStep.Results } to { nav.faceStep.value = null }),
+            "Find similar" to ({ nav.similarStep.value = FindSimilarStep.Results } to { nav.similarStep.value = null }),
+            "an imported person" to ({ nav.personFilter.value = 7L } to { nav.personFilter.value = null }),
+            "Settings" to ({ nav.settingsOpen.value = true } to { nav.settingsOpen.value = false }))
+        pages.forEach { (page, writes) ->
+            val (open, close) = writes
+            slab(3); shown()
+            event(open)
+            assertNull("$page covers Search", entries.searchStartNs)
+            shown()
+            event(close)
+            assertNull("closing $page only uncovers Search", entries.searchStartNs)
+            if (page == "Settings") return@forEach // It has no search field.
+            event(open); shown()
+            event { vm.jumpNav(); close(); nav.tab.value = 3 }
+            assertNotNull("Whole library on $page", entries.searchStartNs)
+            shown()
+            vm.popNav()
+            assertNull("Back to $page", entries.searchStartNs)
+            event(close)
+        }
+    }
+
+    @Test fun wholeLibraryOnAPersonFromTheNeedsSplittingListIsAnEntry() {
+        slab(2)
+        event { nav.needsSplittingOpen.value = true }
+        event { nav.nativePersonAlbum.value = someone() }
+        shown()
+        // MainActivity leaves the list's flag set: Search does not show it.
+        event { vm.jumpNav(); nav.nativePersonAlbum.value = null; nav.tab.value = 3 }
+        assertNotNull(entries.searchStartNs)
+        assertEquals(true, vm.navView.value.state.showsSearch)
     }
 
     @Test fun backARenameAndLeavingStartNothing() {

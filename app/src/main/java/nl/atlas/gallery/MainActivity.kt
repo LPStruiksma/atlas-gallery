@@ -2747,7 +2747,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
     }
     ObservePageEntries(vm.pageEntries, person = navigation.state.personKey,
-        searching = tab == 3 && navigation.state.personKey == null, covered = settingsOpen || viewerUri != null)
+        searching = navigation.state.showsSearch, covered = settingsOpen || viewerUri != null)
     LaunchedEffect(viewerUri, viewerReturnStartNs) {
         val started = viewerReturnStartNs
         if (viewerUri == null && started > 0L && grants.hasAny) {
@@ -3394,7 +3394,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         (pendingScopedGrant == null || pendingScopedGrant == live)
     // A6 and A2/A10 (#119, #1018): PerformanceObservers.kt.
     ObserveCatalogPublication(vm.publicationFrames, publishedGallery.epoch, publishedGallery.fromCache,
-        grants.hasAny, viewerReturnScope, visible.isNotEmpty())
+        grants.hasAny, "$viewerReturnScope|$faceStep|$similarStep", visible.isNotEmpty())
     val nativePersonShown = tab == 2 && nativePersonAlbum != null && personFilter == null
     ObserveGridScrollFrames(
         grid = when {
@@ -5267,13 +5267,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // open Details page refreshes in place. A changed grant or Hidden set never keeps it.
     val detailsSorted = rememberLastLoaded(Triple(grants, hiddenKeys,
         if (grants.selectionScoped) publishedGallery.epoch else null), matchingSort).orEmpty()
-    fun openDetailsLayer(layer: DetailsLayer) {
-        if (detailsLayerAllowed()) {
-            val next = detailsLayers.pushDetailsLayer(layer)
-            nestedDetailsOpen = nestedDetailsOpen.filterKeys { it < next.size }
-            detailsLayers = next
-            retainDetailsNow()
-        }
+    /** False when the page may no longer be opened. */
+    fun openDetailsLayer(layer: DetailsLayer): Boolean {
+        if (!detailsLayerAllowed()) return false
+        val next = detailsLayers.pushDetailsLayer(layer)
+        nestedDetailsOpen = nestedDetailsOpen.filterKeys { it < next.size }
+        detailsLayers = next
+        retainDetailsNow()
+        return true
     }
     fun openDetailsFolder(photo: MediaRecord) {
         if (photo.relativePath.isNotBlank() &&
@@ -5291,9 +5292,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // the viewer it was tapped in, so Back returns to that photo.
     val detailsPhotoPeople = remember(discoveryHost) {
         viewerPhotoPeople(discoveryHost, { latestSearchGrant.value }) { person ->
-            vm.pageEntries.personStartNs = android.os.SystemClock.elapsedRealtimeNanos()
-            openDetailsLayer(DetailsLayer.Person(
-                NativePersonAlbumRequest(person.person, person.name)))
+            val tapped = android.os.SystemClock.elapsedRealtimeNanos()
+            // A refused layer opens nothing, so it starts nothing.
+            if (openDetailsLayer(DetailsLayer.Person(NativePersonAlbumRequest(person.person, person.name))))
+                vm.pageEntries.personStartNs = tapped
         }
     }
     // ORG-2 (#1568): viewer More → Add to album and Details "In albums". The
@@ -5424,6 +5426,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 val items = dayItems.orEmpty()
                 val parts = remember(day) { detailsDayParts(day) }
                 val rows = rememberLazyListState()
+                ObserveGridScrollFrames(rows, usage = null)
                 AtlasPhoneThemeLayer(phoneDark, darkBars = barsDark) {
                     Column(Modifier.fillMaxSize().background(DeepBg)
                         .windowInsetsPadding(WindowInsets.safeDrawing)
@@ -8082,6 +8085,7 @@ internal fun PeopleAlbumContent(
                 items = visible,
                 aspectRatioOf = { it.displayAspectRatioOrNull() },
                 onOpen = onOpen,
+                state = rememberLazyListState().also { ObserveGridScrollFrames(it, UsageAction.A10) },
                 catalogueEpoch = catalogueEpoch,
                 onCompactGridRequested = { request ->
                     if (request.catalogueEpoch == catalogueEpoch) {

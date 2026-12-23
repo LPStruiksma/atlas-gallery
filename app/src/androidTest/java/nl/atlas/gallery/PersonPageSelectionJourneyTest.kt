@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -40,6 +41,7 @@ import nl.atlas.gallery.featureface.onnx.OnnxFaceEmbedder
 import nl.atlas.gallery.featureface.onnx.SyntheticFace
 import nl.atlas.gallery.featureface.work.PeopleScanWorkRuntime
 import nl.atlas.gallery.featureface.work.runPeopleScanBatch
+import nl.atlas.gallery.featuregrid.SQUARE_GRID_ACTION
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
@@ -129,6 +131,14 @@ abstract class PersonPageSelectionJourney(
 
         // 0. #1018: scrolling this page counts frames for the person row; it never did.
         compose.assertGridDragIsCounted("atlas-timeline-grid", "a person's page", person = true)
+        if (mode == "light") {
+            // Its real-shape rows are another list with its own scroll state.
+            compose.pinchToRealShapes()
+            compose.assertGridDragIsCounted(REAL_SHAPE_ROWS, "a person's real-shape rows", person = true)
+            val actions = compose.onNodeWithTag(REAL_SHAPE_ROWS).fetchSemanticsNode().config[SemanticsActions.CustomActions]
+            compose.runOnIdle { actions.first { it.label == SQUARE_GRID_ACTION }.action() }
+            compose.waitForNode(hasTestTag("atlas-timeline-media-$first"), WAIT_MS, useUnmergedTree = true)
+        }
 
         // 1. Long-press starts the Photos selection: its top bar and its pill.
         compose.onNodeWithTag("atlas-timeline-media-$first").performTouchInput { longClick() }
