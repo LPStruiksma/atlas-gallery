@@ -4,7 +4,7 @@ One pattern for every instrumented test in `app/src/androidTest`. It comes from 
 
 ## The ten rules
 
-**1. Wait for an outcome, never for a time.** Every wait is `awaitThat("label") { condition }` (or `waitForNode(matcher)` for "this node exists"). On timeout it reports the label, the test line, the screen and the device. No `Thread.sleep`, no bare `waitUntil`.
+**1. Wait for an outcome, never for a time.** Every wait is `awaitThat("label") { condition }` (or `waitForNode(matcher)` for "this node exists"). On timeout it reports the label, the test line, the screen and the device. No `Thread.sleep`, no bare `waitUntil`. A slow `captureWhole()` inside the condition (no frame within its own 2 s) is one failed look; the wait goes on until its own limit.
 
 ```kotlin
 compose.awaitThat("the person album to open") { compose.exists(hasTestTag("atlas-native-person-album")) }

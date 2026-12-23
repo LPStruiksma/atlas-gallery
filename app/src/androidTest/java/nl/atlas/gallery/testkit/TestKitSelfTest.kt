@@ -28,6 +28,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -292,6 +293,31 @@ class TestKitSelfTest {
 
     // Two clocks: delay() in composition runs on the Compose test clock. Real
     // time passing does not run it; advancing the test clock does.
+    /** #2259: a screen capture that finds no frame within its own 2 s ended the whole wait. */
+    @Test fun awaitThatGoesOnWhenOnePollTimesOutItself() {
+        compose.setContent { Text("Synthetic screen", Modifier.testTag("screen")) }
+        var polls = 0
+        compose.awaitThat("the third look", timeoutMs = 5_000L) {
+            polls++
+            if (polls < 3) throw ComposeTimeoutException("Condition still not satisfied after 2000 ms")
+            true
+        }
+        assertEquals(3, polls)
+        expectFailure("polls timed out themselves") {
+            compose.awaitThat("a capture that never works", timeoutMs = 500L) {
+                throw ComposeTimeoutException("Condition still not satisfied after 2000 ms")
+            }
+        }
+        var other = 0
+        expectFailure("a real fault") {
+            compose.awaitThat("a condition that breaks", timeoutMs = 5_000L) {
+                other++
+                throw AssertionError("a real fault")
+            }
+        }
+        assertEquals("any other failure still ends the wait at once", 1, other)
+    }
+
     @Test fun productDelaysRunOnTheVirtualClockNotOnRealTime() {
         var fired by mutableStateOf(false)
         compose.setContent {
