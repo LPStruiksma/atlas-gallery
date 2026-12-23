@@ -7,6 +7,8 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
@@ -64,12 +66,26 @@ class SearchLibraryChangeJvmTest {
         app.node("atlas-search-field").performTextInput("Harbour")
         app.node("atlas-search-field").performImeAction()
         app.waitFor("the results") { app.photos().take(8) == harbour.take(8) }
+        putTheSceneCardAway()
         app.tap("atlas-search-kind-PHOTOS")
         app.waitFor("the filter") { selected("atlas-search-kind-PHOTOS") }
         app.waitFor("the results") { app.photos().take(8) == harbour.take(8) }
         if (at > 0) app.node(GRID).performScrollToIndex(at)
         app.awaitStill(GRID)
-        assertTrue("the middle of the list", at == 0 || app.photos().first() > harbour.first())
+        val top = app.photos().first()
+        assertTrue("the middle of the list, but photo $top is the first on screen", at == 0 || top > harbour.first())
+    }
+
+    private var sceneCardAway = false
+
+    /** The Search key asks for the language file once. Its card leaves the results hardly any room; "Not now" holds. */
+    private fun putTheSceneCardAway() {
+        if (sceneCardAway) return
+        app.waitFor("the scene card") { app.exists(SCENE_CARD) }
+        assertTrue("the photos under it keep their size", app.exists(FOUR_COLUMNS))
+        compose.onNode(hasText("Not now")).performClick()
+        app.waitFor("the results alone") { !app.exists(SCENE_CARD) }
+        sceneCardAway = true
     }
 
     private fun selected(tag: String) = app.exists(SemanticsMatcher("$tag, selected") { node ->
@@ -79,6 +95,8 @@ class SearchLibraryChangeJvmTest {
     private fun assertTheSameSearch() {
         app.node("atlas-search-field").assertTextContains("Harbour")
         app.node("atlas-search-kind-PHOTOS").assertIsSelected()
+        assertFalse("the scene card stays away", app.exists(SCENE_CARD))
+        assertTrue("four columns, as on every page", app.exists(FOUR_COLUMNS))
     }
 
     /** A photo in view that no change below touches, and where it is: it may not move for a frame. */
@@ -90,17 +108,19 @@ class SearchLibraryChangeJvmTest {
 
     /**
      * [change] makes the library another one. In every frame until the app shows it, and a while after,
-     * the results are on screen with [still] at its place.
+     * the results are on screen with [still] at its place; [inItsRow] when a new photo before it takes
+     * a place of its own.
      */
     private fun whileTheLibraryChanges(
-        still: Pair<Long, Offset>? = null, change: () -> Unit
+        still: Pair<Long, Offset>? = null, inItsRow: Boolean = false, change: () -> Unit
     ) {
         val before = published()
         change()
         fun check() {
             val places = app.places()
             assertTrue("the results never leave the screen; on screen:\n${app.screen()}", places.isNotEmpty())
-            if (still != null) assertEquals("photo ${still.first} stays where it is", still.second, places[still.first])
+            if (still != null) assertEquals("photo ${still.first} stays where it is", still.second,
+                places[still.first]?.let { if (inItsRow) it.copy(x = still.second.x) else it })
         }
         app.waitFor("the changed library") { check(); published() > before }
         app.waitFor("People follows it") { check(); people.ready }
@@ -131,7 +151,7 @@ class SearchLibraryChangeJvmTest {
         app.tap("atlas-selection-more-favourite")
         app.waitFor("Android's dialog") { library.requests.isNotEmpty() }
         val shown = app.photos()
-        whileTheLibraryChanges(still to place, ::allowInAndroid)
+        whileTheLibraryChanges(still to place) { allowInAndroid() }
         assertEquals(listOf(FakeChangeRequest("create_favorite_request", listOf(chosen))), library.requests)
         assertTrue("it is a favourite now", record(chosen).isFavorite)
         app.waitFor("the selection ended") { app.selectionTitle() == null }
@@ -150,7 +170,7 @@ class SearchLibraryChangeJvmTest {
         app.awaitSelection("1 selected")
         app.tap("atlas-selection-trash")
         app.waitFor("Android's dialog") { library.requests.isNotEmpty() }
-        whileTheLibraryChanges(still, ::allowInAndroid)
+        whileTheLibraryChanges(still) { allowInAndroid() }
         app.waitFor("it left the results") { chosen !in app.photos() && app.photos().isNotEmpty() }
         assertEquals("only that one", harbour.filter { it != chosen && it >= still.first }.take(8),
             app.photos().filter { it >= still.first }.take(8))
@@ -201,7 +221,7 @@ class SearchLibraryChangeJvmTest {
     @Test fun aNewPhotoComesInWithoutMovingTheResultsInView() {
         search()
         val still = anchor()
-        whileTheLibraryChanges(still) { library.add(picture(-1, HARBOUR)) }
+        whileTheLibraryChanges(still, inItsRow = true) { library.add(picture(-1, HARBOUR)) }
         assertTheSameSearch()
         app.node(GRID).performScrollToIndex(0)
         app.waitFor("the new photo is the first result") { app.photos().first() == SIZE + 1L }
@@ -294,7 +314,9 @@ class SearchLibraryChangeJvmTest {
             library.access(images = true, videos = true, selected = true)
             app.recreate(look::apply)
             app.waitFor("the library") { viewModel().publishedInventory.value.items.size == SIZE }
-            search(at = 0)
+            openSearchTab()
+            app.node("atlas-search-field").performTextInput("Harbour")
+            app.waitFor("the results") { app.photos().take(8) == harbour.take(8) }
             app.leaveAndReturn { library.access(images = false, videos = false, selected = true) }
             app.waitFor("the message") { app.exists(hasText(CLEARED)) }
             app.frame("keep-2266-access-changed-${look.label}")
@@ -312,7 +334,7 @@ class SearchLibraryChangeJvmTest {
         app.tap("atlas-face-reference-0")
         app.tap("atlas-query-face-confirm")
         app.awaitStill("atlas-face-results-grid")
-        assertEquals("one tile per photo of Ada", ADA.size, app.tiles(FACE).size)
+        assertEquals("one tile per photo of Ada", ADA.toSet(), shownBy(FACE).toSet())
     }
 
     private fun findSimilar() {
@@ -329,21 +351,23 @@ class SearchLibraryChangeJvmTest {
         app.tap("atlas-search-find-similar")
         app.tap("atlas-face-reference-0")
         app.awaitStill("atlas-visual-search-grid")
-        assertEquals("the photos like it", SIMILAR.size, app.tiles(HIT).size)
+        assertEquals("the photos like it", SIMILAR.toSet(), shownBy(HIT).toSet())
     }
 
     @Test fun faceResultsFollowTheLibrary() {
         searchByFace()
-        followsTheLibrary(FACE, ADA) { viewModel().rotation.results!!.face.revalidate() }
+        followsTheLibrary(FACE) { viewModel().rotation.results!!.face.revalidate() }
     }
 
     @Test fun similarResultsFollowTheLibrary() {
         findSimilar()
-        followsTheLibrary(HIT, SIMILAR) { viewModel().rotation.results!!.similar.revalidate() }
+        followsTheLibrary(HIT) { viewModel().rotation.results!!.similar.revalidate() }
     }
 
     /** Open results through the user's own actions and somebody else's, until the photo access changes. */
-    private fun followsTheLibrary(tile: String, found: List<Long>, holds: () -> Boolean) {
+    private fun followsTheLibrary(tile: String, holds: () -> Boolean) {
+        // Best first; which of two equally good ones is first is the search's own business.
+        val found = shownBy(tile)
         fun change(what: String, left: List<Long>, act: () -> Unit) {
             val before = published()
             act()
@@ -410,17 +434,19 @@ class SearchLibraryChangeJvmTest {
     }
 
     private fun pickFolder(name: String) {
-        val card = hasText(name, substring = true) and SemanticsMatcher("a folder to pick") { node ->
-            node.config.getOrNull(SemanticsProperties.TestTag).orEmpty().startsWith("atlas-album-picker-album-") }
+        val card = hasTestTag("atlas-album-card") and hasText(name, substring = true)
         app.waitFor("the folder $name") { app.exists(card) }
         compose.onNode(card).performClick()
     }
 
     private companion object {
-        const val SIZE = 60
+        /** Enough Harbour photos to stand in the middle of them. */
+        const val SIZE = 150
         const val HARBOUR = "ATLAS-Harbour"
         const val HILLS = "ATLAS-Hills"
         const val GRID = "atlas-feature-grid"
+        const val SCENE_CARD = "atlas-scene-language-file"
+        val FOUR_COLUMNS = hasTestTag(GRID) and hasStateDescription("4 columns")
         const val FACE = "atlas-face-result-"
         const val HIT = "atlas-visual-hit-"
         const val CLEARED = "Photo access changed, so your search was cleared."

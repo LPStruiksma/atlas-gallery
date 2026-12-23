@@ -60,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -188,8 +189,12 @@ fun AtlasFeatureGrid(
     // distinguishes equal-looking catalogs published under different grants.
     val sourceEpoch = GridCatalogIdentity(items, catalogueEpoch)
     // The logical density survives rotation; only the measured physical grid changes.
-    fun columnsFor(level: GridDensity, widthPx: Int, heightPx: Int): Int = landscapeGridColumns(
-        widthPx.coerceAtLeast(1), heightPx.coerceAtLeast(1), level.columns, gapPx)
+    // #2266: it is the window that is wide, never the box a tall header leaves: under the Search tab's
+    // fields and cards the photos got five or even 35 columns, and jumped whenever one came or left.
+    val wideWindow = LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
+    fun columnsFor(level: GridDensity, widthPx: Int, heightPx: Int): Int =
+        if (!wideWindow) level.columns else landscapeGridColumns(
+            widthPx.coerceAtLeast(1), heightPx.coerceAtLeast(1), level.columns, gapPx)
 
     var pendingAnchor by remember { mutableStateOf<GridAnchorCommit?>(null) }
     val currentOpen by rememberUpdatedState(onOpen)

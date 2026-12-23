@@ -3568,7 +3568,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         accessEpoch = publishedGallery.epoch, enabled = searchChoicesEnabled)
     val searchableAlbums = searchableAlbumCards?.albums.orEmpty()
     val searchChoices = rememberLastLoaded(
-        Triple(searchTab.access to searchChoicesEnabled, CatalogSourceKey(people) to searchFacets.text, hiddenKeys),
+        Triple(searchTab.access to searchChoicesEnabled, CatalogSourceKey(people), searchFacets.text),
         rememberAsyncSearchChoices(searchableAlbums, people, searchFacets.text,
             publishedGallery.epoch, active = searchChoicesEnabled && searchableAlbumCards != null))
     // For original proportions, the URI lookup is also off-main; the
