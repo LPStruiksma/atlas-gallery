@@ -99,6 +99,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.outlined.GridView
 import nl.atlas.gallery.featuredesign.AtlasSpace
 import nl.atlas.gallery.featuredesign.AtlasViewSheet
+import nl.atlas.gallery.featuredesign.aboveResultCards
 import nl.atlas.gallery.featuredesign.TileDensityControl
 import nl.atlas.gallery.featuredesign.rememberTileDensity
 import nl.atlas.gallery.featuredesign.tileDensitySection
@@ -396,7 +397,9 @@ fun PeopleHomeScreen(
                 .then(density.modifier)
                 .testTag("atlas-people-home"),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
+            // #2200: the host pads this page above the bar, so only the result cards are added.
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)
+                .aboveResultCards()
         ) {
             // Always the first item, even while it is empty: the queue counts
             // arrive after the rows, and a card inserted above keyed rows

@@ -49,16 +49,30 @@ class TimelineGridGeometry(
             focusedRow.heightPx * fractionInsidePhotoY.coerceIn(0f, 1f).toDouble() - focusYPx.toDouble()
         val maxScroll = (heightPx - viewport.heightPx).coerceAtLeast(0L)
         val bounded = wanted.coerceIn(0.0, maxScroll.toDouble()).roundToLong()
+        return scrolledTo(bounded, clampedByBounds = abs(wanted - bounded) > .501)
+    }
+
+    /**
+     * VIEW-R2 (#2241): the scroll that puts [mediaIndex]'s row top at [topPx], the
+     * height the user left it at. Not clamped at the end of the list: only the lazy
+     * grid knows its padding (header, bottom bar), and it corrects an overscroll itself.
+     */
+    fun placeMedia(mediaIndex: Int, topPx: Int): TimelineScrollTarget {
+        val wanted = rowOfMedia(mediaIndex).topPx - topPx
+        return scrolledTo(wanted.coerceAtLeast(0L), clampedByBounds = wanted < 0L)
+    }
+
+    private fun scrolledTo(scrollPx: Long, clampedByBounds: Boolean): TimelineScrollTarget {
         var lo = 0
         var hi = rows.lastIndex
         while (lo < hi) {
             val mid = (lo + hi + 1) ushr 1
-            if (rows[mid].topPx <= bounded) lo = mid else hi = mid - 1
+            if (rows[mid].topPx <= scrollPx) lo = mid else hi = mid - 1
         }
         return TimelineScrollTarget(
             firstSlotIndex = rows[lo].firstSlotIndex,
-            firstSlotScrollOffsetPx = (bounded - rows[lo].topPx).toInt(),
-            clampedByBounds = abs(wanted - bounded) > .501
+            firstSlotScrollOffsetPx = (scrollPx - rows[lo].topPx).toInt(),
+            clampedByBounds = clampedByBounds
         )
     }
 }

@@ -16,7 +16,9 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import nl.atlas.gallery.JVM_SCREENSHOT_QUALIFIERS
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
@@ -53,8 +55,10 @@ class AtlasBottomSearchHandoverJvmTest {
     }
 
     @Composable private fun Header() = AtlasGalleryHeader(title = "Pictures", actions = {
-        AtlasSearch(query = query, onQueryChange = { query = it })
+        AtlasSearch(query = query, onQueryChange = { query = it }, historyScope = SearchHistoryScope.PHOTOS,
+            onSubmitted = { submitted += query })
     })
+    private val submitted = mutableListOf<String>()
 
     private val field get() = compose.onNodeWithTag("atlas-scoped-search-field")
 
@@ -87,6 +91,22 @@ class AtlasBottomSearchHandoverJvmTest {
         compose.waitForIdle()
         assertFalse(state.open)
         assertEquals("", query)
+    }
+
+    /** #2098: a person's page looks for the described scene when the words are committed, in the bar too. */
+    @Test fun theSearchKeyAndARecentSearchInTheBarCommitTheWords() {
+        show {
+            CompositionLocalProvider(LocalSearchHistory provides recentPictureSearches(listOf("sunset"))) { Header() }
+        }
+        compose.runOnIdle { state.requestOpen() }
+        field.performImeAction()
+        field.performTextInput("beach")
+        assertEquals("typing alone commits nothing, nor does an empty field", emptyList<String>(), submitted)
+        field.performImeAction()
+        compose.runOnIdle { assertEquals(listOf("beach"), submitted) }
+        compose.onNodeWithTag("atlas-search-clear").performClick()
+        compose.onNodeWithText("sunset").performClick()
+        compose.runOnIdle { assertEquals(listOf("beach", "sunset"), submitted) }
     }
 
     @Test fun anOutsideResetReplacesTheTextInTheBar() {
