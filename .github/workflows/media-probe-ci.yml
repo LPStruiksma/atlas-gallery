@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 33, 35]
+        api: [31, 33, 35, 36] # PROBE ONLY (#1717), never merged; main has [30, 33, 35]
     env:
       PROBE_API: ${{ matrix.api }}
       PROBE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
