@@ -444,14 +444,40 @@ class UnknownFacesKeyboardInsetsTest {
         }
     }
 
-    /** Taps the field; with animations 10x slower, saves a frame while the keyboard is mid-way. */
+    /**
+     * Opens the keyboard with animations 10x slower and saves a frame while it is mid-way.
+     *
+     * #1965, #2151: Android can animate the keyboard while it reports the full height from the
+     * first frame. That happens in a window that has not received the keyboard's frame yet when
+     * the show arrives: the animation then has no source to move (`InsetsAnimationControlImpl`),
+     * and the source comes in at full height. The dark pass hits it, with a keyboard that is
+     * already warm and an Activity just recreated. There is no mid-way layout to photograph in
+     * such an opening, so close the keyboard and open it again; every opening is logged, and
+     * [OPENINGS] in a row without one mid-way value fail.
+     */
     private fun captureOpening(theme: String) {
+        val jumps = mutableListOf<String>()
+        while (true) {
+            val jump = openingWithoutMiddle(theme) ?: break
+            jumps += jump
+            Log.w(LOG_TAG, "$theme b-opening ${jumps.size} had no mid-way inset: $jump")
+            check(jumps.size < OPENINGS) { "$theme intermediate opening inset not delivered; $jumps" }
+            compose.hideKeyboard()
+            steady()
+        }
+        observeDisplacement("$theme c-open-empty", "after-opening-frame")
+        compose.awaitKeyboardShown()
+        steady()
+    }
+
+    /** One slow opening: null once its mid-way frame is saved, else the only inset Android reported. */
+    private fun openingWithoutMiddle(theme: String): String? {
         check(android.os.Build.VERSION.SDK_INT >= 30) { "IME animation requires API 30" }
         val full = 918
         val intermediate = (full / 4)..(full * 3 / 4)
         val ime = android.view.WindowInsets.Type.ime()
         val current = java.util.concurrent.atomic.AtomicInteger(-1)
-        val peak = java.util.concurrent.atomic.AtomicInteger(0)
+        val reported = java.util.concurrent.ConcurrentSkipListSet<Int>()
         val ready = java.util.concurrent.CountDownLatch(1)
         val callback = object : android.view.WindowInsetsAnimation.Callback(
             android.view.WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE
@@ -463,14 +489,17 @@ class UnknownFacesKeyboardInsetsTest {
                 if (runningAnimations.any { it.typeMask and ime != 0 }) {
                     val bottom = insets.getInsets(ime).bottom
                     current.set(bottom)
-                    peak.set(maxOf(peak.get(), bottom))
+                    reported.add(bottom)
                     if (bottom in intermediate) ready.countDown()
                 }
                 return insets
             }
 
             override fun onEnd(animation: android.view.WindowInsetsAnimation) {
-                if (animation.typeMask and ime != 0) current.set(-1)
+                if (animation.typeMask and ime != 0) {
+                    current.set(-1)
+                    if (full in reported) ready.countDown()
+                }
                 super.onEnd(animation)
             }
         }
@@ -495,11 +524,15 @@ class UnknownFacesKeyboardInsetsTest {
                 decor.windowInsetsController?.show(ime)
                 logNativeDisplacement("$theme c-open-empty", "after-focus")
             }
-            check(ready.await(15, java.util.concurrent.TimeUnit.SECONDS)) {
-                "$theme intermediate opening inset not delivered; peak=${peak.get()}"
+            val signalled = ready.await(15, java.util.concurrent.TimeUnit.SECONDS)
+            if (reported.none { it in intermediate }) {
+                // Only the full height, or nothing but it and zero: Android did not move the inset.
+                val jumped = signalled && full in reported && reported.all { it == 0 || it == full }
+                check(jumped) { "$theme intermediate opening inset not delivered; ended=$signalled reported=$reported" }
+                return "reported=$reported"
             }
             // Only publish an acquisition bracketed by actual animated insets.
-            // No synthetic frame, final-state substitution or animation retry.
+            // No synthetic frame or final-state substitution.
             val before = current.get()
             check(before in intermediate) { "$theme opening missed: before=$before" }
             val bitmap = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
@@ -522,9 +555,7 @@ class UnknownFacesKeyboardInsetsTest {
             instrumentation.runOnMainSync { decor.setWindowInsetsAnimationCallback(null) }
             device.animatorScale(1f)
         }
-        observeDisplacement("$theme c-open-empty", "after-opening-frame")
-        compose.awaitKeyboardShown()
-        steady()
+        return null
     }
 
     private fun focusNameField(diagnosticLabel: String? = null) {
@@ -968,5 +999,6 @@ class UnknownFacesKeyboardInsetsTest {
         const val SUGGESTED_NAME = "Synthetic Morgan Avery Northbridge"
         const val FOLDER = "ATLAS-Unknown-IME-448"
         const val LOG_TAG = "ATLAS_IME_448"
+        const val OPENINGS = 3
     }
 }
