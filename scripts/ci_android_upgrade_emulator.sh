@@ -1289,7 +1289,7 @@ if [[ "$connected_status" != "0" ]]; then
     if [[ "$retry_install" == "0" ]]; then
       adb install -r -g "$TEST" || retry_install=$?
     fi
-    replay_pass=0
+    : > "$retry_capture"
     if [[ "$retry_install" == "0" ]]; then
       retry_csv="$(IFS=,; echo "${retry_methods[*]}")"
       retry_exit=0
@@ -1297,23 +1297,17 @@ if [[ "$connected_status" != "0" ]]; then
       timeout 900 adb shell am instrument -w -r -e listener "$LISTENER" -e class "$retry_csv" "$RUNNER" \
         > "$retry_capture" 2>&1 || retry_exit=$?
       cat "$retry_capture"
-      # Normalize adb CRLF and require the complete selected test count.
-      if [[ "$retry_exit" == "0" ]] &&
-        grep -Eq "^OK \\(${#retry_methods[@]} tests?\\)$" <(tr -d '\r' < "$retry_capture") &&
-        ! grep -Eq "^FAILURES!!!|^INSTRUMENTATION_FAILED:|^Error in " "$retry_capture"; then
-        replay_pass=1
-      fi
+      echo "ATLAS_RETRY replay exit $retry_exit" | tee -a "$retry_summary"
     else
       echo "ATLAS_RETRY reinstall failed (exit $retry_install)" | tee -a "$retry_summary"
     fi
     s24_display_968 reset
-    for retry_method in "${retry_methods[@]}"; do
-      if [[ "$replay_pass" == "1" ]]; then
-        printf 'ATLAS_RETRY first-failure method=%s replay=pass\n' "$retry_method" | tee -a "$retry_summary"
-      else
-        printf 'ATLAS_RETRY first-failure method=%s replay=fail\n' "$retry_method" | tee -a "$retry_summary"
-      fi
-    done
+    # One verdict per method: a test that passed its second try is not red because another
+    # test in the same command failed again.
+    while read -r retry_method retry_verdict retry_why; do
+      printf 'ATLAS_RETRY first-failure method=%s replay=%s%s\n' "$retry_method" "$retry_verdict" \
+        "${retry_why:+ ($retry_why)}" | tee -a "$retry_summary"
+    done < <(python3 scripts/ci_android_replay_verdicts.py "$retry_capture" "${retry_methods[@]}")
   fi
 fi
 # Defer the connected-test failure until the PRIV-3 lifecycle evidence has run.
