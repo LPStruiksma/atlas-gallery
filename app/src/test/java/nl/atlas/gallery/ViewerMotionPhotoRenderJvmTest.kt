@@ -64,9 +64,9 @@ internal class ViewerMotionPhotoRenderJvmTest : ViewerVideoStage() {
                 rule.runOnIdle { fake.fail(PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED, IOException("made up")) }
                 after(400)
                 val words = inside(FAILURE)
-                apart(words, bounds(BUTTON), "$name words and button")
+                apart(words, button, "$name words and button")
                 apart(words, controls, "$name words and controls")
-                apart(words, bounds("atlas-viewer-top-chrome"), "$name words and top row")
+                for (tag in listOf("atlas-back", "atlas-viewer-details-open")) apart(words, bounds(tag), "$name words and $tag")
                 pic("$name-failed-$theme")
                 after(7_000)
 
@@ -75,6 +75,12 @@ internal class ViewerMotionPhotoRenderJvmTest : ViewerVideoStage() {
                 val corner = inside(BUTTON)
                 apart(corner, sheet, "$name button and details")
                 pic("$name-details-$theme")
+                rule.onNodeWithTag(BUTTON).performClick(); after(50)
+                rule.runOnIdle { fake.fail(PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED, IOException("made up")) }
+                after(400)
+                apart(inside(FAILURE), bounds("atlas-back"), "$name words over the details and Back")
+                pic("$name-details-failed-$theme")
+                after(7_000)
                 details("Hide")
                 assertEquals("back in its place", button, bounds(BUTTON))
             }

@@ -1637,8 +1637,10 @@ private fun GalleryViewerSnapshot(
         // Only while the slab is up and nothing covers the photo: the cue never sits over the image.
         // Landscape leaves no free band above the slab, so the cue waits for portrait, unspent.
         if (tipOverlay != null && chromeVisible && !detailsShown && scrubOverlayState.value == null &&
-            !landscapeChrome) {
-            tipOverlay(Modifier.align(Alignment.BottomCenter).padding(bottom = bottomClearance + 24.dp))
+            !landscapeChrome && motionSource.onScreen?.failure == null) {
+            // #583: above the button of a motion photo.
+            val button = if (motionSource.onScreen?.playable == true) 28.dp else 0.dp
+            tipOverlay(Modifier.align(Alignment.BottomCenter).padding(bottom = bottomClearance + 24.dp + button))
         }
         // #961 rev 4: how far the video's slot has widened into the seeker. Kept here, so
         // controls that come back after a hold find it as they left it.
@@ -1927,6 +1929,7 @@ private fun GalleryViewerSnapshot(
                 beside = landscapeChrome
             )
         }
+        ViewerMotionWords(motionSource.onScreen, chromeHeight, overSheet = detailsOpen)
         renameController.dialog()
         // EDIT-4 (#634): Atlas Editor over the viewer, so closing it lands on the same photo and
         // filmstrip position. Composed last: it is on top and its Back wins.
@@ -1968,7 +1971,7 @@ private val VIEWER_TARGET_GAP = 4.dp
 private val VIEWER_MENU_RADIUS = 22.dp
 // DESIGN-8 (#142): the photo rests under the 48 dp top row (8 dp above and below it)
 // and 12 dp from its sheet; the landscape sheet is 300 to 360 dp wide.
-private val VIEWER_TOP_ROW = VIEWER_TARGET + 16.dp
+internal val VIEWER_TOP_ROW = VIEWER_TARGET + 16.dp
 private val VIEWER_SHEET_GAP = 12.dp
 private val VIEWER_SHEET_SIDE_MIN = 300.dp
 private val VIEWER_SHEET_SIDE_MAX = 360.dp
@@ -2978,7 +2981,7 @@ private fun PhotoPage(
                         WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
                         .padding(bottom = bottomClearance)))
             }
-            if (focused) ViewerMotionControls(motion, chromeVisible && !zoomedIn,
+            if (focused) ViewerMotionButton(motion, chromeVisible && !zoomedIn,
                 viewerOrientedSize(media, decodedSize), bottomClearance - 16.dp, sheetProgress, sheetPose)
         }
     }

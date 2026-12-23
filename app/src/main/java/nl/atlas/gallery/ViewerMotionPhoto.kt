@@ -19,24 +19,25 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.outlined.MotionPhotosOn
+import androidx.compose.material.icons.outlined.SlowMotionVideo
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -49,11 +50,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.positionChanged
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -109,6 +108,7 @@ private val BUTTON = 48.dp
 private val BUTTON_SHOWN = 40.dp
 private val BUTTON_ICON = 22.dp
 private val BUTTON_EDGE = 12.dp
+private val WORDS_WIDTH = 420.dp
 
 /** Null: the app's own, one for all viewers. A test puts one here that reads made-up files. */
 internal val LocalViewerMotionLookup = staticCompositionLocalOf<MotionPhotoLookup?> { null }
@@ -120,8 +120,12 @@ private object SharedMotionLookup {
     }
 }
 
-/** The clip the viewer's player loads next instead of the whole file; empty for a video. */
+/** One viewer's motion photos: the one on screen, and the clip its player loads next. */
+@Stable
 internal class ViewerMotionSource {
+    var onScreen by mutableStateOf<ViewerMotionPhoto?>(null)
+        internal set
+    /** Instead of the whole file; empty for a video. */
     private var next: Pair<String, MotionVideoRange>? = null
 
     fun set(uri: String, range: MotionVideoRange) { next = uri to range }
@@ -244,6 +248,13 @@ internal class ViewerMotionPhoto(
         player?.let(::gone)
     }
 
+    /** Its page went away. */
+    fun leave() {
+        ready = false
+        failure = null
+        finish()
+    }
+
     fun forgetFailure() { failure = null }
 
     /** The surface the clip is drawn on, as long as it is on screen. */
@@ -321,7 +332,8 @@ internal fun rememberViewerMotionPhoto(
     val context = LocalContext.current
     val lookup = LocalViewerMotionLookup.current ?: remember(context) { SharedMotionLookup.of(context) }
     val motion = remember(media.uri, revision, focused, host) { ViewerMotionPhoto(media.uri, host, source) }
-    DisposableEffect(motion) { onDispose { motion.finish() } }
+    DisposableEffect(motion) { onDispose { motion.leave() } }
+    if (focused) SideEffect { source.onScreen = motion }
     LaunchedEffect(motion, ready, lookup) {
         motion.ready(ready && focused)
         if (!motion.ready || motion.range != null) return@LaunchedEffect
@@ -456,12 +468,11 @@ internal fun ViewerMotionClip(motion: ViewerMotionPhoto, still: IntSize) {
 }
 
 /**
- * The button at the lower right, 12 dp above the strip, and the words when a clip could
- * not be played. With the sheet open both stand in the photo's own corner; on the way
- * there they follow the sheet.
+ * The button at the lower right, 12 dp above the strip. With the sheet open it stands in
+ * the photo's own corner; on the way there it follows the sheet.
  */
 @Composable
-internal fun ViewerMotionControls(
+internal fun ViewerMotionButton(
     motion: ViewerMotionPhoto,
     /** With the controls, and never on a zoomed photo: there the button would do nothing. */
     visible: Boolean,
@@ -472,42 +483,61 @@ internal fun ViewerMotionControls(
     sheet: () -> Float,
     pose: (Size) -> ViewerPinchExitPose
 ) {
-    val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     val safe = WindowInsets.safeDrawing
-    val failure = motion.failure
     val cut = LocalViewerAnimationsDisabled.current(LocalContext.current)
-    val patience = LocalAccessibilityManager.current
-    val forget by rememberUpdatedState(motion::forgetFailure)
-    if (failure != null) LaunchedEffect(failure) {
-        delay(patience?.calculateRecommendedTimeoutMillis(ERROR_MS, containsText = true) ?: ERROR_MS)
-        forget()
-    }
-    Layout(content = {
-        Box { AnimatedVisibility(visible && motion.playable, enter = fadeIn(AtlasMotion.orCut(AtlasMotion.quickIn(), cut)),
-            exit = fadeOut(AtlasMotion.orCut(AtlasMotion.quickOut(), cut))) { MotionButton(motion) } }
-        Box { if (failure != null) MotionFailure(failure) }
-    }, modifier = Modifier.fillMaxSize()) { (button, words), room ->
+    AnimatedVisibility(visible && motion.playable, Modifier.fillMaxSize().layout { measurable, room ->
+        val button = measurable.measure(Constraints())
         val width = room.maxWidth.toFloat(); val height = room.maxHeight.toFloat()
-        val edge = BUTTON_EDGE.toPx()
-        val open = sheet().coerceIn(0f, 1f)
         val at = pose(Size(width, height))
         val photo = viewerClipFrame(width, height, still, IntSize.Zero)
-        fun posed(x: Float, y: Float) = Offset(width / 2f + (x - width / 2f) * at.scale + at.x,
-            height / 2f + (y - height / 2f) * at.scale + at.y)
-        val low = posed(photo.right, photo.bottom); val high = posed(photo.left, photo.top)
-        fun mix(a: Float, b: Float) = a + (b - a) * open
-        val right = mix(width - safe.getRight(density, direction), low.x) - edge
-        val left = mix(safe.getLeft(density, direction).toFloat(), high.x) + edge
-        val bottom = mix(height - safe.getBottom(density) - bottomControls.toPx(), low.y) - edge
-        val round = button.measure(Constraints())
-        val text = words.measure(Constraints(maxWidth = (right - left).roundToInt().coerceAtLeast(0)))
+        val x = width / 2f + (photo.right - width / 2f) * at.scale + at.x
+        val y = height / 2f + (photo.bottom - height / 2f) * at.scale + at.y
+        val open = sheet().coerceIn(0f, 1f)
+        fun mix(a: Float, b: Float) = a + (b - a) * open - BUTTON_EDGE.toPx()
         layout(room.maxWidth, room.maxHeight) {
-            round.place((right - round.width).roundToInt(), (bottom - round.height).roundToInt())
-            text.place(((left + right - text.width) / 2f).roundToInt(),
-                (bottom - BUTTON.toPx() - 8.dp.toPx() - text.height).roundToInt().coerceAtLeast(safe.getTop(density)))
+            button.place((mix(width - safe.getRight(this@layout, direction), x) - button.width).roundToInt(),
+                (mix(height - safe.getBottom(this@layout) - bottomControls.toPx(), y) - button.height).roundToInt())
         }
+    }, enter = fadeIn(AtlasMotion.orCut(AtlasMotion.quickIn(), cut)),
+        exit = fadeOut(AtlasMotion.orCut(AtlasMotion.quickOut(), cut))) { MotionButton(motion) }
+}
+
+/**
+ * The words when a clip could not be played, over everything else in the viewer. They
+ * stand above the button; where they do not fit there under the top row (large text on
+ * a phone on its side) beside it. Over the sheet they stand at the bottom of the window.
+ */
+@Composable
+internal fun ViewerMotionWords(motion: ViewerMotionPhoto?, bottomControls: Dp, overSheet: Boolean) {
+    val failure = motion?.failure ?: return
+    val direction = LocalLayoutDirection.current
+    val safe = WindowInsets.safeDrawing
+    val patience = LocalAccessibilityManager.current
+    LaunchedEffect(failure) {
+        delay(patience?.calculateRecommendedTimeoutMillis(ERROR_MS, containsText = true) ?: ERROR_MS)
+        motion.forgetFailure()
     }
+    MotionFailure(failure, Modifier.fillMaxSize().layout { words, room ->
+        val edge = BUTTON_EDGE.toPx()
+        val beside = BUTTON.toPx() + 8.dp.toPx()
+        val top = safe.getTop(this).toFloat()
+        val left = safe.getLeft(this, direction) + edge
+        val right = room.maxWidth - safe.getRight(this, direction) - edge
+        val bottom = room.maxHeight - safe.getBottom(this) - edge - if (overSheet) 0f else bottomControls.toPx()
+        val wide = (right - left).coerceIn(0f, WORDS_WIDTH.toPx()).roundToInt()
+        val above = !overSheet &&
+            words.minIntrinsicHeight(wide) <= bottom - beside - (top + VIEWER_TOP_ROW.toPx())
+        // Beside the button also means beside Back and Details, which stay in reach.
+        val aside = if (above || overSheet) 0f else beside
+        val low = if (above) bottom - beside else bottom
+        val text = words.measure(Constraints(
+            maxWidth = if (above) wide else (right - left - 2 * aside).roundToInt().coerceAtLeast(0),
+            maxHeight = (low - top).roundToInt().coerceAtLeast(0)))
+        layout(room.maxWidth, room.maxHeight) {
+            text.place(((left + right - text.width) / 2f).roundToInt(), (low - text.height).roundToInt())
+        }
+    })
 }
 
 @Composable
@@ -517,24 +547,25 @@ private fun MotionButton(motion: ViewerMotionPhoto) {
         .semantics { contentDescription = motion.label }, contentAlignment = Alignment.Center) {
         Box(Modifier.size(BUTTON_SHOWN).background(AtlasTokens.Colors.Viewer.ActionPill, CircleShape),
             contentAlignment = Alignment.Center) {
-            Icon(if (motion.playing) Icons.Filled.Stop else Icons.Outlined.MotionPhotosOn, null,
+            Icon(if (motion.playing) Icons.Filled.Stop else Icons.Outlined.SlowMotionVideo, null,
                 Modifier.size(BUTTON_ICON), tint = AtlasTokens.Colors.Dark.OnBrand)
         }
     }
 }
 
 @Composable
-private fun MotionFailure(failure: ViewerMotionFailure) {
-    Column(Modifier.widthIn(max = 420.dp)
+private fun MotionFailure(failure: ViewerMotionFailure, modifier: Modifier) {
+    Column(modifier
         .background(AtlasTokens.Colors.Viewer.MediaTrack, RoundedCornerShape(AtlasTokens.Radii.Slab))
-        .padding(horizontal = 16.dp, vertical = 12.dp)
+        .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)
         .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
         .testTag("atlas-motion-failure"), horizontalAlignment = Alignment.CenterHorizontally) {
         Text("Motion photo can't be played", style = MaterialTheme.typography.titleSmall,
             color = AtlasTokens.Colors.Dark.Ink, textAlign = TextAlign.Center)
         Text(failure.reason, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium,
             color = AtlasTokens.Colors.Dark.Ink, textAlign = TextAlign.Center)
-        Text(failure.code, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall,
+        // The raw code is one long word; it may break after an underscore only.
+        Text(failure.code.replace("_", "_\u200B"), Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall,
             color = AtlasTokens.Colors.Dark.InkSecondary, textAlign = TextAlign.Center)
     }
 }

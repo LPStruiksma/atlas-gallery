@@ -138,7 +138,7 @@ internal abstract class ViewerVideoStage {
     protected fun show(start: Int = 2, playing: Boolean = true, at: Long = 30_000L,
         access: ViewerAccess = ViewerAccess.LIBRARY, restoration: StateRestorationTester? = null,
         /** A photo opens with its details under it, as on a phone. */
-        sheetFirst: Boolean = true) {
+        sheetFirst: Boolean = true, tip: (@Composable (Modifier) -> Unit)? = null) {
         insets()
         val items = library()
         val content: @Composable () -> Unit = {
@@ -158,7 +158,7 @@ internal abstract class ViewerVideoStage {
                                 albums = ViewerAlbums({ emptyList() }, { asked += "album ${it.id}" }, {}),
                                 // Only photos print, so only a photo's More has this row.
                                 onPrint = { asked += "print" },
-                                sheetFirst = sheetFirst, onBack = { closed++ })
+                                sheetFirst = sheetFirst, tipOverlay = tip, onBack = { closed++ })
                         }
                     }
                 }

@@ -1,8 +1,14 @@
 package nl.atlas.gallery
 
 import android.util.Log
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -13,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.ParserException
@@ -42,9 +49,9 @@ import org.robolectric.shadows.ShadowLog
 @Config(sdk = [35], qualifiers = S24_PORTRAIT)
 internal class ViewerMotionPhotoJvmTest : ViewerVideoStage() {
     private val range = MotionVideoRange(20_000L, 4_000L)
-    private fun open(photo: Int = MOTION, sheet: Boolean = false) {
+    private fun open(photo: Int = MOTION, sheet: Boolean = false, tip: (@Composable (Modifier) -> Unit)? = null) {
         clips = { if (it.endsWith("/media/$MOTION")) MotionPhotoDetectionResult.Found(range) else MotionPhotoDetectionResult.NotFound }
-        show(photo, sheetFirst = sheet)
+        show(photo, sheetFirst = sheet, tip = tip)
         if (photo == MOTION) rule.waitUntil(5_000) { there(BUTTON) }
         after(300)
     }
@@ -349,7 +356,7 @@ internal class ViewerMotionPhotoJvmTest : ViewerVideoStage() {
         after(300)
         stillAlone("damaged")
         assertEquals(listOf("Motion photo can't be played", "The clip in this photo is damaged.",
-            "ERROR_CODE_PARSING_CONTAINER_MALFORMED"), failure()[SemanticsProperties.Text].map { it.text })
+            "ERROR_CODE_PARSING_CONTAINER_MALFORMED"), failure()[SemanticsProperties.Text].map { it.text.replace("\u200B", "") })
         assertEquals("read out", LiveRegionMode.Polite, failure()[SemanticsProperties.LiveRegion])
         val line = logged().single()
         assertTrue(line, "clip at 20000+4000 not played" in line && "ERROR_CODE_PARSING_CONTAINER_MALFORMED" in line &&
@@ -478,6 +485,17 @@ internal class ViewerMotionPhotoJvmTest : ViewerVideoStage() {
                 placed().bottom <= still.bottom + 1)
         assertEquals(16f / 9f, placed().width / placed().height, .02f)
         assertEquals(still.center.y, placed().center.y, 1f)
+    }
+
+    @Test fun aGestureTipMakesRoomForTheButtonAndForTheWords() {
+        open(tip = { Box(it.fillMaxWidth().height(48.dp).testTag("tip")) })
+        assertTrue("${bounds("tip")} above ${bounds(BUTTON)}", bounds("tip").bottom <= bounds(BUTTON).top - 7 * dp)
+        press(); rule.runOnIdle { fake.fail(PlaybackException.ERROR_CODE_IO_UNSPECIFIED, EOFException("short")) }; after(300)
+        assertTrue(there(FAILURE)); assertFalse(there("tip"))
+        touch { swipe(at(.9f), at(.1f), 150) }; after(900)
+        assertFalse("the words leave with their photo", there(FAILURE))
+        val low = bounds("tip").bottom
+        assertTrue("lower on a photo without a button: $low", low > bounds("atlas-viewer-bottom-chrome").top - 48 * dp)
     }
 
     @Test fun framesOfAllShapes() {
