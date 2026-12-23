@@ -2,6 +2,7 @@ package nl.atlas.gallery.featurestories
 
 import kotlin.math.ceil
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
@@ -57,8 +58,9 @@ object YearsFaceAlignment {
         val width = height * photo.aspect
         val left = frameWidth * CENTRE_X - photo.centreX * width
         val top = frameHeight * CENTRE_Y - photo.centreY * height
-        val inLeft = left.coerceIn(frameWidth - width, 0f)
-        val inTop = top.coerceIn(frameHeight - height, 0f)
+        // min: a photo that just covers the frame can come out a rounding error smaller than it.
+        val inLeft = left.coerceIn(min(frameWidth - width, 0f), 0f)
+        val inTop = top.coerceIn(min(frameHeight - height, 0f), 0f)
         val exact = close(inLeft, left) && close(inTop, top) && close(photo.sizeAt(height), faceSize)
         return YearsPlacement(width, height, inLeft, inTop, exact)
     }

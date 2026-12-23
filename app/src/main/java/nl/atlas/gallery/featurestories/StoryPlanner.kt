@@ -41,7 +41,7 @@ data class ManualStory(
     val orderedUris: List<String>
 )
 
-enum class StoryKind { ON_THIS_DAY, LAST_MONTH, FAVORITES, MANUAL, TRIP }
+enum class StoryKind { ON_THIS_DAY, LAST_MONTH, FAVORITES, MANUAL, TRIP, PERSON_YEARS }
 
 data class StoryCard(
     val key: String,
@@ -55,7 +55,9 @@ data class StoryCard(
      * day stops. Such a story opens on its route page; any other story,
      * including a trip with fewer stops, opens the player directly.
      */
-    val route: TripRoute? = null
+    val route: TripRoute? = null,
+    /** YEARS-1 (#586): set only for a person through the years; [items] are then its photos in order. */
+    val years: PersonYears? = null
 ) {
     val cover: StoryMedia get() = items.firstOrNull { it.isFavorite } ?: items.first()
 }

@@ -627,6 +627,19 @@ private fun StoryPlayback(
             complete()
         }
     }
+    if (story.years != null) {
+        // YEARS-1 (#586): the same position, timer and steps, on the person's own page.
+        PlaybackKeepScreenOn(LocalView.current, playing)
+        YearsPlayer(story.years, index, playing, onPrevious = previous, onNext = next,
+            onJump = { to -> generation.commit { latestPositionChange(to, playing) } },
+            onPlaying = { on -> generation.commit { latestPositionChange(index, on) } },
+            onOpenPhoto = {
+                val open = { latestPositionChange(index, false); latestOpenMedia(item.uri) }
+                if (playing) generation.commit(open) else generation.whileCurrent(open)
+            },
+            onClose = close, modifier = modifier.testTag("atlas-story-player"))
+        return
+    }
     var topBarHeight by remember { mutableStateOf(0) }
     var bottomBarHeight by remember { mutableStateOf(0) }
     val density = LocalDensity.current
