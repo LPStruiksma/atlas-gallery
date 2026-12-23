@@ -1587,6 +1587,14 @@ internal const val INSIGHTS_ROUTE_VOLUME = "\u0000insights"
 
 private class InsightsHolder(val source: List<MediaRecord>, val insights: LibraryInsights)
 
+/**
+ * #2303: how far the photos of an open folder may stay on screen while the library changes: the same
+ * access, hidden photos and order. When only picked photos are allowed, no further than this publication.
+ */
+private fun folderPhotosScope(route: AlbumRoute?, grants: GalleryMediaGrant, hiddenKeys: Set<String>?,
+    sort: MediaSort, randomSeed: Long, published: GalleryPublishedInventory): List<Any?> =
+    listOf(route, grants, hiddenKeys, sort, randomSeed, published.epoch.takeIf { grants.selectionScoped })
+
 /** Explicit scope prevents a same-named folder on another volume from leaking into Albums. */
 private class RoutedAlbumSnapshot(
     val source: List<MediaRecord>, val route: AlbumRoute, val selected: List<MediaRecord>
@@ -3253,10 +3261,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val albumSelection = rememberAsyncRoutedAlbumSelection(sorted, albumRoute, openListAlbum?.memberKeys)
     // Legacy saved folder without a volume is intentionally not selected:
     // guessing a primary volume can expose a different removable volume.
-    // #2303: while photos are imported the open folder keeps the ones it has until its new list is there,
-    // under the same access, hidden photos and order; never when only picked photos are allowed.
-    val selectedAlbum = rememberLastLoaded(listOf(albumRoute, grants, hiddenKeys, sort, randomSeed,
-        if (grants.selectionScoped) publishedGallery.epoch else null), albumSelection?.selected)
+    // #2303: while photos are imported the open folder keeps the ones it has until its new list is there.
+    val selectedAlbum = rememberLastLoaded(folderPhotosScope(albumRoute, grants, hiddenKeys, sort, randomSeed,
+        publishedGallery), albumSelection?.selected)
     val albumItems = if (albumRoute == null) photosShown.orEmpty() else selectedAlbum.orEmpty()
     val albumSelectionPending =
         (albumRoute != null && sorted.isNotEmpty() && selectedAlbum == null) ||
@@ -6836,6 +6843,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         // library, under the same access and order. An album starts at its top.
                         val pictures = remember(grants, sort, randomSeed) { Triple(grants, sort, randomSeed) }
                         val keepPlaceFor = pictures.takeIf { albumRoute == null && !scopedActive }
+                        // #2303: an open folder keeps its photos until the ones that take over are laid out.
+                        val keepShownFor = albumRoute?.let {
+                            folderPhotosScope(it, grants, hiddenKeys, sort, randomSeed, publishedGallery)
+                        }
                         // #1836: the leaving layout stays drawn until the arriving one can draw.
                         HoldLeavingScreen(
                             screen = if (originalProportions) 0 else if (timelineEnabled) 1 else 2,
@@ -6850,7 +6861,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 titleTag = "atlas-timeline-empty")
                             // Source-reference key avoids Compose's 150k List.equals
                             // inside G's remember(items)/LaunchedEffect(items).
-                            key(CatalogSourceKey(visible)) {
+                            key(albumRoute ?: CatalogSourceKey(visible)) {
                                 AtlasRatioGallery(
                                     items = visible,
                                     relativeDayRevision = relativeDayRevision,
@@ -6928,6 +6939,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         }
                                     },
                                     keepPlaceFor = keepPlaceFor,
+                                    keepShownFor = keepShownFor,
                                     onLayoutReady = { ready ->
                                         // No I/O or scrolling in G's callback.
                                         // The separate effect matches both the
@@ -6980,6 +6992,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     catalogueEpoch = publishedGallery.epoch,
                                     preserveScrollOnIncremental = publishedGallery.incremental && albumRoute == null,
                                     keepPlaceFor = keepPlaceFor,
+                                    keepShownFor = keepShownFor,
                                     picturesAtlasAccess = if (albumRoute == null && !scopedActive) ({
                                         galleryAccessCurrent() && publishedGallery.epoch == atlasEpoch &&
                                             readGalleryMediaGrant(context) == grants
