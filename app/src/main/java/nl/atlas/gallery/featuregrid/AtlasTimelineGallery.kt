@@ -99,7 +99,7 @@ import nl.atlas.gallery.MediaPreview
 import nl.atlas.gallery.featuremedia.GridThumbnailPrefetch
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuremedia.AnimatedImageBadge
-import nl.atlas.gallery.featuremedia.displayAspectRatioOrNull
+import nl.atlas.gallery.displayAspectRatioOrNull
 import nl.atlas.gallery.featuremedia.isAnimatedMedia
 import nl.atlas.gallery.SharedPhotoOrigins
 import nl.atlas.gallery.measureViewerReturn
@@ -650,9 +650,10 @@ fun AtlasTimelineGallery(
             // FLOW-1: the levels the pinch is between. Changes only when the
             // gesture crosses a level, never per frame.
             val crossLevels by remember(minLevel) {
+                val pair = CrossPair()
                 derivedStateOf {
-                    if (cross == null) null else crossFrame(crossPosition.floatValue, CROSS_MAX_LEVEL, minLevel)
-                        .let { it.lower to it.upper }
+                    pair.at(if (cross == null) null
+                        else crossFrame(crossPosition.floatValue, CROSS_MAX_LEVEL, minLevel))
                 }
             }
             // FLOW-1: plan the levels a pinch can reach before the fingers move:

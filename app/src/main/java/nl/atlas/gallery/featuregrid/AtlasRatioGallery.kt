@@ -305,9 +305,9 @@ fun AtlasRatioGallery(
         fun planned(stop: GalleryZoomStop): Boolean =
             if (stop.isDayStop()) dayPlans[stop] != null else squarePlanned >= 0 && squarePlan(stop) != null
         val crossPair by remember(lastStop) {
+            val pair = CrossPair()
             derivedStateOf {
-                if (dayCross == null) null
-                else dayCrossFrame(dayCrossPos.floatValue, lastStop).let { it.lower to it.upper }
+                pair.at(if (dayCross == null) null else dayCrossFrame(dayCrossPos.floatValue, lastStop))
             }
         }
         LaunchedEffect(catalogEpoch) {

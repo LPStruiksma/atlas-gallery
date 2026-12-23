@@ -28,6 +28,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import nl.atlas.gallery.featuregrid.PinchWorkLog
 
 /**
  * The Activity Atlas shows now, for the Speed test's smoothness journeys.
@@ -264,12 +265,15 @@ internal class FrameBudgetJourneys(
             GRID_PINCH -> {
                 need(mediaCount, 1)
                 val grid = showPictures(act)
-                measure(rec) {
-                    // Pinch in (smaller tiles), then spread back out: the grid ends where it was.
-                    pinch(grid, inward = true)
-                    awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
-                    pinch(grid, inward = false)
-                }
+                val work = PinchWorkLog()
+                work.during {
+                    measure(rec) {
+                        // Pinch in (smaller tiles), then spread back out.
+                        pinch(grid, inward = true)
+                        awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+                        pinch(grid, inward = false)
+                    }
+                }.also { journeyNote = work.summary() }
             }
             VIEWER_SWIPE -> {
                 need(mediaCount, 2)

@@ -129,6 +129,21 @@ internal fun TimelineGridGeometry.ladderGhost(
 }
 
 /**
+ * The two levels a pinch is between. Exactly on a level it stays the pair the
+ * pinch came from: the last frame of a settle must not lay out the stop behind
+ * the one it settled on, which nobody will see.
+ */
+internal class CrossPair {
+    private var held: Pair<Int, Int>? = null
+
+    fun at(frame: CrossFrame?): Pair<Int, Int>? {
+        if (frame == null) { held = null; return null }
+        held?.let { if (frame.fraction == 0f && (frame.lower == it.first || frame.lower == it.second)) return it }
+        return (frame.lower to frame.upper).also { held = it }
+    }
+}
+
+/**
  * Opacity and draw order of [level] at [frame]; null = not drawn. A level with
  * no plan yet is skipped and its partner shows fully, so the screen never has
  * an empty band.
