@@ -296,6 +296,7 @@ import nl.atlas.gallery.featureorganization.MAX_BATCH_SHARE_ITEMS
 import nl.atlas.gallery.featureorganization.MAX_BATCH_TRASH_ITEMS
 import nl.atlas.gallery.featureorganization.resolveBatchSelection
 import nl.atlas.gallery.featuregrid.RatioLayout
+import nl.atlas.gallery.featuregrid.rememberRowsPlace
 import nl.atlas.gallery.featurepeopleui.FaceDiscoveryUiState
 import nl.atlas.gallery.featurepeopleui.PeopleActionAvailability
 import nl.atlas.gallery.featurepeopleui.LocalReviewDisplay
@@ -2299,6 +2300,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val picturesRatioListState = rememberLazyListState()
     val albumRatioListState = rememberLazyListState()
     val ratioListState = if (albumRoute == null) picturesRatioListState else albumRatioListState
+    val ratioPlace = rememberRowsPlace(picturesRatioListState, albumRatioListState, albumRoute == null)
     var ratioCatalog by remember {
         mutableStateOf<List<MediaRecord>?>(null, referentialEqualityPolicy())
     }
@@ -7055,6 +7057,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     aspectRatioOf = { it.displayAspectRatioOrNull() },
                                     onOpen = { openViewer(visible, it.uri) },
                                     state = ratioListState,
+                                    place = ratioPlace,
                                     catalogueEpoch = if (albumRoute == null) publishedGallery.catalogueEpoch else publishedGallery.epoch,
                                     publicationEpoch = publishedGallery.epoch,
                                     // BRAND-L8: from the timeline, the 1 / ~3 / ~4 real-shape day stops.

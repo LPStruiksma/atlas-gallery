@@ -39,6 +39,7 @@ import nl.atlas.gallery.SharedPhotoOrigins
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import kotlin.math.pow
 import kotlinx.coroutines.Job
@@ -113,12 +114,14 @@ import nl.atlas.gallery.featuredesign.scrolledFromTop
 const val SQUARE_GRID_ACTION = "Square grid"
 
 @Composable
-fun AtlasRatioGallery(
+internal fun AtlasRatioGallery(
     items: List<MediaRecord>,
     aspectRatioOf: (MediaRecord) -> Float?,
     onOpen: (MediaRecord) -> Unit,
     modifier: Modifier = Modifier,
     state: LazyListState = rememberLazyListState(),
+    /** The photo the rows stand at, over a rotation and a changed library. */
+    place: RowsPlace = rememberRowsPlace(state),
     relativeDayRevision: Int = 0,
     onLayoutReady: (RatioLayout) -> Unit = {},
     /** The host publication epoch, including grant changes on a reused list. */
@@ -156,6 +159,7 @@ fun AtlasRatioGallery(
     pinHeader: Boolean = false
 ) {
     val dayMode = dayStop != null && dayStop.isDayStop()
+    DisposableEffect(place) { onDispose { place.gone() } }
     val dayStopChangeCurrent by rememberUpdatedState(onDayStopChange)
     val dateOfCurrent by rememberUpdatedState(dateMillisOf)
     // A day-stop pinch: the photo and the point inside it to restore after re-plan.
@@ -257,9 +261,14 @@ fun AtlasRatioGallery(
             // Batch a screenful of decodes into one re-plan, not one per tile.
             // #1912 (review on #1914): never re-plan under a day-stop pinch.
             relearnWhenIdle(snapshotFlow { learned.size },
-                snapshotFlow { dayCross == null && dayCommit == null }) { learnedGeneration = it }
+                snapshotFlow { dayCross == null && dayCommit == null && !state.isScrollInProgress }) {
+                learnedGeneration = it
+            }
         }
         val traceStartupPlan = allowFirstViewportPrefix && dayMode && LocalPerfA1DebugWitness.current
+        // The first screens' rows and the whole plan that goes on from them: one list, so
+        // the whole plan arriving never stops a scroll that has begun (#1641).
+        val begun = remember(catalogEpoch, widthPx, density.density) { arrayOfNulls<RatioLayout>(2) }
         LaunchedEffect(catalogEpoch, planInputs, learnedGeneration, planZone) {
             // #1912: a day stop a pinch already planned (and committed) is reused as is.
             val cached = dayOptions?.let { o -> dayPlans[o.stop]?.takeIf { it.options == o.asRatioOptions() } }
@@ -317,11 +326,26 @@ fun AtlasRatioGallery(
                     planRatioRows(projection, options) { parentContext.ensureActive() }
                 }
             }
+            if (plan?.beginsLike(computed) == true) {
+                begun[0] = plan
+                begun[1] = computed
+                plan = computed
+                if (dayOptions != null) dayPlans[dayOptions.stop] = computed
+                currentLayoutReady(computed)
+                return@LaunchedEffect
+            }
+            // Only learned ratios differ: a list that moves gets its new rows when it rests.
+            if (stopAnchor[0] == null && plan?.options == computed.options) snapshotFlow {
+                state.isScrollInProgress || dayCross != null || dayCommit != null
+            }.first { !it }
             val previous = plan
             val pinched = stopAnchor[0]
             stopAnchor[0] = null
+            // First rows after a rotation or for a changed library: the same photo again.
+            val mark = if (previous == null && pinched == null) place.mark() else null
+            val marked = mark?.findIn(items)
             // A re-plan may move rows; keep the photo at the top of the screen
-            // where it was instead of jumping (first plan: host restores focus).
+            // where it was instead of jumping.
             val anchor = if (previous == null) null else {
                 val firstRow = previous.rows.getOrNull(state.firstVisibleItemIndex)
                 firstRow?.let { it.firstMediaIndex to state.firstVisibleItemScrollOffset }
@@ -339,9 +363,10 @@ fun AtlasRatioGallery(
                 state.requestScrollToItem(target.firstRowIndex, target.firstRowScrollOffsetPx)
             } else if (anchor != null && anchor.first < computed.mediaCount) {
                 state.requestScrollToItem(computed.rowIndexOf(anchor.first), anchor.second)
-            }
+            } else if (mark != null && marked != null) place.open(computed, mark, marked)
         }
         val ready = plan
+        if (ready != null) SideEffect { place.shown(ready, items) }
         // #1912: while idle, plan the other day stops a pinch from here can enter
         // (Default dispatcher, after the shown stop has settled; a pinch that
         // starts first simply finds no layer yet and shows the live rows alone).
@@ -677,22 +702,29 @@ fun AtlasRatioGallery(
                 }
             // Layout and grant changes remount positional remembered cells;
             // never serialize a raw MediaStore URI as a lazy saveable key.
-            key(catalogEpoch, options, ready) {
+            val listKey = if (ready === begun[1]) begun[0] else ready
+            val readyNow by rememberUpdatedState(ready)
+            key(catalogEpoch, options, listKey) {
             val parentPhotoDraw = LocalPerfA1PhotoDraw.current
             val planDrawLogged = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+            fun logPlanDrawn(epoch: Long) {
+                val stage = if (completePlan) "full" else "prefix"
+                val anchorIndex = ready.rows.getOrNull(state.firstVisibleItemIndex)?.firstMediaIndex ?: -1
+                android.util.Log.i("ATLAS_PICTURES_PLAN",
+                    "pid=${android.os.Process.myPid()} stage=$stage epoch=$epoch " +
+                        "media=${ready.mediaCount} total=${items.size} " +
+                        "anchor=$anchorIndex offset=${state.firstVisibleItemScrollOffset}")
+            }
+            // The whole plan takes over the photos the prefix has drawn; they are not drawn again.
+            if (traceStartupPlan) LaunchedEffect(ready) {
+                if (completePlan && planDrawLogged.get()) logPlanDrawn(publicationEpoch)
+            }
             // Observe the decoded tile, not the moment a planner publishes a list.
             // Only the instrumented Pictures subtree supplies a parent witness.
             val planPhotoDraw: ((Long) -> Unit)? = if (parentPhotoDraw != null &&
                 traceStartupPlan) { epoch ->
                 parentPhotoDraw(epoch)
-                if (epoch == publicationEpoch && planDrawLogged.compareAndSet(false, true)) {
-                    val stage = if (completePlan) "full" else "prefix"
-                    val anchorIndex = ready.rows.getOrNull(state.firstVisibleItemIndex)?.firstMediaIndex ?: -1
-                    android.util.Log.i("ATLAS_PICTURES_PLAN",
-                        "pid=${android.os.Process.myPid()} stage=$stage epoch=$epoch " +
-                            "media=${ready.mediaCount} total=${items.size} " +
-                            "anchor=$anchorIndex offset=${state.firstVisibleItemScrollOffset}")
-                }
+                if (epoch == publicationEpoch && planDrawLogged.compareAndSet(false, true)) logPlanDrawn(epoch)
             } else parentPhotoDraw
             CompositionLocalProvider(LocalPerfA1PhotoDraw provides planPhotoDraw) {
             LazyColumn(
@@ -700,9 +732,9 @@ fun AtlasRatioGallery(
                     // Samsung long-press drag selection, as on the square grid.
                     .dragSelectGesture(
                         enabled = onSelectionChange != null,
-                        key = ready,
+                        key = listKey,
                         frameScope = pinchScope,
-                        hitSlot = { x, y -> state.ratioHitMedia(ready, x, y) },
+                        hitSlot = { x, y -> state.ratioHitMedia(readyNow, x, y) },
                         visibleTop = { shellHeaderPx.toFloat() },
                         scrollBy = { state.scrollBy(it) },
                         isMediaSlot = { it in items.indices },

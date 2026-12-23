@@ -35,6 +35,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.abs
 
 /**
@@ -63,10 +64,12 @@ class PicturesStartupJvmTest {
         }
     }
 
-    @get:Rule val chain: RuleChain = RuleChain.outerRule(saved).around(FakeMediaLibrary(List(PICTURES) { step ->
+    private val pictures = CopyOnWriteArrayList(List(PICTURES) { step ->
         FakePicture("IMG_1439_${step + 1}.png", "Pictures/$FOLDER/", 1_790_000_000_000L - step * 7_200_000L,
             COLORS[step % COLORS.size])
-    })).around(compose)
+    })
+
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(saved).around(FakeMediaLibrary(pictures)).around(compose)
 
     private val prefs get() = RuntimeEnvironment.getApplication()
         .getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE)
@@ -142,6 +145,56 @@ class PicturesStartupJvmTest {
             tops.any { abs(it - open.bottom) <= 1f })
         screenshot("pictures-startup-scrolled")
     }
+
+    /** Turned, the rows hold more photos each: the same photo has to be there, not the same row. */
+    @Test fun turningThePhoneKeepsThePhotos() {
+        val line = scrolledDown()
+        val upright = firstPhoto(line)
+        turn("+land")
+        val shown = compose.onAllNodes(hasTestTag(upright.first), useUnmergedTree = true).fetchSemanticsNodes()
+            .map { it.boundsInRoot }.firstOrNull { it.width > 0f && it.height > 0f }
+        assertTrue("${upright.first} is on the turned screen: $shown of ${tiles()}",
+            shown != null && shown.top < screen().bottom && shown.bottom > bounds(HEADER).bottom)
+        screenshot("pictures-startup-turned")
+        turn("+port")
+        assertEquals("upright again, at the same height", upright, firstPhoto(line))
+    }
+
+    private fun turn(way: String) {
+        RuntimeEnvironment.setQualifiers(way)
+        compose.activityRule.scenario.recreate()
+        waitFor("the rows, $way") { tiles().size >= 4 && (screen().width > screen().height) == (way == "+land") }
+        frames(60)
+    }
+
+    /** Photos added in front move every photo on, so the same row number holds others. */
+    @Test fun newPhotosLeaveThePhotosInView() {
+        val line = scrolledDown()
+        val before = firstPhoto(line)
+        repeat(12) { pictures += FakePicture("IMG_1439_new$it.png", "Pictures/$FOLDER/", 1_790_100_000_000L + it, COLORS[0]) }
+        val vm = ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
+        compose.runOnUiThread { vm.refresh() }
+        waitFor("the scan with the new photos") { vm.publishedInventory.value.items.size == PICTURES + 12 && !vm.busy.value }
+        waitFor("the rows again") { tiles().size >= 8 }
+        frames(60)
+        assertEquals("the same photo, where it was", before, firstPhoto(line))
+    }
+
+    /** Some rows down; answers where the list's first row starts, under the open header. */
+    private fun scrolledDown(): Float {
+        waitFor("the day rows") { tiles().size >= 8 }
+        val line = bounds(HEADER).bottom
+        compose.onNodeWithTag(ROWS).performScrollToIndex(8)
+        frames(40)
+        return line
+    }
+
+    /** The first photo in view and its place. */
+    private fun firstPhoto(line: Float): Pair<String, Rect> = compose.onAllNodes(TILE, useUnmergedTree = true)
+        .fetchSemanticsNodes().map { it.config[SemanticsProperties.TestTag] to it.boundsInRoot }
+        .filter { it.second.bottom > line + 1f }.minWith(compareBy({ it.second.top }, { it.second.left }))
+
+    private fun screen(): Rect = compose.onAllNodes(isRoot()).onFirst().fetchSemanticsNode().boundsInRoot
 
     private fun openFolder() {
         compose.onNodeWithTag("atlas-nav-albums").performClick()
