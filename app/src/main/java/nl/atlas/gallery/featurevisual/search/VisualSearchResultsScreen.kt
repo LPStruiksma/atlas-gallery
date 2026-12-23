@@ -31,13 +31,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.featurevisual.store.VisualMedia
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
+
+private const val TITLE = "Similar photos"
 
 /**
  * VS-S2a (#468): results of "find similar", not yet wired into the host
@@ -71,12 +76,12 @@ fun VisualSearchResultsScreen(
     facetsActive: Boolean = false
 ) {
     Column(modifier.fillMaxSize().padding(16.dp).testTag("atlas-visual-search")) {
+        val beside = titleFitsBeside()
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack, modifier = Modifier.testTag("atlas-visual-search-back")) {
                 Text("Back")
             }
-            Text("Similar photos", Modifier.weight(1f),
-                style = MaterialTheme.typography.headlineSmall)
+            if (beside) Title(Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
             if (onSearchQueryChange != null) {
                 AtlasSearch(query = searchQuery, onQueryChange = onSearchQueryChange,
                     onScopeChange = { next ->
@@ -86,6 +91,7 @@ fun VisualSearchResultsScreen(
                     suggestionsTool = searchSuggestionsTool)
             }
         }
+        if (!beside) Title()
         Spacer(Modifier.height(8.dp))
         when (state) {
             VisualSearchUiState.Loading -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -114,6 +120,22 @@ fun VisualSearchResultsScreen(
             }
         }
     }
+}
+
+@Composable
+private fun Title(modifier: Modifier = Modifier) {
+    Text(TITLE, modifier, style = MaterialTheme.typography.headlineSmall)
+}
+
+/** #2303: with large text the title goes under Back and Search instead of breaking between them. */
+@Composable
+private fun titleFitsBeside(): Boolean {
+    val words = rememberTextMeasurer()
+    val type = MaterialTheme.typography
+    val taken = words.measure("Back", type.labelLarge).size.width + words.measure(TITLE, type.headlineSmall).size.width
+    val window = LocalWindowInfo.current.containerSize.width
+    // The page's own margins, the room around "Back" and the search icon.
+    return with(LocalDensity.current) { taken + (32.dp + 24.dp + 48.dp).toPx() } <= window
 }
 
 @Composable

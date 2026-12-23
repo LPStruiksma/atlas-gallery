@@ -434,9 +434,8 @@ fun AtlasSearch(
                     queryField(Modifier.weight(1f))
                     closeButton()
                 }
-                if (showScopeChips) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    scopeChips()
-                }
+                // As in the header: large text puts the second chip on its own line.
+                if (showScopeChips) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { scopeChips() }
             }
             textTool?.invoke()
             faceTool?.invoke()
