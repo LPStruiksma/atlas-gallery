@@ -790,15 +790,9 @@ fun AtlasTimelineGallery(
                         if (shown.isNotEmpty()) warmNeighbourLevels(warmContext, items, warmEpoch,
                             shown.min(), shown.max(), heightPx, previewPixels, levels)
                         neighboursWarmedFor = ready
-                        // #1913: one long pinch runs on to the year. Its photos too, where a
-                        // small copy is stored already: ~1,700 short reads, nothing is made.
-                        val year = GridDensity.YEAR
-                        if (shown.isNotEmpty() && ready.density.ordinal < year.ordinal - 1) {
-                            val columns = columnsFor(year)
-                            warmNeighbourLevels(warmContext, items, warmEpoch, shown.min(), shown.max(), heightPx,
-                                previewPixels, listOf(NeighbourWarmLevel(columns, bounds.cellSidePx(columns),
-                                    levelPixels(year.ordinal))), onlyStored = true)
-                        }
+                        if (shown.isNotEmpty() && ready.density.ordinal < GridDensity.YEAR.ordinal - 1)
+                            warmYearStop(warmContext, items, warmEpoch, shown.min(), shown.max(), heightPx,
+                                previewPixels, columnsFor(GridDensity.YEAR), bounds)
                     }
                 }
                 fun ghostFor(c: CrossPinch, level: Int, focusY: Float = c.focus.y): CrossGhost? {

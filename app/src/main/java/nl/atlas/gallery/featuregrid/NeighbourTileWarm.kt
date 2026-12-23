@@ -100,6 +100,20 @@ internal suspend fun warmNeighbourLevels(
 }
 
 /**
+ * #1913: one long pinch runs on to the year, from the squares and from the day rows. Its photos
+ * too, where a small copy is stored already: ~1,700 short reads, nothing is made.
+ */
+internal suspend fun warmYearStop(
+    context: Context, items: List<MediaRecord>, publicationEpoch: Long,
+    firstShown: Int, lastShown: Int, viewportHeightPx: Int,
+    shownPixels: Int, columns: Int, bounds: GridViewportGeometry
+) {
+    val side = bounds.cellSidePx(columns)
+    warmNeighbourLevels(context, items, publicationEpoch, firstShown, lastShown, viewportHeightPx, shownPixels,
+        listOf(NeighbourWarmLevel(columns, side, gridPreviewRequestPixels(side, side))), onlyStored = true)
+}
+
+/**
  * #1912: warm exact [targets] (media index to request pixels), in order, with
  * the same cache-room rule and in-flight cap as [warmNeighbourLevels]. A
  * media already cached at its own size or one of [alsoCached] is skipped.
