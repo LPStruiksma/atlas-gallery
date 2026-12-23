@@ -4,6 +4,8 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
+import nl.atlas.gallery.featureeditor.engine.EditHistory
+import nl.atlas.gallery.featureeditor.engine.EditRecipe
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -25,6 +27,39 @@ class AutoStraightenTest {
         assertEquals(7.75, requireNotNull(vertical).degrees, 0.5)
         val horizon = AutoStraighten.suggest(grid(320, 240, 6.0, horizontal = true, spacing = 10_000), 320, 240)
         assertEquals(-6.0, requireNotNull(horizon).degrees, 0.5)
+    }
+
+    @Test fun gridsAndHorizonsProduceUndoableCorrections() {
+        val history = EditHistory.start(EditRecipe(320, 240))
+        for (angle in listOf(-43.5, -28.75, 0.0, 3.0, 25.25, 41.0)) {
+            for (horizontal in listOf(true, false)) {
+                val image = grid(320, 240, angle, horizontal, spacing = if (horizontal) 10_000 else 32)
+                val result = requireNotNull(AutoStraighten.suggest(image, 320, 240)) {
+                    "Missing correction for $angle, horizontal=$horizontal"
+                }
+                val operation = result.asOperation(history.nextId())
+                assertEquals("Tilt $angle", -angle, operation.degrees, 0.5)
+                val edited = history.apply(operation)
+                assertEquals(operation, edited.committed.operations.single())
+                assertEquals(history.committed, edited.undo().committed)
+            }
+        }
+    }
+
+    @Test fun crossedGridAndStepHorizonAgree() {
+        for (angle in listOf(-32.25, 8.5, 37.75)) {
+            val rows = grid(320, 240, angle, horizontal = true)
+            val columns = grid(320, 240, angle, horizontal = false)
+            val crossed = ByteArray(rows.size) { i -> (rows[i].toInt() or columns[i].toInt()).toByte() }
+            val slope = kotlin.math.tan(Math.toRadians(angle))
+            val horizon = ByteArray(rows.size) { i ->
+                if (i / 320 - 120 > slope * (i % 320 - 160)) 50 else 200.toByte()
+            }
+            for (image in listOf(crossed, horizon)) {
+                val result = requireNotNull(AutoStraighten.suggest(image, 320, 240)) { "Tilt $angle" }
+                assertEquals(-angle, result.degrees, 0.5)
+            }
+        }
     }
 
     @Test fun textureAndFlatPlanesAreAmbiguous() {
