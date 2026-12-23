@@ -28,6 +28,12 @@ assert.match(collection, /if \(!enabled\) completed = null/);
 // A folder's timeline is keyed on the page before its search, so its header field outlives a letter (#1920).
 assert.match(main, /key\(if \(albumRoute == null\) "photos-timeline" else if \(favouritesOpen\) grants\s+else CatalogSourceKey\(overviewBase\)\)/);
 assert.match(main, /preserveScrollOnIncremental = if \(favouritesOpen\) sort\.key != MediaSortKey\.RANDOM\s+else publishedGallery\.incremental && albumRoute == null,/);
+// In every layout, within one visit and one search.
+assert.match(main, /val keepPlaceFor = if \(favouritesOpen\)\s+listOf\(pictures, overviewSearch, overviewSearch\.query, overviewSearch\.facets\)\s+else pictures\.takeIf \{ albumRoute == null && !scopedActive \}/);
+assert.equal(main.split('keepPlaceFor = keepPlaceFor,').length - 1, 3);
+// An opened album starts at its top: a scroll of a grid that was never shown would wait forever before that.
+assert.match(main, /LaunchedEffect\(albumRoute, sort, randomSeed\) \{\n(?:\s+\/\/.*\n)+\s+photosGridState\.requestScrollToItem\(0\)/);
+assert.match(main, /if \(albumOpened\) ratioListState\.requestScrollToItem\(0\)/);
 // The row opens the page only while the grant and hidden albums it was drawn for still hold.
 assert.match(main, /favouritesLandingMember\(favourites\.projection, ::dateLabel\) \{\s+if \(actionCurrent\(\)\) \{/);
 // One Favourites entry: only the landing draws it, never the Albums grid too.

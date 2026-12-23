@@ -3809,13 +3809,18 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var timelineAlbumKey by rememberSaveable { mutableStateOf("") }
     val latestVisible by rememberUpdatedState(visible)
     LaunchedEffect(albumRoute, sort, randomSeed) {
-        photosGridState.scrollToItem(0)
+        // Not scrollToItem: that waits until the plain grid is first shown, which with the timeline
+        // on is never, and an opened album kept the place of the last one (#1189).
+        photosGridState.requestScrollToItem(0)
         val orderKey = "$sort|$randomSeed"
         val albumKey = albumRoute?.toString().orEmpty()
         val orderChanged = timelineOrderKey.isNotEmpty() && timelineOrderKey != orderKey
         val albumOpened = albumRoute != null && timelineAlbumKey != albumKey
         timelineOrderKey = orderKey
         timelineAlbumKey = albumKey
+        // One list for Pictures and albums. An album that was open a moment ago is back at once,
+        // without the empty moment that takes the rows to their top.
+        if (albumOpened) ratioListState.requestScrollToItem(0)
         val reset = buildList {
             if (orderChanged) add(photosTimelineGridState)
             if (orderChanged || albumOpened) add(albumTimelineGridState)
@@ -6973,8 +6978,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             timelineEnabled
                         // VIEW-R2 (#2241): Pictures keeps the photos on screen across a changed
                         // library, under the same access and order. An album starts at its top.
+                        // FAV-1 (#1189): Favourites keeps them when a heart goes, in every layout, within
+                        // one visit (each has its own overviewSearch) and one search.
                         val pictures = remember(grants, sort, randomSeed) { Triple(grants, sort, randomSeed) }
-                        val keepPlaceFor = pictures.takeIf { albumRoute == null && !scopedActive }
+                        val keepPlaceFor = if (favouritesOpen)
+                            listOf(pictures, overviewSearch, overviewSearch.query, overviewSearch.facets)
+                        else pictures.takeIf { albumRoute == null && !scopedActive }
                         // #1836: the leaving layout stays drawn until the arriving one can draw.
                         HoldLeavingScreen(
                             screen = if (originalProportions) 0 else if (timelineEnabled) 1 else 2,

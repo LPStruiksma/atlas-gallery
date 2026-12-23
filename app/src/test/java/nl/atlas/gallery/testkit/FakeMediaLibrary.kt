@@ -30,7 +30,9 @@ import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.shadows.StorageVolumeBuilder
 
 /** One synthetic picture of a [FakeMediaLibrary]. */
-data class FakePicture(val name: String, val folder: String, val takenAtMillis: Long, val color: Int = 0xFF2F7F86.toInt())
+data class FakePicture(val name: String, val folder: String, val takenAtMillis: Long, val color: Int = 0xFF2F7F86.toInt(),
+    /** Has Android's own heart. */
+    val favourite: Boolean = false)
 
 /**
  * The real MainActivity in a JVM test: a MediaStore with synthetic pictures and full photo
@@ -51,7 +53,14 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
             ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, library.rows.size.toLong()), null)
     }
 
-    /** The rows, their ids 1, 2, 3… and the provider generation each was added at. */
+    /** Android's own hearts on the pictures with these [ids] go on or off, as after its question or by another app. */
+    fun setFavourite(ids: Set<Long>, on: Boolean) {
+        library.setFavourite(ids, on)
+        RuntimeEnvironment.getApplication().contentResolver.notifyChange(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI, null)
+    }
+
+    /** The rows, their ids 1, 2, 3… and the provider generation each was added or last changed at. */
     private class Library(pictures: List<FakePicture>) {
         /** Another library is another MediaStore: the app may not know its rows from the last test. */
         val version = "atlas-test:${libraries.incrementAndGet()}"
@@ -62,6 +71,13 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
 
         fun add(picture: FakePicture) {
             rows = rows + (picture to generation + 1)
+            generation++
+        }
+
+        fun setFavourite(ids: Set<Long>, on: Boolean) {
+            rows = rows.mapIndexed { index, row ->
+                if (index + 1L in ids) row.first.copy(favourite = on) to generation + 1 else row
+            }
             generation++
         }
     }
@@ -123,7 +139,7 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
             val columns = projection ?: arrayOf(MediaStore.MediaColumns._ID)
             val cursor = MatrixCursor(columns)
             if ("images" !in uri.pathSegments && "file" !in uri.pathSegments) return cursor
-            // Changes since a generation: only what was added after it.
+            // Changes since a generation: only what was added or changed after it.
             val since = if (selection.orEmpty().contains(MediaStore.MediaColumns.GENERATION_MODIFIED))
                 selectionArgs.orEmpty().firstOrNull()?.toLongOrNull() ?: 0L else 0L
             val only = uri.lastPathSegment?.toLongOrNull()
@@ -147,8 +163,8 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
             MediaStore.MediaColumns.HEIGHT -> HEIGHT
             MediaStore.MediaColumns.ORIENTATION -> 0
             MediaStore.MediaColumns.GENERATION_MODIFIED, MediaStore.MediaColumns.GENERATION_ADDED -> generation
-            MediaStore.MediaColumns.IS_FAVORITE, MediaStore.MediaColumns.IS_TRASHED,
-            MediaStore.MediaColumns.IS_PENDING -> 0
+            MediaStore.MediaColumns.IS_FAVORITE -> if (picture.favourite) 1 else 0
+            MediaStore.MediaColumns.IS_TRASHED, MediaStore.MediaColumns.IS_PENDING -> 0
             MediaStore.MediaColumns.MIME_TYPE -> "image/png"
             else -> null
         }

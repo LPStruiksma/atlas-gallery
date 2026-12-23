@@ -77,8 +77,7 @@ abstract class FavouritesJourney(dark: Boolean, private val fontScale: Float) {
         }
 
         // Search: the shortcut turns the Favourites filter on; Clear filters turns it off.
-        compose.tap(hasTestTag("atlas-nav-search")) { compose.exists(hasTestTag("atlas-search-scope-library")) }
-        compose.tap(hasTestTag("atlas-search-scope-library")) { compose.exists(hasTestTag("atlas-search-field")) }
+        compose.openGlobalSearch()
         compose.waitForNode(hasTestTag("atlas-search-start-FAVOURITES"), WAIT_MS)
         compose.tap(hasTestTag("atlas-search-start-FAVOURITES")) {
             compose.exists(hasTestTag("atlas-search-favourites") and isSelected())
