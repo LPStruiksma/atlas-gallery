@@ -294,11 +294,13 @@ internal fun NativePersonAlbumRoute(
     var resolvedFrom by remember { mutableStateOf<List<MediaRecord>?>(null) }
     val resolved by produceState<PersonPageMedia?>(null, CatalogSourceKey(sorted),
         galleryGrant, request, ReviewReferenceKey(state)) {
-        val before = value.takeIf { keepWhileRefreshing && galleryGrant != null }
-        if (before != null) value = withContext(Dispatchers.Default) {
-            val worker = currentCoroutineContext()
-            before.stillIn(sorted) { worker.ensureActive() }
+        val before = value.takeIf { keepWhileRefreshing && galleryGrant != null }?.let { page ->
+            withContext(Dispatchers.Default) {
+                val worker = currentCoroutineContext()
+                page.stillIn(sorted) { worker.ensureActive() }
+            }
         }
+        if (before != null) value = before
         if (faces == null) return@produceState
         val source = sorted
         val found = host.readWhenPeopleFollows(keepWaiting = keepWhileRefreshing && galleryGrant != null) {
@@ -320,13 +322,13 @@ internal fun NativePersonAlbumRoute(
     val quickPerson = request.person
     val quick by produceState<List<MediaRecord>?>(null, CatalogSourceKey(sorted),
         galleryGrant, request) {
-        val before = value.takeIf { keepWhileRefreshing && galleryGrant != null }
-        value = before?.let {
+        val before = value.takeIf { keepWhileRefreshing && galleryGrant != null }?.let {
             withContext(Dispatchers.Default) {
                 val worker = currentCoroutineContext()
                 stillInLibrary(it, sorted) { worker.ensureActive() }
             }
         }
+        value = before
         if (quickPerson == null) return@produceState
         val uris = host.readWhenPeopleFollows(keepWaiting = keepWhileRefreshing && galleryGrant != null) {
             host.personAlbumUris(galleryGrant, quickPerson)
@@ -461,7 +463,7 @@ internal fun NativePersonAlbumRoute(
     var searchFacets by search.facetsState
     val facetsActive = searchFacets.hasScopedChips()
     val searchSnapshot by produceState<ScopedMediaSearchSnapshot?>(
-        null, media, searchText, searchFacets, facetPeople, galleryGrant, catalogueEpoch
+        null, media?.let { CatalogSourceKey(it.items) }, searchText, searchFacets, facetPeople, galleryGrant, catalogueEpoch
     ) {
         value = null
         val source = media?.items
@@ -526,6 +528,15 @@ internal fun NativePersonAlbumRoute(
     val sceneState = scenes?.state ?: SceneSearchState.Idle
     val awaitsScenes = scenes?.awaited == true
     val orderedMedia = if (awaitsScenes) null else scenes?.items ?: orderedWords
+    // KEEP-2 (#2266): a changed library is looked through again. Until that is done the same search and
+    // order, on the same photo access, keep what they showed; an emptied page would blink with every new photo.
+    val place = listOf(request.opening, search, searchText, searchFacets, personSort, sortSeed, scenes?.sorting)
+    val onScreen = rememberLastLoaded(
+        listOf(place, if (keepWhileRefreshing) galleryGrant != null else galleryGrant to catalogueEpoch),
+        orderedMedia?.let { photos ->
+            PersonPageList(photos, if (scenes == null) personSort else scenes.sortOf(personSort), scenes?.order,
+                noResultsFor = scenes?.nothingFor.takeIf { photos.isEmpty() })
+        })
     // Once the page has shown its sorted photos, new words or a cleared search only
     // empty the grid while the worker sorts again: the header, and the search bar
     // open in it, stay.
@@ -670,23 +681,23 @@ internal fun NativePersonAlbumRoute(
             name = facts?.name ?: (request.target as? PersonPageTarget.Named)?.let { request.name },
             // Keep the timeline/header composition stable while the worker
             // narrows this person's already-authorized list.
-            items = if (media == null || !laidOut && (awaitsScenes || personSort != MediaSort.default)) orderedMedia
-                else orderedMedia.orEmpty(),
+            items = if (media == null || !laidOut && (awaitsScenes || personSort != MediaSort.default)) onScreen?.photos
+                else onScreen?.photos.orEmpty(),
             hidden = facts?.hidden == true,
             mayHide = request.target is PersonPageTarget.Named
         ),
         gridState = gridState,
         catalogueEpoch = gridEpoch,
-        searching = media != null && orderedMedia == null,
+        searching = media != null && onScreen == null,
         narrowed = searchText.isNotBlank() || facetsActive,
-        place = listOf(request.opening, search, searchText, searchFacets, personSort, sortSeed, scenes?.sorting),
+        place = place,
         scene = if (scenes == null || sceneState == SceneSearchState.Idle) null else PersonPageScene(
             panel = { scenes.Panel(host, galleryGrant, catalogueEpoch, openLibraryStatus) },
-            ranked = scenes.sortOf(personSort) == null,
-            order = scenes.order,
+            ranked = onScreen != null && onScreen.sort == null,
+            order = onScreen?.order,
             marked = scenes.marked,
             onMark = { scenes.mark(it) },
-            noResultsFor = scenes.nothingFor.takeIf { orderedMedia?.isEmpty() == true }
+            noResultsFor = onScreen?.noResultsFor
         ),
         opening = request.opening,
         portrait = { portrait(
@@ -697,7 +708,7 @@ internal fun NativePersonAlbumRoute(
             orderedMedia?.takeIf { shown -> shown.any { it.uri == record.uri } }
                 ?.let { onOpen(it, record) }
         },
-        sort = scenes?.sortOf(personSort) ?: personSort,
+        sort = onScreen?.sort ?: personSort,
         onSort = { chosen ->
             personSort = chosen
             sortPrefs.writeMediaSort(sortPrefix, chosen)
@@ -781,8 +792,10 @@ internal fun NativePersonAlbumRoute(
             AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                 historyScope = SearchHistoryScope.PERSON,
                 // After the Search key the page itself says what the scene search found.
-                barNoMatchText = if (visibleMedia?.isEmpty() == true && sceneState == SceneSearchState.Idle && !awaitsScenes)
-                    "No pictures match ${describedSearch(searchText)}" else null,
+                barNoMatchText = steadyNoMatchText(
+                    if (visibleMedia?.isEmpty() == true && sceneState == SceneSearchState.Idle && !awaitsScenes)
+                        "No pictures match ${describedSearch(searchText)}" else null,
+                    pending = visibleMedia == null, page = search),
                 kept = search,
                 onScopeChange = { next ->
                     if (next == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
@@ -917,6 +930,17 @@ internal class PersonPageMedia(
         return if (left === items) this else PersonPageMedia(left, facesByUri)
     }
 }
+
+/** What the page draws, all of one moment. */
+private class PersonPageList(
+    val photos: List<MediaRecord>,
+    /** What [photos] are sorted by; null is Relevance, which is no date order. */
+    val sort: MediaSort?,
+    /** The order of a list with scenes in it, in place of the page's own; else null. */
+    val order: GridSortState?,
+    /** The words that found neither photos nor scenes; else null. */
+    val noResultsFor: String?
+)
 
 /** A face crop filling its round frame; the neutral icon while none is available. */
 @Composable

@@ -37,6 +37,8 @@ internal class SortedSearchLibraryChangeJvmTest : SortedPagesDriver() {
 
     /** From the photo at [index] on, whatever the page's own controls leave room for. */
     private fun scrollTo(grid: String, index: Int, order: List<Int>) {
+        // These words fit every photo, so the list alone doesn't tell that their answer is drawn.
+        app.awaitStill(grid)
         compose.onNodeWithTag(grid).performScrollToIndex(index)
         app.awaitStill(grid)
         assertTrue("further down than ${ids()}", ids().first() !in order.take(4))
@@ -57,9 +59,10 @@ internal class SortedSearchLibraryChangeJvmTest : SortedPagesDriver() {
             shown.isNotEmpty() && left.windowed(shown.size).any { it == shown } &&
                 app.places()[still.toLong()]?.y == height
         }
-        repeat(40) {
+        repeat(40) { frame ->
             frames(1)
-            assertEquals("photo $still stays", height, app.places()[still.toLong()]?.y)
+            val places = app.places()
+            assertEquals("photo $still stays; frame $frame shows $places", height, places[still.toLong()]?.y)
         }
         compose.onNodeWithTag(grid).performScrollToIndex(0)
         awaitGrid("the list from its top", left)
@@ -97,9 +100,10 @@ internal class SortedSearchLibraryChangeJvmTest : SortedPagesDriver() {
 
     @Test fun aSearchInAnAlbumKeepsItsOrderAndPlace() {
         openAlbum(HARBOUR)
-        pick("size")
-        searchHere("png")
         val harbour = (1..45).toList()
+        pick("size")
+        awaitGrid("the album, largest first", largest(harbour))
+        searchHere("png")
         awaitGrid("largest first", largest(harbour))
         scrollTo("atlas-timeline-grid", 20, largest(harbour))
         assertTheRestStays("atlas-timeline-grid", "Size, largest first", ::largest, harbour)
@@ -116,6 +120,7 @@ internal class SortedSearchLibraryChangeJvmTest : SortedPagesDriver() {
         compose.onNode(ada).performClick()
         awaitGrid("Ada, newest first", newest(all))
         pick("size")
+        awaitGrid("Ada, largest first", largest(all))
         searchHere("png")
         awaitGrid("largest first", largest(all))
         // This page's header is tall, and the grid counts from under it.
