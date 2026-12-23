@@ -91,6 +91,29 @@ class PinchCrossFlowEvidenceTest {
         MicroThumbnails.applyGrant(images = true, videos = true, selected = false)
     }
 
+    /** #2016: a handover crop without one pixel in both frames is no comparison, never a close one. */
+    @Test fun handoverComparisonRequiresSampledPixels() {
+        val black = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
+        val similar = Bitmap.createBitmap(3, 3, Bitmap.Config.ARGB_8888)
+        try {
+            black.eraseColor(Color.BLACK)
+            similar.eraseColor(Color.BLACK)
+            assertEquals(0.0 to 0.0, handoverFrameDiff(black, similar, Rect(0f, 0f, 3f, 3f)))
+            assertEquals(0.0 to 0.0, handoverFrameDiff(black, similar, Rect(-2f, -2f, 5f, 5f)))
+            similar.eraseColor(Color.WHITE)
+            assertEquals(255.0 to 100.0, handoverFrameDiff(black, similar, Rect(0f, 0f, 3f, 3f)))
+            assertEquals("zero-width crop", null, handoverFrameDiff(black, similar, Rect(1f, 0f, 1f, 2f)))
+            assertEquals("zero-height crop", null, handoverFrameDiff(black, similar, Rect(0f, 1f, 2f, 1f)))
+            assertEquals("outside one bitmap", null, handoverFrameDiff(black, similar, Rect(3f, 0f, 4f, 2f)))
+            assertEquals("disjoint crop", null, handoverFrameDiff(black, similar, Rect(-3f, -3f, -1f, -1f)))
+            assertEquals("positive crop rounds to zero width", null,
+                handoverFrameDiff(black, similar, Rect(0.1f, 0f, 0.9f, 2f)))
+        } finally {
+            black.recycle()
+            similar.recycle()
+        }
+    }
+
     private val tile = SemanticsMatcher("timeline photo tile") {
         it.config.getOrElseNullable(SemanticsProperties.TestTag) { null }
             ?.startsWith("atlas-timeline-media-") == true
@@ -735,12 +758,12 @@ private fun pinchWorkReport(kind: String, samples: List<PinchWorkSample>): JSONO
  * difference and % of pixels differing by more than 32, inside [area]
  * (every second pixel of every second row).
  */
-internal fun handoverFrameDiff(a: Bitmap, b: Bitmap, area: Rect): Pair<Double, Double> {
+internal fun handoverFrameDiff(a: Bitmap, b: Bitmap, area: Rect): Pair<Double, Double>? {
     val left = area.left.toInt().coerceAtLeast(0)
     val top = area.top.toInt().coerceAtLeast(0)
     val right = minOf(area.right.toInt(), a.width, b.width)
     val bottom = minOf(area.bottom.toInt(), a.height, b.height)
-    if (right <= left || bottom <= top) return -1.0 to -1.0
+    if (right <= left || bottom <= top) return null
     var sum = 0L; var over = 0L; var n = 0L
     val rowA = IntArray(right - left); val rowB = IntArray(right - left)
     for (y in top until bottom step 2) {
@@ -753,7 +776,7 @@ internal fun handoverFrameDiff(a: Bitmap, b: Bitmap, area: Rect): Pair<Double, D
             sum += d; if (d > 32) over++; n++
         }
     }
-    if (n == 0L) return -1.0 to -1.0
+    if (n == 0L) return null
     return BenchmarkReport.round1(sum.toDouble() / n) to BenchmarkReport.round1(100.0 * over / n)
 }
 
