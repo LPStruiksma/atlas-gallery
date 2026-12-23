@@ -1,3 +1,5 @@
-16 nl.atlas.gallery.SystemDarkThemeJourneyTest#parityAlbumDetailAndHiddenPeopleRoutes
-4 nl.atlas.gallery.testkit.SuiteHangWatchTest
-4 nl.atlas.gallery.SystemDarkThemeJourneyTest
+2 nl.atlas.gallery.featureidentity.ui.SwapChoosePhotosDisplayCapBaselineEvidenceTest
+2 nl.atlas.gallery.featureidentity.ui.SwapChoosePhotosScanCapBaselineEvidenceTest
+2 nl.atlas.gallery.featureintents.ExternalPickerJourneyTest
+2 nl.atlas.gallery.PhotosSortLightJourneyTest
+2 nl.atlas.gallery.PhotosSortDarkJourneyTest
