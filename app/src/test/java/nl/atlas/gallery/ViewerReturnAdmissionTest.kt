@@ -153,4 +153,17 @@ class ViewerReturnAdmissionTest {
         assertFalse(viewerReturnOverlapsViewport(1000, 200, 0, 1000))
         assertFalse(viewerReturnOverlapsViewport(-300, 200, 0, 1000))
     }
+
+    /** #2241: original proportions show one photo as wide as the screen; a strip of the next one is not "on screen". */
+    @Test fun aLargePhotoCountsAsShownFromHalfOfItOrHalfOfTheScreen() {
+        assertTrue(viewerReturnShowsPhoto(500, 1000, 0, 1000))
+        assertFalse(viewerReturnShowsPhoto(501, 1000, 0, 1000))
+        assertTrue(viewerReturnShowsPhoto(-500, 1000, 0, 1000))
+        assertFalse(viewerReturnShowsPhoto(-501, 1000, 0, 1000))
+        assertFalse(viewerReturnShowsPhoto(999, 1000, 0, 1000))
+        assertFalse(viewerReturnShowsPhoto(1200, 300, 0, 1000))
+        // Taller than the screen: half of the screen is enough.
+        assertTrue(viewerReturnShowsPhoto(500, 4000, 0, 1000))
+        assertFalse(viewerReturnShowsPhoto(501, 4000, 0, 1000))
+    }
 }

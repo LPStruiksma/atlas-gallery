@@ -69,12 +69,26 @@ internal class SuiteHangWatch(
 
     /** Call on the thread that ran the test. After it returns this watch interrupts nobody. */
     fun testFinished() {
-        synchronized(lock) {
+        val stopped = synchronized(lock) {
             dog?.interrupt()
             dog = null
             closed.clear()
             if (interrupted) Thread.interrupted() // not into the next test
-            interrupted = false
+            interrupted.also { interrupted = false }
+        }
+        if (stopped) awaitEspressoDone()
+    }
+
+    /**
+     * An interrupt ends the test's wait, but not the turn of Espresso's loop on the main thread
+     * that the test waited for. Whoever uses Espresso or Compose before that turn is over gets
+     * "Already interrogating!".
+     */
+    private fun awaitEspressoDone() {
+        val until = SystemClock.uptimeMillis() + ESPRESSO_DONE_MS
+        while (SystemClock.uptimeMillis() < until && Looper.getMainLooper().thread.stackTrace
+                .any { it.className == "androidx.test.espresso.base.Interrogator" }) {
+            Thread.sleep(20L)
         }
     }
 
@@ -172,6 +186,7 @@ internal class SuiteHangWatch(
         const val MAX_TRIES = 5
         const val KEEP_MS = 15_000L
         const val AFTER_INTERRUPT_MS = 30_000L
+        const val ESPRESSO_DONE_MS = 10_000L
     }
 }
 
