@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PRIV-4 #1239: Android 12+ backup and device-to-device transfer rules.
+     allowBackup="false" alone does not stop a phone-to-phone transfer on
+     every Android 12+ device, so ATLAS also excludes every documented
+     domain from both modes. The face database, People names, visual index,
+     search history and settings stay on this phone; their photo ids would
+     point at different photos on the next one. Keys and models already live
+     in noBackupFilesDir. Moving People names stays a deliberate step: the
+     People names backup (docs/NATIVE_PEOPLE_BACKUP_VALIDATION.md).
+     No <include> anywhere: <exclude> of "." empties each domain. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+        <exclude domain="device_root" path="." />
+        <exclude domain="device_file" path="." />
+        <exclude domain="device_database" path="." />
+        <exclude domain="device_sharedpref" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+        <exclude domain="device_root" path="." />
+        <exclude domain="device_file" path="." />
+        <exclude domain="device_database" path="." />
+        <exclude domain="device_sharedpref" path="." />
+    </device-transfer>
+</data-extraction-rules>

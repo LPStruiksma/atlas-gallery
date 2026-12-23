@@ -23,6 +23,7 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.security.MessageDigest
+import java.util.UUID
 import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.KeyboardAfter
 import nl.atlas.gallery.testkit.KeyboardRule
@@ -68,6 +69,10 @@ abstract class FolderRenameJourney(private val dark: Boolean, private val fontSc
             .around(DisplayPrefsRule(dark, fontScale)).around(fixtures).around(compose)
 
     @Test fun renameFolderAfterAndroidConsentVerifiedPerItem() {
+        // #2062: removing the media rows can leave an empty directory on disk.
+        // The next theme or replay must not try to rename into that directory.
+        val newAlbum = "Holidays-${UUID.randomUUID().toString().take(8)}"
+        val newPath = "Pictures/$newAlbum/"
         val before = fixtures.snapshot(FIXTURE_PATH)
         assertEquals(3, before.size)
         openFolder(FIXTURE_ALBUM)
@@ -100,7 +105,7 @@ abstract class FolderRenameJourney(private val dark: Boolean, private val fontSc
             assertEquals(before, fixtures.snapshot(FIXTURE_PATH))
 
             // 4. Android's consent denied: nothing moves.
-            typeName(NEW_ALBUM)
+            typeName(newAlbum)
             compose.tap(hasTestTag("atlas-album-name-confirm"))
             answerWriteConsent(allow = false) {
                 compose.exists(hasTestTag("atlas-selection-result-text") and hasText("Rename canceled", substring = true))
@@ -108,29 +113,29 @@ abstract class FolderRenameJourney(private val dark: Boolean, private val fontSc
             compose.waitForIdle()
             saveUiEvidence("folder-rename-1853-denied.png")
             assertEquals(before, fixtures.snapshot(FIXTURE_PATH))
-            assertTrue(fixtures.snapshot(NEW_PATH).isEmpty())
+            assertTrue(fixtures.snapshot(newPath).isEmpty())
 
             openMore()
             compose.tap(hasTestTag("atlas-folder-rename")) { compose.exists(hasTestTag("atlas-album-name-field")) }
         }
 
         // 5. Accepted: every item moves and is verified; the page follows the new name.
-        typeName(NEW_ALBUM)
+        typeName(newAlbum)
         if (dark) saveUiEvidence("folder-rename-1853-$look-sheet.png")
         compose.tap(hasTestTag("atlas-album-name-confirm"))
-        answerWriteConsent(allow = true) { fixtures.snapshot(NEW_PATH).size == 3 }
+        answerWriteConsent(allow = true) { fixtures.snapshot(newPath).size == 3 }
         compose.awaitThat("success result", 60_000L) {
-            compose.exists(hasTestTag("atlas-selection-result-text") and hasText("Renamed to $NEW_ALBUM"))
+            compose.exists(hasTestTag("atlas-selection-result-text") and hasText("Renamed to $newAlbum"))
         }
         compose.awaitThat("page follows the new name", 60_000L) {
-            compose.exists(hasTestTag("atlas-header-title") and hasText(NEW_ALBUM))
+            compose.exists(hasTestTag("atlas-header-title") and hasText(newAlbum))
         }
         compose.waitForIdle()
         saveUiEvidence("folder-rename-1853-$look-success.png")
-        val after = fixtures.snapshot(NEW_PATH)
+        val after = fixtures.snapshot(newPath)
         assertTrue(fixtures.snapshot(FIXTURE_PATH).isEmpty())
         // Same rows, names, bytes and capture dates; only the folder changed.
-        assertEquals(before.mapValues { it.value.copy(path = NEW_PATH) }, after)
+        assertEquals(before.mapValues { it.value.copy(path = newPath) }, after)
 
         if (!dark) {
             // 6. A system folder (Screenshots) offers no Rename folder.
@@ -138,7 +143,7 @@ abstract class FolderRenameJourney(private val dark: Boolean, private val fontSc
             compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
             openFolder("Screenshots")
             openMore()
-            compose.awaitThat("folder More is open") { compose.exists(hasTestTag("atlas-timeline-toggle")) }
+            compose.awaitThat("folder More is open") { compose.exists(hasTestTag("atlas-library-status")) }
             compose.waitForIdle()
             assertFalse(compose.exists(hasTestTag("atlas-folder-rename")))
             saveUiEvidence("folder-rename-1853-system-absent.png")
@@ -146,7 +151,7 @@ abstract class FolderRenameJourney(private val dark: Boolean, private val fontSc
     }
 
     private fun openMore() {
-        compose.tap(hasTestTag("atlas-header-more")) { compose.exists(hasTestTag("atlas-timeline-toggle")) }
+        compose.tap(hasTestTag("atlas-header-more")) { compose.exists(hasTestTag("atlas-library-status")) }
     }
 
     private fun typeName(name: String) {
@@ -236,10 +241,8 @@ abstract class FolderRenameJourney(private val dark: Boolean, private val fontSc
         const val TAG = "ATLAS_TEST_RENAME"
         const val FIXTURE_ALBUM = "ATLAS-Rename-Trips"
         const val TAKEN_ALBUM = "ATLAS-Rename-Taken"
-        const val NEW_ALBUM = "ATLAS-Rename-Holidays"
         const val FIXTURE_PATH = "Pictures/$FIXTURE_ALBUM/"
         const val TAKEN_PATH = "Pictures/$TAKEN_ALBUM/"
-        const val NEW_PATH = "Pictures/$NEW_ALBUM/"
         const val SYSTEM_PATH = "Pictures/Screenshots/"
     }
 
@@ -277,7 +280,8 @@ abstract class FolderRenameJourney(private val dark: Boolean, private val fontSc
         }
 
         private fun deleteTestRows() {
-            listOf(FIXTURE_PATH, TAKEN_PATH, NEW_PATH).forEach { path ->
+            // Moved rows are already removed by their exact URIs in finally.
+            listOf(FIXTURE_PATH, TAKEN_PATH).forEach { path ->
                 runCatching {
                     context.contentResolver.delete(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                         "${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(path))

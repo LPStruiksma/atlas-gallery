@@ -1,6 +1,11 @@
 package nl.atlas.gallery.featureorganization
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,12 +20,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.testTag
@@ -43,7 +53,11 @@ data class SelectionResultMessage(
     val shownAtMillis: Long,
     val retryMediaLocation: Boolean = false,
     /** ORG-2 (#1568): Undo for album changes, which have an exact inverse. Never saved across recreation. */
-    val action: SelectionResultAction? = null
+    val action: SelectionResultAction? = null,
+    /** #1854: a second way on from the same result (Undo and Open Trash). */
+    val secondAction: SelectionResultAction? = null,
+    /** #2198: a move to Trash. It leaves when a page that lists the Trash row opens. */
+    val movedToTrash: Boolean = false
 )
 
 /** One button on a result. Only offered where the inverse is real and tested. */
@@ -65,12 +79,12 @@ class SelectionResultMessages(private val now: () -> Long = { System.nanoTime() 
             save = { messages ->
                 messages.current?.let { message ->
                     listOf(message.text, message.duration.name, message.generation,
-                        message.shownAtMillis, message.retryMediaLocation)
+                        message.shownAtMillis, message.retryMediaLocation, message.movedToTrash)
                 } ?: emptyList()
             },
             restore = { values ->
                 SelectionResultMessages().apply {
-                    if (values.size == 4 || values.size == 5) {
+                    if (values.size in 4..6) {
                         val text = values[0] as String
                         val duration = SelectionResultDuration.valueOf(values[1] as String)
                         val generation = values[2] as Long
@@ -78,7 +92,8 @@ class SelectionResultMessages(private val now: () -> Long = { System.nanoTime() 
                         if (text.isNotBlank() && generation > 0 && shownAtMillis >= 0) {
                             lastGeneration = generation
                             current = SelectionResultMessage(text, duration, generation,
-                                shownAtMillis, values.getOrNull(4) == true)
+                                shownAtMillis, values.getOrNull(4) == true,
+                                movedToTrash = values.getOrNull(5) == true)
                         }
                     }
                 }
@@ -94,10 +109,13 @@ class SelectionResultMessages(private val now: () -> Long = { System.nanoTime() 
         text: String,
         duration: SelectionResultDuration = SelectionResultDuration.LONG,
         action: SelectionResultAction? = null,
-        retryMediaLocation: Boolean = false
+        retryMediaLocation: Boolean = false,
+        secondAction: SelectionResultAction? = null,
+        movedToTrash: Boolean = false
     ) {
         require(text.isNotBlank()) { "A selection result needs text" }
-        current = SelectionResultMessage(text, duration, ++lastGeneration, now(), retryMediaLocation, action)
+        current = SelectionResultMessage(text, duration, ++lastGeneration, now(), retryMediaLocation, action,
+            secondAction, movedToTrash)
     }
 
     /** Consume only the current warning; stale or duplicate taps do nothing. */
@@ -130,6 +148,23 @@ val SelectionResultMaxWidth = 352.dp
 /** Quiet Frame v3: 22 dp for secondary surfaces. */
 val SelectionResultCornerRadius = 22.dp
 private val SelectionResultSideMargin = 16.dp
+
+/**
+ * #2198: Collections and Albums end in the Hidden and Trash rows, and a result card sits right
+ * on top of them. For its 6 to 8 seconds the card took every tap meant for the row. On a page
+ * with those rows, "Moved to Trash" and "Hidden" therefore leave at once: the items are one tap
+ * away there, with Restore or Unhide. Every other result, and these two on every other page,
+ * keep their full time. Delete folder keeps its card too: it carries its own Open Trash.
+ */
+@Composable
+fun ResultsGiveWayToTheirRows(selection: SelectionResultMessages, hidden: HiddenUndoMessages) {
+    val trashed = selection.current?.takeIf { it.movedToTrash }?.generation
+    val hid = hidden.current?.takeIf { it.hidItems }?.generation
+    SideEffect {
+        trashed?.let(selection::dismiss)
+        hid?.let(hidden::dismiss)
+    }
+}
 
 /** Goes in the app Scaffold's `snackbarHost` slot; draws nothing while there is no result. */
 @Composable
@@ -184,6 +219,28 @@ fun SelectionResultSnackbarHost(messages: SelectionResultMessages, modifier: Mod
                             .testTag("atlas-selection-location-retry")
                     ) { Text("Retry location access") }
                 }
+            } else if (message.action != null && message.secondAction != null) {
+                // Two actions go under the text, so neither squeezes the result at 200 % font.
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        message.text,
+                        Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp)
+                            .testTag("atlas-selection-result-text"),
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                    Row(Modifier.padding(start = 12.dp, end = 8.dp, bottom = 4.dp)) {
+                        listOf(message.secondAction, message.action).forEach { action ->
+                            TextButton(
+                                onClick = { messages.dismiss(message.generation); action.onClick() },
+                                colors = ButtonDefaults.textButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.primary),
+                                modifier = Modifier.heightIn(min = AtlasTokens.Spacing.MinimumTarget)
+                                    .widthIn(min = AtlasTokens.Spacing.MinimumTarget)
+                                    .testTag(action.testTag)
+                            ) { Text(action.label) }
+                        }
+                    }
+                }
             } else Row(verticalAlignment = Alignment.CenterVertically) {
                 // Wraps instead of ellipsizing: a cut-off partial result could read as a full success.
                 Text(
@@ -211,3 +268,123 @@ fun SelectionResultSnackbarHost(messages: SelectionResultMessages, modifier: Mod
         }
     }
 }
+
+
+/** Most lines a cue may take (brief rev 2 item 5: two at 200 % font when it fits). */
+const val GestureTipMaxLines = 2
+/** A cue may use at most this share of the height it is given, so it never covers controls. */
+const val GestureTipMaxHeightShare = 1f / 3f
+
+/**
+ * True when a measured cue fits safely above the slab: at most [GestureTipMaxLines] lines
+ * and at most [GestureTipMaxHeightShare] of the available height. A cue that fails is
+ * deferred (never painted, never marked shown).
+ */
+fun gestureTipFits(lines: Int, heightPx: Int, availableHeightPx: Int): Boolean =
+    lines in 1..GestureTipMaxLines &&
+        (availableHeightPx == androidx.compose.ui.unit.Constraints.Infinity ||
+            heightPx <= availableHeightPx * GestureTipMaxHeightShare)
+
+/**
+ * A lower-priority hint in the existing result slot, never a second overlay: the approved
+ * static 20-24 dp [glyph] (#1650 item 2) and one sentence that may wrap to two lines.
+ * A cue that cannot fit safely calls [onDoesNotFit] instead of painting, so it consumes
+ * neither tip history nor the session quota.
+ */
+@Composable
+fun GestureTipInSelectionSlot(
+    messages: SelectionResultMessages,
+    tip: String?,
+    onActuallyShown: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    onRetryLocation: () -> Unit = {},
+    glyph: ImageVector? = null,
+    onDoesNotFit: () -> Unit = {}
+) {
+    if (messages.current != null) {
+        SelectionResultSnackbarHost(messages, modifier, onRetryLocation)
+        return
+    }
+    if (tip == null) return
+    // A composition pass alone is not proof that the shared slot was painted.
+    // Draw only updates the draw acknowledgement; the state callback runs from an effect.
+    var paintedGeneration by remember(tip) { mutableLongStateOf(0L) }
+    var fits by remember(tip) { mutableStateOf(true) }
+    val lines = remember(tip) { intArrayOf(0) }
+    LaunchedEffect(paintedGeneration) {
+        if (paintedGeneration > 0L) onActuallyShown()
+    }
+    LaunchedEffect(fits) {
+        if (!fits) onDoesNotFit()
+    }
+    val accessibility = LocalAccessibilityManager.current
+    LaunchedEffect(tip) {
+        // TalkBack users get Android's recommended (longer) reading time.
+        delay(accessibility?.calculateRecommendedTimeoutMillis(4_000L, containsIcons = glyph != null,
+            containsText = true, containsControls = false) ?: 4_000L)
+        onDismiss()
+    }
+    Layout(
+        content = {
+            Box(
+                Modifier.fillMaxWidth().padding(
+                    start = SelectionResultSideMargin, end = SelectionResultSideMargin,
+                    bottom = SelectionResultBarClearance),
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                Surface(
+                    modifier = Modifier.widthIn(max = SelectionResultMaxWidth)
+                        .drawWithContent {
+                            drawContent()
+                            if (paintedGeneration == 0L) paintedGeneration = 1L
+                        }
+                        .testTag("atlas-gesture-tip")
+                        .clickable(onClick = onDismiss)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                    // The same Quiet Frame v3 mist surface as every other result in this slot.
+                    shape = RoundedCornerShape(SelectionResultCornerRadius),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 3.dp
+                ) {
+                    Row(
+                        Modifier.heightIn(min = AtlasTokens.Spacing.MinimumTarget)
+                            .padding(start = if (glyph != null) 16.dp else 20.dp, end = 20.dp,
+                                top = 14.dp, bottom = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (glyph != null) {
+                            // Static: no entrance, pulse or loop (Quiet Frame v3, reduced motion).
+                            Icon(glyph, contentDescription = null,
+                                modifier = Modifier.size(GestureTipGlyphSize).testTag("atlas-gesture-tip-glyph"),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(
+                            text = tip,
+                            modifier = Modifier.weight(1f, fill = false).testTag("atlas-gesture-tip-text"),
+                            style = MaterialTheme.typography.bodyLarge,
+                            textAlign = if (glyph != null) TextAlign.Start else TextAlign.Center,
+                            onTextLayout = { lines[0] = it.lineCount }
+                        )
+                    }
+                }
+            }
+        },
+        modifier = modifier
+    ) { measurables, constraints ->
+        val placeable = measurables.first().measure(constraints.copy(minHeight = 0))
+        val ok = gestureTipFits(lines[0], placeable.height, constraints.maxHeight)
+        if (!ok) {
+            if (fits) fits = false
+            layout(0, 0) {}
+        } else {
+            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+        }
+    }
+}
+
+/** Brief rev 2: a static 20-24 dp glyph. */
+val GestureTipGlyphSize = 22.dp

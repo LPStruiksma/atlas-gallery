@@ -58,7 +58,7 @@ internal fun PinchCrossLayer(
     /** The photo a cell's slot shows (null for a header or an out-of-range slot). */
     mediaAt: (slotIndex: Int) -> MediaRecord?,
     /** The date header a cell's slot shows, if any (plain grids have none). */
-    headerAt: (slotIndex: Int) -> TimelineSlot.Header?,
+    headerAt: (slotIndex: Int) -> CrossHeader?,
     candidatePixels: IntArray,
     selectedMediaUris: Set<String>?,
     selecting: Boolean,
@@ -66,13 +66,19 @@ internal fun PinchCrossLayer(
     /** The pinch/settle position; read only while a photo cell still lacks its bitmap (#1442). */
     motion: () -> Float = { 0f },
     /** URI of catalogue item i, for a header's "whole group selected" circle. */
-    mediaUriAt: ((mediaIndex: Int) -> String?)? = null
+    mediaUriAt: ((mediaIndex: Int) -> String?)? = null,
+    /** #1912: day-row headings (AtlasRatioGallery) use their own size and inset. */
+    headerStyleOverride: androidx.compose.ui.text.TextStyle? = null,
+    headerInsetDp: Float = 8f,
+    /** #1912 rev 2: headings fade separately from the photos (calmer than double headings). */
+    headerAlpha: () -> Float = { 1f }
 ) {
     val context = LocalContext.current
     val epoch = LocalGalleryPublicationEpoch.current
     val density = LocalDensity.current
     val surface = MaterialTheme.colorScheme.surfaceVariant
-    val headerStyle = MaterialTheme.typography.titleSmall.merge(color = LocalContentColor.current)
+    val headerStyle = (headerStyleOverride ?: MaterialTheme.typography.titleSmall)
+        .merge(color = LocalContentColor.current)
     val markStyle = LocalTextStyle.current.merge(color = LocalContentColor.current)
     val measurer = rememberTextMeasurer(cacheSize = 32)
     val lookup = remember(mediaAt, epoch, candidatePixels) { { cell: CrossCell ->
@@ -101,7 +107,7 @@ internal fun PinchCrossLayer(
         }
     }
     val cornerPx = with(density) { 3.dp.toPx() }
-    val headerStartPx = with(density) { (if (selecting) 36.dp else 8.dp).toPx() }
+    val headerStartPx = with(density) { (if (selecting) 36.dp else headerInsetDp.dp).toPx() }
     val markPadPx = with(density) { 6.dp.toPx() }
     Box(modifier.testTag("atlas-pinch-cross-layer")) {
         Canvas(Modifier.fillMaxSize()) { PinchCrossTiming.measure("draw") {
@@ -111,7 +117,8 @@ internal fun PinchCrossLayer(
                     val label = headerAt(cell.slotIndex)?.label ?: return@forEachIndexed
                     val layout = measurer.measure(label, headerStyle, maxLines = 1)
                     drawText(layout, topLeft = Offset(cell.left + headerStartPx,
-                        cell.top + (cell.height - layout.size.height) / 2f))
+                        cell.top + (cell.height - layout.size.height) / 2f),
+                        alpha = headerAlpha().coerceIn(0f, 1f))
                     return@forEachIndexed
                 }
                 val topLeft = Offset(cell.left.toFloat(), cell.top.toFloat())
@@ -171,6 +178,11 @@ internal fun PinchCrossLayer(
         }
     }
 }
+
+/** #1912: what a pinch layer needs of a date heading, from the square timeline or the day rows. */
+internal data class CrossHeader(val label: String, val firstMediaIndex: Int, val mediaCount: Int)
+
+internal fun TimelineSlot.Header.toCrossHeader(): CrossHeader = CrossHeader(label, firstMediaIndex, mediaCount)
 
 /** #1442: indices of [current] that [wanted] says should show a photo and have none yet. */
 internal fun <T : Any> missingTileIndices(current: List<T?>, wanted: (Int) -> Boolean): List<Int> =

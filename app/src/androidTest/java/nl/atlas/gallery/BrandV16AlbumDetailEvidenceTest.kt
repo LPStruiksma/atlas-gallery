@@ -161,7 +161,8 @@ abstract class BrandV16AlbumDetailEvidence(private val dark: Boolean) {
         compose.onNodeWithTag("atlas-header-back").assertIsDisplayed()
         compose.onNodeWithTag("atlas-photos-sort").assertIsDisplayed()
         val back = compose.onNodeWithTag("atlas-header-back").getUnclippedBoundsInRoot()
-        assertTrue("back height ${back.height}", back.height >= 48.dp)
+        // 48 dp target; bounds come back in float px (135 px at 450 dpi can read 47.999996 dp).
+        assertTrue("back height ${back.height}", back.height.value >= 48f - 0.01f)
     }
 }
 

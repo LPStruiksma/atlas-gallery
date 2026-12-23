@@ -28,7 +28,9 @@ test('main suite excludes exactly the classes the isolated run includes', () => 
 test('isolated results stay in the uploaded artifact and a failure fails the shard', () => {
   assert.match(shell, /androidTest-results\/connected-isolated-1040/);
   assert.match(shell, /mv "\$park\/results" "\$results\/connected"/);
-  const end = shell.indexOf('if [[ "$connected_status" != "0" ]]; then exit "$connected_status"; fi');
-  assert.ok(end > 0);
-  assert.match(shell.slice(end, end + 400), /if \[\[ "\$isolated_1040_status" != "0" \]\]; then .*exit "\$isolated_1040_status"; fi/);
+  // PRIV-3 (#1238): shard 0 defers the connected-suite exit until the private-work lifecycle ran, so
+  // the isolated failure exit is anchored on the isolated status itself, after the fresh-process run.
+  const run = shell.indexOf('\nfresh_process_1040 || isolated_1040_status=$?');
+  assert.ok(run > 0);
+  assert.match(shell.slice(run), /if \[\[ "\$isolated_1040_status" != "0" \]\]; then .*exit "\$isolated_1040_status"; fi/);
 });

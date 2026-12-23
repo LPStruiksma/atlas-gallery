@@ -456,11 +456,26 @@ class Feel1FrameBudgetTest {
         compose.waitForNode(hasTestTag("atlas-filmstrip"))
     }
 
+    /**
+     * At 4 columns the 90 fixtures are short enough that grid-fling's second
+     * downward drag starts at the top, and a top pull opens the Pictures atlas
+     * (the designed gesture). Its month panel then covers the first tiles, so
+     * the next journey's tap would land on a month. Close it between journeys.
+     */
+    private fun closeAtlasMonths() {
+        if (compose.onAllNodes(hasTestTag("pictures-atlas-close")).fetchSemanticsNodes().isEmpty()) return
+        compose.onNodeWithTag("pictures-atlas-close").performClick()
+        compose.awaitThat("atlas months closed", 10_000L) {
+            compose.onAllNodes(hasTestTag("pictures-atlas-months")).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
     private fun resetToPictures() {
         repeat(5) {
             if (compose.onAllNodes(hasTestTag("atlas-nav-photos")).fetchSemanticsNodes().isNotEmpty()) {
                 compose.onNodeWithTag("atlas-nav-photos").performClick()
                 compose.waitForNode(gridMatcher())
+                closeAtlasMonths()
                 return
             }
             compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }

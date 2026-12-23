@@ -52,7 +52,14 @@ class EmulatorScopeTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertTrue(decide([path], reader)[0])
                 self.assertEqual(build.count(f"- '{path}'"), 2)
-                self.assertIn(f"- '{path}'", trigger)
+        # A labeled event must reach this lightweight dispatch workflow for any PR
+        # diff. Only build-apk's automatic pull_request/push triggers filter paths.
+        event = trigger.split("permissions:", 1)[0]
+        self.assertIn("types: [labeled]", event)
+        self.assertNotIn("    paths:", event)
+        self.assertNotIn("    paths-ignore:", event)
+        self.assertIn("github.event.label.name == 'emulator:run'", trigger)
+        self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", trigger)
         self.assertIn("git diff --name-only --no-renames -z", build)
 
     def test_failed_git_read_preserves_original_diagnostic_and_runs(self):
