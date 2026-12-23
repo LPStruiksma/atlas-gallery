@@ -64,6 +64,25 @@ class GalleryScanMemoryTest {
         assertEquals(0, reuse.reused)
     }
 
+    @Test fun aScanOfTheSameLibraryIsRecognisedInAnyOrder() {
+        val previous = listOf(3L, 1L, 2L).map { row(it) } + row(2).copy(
+            volumeName = "sd", uri = "content://media/sd/images/media/2")
+        fun scan(vararg rows: MediaRecord): Boolean {
+            val reuse = GalleryScanRecordReuse(previous)
+            return reuse.isPrevious(rows.map(reuse::canonical))
+        }
+        val sd = previous.last().copy()
+        assertTrue(scan(row(3), row(1), row(2), sd))
+        assertTrue("another order", scan(sd, row(2), row(1), row(3)))
+        assertFalse("one photo gone", scan(row(3), row(1), row(2)))
+        assertFalse("one photo added", scan(row(3), row(1), row(2), sd, row(4)))
+        assertFalse("one photo replaced", scan(row(3), row(1), row(4), sd))
+        assertFalse("one photo edited", scan(row(3), row(1), row(2, sizeBytes = 9L), sd))
+        assertFalse("one photo read twice", scan(row(3), row(1), row(1), sd))
+        assertTrue("empty stays empty", GalleryScanRecordReuse().isPrevious(emptyList()))
+        assertFalse(GalleryScanRecordReuse().isPrevious(listOf(row(1))))
+    }
+
     @Test fun firstScanWithoutAPreviousInventoryKeepsEveryRow() {
         val reuse = GalleryScanRecordReuse()
         val fresh = row(1)

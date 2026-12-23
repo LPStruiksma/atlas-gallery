@@ -13,6 +13,8 @@ All imagery is synthetic: the emulator fixtures are `SyntheticFace` drawings and
 
 **Probe:** `app/src/androidTest/java/nl/atlas/gallery/featureidentity/ui/SwapChoosePhotosBaselineEvidenceTest.kt` opens the real `MainActivity` at 1080 x 2340, density 450, light, 100 % font, then viewer ⋮ > Swap person > Choose photos, with the production host behind it (no fake). It asserts only fixture facts (row count, date order, the older reference passes the Swap person still-photo guard and has one detectable face) and that the chooser sheet opens. Everything the chooser shows is recorded, not asserted (logcat tag `ATLAS_SWAP_P1E`, one JSON record per scenario, plus screenshots), so the test stays valid after #1202 changes the chooser.
 
+**Since #1700** the chooser shows the whole library, so the two limits measured below are gone and the same test now asserts the opposite: in both layouts the old reference photo is in the chooser and can be chosen. The numbers and screenshots on this page are of the first chooser.
+
 | Scenario | Fixture (newest first) | What it separates |
 |---|---|---|
 | display cap | 125 face photos, 1 min apart; then the reference (green band), 730 days older | The 36-photo display cap, with all 120 scanned photos having a face |

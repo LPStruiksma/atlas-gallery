@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ripple
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
@@ -313,6 +314,8 @@ internal fun PersonPageScreen(
                         items = items,
                         aspectRatioOf = { it.displayAspectRatioOrNull() },
                         onOpen = onOpen,
+                        // #1018: these rows have their own scroll state, not the square grid's.
+                        state = rememberLazyListState().also { ObserveGridScrollFrames(it, UsageAction.A10) },
                         catalogueEpoch = catalogueEpoch,
                         // SELECT-P1 (#1747): real-ratio rows select like Photos' rows.
                         selectedMediaUris = marked ?: if (hostedSelection) selectedUris else null,

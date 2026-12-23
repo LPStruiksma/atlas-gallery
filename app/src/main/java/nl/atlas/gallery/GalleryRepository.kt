@@ -44,7 +44,9 @@ internal data class GalleryMediaScan(
      * #676: generations moved while the scan read; [checkpoint] is then the
      * scan's START, and the caller must run the generation delta from it.
      */
-    val trailingChanges: Boolean = false
+    val trailingChanges: Boolean = false,
+    /** A full scan that answered with exactly the previous inventory's own rows (#2280). */
+    val nothingChanged: Boolean = false
 )
 internal class GalleryDeltaUnavailable : RuntimeException("Incremental provider query unavailable")
 
@@ -164,9 +166,12 @@ class GalleryRepository(private val context: Context) {
         android.util.Log.i("ATLAS_SCAN", "event=scan_profile rows=${result.size} " +
             imageTiming.logFields("") + " " + videoTiming.logFields("video_") + " " +
             "other_ms=${otherNanos.coerceAtLeast(0) / 1_000_000} total_ms=${totalNanos / 1_000_000}")
+        val nothingChanged = reuse.isPrevious(result)
         return if (trailing) GalleryMediaScan(result,
-            GalleryMediaCheckpoint(versionsAtStart, generationsAtStart), trailingChanges = true)
-        else GalleryMediaScan(result, GalleryMediaCheckpoint(versionsAtEnd, generationsAtEnd))
+            GalleryMediaCheckpoint(versionsAtStart, generationsAtStart), trailingChanges = true,
+            nothingChanged = nothingChanged)
+        else GalleryMediaScan(result, GalleryMediaCheckpoint(versionsAtEnd, generationsAtEnd),
+            nothingChanged = nothingChanged)
     }
 
     /**
@@ -586,6 +591,10 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         navDraft.value?.let { navBase.value.commit(it, navHow.value) } ?: navBase.value
     }
     internal var navRestoreChecked = false
+    /** A6 (#1018): the publication whose first frame is still to be measured. */
+    internal val publicationFrames = PublicationFrameTimer()
+    /** A10/A11 (#1020): when the person page or Search now opening was tapped. */
+    internal val pageEntries = PageEntryTimer()
     /** FLOW-7A (#1592): told just before a write changes the shown page, while it is still drawn. */
     internal var onNavWillMove: (() -> Unit)? = null
     private var navMoveNoted = false
@@ -604,6 +613,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         val to = change(from)
         if (to == from) return
         if (to.page(true) != from.page(true) || to.level != from.level) noteNavMove()
+        pageEntries.moved(from, to, navHow.value, android.os.SystemClock.elapsedRealtimeNanos())
         navDraft.value = to
     }
     /** Ends one event's batch of writes: the stack takes what it shows. */
@@ -724,6 +734,8 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     private var pendingUnknownChange = false
     private var incrementalJob: Job? = null
     private var firstBurstObservedNanos = 0L
+    /** [refresh] was called and no scan has published since. */
+    private var publicationAsked = false
     // Prevent an unbounded automatic rescan loop on a busy import/reindex.
     // A second provider change requires a later explicit refresh/resume.
     private val automaticRetryBudget = GalleryAutomaticRetryBudget()
@@ -794,11 +806,11 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 // Do not discard a callback while a full scan is in flight.
                 // Queue exactly one authoritative follow-up via the existing
                 // refresh gate; its finally block starts the queued scan.
-                refresh()
+                rescan()
                 return@launch
             }
             if (pendingUnknownChange && !resumeCheck) {
-                refresh() // no safely identifiable delta: authoritative scan
+                rescan() // no safely identifiable delta: authoritative scan
                 return@launch
             }
             val snapshot = _publishedInventory.value
@@ -810,7 +822,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 snapshot.fromCache || snapshot.observedGrant != grant) {
                 // A resume check has no callback to wait for: without a usable
                 // delta, the moved generation still needs the full scan.
-                if (resumeCheck) { inventoryDirty = true; refresh() }
+                if (resumeCheck) { inventoryDirty = true; rescan() }
                 return@launch
             }
             val hints = pendingChangedItems.values.toList()
@@ -832,9 +844,13 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             } catch (_: Exception) {
                 // Unsupported provider filters, snapshot churn and ambiguous
                 // IDs fail closed to the existing fully validated inventory read.
-                if (!clearing && !mediaAccessRevoked) refresh()
+                if (!clearing && !mediaAccessRevoked) rescan()
                 return@launch
             }
+            val unchanged = result.items === snapshot.items ||
+                (resumeCheck && sameGalleryRows(result.items, snapshot.items))
+            // #2312: the lists on screen first, so no page starts over when the change arrives.
+            if (!unchanged) listsAhead.prepare(snapshot.items, result.items)
             val liveGrant = readGalleryMediaGrant(getApplication<Application>())
             if (clearing || mediaAccessRevoked || _busy.value ||
                 _publishedInventory.value !== snapshot ||
@@ -842,8 +858,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 inventoryDirty = true
                 return@launch
             }
-            if (result.items === snapshot.items ||
-                (resumeCheck && sameGalleryRows(result.items, snapshot.items))) {
+            if (unchanged) {
                 publishedCheckpoint = result.checkpoint
                 pendingChangedItems.clear()
                 pendingUnknownChange = false
@@ -853,14 +868,14 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             }
             val ticket = refreshQueue.request()
             if (refreshQueue.begin() != ticket) {
-                refresh()
+                rescan()
                 return@launch
             }
             // Main dispatcher: no suspend from the final provider/grant/
             // observer check through publication of the matched epoch+items.
-            _publishedInventory.value = GalleryPublishedInventory(
+            publish(GalleryPublishedInventory(
                 ticket, result.items, grant, incremental = true
-            )
+            ))
             publishedCheckpoint = result.checkpoint
             pendingChangedItems.clear()
             pendingUnknownChange = false
@@ -874,6 +889,13 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             android.util.Log.i("ATLAS_SCAN",
                 "event=delta_published changed=${hints.size} elapsed_ms=$elapsed")
         }
+    }
+
+    /** #1209: the fence decides first which decoded pictures this catalogue may still show. */
+    private fun publish(inventory: GalleryPublishedInventory) {
+        inventory.observedGrant?.let(decodedImageFence::publishing)
+        _publishedInventory.value = inventory
+        if (!inventory.fromCache) publicationAsked = false
     }
 
     private fun cancelIncremental() {
@@ -893,6 +915,9 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     // draw already filtered. Null still means "unknown" (fail-closed in the UI).
     internal val hiddenLive = nl.atlas.gallery.featurepersistence.HiddenLiveSet()
     internal val hiddenPrefetch = hiddenLive.keys
+
+    /** #2312: the lists on screen, made again for the next library before it is published. */
+    internal val listsAhead = ListsAhead()
 
     init {
         application.contentResolver.registerContentObserver(
@@ -931,8 +956,8 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             val liveGrant = readGalleryMediaGrant(getApplication<Application>())
             if (mayShowCachedGalleryInventory(current, liveGrant, mediaAccessRevoked,
                     cached.grant)) {
-                _publishedInventory.value = GalleryPublishedInventory(
-                    current.epoch, cached.items, liveGrant, fromCache = true)
+                publish(GalleryPublishedInventory(
+                    current.epoch, cached.items, liveGrant, fromCache = true))
                 cachedCheckpoint = cached.checkpoint?.takeIf {
                     cached.grant == liveGrant && galleryDeltaEligible(liveGrant)
                 }
@@ -962,7 +987,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         // #676: a running delta-following scan picks the change up itself.
         if (_busy.value && runningScanFollowsUp) return
         if (inventoryDirty) {
-            refresh()
+            rescan()
             return
         }
         // Resume can miss a provider notification (including changes while the
@@ -985,7 +1010,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             } catch (e: Exception) {
                 android.util.Log.w("ATLAS_SCAN", "event=resume_freshness_failed", e)
                 inventoryDirty = true
-                if (!_busy.value && !clearing && !mediaAccessRevoked) refresh()
+                if (!_busy.value && !clearing && !mediaAccessRevoked) rescan()
                 return@launch
             }
             if (clearing || mediaAccessRevoked || _publishedInventory.value !== atStart ||
@@ -1054,6 +1079,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         viewModelScope.launch(Dispatchers.IO) { inventoryCache.deleteIfRevoked() }
         val ticket = refreshQueue.pauseForAccessLoss()
         // The epoch-first snapshot equality never scans previous 150k items.
+        decodedImageFence.observe(GalleryMediaGrant(images = false, videos = false, selected = false))
         _publishedInventory.value = GalleryPublishedInventory(ticket, emptyList())
         _failedInventoryEpoch.value = 0L
         _error.value = null
@@ -1094,7 +1120,14 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         return ticket
     }
 
+    /** Asked for by the user or a page: always ends in a new publication, also when nothing changed. */
     fun refresh() {
+        publicationAsked = true
+        rescan()
+    }
+
+    /** The app's own look for changes: publishes only when there are any (#2280). */
+    private fun rescan() {
         if (mediaAccessRevoked) return
         cancelIncremental()
         pendingSnapshotRetry?.cancel()
@@ -1177,6 +1210,8 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 // provider version/generation checks but BEFORE the main
                 // thread publishes. Recheck the observer and live grant here
                 // with no suspension between admission and publication.
+                // #2312: the lists on screen first, so no page starts over when it arrives.
+                if (refreshQueue.mayPublish(ticket)) listsAhead.prepare(_publishedInventory.value.items, inventory)
                 val latestRequest = refreshQueue.mayPublish(ticket)
                 if (latestRequest) {
                     val grantAtPublication =
@@ -1187,9 +1222,18 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                             observedGrantAtStart, grantAtPublication,
                             versionAtStart, changeVersionAtPublication,
                             changesFollowAsDelta = followsUp)) {
-                        _publishedInventory.value = GalleryPublishedInventory(
+                        // #2280: a scan that found nothing new leaves the page alone. A new
+                        // publication makes every grid plan again, and the page is empty meanwhile.
+                        val keepsShown = scan.nothingChanged && !publicationAsked &&
+                            publishedCheckpoint != null &&
+                            _publishedInventory.value.let { shown ->
+                                shown.items === shownAtStart &&
+                                    shown.staysAfterUnchangedScan(observedGrantAtStart,
+                                        _failedInventoryEpoch.value)
+                            }
+                        if (!keepsShown) publish(GalleryPublishedInventory(
                             ticket, inventory, observedGrantAtStart
-                        )
+                        ))
                         publishedCheckpoint = scan.checkpoint
                         // #676: a change during the scan (observed, or seen as
                         // moved generations) follows as the delta from the
@@ -1204,7 +1248,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                             firstBurstObservedNanos = 0L
                         }
                         _error.value = null
-                        if (observedGrantAtStart.hasAny)
+                        if (!keepsShown && observedGrantAtStart.hasAny)
                             saveInventoryCache(observedGrantAtStart, inventory, scan.checkpoint)
                         diagnosticRows = inventory.size
                         diagnosticReused = repo.lastReusedCount
@@ -1213,7 +1257,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                         // publication is now observable without logging media.
                         android.util.Log.i("ATLAS_SCAN",
                             galleryScanPublicationLogLine(
-                                ticket, scanElapsedMilliseconds()))
+                                ticket, scanElapsedMilliseconds(), changed = !keepsShown))
                     } else {
                         // Preserve the last successfully published catalogue;
                         // the old scan must not become a new permission epoch.
