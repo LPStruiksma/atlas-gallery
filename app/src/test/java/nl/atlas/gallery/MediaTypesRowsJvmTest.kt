@@ -3,12 +3,15 @@ package nl.atlas.gallery
 import android.content.ContentProvider
 import android.content.ContentResolver
 import android.content.ContentValues
+import android.content.Intent
 import android.content.pm.ProviderInfo
 import android.net.Uri
+import android.os.BatteryManager
 import android.provider.MediaStore
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -25,10 +28,15 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Semaphore
+import java.util.concurrent.atomic.AtomicInteger
 import nl.atlas.gallery.featurealbums.AlbumBucketKey
 import nl.atlas.gallery.featurealbums.AlbumRoute
 import nl.atlas.gallery.featurealbums.FavouritesScope
@@ -98,6 +106,12 @@ class MediaTypesRowsJvmTest {
         emptySet(), emptySet())
     private var scope by mutableStateOf<FavouritesScope?>(full)
     private var enabled by mutableStateOf(true)
+    private var onScreen by mutableStateOf(true)
+    private var viewerOpen by mutableStateOf(false)
+    /** Atlas in front or in the background. */
+    private val atlas = object : LifecycleOwner {
+        override val lifecycle = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
+    }
     private var ask: (ContentResolver, Long, () -> Unit) -> MediaTypeAnswers = { _, now, _ -> answers(now) }
     private var read: (MediaRecord) -> FileMarks = { FileMarks(0, null) }
     private lateinit var types: MediaTypeCollections
@@ -109,23 +123,29 @@ class MediaTypesRowsJvmTest {
 
     /** Holds a question or a file until the test, or its failure, lets go: the process has one thread for the files. */
     private fun gate() = CountDownLatch(1).also { gates += it }
-    @After fun letGo() = gates.forEach { it.countDown() }
+    /** The photos are read one permit at a time; the rest of them when the test is over. */
+    private val turns = Semaphore(0)
+    @After fun letGo() {
+        gates.forEach { it.countDown() }
+        turns.release(1_000_000)
+    }
 
     private fun showLanding() {
         val marks = FileMarkStore(File(folder.root, "file-marks")) { read(it) }
         compose.setContent {
             MaterialTheme {
-                types = rememberMediaTypes(library, epoch, retry, day, enabled, scope, marks, republishMillis = 0L) { resolver, now, check ->
-                    ask(resolver, now, check)
+                CompositionLocalProvider(LocalLifecycleOwner provides atlas) {
+                    types = rememberMediaTypes(library, epoch, retry, day, enabled, scope, onScreen, viewerOpen, marks,
+                        republishMillis = 0L) { resolver, now, check -> ask(resolver, now, check) }
+                    CollectionsLanding(
+                        members = listOf(CollectionLandingMember("Synthetic album", "Album", "3 photos", null,
+                            emptyList(), onOpen = {})),
+                        access = CollectionAccess.FULL, load = CollectionLoad.READY,
+                        listState = rememberLazyListState(),
+                        onCategory = {}, onSettings = {}, onPhotoDna = {}, onHideAlbums = {}, onRetry = { retry++ },
+                        onOpenTrash = {}, types = types.band({ null }) { opened += it }
+                    ) { _, modifier -> Box(modifier) }
                 }
-                CollectionsLanding(
-                    members = listOf(CollectionLandingMember("Synthetic album", "Album", "3 photos", null,
-                        emptyList(), onOpen = {})),
-                    access = CollectionAccess.FULL, load = CollectionLoad.READY,
-                    listState = rememberLazyListState(),
-                    onCategory = {}, onSettings = {}, onPhotoDna = {}, onHideAlbums = {}, onRetry = { retry++ },
-                    onOpenTrash = {}, types = types.band({ null }) { opened += it }
-                ) { _, modifier -> Box(modifier) }
             }
         }
     }
@@ -220,7 +240,6 @@ class MediaTypesRowsJvmTest {
     }
 
     @Test fun whatIsStillBeingLookedForSaysSo() {
-        val turns = Semaphore(0)
         // Photos 1 to 4, the newest first; 2 and 4 are selfies.
         read = { turns.acquire(); FileMarks(if (it.id % 2 == 0L) MARK_FRONT_CAMERA else 0, null) }
         library = (1L..4L).map(::item) + item(5, video = true)
@@ -244,7 +263,6 @@ class MediaTypesRowsJvmTest {
 
     /** The line itself, with a store that tells how far it is after every photo. */
     @Test fun theLineCountsAndThePageSaysSoFar() {
-        val turns = Semaphore(0)
         read = { turns.acquire(); Thread.sleep(1_050L); FileMarks(MARK_FRONT_CAMERA, null) }
         library = (1L..3L).map(::item)
         showLanding()
@@ -261,6 +279,94 @@ class MediaTypesRowsJvmTest {
         turns.release(2)
         await("all three") { says(UtilityType.SELFIE) == "Selfies, 3 photos" && !exists(looking) }
         assertEquals("3 photos", types.countWords(UtilityType.SELFIE.album, "3 photos"))
+    }
+
+    /** One new selfie among photos that were read before: its row changes, and nothing else moves. */
+    @Test fun aNewSelfieDoesNotMoveTheRowsBelow() {
+        read = { FileMarks(MARK_FRONT_CAMERA, null) }
+        library = (1L..3L).map(::item)
+        showLanding()
+        await("three selfies") { says(UtilityType.SELFIE) == "Selfies, 3 photos" && !types.reading }
+        val top = trashTop()
+        val seen = LinkedHashSet<String>()
+        // Counting takes a while, as over a large library.
+        compose.runOnIdle { library = Slow((1L..4L).map(::item)); epoch++ }
+        val until = System.nanoTime() + 20_000_000_000L
+        while (says(UtilityType.SELFIE) != "Selfies, 4 photos" || types.reading) {
+            assertTrue("counted in time: $seen", System.nanoTime() < until)
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            seen += "Trash at ${trashTop() - top}, line ${exists(looking)}, ${types.countWords(UtilityType.SELFIE.album, "photos")}"
+            Thread.sleep(5)
+        }
+        assertEquals(setOf("Trash at 0.0, line false, photos"), seen)
+    }
+
+    private class Slow(private val items: List<MediaRecord>) : AbstractList<MediaRecord>() {
+        override val size get() = items.size
+        override fun get(index: Int) = items[index]
+        override fun iterator(): Iterator<MediaRecord> { Thread.sleep(300); return items.iterator() }
+    }
+
+    /** The count composes the whole host again, so it waits until someone looks at it. */
+    @Test fun nothingIsCountedBehindAnotherPage() {
+        val asked = AtomicInteger()
+        ask = { _, now, _ -> asked.incrementAndGet(); answers(now) }
+        val read = AtomicInteger()
+        // A second each, so the store tells about every one of them.
+        this.read = { turns.acquire(); Thread.sleep(1_050L); read.incrementAndGet(); FileMarks(MARK_FRONT_CAMERA, null) }
+        charging(true)
+        library = (1L..4L).map(::item)
+        showLanding()
+        await("counted") { types.facts != null }
+        val first = types.facts
+        compose.runOnIdle { onScreen = false }
+        turns.release(2)
+        settle { read.get() == 2 }
+        assertSame("two selfies more, and nobody looks", first, types.facts)
+        compose.runOnIdle { onScreen = true }
+        await("they are there at the first look") { says(UtilityType.SELFIE) == "Selfies, 2 photos" }
+
+        compose.runOnIdle { onScreen = false }
+        turns.release(2)
+        compose.runOnIdle { library = (1L..4L).map(::item) + item(5, video = true); epoch++ }
+        settle { read.get() == 4 }
+        assertEquals("the next library is not asked about either", 1, asked.get())
+        assertEquals("the last rows stay meanwhile", "Selfies, 2 photos", says(UtilityType.SELFIE))
+        compose.runOnIdle { onScreen = true }
+        await("all of it at the next look") {
+            says(UtilityType.SELFIE) == "Selfies, 4 photos" && says(UtilityType.VIDEO) == "Videos, 1 video" && !types.reading
+        }
+        assertEquals(2, asked.get())
+    }
+
+    /** Until [reached], and half a second more in which something could still go wrong. */
+    private fun settle(reached: () -> Boolean) {
+        await("what may happen", reached)
+        repeat(50) { compose.mainClock.advanceTimeByFrame(); compose.waitForIdle(); Thread.sleep(10) }
+    }
+
+    private fun charging(yes: Boolean) = RuntimeEnvironment.getApplication().sendStickyBroadcast(
+        Intent(Intent.ACTION_BATTERY_CHANGED).putExtra(BatteryManager.EXTRA_STATUS,
+            if (yes) BatteryManager.BATTERY_STATUS_CHARGING else BatteryManager.BATTERY_STATUS_DISCHARGING))
+
+    @Test fun nothingIsReadInTheBackgroundAlsoNotOnTheCharger() {
+        val read = AtomicInteger()
+        this.read = { read.incrementAndGet(); Thread.sleep(2); FileMarks(0, null) }
+        charging(true)
+        library = (1L..5_000L).map(::item)
+        showLanding()
+        await("it reads") { read.get() > 5 }
+        compose.runOnIdle { atlas.lifecycle.currentState = Lifecycle.State.CREATED }
+        settle { true }
+        val before = read.get()
+        settle { true }
+        assertEquals("in the background", before, read.get())
+        assertTrue("what was read is kept, Atlas can be ended now", File(folder.root, "file-marks").exists())
+        compose.runOnIdle { atlas.lifecycle.currentState = Lifecycle.State.STARTED }
+        await("it goes on") { read.get() > before + 5 }
+        library = null
+        compose.waitForIdle()
     }
 
     @Test fun oneAnswerThatFailsLeavesTheOtherRowsAlone() {
@@ -367,7 +473,7 @@ class MediaTypesRowsJvmTest {
         var retried = 0
         compose.setContent {
             MaterialTheme {
-                types = rememberMediaTypes(library, epoch, retry, day, enabled, scope, marks) { resolver, now, check -> ask(resolver, now, check) }
+                types = rememberMediaTypes(library, epoch, retry, day, enabled, scope, onScreen, viewerOpen, marks) { resolver, now, check -> ask(resolver, now, check) }
                 types.EmptyPage(type) { retried++ }
             }
         }

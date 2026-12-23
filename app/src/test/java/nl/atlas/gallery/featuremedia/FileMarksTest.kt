@@ -77,11 +77,18 @@ class FileMarksTest {
     /** What is found counts; what cannot be followed is told with its numbers and never becomes a mark. */
     @Test fun brokenFiles() {
         val good = CameraFile(lens = FRONT_LENS, xmp = photoSphere(), samsung = listOf(SAMSUNG_PANORAMA)).bytes()
-        // Cut off anywhere: no crash, and at most what the whole file says.
-        for (size in 0 until good.size) {
-            val cut = good.copyOf(size)
-            val found = readFileMarks(size.toLong(), cut::part)
-            assertTrue("cut at $size: ${found.marks}", found.marks and (MARK_FRONT_CAMERA or MARK_PANORAMA).inv() == 0)
+        // Cut off anywhere: no crash, and at most what the whole file says, which is one of the two marks.
+        for ((what, whole, mark) in listOf(
+            Triple("a selfie", CameraFile(lens = FRONT_LENS, xmp = photoSphere("GPano:UsePanoramaViewer=\"True\"")), MARK_FRONT_CAMERA),
+            Triple("a Samsung selfie", CameraFile(samsung = listOf(SAMSUNG_SELFIE, 0x0a01 to "Image_UTC_Data")), MARK_FRONT_CAMERA),
+            Triple("a panorama", CameraFile(lens = "Pixel 7 back camera", xmp = photoSphere()), MARK_PANORAMA),
+            Triple("a Samsung panorama", CameraFile(samsung = listOf(SAMSUNG_PANORAMA)), MARK_PANORAMA))) {
+            val bytes = whole.bytes()
+            assertEquals(what, mark, marks(bytes))
+            for (size in 0 until bytes.size) {
+                val found = readFileMarks(size.toLong(), bytes.copyOf(size)::part).marks
+                assertTrue("$what cut at $size: $found", found == 0 || found == mark)
+            }
         }
         // Any one byte changed: no crash.
         for (index in good.indices) for (value in listOf(0x00, 0x7f, 0xff)) {

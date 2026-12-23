@@ -13,9 +13,14 @@ const main = read('MainActivity.kt');
 assert.doesNotMatch(classifier, /record\.(name|widthPixels|heightPixels|relativePath)/);
 // Row and page use the one rule, off the main thread, on the list Pictures shows.
 assert.equal(collection.split('MediaTypeClassifier.isOfType(').length - 1, 2);
-assert.match(collection, /withContext\(Dispatchers\.Default\) \{ count\(\) \}/);
-assert.match(collection, /withContext\(Dispatchers\.IO\) \{ ask\(/);
-assert.match(main, /val filled = rememberFilledCollections\(curationSource, publishedGallery\.epoch,/);
+assert.match(collection, /withContext\(Dispatchers\.Default\) \{\s+val facts = known\.facts\(marks::marksOf\)\s+val rows = buildMediaTypeRows\(/);
+assert.match(collection, /withContext\(Dispatchers\.IO\) \{\s+ask\(/);
+assert.match(main, /val filled = rememberFilledCollections\(curationSource\.takeIf \{ \(hiddenKeys \?: prefetchedHidden\) != null \},\s+publishedGallery\.epoch,/);
+// Files are read where the types are seen, or on the charger by the one rule for it; never behind an open photo.
+assert.match(main, /typesOnScreen = navigation\.state\.showsMediaTypes[^\n]+\n\s+viewerOpen = viewerUri != null\)/);
+assert.match(collection, /isAtLeast\(Lifecycle\.State\.STARTED\) && !viewed && \(shown \|\| charging\)/);
+assert.match(collection, /microWarmChargingChanges\(context\)/);
+assert.equal(read('featuremedia/MicroThumbnailWarmer.kt').split('BATTERY_STATUS_CHARGING').length - 1, 1);
 // Photos are only read: the store writes its own file and nothing else.
 assert.match(read('featuremedia/FileMarkStore.kt'), /noBackupFilesDir/);
 assert.doesNotMatch(store, /contentResolver\.(insert|update|delete)|openOutputStream|"rw"|"w"/);

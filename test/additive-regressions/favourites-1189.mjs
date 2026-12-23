@@ -17,14 +17,14 @@ assert.match(collection, /withContext\(Dispatchers\.Default\)/);
 assert.match(collection, /LaunchedEffect\(key, accessEpoch, retryEpoch, enabled\)/);
 // Row and page both read what Pictures shows, so hidden albums follow one rule.
 // #576: the types share the row's host, page and rules; one object holds both (FilledCollections).
-assert.match(main, /val filled = rememberFilledCollections\(curationSource, publishedGallery\.epoch,/);
+assert.match(main, /val filled = rememberFilledCollections\(curationSource\.takeIf \{ \(hiddenKeys \?: prefetchedHidden\) != null \},\s+publishedGallery\.epoch,/);
 assert.match(types, /favourites = rememberFavouritesCollection\(source, accessEpoch, retryEpoch, enabled, scope\)/);
 assert.match(main, /val filled = filledPageTitle\(openRoute\) != null\s+val source = if \(filled\) picturesShown\.orEmpty\(\) else library/);
 assert.match(types, /if \(route == FavouritesRoute\.album\) "Favourites" else mediaTypeOf\(route\)\?\.label/);
 assert.match(main, /if \(route\.volumeName == FavouritesRoute\.VOLUME\) return record\.isKnownFavourite\(\)/);
 // The last row stays while the next library is counted only under the same grant and hidden sets,
 // and goes with the access.
-assert.match(main, /enabled = collectionProjectionActive, typesEnabled = collectionProjectionActive \|\|\s+mediaTypeOf\(albumRoute\) != null && collectionsGrant != null,\s+scope = favouritesScope\(grants, hiddenKeys, hiddenAlbums\)\)/);
+assert.match(main, /enabled = collectionProjectionActive, typesEnabled = collectionProjectionActive \|\|\s+mediaTypeOf\(albumRoute\) != null && collectionsGrant != null,\s+scope = favouritesScope\(grants, hiddenKeys, hiddenAlbums\),/);
 assert.match(main, /settled = media\.isNotEmpty\(\) \|\| !busy, filled\.scope\)/);
 assert.match(collection, /scope != null && counted\.scope == scope/);
 assert.match(collection, /if \(!enabled\) completed = null/);

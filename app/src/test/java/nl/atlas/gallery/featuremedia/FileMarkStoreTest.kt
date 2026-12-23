@@ -4,13 +4,17 @@ import java.io.File
 import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import nl.atlas.gallery.MediaRecord
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -29,6 +33,18 @@ class FileMarkStoreTest {
     @get:Rule val folder = TemporaryFolder()
     private val reads = Collections.synchronizedList(ArrayList<Long>())
     private val file get() = File(folder.root, "file-marks")
+    /** Whether photos may be read. */
+    private val go = MutableStateFlow(true)
+
+    @After fun noScrolling() { ThumbnailPipeline.gridScrolling = false }
+
+    private fun waitUntil(what: String, reached: () -> Boolean) {
+        val until = System.nanoTime() + 10_000_000_000L
+        while (!reached()) {
+            if (System.nanoTime() > until) throw AssertionError("not reached: $what; ${reads.size} read, kept ${file.length()} bytes")
+            Thread.sleep(5)
+        }
+    }
 
     private fun photo(id: Long, taken: Long = id, name: String = "IMG_$id.jpg", modified: Long = 7L, size: Long = 100L,
                       path: String = "DCIM/Camera/", video: Boolean = false, favourite: Boolean = false,
@@ -44,7 +60,7 @@ class FileMarkStoreTest {
         FileMarkStore(file) { reads += it.id; read(it) }
 
     private fun FileMarkStore.look(photos: List<MediaRecord>): FileMarkStore = apply {
-        runBlocking { load(); readMissing(photos, {}) { _, _ -> } }
+        runBlocking { load(); readMissing(photos, go) { _, _ -> } }
     }
 
     @Test fun eachPhotoIsReadOnceAlsoAfterARestart() {
@@ -75,7 +91,7 @@ class FileMarkStoreTest {
             photo(5, name = "d.png"), photo(6, name = "e.webp"), photo(7, name = "jpg"), photo(8, name = "f.jpg.tmp"),
             photo(9, name = "g.mp4", video = true), photo(10, path = "Pictures/Screenshots/"))
         var last: FileMarkProgress? = null
-        runBlocking { store().run { load(); readMissing(photos, {}) { at, _ -> last = at } } }
+        runBlocking { store().run { load(); readMissing(photos, go) { at, _ -> last = at } } }
         assertEquals(setOf(1L, 2L, 3L, 4L), reads.toSet())
         assertEquals("the count is of what is looked at", FileMarkProgress(4, 4), last)
     }
@@ -109,20 +125,73 @@ class FileMarkStoreTest {
 
     @Test fun stoppingKeepsWhatWasRead() {
         val photos = List(40) { photo(it + 1L) }
-        val reached = CompletableDeferred<Unit>()
         runBlocking {
-            val store = store()
+            lateinit var pass: Job
+            val store = store { if (reads.size == 25) pass.cancel(); FileMarks(marksFor(it.id), null) }
             store.load()
-            val pass = async {
-                store.readMissing(photos, awaitTurn = {
-                    if (reads.size == 25) { reached.complete(Unit); CompletableDeferred<Unit>().await() }
-                }) { _, _ -> }
-            }
-            reached.await()
-            pass.cancelAndJoin()
+            pass = launch(start = CoroutineStart.LAZY) { store.readMissing(photos, go) { _, _ -> } }
+            pass.join()
         }
+        assertEquals("stopped", 25, reads.size)
         store().look(photos)
         assertEquals("no photo twice", photos.map { it.id }.toSet().size, reads.size)
+    }
+
+    /** Android ends an app in the background without a word: what was read is kept before the wait. */
+    @Test fun waitingKeepsWhatWasRead() {
+        val photos = List(40) { photo(it + 1L) }
+        runBlocking {
+            val waits = store { if (reads.size == 25) go.value = false; FileMarks(marksFor(it.id), null) }
+            waits.load()
+            val pass = launch(Dispatchers.Default) { waits.readMissing(photos, go) { _, _ -> } }
+            try {
+                waitUntil("the first 25 are kept") { reads.size == 25 && file.exists() }
+                Thread.sleep(100)
+                assertEquals("and it waits", 25, reads.size)
+                // Atlas is gone here: the next one has only the file.
+                val next = File(folder.root, "next").also { file.copyTo(it) }
+                val again = ArrayList<Long>()
+                FileMarkStore(next) { again += it.id; FileMarks(0, null) }.run { load(); readMissing(photos, MutableStateFlow(true)) { _, _ -> } }
+                assertEquals("only the other 15", (15L downTo 1L).toList(), again)
+            } finally {
+                pass.cancelAndJoin()
+            }
+        }
+    }
+
+    @Test fun nothingIsReadWhileAGridScrolls() {
+        val photos = List(400) { photo(it + 1L) }
+        runBlocking {
+            val store = store { Thread.sleep(2); FileMarks(0, null) }
+            store.load()
+            val pass = launch(Dispatchers.Default) { store.readMissing(photos, go) { _, _ -> } }
+            waitUntil("it reads") { reads.size > 5 }
+            ThumbnailPipeline.gridScrolling = true
+            Thread.sleep(50)
+            val before = reads.size
+            Thread.sleep(300)
+            assertEquals("still scrolling", before, reads.size)
+            // Atlas goes to the background with a grid that never came to rest.
+            go.value = false
+            waitUntil("what was read is kept") { file.exists() }
+            go.value = true
+            ThumbnailPipeline.gridScrolling = false
+            pass.join()
+        }
+        assertEquals("all of them, once", photos.size, reads.size)
+    }
+
+    /** The hidden photos cannot be read for a moment: no photo is known then, and none has gone. */
+    @Test fun anEmptyLibraryLeavesTheMarksAlone() {
+        val photos = List(3_000) { photo(it + 1L) }
+        val store = store().look(photos)
+        val kept = file.length()
+        reads.clear()
+        store.look(emptyList())
+        assertEquals(kept, file.length())
+        store.look(photos)
+        store().look(photos)
+        assertEquals("nothing is read again", emptyList<Long>(), reads.toList())
     }
 
     /** A turned phone loads again: a photo that takes long must not keep the rows away. */
@@ -132,7 +201,7 @@ class FileMarkStoreTest {
         val store = store { started.countDown(); gate.await(); FileMarks(0, null) }
         runBlocking {
             store.load()
-            val pass = async(Dispatchers.Default) { store.readMissing(listOf(photo(1)), {}) { _, _ -> } }
+            val pass = async(Dispatchers.Default) { store.readMissing(listOf(photo(1)), go) { _, _ -> } }
             started.await()
             val again = async(Dispatchers.Default) { store.load() }
             val loaded = withTimeoutOrNull(5_000L) { again.join() }
@@ -145,12 +214,12 @@ class FileMarkStoreTest {
     @Test fun progressSaysHowFarAndWhetherThereIsMore() {
         val photos = List(9) { photo(it + 1L) }
         val told = ArrayList<Pair<FileMarkProgress, Boolean>>()
-        runBlocking { store().run { load(); readMissing(photos, {}, everyMillis = 0L) { at, found -> told += at to found } } }
+        runBlocking { store().run { load(); readMissing(photos, go, everyMillis = 0L) { at, found -> told += at to found } } }
         assertEquals((1..9).map { it } + 9, told.map { it.first.done })
         assertEquals("photos 9, 6 and 3 are selfies", listOf(1, 4, 7), told.filter { it.second }.map { it.first.done })
         // One more photo: the others count as looked through.
         told.clear()
-        runBlocking { store().run { load(); readMissing(photos + photo(20), {}, everyMillis = 0L) { at, found -> told += at to found } } }
+        runBlocking { store().run { load(); readMissing(photos + photo(20), go, everyMillis = 0L) { at, found -> told += at to found } } }
         assertEquals(listOf(FileMarkProgress(10, 10) to false, FileMarkProgress(10, 10) to false), told)
     }
 

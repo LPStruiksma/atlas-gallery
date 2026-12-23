@@ -13,20 +13,31 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import java.lang.ref.WeakReference
 import java.util.concurrent.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import nl.atlas.gallery.CatalogSourceKey
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.MediaSort
 import nl.atlas.gallery.MediaSortKey
+import nl.atlas.gallery.NavPageState
 import nl.atlas.gallery.SortDirection
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
@@ -36,9 +47,11 @@ import nl.atlas.gallery.featuredesign.CollectionTypeBand
 import nl.atlas.gallery.featuredesign.CollectionTypeRow
 import nl.atlas.gallery.featuremedia.FileMarkProgress
 import nl.atlas.gallery.featuremedia.FileMarkStore
+import nl.atlas.gallery.featuremedia.microWarmChargingChanges
 import nl.atlas.gallery.featuresearch.MediaTypeClassifier
 import nl.atlas.gallery.featuresearch.MediaTypeFacts
 import nl.atlas.gallery.featuresearch.UtilityType
+import nl.atlas.gallery.level
 import nl.atlas.gallery.requireMediaCatalogueCursor
 import nl.atlas.gallery.sortMedia
 
@@ -244,20 +257,38 @@ internal class MediaTypeCollections(
 }
 
 private class CountedTypes(
-    val source: List<MediaRecord>, val accessEpoch: Long, val scope: FavouritesScope?,
-    val facts: MediaTypeFacts, val failed: Set<UtilityType>,
+    source: List<MediaRecord>, val accessEpoch: Long, val scope: FavouritesScope?,
+    val facts: MediaTypeFacts?, val failed: Set<UtilityType>,
     /** Null when they could not be counted; the pages can still be filled. */
     val rows: List<MediaTypeRow>?
-)
+) {
+    /** Weak: the next library is only counted when it is looked at, and this one need not stay until then. */
+    private val source = WeakReference(source)
+    fun isOf(source: List<MediaRecord>?) = source != null && this.source.get() === source
+}
+
+/** Collections itself or the page of a type, and nothing over it. */
+internal val NavPageState.showsMediaTypes: Boolean
+    get() = when (tab) {
+        0 -> level == 1 && album != null && albumVolume != null &&
+            mediaTypeOf(AlbumRoute(album, albumSelectedFilter, albumVolume)) != null
+        1 -> level == 0
+        else -> false
+    }
 
 /**
  * Counts the types in [source] off the main thread: once per publication, on another [day] (30 days
  * is a moving window) and when the photos' files gave new selfies or panoramas. As with Favourites
  * the last rows stay while a new library is counted, but only under the same [scope].
+ *
+ * Nothing is counted while another page is on screen ([onScreen] is false). The photos' files are
+ * read while it is, and behind another page only on the charger; never behind an open photo or
+ * video ([viewerOpen]), nor in the background.
  */
 @Composable
 internal fun rememberMediaTypes(
     source: List<MediaRecord>?, accessEpoch: Long, retryEpoch: Int, day: Int, enabled: Boolean, scope: FavouritesScope?,
+    onScreen: Boolean, viewerOpen: Boolean,
     marks: FileMarkStore = FileMarkStore.forApp(LocalContext.current),
     republishMillis: Long = 3_000L,
     ask: (ContentResolver, Long, () -> Unit) -> MediaTypeAnswers = ::askMediaTypes
@@ -265,8 +296,10 @@ internal fun rememberMediaTypes(
     var completed by remember { mutableStateOf<CountedTypes?>(null, referentialEqualityPolicy()) }
     val looking = remember { mutableStateOf(false) }
     val progress = remember { mutableStateOf<FileMarkProgress?>(null) }
-    val resolver = LocalContext.current.contentResolver
+    val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val here = rememberUpdatedState(onScreen)
+    val viewing = rememberUpdatedState(viewerOpen)
     val key = source?.let { CatalogSourceKey(it) }
     LaunchedEffect(key, accessEpoch, retryEpoch, day, enabled) {
         fun stopLooking() { looking.value = false; progress.value = null }
@@ -274,28 +307,43 @@ internal fun rememberMediaTypes(
         if (!enabled || source == null) return@LaunchedEffect
         looking.value = true
         val job = currentCoroutineContext()
-        val answers = withContext(Dispatchers.IO) { ask(resolver, System.currentTimeMillis()) { job.ensureActive() } }
-        try {
-            marks.load()
-            // New facts each time: the pages follow the rows.
-            fun count() {
-                val facts = answers.facts(marks::marksOf)
+        var answers: MediaTypeAnswers? = null
+        // New facts each time: the pages follow the rows.
+        suspend fun count() {
+            val known = answers ?: withContext(Dispatchers.IO) {
+                ask(context.contentResolver, System.currentTimeMillis()) { job.ensureActive() }
+            }.also { answers = it }
+            withContext(Dispatchers.Default) {
+                val facts = known.facts(marks::marksOf)
                 val rows = buildMediaTypeRows(source, facts) { job.ensureActive() }
                 job.ensureActive()
-                completed = CountedTypes(source, accessEpoch, scope, facts, answers.failed, rows)
+                completed = CountedTypes(source, accessEpoch, scope, facts, known.failed, rows)
             }
-            withContext(Dispatchers.Default) { count() }
-            var counted = System.nanoTime()
-            var more = false
-            marks.readMissing(source, awaitTurn = {
-                lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.STARTED) }
-            }) { at, found ->
-                progress.value = at
-                more = more || found
-                if (more && (at.done == at.total || System.nanoTime() - counted >= republishMillis * 1_000_000L)) {
+        }
+        try {
+            marks.load()
+            coroutineScope {
+                val found = Channel<Unit>(Channel.CONFLATED)
+                val reading = launch {
+                    val mayRead = combine(lifecycle.currentStateFlow, snapshotFlow { here.value },
+                        snapshotFlow { viewing.value }, microWarmChargingChanges(context)) { state, shown, viewed, charging ->
+                        state.isAtLeast(Lifecycle.State.STARTED) && !viewed && (shown || charging)
+                    }.stateIn(this)
+                    marks.readMissing(source, mayRead) { at, more ->
+                        // Gone before the last count: a line for that one moment only moves the rows below it.
+                        progress.value = at.takeIf { it.done < it.total }
+                        if (more) found.trySend(Unit)
+                    }
+                    found.close()
+                    currentCoroutineContext().cancelChildren() // Nobody listens to the charger any more.
+                }
+                snapshotFlow { here.value }.first { it }
+                count()
+                for (more in found) {
+                    withTimeoutOrNull(republishMillis) { reading.join() }
+                    snapshotFlow { here.value && !viewing.value }.first { it }
+                    found.tryReceive() // What came while waiting is in this count too.
                     count()
-                    more = false
-                    counted = System.nanoTime()
                 }
             }
             stopLooking()
@@ -304,12 +352,12 @@ internal fun rememberMediaTypes(
         } catch (failure: Exception) {
             Log.w("AtlasCollections", "media types load failed (" + source.size + " items)", failure)
             job.ensureActive()
-            completed = CountedTypes(source, accessEpoch, scope, answers.facts(marks::marksOf), answers.failed, rows = null)
+            completed = CountedTypes(source, accessEpoch, scope, answers?.facts(marks::marksOf), answers?.failed.orEmpty(), rows = null)
             stopLooking()
         }
     }
     val shown = completed?.takeIf {
-        enabled && (it.source === source && it.accessEpoch == accessEpoch || scope != null && it.scope == scope)
+        enabled && (it.isOf(source) && it.accessEpoch == accessEpoch || scope != null && it.scope == scope)
     }
     return MediaTypeCollections(shown?.facts, shown?.rows.orEmpty(), when {
         shown == null -> CollectionSourceState.LOADING
@@ -329,14 +377,17 @@ internal class FilledCollections(
     val counted get() = favourites.state != CollectionSourceState.LOADING && types.state != CollectionSourceState.LOADING
 }
 
-/** Both, over the same [source]. [typesEnabled] is also true while the page of a type is open. */
+/**
+ * Both, over the same [source]: null while it is not known, also for the hidden photos, which is not
+ * the same as empty. [typesEnabled] is also true while the page of a type is open.
+ */
 @Composable
 internal fun rememberFilledCollections(
     source: List<MediaRecord>?, accessEpoch: Long, retryEpoch: Int, day: Int,
-    enabled: Boolean, typesEnabled: Boolean, scope: FavouritesScope?
+    enabled: Boolean, typesEnabled: Boolean, scope: FavouritesScope?, typesOnScreen: Boolean, viewerOpen: Boolean
 ) = FilledCollections(
     favourites = rememberFavouritesCollection(source, accessEpoch, retryEpoch, enabled, scope),
-    types = rememberMediaTypes(source, accessEpoch, retryEpoch, day, typesEnabled, scope),
+    types = rememberMediaTypes(source, accessEpoch, retryEpoch, day, typesEnabled, scope, typesOnScreen, viewerOpen),
     scope = scope)
 
 @Composable

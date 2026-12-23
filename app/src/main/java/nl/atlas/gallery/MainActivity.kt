@@ -172,6 +172,7 @@ import nl.atlas.gallery.featurealbums.filledPageTitle
 import nl.atlas.gallery.featurealbums.mediaOfType
 import nl.atlas.gallery.featurealbums.mediaTypeOf
 import nl.atlas.gallery.featurealbums.rememberFilledCollections
+import nl.atlas.gallery.featurealbums.showsMediaTypes
 import nl.atlas.gallery.featurealbums.rememberFavouritesEmpty
 import nl.atlas.gallery.featuredesign.AtlasDestination
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
@@ -2457,11 +2458,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         collectionHiddenAlbums = hiddenAlbums)
     // HABIT-1: one host clock pulse keeps relative-date labels current (RelativeDayClock.kt).
     val relativeDayRevision = rememberRelativeDayRevision(context)
-    // A type's page that is open after a rotation needs its facts before Collections was seen again.
-    val filled = rememberFilledCollections(curationSource, publishedGallery.epoch, albumRetryEpoch, relativeDayRevision,
-        enabled = collectionProjectionActive, typesEnabled = collectionProjectionActive ||
-            mediaTypeOf(albumRoute) != null && collectionsGrant != null,
-        scope = favouritesScope(grants, hiddenKeys, hiddenAlbums))
     val roster = discovery.status?.people
     var nativeProjection by remember(grants, hiddenKeys) {
         mutableStateOf<NativePeopleCollectionProjection?>(null,
@@ -2747,6 +2743,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // Keeps the Create page's own state (photo order, layout, speed) while it is left
     // for the Free up space detour, so returning shows the same arrangement.
     val createPageState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    // A type's page that is open after a rotation needs its facts before Collections was seen again.
+    // Until the hidden photos are known the library is not known either: that is not an empty one.
+    val filled = rememberFilledCollections(curationSource.takeIf { (hiddenKeys ?: prefetchedHidden) != null },
+        publishedGallery.epoch, albumRetryEpoch, relativeDayRevision,
+        enabled = collectionProjectionActive, typesEnabled = collectionProjectionActive ||
+            mediaTypeOf(albumRoute) != null && collectionsGrant != null,
+        scope = favouritesScope(grants, hiddenKeys, hiddenAlbums),
+        typesOnScreen = navigation.state.showsMediaTypes && !(tab == 1 && trashOpen) && createKind == null,
+        viewerOpen = viewerUri != null)
     var viewerReturnStartNs by remember { mutableLongStateOf(0L) }
     // USAGE-0 (#173): which screen ID is showing. Dwell seconds per ID only; the tracker
     // stops while the app is in the background. Nothing here is recorded unless the opt-in is on.

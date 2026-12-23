@@ -1,6 +1,7 @@
 package nl.atlas.gallery
 
 import java.io.File
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import nl.atlas.gallery.featurealbums.AlbumBucketKey
 import nl.atlas.gallery.featurealbums.AlbumMediaFilter
@@ -14,6 +15,7 @@ import nl.atlas.gallery.featurealbums.buildMediaTypeRows
 import nl.atlas.gallery.featurealbums.filledPageTitle
 import nl.atlas.gallery.featurealbums.mediaOfType
 import nl.atlas.gallery.featurealbums.mediaTypeOf
+import nl.atlas.gallery.featurealbums.showsMediaTypes
 import nl.atlas.gallery.featuremedia.FileMarkStore
 import nl.atlas.gallery.featuremedia.FileMarks
 import nl.atlas.gallery.featuremedia.MARK_FRONT_CAMERA
@@ -69,6 +71,25 @@ class MediaTypeCollectionsTest {
         assertNull(mediaTypeOf(null))
         assertNull("a type this version does not know", mediaTypeOf(AlbumRoute(
             UtilityType.VIDEO.album.relativePath + "S", AlbumMediaFilter.ALL, UtilityType.VIDEO.album.volumeName)))
+    }
+
+    /** Where the types are counted and their files read, on battery. */
+    @Test fun theTypesAreSeenInCollectionsAndOnTheirPagesOnly() {
+        val collections = NavPageState(tab = 1, collectionsLandingOpen = true)
+        fun page(album: AlbumRoute) = collections.copy(tab = 0, album = album.relativePath, albumVolume = album.volumeName,
+            albumReturnToAlbums = true)
+        val selfies = page(UtilityType.SELFIE.album)
+        assertTrue("Collections", collections.showsMediaTypes)
+        UtilityType.entries.forEach { assertTrue(it.label, page(it.album).showsMediaTypes) }
+        for ((what, elsewhere) in mapOf(
+            "Pictures" to NavPageState(), "People" to NavPageState(tab = 2), "Search" to NavPageState(tab = 3),
+            "Favourites" to page(FavouritesRoute.album),
+            "a folder" to page(AlbumRoute("DCIM/Camera/", AlbumMediaFilter.ALL, "external_primary")),
+            "Albums" to collections.copy(collectionsLandingOpen = false), "Stories" to collections.copy(storiesOpen = true),
+            "Hidden" to collections.copy(hiddenOpen = true), "Settings" to collections.copy(settingsOpen = true),
+            "Settings over a type" to selfies.copy(settingsOpen = true), "a person" to selfies.copy(personFilter = 7L),
+            "Declutter of a type" to selfies.copy(declutterFolder = "x")))
+            assertFalse(what, elsewhere.showsMediaTypes)
     }
 
     @Test fun aRowCountsWhatItsPageShows() {
@@ -157,12 +178,12 @@ class MediaTypeCollectionsTest {
         val read = java.util.concurrent.atomic.AtomicInteger()
         fun store() = FileMarkStore(file) { read.incrementAndGet(); FileMarks(if (it.id % 5 == 0L) MARK_FRONT_CAMERA else 0, null) }
         timed("read marks of $size items for the first time (the files themselves take no time here)", 60_000) {
-            runBlocking { store().run { load(); readMissing(library, {}) { _, _ -> } } }
+            runBlocking { store().run { load(); readMissing(library, MutableStateFlow(true)) { _, _ -> } } }
         }
         val photos = read.getAndSet(0)
         assertEquals("camera photos, each once", library.count { !it.isVideo && "Screenshots" !in it.relativePath }, photos)
         val marks = store()
-        timed("the same at the next start", 10_000) { runBlocking { marks.load(); marks.readMissing(library, {}) { _, _ -> } } }
+        timed("the same at the next start", 10_000) { runBlocking { marks.load(); marks.readMissing(library, MutableStateFlow(true)) { _, _ -> } } }
         assertEquals("no file is opened again", 0, read.get())
         assertTrue("${file.length()} bytes kept", file.length() < 9L * photos)
 

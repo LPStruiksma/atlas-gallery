@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featuremedia
 
+import android.content.BroadcastReceiver
 import android.content.ContentResolver
 import android.content.Intent
 import android.os.BatteryManager
@@ -13,6 +14,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -186,14 +191,24 @@ internal suspend fun fillMicroStore(
 private const val MICRO_WARM_YIELD_MS = 120L
 
 /** Conservative charging check: an unknown battery state is treated as battery power. */
-internal fun microWarmCharging(context: Context): Boolean {
-    val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        ?: return false
-    return when (battery.getIntExtra(BatteryManager.EXTRA_STATUS, -1)) {
+internal fun microWarmCharging(context: Context): Boolean =
+    microWarmCharging(context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)))
+
+private fun microWarmCharging(battery: Intent?): Boolean =
+    when (battery?.getIntExtra(BatteryManager.EXTRA_STATUS, -1)) {
         BatteryManager.BATTERY_STATUS_CHARGING, BatteryManager.BATTERY_STATUS_FULL -> true
         else -> false
     }
-}
+
+/** The same answer each time it changes, for work that goes on while Atlas is open. */
+internal fun microWarmChargingChanges(context: Context): Flow<Boolean> = callbackFlow {
+    val app = context.applicationContext
+    val receiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, battery: Intent) { trySend(microWarmCharging(battery)) }
+    }
+    trySend(microWarmCharging(app.registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))))
+    awaitClose { app.unregisterReceiver(receiver) }
+}.distinctUntilChanged()
 
 /**
  * Plan and execute the same path used by the UI, without blocking its dispatcher

@@ -21,6 +21,7 @@ import android.provider.Settings
 import androidx.lifecycle.ViewModelProvider
 import java.io.File
 import java.time.Duration
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import org.junit.rules.ExternalResource
@@ -53,6 +54,9 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
     private val library = Library(pictures)
     private var clock: Thread? = null
 
+    /** The condition of every question the app asked so far. */
+    val questions: List<String> get() = library.questions.toList()
+
     /** A photo taken while the app is open: MediaStore has one more row and says so. */
     fun add(picture: FakePicture) {
         library.add(picture)
@@ -71,6 +75,7 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
     private class Library(pictures: List<FakePicture>) {
         /** Another library is another MediaStore: the app may not know its rows from the last test. */
         val version = "atlas-test:${libraries.incrementAndGet()}"
+        val questions = CopyOnWriteArrayList<String>()
         @Volatile var generation = 1L
             private set
         @Volatile var rows: List<Pair<FakePicture, Long>> = pictures.map { it to 1L }
@@ -147,6 +152,7 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
 
         override fun query(uri: Uri, projection: Array<String>?, selection: String?,
             selectionArgs: Array<String>?, sortOrder: String?): Cursor {
+            selection?.let { library.questions += it }
             val columns = projection ?: arrayOf(MediaStore.MediaColumns._ID)
             val cursor = MatrixCursor(columns)
             if ("images" !in uri.pathSegments && "file" !in uri.pathSegments) return cursor

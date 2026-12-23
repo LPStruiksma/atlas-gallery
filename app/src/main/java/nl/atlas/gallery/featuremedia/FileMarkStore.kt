@@ -17,6 +17,8 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featureinsights.isScreenshot
@@ -48,12 +50,11 @@ internal class FileMarkStore(private val file: File, private val read: (MediaRec
 
     /**
      * After [load]: reads the photos of [records] that were not read before, newest first, on one background
-     * thread that waits while a grid scrolls and while [awaitTurn] says so. [onProgress] is told
-     * about once a second, and at the end; `found` is true when a photo with a mark came since the
-     * last time it was.
+     * thread that waits while a grid scrolls and until [mayRead]. [onProgress] is told about once a
+     * second, and at the end; `found` is true when a photo with a mark came since the last time it was.
      */
     suspend fun readMissing(
-        records: List<MediaRecord>, awaitTurn: suspend () -> Unit,
+        records: List<MediaRecord>, mayRead: StateFlow<Boolean>,
         everyMillis: Long = 1_000L, onProgress: (FileMarkProgress, found: Boolean) -> Unit
     ) = withContext(dispatcher) {
         val job = currentCoroutineContext()
@@ -65,11 +66,21 @@ internal class FileMarkStore(private val file: File, private val read: (MediaRec
         var failures = 0
         var found = false
         var told = System.nanoTime()
+        suspend fun awaitTurn() {
+            while (true) when {
+                !mayRead.value -> {
+                    // Android can end an app that waits without a word: first keep what was read.
+                    if (unsaved > 0) { save(); unsaved = 0 }
+                    mayRead.first { it }
+                }
+                ThumbnailPipeline.gridScrolling -> delay(120L)
+                else -> return
+            }
+        }
         try {
             missing.forEachIndexed { index, record ->
                 job.ensureActive()
                 awaitTurn()
-                while (ThumbnailPipeline.gridScrolling) delay(120L)
                 try {
                     val answer = read(record)
                     answer.problem?.let { Log.w(TAG, "part of ${record.uri} could not be followed", it) }
@@ -96,7 +107,8 @@ internal class FileMarkStore(private val file: File, private val read: (MediaRec
         }
         onProgress(FileMarkProgress(photos.size, photos.size), found)
         // Photos that are gone or changed: written again without them once they are the larger part.
-        if (known.size > 2 * photos.size + 1_000) {
+        // No photo at all is a library that could not be read; when access ends, [applyGrant] clears.
+        if (photos.isNotEmpty() && known.size > 2 * photos.size + 1_000) {
             known.keepOnly(photos.mapTo(HashSet(photos.size * 2)) { markKey(it) })
             save()
         }
