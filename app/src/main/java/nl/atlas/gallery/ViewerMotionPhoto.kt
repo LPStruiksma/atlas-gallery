@@ -159,8 +159,8 @@ internal val ViewerMotionShownKey = SemanticsPropertyKey<Float>("AtlasViewerMoti
 /** What went wrong with a clip: plain words, and the player's own name for it. */
 internal data class ViewerMotionFailure(val reason: String, val code: String)
 
-/** Plain words for [error]; an unknown one speaks for itself. */
-internal fun viewerMotionFailure(error: Throwable): ViewerMotionFailure {
+/** Plain words for [error]; an unknown one speaks for itself, without the address or name of the photo at [uri]. */
+internal fun viewerMotionFailure(error: Throwable, uri: String?): ViewerMotionFailure {
     val code = (error as? PlaybackException)?.errorCodeName ?: error.javaClass.simpleName
     val causes = generateSequence(error) { it.cause }.take(12).toList()
     val reason = when ((error as? PlaybackException)?.errorCode) {
@@ -176,7 +176,7 @@ internal fun viewerMotionFailure(error: Throwable): ViewerMotionFailure {
         PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES -> "This phone can't show this kind of clip."
         PlaybackException.ERROR_CODE_DECODING_FAILED -> "The picture in this clip is damaged."
         else -> if (causes.any { it is EOFException }) "The clip in this photo is cut short."
-            else causes.last().message ?: code
+            else stripPrivateMediaUri(causes.last().message, uri) ?: code
     }
     return ViewerMotionFailure(reason, code)
 }
@@ -356,7 +356,7 @@ internal class ViewerMotionPhoto(
 
     private fun fail(error: Throwable) {
         val clip = range
-        failure = viewerMotionFailure(error).also {
+        failure = viewerMotionFailure(error, uri).also {
             Log.w(LOG, "clip at ${clip?.offset}+${clip?.length} not played: ${it.reason} ${it.code}\n" +
                 stripPrivateMediaUri(error.stackTraceToString(), uri))
         }

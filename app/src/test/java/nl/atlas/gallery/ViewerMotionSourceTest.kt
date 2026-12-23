@@ -70,7 +70,7 @@ class ViewerMotionSourceTest {
     @Test fun aClipThatIsCutShortSaysSoAtOnce() {
         val error = assertItGivesUpAtOnce("content://atlas.synthetic.photos/short")
         assertTrue("$error", generateSequence(error) { it.cause }.any { it is EOFException })
-        assertEquals("The clip in this photo is cut short.", viewerMotionFailure(error).reason)
+        assertEquals("The clip in this photo is cut short.", viewerMotionFailure(error, null).reason)
     }
 
     @Test fun aPhotoThatMayNoLongerBeReadSaysSoAtOnce() {

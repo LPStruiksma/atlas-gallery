@@ -248,6 +248,16 @@ internal class ViewerMotionPhotoJvmTest : ViewerVideoStage() {
         assertEquals(1, closed)
     }
 
+    @Test fun theArrowAtTheTopEndsTheClipFirstAsWell() {
+        open()
+        press(); picture()
+        rule.onNodeWithTag("atlas-back").performClick(); after(300)
+        stillAlone("the arrow")
+        assertEquals("the viewer stays", 0, closed)
+        rule.onNodeWithTag("atlas-back").performClick(); after(300)
+        assertEquals(1, closed)
+    }
+
     @Test fun theFirstSwipeDownEndsTheClipAndTheNextLeaves() {
         open()
         press(); picture()
@@ -524,7 +534,7 @@ internal class ViewerMotionPhotoJvmTest : ViewerVideoStage() {
 
     @Test fun everyReasonHasPlainWordsAndTheRealCode() {
         fun reason(code: Int, cause: Throwable = IOException("raw")) =
-            viewerMotionFailure(PlaybackException("Source error", cause, code))
+            viewerMotionFailure(PlaybackException("Source error", cause, code), PRIVATE)
         assertEquals("The photo is no longer there.", reason(PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND).reason)
         assertEquals("Atlas is not allowed to read this photo.", reason(PlaybackException.ERROR_CODE_IO_NO_PERMISSION).reason)
         assertEquals("The clip in this photo is cut short.",
@@ -532,7 +542,10 @@ internal class ViewerMotionPhotoJvmTest : ViewerVideoStage() {
         assertEquals("This phone can't show this kind of clip.", reason(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED).reason)
         assertEquals("one nobody foresaw speaks for itself", ViewerMotionFailure("disk on fire", "ERROR_CODE_IO_UNSPECIFIED"),
             reason(PlaybackException.ERROR_CODE_IO_UNSPECIFIED, IOException("x", IOException("disk on fire"))))
-        assertEquals(ViewerMotionFailure("IOException", "IOException"), viewerMotionFailure(IOException()))
+        assertEquals(ViewerMotionFailure("IOException", "IOException"), viewerMotionFailure(IOException(), PRIVATE))
+        // The words go on screen and into the log, so the photo's address and file name stay out of them.
+        assertEquals("open failed: <media-uri-omitted> (EIO), <media-uri-omitted> is busy",
+            reason(PlaybackException.ERROR_CODE_IO_UNSPECIFIED, IOException("open failed: $PRIVATE (EIO), Summer 2024.jpg is busy")).reason)
     }
 
     // ---- TalkBack and reduced motion ------------------------------------------------------
@@ -651,6 +664,8 @@ internal class ViewerMotionPhotoJvmTest : ViewerVideoStage() {
     }
 
     private companion object {
+        /** A photo whose address and file name are nobody's business. */
+        const val PRIVATE = "content://nl.atlas.test.files/holiday/Summer%202024.jpg"
         const val MOTION = 4
         const val BUTTON = "atlas-motion-button"
         const val CLIP = "atlas-motion-clip"

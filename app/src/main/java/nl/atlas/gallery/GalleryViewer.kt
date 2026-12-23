@@ -1597,7 +1597,11 @@ private fun GalleryViewerSnapshot(
         ) {
             // BRAND-V01 (#785): top chrome is plain white glyphs on the black
             // ground; the lapis slab is reserved for the bottom actions.
-            IconButton(onClick = ::returnToGallery, modifier = Modifier.size(VIEWER_TARGET).testTag("atlas-back")) {
+            // The arrow does what Android's Back does: the first one only ends a playing clip (#583).
+            IconButton(onClick = {
+                val clip = motionSource.onScreen
+                if (clip?.playing == true) clip.stop() else returnToGallery()
+            }, modifier = Modifier.size(VIEWER_TARGET).testTag("atlas-back")) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBackIos, access.backDescription,
                     tint = Color.White, modifier = Modifier.padding(start = 6.dp))
             }
