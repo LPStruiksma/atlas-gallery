@@ -401,7 +401,7 @@ internal fun rememberViewerMotionPhoto(
     return motion
 }
 
-/** TalkBack's way to the clip, also while the controls are hidden. */
+/** TalkBack's way to the clip, also while the controls are hidden; the page leaves it out while zoomed. */
 internal fun ViewerMotionPhoto.action(): CustomAccessibilityAction? =
     if (!playable) null else CustomAccessibilityAction(label) { toggle(); true }
 

@@ -525,6 +525,13 @@ internal class ViewerMotionPhotoJvmTest : ViewerVideoStage() {
         assertFalse(there(BUTTON))
         act("Play motion photo")
         assertTrue(playing)
+        // A zoomed photo plays for nobody: zooming in ends the clip, and the action is back with the whole photo.
+        act("Zoom in"); after(300)
+        stillAlone("zoomed in")
+        assertEquals(listOf("Show details", "Zoom in", "Zoom out"), photoActions().map { it.label })
+        act("Zoom out"); after(300)
+        act("Play motion photo")
+        assertTrue(playing)
     }
 
     @Test fun removeAnimationsTakesTheFadesAwayAndNothingElse() {

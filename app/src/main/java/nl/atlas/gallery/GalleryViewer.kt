@@ -2879,7 +2879,7 @@ private fun PhotoPage(
                             true
                         }
                         // ZOOM-1 (#588): a non-gesture route to the same zoom.
-                        customActions = listOfNotNull(motion.action(), detailsAction,
+                        customActions = listOfNotNull(if (zoomedIn) null else motion.action(), detailsAction,
                             CustomAccessibilityAction("Zoom in") { zoomAroundCentre(2f) },
                             CustomAccessibilityAction("Zoom out") { zoomAroundCentre(.5f) })
                     }
