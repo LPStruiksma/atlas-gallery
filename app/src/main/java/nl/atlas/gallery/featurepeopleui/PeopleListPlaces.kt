@@ -9,15 +9,18 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 
 /**
- * PEOPLE-NAV (#1646): the scroll places of the People lists. A person page replaces the list it
- * was opened from, so the host holds these above that switch and Back finds the same rows. A list
- * anchors on the person at its top: after a rename or merge it follows that person, or shows the
- * next one when that person is gone. The search of a list is the page's own (RotationRoutes.searchAt).
+ * PEOPLE-NAV (#1646): the scroll places of the People lists and of the person page. That page
+ * replaces the list it was opened from, so the host holds these above that switch and Back finds
+ * the same rows. A list anchors on the person at its top: after a rename or merge it follows that
+ * person, or shows the next one when that person is gone. The search of a list is the page's own
+ * (RotationRoutes.searchAt).
  */
 @Stable
 class PeopleListPlaces internal constructor(
     internal val home: LazyGridState,
     internal val hidden: LazyListState,
+    /** The photos of the open person or group. */
+    internal val person: LazyGridState,
     private val mixedUp: LazyListState,
     private val hiddenMixedUp: LazyListState
 ) {
@@ -29,9 +32,10 @@ class PeopleListPlaces internal constructor(
 fun rememberPeopleListPlaces(): PeopleListPlaces {
     val home = rememberLazyGridState()
     val hidden = rememberLazyListState()
+    val person = rememberLazyGridState()
     val mixedUp = rememberLazyListState()
     val hiddenMixedUp = rememberLazyListState()
-    return remember(home, hidden, mixedUp, hiddenMixedUp) {
-        PeopleListPlaces(home, hidden, mixedUp, hiddenMixedUp)
+    return remember(home, hidden, person, mixedUp, hiddenMixedUp) {
+        PeopleListPlaces(home, hidden, person, mixedUp, hiddenMixedUp)
     }
 }

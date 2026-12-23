@@ -2539,7 +2539,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     BackHandler(enabled = tab == 2 && peopleReviewOpen) { peopleReviewOpen = false }
     // #584: People ⋮ → Hidden (Samsung). A person opened from it returns here.
     var hiddenPeopleOpen by navFlags.hiddenPeopleOpen
-    // PEOPLE-NAV (#1646): a page opened over these lists gives their place back.
+    // PEOPLE-NAV (#1646): a page opened over these lists gives their place back. One object with the
+    // person page's own place: the app's Scaffold body takes nearly all the values one method can.
     val peoplePlaces = rememberPeopleListPlaces()
     var needsSplittingOpen by navFlags.needsSplittingOpen
     var hiddenNeedsSplittingOpen by navFlags.hiddenNeedsSplittingOpen
@@ -2550,7 +2551,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // A retained ViewModel owns the person route across Activity rotation.
     // Its key and name never enter saved instance state; process death drops it.
     var nativePersonAlbum by navFlags.nativePersonAlbum
-    val nativePersonGridState = rememberLazyGridState()
     // An old render must NEVER expose old Person IDs/terms while LaunchedEffect
     // is still adopting the new grant or People identity.
     val currentSearchSession = searchSession.currentOrNull(searchGrant, peopleGeneration)
@@ -7826,7 +7826,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 request = nativeAlbum,
                                 people = discovery.status?.people,
                                 sorted = sorted,
-                                gridState = nativePersonGridState,
+                                gridState = peoplePlaces.person,
                                 catalogueEpoch = publishedGallery.epoch,
                                 returnTarget = nativePersonReturn.takeIf { viewerUri == null },
                                 onReturnApplied = { if (nativePersonReturn === it) nativePersonReturn = null },

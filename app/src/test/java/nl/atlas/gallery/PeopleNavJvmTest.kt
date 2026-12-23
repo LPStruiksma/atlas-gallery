@@ -16,27 +16,19 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import kotlin.math.abs
-import nl.atlas.gallery.featureface.FaceFrameReader
-import nl.atlas.gallery.featureface.OnDeviceFaceLocator
-import nl.atlas.gallery.featureface.onnx.SFaceModel
-import nl.atlas.gallery.featureface.work.PeopleScanWorkRuntime
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
-import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
-import nl.atlas.gallery.featurepersistence.FaceIndexStore
-import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.testkit.FakeMediaLibrary
+import nl.atlas.gallery.testkit.FakePeople
 import nl.atlas.gallery.testkit.FakePicture
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -51,12 +43,13 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = JVM_SCREENSHOT_QUALIFIERS)
 class PeopleNavJvmTest {
     private val compose = createAndroidComposeRule<MainActivity>()
-    private val people = NavPeople()
+    private val fakePeople = FakePeople()
+    private val people = NavPeople(fakePeople)
 
     @get:Rule val chain: RuleChain = RuleChain
         .outerRule(FakeMediaLibrary(List(NavPeople.PHOTOS) { step ->
             FakePicture("IMG_1646_$step.png", "Pictures/ATLAS-PeopleNav/", 1_790_000_000_000L - step * 1_000L)
-        })).around(people).around(compose)
+        })).around(fakePeople).around(compose)
 
     /**
      * The first row that reaches into a list, how far its top is from the list's top, and the
@@ -193,7 +186,7 @@ class PeopleNavJvmTest {
 
     private fun openPeople() {
         waitFor("the slab") { exists(hasTestTag("atlas-nav-albums")) }
-        waitFor("People follows the library") { people.ready }
+        waitFor("People follows the library") { fakePeople.ready }
         people.seed()
         compose.onNodeWithTag("atlas-nav-albums").performClick()
         waitFor("Collections") { exists(hasTestTag("atlas-collections-landing")) }
@@ -332,83 +325,29 @@ class PeopleNavJvmTest {
     }
 }
 
-/**
- * People turned on over the fake library: [NAMED] named people and [HIDDEN] hidden ones with a
- * photo each, and [GROUPS] unnamed groups of [GROUP] photos. Every identity has a vector of its own.
- */
-private class NavPeople : ExternalResource() {
-    private lateinit var store: FaceIndexStore
-    private lateinit var host: PeopleDiscoveryHost
-
-    val ready: Boolean get() = store.activeEpoch()?.let(host::scopeCurrent) == true
-
-    fun unnamedSizes(): List<Int> = store.peopleHome(store.activeEpoch()!!)!!.unnamed.map { it.faceCount }
+/** [NAMED] named people and [HIDDEN] hidden ones with a photo each, and [GROUPS] unnamed groups of [GROUP] photos. */
+private class NavPeople(private val people: FakePeople) {
+    fun unnamedSizes(): List<Int> = people.home().unnamed.map { it.faceCount }
 
     fun seed() {
-        val epoch = store.activeEpoch()!!
-        var photo = 0
-        while (true) {
-            val lease = store.claim(epoch, 1_000) ?: break
-            val n = photo++
-            val identity = if (n < NAMED + HIDDEN) n else NAMED + HIDDEN + (n - NAMED - HIDDEN) / GROUP
-            check(store.completeEmbeddings(lease, listOf(IndexedFaceBox(0.2f, 0.2f, 0.8f, 0.8f)),
-                listOf(FloatArray(SFaceModel.DIMENSION) { if (it == identity) 1f else 0f }),
-                SFaceModel.EMBEDDER_VERSION))
-        }
-        check(photo == PHOTOS) { "$photo photos reached People" }
-        check(store.materializeClusters(epoch))
-        val singles = host.reviewState(epoch)!!.clusters.unknownClusters.filter { it.members.size == 1 }
+        people.scan { n -> if (n < NAMED + HIDDEN) n else NAMED + HIDDEN + (n - NAMED - HIDDEN) / GROUP }
+        val singles = people.unknown().filter { it.members.size == 1 }
         check(singles.size == NAMED + HIDDEN) { "${singles.size} single faces" }
         singles.forEachIndexed { n, group ->
             val hidden = n >= NAMED
             val name = if (hidden) "Hidden %02d".format(n - NAMED) else "Synthetic %03d".format(n)
             val person = PersonKey("native-" + group.id.anchor.localHex)
-            act(epoch, PeopleReviewAction.NameCluster(group.id, person, name))
-            if (hidden) act(epoch, PeopleReviewAction.SetPersonHidden(person, true))
+            people.edit(PeopleReviewAction.NameCluster(group.id, person, name))
+            if (hidden) people.edit(PeopleReviewAction.SetPersonHidden(person, true))
         }
-        check(unnamedSizes().size == GROUPS) { "unnamed groups ${unnamedSizes()}" }
+        check(unnamedSizes() == List(GROUPS) { GROUP }) { "unnamed groups ${unnamedSizes()}" }
     }
 
     /** The first "Add name" row gets its name, on any other way than its open page. */
     fun nameTheFirstGroup(name: String) {
-        val epoch = store.activeEpoch()!!
-        val face = store.peopleHome(epoch)!!.unnamed.first().anchorUid
-        val group = host.reviewState(epoch)!!.clusters.unknownClusters.single { it.id.anchor.localHex == face }
-        act(epoch, PeopleReviewAction.NameCluster(group.id, PersonKey("native-$face"), name))
-    }
-
-    private fun act(epoch: String, action: PeopleReviewAction) =
-        check(host.review(PeopleClusterReviewCommand(host.reviewState(epoch)!!, action))) { "refused: $action" }
-
-    override fun before() {
-        PeopleScanWorkRuntime.clear()
-        store = FaceIndexStore(RuntimeEnvironment.getApplication())
-        host = PeopleDiscoveryHost(
-            store = store,
-            photoGrantCurrent = { true },
-            photoGrantToken = { "synthetic-full-grant" },
-            optInMemory = object : PeopleOptInMemory {
-                private var optIn: PeopleOptIn? = PeopleOptIn(paused = false)
-                override fun load() = optIn
-                override fun save(value: PeopleOptIn?) { optIn = value }
-            },
-            inferenceFactory = { OnDeviceFaceLocator { emptyList() } },
-            readerFor = { FaceFrameReader { _, _ -> error("nothing is scanned in this test") } },
-            power = { PeoplePowerState(true, batteryNotLow = true, storageNotLow = true) },
-            scheduler = object : PeopleScanScheduling {
-                override fun start() = Unit
-                override fun next() = Unit
-                override fun later() = Unit
-                override fun cancel() = Unit
-            })
-        PeopleDiscoveryHost.replaceAppForTest(host)
-    }
-
-    override fun after() {
-        PeopleDiscoveryHost.replaceAppForTest(null)
-        host.pause()
-        PeopleScanWorkRuntime.clear()
-        store.close()
+        val face = people.home().unnamed.first().anchorUid
+        val group = people.unknown().single { it.id.anchor.localHex == face }
+        people.edit(PeopleReviewAction.NameCluster(group.id, PersonKey("native-$face"), name))
     }
 
     companion object {
