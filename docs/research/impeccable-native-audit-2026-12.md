@@ -67,17 +67,13 @@ None. No audit was produced. The raw outputs of the three sandbox runs are in th
 
 ## Comparison with the 2026-12-09 audits (#1643-#1653)
 
-Not possible and not needed. There are no findings to compare. The 2026-12-09 design diagnosis and ease-of-use audit units are not in this repository (a repo search under `docs/` found only unrelated references such as `docs/design/evidence/person-feedback-1649-state-matrix.md`), so this note does not restate them.
+The [December design diagnosis as summarized in Goal #2840](https://github.com/LPStruiksma/autodev/issues/2840) found that seats had access to design skills but did not use them. This run stopped before a model could apply the checklist, so it cannot show whether selecting the skill improves review.
 
-What can be said from the prompt text alone, without claiming findings: `audit.native.md` has five generic dimensions (labels, touch targets 48 dp, sp text, LazyColumn virtualization, recomposition, hard-coded colors, dynamic color, predictive back, insets, window size classes, foldables). They are the same checklist any Compose reviewer applies. The unit's question is whether its model-run output finds things our audits miss. That would need a model call and a `PRODUCT.md`, and so a different, unsandboxed experiment.
-
-## Verdict
-
-Verdict: not worth it. The native audit is only a markdown checklist run by whichever model the seat already has; the engine binary adds nothing to the audit itself (setup, storage, web-only detection), so there is no tool value to extract. At most the checklist text in `audit.native.md` and `android.md` can be read as prompts, and that needs no binary and no sandbox run.
+The ease-of-use units covered concrete interactions such as [pinch resizing across grids](https://github.com/LPStruiksma/atlas-gallery/issues/1643), [feedback and Undo on person pages](https://github.com/LPStruiksma/atlas-gallery/issues/1649) and [opening folders and copying details](https://github.com/LPStruiksma/atlas-gallery/issues/1653). The prompt asks about gesture performance and 48 dp targets. Those checks alone cannot establish whether these actions are available. With no report, there are no findings to classify as already known, new and correct, or wrong for Compose. Atlas coverage remains unmeasured.
 
 ## Appendix: raw output
 
-Also kept on the seat host in `/home/autodev/claude-seat/imp-run/out/` for attaching to the PR.
+The three command outputs follow in full. The context trace is an excerpt.
 
 ### `impeccable context` (stdout, exit 0)
 
@@ -134,7 +130,7 @@ To see a list of supported commands, run:
 ### strace of `context` (network, execve; paths shortened)
 
 ```
-2464183 execve("/usr/bin/bwrap", ["bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64", "--proc", 
+2464183 execve("/usr/bin/bwrap", ["bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64", "--proc", ...
 2464183 openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
 2464183 openat(AT_FDCWD, "/usr/lib/x86_64-linux-gnu/libselinux.so.1", O_RDONLY|O_CLOEXEC) = 3
 2464183 openat(AT_FDCWD, "/usr/lib/x86_64-linux-gnu/libcap.so.2", O_RDONLY|O_CLOEXEC) = 3
@@ -203,3 +199,7 @@ To see a list of supported commands, run:
 2464203 openat(AT_FDCWD, "/dev/null", O_RDWR) = 3
 2464189 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=4, si_uid=1000, si_status=1, si_utime=0, si_stime=0} ---
 ```
+
+## Verdict
+
+Verdict: not worth it. This run produced no evidence that extracting the Markdown checklist would uncover issues beyond the Atlas audits.
