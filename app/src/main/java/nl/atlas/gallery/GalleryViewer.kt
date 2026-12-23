@@ -1446,8 +1446,8 @@ private fun GalleryViewerSnapshot(
         val screenReader = rememberScreenReader()
         LaunchedEffect(videoControls, detailsShown, videoSheet) {
             videoControls.cover(detailsShown || videoSheet)
-            // The video stands whole beside the sheet.
-            if (videoSheet) videoControls.zoom.clear()
+            // The video stands whole beside either sheet, and its paging goes on.
+            if (detailsShown || videoSheet) videoControls.zoom.clear()
         }
         // An item, access or sheet change closes the menu with no action.
         LaunchedEffect(current.uri, access, detailsOpen) { moreOpen = false }
@@ -2657,6 +2657,8 @@ private fun PhotoPage(
                         var inheritedPinchPose = regrabPinch
                         var freshPinchScale = 1f
                         var normalRelease = false
+                        // False when the system took the touch away: neither a pull nor a pinch counts then.
+                        var lifted = false
                         try {
                         do {
                             val event = awaitPointerEvent()
@@ -2738,8 +2740,11 @@ private fun PhotoPage(
                                     if (it.positionChanged()) it.consume()
                                 }
                             }
-                            if (activePointers == 0) normalRelease = event.changes.all {
-                                !it.previousPressed || it.changedToUpIgnoreConsumed()
+                            if (activePointers == 0) {
+                                normalRelease = event.changes.all {
+                                    !it.previousPressed || it.changedToUpIgnoreConsumed()
+                                }
+                                lifted = event.liftsFinger()
                             }
                         } while (event.changes.any { it.pressed })
                         } finally {
@@ -2749,12 +2754,12 @@ private fun PhotoPage(
                             }
                         }
                         if (pinchOwned && normalRelease) {
-                            if (viewerPinchExitCommits(pinchPose, latestCanPinchDismiss(),
+                            if (lifted && viewerPinchExitCommits(pinchPose, latestCanPinchDismiss(),
                                     inheritedPinchPose, freshPinchScale)) {
                                 latestPinchDismiss()
                             } else restorePinchPose()
                         }
-                        if (!multiTouch && quickScale.claims == quickClaimsAtDown && !pinchOwned) {
+                        if (lifted && !multiTouch && quickScale.claims == quickClaimsAtDown && !pinchOwned) {
                             val target = viewerEdgePageTarget(
                                 pageIndex, itemCount, edgeTravelX, viewport.width)
                             if (target != null) latestEdgeCallback(target)

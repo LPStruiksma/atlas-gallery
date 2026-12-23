@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
@@ -379,6 +380,7 @@ internal fun Modifier.viewerVideoGestures(
                             continue
                         }
                         val change = event.changes.firstOrNull { it.id == finger }
+                        val lifted = event.liftsFinger()
                         if (mine && down > 1 && !pinched) {
                             pinched = true; moving = true; heldNow = false
                             act(gestures.secondFinger())
@@ -414,7 +416,7 @@ internal fun Modifier.viewerVideoGestures(
                             }
                         }
                         if (down == 0) {
-                            if (moving && !pinched && pull != 0f) latestPull(pull, size.width)
+                            if (lifted && moving && !pinched && pull != 0f) latestPull(pull, size.width)
                             gestures.lifted()
                             heldNow = false; moving = false
                         }
@@ -427,6 +429,12 @@ internal fun Modifier.viewerVideoGestures(
             }
         }
 }
+
+/**
+ * A finger was lifted here. Compose hands out a touch that the system takes away (a Back
+ * swipe, a call) as a lift already consumed. Ask before consuming anything of the event.
+ */
+internal fun PointerEvent.liftsFinger(): Boolean = changes.any { it.changedToUp() }
 
 /** Where double-taps count and marks may stand, from the phone's edges and the controls on screen. */
 @OptIn(ExperimentalLayoutApi::class) // systemBarsIgnoringVisibility

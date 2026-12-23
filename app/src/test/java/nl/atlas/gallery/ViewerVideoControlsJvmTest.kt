@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -231,6 +232,69 @@ internal class ViewerVideoControlsJvmTest : ViewerVideoStage() {
         touch { up() }; after(500)
         doubleTap(.5f); after(400)
         assertTrue(videoActions().any { it.label == "Zoom in" })
+    }
+
+    /** Info on a zoomed video: it stands whole over its details, and swiping goes on. */
+    @Test fun detailsOnAZoomedVideoLeaveItWholeAndThePagerFree() {
+        show()
+        doubleTap(.5f); after(400)
+        assertTrue(videoActions().any { it.label == "Zoom out" })
+        rule.onNodeWithTag("atlas-viewer-details-open").performClick(); after(700)
+        assertTrue(there("atlas-viewer-details"))
+        touch { swipe(at(.9f, .25f), at(.1f, .25f), 200) }; after(700)
+        assertEquals("4 of 8", counter())
+        // Back on the first one it plays whole again.
+        touch { swipe(at(.1f, .25f), at(.9f, .25f), 200) }; after(700)
+        assertEquals("3 of 8", counter())
+        assertTrue(videoActions().any { it.label == "Zoom in" })
+    }
+
+    /** Pulls what is zoomed past its right edge, slowly, and ends the touch with [end]. */
+    private fun pullPastTheEdge(end: TouchInjectionScope.() -> Unit) {
+        // The edge itself first: a pull counts from a touch that begins there.
+        repeat(3) { touch { swipe(at(.9f, .3f), at(.1f, .3f), 300) }; after(400) }
+        touch {
+            down(at(.8f, .3f))
+            for (i in 1..10) { advanceEventTime(20); moveTo(at(.8f - .05f * i, .3f)) }
+            end()
+        }
+        after(700)
+    }
+
+    private fun assertOnlyALiftedFingerTurnsThePage(here: String, next: String) {
+        doubleTap(.5f); after(400)
+        pullPastTheEdge { cancel() }
+        assertEquals("the system took the touch away", here, counter())
+        pullPastTheEdge { up() }
+        assertEquals("the finger was lifted", next, counter())
+    }
+
+    @Test fun aPullTheSystemTakesAwayDoesNotLeaveAZoomedVideo() {
+        show()
+        assertOnlyALiftedFingerTurnsThePage("3 of 8", "4 of 8")
+    }
+
+    @Test fun aPullTheSystemTakesAwayDoesNotLeaveAZoomedPhoto() {
+        show(start = 1)
+        assertOnlyALiftedFingerTurnsThePage("2 of 8", "3 of 8")
+    }
+
+    @Test fun aPinchTheSystemTakesAwayDoesNotCloseThePhoto() {
+        show(start = 1)
+        fun pinch(end: TouchInjectionScope.() -> Unit) {
+            touch {
+                fun put(apart: Float) { updatePointerTo(0, at(.5f - apart, .25f)); updatePointerTo(1, at(.5f + apart, .25f)) }
+                down(0, at(.1f, .25f)); down(1, at(.9f, .25f))
+                for (i in 1..10) { put(.4f - .03f * i); move() }
+                end()
+            }
+            after(700)
+        }
+        pinch { cancel() }
+        assertEquals(0, closed)
+        assertEquals("2 of 8", counter())
+        pinch { up(0); up(1) }
+        assertEquals(1, closed)
     }
 
     @Test fun twoQuickTapsBeforeTheVideoHasSettledAreOneTapAndNothingMore() {
