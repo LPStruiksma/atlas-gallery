@@ -196,3 +196,9 @@ Emulator, the real Pictures screen of 24 drawn photos, one photo added (`Library
 |---|---|---|
 | Unchanged photos read again | yes, the test fails ([run 51231179596](https://github.com/LPStruiksma/atlas-gallery/actions/runs/51231179596)) | 0 on four of four emulators ([run 51231176623](https://github.com/LPStruiksma/atlas-gallery/actions/runs/51231176623)) |
 | Picture memory, before and after the change (`ATLAS_PINCH`) | 22.2 MB → 44.8 MB: every picture decoded a second time | 22.2 MB → 23.1 MB: the new photo at two sizes |
+
+## People publication with an unchanged inventory (#119, PERF-PUB-2)
+
+A gallery publication whose face inventory equals the one the live People catalogue was staged from (same rows, same order, same full photo grant) now rebinds the live scope to the new publication. It computes no inventory digest, derives no media keys, builds no directory and stages no rows (`publication_done mode=reused`). Any add, delete or edit still takes the earlier digest, carry-over and restage paths. `PeoplePublicationCostTest` covers it.
+
+Not done yet: staging only the changed rows (O(k)) in the face and visual databases, and the phone `publication_done` timings and the 250,000-row staged-row count. These stay open on #119; no timing is claimed here.

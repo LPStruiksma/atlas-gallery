@@ -882,7 +882,13 @@ internal class PeopleDiscoveryHost(
         /** The same list the directory holds, for a later visual publication. */
         val inventory: List<FaceVisibleMedia>,
         /** Null for a catalogue revived from a previous process (#31). */
-        val provenance: FaceCatalogPublication?
+        val provenance: FaceCatalogPublication?,
+        /**
+         * PERF-PUB-2: the catalogue under [epoch] was staged from exactly
+         * [inventory] (a finished publication, or a carry whose digest matched),
+         * so an equal inventory needs no digest, directory or restage.
+         */
+        val exactInventory: Boolean = false
     )
 
     /**
@@ -1679,6 +1685,14 @@ internal class PeopleDiscoveryHost(
             val sorted = newestFirst(inventory())
             items = sorted.size
             val token = photoGrantToken()
+            // PERF-PUB-2: the same inventory under the same full grant, served
+            // by a finished catalogue. Row equality only: no digest, no key
+            // derivation, no directory build, no staging. Any difference at
+            // all (add, delete, edit, order) takes the paths below unchanged.
+            if (token != null && reuseServedCatalogue(galleryGrant, token, sorted)) {
+                mode = "reused"
+                return@synchronized true
+            }
             val digest = token?.let { faceInventoryDigest(sorted, catalogueSalt()) }
             val carry = if (token != null && digest != null)
                 carryOver(galleryGrant, token, digest, sorted) else Carry.NONE
@@ -1797,6 +1811,31 @@ internal class PeopleDiscoveryHost(
             "$maxCatalogPhotos"
 
     /**
+     * PERF-PUB-2: rebind the live scope to [galleryGrant] when [sorted] equals
+     * the inventory its catalogue was staged from and the full grant [token] is
+     * the one it was published under. The directory is the one built from that
+     * equal inventory, so authorization is unchanged; a removed or changed row
+     * makes the lists differ and this returns false. Caller holds [publishLock].
+     */
+    private fun reuseServedCatalogue(
+        galleryGrant: String, token: String, sorted: List<FaceVisibleMedia>
+    ): Boolean {
+        val s = synchronized(lock) { scope } ?: return false
+        if (!s.exactInventory || stagingEpoch != null || liveEpoch != s.epoch) return false
+        if (s.inventory.size != sorted.size) return false
+        if (synchronized(lock) { visualOptedIn } && visualScope?.faceEpoch != s.epoch) return false
+        if (optInMemory.loadPublished()?.takeIf { it.epoch == s.epoch }?.grant != token) return false
+        if (s.inventory != sorted) return false
+        val reused = photoGrantCurrent() && photoGrantToken() == token && synchronized(lock) {
+            if (!optedIn || scope !== s || liveEpoch != s.epoch) return@synchronized false
+            scope = Scope(s.epoch, galleryGrant, s.directory, s.inventory, s.provenance, true)
+            true
+        }
+        if (reused) Log.i("ATLAS_FACE", "publication_carry reused=true")
+        return reused
+    }
+
+    /**
      * #31: serve [galleryGrant] from the catalogue already published under the
      * same full photo grant [token], in this process or (dormant) the last one,
      * so People and Settings read it at once instead of after a full restage.
@@ -1850,7 +1889,8 @@ internal class PeopleDiscoveryHost(
         building = false
         val carried = photoGrantCurrent() && photoGrantToken() == token && synchronized(lock) {
             if (!optedIn) return@synchronized false
-            scope = Scope(epoch, galleryGrant, directory, sorted, existing?.provenance)
+            scope = Scope(epoch, galleryGrant, directory, sorted, existing?.provenance,
+                exactInventory = digest == saved.inventory)
             liveEpoch = epoch
             true
         }
@@ -1960,7 +2000,7 @@ internal class PeopleDiscoveryHost(
                 }?.let { VisualScope(epoch, it.epoch, it.leftOutPhotos, staging = true) }
                 liveEpoch = epoch
                 stagingEpoch = null
-                scope = Scope(epoch, galleryGrant, directory, inventory, publication)
+                scope = Scope(epoch, galleryGrant, directory, inventory, publication, exactInventory = true)
                 true
             }
             if (published) {
