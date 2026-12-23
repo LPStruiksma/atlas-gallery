@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.longClick
@@ -63,8 +64,9 @@ internal class AppDriver(private val compose: AndroidComposeTestRule<ActivitySce
     fun exists(tag: String) = exists(hasTestTag(tag))
     fun node(tag: String): SemanticsNodeInteraction = compose.onNodeWithTag(tag)
 
+    /** Taps once it is there and active: the pill is grey while a batch still checks what Android changed. */
     fun tap(tag: String) {
-        waitFor(tag) { exists(tag) }
+        waitFor("$tag, active") { exists(hasTestTag(tag) and isEnabled()) }
         node(tag).performClick()
     }
 
