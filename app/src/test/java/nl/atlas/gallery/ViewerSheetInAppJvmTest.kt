@@ -1,15 +1,18 @@
 package nl.atlas.gallery
 
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.core.view.WindowCompat
 import nl.atlas.gallery.testkit.ViewerFakeMediaLibrary
@@ -24,6 +27,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowLooper
 
 /** DESIGN-8 (#142): what MainActivity itself adds to the open sheet, in the real MainActivity. */
 @RunWith(RobolectricTestRunner::class)
@@ -68,6 +72,35 @@ class ViewerSheetInAppJvmTest {
         waitFor("the photo again") { !exists("atlas-editor") }
         assertTrue(exists(SHEET))
         assertEquals("dark buttons on the light sheet, light status icons on black", listOf(true, false), look())
+    }
+
+    /** A photo opened from an album comes to rest: with nothing going on, no frame changes any state. */
+    @Test fun aPhotoFromAnAlbumComesToRest() {
+        waitFor("Pictures") { tiles().size >= PICTURES - 1 }
+        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        val category = hasTestTag("atlas-collections-category-albums")
+        waitFor("Collections") { exists("atlas-collections-list") || exists("atlas-album-card") }
+        if (!exists("atlas-album-card")) {
+            compose.onNodeWithTag("atlas-collections-list").performScrollToNode(category)
+            compose.onNode(category).performClick()
+        }
+        waitFor("the album") { exists("atlas-album-card") }
+        compose.onNode(hasTestTag("atlas-album-card") and hasText("ATLAS-Viewer-142", substring = true)).performClick()
+        waitFor("its pictures") { exists("atlas-header-back") && tiles().size >= PICTURES - 1 }
+        // By hand from here: a page that never rests would hold every wait for idle.
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag(tiles().first()).performTouchInput { click() }
+        fun handFrames(count: Int) = repeat(count) {
+            compose.mainClock.advanceTimeByFrame()
+            Thread.sleep(5)
+            ShadowLooper.idleMainLooper()
+        }
+        handFrames(120)
+        assertTrue("the photo with its sheet", exists(SHEET))
+        val changed = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val watch = Snapshot.registerApplyObserver { states, _ -> states.forEach { changed += it.toString() } }
+        try { handFrames(20) } finally { watch.dispose(); compose.mainClock.autoAdvance = true }
+        assertTrue("${changed.size} states changed in 20 frames of rest: ${changed.take(5)}", changed.size < 20)
     }
 
     /** Navigation buttons, then status icons: true is dark on light. */

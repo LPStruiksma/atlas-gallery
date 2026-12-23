@@ -241,4 +241,4 @@ fun dragAutoScrollStep(y: Float, height: Float, edge: Float, maxStep: Float, top
 }
 
 /** Samsung's title: "Select items" with nothing checked, else "N selected". */
-fun selectionTitle(count: Int): String = if (count <= 0) "Select items" else "$count selected"
+fun selectionTitle(count: Int): String = if (count <= 0) "Select items" else "${batchCount(count)} selected"

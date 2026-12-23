@@ -272,14 +272,14 @@ data class AlbumTransferResult(val done: Int, val failed: Int, val skipped: Int,
 fun albumTransferMessage(mode: AlbumTransferMode, target: String, result: AlbumTransferResult): String {
     val verb = if (mode == AlbumTransferMode.COPY) "Copied" else "Moved"
     val noun = if (result.done == 1) "item" else "items"
-    val head = if (result.done > 0) "$verb ${result.done} $noun to $target" else
+    val head = if (result.done > 0) "$verb ${batchCount(result.done)} $noun to $target" else
         if (mode == AlbumTransferMode.COPY) "Nothing was copied" else "Nothing was moved"
     val tail = buildList {
-        if (result.failed > 0) add("${result.failed} couldn't be ${if (mode == AlbumTransferMode.COPY) "copied" else "moved"}")
-        if (result.skipped > 0) add("${result.skipped} already in $target")
+        if (result.failed > 0) add("${batchCount(result.failed)} couldn't be ${if (mode == AlbumTransferMode.COPY) "copied" else "moved"}")
+        if (result.skipped > 0) add("${batchCount(result.skipped)} already in $target")
         if (mode == AlbumTransferMode.COPY && result.locationUnavailable > 0) {
             val items = if (result.locationUnavailable == 1) "item" else "items"
-            add("Location may be missing from ${result.locationUnavailable} copied $items")
+            add("Location may be missing from ${batchCount(result.locationUnavailable)} copied $items")
         }
     }
     return if (tail.isEmpty()) head else head + " · " + tail.joinToString(" · ")

@@ -86,6 +86,9 @@ internal class MeasuredViewerReturn(val request: PendingViewerReturn) {
 
     fun offer(media: MediaRecord, epoch: Long, bounds: Rect, nowMillis: Long) {
         if (media.uri != request.uri || epoch != request.accessEpoch) return
+        // The app reads this value, so a new one lays the grid out again, which reports the same
+        // place again: only another place is news, never the time alone (it never came to rest).
+        measured?.let { if (it.media === media && it.bounds == bounds) return }
         measured = if (!media.isVideo && bounds.width > 0f && bounds.height > 0f &&
             listOf(bounds.left, bounds.top, bounds.right, bounds.bottom).all { it.isFinite() })
             SharedPhotoOrigin(media, epoch, bounds, nowMillis) else null

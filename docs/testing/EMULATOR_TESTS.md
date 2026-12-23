@@ -73,6 +73,7 @@ synthetic catalogue-churn test are separate evidence and cannot substitute.
 | read pixels of a node | `node.captureWhole()` | `captureToImage()` |
 | screenshot real content (thumbnails, face crops) | `awaitScreenStill(label)` before `saveUiEvidence` | sleeping a second |
 | change the animator scale | `withAnimatorScale(scale) { … }` | a private `settings put` |
+| read the result of an activity | `awaitThat("…") { scenario.state == DESTROYED }`, then `scenario.result` | `scenario.result` straight after the tap |
 | let a product timer pass | `advanceVirtualTime(ms)` | sleeping |
 | choose the keyboard | `KeyboardRule()` (none), `KeyboardRule(TestKeyboard.Fixed)` | the emulator's own |
 | show the owner's motion (all three scales at 1) | `withRealMotion { … }` | `withAnimatorScale("1")` alone, which leaves window and transition at 0 |
@@ -94,6 +95,8 @@ synthetic catalogue-churn test are separate evidence and cannot substitute.
 ### Two clocks
 
 Everything inside Compose runs on the test's **virtual** clock: `delay()` in a `LaunchedEffect`, animations, snackbar timeouts. It moves only when the test advances it. `waitForIdle()` does not run a pending `delay()`, and sleeping moves nothing. `awaitThat` advances it one 16 ms frame per poll of about 10 ms real time.
+
+A coroutine of the composition (`rememberCoroutineScope`, `LaunchedEffect`) also goes on only while the test thread is in a Compose wait, even when what it waited for came back from `Dispatchers.IO` long ago (`ComposeTestThreadTest`). So never block the test thread on what a tap started: `scenario.result`, `latch.await()` or `runBlocking` straight after the tap can wait forever for a coroutine that nothing resumes. Wait for the outcome with `awaitThat`, then read it. The picker tests kept failing on this ([#1933](https://github.com/LPStruiksma/atlas-gallery/issues/1933)): `scenario.result` gave up after 45 s whenever MediaStore answered later than the tap's own wait.
 
 Everything outside Compose runs on **real** time: the keyboard, window insets, image decodes, SQLite, MediaStore, system dialogs, `Dispatchers.IO`.
 
@@ -252,6 +255,8 @@ Owner words (Lukas, 2026-11-22 16:49Z): "maybe we can do the testing in such a w
 **When.** Automatically, in the `emulator-scope` job (`scripts/ci_emulator_main_merge.py`). `emulator-ui shard N` and `emulator-ui` are skipped when all of this is true: the head merges a commit of `main` into the earlier head of the pull request; Git makes exactly that tree by itself, without a conflict; the pull request's own added and removed lines are the same, or the whole tree is the same (the parent in a stack was just merged; name it with `Stacked on: #N`); `main` changed no workflow, build, protected or emulator-script file since; `build`, `emulator-upgrade` and `emulator-ui` ran on the earlier head and are green; and the newest Review receipt for that head says CLEAN. `build`, `emulator-upgrade` and the static checks always run. In every other case the suite runs, and the job log says why after `ATLAS_MAIN_MERGE`. The label `emulator:full-suite` forces the suite.
 
 **How to use it.** Wait for the CLEAN receipt, then merge `main` in once, right before the merge. The merge check takes the result only while that `main` is still the newest, and only from the head directly below: a second merge of `main` on top runs the suite again.
+
+**Old branches stop with `NO TESTS RAN`.** `build` checks out the pull request head, but each step it runs comes from the workflow on `main`. When `main` adds a test script to `build` (#2272 added `scripts/test_ci_emulator_main_merge.py` on 2026-12-23), a branch that does not contain that `main` lacks the file. `unittest discover` then finds nothing, prints `NO TESTS RAN`, and the job ends with `Process completed with exit code 5`. That says nothing about the pull request. The cure is a normal merge of live `main` in the same push. So when you push to an open pull request, merge `main` first if the branch is behind. Example: #2261, [job](https://github.com/LPStruiksma/atlas-gallery/actions/runs/51237308320/job/158264978979). A named error for this case is planned (see the unit linked in #2271).
 
 ## Reliability audit follow-up (#437)
 

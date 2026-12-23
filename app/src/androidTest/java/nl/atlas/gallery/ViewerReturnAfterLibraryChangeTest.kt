@@ -139,7 +139,7 @@ class ViewerReturnAfterLibraryChangeTest {
         compose.tap(tileOf(opened))
         compose.waitForNode(hasTestTag("atlas-photo-counter"))
         val start = viewerIndex()
-        compose.onNodeWithTag("atlas-main-pager").performTouchInput { swipeLeft() }
+        compose.swipeViewerPhoto()
         compose.awaitThat("the next photo is open") { viewerIndex() == start + 1 }
         val next = peeking
         compose.onNodeWithTag("atlas-back").performClick()
