@@ -6,5 +6,4 @@ MainActivity.kt:DetailsLayerPage.Day #177
 MainActivity.kt:DetailsLayerPage.Folder #177
 MainActivity.kt:DetailsLayerPage.ListAlbum #177
 MainActivity.kt:PeopleAlbumContent #177
-TrashScreen.kt:TrashScreen #2139
 VisualSearchResultsScreen.kt:Results #177
