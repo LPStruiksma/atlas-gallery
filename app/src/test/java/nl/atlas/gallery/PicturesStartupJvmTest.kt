@@ -149,15 +149,20 @@ class PicturesStartupJvmTest {
     /** Turned, the rows hold more photos each: the same photo has to be there, not the same row. */
     @Test fun turningThePhoneKeepsThePhotos() {
         val line = scrolledDown()
-        val upright = firstPhoto(line)
-        turn("+land")
-        val shown = compose.onAllNodes(hasTestTag(upright.first), useUnmergedTree = true).fetchSemanticsNodes()
-            .map { it.boundsInRoot }.firstOrNull { it.width > 0f && it.height > 0f }
-        assertTrue("${upright.first} is on the turned screen: $shown of ${tiles()}",
-            shown != null && shown.top < screen().bottom && shown.bottom > bounds(HEADER).bottom)
-        screenshot("pictures-startup-turned")
-        turn("+port")
-        assertEquals("upright again, at the same height", upright, firstPhoto(line))
+        // The first row of a day, and one whose photos share a turned row with earlier ones.
+        for (row in listOf(8, 7, 9)) {
+            compose.onNodeWithTag(ROWS).performScrollToIndex(row)
+            frames(40)
+            val upright = firstPhoto(line)
+            turn("+land")
+            val shown = compose.onAllNodes(hasTestTag(upright.first), useUnmergedTree = true).fetchSemanticsNodes()
+                .map { it.boundsInRoot }.firstOrNull { it.width > 0f && it.height > 0f }
+            assertTrue("${upright.first} is on the turned screen: $shown of ${tiles()}",
+                shown != null && shown.top < screen().bottom && shown.bottom > bounds(HEADER).bottom)
+            if (row == 8) screenshot("pictures-startup-turned")
+            turn("+port")
+            assertEquals("upright again, at the same height", upright, firstPhoto(line))
+        }
     }
 
     private fun turn(way: String) {

@@ -34,7 +34,7 @@ test('the first screenful is not mistaken for the whole library', () => {
   const rows = app('featuregrid/AtlasRatioGallery');
   assert.match(rows, /val completePlan = ready\.mediaCount == items\.size/);
   assert.match(rows, /if \(dayMode && completePlan && /);
-  assert.match(app('MainActivity'), /if \(ready\.mediaCount != visible\.size\) return@LaunchedEffect/);
+  assert.match(app('MainActivity'), /if \(ready\.mediaCount != pictures\.items\.size\) return@LaunchedEffect/);
 });
 
 test('zoom requests carry the epoch the host checks them against', () => {
