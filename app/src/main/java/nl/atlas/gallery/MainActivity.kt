@@ -2185,6 +2185,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     val tipSession = rememberGestureTipSession()
     fun completeGesture(kind: GestureTips.Kind) = tipSession.complete(kind)
     LaunchedEffect(settingsOpen) { if (!settingsOpen) gesturesOpen = false }
+    // ONE-14B (#1899): AI Edit settings replace the Settings page and draw their own header.
+    val aiEditSettings = rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(settingsOpen) { if (!settingsOpen) aiEditSettings.value = false }
     BackHandler(enabled = statusOpen) { statusOpen = false }
     // INSIGHT-1 (#587): Library insights opens over Settings; Back returns to Settings.
     var insightsOpen by navFlags.insightsOpen
@@ -6668,7 +6671,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             // #644: Search is one field with its own ⋮ (Samsung), no title bar.
             val searchOwnsTop = tab == 3 && personFilter == null && !statusOpen && !settingsOpen
             if (((tab != 1 && tab != 2) || personFilter != null || statusOpen || settingsOpen) &&
-                !headerScrollsWithGrid && !searchOwnsTop) {
+                !headerScrollsWithGrid && !searchOwnsTop && !(settingsOpen && aiEditSettings.value)) {
                 val ratioSelection = batchSelection?.takeIf {
                     photosControls && !settingsOpen
                 }
@@ -6746,6 +6749,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         val manualUi = discovery.status?.ui
                         val manualLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
                         AtlasSettingsScreen(
+                            aiEditOpen = aiEditSettings, hostPadding = insets,
                             onShowGestureHelp = { gesturesOpen = true },
                             onLibraryInsights = { insightsOpen = true },
                             scanPhase = manualUi?.phase,

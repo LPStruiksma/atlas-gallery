@@ -1,0 +1,9 @@
+# #583 MOTION-1: the clip inside a motion photo, held and by its button, in the real app
+# at S24+ size (ViewerMotionPhoto583JourneyTest). Five invented photos: blue stills, green clips.
+motion-583-still
+motion-583-held
+motion-583-lifted
+motion-583-details
+motion-583-playing
+motion-583-heic-playing
+motion-583-damaged

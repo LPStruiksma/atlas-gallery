@@ -94,8 +94,13 @@ class ExternalNeighboursJourneyTest(private val dark: Boolean) {
         compose.awaitThat("the video page") {
             compose.exists(hasContentDescription("Video viewer: ${NeighbourFolder.CLIP}"))
         }
-        compose.assertReadOnlyChrome(secure = false)
+        compose.assertReadOnlyChrome(secure = false, video = true)
         compose.capture("external-573-video-$theme")
+        // #580: More on a video is here for its speed alone; nothing reaches the library or the file.
+        compose.tap(hasTestTag("atlas-viewer-more")) { compose.exists(hasTestTag("atlas-video-speed")) }
+        for (absent in listOf("atlas-viewer-favourite", "atlas-viewer-hide", "atlas-viewer-trash", "atlas-share-media",
+                "atlas-video-save-frame", "atlas-viewer-add-to-album", "atlas-viewer-find-similar"))
+            assertFalse("$absent must not be shown", compose.exists(hasTestTag(absent)))
         scenario.close()
     }
 }
