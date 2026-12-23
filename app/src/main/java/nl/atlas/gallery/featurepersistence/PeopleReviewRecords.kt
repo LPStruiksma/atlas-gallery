@@ -100,12 +100,16 @@ object PeopleReviewRecords {
         val sameUnknown: Set<Pair<String, String>> = emptySet(),
         /** HUB-1A (#210) "not one person" groups: anchor face uid to membership fingerprint. */
         val mixedGroups: Set<Pair<String, String>> = emptySet(),
-        /** SPLIT-2A (#233): face uid to the person an accepted split left it with, or [NOBODY]. */
-        val placed: Map<String, String> = emptyMap()
+        /** SPLIT-2A (#233): face uid to the person an accepted split left it with, [NOBODY] or [UNSURE]. */
+        val placed: Map<String, String> = emptyMap(),
+        /** SPLIT-2A (#233): the [cannotLink] pairs an accepted split wrote itself. */
+        val splitApart: Set<Pair<String, String>> = emptySet()
     )
 
-    /** [Rows.placed] for a face in an unnamed group of its own; never a valid person key. */
+    /** [Rows.placed] for a face in an unnamed group a split made. A person key is never blank. */
     const val NOBODY = ""
+    /** [Rows.placed] for a face a split of an unnamed group left as Unsure. */
+    const val UNSURE = " "
 
     fun rows(facts: ClusterReviewFacts): Rows = Rows(
         confirmed = facts.confirmed.entries.associate { (f, p) -> f.localHex to p.value },
@@ -113,7 +117,10 @@ object PeopleReviewRecords {
         rejected = facts.rejectedPeople.mapTo(HashSet()) { it.observation.localHex to it.person.value },
         sameUnknown = facts.sameUnknown.mapTo(HashSet()) { it.first.localHex to it.second.localHex },
         mixedGroups = facts.mixedGroups.mapTo(HashSet()) { it.anchor.localHex to it.fingerprint },
-        placed = facts.placed.entries.associate { (f, p) -> f.localHex to (p?.value ?: NOBODY) }
+        placed = facts.placed.entries.associate { (f, p) ->
+            f.localHex to (p?.value ?: if (f in facts.unsure) UNSURE else NOBODY)
+        },
+        splitApart = facts.splitApart.mapTo(HashSet()) { it.first.localHex to it.second.localHex }
     )
 
     fun facts(rows: Rows): ClusterReviewFacts = ClusterReviewFacts(
@@ -133,7 +140,11 @@ object PeopleReviewRecords {
             MixedGroup(NativeFaceObservationId(anchor), fingerprint)
         },
         placed = rows.placed.entries.associate { (f, p) ->
-            NativeFaceObservationId(f) to if (p == NOBODY) null else PersonKey(p)
+            NativeFaceObservationId(f) to if (p.isBlank()) null else PersonKey(p)
+        },
+        unsure = rows.placed.filterValues { it == UNSURE }.keys.mapTo(HashSet(), ::NativeFaceObservationId),
+        splitApart = rows.splitApart.mapTo(HashSet()) { (a, b) ->
+            FacePair.of(NativeFaceObservationId(a), NativeFaceObservationId(b))
         }
     )
 

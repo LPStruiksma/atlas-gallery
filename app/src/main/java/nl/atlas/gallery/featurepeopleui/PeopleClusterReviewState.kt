@@ -265,6 +265,12 @@ fun applyCurrentPeopleReviewCommand(
 private fun PeopleClusterReviewState.unknown(id: FaceClusterId): UnknownFaceCluster? =
     clusters.unknownClusters.firstOrNull { it.id == id }
 
+/** SPLIT-2A (#233): faces nobody confirmed that a split left with [person], and that are shown there. */
+private fun FaceClusterState.leftWith(person: PersonKey): Set<NativeFaceObservationId> =
+    if (reviews.placed.isEmpty()) emptySet() else reviews.placed.keys.filterTo(HashSet()) {
+        reviews.placed[it] == person && matched[it]?.person == person
+    }
+
 private fun cannotJoin(
     combined: Set<NativeFaceObservationId>,
     facts: ClusterReviewFacts
@@ -294,6 +300,8 @@ fun reviewPeopleCluster(
     val same = prior.sameUnknown.toMutableSet()
     val mixed = prior.mixedGroups.toMutableSet()
     val placed = prior.placed.toMutableMap()
+    val unsure = prior.unsure.toMutableSet()
+    val splitApart = prior.splitApart.toMutableSet()
     var approvedGroups = emptyList<List<NativeFaceObservationId>>()
     val names = state.names.toMutableMap()
     val hidden = state.hidden.toMutableSet()
@@ -309,6 +317,28 @@ fun reviewPeopleCluster(
         return cannotLink.size <= ClusterReviewFacts.MAX_FACTS
     }
 
+    /**
+     * The owner says [moved] are [target]. False when a "not the same person"
+     * answer stands between them and [target]'s faces.
+     *
+     * SPLIT-2A (#233): this answer is newer than a split that kept them apart,
+     * so what the split itself wrote between exactly these faces goes. The
+     * faces it left with [target] count as [target]'s, or they would quietly
+     * leave that person. "Not [target]" ends for [moved], as the two facts
+     * contradict each other.
+     */
+    fun joinPerson(moved: Set<NativeFaceObservationId>, target: PersonKey): Boolean {
+        val theirs = confirmed.filterValues { it == target }.keys + state.clusters.leftWith(target)
+        fun between(pair: FacePair) = pair.first in moved && pair.second in theirs ||
+            pair.second in moved && pair.first in theirs
+        val takenBack = splitApart.filter(::between)
+        splitApart.removeAll(takenBack)
+        cannotLink.removeAll(takenBack)
+        if (cannotLink.any(::between)) return false
+        for (f in moved) rejected.remove(RejectedPerson(f, target))
+        return true
+    }
+
     when (action) {
         is PeopleReviewAction.NameCluster -> {
             val cluster = state.unknown(action.cluster) ?: return null
@@ -321,22 +351,15 @@ fun reviewPeopleCluster(
         }
         is PeopleReviewAction.AssignCluster -> {
             val cluster = state.unknown(action.cluster) ?: return null
-            if (action.person !in names) return null
-            val combined = (cluster.members +
-                confirmed.filterValues { it == action.person }.keys).toSet()
-            if (cannotJoin(combined, prior)) return null
-            for (f in cluster.members) {
-                confirmed[f] = action.person
-                rejected.remove(RejectedPerson(f, action.person))
-            }
+            if (action.person !in names ||
+                !joinPerson(cluster.members.toSet(), action.person)) return null
+            for (f in cluster.members) confirmed[f] = action.person
         }
         is PeopleReviewAction.MergePeople -> {
             if (action.source == action.target || action.source !in names ||
                 action.target !in names) return null
-            val combined = confirmed.filterValues {
-                it == action.source || it == action.target
-            }.keys
-            if (cannotJoin(combined, prior)) return null
+            if (!joinPerson(confirmed.filterValues { it == action.source }.keys +
+                    state.clusters.leftWith(action.source), action.target)) return null
             for ((f, p) in confirmed.toMap()) {
                 if (p == action.source) confirmed[f] = action.target
             }
@@ -370,12 +393,9 @@ fun reviewPeopleCluster(
         }
         is PeopleReviewAction.ReassignFace -> {
             if (action.target !in names || action.face !in state.clusters ||
-                confirmed[action.face] == action.target) return null
-            val combined = confirmed.filterValues { it == action.target }.keys +
-                action.face
-            if (cannotJoin(combined.toSet(), prior)) return null
+                confirmed[action.face] == action.target ||
+                !joinPerson(setOf(action.face), action.target)) return null
             confirmed[action.face] = action.target
-            rejected.remove(RejectedPerson(action.face, action.target))
         }
         is PeopleReviewAction.UnassignFace -> {
             val source = confirmed.remove(action.face)
@@ -391,8 +411,11 @@ fun reviewPeopleCluster(
             val a = state.unknown(action.first) ?: return null
             val b = state.unknown(action.second) ?: return null
             if (a.id == b.id || same.size >= ClusterReviewFacts.MAX_FACTS) return null
-            if (cannotJoin((a.members + b.members).toSet(), prior)) return null
+            val both = (a.members + b.members).toSet()
+            if (cannotJoin(both, prior)) return null
             same.add(FacePair.of(a.id.anchor, b.id.anchor))
+            // The owner now says which group the Unsure faces belong to (#233).
+            if (both.any { it in placed && placed[it] == null && it !in unsure }) unsure.removeAll(both)
         }
         is PeopleReviewAction.SeparateUnknownClusters -> {
             val a = state.unknown(action.first) ?: return null
@@ -442,9 +465,12 @@ fun reviewPeopleCluster(
             for (release in split.plan.releaseConfirmations) confirmed.remove(release.observation)
             rejected.addAll(split.rejections)
             cannotLink.addAll(split.plan.newCannotLinks)
+            splitApart.addAll(split.plan.newCannotLinks)
             same.removeAll(split.droppedSameUnknown)
             mixed.removeAll(split.retiredMixedGroups)
             placed.putAll(split.placed)
+            unsure.removeAll(split.placed.keys)
+            unsure.addAll(split.unsure)
             approvedGroups = split.plan.unnamedGroups.map { it.members }
         }
         is PeopleReviewAction.RenamePerson -> {
@@ -465,10 +491,12 @@ fun reviewPeopleCluster(
     // A later answer about a face ends where a split left it (#233).
     placed.entries.removeAll { (face, person) -> face in confirmed || person != null &&
         (person !in names || RejectedPerson(face, person) in rejected) }
+    unsure.retainAll(placed.keys)
     val newFacts = ClusterReviewFacts(
         confirmed = confirmed.toMap(), cannotLink = cannotLink.toSet(),
         rejectedPeople = rejected.toSet(), sameUnknown = same.toSet(),
-        mixedGroups = mixed.toSet(), placed = placed.toMap()
+        mixedGroups = mixed.toSet(), placed = placed.toMap(),
+        unsure = unsure.toSet(), splitApart = splitApart.toSet()
     )
     if (newFacts == prior && names == state.names && hidden == state.hidden) return null
     val updated = when {

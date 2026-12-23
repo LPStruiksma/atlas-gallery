@@ -24,6 +24,8 @@ sealed interface SplitCommitResult {
         val rejections: Set<RejectedPerson>,
         /** [ClusterReviewFacts.placed] for the source's unconfirmed faces. */
         val placed: Map<NativeFaceObservationId, PersonKey?>,
+        /** [ClusterReviewFacts.unsure]: the Unsure faces of an unnamed source. */
+        val unsure: Set<NativeFaceObservationId>,
         /** Older "same person" answers that would pull an Unsure face into a group. */
         val droppedSameUnknown: Set<FacePair>,
         /** "Not one person" marks this split answers. */
@@ -46,10 +48,26 @@ sealed interface SplitCommitResult {
  *
  * - The group the planner lets keep the name stays with that person. Its
  *   unconfirmed faces stay shown there without being confirmed.
- * - Every other group becomes an unnamed group with exactly its approved
- *   faces, and stays unnamed until a human names it.
+ * - Every other group becomes an unnamed group of its approved faces, and stays
+ *   unnamed until a human names it. An older "same person" answer about a
+ *   group outside the source can take effect in the same change, when the face
+ *   that stood against it went to another group; the Undo takes that back too.
  * - Unsure faces stay with the source: with the named person, or as what is
- *   left of the unnamed group.
+ *   left of the unnamed group. There they are nobody's until a human says so:
+ *   neither naming a group nor a new look-alike photo gives them to one.
+ *
+ * Saying later that a group is that person after all takes back the split's own
+ * "not the same person" facts between those faces ([ClusterReviewFacts.splitApart]).
+ *
+ * Known limits:
+ * - Two groups are kept apart by facts between at most
+ *   [SplitAcceptancePlanner.MAX_EXEMPLARS_PER_SIDE] faces of each. Once all of
+ *   those on one side are deleted or given to someone else, two groups that are
+ *   still unnamed can merge again on likeness.
+ * - Regrouping everything (a new grouping rule) keeps those facts and where
+ *   faces were left, but may move the other faces between unnamed groups.
+ * - The People names backup does not hold where a split left faces; see
+ *   `FaceIndexStore.exportNativeNamesSnapshot`.
  */
 object SplitCommit {
 
@@ -127,8 +145,7 @@ object SplitCommit {
         val staying = plan.keptNames.flatMap { it.members } + plan.unsureStayWithSource
         val placed = HashMap<NativeFaceObservationId, PersonKey?>()
         for (face in leaving) placed[face] = null
-        // What is left of an unnamed source is an ordinary unnamed group.
-        if (person != null) for (face in staying) if (face !in live.confirmed) placed[face] = person
+        for (face in staying) if (face !in live.confirmed) placed[face] = person
         // Also for faces nobody confirmed: the owner said they are not this person.
         val rejections = if (person == null) emptySet()
             else leaving.mapTo(HashSet()) { RejectedPerson(it, person) }
@@ -141,6 +158,7 @@ object SplitCommit {
         val unsure = plan.unsureStayWithSource.toHashSet()
         val out = leaving.toHashSet()
         return SplitCommitResult.Ready(plan, rejections, placed,
+            unsure = if (person == null) unsure else emptySet(),
             droppedSameUnknown = live.sameUnknown.filterTo(HashSet()) {
                 it.first in unsure && it.second in out || it.first in out && it.second in unsure
             },

@@ -182,7 +182,8 @@ class PeopleUndoJournalTest {
             PeopleUndoSetDelta(emptySet(), emptySet()), PeopleUndoSetDelta(setOf("a" to "f"), emptySet()),
             PeopleUndoMapDelta.NONE, PeopleUndoSetDelta(emptySet(), emptySet()),
             placed = PeopleUndoMapDelta(mapOf("a" to null, "b" to "p"), mapOf("a" to "", "b" to null)),
-            groups = PeopleUndoMapDelta(mapOf("a" to "a"), mapOf("a" to "b")), covers = mapOf("p" to "a"))
+            groups = PeopleUndoMapDelta(mapOf("a" to "a"), mapOf("a" to "b")), covers = mapOf("p" to "a"),
+            splitApart = PeopleUndoSetDelta(setOf("a" to "b"), setOf("c" to "d")))
         val encoded = PeopleUndoJournal.encode(delta)
         assertEquals(2, encoded[3].toInt())
         assertEquals(delta, PeopleUndoJournal.decode(encoded))

@@ -200,6 +200,13 @@ data class MixedGroup(val anchor: NativeFaceObservationId, val fingerprint: Stri
  *   shown under any named person until a human names or adds it. It only
  *   replaces the automatic [PersonMatch]; it is never a confirmation and never
  *   an example, and a later answer about the face ends it.
+ * - [unsure] (SPLIT-2A, #233): the [placed] faces a split of an unnamed group
+ *   left behind because the owner could not say whose they are. Likeness alone
+ *   never puts one in a group with a face of a split's own groups; a later
+ *   human answer that does so ends it.
+ * - [splitApart] (SPLIT-2A, #233): the [cannotLink] pairs an accepted split
+ *   wrote itself. A later human answer that gives such faces to one person
+ *   takes exactly those pairs back; every other [cannotLink] pair stays final.
  */
 data class ClusterReviewFacts(
     val confirmed: Map<NativeFaceObservationId, PersonKey> = emptyMap(),
@@ -207,7 +214,9 @@ data class ClusterReviewFacts(
     val rejectedPeople: Set<RejectedPerson> = emptySet(),
     val sameUnknown: Set<FacePair> = emptySet(),
     val mixedGroups: Set<MixedGroup> = emptySet(),
-    val placed: Map<NativeFaceObservationId, PersonKey?> = emptyMap()
+    val placed: Map<NativeFaceObservationId, PersonKey?> = emptyMap(),
+    val unsure: Set<NativeFaceObservationId> = emptySet(),
+    val splitApart: Set<FacePair> = emptySet()
 ) {
     init {
         require(confirmed.size <= MAX_FACTS && cannotLink.size <= MAX_FACTS &&

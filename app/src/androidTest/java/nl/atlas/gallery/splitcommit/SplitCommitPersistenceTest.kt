@@ -99,7 +99,8 @@ class SplitCommitPersistenceTest {
         "people_names" to "person_key,name", "people_confirmed" to "face_uid,person_key",
         "people_cannot_link" to "face_a,face_b", "people_rejected" to "face_uid,person_key",
         "people_same_unknown" to "face_a,face_b", "people_mixed_group" to "anchor_uid,fingerprint",
-        "people_split_placed" to "face_uid,person_key", "cluster_members" to "face_uid,anchor_uid",
+        "people_split_placed" to "face_uid,person_key", "people_split_apart" to "face_a,face_b",
+        "cluster_members" to "face_uid,anchor_uid",
         "people_matched" to "face_uid,person_key", "people_cover_override" to "person_key,face_uid",
         "faces" to "face_uid,media_key", "catalog" to "media_key,revision"
     ).mapValues { (table, columns) ->
@@ -147,7 +148,8 @@ class SplitCommitPersistenceTest {
             val undo = undoOf(state, action)
             before = people(store)
             for (step in listOf("DELETE ON people_confirmed", "INSERT ON people_cannot_link",
-                "INSERT ON people_split_placed", "INSERT ON people_undo_journal")) {
+                "INSERT ON people_split_placed", "INSERT ON people_split_apart",
+                "INSERT ON people_undo_journal")) {
                 store.writableDatabase.execSQL("CREATE TEMP TRIGGER split_fail BEFORE $step " +
                     "BEGIN SELECT RAISE(ABORT, 'synthetic split failure'); END")
                 try {
@@ -167,6 +169,7 @@ class SplitCommitPersistenceTest {
             assertEquals("2 x 1, 2 x 1 and 1 x 1", 5, after.getValue("people_cannot_link").size)
             assertEquals(2, after.getValue("people_rejected").size)
             assertEquals(3, after.getValue("people_split_placed").size)
+            assertEquals(after.getValue("people_cannot_link"), after.getValue("people_split_apart"))
             assertEquals(0, after.getValue("people_mixed_group").size)
             assertEquals(listOf(1, 1), state(store, "epoch-B").clusters.unknownClusters.map { it.members.size })
             val token = requireNotNull(store.peopleUndo("epoch-B"))
@@ -212,7 +215,10 @@ class SplitCommitPersistenceTest {
     @Test fun aFileFromBeforeSplitsOpensWithItsPeople() = withFile { file ->
         val before = open(file).use { store ->
             seed(store)
-            people(store).also { store.writableDatabase.execSQL("DROP TABLE people_split_placed") }
+            people(store).also {
+                store.writableDatabase.execSQL("DROP TABLE people_split_placed")
+                store.writableDatabase.execSQL("DROP TABLE people_split_apart")
+            }
         }
         open(file).use { store ->
             assertEquals("epoch-B", store.reviveDormantEpoch())

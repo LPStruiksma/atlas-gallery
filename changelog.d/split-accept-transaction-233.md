@@ -1,2 +1,2 @@
 type: internal
-- Accepting a split of one person into two or three can now be stored as one change with one Undo: names, "not the same person" facts, groups and the "not one person" mark go together or not at all, and new photos do not merge the groups again. No screen uses it yet (SPLIT-2A #233).
+- Accepting a split of one person into two or three can now be stored as one change with one Undo: names, "not the same person" facts, groups and the "not one person" mark go together or not at all, and new photos do not merge the groups again. Faces left as Unsure stay nobody's until you say whose they are, and a group you give back to the person goes back whole, with an Undo. No screen uses it yet (SPLIT-2A #233).

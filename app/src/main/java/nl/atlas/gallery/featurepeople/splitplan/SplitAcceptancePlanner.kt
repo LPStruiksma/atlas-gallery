@@ -136,6 +136,10 @@ data class SplitAcceptancePlan(
  */
 object SplitAcceptancePlanner {
     const val MAX_GROUPS = 32
+    /**
+     * How many faces of a group carry its "not the same person" facts. Known
+     * limit: once those are all deleted, nothing but a name keeps it apart.
+     */
     const val MAX_EXEMPLARS_PER_SIDE = 2
     private const val MAX_GROUP_KEY_LENGTH = 128
 

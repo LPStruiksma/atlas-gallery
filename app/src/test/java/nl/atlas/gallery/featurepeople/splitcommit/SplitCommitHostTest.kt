@@ -91,13 +91,13 @@ class SplitCommitHostTest {
         store.close()
     }
 
-    /** The process ends and the app opens again on the same photos. */
-    private fun restart() {
+    /** The process ends and the app opens again on [visible]; the faces of any other photo go. */
+    private fun restart(visible: List<FaceVisibleMedia> = photos) {
         PeopleScanWorkRuntime.clear()
         store.close()
         store = FaceIndexStore(RuntimeEnvironment.getApplication())
         host = newHost()
-        host.onGalleryPublication("gallery-after-restart") { photos }
+        host.onGalleryPublication("gallery-after-restart") { visible }
     }
 
     private fun photo(id: Long) = FaceVisibleMedia(
@@ -173,7 +173,7 @@ class SplitCommitHostTest {
         "people_confirmed" to "face_uid,person_key", "people_cannot_link" to "face_a,face_b",
         "people_rejected" to "face_uid,person_key", "people_same_unknown" to "face_a,face_b",
         "people_mixed_group" to "anchor_uid,fingerprint", "people_split_placed" to "face_uid,person_key",
-        "cluster_members" to "face_uid,anchor_uid", "people_matched" to "face_uid,person_key",
+        "people_split_apart" to "face_a,face_b", "cluster_members" to "face_uid,anchor_uid", "people_matched" to "face_uid,person_key",
         "people_home" to "person_key,name,face_count", "people_cover_override" to "person_key,face_uid"
     ).mapValues { (table, columns) -> rows(table, columns) }
     private fun everythingElse() = mapOf(
@@ -196,6 +196,7 @@ class SplitCommitHostTest {
         assertEquals(setOf(left), groups())
         assertEquals(left, state.clusters.reviews.rejectedPeople.map { it.observation }.toSet())
         assertEquals(4, state.clusters.reviews.cannotLink.size)
+        assertEquals(state.clusters.reviews.cannotLink, state.clusters.reviews.splitApart)
     }
 
     @Test fun oneSplitIsOneStoredChangeWithOneUndoAlsoAfterRestarts() {
@@ -274,7 +275,7 @@ class SplitCommitHostTest {
         // In the order the transaction reaches them, first to last.
         for (step in listOf("DELETE ON people_confirmed", "INSERT ON people_cannot_link",
             "INSERT ON people_rejected", "DELETE ON people_mixed_group", "INSERT ON people_split_placed",
-            "INSERT ON cluster_members", "DELETE ON people_matched", "UPDATE ON people_review_generation",
+            "INSERT ON people_split_apart", "INSERT ON cluster_members", "DELETE ON people_matched", "UPDATE ON people_review_generation",
             "INSERT ON people_home", "INSERT ON people_undo_journal")) {
             store.writableDatabase.execSQL("CREATE TEMP TRIGGER split_fail BEFORE $step " +
                 "BEGIN SELECT RAISE(ABORT, 'synthetic failure at $step'); END")
@@ -407,12 +408,82 @@ class SplitCommitHostTest {
         assertTrue("a journal without split parts keeps the first format",
             rows("people_undo_journal", "singleton,hex(delta)").single().startsWith("1|00000001"))
         store.writableDatabase.execSQL("DROP TABLE people_split_placed")
+        store.writableDatabase.execSQL("DROP TABLE people_split_apart")
         restart()
         assertEquals("Ada Two", review().names[ada])
         accepted(host.undoReview(token))
         assertEquals(before, people())
         accepted(send(namedSplit()))
         assertEquals(3, rows("people_split_placed", "face_uid,person_key").size)
+        assertEquals(4, rows("people_split_apart", "face_a,face_b").size)
+    }
+
+    @Test fun aGroupGoesBackToThePersonWithOneExactUndo() {
+        seed(named = true)
+        val faces = review().clusters
+        val confirmed = faces.reviews.confirmed.keys.sortedBy { it.localHex }
+        val added = faces.matched.keys.sortedBy { it.localHex }
+        // The split shows Ada by a face the app had added; that face must not leave her later.
+        val kept = listOf(added[0]) + confirmed.take(5)
+        val left = listOf(confirmed[5], added[1])
+        accepted(send(split(SplitSubject.Named(ada), listOf(kept, left))))
+        fun group() = requireNotNull(review().clusters.clusterOf(left[0]))
+        /** [action] is stored and survives a restart with its Undo, which brings back every row. */
+        fun thereAndBack(action: PeopleReviewAction, hers: Collection<NativeFaceObservationId>) {
+            val before = people()
+            val tally = store.peopleReviewTally(epoch())
+            val token = requireNotNull(accepted(send(action)).undo)
+            restart()
+            assertEquals(hers.toSet(), facesOf(SplitSubject.Named(ada)).toSet())
+            assertTrue("no \"not Ada\" fact is left on a face that is hers",
+                review().clusters.reviews.rejectedPeople.none { it.observation in hers })
+            assertEquals(token, host.availableReviewUndo(epoch()))
+            accepted(host.undoReview(token))
+            assertEquals(before, people())
+            assertEquals("UNDO_EXPIRED", refused(host.undoReview(token)).code)
+            assertEquals("the tap is not counted twice", tally!!.filterKeys { it != ReviewTap.UNDONE },
+                store.peopleReviewTally(epoch())!!.filterKeys { it != ReviewTap.UNDONE }
+                    .filter { (tap, count) -> tap in tally || count != TapCount(0, 0) })
+        }
+        thereAndBack(PeopleReviewAction.AssignCluster(group(), ada), kept + left)
+        thereAndBack(PeopleReviewAction.ReassignFace(left[0], ada), kept + left[0])
+        val eva = PersonKey("synthetic-eva")
+        accepted(send(PeopleReviewAction.NameCluster(group(), eva, "Eva")))
+        assertTrue(store.setPersonCoverOverride(epoch(), eva, left[1].localHex))
+        accepted(send(PeopleReviewAction.SetPersonHidden(eva, true)))
+        assertEquals(1, people().getValue("people_cover_override").size)
+        thereAndBack(PeopleReviewAction.MergePeople(eva, ada), kept + left)
+        // For good this time, and Ada can be split once more.
+        accepted(send(PeopleReviewAction.MergePeople(eva, ada)))
+        host.onGalleryPublication("gallery-3") { photos + photo(20) }
+        scan()
+        assertEquals(9, facesOf(SplitSubject.Named(ada)).size)
+        assertTrue(people().getValue("people_cannot_link").isEmpty())
+        accepted(send(split(SplitSubject.Named(ada), listOf(confirmed + added[0],
+            facesOf(SplitSubject.Named(ada)) - confirmed.toSet() - added[0]))))
+    }
+
+    @Test fun unsureFacesStayNobodysWithNewPhotosAndNames() {
+        val faces = facesOf(seed(named = false))
+        val unsure = faces.takeLast(2)
+        accepted(send(split(SplitSubject.Unnamed(review().clusters.unknownClusters.single().id),
+            listOf(faces.take(3), faces.subList(3, 6)), unsure)))
+        val more = photos + photo(20)
+        host.onGalleryPublication("gallery-2") { more }
+        scan()
+        restart(more)
+        assertEquals(9, review().clusters.faceCount)
+        fun groupOf(face: NativeFaceObservationId) = requireNotNull(review().clusters.clusterOf(face))
+        assertEquals("the two groups and what is left", 3, faces.map(::groupOf).toSet().size)
+        assertEquals(1, unsure.map(::groupOf).toSet().size)
+        val before = people()
+        val token = requireNotNull(accepted(send(
+            PeopleReviewAction.NameCluster(groupOf(faces[0]), ada, "Ada"))).undo)
+        val hers = facesOf(SplitSubject.Named(ada))
+        assertTrue(hers.containsAll(faces.take(3)))
+        assertTrue("an Unsure face got a name nobody gave it", unsure.none { it in hers })
+        accepted(host.undoReview(token))
+        assertEquals(before, people())
     }
 
     @Test fun anUndoLargerThanOneCursorRowIsReadBack() {

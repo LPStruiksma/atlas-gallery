@@ -378,7 +378,7 @@ class FaceIndexStore(
         createClusterPolicyTable(db)
         createSameUnknownTable(db)
         createMixedGroupTable(db)
-        createSplitPlacedTable(db)
+        createSplitTables(db)
         createReviewTallyTable(db)
         createPeopleUndoTable(db)
         createPeopleMatchedTable(db)
@@ -679,7 +679,7 @@ class FaceIndexStore(
             ON people_cannot_link(face_b)""")
         createSameUnknownTable(db)
         createMixedGroupTable(db)
-        createSplitPlacedTable(db)
+        createSplitTables(db)
         createReviewTallyTable(db)
         createPeopleMatchedTable(db)
         db.execSQL("""CREATE TABLE IF NOT EXISTS people_rejected(
@@ -986,16 +986,25 @@ class FaceIndexStore(
 
     /**
      * SPLIT-2A (#233): where an accepted split left a face nobody confirmed
-     * ([ClusterReviewFacts.placed]): the person it stays shown with, or
-     * [PeopleReviewRecords.NOBODY]. Without it a split would not survive the
-     * next publication, because `people_matched` is worked out anew each time.
+     * ([ClusterReviewFacts.placed]): the person it stays shown with,
+     * [PeopleReviewRecords.NOBODY] or [PeopleReviewRecords.UNSURE]. Without it
+     * a split would not survive the next publication, because
+     * `people_matched` is worked out anew each time. `people_split_apart`
+     * names the `people_cannot_link` rows a split wrote itself
+     * ([ClusterReviewFacts.splitApart]).
      * Additive and created on open like `people_mixed_group`, without a
-     * [SCHEMA_VERSION] bump; an older build ignores the table.
+     * [SCHEMA_VERSION] bump; an older build ignores both tables.
      */
-    private fun createSplitPlacedTable(db: SQLiteDatabase) {
+    private fun createSplitTables(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE IF NOT EXISTS people_split_placed(
             face_uid TEXT PRIMARY KEY NOT NULL REFERENCES embeddings(face_uid) ON DELETE CASCADE,
             person_key TEXT NOT NULL CHECK(length(person_key) <= 256))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS people_split_apart(
+            face_a TEXT NOT NULL REFERENCES embeddings(face_uid) ON DELETE CASCADE,
+            face_b TEXT NOT NULL REFERENCES embeddings(face_uid) ON DELETE CASCADE,
+            CHECK(face_a < face_b), PRIMARY KEY(face_a, face_b))""")
+        db.execSQL("""CREATE INDEX IF NOT EXISTS people_split_apart_b
+            ON people_split_apart(face_b)""")
     }
 
     /**
@@ -2023,7 +2032,8 @@ class FaceIndexStore(
             pairs("SELECT face_uid,person_key FROM people_rejected"),
             pairs("SELECT face_a,face_b FROM people_same_unknown"),
             pairs("SELECT anchor_uid,fingerprint FROM people_mixed_group"),
-            pairs("SELECT face_uid,person_key FROM people_split_placed").toMap())
+            pairs("SELECT face_uid,person_key FROM people_split_placed").toMap(),
+            pairs("SELECT face_a,face_b FROM people_split_apart"))
     }
     private fun reviewFacts(db: SQLiteDatabase): ClusterReviewFacts {
         val rows = reviewRows(db)
@@ -2498,6 +2508,12 @@ class FaceIndexStore(
     /**
      * #62: one epoch-checked, consistent snapshot of only human-authored
      * People metadata. Never select a media key, URI, pathname or vector.
+     *
+     * Known limit (#233): `people_split_placed` and `people_split_apart` are
+     * not in it. After a restore onto a fresh index the names, "not this
+     * person" and "not the same person" answers of a split are back, but faces
+     * it left without confirming them are placed by likeness again, and its
+     * "not the same person" facts count as any other: final.
      */
     fun exportNativeNamesSnapshot(epoch: String): NativePeopleNamesSnapshot? =
         authorizedEmbeddingRead(epoch, null) { db, _ ->
@@ -2928,6 +2944,8 @@ class FaceIndexStore(
                 PeopleReviewRecords.setDelta(old.mixedGroups, newRows.mixedGroups))
             pairDelta("people_split_placed", "face_uid", "person_key",
                 PeopleReviewRecords.mapDelta(old.placed, newRows.placed))
+            pairDelta("people_split_apart", "face_a", "face_b",
+                PeopleReviewRecords.setDelta(old.splitApart, newRows.splitApart))
             pairDelta("people_names", "person_key", "name", PeopleReviewRecords.mapDelta(
                 personNames(db).entries.associate { it.key.value to it.value }, nameRows))
             val hiddenDelta = PeopleReviewRecords.setDelta(hiddenPeople(db), hiddenRows)

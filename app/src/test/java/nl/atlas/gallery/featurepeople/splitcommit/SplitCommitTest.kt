@@ -64,6 +64,11 @@ class SplitCommitTest {
     ) = PeopleReviewAction.AcceptSplit(subject, SplitCommit.approval(clusters, sourceGeneration, subject,
         groups.mapIndexed { i, faces -> group("group-$i", faces) }, unsure.map(::id), true))
 
+    /** The same approval, with [faces] as the examples of the group that holds them. */
+    private fun PeopleReviewAction.AcceptSplit.shownBy(vararg faces: Int) = copy(approval = approval.copy(
+        groups = approval.groups.map { g ->
+            if (g.members.containsAll(ids(faces.asIterable()))) g.copy(exemplars = faces.map(::id)) else g }))
+
     private fun PeopleClusterReviewState.unnamed(member: Int) =
         SplitSubject.Unnamed(requireNotNull(clusters.clusterOf(id(member))))
 
@@ -199,20 +204,213 @@ class SplitCommitTest {
         val action = before.accept(before.unnamed(1), listOf(listOf(1, 2, 3), listOf(4, 5, 6)), listOf(7, 8))
         val after = before.did(action)
         assertEquals(setOf(ids(1..3), ids(4..6), ids(7..8)), after.clusters.groups())
+        assertEquals(ids(7..8), after.clusters.reviews.unsure)
         assertUndoRestores(before, action)
     }
 
+    /** 1..3 and 4..6 are two people, 7 and 8 are Unsure; all eight look the same. */
+    private fun unsureSplit(): PeopleClusterReviewState {
+        val before = state((1..8).map { face(it, 0.0) })
+        return before.did(before.accept(before.unnamed(1), listOf(listOf(1, 2, 3), listOf(4, 5, 6)), listOf(7, 8)))
+    }
+
+    @Test fun namingAGroupDoesNotNameTheUnsureFaces() {
+        val split = unsureSplit()
+        val naming = PeopleReviewAction.NameCluster(split.clusters.clusterOf(id(1))!!, eva, "Eva")
+        val after = split.did(naming)
+        assertEquals("only the group that was named", ids(1..3), after.clusters.shownWith(eva))
+        assertEquals(setOf(ids(4..6), ids(7..8)), after.clusters.groups())
+        val later = publish(after.clusters, listOf(face(20, 0.0)))
+        assertEquals("a new photo may be Eva, an Unsure one is not", ids(1..3) + id(20), later.shownWith(eva))
+        assertTrue(ids(7..8) in later.groups())
+        assertUndoRestores(split, naming)
+    }
+
+    @Test fun aNewLookAlikePhotoDoesNotPutTheUnsureFacesInAGroup() {
+        // The new photo looks like everyone, or fits the Unsure faces best.
+        for (degrees in listOf(0.0, 12.0)) {
+            val before = state((1..6).map { face(it, 0.0) } + (7..8).map { face(it, 12.0) })
+            val split = before.did(before.accept(before.unnamed(1),
+                listOf(listOf(1, 2, 3), listOf(4, 5, 6)), listOf(7, 8)))
+            var clusters = split.clusters
+            for (round in 1..3) clusters = publish(clusters, listOf(face(20 + round, degrees)))
+            val unsure = requireNotNull(clusters.clusterOf(id(7)))
+            assertEquals(unsure, clusters.clusterOf(id(8)))
+            assertTrue("$degrees: an Unsure face joined a group: ${clusters.groups()}",
+                (1..6).none { clusters.clusterOf(id(it)) == unsure })
+            val named = split.copy(clusters = clusters).name(1, eva, "Eva")
+            assertTrue("$degrees: and was named with it",
+                ids(7..8).none { it in named.clusters.shownWith(eva) })
+        }
+    }
+
+    @Test fun groupingEverythingAgainKeepsTheUnsureFacesOutOfTheGroups() {
+        val split = unsureSplit().clusters
+        // What a new grouping rule does: the groups are dropped and every face is placed again.
+        val again = FaceClusterer.restore(split.modelVersion, policy, split.faces.values, emptyList(),
+            PeopleReviewRecords.facts(PeopleReviewRecords.rows(split.reviews)))
+        assertTrue("${again.groups()}", ids(7..8) in again.groups())
+        val without = FaceClusterer.restore(split.modelVersion, policy, split.faces.values, emptyList(),
+            split.reviews.copy(unsure = emptySet()))
+        assertFalse("likeness alone would put them in a group", ids(7..8) in without.groups())
+    }
+
+    @Test fun aHumanAnswerEndsUnsure() {
+        val split = unsureSplit()
+        fun cluster(n: Int) = split.clusters.clusterOf(id(n))!!
+        // "Same person?" yes: one group from now on, also after new photos.
+        val joined = split.did(PeopleReviewAction.JoinUnknownClusters(cluster(1), cluster(7)))
+        assertTrue(joined.clusters.reviews.unsure.isEmpty())
+        val later = publish(joined.clusters, listOf(face(20, 0.0)))
+        val group = later.unknownClusters.single { id(1) in it.members }.members
+        assertTrue("$group", group.containsAll(ids(listOf(1, 2, 3, 7, 8))) && group.none { it in ids(4..6) })
+        assertEquals(ids(listOf(1, 2, 3, 7, 8)), joined.name(1, eva, "Eva").clusters.shownWith(eva))
+        // "Same person?" no says nothing about the other group.
+        assertEquals(ids(7..8), split.did(PeopleReviewAction.SeparateUnknownClusters(cluster(1), cluster(7)))
+            .clusters.reviews.unsure)
+        // A name, given to them or shared with a group.
+        assertTrue(split.name(7, bo, "Bo").clusters.reviews.unsure.isEmpty())
+        val evas = split.name(1, eva, "Eva")
+        val assigned = evas.did(PeopleReviewAction.AssignCluster(evas.clusters.clusterOf(id(7))!!, eva))
+        assertEquals(ids(listOf(1, 2, 3, 7, 8)), assigned.clusters.shownWith(eva))
+        assertTrue(assigned.clusters.reviews.unsure.isEmpty())
+        // Sorting them into groups of their own.
+        val again = split.accept(split.unnamed(7), listOf(listOf(7), listOf(8)))
+        assertTrue(split.did(again).clusters.reviews.unsure.isEmpty())
+        assertUndoRestores(split, again)
+    }
+
+    @Test fun joiningAnotherGroupKeepsUnsureAboutTheSplit() {
+        val before = state((1..8).map { face(it, 0.0) } + (11..12).map { face(it, 180.0) })
+        val split = before.did(before.accept(before.unnamed(1), listOf(listOf(1, 2, 3), listOf(4, 5, 6)), listOf(7, 8)))
+        val joined = split.did(PeopleReviewAction.JoinUnknownClusters(
+            split.clusters.clusterOf(id(7))!!, split.clusters.clusterOf(id(11))!!))
+        assertEquals("nobody said whether they are one of the two", ids(7..8), joined.clusters.reviews.unsure)
+        assertTrue(ids(listOf(7, 8, 11, 12)) in publish(joined.clusters).groups())
+    }
+
     @Test fun theGroupsDoNotMergeAgainNowOrAfterNewPhotos() {
-        val before = state((1..9).map { face(it, 0.0) })
+        val before = state((1..11).map { face(it, 0.0) })
         val groups = listOf(listOf(1, 4, 7), listOf(2, 5, 8), listOf(3, 6, 9))
-        var clusters = before.did(before.accept(before.unnamed(1), groups)).clusters
+        val unsure = listOf(10, 11)
+        var clusters = before.did(before.accept(before.unnamed(1), groups, unsure)).clusters
         for (round in 1..3) {
             // New photos of someone who looks like all three.
             clusters = publish(clusters, (0..3).map { face(20 * round + it, 1.0 * it) })
-            val held = groups.map { faces -> faces.map { clusters.clusterOf(id(it)) }.toSet() }
+            val held = (groups + listOf(unsure)).map { faces -> faces.map { clusters.clusterOf(id(it)) }.toSet() }
             assertTrue("round $round: a group fell apart: $held", held.all { it.size == 1 && null !in it })
-            assertEquals("round $round: groups merged again", 3, held.flatten().toSet().size)
+            assertEquals("round $round: groups merged again", 4, held.flatten().toSet().size)
         }
+    }
+
+    /** Ada keeps 1..4 and 6 (confirmed) and 7 and 8 (added by the app); 5 (confirmed) and 9 (added) leave. */
+    private fun partOfAdaLeaves(vararg shownBy: Int): PeopleClusterReviewState {
+        val before = namedSource()
+        return before.did(before.accept(SplitSubject.Named(ada),
+            listOf(listOf(1, 2, 3, 4, 6, 7, 8), listOf(5, 9))).shownBy(*shownBy))
+    }
+
+    /** All of Ada's faces are hers again, for good, and nothing of the split is in the way later. */
+    private fun assertAdaIsWhole(after: PeopleClusterReviewState) {
+        val facts = after.clusters.reviews
+        assertEquals(ids(1..9), after.clusters.shownWith(ada))
+        assertEquals("a kept face is still not confirmed", ids(listOf(1, 2, 3, 4, 5, 6, 9)), facts.confirmed.keys)
+        assertTrue("${facts.cannotLink}", facts.cannotLink.isEmpty() && facts.splitApart.isEmpty())
+        assertTrue("${facts.rejectedPeople}", facts.rejectedPeople.none { it.person == ada })
+        assertEquals("also after new photos", ids(1..9) + id(30),
+            publish(after.clusters, listOf(face(30, 0.0))).shownWith(ada))
+        val again = after.accept(SplitSubject.Named(ada), listOf(listOf(1, 2, 3, 4, 5, 6, 7), listOf(8, 9)))
+        assertEquals("Ada can be split again", ids(1..7), after.did(again).clusters.shownWith(ada))
+    }
+
+    @Test fun aGroupThatIsThatPersonAfterAllGoesBackWhole() {
+        // The split's examples of Ada: faces the app added, or confirmed ones.
+        for (examples in listOf(intArrayOf(7, 8), intArrayOf(1, 2), intArrayOf(1, 7))) {
+            val split = partOfAdaLeaves(*examples)
+            assertEquals(ids(listOf(1, 2, 3, 4, 6, 7, 8)), split.clusters.shownWith(ada))
+            assertEquals(4, split.clusters.reviews.splitApart.size)
+            val group = split.clusters.clusterOf(id(5))!!
+
+            val add = PeopleReviewAction.AssignCluster(group, ada)
+            assertAdaIsWhole(split.did(add))
+            assertUndoRestores(split, add)
+
+            val named = split.did(PeopleReviewAction.NameCluster(group, eva, "Eva"))
+                .did(PeopleReviewAction.SetPersonHidden(eva, true))
+            val merge = PeopleReviewAction.MergePeople(eva, ada)
+            assertAdaIsWhole(named.did(merge))
+            assertUndoRestores(named, merge)
+
+            val first = PeopleReviewAction.ReassignFace(id(5), ada)
+            val one = split.did(first)
+            assertEquals("the other face stays out", ids(1..8), one.clusters.shownWith(ada))
+            assertEquals(setOf(ids(listOf(9))), one.clusters.groups())
+            assertUndoRestores(split, first)
+            val second = PeopleReviewAction.ReassignFace(id(9), ada)
+            assertAdaIsWhole(one.did(second))
+            assertUndoRestores(one, second)
+        }
+    }
+
+    @Test fun mergingAdaIntoTheNamedGroupKeepsTheFacesTheSplitLeftWithHer() {
+        val split = partOfAdaLeaves(7, 8).name(5, eva, "Eva")
+        val merge = PeopleReviewAction.MergePeople(ada, eva)
+        val after = split.did(merge)
+        assertEquals(ids(1..9), after.clusters.shownWith(eva))
+        assertEquals(mapOf(id(7) to eva, id(8) to eva), after.clusters.reviews.placed)
+        assertEquals(ids(1..9), publish(after.clusters).shownWith(eva))
+        assertUndoRestores(split, merge)
+    }
+
+    @Test fun addingOneGroupBackKeepsTheOtherOneApart() {
+        val before = namedSource()
+        val split = before.did(before.accept(SplitSubject.Named(ada),
+            listOf(listOf(1, 2, 3, 4, 7), listOf(5, 8), listOf(6, 9))))
+        val add = PeopleReviewAction.AssignCluster(split.clusters.clusterOf(id(5))!!, ada)
+        val after = split.did(add)
+        assertEquals(ids(listOf(1, 2, 3, 4, 5, 7, 8)), after.clusters.shownWith(ada))
+        assertApart(after.clusters.reviews, listOf(1, 2, 3, 4, 7), listOf(6, 9))
+        assertApart(after.clusters.reviews, listOf(5, 8), listOf(6, 9))
+        assertEquals(ids(listOf(6, 9)), after.clusters.reviews.rejectedPeople.map { it.observation }.toSet())
+        assertUndoRestores(split, add)
+        assertEquals("then the last one", ids(1..9), after.did(PeopleReviewAction.AssignCluster(
+            after.clusters.clusterOf(id(6))!!, ada)).clusters.shownWith(ada))
+    }
+
+    @Test fun anotherNotTheSamePersonAnswerIsNotTakenBack() {
+        // Before the split the owner said that 9 is not the same person as a face that stays.
+        fun answered(kept: Int): PeopleClusterReviewState {
+            val base = namedSource()
+            val clusters = FaceClusterer.update(base.clusters, reviews = base.clusters.reviews.copy(
+                cannotLink = setOf(FacePair.of(id(kept), id(9)))))
+            return base.copy(clusters = clusters)
+        }
+        for ((kept, examples) in listOf(7 to intArrayOf(7, 8), 8 to intArrayOf(1, 2))) {
+            val before = answered(kept)
+            val split = before.did(before.accept(SplitSubject.Named(ada),
+                listOf(listOf(1, 2, 3, 4, 6, 7, 8), listOf(5, 9))).shownBy(*examples))
+            assertFalse(FacePair.of(id(kept), id(9)) in split.clusters.reviews.splitApart)
+            val group = split.clusters.clusterOf(id(9))!!
+            // Accepting it would quietly take [kept] from Ada.
+            assertNull(reviewPeopleCluster(split, PeopleReviewAction.AssignCluster(group, ada)))
+            assertNull(reviewPeopleCluster(split, PeopleReviewAction.ReassignFace(id(9), ada)))
+            assertNull(reviewPeopleCluster(split.name(9, eva, "Eva"), PeopleReviewAction.MergePeople(eva, ada)))
+            assertEquals("5 is free to go back", ids(1..8),
+                split.did(PeopleReviewAction.ReassignFace(id(5), ada)).clusters.shownWith(ada))
+        }
+        // Taking faces out of a person without a split is such an answer too.
+        val out = namedSource().did(PeopleReviewAction.SplitPerson(ada, setOf(id(5))))
+        assertNull(reviewPeopleCluster(out, PeopleReviewAction.ReassignFace(id(5), ada)))
+    }
+
+    @Test fun addingAGroupBackToAnUnnamedSourceWorksOnceOneSideHasAName() {
+        val split = unsureSplit().name(1, eva, "Eva")
+        val add = PeopleReviewAction.AssignCluster(split.clusters.clusterOf(id(4))!!, eva)
+        val after = split.did(add)
+        assertEquals(ids(1..6), after.clusters.shownWith(eva))
+        assertEquals("nobody said a word about these", setOf(ids(7..8)), after.clusters.groups())
+        assertTrue(after.clusters.reviews.cannotLink.isEmpty())
+        assertUndoRestores(split, add)
     }
 
     @Test fun aSplitNamedPersonDoesNotTakeItsFacesBack() {

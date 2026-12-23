@@ -96,9 +96,12 @@ object FaceClusterer {
 
     /**
      * [approvedUnknownGroups] (SPLIT-2A, #233): unnamed groups a human approved
-     * in this review. Each becomes exactly one unknown cluster with exactly
-     * those faces, however alike the groups are, and this update unions no
-     * clusters on similarity. Their cannot-link facts keep them apart after it.
+     * in this review. Each becomes one unknown cluster of its own, however
+     * alike the groups are, and this update adds no face to it and unions no
+     * clusters on similarity. Only an older "same person" answer
+     * ([ClusterReviewFacts.sameUnknown]) can still join one with a cluster
+     * from outside the split, when what stood against that answer has gone to
+     * another group. Their cannot-link facts keep the groups apart after it.
      */
     fun update(
         state: FaceClusterState,
@@ -387,6 +390,8 @@ object FaceClusterer {
          * face's (#508: most clusters of a large library are singletons).
          */
         private var frames = arrayOfNulls<HashSet<Long>>(capacity)
+        /** [UNSURE_SIDE] and [GROUP_SIDE] of the members (SPLIT-2A, #233). */
+        private var sides = IntArray(capacity)
         /** Sum of a cluster with two or more faces; null for a singleton. */
         private var sums = arrayOfNulls<DoubleArray>(capacity)
         /** The face of a singleton cluster; null for a larger one. */
@@ -454,6 +459,7 @@ object FaceClusterer {
             val c = capacity * 2
             crowdSums = crowdSums.copyOf(c)
             frames = frames.copyOf(c)
+            sides = sides.copyOf(c)
             sums = sums.copyOf(c)
             single = single.copyOf(c)
             norms = norms.copyOf(c)
@@ -494,6 +500,7 @@ object FaceClusterer {
                 for (f in group) faces.getValue(f).frame.let { if (it != 0L) set.add(it) }
             }
             members[h] = group.toMutableList()
+            sides[h] = group.fold(0) { all, f -> all or side(f) }
             anchors[h] = group.minOf { it.localHex }
             dirtyKey[h] = null
             live[liveCount] = h
@@ -696,7 +703,7 @@ object FaceClusterer {
                 if (a < joinCut) continue
                 val sim = exactFace(unit, h, face.crowd)
                 if (sim < joinCutFor(h, policy)) continue
-                if (vetoes(face.observation, h)) continue
+                if (vetoes(face.observation, h) || heldApart(side(face.observation), sides[h])) continue
                 if (frameVeto && face.frame != 0L && hasFrame(h, face.frame)) continue
                 if (sim > bestSim || (sim == bestSim && anchorLess(h, best))) {
                     if (best >= 0) secondSim = maxOf(secondSim, bestSim)
@@ -716,6 +723,7 @@ object FaceClusterer {
             }
             nearScratch.clear()
             members[best]!!.add(face.observation)
+            sides[best] = sides[best] or side(face.observation)
             crowdSums[best] += face.crowd
             if (frameVeto) ownFrames(best).let { if (face.frame != 0L) it.add(face.frame) }
             val sum = ownSum(best)
@@ -830,6 +838,7 @@ object FaceClusterer {
             val moved = members[from]!!
             for (f in moved) handleOf[f] = into
             members[into]!!.addAll(moved)
+            sides[into] = sides[into] or sides[from]
             crowdSums[into] += crowdSums[from]
             if (frameVeto) {
                 val target = ownFrames(into)
@@ -869,7 +878,24 @@ object FaceClusterer {
         private fun vetoes(face: NativeFaceObservationId, h: Int): Boolean =
             cannotLink[face]?.any { handleOf[it] == h } == true
 
+        /**
+         * SPLIT-2A (#233): a face the owner was Unsure about, or one of a group
+         * a split made. [ClusterReviewFacts.unsure] ends with the answer that
+         * joins the two, so that answer is not held back here.
+         */
+        private fun side(face: NativeFaceObservationId): Int = when {
+            reviews.unsure.isEmpty() || face !in reviews.placed -> 0
+            face in reviews.unsure -> UNSURE_SIDE
+            reviews.placed[face] == null -> GROUP_SIDE
+            else -> 0
+        }
+
+        private fun heldApart(a: Int, b: Int): Boolean =
+            a and UNSURE_SIDE != 0 && b and GROUP_SIDE != 0 ||
+                a and GROUP_SIDE != 0 && b and UNSURE_SIDE != 0
+
         private fun clustersVeto(a: Int, b: Int): Boolean {
+            if (heldApart(sides[a], sides[b])) return true
             val small = if (members[a]!!.size <= members[b]!!.size) a else b
             val other = if (small == a) b else a
             if (frameVeto) {
@@ -976,6 +1002,8 @@ object FaceClusterer {
      * (under 1e-4 at the 1,024-d maximum), so 1e-3 is a wide safety margin.
      */
     private const val FILTER_SLACK = 1e-3f
+    private const val UNSURE_SIDE = 1
+    private const val GROUP_SIDE = 2
     private const val PAGE_SIZE = 256
 
     private fun addInto(sum: DoubleArray, unit: FloatArray) {
