@@ -3764,11 +3764,17 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
         val liveGrant = readGalleryMediaGrant(context)
         val returnAuthorized = viewerReturnGrantLive(liveGrant)
+        // #2301: a return that ends without its photo says why.
+        fun end(outcome: String) {
+            logViewerReturn(outcome, request, route, viewerReturnScope, returnAuthorized, visible,
+                publishedGallery.epoch, timelineDisplayed, timelineGridState.layoutInfo.totalItemsCount)
+            if (pendingViewerReturn === request) pendingViewerReturn = null
+        }
         if ((route == 0 && originalProportions) ||
             !viewerReturnMatchesCurrentRoute(
                 request, route, liveGrant, returnAuthorized, viewerReturnScope)
         ) {
-            pendingViewerReturn = null
+            end("other_place")
             return@LaunchedEffect
         }
         val index = withContext(Dispatchers.Default) {
@@ -3779,10 +3785,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
         if (index == null) {
             // No target or surviving neighbour: preserve the grid's prior position.
-            pendingViewerReturn = null
+            end("photo_gone")
             return@LaunchedEffect
         }
         val returnUri = visible[index].uri
+        var outcome = "not_ready"
         if (route == 0 && timelineEnabled) {
             // G's dated LazyGrid has additional full-span HEADER slots.
             // Resolve the photo's slot using G's exact pure index off-main;
@@ -3813,20 +3820,17 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             val slot = timeline.entryForMedia(index)
             // The mounted count is measured from the ACTUAL G grid; the
             // model's matching count alone is never a permission check.
-            val ready = withTimeoutOrNull(5000L) {
-                // After a republication a matching item count can belong to the
-                // previous timeline while the new one is still being mounted, so wait
-                // for the displayed plan of this list. On the same list (pinch, view
-                // switch) seek as soon as the count matches, inside the handover.
-                val republished = request.source !== visible
-                snapshotFlow {
-                    val displayed = timelineDisplayed
-                    val mounted = timelineGridState.layoutInfo.totalItemsCount
-                    (!republished || (displayed?.source === visible &&
-                        displayed.catalogueEpoch == publishedGallery.epoch)) &&
-                        mounted == timeline.slots.size && mounted > slot
-                }.first { it }
-            } != null
+            // After a republication a matching item count can belong to the
+            // previous timeline while the new one is still being mounted, so wait
+            // for the displayed plan of this list. On the same list (pinch, view
+            // switch) seek as soon as the count matches, inside the handover.
+            val republished = request.source !== visible
+            fun shown() = timelineDisplayed?.let {
+                it.source === visible && it.catalogueEpoch == publishedGallery.epoch } == true
+            val ready = awaitReturnGrid(shown = ::shown) {
+                val mounted = timelineGridState.layoutInfo.totalItemsCount
+                (!republished || shown()) && mounted == timeline.slots.size && mounted > slot
+            }
             // VIEW-R2 (#2241): a changed library opens on the photos that were on
             // screen; judge "off screen" once that position has been measured.
             if (ready && request.source !== visible) withFrameNanos { }
@@ -3841,8 +3845,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             ) {
                 // Keep the exact pre-open offset; only seek when the photo the
                 // user ended on is offscreen.
-                if (!timelineGridState.isItemOnScreen(slot)) timelineGridState.scrollToItem(slot)
-            }
+                outcome = if (timelineGridState.isItemOnScreen(slot)) "on_screen" else "scrolled"
+                if (outcome == "scrolled") timelineGridState.scrollToItem(slot)
+            } else if (ready) outcome = "not_admitted"
         } else {
             val destination = when (route) {
                 2 -> personGridState
@@ -3863,10 +3868,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 visible.getOrNull(index)?.uri == returnUri &&
                 destination.layoutInfo.totalItemsCount > index
             ) {
-                if (!destination.isItemOnScreen(index)) destination.scrollToItem(index)
-            }
+                outcome = if (destination.isItemOnScreen(index)) "on_screen" else "scrolled"
+                if (outcome == "scrolled") destination.scrollToItem(index)
+            } else if (ready) outcome = "not_admitted"
         }
-        if (pendingViewerReturn === request) pendingViewerReturn = null
+        end(outcome)
     }
 
     // Reset only when the CONTENT of a context intentionally changes, not on Back/tab switches.
@@ -5160,10 +5166,19 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 grants.hasAny && publishedGallery.showable(grants), viewerReturnScope,
                 publishedGallery.epoch)
     }
+    // Animations are off: cut. A seek already running under the viewer goes on after it closes.
+    // If the library has moved on since that seek was prepared (a heart, and Back in the same
+    // moment), the photo is looked up in the new list instead (#2301).
+    fun cutToGallery() {
+        val request = returnPreparation?.request
+        if (request == null || canKeepReturnAnchor()) closeViewer(keepReturnAnchor = true)
+        else closeViewerWithPlainReturn(request)
+    }
     // Await both the existing URI seek and the actual requested tile layout.
     // One overall deadline bounds missing tiles and slow projection/measurement.
     LaunchedEffect(preparation, returnAuthorized, returnCommitted, viewerExitShared) {
-        if (preparation == null) return@LaunchedEffect
+        // #2301: Back may have replaced the preparation since this was composed; its return stands.
+        if (preparation == null || returnPreparation !== preparation) return@LaunchedEffect
         if (!returnAuthorized || readGalleryMediaGrant(context) != grants ||
             vm.publishedInventory.value.epoch != preparation.request.accessEpoch) {
             pendingViewerReturn = null
@@ -5176,7 +5191,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         if (!returnCommitted) return@LaunchedEffect
         if (viewerExitShared) return@LaunchedEffect
         if (sharedPhotoAnimationDisabled(context)) {
-            closeViewer(keepReturnAnchor = canKeepReturnAnchor())
+            cutToGallery()
             return@LaunchedEffect
         }
         val target = awaitMeasuredViewerReturn(snapshotFlow {
@@ -5663,7 +5678,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     if (sharedPhotoAnimationDisabled(context)) {
                         // Cut synchronously; the existing URI seek effects may finish
                         // after the viewer is gone, with their own route/epoch checks.
-                        closeViewer(keepReturnAnchor = canKeepReturnAnchor())
+                        cutToGallery()
                     } else if (returnPreparation?.request?.uri == lastSettledViewerUri &&
                         returnPreparation != null) {
                         returnCommitted = true
