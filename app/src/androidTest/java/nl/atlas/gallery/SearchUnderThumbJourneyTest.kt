@@ -19,6 +19,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.KeyboardRule
 import nl.atlas.gallery.testkit.TestKeyboard
@@ -315,6 +317,24 @@ private fun openBar(compose: ComposeTestRule) {
     compose.awaitKeyboardShown()
     assertTrue("keyboard up with the bar", compose.keyboardInsetPx() > 0)
     compose.assertAboveKeyboard(hasTestTag("atlas-scoped-search-field"))
+    compose.assertSlabOnKeyboard()
+}
+
+/** The slab rests right above the keyboard: the system did not push the window up as well. */
+private fun ComposeTestRule.assertSlabOnKeyboard() {
+    var windowTop = 0
+    var keyboardTop = 0
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+        val decor = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+            .single { it is MainActivity }.window.decorView
+        windowTop = IntArray(2).also(decor::getLocationInWindow)[1]
+        keyboardTop = decor.height
+    }
+    keyboardTop -= keyboardInsetPx()
+    val slab = onNodeWithTag("atlas-nav-pill").fetchSemanticsNode().boundsInRoot
+    val margin = with(density) { 24.dp.toPx() }
+    assertEquals("the window was pushed up", 0, windowTop)
+    assertTrue("slab $slab, keyboard from $keyboardTop", slab.bottom in (keyboardTop - margin)..keyboardTop.toFloat())
 }
 
 private const val FIXTURES = 12
