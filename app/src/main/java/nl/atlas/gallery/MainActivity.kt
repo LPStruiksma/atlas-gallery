@@ -856,8 +856,8 @@ class MainActivity : ComponentActivity() {
                     return@setContent
                 }
                 val galleryVm: GalleryViewModel = viewModel()
-                val imageScope by decodedImageFence.generation.collectAsState()
-            CompositionLocalProvider(LocalGalleryPublicationEpoch provides imageScope,
+                val inventory by galleryVm.publishedInventory.collectAsIdentityState()
+            CompositionLocalProvider(LocalGalleryPublicationEpoch provides inventory.epoch,
                 LocalUserEdits provides (application as AtlasApplication).userEdits) {
                 val dark = isSystemInDarkTheme()
                 AtlasSystemBarIcons(dark)
