@@ -5,9 +5,12 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Scaffold
@@ -26,9 +29,11 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -49,9 +54,11 @@ import nl.atlas.gallery.featurealbums.AlbumMediaFilter
 import nl.atlas.gallery.featurealbums.AlbumSort
 import nl.atlas.gallery.featurealbums.AlbumSummary
 import nl.atlas.gallery.featurealbums.AtlasAlbumsScreen
+import nl.atlas.gallery.featurealbums.HiddenMediaScreen
 import nl.atlas.gallery.featuredesign.AtlasCollectionsSection
 import nl.atlas.gallery.featuredesign.AtlasCollectionsSections
 import nl.atlas.gallery.featuredesign.AtlasDestination
+import nl.atlas.gallery.featuredesign.AtlasFoldWhenScrolled
 import nl.atlas.gallery.featuredesign.AtlasGalleryNavigation
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.featuredesign.AtlasResultClearance
@@ -61,7 +68,9 @@ import nl.atlas.gallery.featuredesign.CollectionLandingMember
 import nl.atlas.gallery.featuredesign.CollectionLoad
 import nl.atlas.gallery.featuredesign.CollectionsLanding
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
+import nl.atlas.gallery.featuredesign.LocalAtlasHeaderCollapsed
 import nl.atlas.gallery.featuredesign.LocalAtlasResultClearance
+import nl.atlas.gallery.featuredesign.aboveResultCards
 import nl.atlas.gallery.featuredesign.holdsResultRoom
 import nl.atlas.gallery.featuredesign.rememberAtlasResultClearance
 import nl.atlas.gallery.featuredesign.reportsResultCards
@@ -206,7 +215,7 @@ class ResultCardClearanceJvmTest {
 
     /** MainActivity's Scaffold: People is padded above the bar, the other pages draw under it. */
     @Composable
-    private fun App() {
+    private fun App(content: @Composable (Modifier) -> Unit = { PageContent(it) }) {
         val clearance = rememberAtlasResultClearance()
         Scaffold(
             snackbarHost = {
@@ -227,7 +236,7 @@ class ResultCardClearanceJvmTest {
             ) {
                 Column(Modifier.fillMaxSize().holdsResultRoom(clearance)
                     .padding(top = insets.calculateTopPadding(), bottom = if (under) 0.dp else bottom)) {
-                    PageContent(Modifier.weight(1f))
+                    content(Modifier.weight(1f))
                 }
             }
         }
@@ -237,13 +246,15 @@ class ResultCardClearanceJvmTest {
         page = first
         fontScale = scale
         dark = inDark
-        compose.setContent {
-            val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
-                AtlasGalleryTheme(dark = dark) { key(page, fontScale, dark, room) { App() } }
-            }
-        }
+        mount { key(page, fontScale, dark, room) { App() } }
         awaitPage()
+    }
+
+    private fun mount(content: @Composable () -> Unit) = compose.setContent {
+        val density = LocalDensity.current
+        CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+            AtlasGalleryTheme(dark = dark, content = content)
+        }
     }
 
     /** The S24+ emulator's bars; Robolectric has none of its own. */
@@ -259,15 +270,20 @@ class ResultCardClearanceJvmTest {
         compose.waitForIdle()
     }
 
-    private fun awaitPage() {
-        // Pictures plans its rows off the main thread first.
+    private fun awaitPage(list: String = page.list) {
+        awaitList(list)
+        insets(keyboardPx = 0) // last: a rebuilt page asks Robolectric for its own, empty ones
+        awaitList(list) // the bars change the page's size, and Pictures plans its rows once more
+        assertTrue("the bars are in play", bounds("atlas-nav-pill").bottom <= rootHeight() - NAVIGATION_BAR_PX)
+    }
+
+    /** Pictures plans its rows off the main thread and shows no list until it has them. */
+    private fun awaitList(list: String) {
         compose.waitUntil(20_000L) {
             compose.mainClock.advanceTimeBy(100L)
-            compose.onAllNodesWithTag(page.list).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithTag(list).fetchSemanticsNodes().isNotEmpty()
         }
         compose.waitForIdle()
-        insets(keyboardPx = 0) // last: a rebuilt page asks Robolectric for its own, empty ones
-        assertTrue("the bars are in play", bounds("atlas-nav-pill").bottom <= rootHeight() - NAVIGATION_BAR_PX)
     }
 
     private fun rootHeight() = compose.onRoot().fetchSemanticsNode().size.height
@@ -285,14 +301,14 @@ class ResultCardClearanceJvmTest {
         .config[SemanticsProperties.VerticalScrollAxisRange]) { value() >= maxValue() }
 
     /** Drags with a finger that starts above the card and rests before it lifts, so nothing flings. */
-    private fun dragUp() {
-        val list = bounds(page.list)
+    private fun dragUp(listTag: String = page.list) {
+        val list = bounds(listTag)
         val limit = compose.onAllNodesWithTag(CARD).fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.top
             ?: bounds("atlas-nav-pill").top
         val from = minOf(limit, list.bottom) - 40f
         // Whole pixels, as Compose takes a rounded half pixel for a move of the album covers.
         val step = floor((from - list.top - 60f) / 6f)
-        compose.onNodeWithTag(page.list).performTouchInput {
+        compose.onNodeWithTag(listTag).performTouchInput {
             down(Offset(width * .4f, from - list.top))
             repeat(6) { moveBy(Offset(0f, -step)) }
             moveBy(Offset.Zero, delayMillis = 120L)
@@ -487,6 +503,112 @@ class ResultCardClearanceJvmTest {
             assertEquals("$on: settles once the finger lifts", rest, bounds(tag(119)).bottom, 1f)
         }
     }
+
+    /** The room below the last row is not more photos: the fast-scroll handle stays at the bottom. */
+    @Test fun theMonthHandleStaysAtTheEndWhenACardComes() {
+        fun handle() = compose.onNodeWithTag("atlas-timeline-date-scrub", useUnmergedTree = true)
+            .fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
+        for (on in listOf(Page.PICTURES_TIMELINE, Page.PICTURES_DAYS)) {
+            if (on == Page.PICTURES_TIMELINE) show(on) else {
+                compose.runOnIdle { page = on }
+                awaitPage()
+            }
+            dragToEnd()
+            assertEquals("$on: at the end", 1f, handle(), 0f)
+            copied()
+            cards().assertCountEquals(1)
+            assertEquals("$on: a card came", 1f, handle(), 0f)
+            dragToEnd()
+            assertEquals("$on: scrolled above the card", 1f, handle(), 0f)
+            dismiss()
+            compose.waitForIdle()
+            assertEquals("$on: the card went", 1f, handle(), 0f)
+            repeat(3) {
+                compose.onNodeWithTag(on.list).performTouchInput {
+                    down(Offset(width * .4f, height * .3f))
+                    repeat(6) { moveBy(Offset(0f, 150f)) }
+                    moveBy(Offset.Zero, delayMillis = 120L)
+                    up()
+                }
+            }
+            copied()
+            assertTrue("$on: away from the end it still tells the place", handle() < 1f)
+            dismiss()
+            compose.waitForIdle()
+        }
+    }
+
+    /** A headline that folded because its rows then all fit does not open again over a card's room. */
+    @Test fun aFoldedHeadlineStaysFoldedWhileACardIsUp() {
+        lateinit var clearance: AtlasResultClearance
+        lateinit var state: LazyListState
+        compose.setContent {
+            clearance = rememberAtlasResultClearance()
+            state = rememberLazyListState()
+            CompositionLocalProvider(LocalAtlasResultClearance provides clearance) {
+                Column(Modifier.size(300.dp, 600.dp)) {
+                    AtlasFoldWhenScrolled(state) {
+                        Box(Modifier.testTag("headline")
+                            .size(300.dp, if (LocalAtlasHeaderCollapsed.current) 56.dp else 200.dp))
+                    }
+                    LazyColumn(Modifier.weight(1f), state, PaddingValues(0.dp).aboveResultCards()) {
+                        items(5) { Box(Modifier.size(300.dp, 100.dp)) }
+                    }
+                }
+            }
+        }
+        fun headline() = bounds("headline").height
+        val open = headline()
+        compose.runOnIdle { state.dispatchRawDelta(40f) }
+        compose.waitForIdle()
+        val folded = headline()
+        assertTrue("folds: $open $folded", folded < open)
+        compose.runOnIdle { clearance.report(slotPx = 300, gapPx = 20) }
+        compose.waitForIdle()
+        assertTrue("the room can be scrolled into", state.canScrollForward)
+        assertEquals("a card is up", folded, headline(), 0f)
+        compose.runOnIdle { clearance.report(slotPx = 0, gapPx = 20) }
+        compose.waitForIdle()
+        assertEquals("the card is gone", folded, headline(), 0f)
+    }
+
+    private fun hiddenPageStaysFree(scale: Float) {
+        val list = "atlas-hidden-grid"
+        fontScale = scale
+        mount {
+            App {
+                HiddenMediaScreen(photos.take(30), onOpen = { opened = it.id }, onUnhide = { _, _ -> opened = "unhide" },
+                    onClose = {}, modifier = it) { photo, m -> Still(photo, m) }
+            }
+        }
+        awaitPage(list)
+        fun lowest() = compose.onAllNodesWithTag("atlas-hidden-tile").fetchSemanticsNodes().maxOf { it.boundsInRoot.bottom }
+        repeat(12) { dragUp(list) }
+        val pill = bounds("atlas-nav-pill")
+        assertTrue("last photo ${lowest()} under the bar $pill", lowest() <= pill.top)
+        copied()
+        repeat(2) { dragUp(list) }
+        assertTrue("last photo ${lowest()} under card ${bounds(CARD)}", lowest() <= bounds(CARD).top)
+        capture("result-card-2200-hidden-light${(scale * 100).toInt()}")
+        val tiles = compose.onAllNodesWithTag("atlas-hidden-tile")
+        val last = tiles.fetchSemanticsNodes().let { all -> all.indexOf(all.maxBy { it.boundsInRoot.bottom }) }
+        tiles[last].performClick()
+        compose.runOnIdle { assertTrue("opened $opened", opened is Long) }
+        tiles[0].performTouchInput { longClick() }
+        compose.waitForIdle()
+        assertTrue("Unhide under the card", bounds("atlas-hidden-unhide").bottom <= bounds(CARD).top)
+        dismiss()
+        compose.waitForIdle()
+        assertTrue("Unhide ${bounds("atlas-hidden-unhide")} under the bar $pill",
+            bounds("atlas-hidden-unhide").bottom <= pill.top)
+        capture("result-card-2200-hidden-selecting-light${(scale * 100).toInt()}")
+        compose.onNodeWithTag("atlas-hidden-unhide").performClick()
+        compose.runOnIdle { assertEquals("unhide", opened) }
+    }
+
+    /** Hidden draws under the bar too: its last photos and its Unhide row were covered by it. */
+    @Test fun hiddenPageStaysFreeAt100() = hiddenPageStaysFree(1f)
+    @Test fun hiddenPageStaysFreeAt200() = hiddenPageStaysFree(2f)
 
     /** The keyboard covers the bar and the card alike; it must not add room of its own. */
     @Test fun theKeyboardAddsNoRoom() {

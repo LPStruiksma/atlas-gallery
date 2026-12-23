@@ -25,6 +25,13 @@ test('Collections, Albums, People and the three Pictures grids keep the room bel
   }
 });
 
+test('Hidden keeps its last photos and its Unhide row above the bar and a card', () => {
+  const hidden = read(`${app}featurealbums/HiddenMediaScreen.kt`);
+  assert.match(hidden, /val overBar = PaddingValues\(bottom = 8\.dp \+ LocalAtlasBottomChrome\.current\)\.aboveResultCards\(\)/);
+  assert.match(hidden, /contentPadding = if \(selecting\) PaddingValues\(bottom = 8\.dp\) else overBar/);
+  assert.match(hidden, /Row\(Modifier\.fillMaxWidth\(\)\.padding\(overBar\)/);
+});
+
 test('the emulator journey saves exactly the pictures its manifest declares', () => {
   const journey = read('app/src/androidTest/java/nl/atlas/gallery/ResultCardClearanceJourneyTest.kt');
   const declared = read('scripts/ui-evidence.d/2200-result-card-clearance.txt')

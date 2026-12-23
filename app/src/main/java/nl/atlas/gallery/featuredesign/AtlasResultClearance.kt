@@ -2,6 +2,8 @@ package nl.atlas.gallery.featuredesign
 
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -129,4 +131,27 @@ private data class AboveResultCards(
 ) : PaddingValues by base {
     override fun calculateBottomPadding(): Dp =
         base.calculateBottomPadding() + with(density) { clearance.heightPx.toDp() }
+}
+
+/**
+ * True when the grid shows the end of its own rows. The room for a result card below them does
+ * not count, so a fast-scroll handle resting at the bottom does not jump up when a card comes.
+ */
+fun LazyGridState.atOwnEnd(clearance: AtlasResultClearance): Boolean {
+    if (!canScrollForward) return true
+    if (clearance.heightPx == 0) return false
+    val info = layoutInfo
+    val last = info.visibleItemsInfo.lastOrNull() ?: return false
+    return last.index == info.totalItemsCount - 1 && last.offset.y + last.size.height <=
+        info.viewportEndOffset - info.afterContentPadding + clearance.heightPx + 1
+}
+
+/** [LazyGridState.atOwnEnd] for a list. */
+fun LazyListState.atOwnEnd(clearance: AtlasResultClearance): Boolean {
+    if (!canScrollForward) return true
+    if (clearance.heightPx == 0) return false
+    val info = layoutInfo
+    val last = info.visibleItemsInfo.lastOrNull() ?: return false
+    return last.index == info.totalItemsCount - 1 && last.offset + last.size <=
+        info.viewportEndOffset - info.afterContentPadding + clearance.heightPx + 1
 }

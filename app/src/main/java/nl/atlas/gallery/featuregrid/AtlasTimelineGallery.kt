@@ -1,7 +1,9 @@
 package nl.atlas.gallery.featuregrid
 
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
+import nl.atlas.gallery.featuredesign.LocalAtlasResultClearance
 import nl.atlas.gallery.featuredesign.aboveResultCards
+import nl.atlas.gallery.featuredesign.atOwnEnd
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import androidx.compose.runtime.CompositionLocalProvider
 import nl.atlas.gallery.featuredesign.scrolledFromTop
@@ -1360,9 +1362,10 @@ private fun TimelineFastScrollLayer(
 ) {
     val timelineForCurrent by rememberUpdatedState(timelineFor)
     val timeline by remember { derivedStateOf { timelineForCurrent(gridState.layoutInfo) } }
-    val currentFraction by remember {
+    val clearance = LocalAtlasResultClearance.current
+    val currentFraction by remember(clearance) {
         derivedStateOf {
-            timeline?.thumbFraction(gridState.firstVisibleItemIndex, !gridState.canScrollForward) ?: 0f
+            timeline?.thumbFraction(gridState.firstVisibleItemIndex, gridState.atOwnEnd(clearance)) ?: 0f
         }
     }
     val scrolling by remember { derivedStateOf { gridState.isScrollInProgress } }

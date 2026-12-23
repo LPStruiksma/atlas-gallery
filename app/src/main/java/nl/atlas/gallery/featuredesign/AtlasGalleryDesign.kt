@@ -654,9 +654,12 @@ fun AtlasFoldWhenScrolled(listState: LazyListState?, header: @Composable () -> U
     // again and every swipe would flip it (Codex on #2082). So a folded
     // headline stays folded while the list is at its top with nothing more
     // below, and opens again once the list can scroll and is back at the top.
+    // #2200: the room for a result card counts as "nothing more": it goes away
+    // by itself, and the headline would then have opened over the last rows.
+    val clearance = LocalAtlasResultClearance.current
     var folded by remember(listState) { mutableStateOf(false) }
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.scrolledFromTop() to listState.canScrollForward }
+    LaunchedEffect(listState, clearance) {
+        snapshotFlow { listState.scrolledFromTop() to (listState.canScrollForward && clearance.heightPx == 0) }
             .collect { (scrolled, more) -> folded = scrolled || (folded && !more) }
     }
     CompositionLocalProvider(LocalAtlasHeaderCollapsed provides folded, content = header)

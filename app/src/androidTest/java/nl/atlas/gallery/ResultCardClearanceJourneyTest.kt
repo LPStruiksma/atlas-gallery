@@ -101,6 +101,7 @@ abstract class ResultCardClearanceJourney(dark: Boolean, fontScale: Float) {
         assertTrue(card.bottom <= compose.boundsOf("atlas-nav-pill").top)
         compose.swipeToEnd("atlas-album-grid")
         compose.assertClearOfTheCard("atlas-albums-trash-row", "result-card-2200-$look-albums.png")
+        compose.assertCardIsUp()
         compose.tap(hasTestTag("atlas-albums-trash-row")) { compose.exists(hasTestTag("atlas-trash")) }
         back()
         compose.awaitThat("Albums again") { compose.exists(hasTestTag("atlas-album-grid")) }
@@ -110,6 +111,7 @@ abstract class ResultCardClearanceJourney(dark: Boolean, fontScale: Float) {
         compose.tap(hasTestTag("atlas-nav-albums")) { compose.exists(hasTestTag("atlas-collections-landing")) }
         compose.swipeToEnd("atlas-collections-list")
         compose.assertClearOfTheCard("atlas-collections-trash-row", "result-card-2200-$look-collections.png")
+        compose.assertCardIsUp()
         compose.tap(hasTestTag("atlas-collections-trash-row")) { compose.exists(hasTestTag("atlas-trash")) }
         back()
 
@@ -121,6 +123,7 @@ abstract class ResultCardClearanceJourney(dark: Boolean, fontScale: Float) {
         compose.swipeToEnd("atlas-timeline-grid")
         val oldest = compose.lastTile()
         compose.assertClearOfTheCard(oldest, "result-card-2200-$look-pictures.png")
+        compose.assertCardIsUp()
         compose.tap(hasTestTag(oldest)) { compose.exists(hasTestTag("atlas-viewer")) }
     }
 
@@ -130,6 +133,8 @@ abstract class ResultCardClearanceJourney(dark: Boolean, fontScale: Float) {
     private fun back() = compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
 
     private fun deleteEmptyFolder(name: String) {
+        // The previous result says "Folder deleted" too, and covers the lowest rows while it is up.
+        compose.awaitThat("the previous result to leave", 60_000L) { !compose.exists(hasTestTag(CARD)) }
         compose.openAlbumsSection()
         val folder = hasTestTag("atlas-album-card") and hasText(name, substring = true)
         compose.awaitThat("folder card $name", 60_000L) {
@@ -289,6 +294,7 @@ class ResultCardClearancePeopleJourneyTest {
             compose.swipeToEnd("atlas-people-home")
             compose.assertClearOfTheCard("atlas-people-profile-12",
                 "result-card-2200-${if (inDark) "dark200" else "light"}-people.png")
+            compose.assertCardIsUp()
             compose.tap(hasTestTag("atlas-people-profile-12")) { opened == 12L }
         }
     }
@@ -321,6 +327,10 @@ private fun ComposeTestRule.assertClearOfTheCard(row: String, shot: String) {
     assertTrue("$row $last lies under the card $card", last.bottom <= card.top)
     saveUiEvidence(shot)
 }
+
+/** Just before a tap, so a card that already left cannot pass for one the tap got around. */
+private fun ComposeTestRule.assertCardIsUp() =
+    assertTrue("the result left before the tap", exists(hasTestTag(CARD)))
 
 /** The oldest photo: the lowest tile, and the last one in its row. */
 private fun ComposeTestRule.lastTile(): String =

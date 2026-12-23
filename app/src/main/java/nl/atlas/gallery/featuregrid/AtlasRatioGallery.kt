@@ -1,7 +1,9 @@
 package nl.atlas.gallery.featuregrid
 
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
+import nl.atlas.gallery.featuredesign.LocalAtlasResultClearance
 import nl.atlas.gallery.featuredesign.aboveResultCards
+import nl.atlas.gallery.featuredesign.atOwnEnd
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -942,9 +944,10 @@ private fun DayRowsFastScroll(
     alwaysShown: Boolean
 ) {
     val rowCount = layout.rows.size
-    val current by remember(layout) {
+    val clearance = LocalAtlasResultClearance.current
+    val current by remember(layout, clearance) {
         derivedStateOf {
-            dayRowsThumbFraction(state.firstVisibleItemIndex, rowCount, !state.canScrollForward)
+            dayRowsThumbFraction(state.firstVisibleItemIndex, rowCount, state.atOwnEnd(clearance))
         }
     }
     val scrolling by remember { derivedStateOf { state.isScrollInProgress } }
