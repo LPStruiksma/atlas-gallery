@@ -2,6 +2,7 @@ package nl.atlas.gallery
 
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -40,6 +41,28 @@ class SortCoverageStaticTest {
     // The shared title's order line, and the one tab it is shown on.
     private val sharedOrderLine = Regex("""\borderLine\s*=\s*if \(photosControls\b""")
     private val sharedOrderTab = Regex("""\bval photosControls = [^\n]*?\btab == (\d)""")
+
+    // A screen that shows its order line only when its host passes this argument, because the
+    // viewer must then page in the grid's order. A call that leaves it out has no order line.
+    private val fromHost = mapOf("HiddenMediaScreen" to "onOpenIn")
+
+    /** The screens of [fromHost] that a call in [source] leaves without their order line. */
+    private fun leftOff(source: String): Set<String> {
+        val code = noise.replace(source, " ")
+        return fromHost.filter { (screen, argument) ->
+            calls(code, screen).any { !Regex("""\b$argument\s*=\s*\{""").containsMatchIn(it) }
+        }.keys.mapTo(sortedSetOf()) { "$it.kt:$it" }
+    }
+
+    /** The arguments of each call of [screen] in [code], its declaration left out. */
+    private fun calls(code: String, screen: String): List<String> =
+        Regex("""(?<!\bfun )\b$screen\s*\(""").findAll(code).map { call ->
+            var depth = 1
+            code.substring(call.range.last + 1).takeWhile { char ->
+                if (char == '(') depth++ else if (char == ')') depth--
+                depth > 0
+            }
+        }.toList()
 
     /** Splits [body] into its routes and the code around them. */
     private fun routes(body: String): Pair<List<Triple<String, String, String>>, String> {
@@ -101,7 +124,7 @@ class SortCoverageStaticTest {
     fun everyOverviewHasAnOrderLineOrAnOpenIssue() {
         val root = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }
         val uncovered = root.walkTopDown().filter { it.extension == "kt" }
-            .flatMap { missing(it.name, it.readText()) }.toSortedSet()
+            .flatMap { file -> file.readText().let { missing(file.name, it) + leftOff(it) } }.toSortedSet()
 
         // Verified open on GitHub for SORT-1C. Keep JVM tests offline and shrink this
         // set as the parent (#177) lands.
@@ -162,6 +185,37 @@ class SortCoverageStaticTest {
         assertEquals(emptySet<String>(), missing(person.name, person.readText()))
         val without = person.readText().replace("PhotosOrderLine(", "Removed(")
         assertEquals(setOf("PersonPageScreen.kt:PersonPageScreen"), missing(person.name, without))
+    }
+
+    /** #177: Hidden has an order line in its file, but only a host that passes onOpenIn shows it. */
+    @Test
+    fun aHostThatLeavesHiddensOrderLineOffIsReported() {
+        val root = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }
+        val host = root.walkTopDown().single { it.name == "MainActivity.kt" }.readText()
+        assertEquals("Hidden is opened from one place", 1, calls(noise.replace(host, " "), "HiddenMediaScreen").size)
+        assertEquals(emptySet<String>(), leftOff(host))
+        // The viewer gets the list as the grid shows it, and still knows it is Hidden's.
+        val hook = "onOpenIn = { shown, record -> openViewer(shown, record.uri, hiddenMode = true) },"
+        assertTrue(hook, hook in host)
+        assertEquals(setOf("HiddenMediaScreen.kt:HiddenMediaScreen"), leftOff(host.replace(hook, "")))
+        assertEquals(setOf("HiddenMediaScreen.kt:HiddenMediaScreen"), leftOff(host.replace(hook, "onOpenIn = null,")))
+        assertEquals(setOf("HiddenMediaScreen.kt:HiddenMediaScreen"), leftOff(host.replace(hook, "// $hook")))
+    }
+
+    /**
+     * #177: a tap in the results asks on the main thread whether the whole list is still results.
+     * Every photo against every photo froze that tap (5,000 results: 25 million addresses built).
+     */
+    @Test
+    fun theHostLooksEveryResultUpOnceWhenAPhotoOpens() {
+        val root = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }
+        val host = noise.replace(root.walkTopDown().single { it.name == "MainActivity.kt" }.readText(), " ")
+        val scan = Regex("""\brecords\s*\.\s*(any|none|all|first|find|count)""")
+        for (route in listOf("FindSimilarRoute", "FaceSearchRoute")) {
+            val call = calls(host, route).single()
+            assertTrue("$route asks the results once per photo", "current.holds(items)" in call)
+            assertFalse("$route compares every photo with every photo", scan.containsMatchIn(call))
+        }
     }
 
     @Test

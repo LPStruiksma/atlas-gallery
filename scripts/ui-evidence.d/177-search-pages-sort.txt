@@ -1,0 +1,10 @@
+# SORT-1S (#177): a folder in an order of its own, a search inside it, and the whole-library search on
+# Relevance and by name (SearchPagesSortJourneyTest, real MainActivity). S24+ 1080x2340, light and dark at 200% font.
+sort-177-album-name-light
+sort-177-album-search-light
+sort-177-search-relevance-light
+sort-177-search-name-light
+sort-177-album-name-dark-font200
+sort-177-album-search-dark-font200
+sort-177-search-relevance-dark-font200
+sort-177-search-name-dark-font200

@@ -48,6 +48,8 @@ internal data class CollectionLandingMember(
  * shows as soon as the last finger lifts.
  */
 private data class LandingFrame(
+    val favourites: CollectionLandingMember?,
+    val favouritesState: CollectionSourceState,
     val members: List<CollectionLandingMember>,
     val access: CollectionAccess,
     val load: CollectionLoad,
@@ -81,9 +83,12 @@ internal fun CollectionsLanding(
     onRequestAccess: (() -> Unit)? = null,
     albumsState: CollectionSourceState = CollectionSourceState.READY,
     peopleState: CollectionSourceState = CollectionSourceState.READY,
+    /** FAV-1 (#1189): the first row, always; null when there are no favourites. */
+    favourites: CollectionLandingMember? = null,
+    favouritesState: CollectionSourceState = CollectionSourceState.READY,
     preview: @Composable (MediaRecord, Modifier) -> Unit
 ) {
-    val live = LandingFrame(members, access, load, albumsState, peopleState)
+    val live = LandingFrame(favourites, favouritesState, members, access, load, albumsState, peopleState)
     val latest by rememberUpdatedState(live)
     var held by remember { mutableStateOf<LandingFrame?>(null) }
     val frame = held ?: live
@@ -142,6 +147,7 @@ internal fun CollectionsLanding(
                             modifier = Modifier.padding(vertical = 12.dp))
                     }
                 }
+                favouritesRow(frame.favourites, frame.favouritesState, onRetry, preview)
                 when (frame.load) {
                     CollectionLoad.LOADING -> {
                         item {
@@ -162,7 +168,7 @@ internal fun CollectionsLanding(
                     CollectionLoad.READY -> {
                         val settled = frame.albumsState == CollectionSourceState.READY &&
                             frame.peopleState == CollectionSourceState.READY
-                        if (frame.members.isEmpty() && settled) item {
+                        if (frame.members.isEmpty() && frame.favourites == null && settled) item {
                             Text("No named collections available",
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.padding(vertical = 12.dp))
@@ -250,22 +256,27 @@ private fun LazyListScope.sourceLines(
         val noun = if (source == "albums") "Albums" else "People"
         item(key = "collections-source-$source") {
             if (state == CollectionSourceState.FAILED) {
-                Row(Modifier.fillMaxWidth().testTag("atlas-collections-source-failed-$source"),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text("$noun could not load",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f))
-                    TextButton(onClick = onRetry,
-                        modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget)) {
-                        Text("Retry")
-                    }
-                }
+                CollectionsSourceFailed(source, noun, onRetry)
             } else {
                 Text("Loading ${noun.lowercase()}…",
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(vertical = 12.dp)
                         .testTag("atlas-collections-source-loading-$source"))
             }
+        }
+    }
+}
+
+@Composable
+internal fun CollectionsSourceFailed(source: String, noun: String, onRetry: () -> Unit) {
+    Row(Modifier.fillMaxWidth().testTag("atlas-collections-source-failed-$source"),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text("$noun could not load",
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f))
+        TextButton(onClick = onRetry,
+            modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget)) {
+            Text("Retry")
         }
     }
 }

@@ -286,6 +286,9 @@ fun livingRuleFromSearch(
     if (facets.text.isNotBlank() || facets.confirmedPersonIds.isNotEmpty() ||
         facets.anyConfirmedPersonIds.isNotEmpty() || facets.anyNativePersonKeys.isNotEmpty() ||
         facets.onlyTheseIndexedFaces || facets.groupIds.isNotEmpty() || facets.categoryIds.isNotEmpty()) return null
+    // FAV-1 (#1189): a rule holds one category, so Favourites plus Screenshots can't be one.
+    if (facets.favouritesOnly && facets.quickFacet != null &&
+        facets.quickFacet != SearchQuickFacet.FAVOURITES) return null
     val picked = facets.nativePersonKeys.sorted().map { LivingRulePerson(it, nameOf(it).orEmpty()) }
     val either = facets.peopleMode == SearchPeopleMode.EITHER && picked.size >= 2
     // "Daan's page, then Mila or Bo" is Daan AND (Mila OR Bo): one rule can't say that.
@@ -299,7 +302,7 @@ fun livingRuleFromSearch(
         peopleMode = if (either) SearchPeopleMode.EITHER else SearchPeopleMode.TOGETHER,
         dateWindow = facets.dateWindow,
         folders = folders.distinct(),
-        category = facets.quickFacet,
+        category = if (facets.favouritesOnly) SearchQuickFacet.FAVOURITES else facets.quickFacet,
         mediaKind = facets.kind
     )
     return rule.takeIf { it.hasCondition }
