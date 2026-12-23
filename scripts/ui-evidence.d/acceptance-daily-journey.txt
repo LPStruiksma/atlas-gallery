@@ -3,3 +3,4 @@
 acceptance-daily-grid
 acceptance-daily-story-close
 # J-M1 (#2178) writes acceptance-m1-journey.jsonl and logs ATLAS_DIAG results without required renders.
+# J-M2 (#2283) and J-M3 (#2284) write acceptance-m2-journey.jsonl and acceptance-m3-journey.jsonl in the same way, also without required renders.

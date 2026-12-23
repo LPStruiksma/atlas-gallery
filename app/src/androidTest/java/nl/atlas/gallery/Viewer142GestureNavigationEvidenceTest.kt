@@ -347,7 +347,7 @@ class Viewer142GestureNavigationEvidenceTest {
             "atlas-viewer-bottom-chrome", "atlas-filmstrip", "atlas-thumbnail-0",
             "atlas-thumbnail-1", "atlas-thumbnail-2", "atlas-thumbnail-3",
             "atlas-viewer-favourite", "atlas-edit-photo", "atlas-share-media",
-            "atlas-viewer-trash", "atlas-video-controls", "atlas-video-play-pause",
+            "atlas-viewer-trash", "atlas-viewer-action-slab", "atlas-video-controls", "atlas-video-play-pause",
             "atlas-video-frame-strip", "atlas-video-save-frame", "atlas-photo-surface", "atlas-video-surface"
         )
 

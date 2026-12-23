@@ -22,9 +22,31 @@ test('tap-to-hide also toggles system bars, leaving video controls inside safe a
   assert.match(viewer, /ViewerSystemBars\(visible = chromeVisible\)/);
   assert.match(viewer, /if \(visible\) controller\.show\(WindowInsetsCompat\.Type\.systemBars\(\)\)/);
   assert.match(viewer, /else controller\.hide\(WindowInsetsCompat\.Type\.systemBars\(\)\)/);
-  // A tap toggles the chrome; while swipe-up Details is shown the same tap closes Details first.
-  assert.match(viewer, /onToggleChrome = \{\s*if \(detailsShownMedia != null\) settleDetails\(false\)\s*else chromeVisible = !chromeVisible\s*\}/);
+  // A tap toggles the chrome in both states; the details sheet is a state of the viewer and stays.
+  assert.equal((viewer.match(/onToggleChrome = \{ chromeVisible = !chromeVisible \}/g) || []).length, 2);
   assert.match(viewer, /AnimatedVisibility\(chromeVisible && playbackFailure == null && !retrying,\s*modifier = Modifier\.align\(Alignment\.BottomCenter\)\s*\.windowInsetsPadding\(WindowInsets\.safeDrawing\.only\(\s*WindowInsetsSides\.Bottom \+ WindowInsetsSides\.Horizontal\)/);
   // The compact failure/retry overlay stays inset-safe even with normal chrome hidden.
   assert.match(viewer, /if \(playbackFailure != null \|\| retrying\) \{\s*AtlasGalleryTheme\(dark = true\) \{\s*val panel = Modifier\.align\(Alignment\.BottomCenter\)\s*\.windowInsetsPadding\(WindowInsets\.safeDrawing\.only\(\s*WindowInsetsSides\.Bottom \+ WindowInsetsSides\.Horizontal\)/);
+});
+
+test('the details sheet is a state of the viewer, reachable without a gesture', () => {
+  const activity = readFileSync(new URL('../../app/src/main/java/nl/atlas/gallery/MainActivity.kt', import.meta.url), 'utf8');
+  const sheet = readFileSync(new URL('../../app/src/main/java/nl/atlas/gallery/ViewerDetailsSheet.kt', import.meta.url), 'utf8');
+  const parts = readFileSync(new URL('../../app/src/main/java/nl/atlas/gallery/ViewerSheetParts.kt', import.meta.url), 'utf8');
+  // Both library viewers open photos with it; other hosts keep full screen.
+  assert.equal((activity.match(/sheetFirst = true/g) || []).length, 2);
+  assert.match(viewer, /sheetFirst: Boolean = false/);
+  // Back never needs two presses: only the viewer's own handler exists.
+  assert.equal((viewer.match(/BackHandler\(/g) || []).length, 1);
+  assert.match(viewer, /if \(detailsOpen\) "Hide details" else "Show details"/);
+  assert.match(parts, /contentDescription = "Hide details"/);
+  // It follows the phone's theme inside the dark viewer.
+  assert.match(sheet, /AtlasGalleryTheme\(dark = LocalAtlasPhoneDark\.current \?: LocalAtlasDark\.current\)/);
+});
+
+test('the current strip item has a white ring inside a black keyline and no sphere', () => {
+  const strip = readFileSync(new URL('../../app/src/main/java/nl/atlas/gallery/ViewerVideoScrubber.kt', import.meta.url), 'utf8');
+  assert.match(viewer, /if \(selected\) Modifier\.viewerRingKeyline\(STRIP_TILE_RADIUS\)/);
+  assert.match(strip, /drawRoundRect\(Color\.Black, Offset\(-line, -line\)/);
+  assert.doesNotMatch(viewer, /atlas-filmstrip-sphere/);
 });

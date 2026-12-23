@@ -292,8 +292,16 @@ import nl.atlas.gallery.featureorganization.SamsungSelectionTopBar
 import nl.atlas.gallery.featureorganization.toggleAll
 import nl.atlas.gallery.featureorganization.GalleryBatchSelection
 import nl.atlas.gallery.featureorganization.SelectionRotationState
-import nl.atlas.gallery.featureorganization.MAX_BATCH_SHARE_ITEMS
-import nl.atlas.gallery.featureorganization.MAX_BATCH_TRASH_ITEMS
+import nl.atlas.gallery.featureorganization.BatchOperationHost
+import nl.atlas.gallery.featureorganization.BatchOperationPanelHost
+import nl.atlas.gallery.featureorganization.BatchOperations
+import nl.atlas.gallery.featureorganization.BatchRoundAction
+import nl.atlas.gallery.featureorganization.BatchScreen
+import nl.atlas.gallery.featureorganization.batchShareFailureText
+import nl.atlas.gallery.featureorganization.batchShareIntent
+import nl.atlas.gallery.featureorganization.batchShareLimit
+import nl.atlas.gallery.featureorganization.batchShareLimitText
+import nl.atlas.gallery.featureorganization.rememberBatchBusy
 import nl.atlas.gallery.featureorganization.resolveBatchSelection
 import nl.atlas.gallery.featuregrid.RatioLayout
 import nl.atlas.gallery.featurepeopleui.FaceDiscoveryUiState
@@ -2205,9 +2213,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         physicalFolders = keys
         emptyFolders.reconcile(keys)
     }
-    var pendingMove by remember {
-        mutableStateOf<AlbumTransferPlan?>(null, referentialEqualityPolicy())
-    }
     // Never serialize media URIs or replay a lost transfer plan.
     var pendingCopy by remember {
         mutableStateOf<AlbumTransferPlan?>(null, referentialEqualityPolicy())
@@ -2338,7 +2343,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var batchSelection by remember {
         mutableStateOf<GalleryBatchSelection?>(null, referentialEqualityPolicy())
     }
-    var batchOperating by remember { mutableStateOf(false) }
+    // #1196: the one running Trash, Favourite, Copy or Move of a selection (MediaStoreBatchRounds.kt).
+    val batchOps: BatchOperations = viewModel()
+    var batchOperating by rememberBatchBusy(batchOps)
     var selectionAlbumRoute by remember { mutableStateOf<AlbumRoute?>(null) }
     // SELECT-P1 (#1747): a person page hosts the same selection. The opening it
     // started on fences it to that page, as selectionAlbumRoute does for albums;
@@ -3765,11 +3772,17 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
         val liveGrant = readGalleryMediaGrant(context)
         val returnAuthorized = viewerReturnGrantLive(liveGrant)
+        // #2301: a return that ends without its photo says why.
+        fun end(outcome: String) {
+            logViewerReturn(outcome, request, route, viewerReturnScope, returnAuthorized, visible,
+                publishedGallery.epoch, timelineDisplayed, timelineGridState.layoutInfo.totalItemsCount)
+            if (pendingViewerReturn === request) pendingViewerReturn = null
+        }
         if ((route == 0 && originalProportions) ||
             !viewerReturnMatchesCurrentRoute(
                 request, route, liveGrant, returnAuthorized, viewerReturnScope)
         ) {
-            pendingViewerReturn = null
+            end("other_place")
             return@LaunchedEffect
         }
         val index = withContext(Dispatchers.Default) {
@@ -3780,10 +3793,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
         if (index == null) {
             // No target or surviving neighbour: preserve the grid's prior position.
-            pendingViewerReturn = null
+            end("photo_gone")
             return@LaunchedEffect
         }
         val returnUri = visible[index].uri
+        var outcome = "not_ready"
         if (route == 0 && timelineEnabled) {
             // G's dated LazyGrid has additional full-span HEADER slots.
             // Resolve the photo's slot using G's exact pure index off-main;
@@ -3814,20 +3828,17 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             val slot = timeline.entryForMedia(index)
             // The mounted count is measured from the ACTUAL G grid; the
             // model's matching count alone is never a permission check.
-            val ready = withTimeoutOrNull(5000L) {
-                // After a republication a matching item count can belong to the
-                // previous timeline while the new one is still being mounted, so wait
-                // for the displayed plan of this list. On the same list (pinch, view
-                // switch) seek as soon as the count matches, inside the handover.
-                val republished = request.source !== visible
-                snapshotFlow {
-                    val displayed = timelineDisplayed
-                    val mounted = timelineGridState.layoutInfo.totalItemsCount
-                    (!republished || (displayed?.source === visible &&
-                        displayed.catalogueEpoch == publishedGallery.epoch)) &&
-                        mounted == timeline.slots.size && mounted > slot
-                }.first { it }
-            } != null
+            // After a republication a matching item count can belong to the
+            // previous timeline while the new one is still being mounted, so wait
+            // for the displayed plan of this list. On the same list (pinch, view
+            // switch) seek as soon as the count matches, inside the handover.
+            val republished = request.source !== visible
+            fun shown() = timelineDisplayed?.let {
+                it.source === visible && it.catalogueEpoch == publishedGallery.epoch } == true
+            val ready = awaitReturnGrid(shown = ::shown) {
+                val mounted = timelineGridState.layoutInfo.totalItemsCount
+                (!republished || shown()) && mounted == timeline.slots.size && mounted > slot
+            }
             // VIEW-R2 (#2241): a changed library opens on the photos that were on
             // screen; judge "off screen" once that position has been measured.
             if (ready && request.source !== visible) withFrameNanos { }
@@ -3842,8 +3853,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             ) {
                 // Keep the exact pre-open offset; only seek when the photo the
                 // user ended on is offscreen.
-                if (!timelineGridState.isItemOnScreen(slot)) timelineGridState.scrollToItem(slot)
-            }
+                outcome = if (timelineGridState.isItemOnScreen(slot)) "on_screen" else "scrolled"
+                if (outcome == "scrolled") timelineGridState.scrollToItem(slot)
+            } else if (ready) outcome = "not_admitted"
         } else {
             val destination = when (route) {
                 2 -> personGridState
@@ -3864,10 +3876,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 visible.getOrNull(index)?.uri == returnUri &&
                 destination.layoutInfo.totalItemsCount > index
             ) {
-                if (!destination.isItemOnScreen(index)) destination.scrollToItem(index)
-            }
+                outcome = if (destination.isItemOnScreen(index)) "on_screen" else "scrolled"
+                if (outcome == "scrolled") destination.scrollToItem(index)
+            } else if (ready) outcome = "not_admitted"
         }
-        if (pendingViewerReturn === request) pendingViewerReturn = null
+        end(outcome)
     }
 
     // Reset only when the CONTENT of a context intentionally changes, not on Back/tab switches.
@@ -4057,7 +4070,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // still trashed from that action, through Android's own consent dialog.
     var pendingUndoUris by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     var undoInViewer by rememberSaveable { mutableStateOf(false) }
-    var pendingBatchTrashUris by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     val undoTrashLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
@@ -4111,51 +4123,17 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 SelectionResultAction("Undo", "atlas-trash-undo") { undoTrash(trashed, inViewer) })
         }
     }
-    val batchTrashLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartIntentSenderForResult()
-    ) { result ->
-        batchOperating = false
-        val trashedUris = pendingBatchTrashUris
-        pendingBatchTrashUris = emptyList()
-        if (result.resultCode == Activity.RESULT_OK) {
-            batchSelection = null
-            pendingSelectionRestore = null
-            vm.refresh()
-            showTrashedWithUndo(trashedUris, inViewer = false, text = "Moved selected items to Android Trash")
-        } else {
-            selectionResults.show("Trash canceled · your photos are unchanged",
-                SelectionResultDuration.SHORT)
-        }
-    }
-    // Batch favourite is Android's own consent dialog (createFavoriteRequest).
-    val batchFavouriteLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartIntentSenderForResult()
-    ) { result ->
-        batchOperating = false
-        if (result.resultCode == Activity.RESULT_OK) {
-            batchSelection = null
-            pendingSelectionRestore = null
-            vm.refresh()
-        }
-    }
-    // #568 Copy/Move to album (runner shared with Declutter filing, TIDY-1C #944).
-    suspend fun runAlbumTransfer(plan: AlbumTransferPlan): AlbumTransferResult =
-        runAlbumTransferSteps(context, plan)
     // Partial photo access: Android refuses ACCESS_MEDIA_LOCATION without asking twice (#1460 probe).
     fun fullPhotoAccessNow(): Boolean = Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(
         context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED
-    fun finishAlbumTransfer(plan: AlbumTransferPlan, result: AlbumTransferResult) {
+    // #568 Copy/Move to album: BatchOperations runs it; [stopped] says how far a stopped one came.
+    fun finishAlbumTransfer(plan: AlbumTransferPlan, result: AlbumTransferResult, stopped: String? = null) {
         Log.i(TRANSFER_LOG, "done ${plan.mode.name} ok=${result.done} failed=${result.failed} " +
             "skipped=${result.skipped}")
         declutterFiling.rememberFolder(plan, result)
-        selectionResults.show(albumTransferMessage(plan.mode, plan.target.title, result),
+        selectionResults.show(stopped ?: albumTransferMessage(plan.mode, plan.target.title, result),
             retryMediaLocation = plan.mode == AlbumTransferMode.COPY && result.locationUnavailable > 0 &&
                 fullPhotoAccessNow())
-        if (result.done > 0) {
-            batchSelection = null
-            pendingSelectionRestore = null
-            vm.refresh()
-        }
     }
     fun recordMediaLocationChoice() {
         albumOrderStore.edit().putBoolean("mediaLocationAsked", true).apply()
@@ -4169,21 +4147,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             selectionResults.show("Selection changed · select again")
             return
         }
-        atlasScope.launch {
-            try {
-                // MediaStoreAlbumTransfer rechecks the live location grant at each original read.
-                finishAlbumTransfer(plan, runAlbumTransfer(plan))
-            } catch (cancel: kotlinx.coroutines.CancellationException) {
-                throw cancel
-            } catch (failure: Exception) {
-                Log.w(TRANSFER_LOG, "copy after location consent failed", failure)
-                selectionResults.show("Couldn't copy the selection")
-            } finally {
-                batchOperating = false
-            }
-        }.invokeOnCompletion { cause ->
-            if (cause != null) batchOperating = false
-        }
+        // MediaStoreAlbumTransfer rechecks the live location grant at each original read.
+        batchOps.transfer(plan, grants)
+        batchOperating = false
     }
     fun locationGrantedNow(): Boolean = ContextCompat.checkSelfPermission(
         context, Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -4287,27 +4253,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
         RetryLocationSettingsDialog()
     }
-    // Move rewrites rows ATLAS may not own: only after Android's write consent.
-    val batchMoveLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartIntentSenderForResult()
-    ) { result ->
-        val plan = pendingMove
-        pendingMove = null
-        Log.i(TRANSFER_LOG, "consent result=${result.resultCode} plan=${plan != null}")
-        if (plan == null || result.resultCode != Activity.RESULT_OK) {
-            batchOperating = false
-            selectionResults.show("Move canceled · your photos are unchanged",
-                SelectionResultDuration.SHORT)
-        } else {
-            atlasScope.launch {
-                try {
-                    finishAlbumTransfer(plan, runAlbumTransfer(plan))
-                } finally {
-                    batchOperating = false
-                }
-            }
-        }
-    }
     // Photo DNA Trash is also only Android's own consent dialog (#442).
     val photoDnaTrashLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
@@ -4399,8 +4344,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         val selection = batchSelection ?: return
         if (batchOperating ||
             !selection.isCurrentFor(visible, publishedGallery.epoch, galleryAccessCurrent())) return
-        if (selection.count > MAX_BATCH_SHARE_ITEMS) {
-            selectionResults.show("Share up to $MAX_BATCH_SHARE_ITEMS items at a time")
+        batchShareLimitText(batchShareLimit(selection.uris))?.let { limit ->
+            selectionResults.show(limit)
             return
         }
         val source = visible
@@ -4415,31 +4360,17 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     selectionResults.show("Selection changed · select again to share")
                     return@launch
                 }
-                val uris = ArrayList(records.map { Uri.parse(it.uri) })
-                val send = if (uris.size == 1) {
-                    Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
-                } else {
-                    Intent(Intent.ACTION_SEND_MULTIPLE)
-                        .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-                }
-                send.type = when {
-                    records.all { it.isVideo } -> "video/*"
-                    records.none { it.isVideo } -> "image/*"
-                    else -> "*/*"
-                }
-                // Read-only, per-URI grants for the chosen target app only.
-                send.clipData = ClipData.newRawUri(null, uris[0]).also { clip ->
-                    for (i in 1 until uris.size) clip.addItem(ClipData.Item(uris[i]))
-                }
-                send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val send = batchShareIntent(records.map { it.uri },
+                    anyVideo = records.any { it.isVideo }, anyPhoto = records.any { !it.isVideo })
                 context.startActivity(Intent.createChooser(send, null)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
             } catch (_: ActivityNotFoundException) {
                 selectionResults.show("No app can share these items")
             } catch (cancel: kotlinx.coroutines.CancellationException) {
                 throw cancel
-            } catch (_: Exception) {
-                selectionResults.show("Couldn't share the selection")
+            } catch (failure: Exception) {
+                Log.w("ATLAS_BATCH", "share of ${selection.count} items failed", failure)
+                selectionResults.show(batchShareFailureText(failure))
             } finally {
                 batchOperating = false
             }
@@ -4449,46 +4380,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         val selection = batchSelection ?: return
         if (Build.VERSION.SDK_INT < 30 || batchOperating ||
             !selection.isCurrentFor(visible, publishedGallery.epoch, galleryAccessCurrent())) return
-        if (selection.count > MAX_BATCH_TRASH_ITEMS) {
-            selectionResults.show("Move up to $MAX_BATCH_TRASH_ITEMS items to Trash at a time")
-            return
-        }
-        val source = visible
-        batchOperating = true
-        atlasScope.launch {
-            var launched = false
-            try {
-                val records = withContext(Dispatchers.Default) {
-                    val worker = currentCoroutineContext()
-                    resolveBatchSelection(selection, source) { worker.ensureActive() }
-                }
-                // A photo can change after it was selected: revalidate the
-                // exact MediaStore rows off the main thread, then re-check
-                // that the user is still looking at this same selection.
-                val unchanged = records != null && withContext(Dispatchers.IO) {
-                    DeclutterTrashPreflight.unchanged(context.contentResolver, records)
-                }
-                if (records == null || !unchanged || batchSelection !== selection ||
-                    !selection.isCurrentFor(visible, publishedGallery.epoch,
-                        galleryAccessCurrent())) {
-                    selectionResults.show("Selected files changed or became inaccessible. " +
-                            "Select again; nothing was trashed.")
-                    return@launch
-                }
-                val request = MediaStore.createTrashRequest(
-                    context.contentResolver, records.map { Uri.parse(it.uri) }, true)
-                pendingBatchTrashUris = records.map { it.uri }
-                batchTrashLauncher.launch(
-                    IntentSenderRequest.Builder(request.intentSender).build())
-                launched = true
-            } catch (cancel: kotlinx.coroutines.CancellationException) {
-                throw cancel
-            } catch (_: Exception) {
-                selectionResults.show("Couldn't verify selected files. Nothing was trashed.")
-            } finally {
-                if (!launched) batchOperating = false
-            }
-        }
+        batchOps.start(BatchRoundAction.TRASH, selection, grants)
     }
     // HIDE-1 (#585): one atomic, serialized write of a key set. Nothing on disk
     // changes. [onResult] runs on the main thread after the durable write.
@@ -4578,39 +4470,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         val selection = batchSelection ?: return
         if (Build.VERSION.SDK_INT < 30 || batchOperating || selection.count == 0 ||
             !selection.isCurrentFor(visible, publishedGallery.epoch, galleryAccessCurrent())) return
-        if (selection.count > MAX_BATCH_SHARE_ITEMS) {
-            selectionResults.show("Favourite up to $MAX_BATCH_SHARE_ITEMS items at a time")
-            return
-        }
-        val source = visible
-        batchOperating = true
-        atlasScope.launch {
-            var launched = false
-            try {
-                val records = withContext(Dispatchers.Default) {
-                    val worker = currentCoroutineContext()
-                    resolveBatchSelection(selection, source) { worker.ensureActive() }
-                }
-                if (records.isNullOrEmpty() || batchSelection !== selection ||
-                    records.any { !viewerCanChangeInMediaStore(it.uri, Build.VERSION.SDK_INT) }) {
-                    selectionResults.show("Selection changed · select again")
-                    return@launch
-                }
-                // Samsung: favourite all, unless every selected item already is one.
-                val value = !records.all { it.isFavorite }
-                val request = MediaStore.createFavoriteRequest(
-                    context.contentResolver, records.map { Uri.parse(it.uri) }, value)
-                batchFavouriteLauncher.launch(
-                    IntentSenderRequest.Builder(request.intentSender).build())
-                launched = true
-            } catch (cancel: kotlinx.coroutines.CancellationException) {
-                throw cancel
-            } catch (_: Exception) {
-                selectionResults.show("Couldn't change favourites")
-            } finally {
-                if (!launched) batchOperating = false
-            }
-        }
+        batchOps.start(BatchRoundAction.FAVOURITE, selection, grants)
     }
     fun transferBatch(mode: AlbumTransferMode, target: AlbumTransferTarget) {
         // #783: the target tap must never be a silent no-op. A catalogue reload
@@ -4626,11 +4486,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
             BatchTransferGate.ACCESS_CHANGED -> {
                 selectionResults.show("Photo access changed · select again")
-                return
-            }
-            BatchTransferGate.TOO_MANY -> {
-                selectionResults.show((if (mode == AlbumTransferMode.COPY) "Copy" else "Move") +
-                    " up to $MAX_BATCH_SHARE_ITEMS items at a time")
                 return
             }
             BatchTransferGate.PROCEED -> Unit
@@ -4682,21 +4537,16 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         copyAwaitingChoice = true
                         handedOff = true
                     } else {
-                        finishAlbumTransfer(plan, runAlbumTransfer(plan))
+                        batchOps.transfer(plan, grants)
                     }
                 } else {
-                    val request = MediaStore.createWriteRequest(context.contentResolver,
-                        plan.steps.map { Uri.parse(it.source.uri) })
-                    pendingMove = plan
-                    Log.i(TRANSFER_LOG, "consent requested steps=${plan.steps.size}")
-                    batchMoveLauncher.launch(IntentSenderRequest.Builder(request.intentSender).build())
-                    handedOff = true
+                    // Move rewrites rows ATLAS may not own: each round waits for Android's write consent.
+                    batchOps.transfer(plan, grants)
                 }
             } catch (cancel: kotlinx.coroutines.CancellationException) {
                 Log.i(TRANSFER_LOG, "cancelled")
                 throw cancel
             } catch (failure: Exception) {
-                pendingMove = null
                 Log.w(TRANSFER_LOG, "transfer failed: ${failure.javaClass.simpleName}", failure)
                 selectionResults.show(if (mode == AlbumTransferMode.COPY)
                     "Couldn't copy the selection" else "Couldn't move the selection")
@@ -4707,7 +4557,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             // A job cancelled before its body ran never reaches its finally.
             if (cause != null) {
                 Log.i(TRANSFER_LOG, "ended ${cause.javaClass.simpleName}")
-                if (pendingMove == null && pendingCopy == null) batchOperating = false
+                if (pendingCopy == null) batchOperating = false
             }
         }
     }
@@ -4814,6 +4664,38 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             insightsOpen = true
         }
     }
+    fun openTrashPage() {
+        if (album != null) closeAlbumRoute()
+        settingsOpen = false
+        tab = 1
+        trashOpen = true
+    }
+    BatchOperationHost(batchOps, BatchScreen(
+        results = selectionResults,
+        selection = { batchSelection },
+        select = {
+            batchSelection = it
+            if (it == null) pendingSelectionRestore = null
+        },
+        shown = {
+            if (tab == 0 && personFilter == null && personPageOpening == null)
+                visible to publishedGallery.epoch else null
+        },
+        listReady = {
+            tab != 0 || !(sortPending || albumSelectionPending || scopedPending ||
+                (visible.isEmpty() && (busy || hiddenKeys == null)))
+        },
+        reselect = {
+            selectionAlbumRoute = albumRoute
+            selectionPersonOpening = null
+            pendingSelectionRestore = null
+            batchSelection = it
+        },
+        onTransferred = ::finishAlbumTransfer,
+        onLibraryChanged = vm::refresh,
+        onUndo = { uris -> undoTrash(uris, inViewer = false) },
+        onTrashedBeforeRestart = { showTrashedWithUndo(it, inViewer = false, text = "Moved selected items to Trash") },
+        onOpenTrash = ::openTrashPage))
     // #1854 Delete folder: Android's Trash dialog, then what the provider confirms.
     val deleteFolder = rememberFolderTrash(selectionResults, hiddenKeys,
         onResult = { folder, allTrashed ->
@@ -4823,12 +4705,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
         },
         onUndo = { uris -> undoTrash(uris, inViewer = false) },
-        onOpenTrash = {
-            if (album != null) closeAlbumRoute()
-            settingsOpen = false
-            tab = 1
-            trashOpen = true
-        })
+        onOpenTrash = ::openTrashPage)
     // A row opens the existing grid scoped to exactly what the row counted, largest first.
     fun openInsightsRow(row: InsightsRow) {
         // NAV-1: a row's grid replaces Settings → Insights on screen, but it is
@@ -5297,10 +5174,19 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 grants.hasAny && publishedGallery.showable(grants), viewerReturnScope,
                 publishedGallery.epoch)
     }
+    // Animations are off: cut. A seek already running under the viewer goes on after it closes.
+    // If the library has moved on since that seek was prepared (a heart, and Back in the same
+    // moment), the photo is looked up in the new list instead (#2301).
+    fun cutToGallery() {
+        val request = returnPreparation?.request
+        if (request == null || canKeepReturnAnchor()) closeViewer(keepReturnAnchor = true)
+        else closeViewerWithPlainReturn(request)
+    }
     // Await both the existing URI seek and the actual requested tile layout.
     // One overall deadline bounds missing tiles and slow projection/measurement.
     LaunchedEffect(preparation, returnAuthorized, returnCommitted, viewerExitShared) {
-        if (preparation == null) return@LaunchedEffect
+        // #2301: Back may have replaced the preparation since this was composed; its return stands.
+        if (preparation == null || returnPreparation !== preparation) return@LaunchedEffect
         if (!returnAuthorized || readGalleryMediaGrant(context) != grants ||
             vm.publishedInventory.value.epoch != preparation.request.accessEpoch) {
             pendingViewerReturn = null
@@ -5313,7 +5199,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         if (!returnCommitted) return@LaunchedEffect
         if (viewerExitShared) return@LaunchedEffect
         if (sharedPhotoAnimationDisabled(context)) {
-            closeViewer(keepReturnAnchor = canKeepReturnAnchor())
+            cutToGallery()
             return@LaunchedEffect
         }
         val target = awaitMeasuredViewerReturn(snapshotFlow {
@@ -5412,6 +5298,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var viewerAlbumUri by rememberSaveable { mutableStateOf<String?>(null) }
     val viewerAlbumResults = remember { SelectionResultMessages() }
     viewerAlbumResultsHolder.value = viewerAlbumResults
+    val viewerMessages = remember { ViewerMessageArea() }
     val viewerAlbumActions = remember(vm) { AlbumActions(vm.collections, atlasScope, viewerAlbumResults) }
     val latestViewerLibrary = rememberUpdatedState(media)
     val viewerAlbums = remember(currentListAlbums) {
@@ -5476,6 +5363,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     topLabel = if (!layer.sameSpot) null else { photo ->
                         "Same spot" to sameSpotMonthLabel(photo.takenAtMillis)
                     },
+                    sheetFirst = true, messageArea = viewerMessages,
                     restoredDetailsOpen = nestedDetailsOpen[detailsLayers.indexOfFirst { it === layer }] == true,
                     onDetailsOpenChanged = { open ->
                         val position = detailsLayers.indexOfFirst { it === layer }
@@ -5722,6 +5610,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             },
             swapPerson = viewerSwapPerson,
             rotationPlayback = vm.rotation.playback,
+            sheetFirst = true, messageArea = viewerMessages,
             restoredDetailsOpen = viewerDetailsOpen,
             onDetailsOpenChanged = {
                 viewerDetailsOpen = it
@@ -5800,7 +5689,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     if (sharedPhotoAnimationDisabled(context)) {
                         // Cut synchronously; the existing URI seek effects may finish
                         // after the viewer is gone, with their own route/epoch checks.
-                        closeViewer(keepReturnAnchor = canKeepReturnAnchor())
+                        cutToGallery()
                     } else if (returnPreparation?.request?.uri == lastSettledViewerUri &&
                         returnPreparation != null) {
                         returnCommitted = true
@@ -5866,10 +5755,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
       }
       HiddenUndoSnackbarHost(hiddenResults,
-          Modifier.align(Alignment.BottomCenter).padding(bottom = 188.dp))
-      // ORG-2 (#1568): "Added 1 to Honeymoon" with Undo, above the filmstrip.
+          Modifier.align(Alignment.BottomCenter).padding(viewerMessages))
+      // ORG-2 (#1568): "Added 1 to Honeymoon" with Undo, clear of the viewer's actions.
       SelectionResultSnackbarHost(viewerAlbumResults,
-          Modifier.align(Alignment.BottomCenter).padding(bottom = 188.dp))
+          Modifier.align(Alignment.BottomCenter).padding(viewerMessages))
       viewerAlbumUri?.let { uri ->
           AddToAlbumSheet(
               albums = currentListAlbums,
@@ -6194,6 +6083,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     candidates = { scaffoldTipCandidates() }, blocked = { scaffoldTipBlocked() },
                     messages = selectionResults, onRetryLocation = { retryLocationChoice = true }
                 )
+                BatchOperationPanelHost(batchOps)
                 HiddenUndoSnackbarHost(hiddenResults)
             }
         },
@@ -6264,6 +6154,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     count = photosSelection.count,
                     enabled = live && !batchOperating,
                     allFavourite = selectionAllFavourite,
+                    shareLimit = remember(photosSelection) {
+                        batchShareLimitText(batchShareLimit(photosSelection.uris))
+                    },
                     onShare = { shareBatch() },
                     // Android 10 has no consent-mediated trash or favourite request.
                     onTrash = if (Build.VERSION.SDK_INT >= 30) ({ trashBatch() }) else null,

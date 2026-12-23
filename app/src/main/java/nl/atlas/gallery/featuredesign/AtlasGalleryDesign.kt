@@ -278,6 +278,13 @@ internal fun editorialHeadline(size: TextUnit, lineHeight: TextUnit, ink: Color)
  */
 val LocalAtlasDark = staticCompositionLocalOf { true }
 
+/**
+ * DESIGN-8 (#142): the phone's own light/dark setting inside an [AtlasDarkRoute],
+ * for a surface there that follows the phone (the viewer's details sheet).
+ * Null outside one, where [LocalAtlasDark] already is that setting.
+ */
+val LocalAtlasPhoneDark = staticCompositionLocalOf<Boolean?> { null }
+
 /** The page behind every gallery screen: black in dark, paper in light (EDITORIAL-0 #2027). */
 val AtlasPageColor: Color
     @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.surfaceContainerLowest
@@ -325,7 +332,8 @@ fun AtlasDarkRoute(
         setSystemBarIcons(view, dark = true)
         onDispose { setSystemBarIcons(view, outerDark) }
     }
-    AtlasGalleryTheme(dark = true) {
+    val phoneDark = LocalAtlasPhoneDark.current ?: outerDark
+    CompositionLocalProvider(LocalAtlasPhoneDark provides phoneDark) { AtlasGalleryTheme(dark = true) {
         // Its own full-screen dark page. The app draws edge to edge, so the
         // system bars show whatever is behind them: without this the light
         // theme's white root page showed through a route that pads itself
@@ -339,14 +347,14 @@ fun AtlasDarkRoute(
             contentColor = MaterialTheme.colorScheme.onBackground,
             content = content
         )
-    }
+    } }
 }
 
 /**
  * DETAILS-TAPS (#1653): an album page opened from inside [AtlasDarkRoute] (the
  * viewer's Details) follows the phone's light/dark setting again, as every other
  * album page does. [darkBars] keeps the bars dark while a viewer is shown above
- * it. Leaving it restores the surrounding route's bar icons.
+ * it. Leaving it gives the bars back as they were ([AtlasBarIconsWhile]).
  */
 @Composable
 fun AtlasPhoneThemeLayer(
@@ -354,12 +362,7 @@ fun AtlasPhoneThemeLayer(
     darkBars: Boolean = phoneDark,
     content: @Composable () -> Unit
 ) {
-    val outerDark = LocalAtlasDark.current
-    val view = LocalView.current
-    DisposableEffect(view, darkBars, outerDark) {
-        setSystemBarIcons(view, darkBars)
-        onDispose { setSystemBarIcons(view, outerDark) }
-    }
+    AtlasBarIconsWhile(darkBars)
     AtlasGalleryTheme(dark = phoneDark) {
         Surface(
             Modifier.fillMaxSize(),
@@ -372,16 +375,28 @@ fun AtlasPhoneThemeLayer(
 
 /**
  * EDIT-4 (#634): a full-screen layer with its own theme over a route (Atlas Editor over the
- * dark viewer). Bar icons follow [dark] while it is shown and return to the surrounding
- * theme's when it leaves.
+ * dark viewer). Bar icons follow [dark] while it is shown. Leaving gives the bars back as they
+ * were, not the surrounding theme's: the viewer's light sheet (#142) has its own.
  */
+@Suppress("DEPRECATION") // Bar colours only matter below Android 15 (edge-to-edge).
 @Composable
 fun AtlasBarIconsWhile(dark: Boolean) {
-    val outerDark = LocalAtlasDark.current
     val view = LocalView.current
-    DisposableEffect(view, dark, outerDark) {
+    // The phone's setting is a key too: when it changes, the route below sets the bars again first.
+    DisposableEffect(view, dark, LocalAtlasPhoneDark.current) {
+        val window = view.context.findActivity()?.window?.takeUnless { view.isInEditMode }
+        val bars = window?.let { WindowCompat.getInsetsController(it, view) }
+        val statusColor = window?.statusBarColor
+        val navigationColor = window?.navigationBarColor
+        val lightStatus = bars?.isAppearanceLightStatusBars
+        val lightNavigation = bars?.isAppearanceLightNavigationBars
         setSystemBarIcons(view, dark)
-        onDispose { setSystemBarIcons(view, outerDark) }
+        onDispose {
+            statusColor?.let { window.statusBarColor = it }
+            navigationColor?.let { window.navigationBarColor = it }
+            lightStatus?.let { bars.isAppearanceLightStatusBars = it }
+            lightNavigation?.let { bars.isAppearanceLightNavigationBars = it }
+        }
     }
 }
 
@@ -765,7 +780,7 @@ enum class AtlasHeadline {
  * - under it the headline block: the title in Funnel Display 700 at 52 sp
  *   ([AtlasHeadline.Page]) or 32 sp ([AtlasHeadline.Sub]) in ink, an
  *   optional [secondary] (the year or a count) on the same baseline in
- *   Funnel Display 500, 22 sp, ink-secondary, the one-line [subtitle] count,
+ *   Funnel Display 500, 22 sp, ink-secondary, the [subtitle] count in full,
  *   the [orderLine], then a 1 dp `rule` that closes the block.
  *
  * While the grid under an [AtlasScrollAwayHeader] is scrolled away from its
@@ -1074,13 +1089,13 @@ private fun AtlasHeadlineBlock(
                 }
             }
         }
+        // #1779: never cut. A count is one line at the normal text size and takes the
+        // lines it needs at a large one, or when an album adds a note to it.
         if (!subtitle.isNullOrBlank()) Text(
             subtitle,
             modifier = Modifier.testTag("atlas-header-subtitle"),
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }

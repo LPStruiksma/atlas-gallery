@@ -232,9 +232,7 @@ class DetailsLayerLibraryChangeJourneyTest {
         compose.onNodeWithTag("atlas-timeline-grid")
             .performScrollToNode(hasTestTag("atlas-timeline-media-$id"))
         compose.tap(hasTestTag("atlas-timeline-media-$id"))
-        shown("viewer", hasTestTag("atlas-viewer-details-open"))
-        compose.tap(hasTestTag("atlas-viewer-details-open"))
-        shown("Details", hasTestTag("atlas-viewer-details"))
+        compose.openViewerDetails()
     }
 
     private fun openFromDetails(tag: String, place: SemanticsMatcher) {
@@ -300,8 +298,7 @@ class DetailsPersonLibraryChangeJourneyTest :
         compose.onNodeWithTag("atlas-timeline-grid")
             .performScrollToNode(hasTestTag("atlas-timeline-media-$first"))
         compose.tap(hasTestTag("atlas-timeline-media-$first"))
-        shown("viewer", hasTestTag("atlas-viewer-details-open"))
-        compose.tap(hasTestTag("atlas-viewer-details-open"))
+        compose.openViewerDetails()
         shown("the named person in Details", hasText(PERSON_NAME))
         tapThePerson()
         shown("person page", person)
