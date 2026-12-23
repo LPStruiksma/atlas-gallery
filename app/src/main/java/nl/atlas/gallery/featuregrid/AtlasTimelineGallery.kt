@@ -126,6 +126,8 @@ private class TimelinePlan(
     val density: GridDensity,
     val bounds: GridViewportGeometry,
     val geometry: TimelineGridGeometry,
+    /** What else decides which photo stands where; the current day only renames headings. */
+    val grouping: List<Any?>,
     val incrementalScrollTarget: TimelineScrollTarget? = null
 )
 
@@ -537,6 +539,7 @@ fun AtlasTimelineGallery(
                 // FLOW-1: the shown level plus the two a pinch can enter.
                 RecentGridDensityPlans<TimelinePlan>(capacity = 3)
             }
+            val grouping = listOf(mediaSort, headerHeightPx, locale, zone)
             // One level's complete plan. Neighbouring levels (FLOW-1) are planned
             // the same way, without the incremental re-anchor target.
             suspend fun buildPlan(level: GridDensity, focus: IncrementalScrollFocus?): TimelinePlan {
@@ -571,9 +574,13 @@ fun AtlasTimelineGallery(
                         geometry.targetMedia(incrementalAnchorIndex,
                             focus!!.fractionY, focus.focusYPx)
                     else null
-                    TimelinePlan(items, sourceKey, sort, level, bounds, geometry, scrollTarget)
+                    TimelinePlan(items, sourceKey, sort, level, bounds, geometry, grouping, scrollTarget)
                 }
             }
+            fun matchingPlanFor(plan: TimelinePlan, level: GridDensity): Boolean =
+                plan.source === items && plan.publication == sourceKey &&
+                plan.density == level && plan.sort == sort && plan.bounds == bounds
+            fun matchingPlan(plan: TimelinePlan): Boolean = matchingPlanFor(plan, density)
             LaunchedEffect(sourceKey, sort, mediaSort, density, bounds, headerHeightPx, locale, zone, currentDay, relativeDayRevision) {
                 draggingFraction = null
                 val cached = recentPlans.get(density)
@@ -581,15 +588,14 @@ fun AtlasTimelineGallery(
                     latestPlan = cached
                     return@LaunchedEffect
                 }
-                latestPlan = null // no stale plan while 150k rows are replanned
+                // No stale plan while 150k rows are replanned. #2260: a new day keeps every
+                // photo where it is, so the shown plan stays until its successor is ready;
+                // clearing it emptied the page at midnight.
+                if (latestPlan?.let { matchingPlan(it) && it.grouping == grouping } != true) latestPlan = null
                 val computed = buildPlan(density, incrementalFocus)
                 recentPlans.putCompleted(density, computed)
                 latestPlan = computed
             }
-            fun matchingPlanFor(plan: TimelinePlan, level: GridDensity): Boolean =
-                plan.source === items && plan.publication == sourceKey &&
-                plan.density == level && plan.sort == sort && plan.bounds == bounds
-            fun matchingPlan(plan: TimelinePlan): Boolean = matchingPlanFor(plan, density)
             // A repeat density can show its cached layout on the very first
             // composition, instead of flashing "Arranging timeline…" while an
             // effect waits for its first frame.
@@ -621,8 +627,9 @@ fun AtlasTimelineGallery(
             // one either side of the shown level while idle, and the pair a
             // running pinch is between. Completed plans only (bounded cache).
             val idleLevel = ready?.density?.takeIf { ready.density == density }
+            // [recentPlans] starts empty on a new day while the shown level stays (#2260).
             LaunchedEffect(sourceKey, sort, mediaSort, bounds, headerHeightPx, locale, zone,
-                idleLevel, crossLevels) {
+                recentPlans, idleLevel, crossLevels) {
                 val base = idleLevel ?: return@LaunchedEffect
                 val pair = crossLevels
                 val wanted = (if (pair != null) listOf(pair.first, pair.second)
