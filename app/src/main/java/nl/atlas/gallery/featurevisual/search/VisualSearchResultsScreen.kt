@@ -27,16 +27,21 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.GridSortState
 import nl.atlas.gallery.PhotosOrderLine
@@ -172,8 +177,11 @@ private fun Results(
         Message("atlas-visual-search-empty", "No similar photos found.")
         return
     }
+    // With large text the tiles grow too, so "Very similar" stays on one line and
+    // leaves the photo visible (three columns become two at 200%).
+    val tileMin = 104.dp * LocalDensity.current.fontScale.coerceIn(1f, MAX_TILE_TEXT_SCALE)
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(104.dp),
+        columns = GridCells.Adaptive(tileMin),
         state = gridState,
         modifier = Modifier.fillMaxSize().testTag("atlas-visual-search-grid"),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -184,6 +192,8 @@ private fun Results(
         }
     }
 }
+
+private const val MAX_TILE_TEXT_SCALE = 1.5f
 
 @Composable
 private fun HitTile(
@@ -207,26 +217,34 @@ private fun HitTile(
         image?.let {
             Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
-        // VS-V2: a video hit shows its best moment's time; opening passes
-        // hit.media (with frame_ms) so the viewer can seek there (VS-S2b).
-        if (moment != null) {
-            val more = if (hit.secondary.isEmpty()) "" else " · +${hit.secondary.size}"
-            Text("▶ $moment$more",
-                Modifier.align(Alignment.TopEnd).padding(4.dp)
-                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.7f),
-                        RoundedCornerShape(4.dp))
+        // The labels lie on the photo, so they grow to 150% at most, like the ones in Trash.
+        val density = LocalDensity.current
+        CompositionLocalProvider(LocalDensity provides
+            Density(density.density, density.fontScale.coerceAtMost(MAX_TILE_TEXT_SCALE))) {
+            // VS-V2: a video hit shows its best moment's time; opening passes
+            // hit.media (with frame_ms) so the viewer can seek there (VS-S2b).
+            if (moment != null) {
+                val more = if (hit.secondary.isEmpty()) "" else " · +${hit.secondary.size}"
+                Text("▶ $moment$more",
+                    Modifier.align(Alignment.TopEnd).padding(4.dp)
+                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.7f),
+                            RoundedCornerShape(4.dp))
+                        .padding(horizontal = 4.dp)
+                        .testTag("atlas-visual-hit-$index-video"),
+                    // White in both themes: the backing is dark in both.
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall)
+            }
+            Text(label,
+                Modifier.align(Alignment.BottomStart).padding(4.dp)
+                    .background(bandColor(hit.band), RoundedCornerShape(4.dp))
                     .padding(horizontal = 4.dp)
-                    .testTag("atlas-visual-hit-$index-video"),
-                color = MaterialTheme.colorScheme.inverseOnSurface,
+                    .testTag("atlas-visual-hit-$index-${hit.band.name.lowercase()}"),
+                color = MaterialTheme.colorScheme.onPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.labelSmall)
         }
-        Text(label,
-            Modifier.align(Alignment.BottomStart).padding(4.dp)
-                .background(bandColor(hit.band), RoundedCornerShape(4.dp))
-                .padding(horizontal = 4.dp)
-                .testTag("atlas-visual-hit-$index-${hit.band.name.lowercase()}"),
-            color = MaterialTheme.colorScheme.onPrimary,
-            style = MaterialTheme.typography.labelSmall)
     }
 }
 

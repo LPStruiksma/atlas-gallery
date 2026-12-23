@@ -8,7 +8,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
@@ -34,6 +38,8 @@ import nl.atlas.gallery.featurevisual.search.VisualQueryStatus
 import nl.atlas.gallery.featurevisual.search.VisualSearchResultsScreen
 import nl.atlas.gallery.featurevisual.search.VisualSearchUiState
 import nl.atlas.gallery.featurevisual.store.VisualMedia
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -82,11 +88,24 @@ class SortScreensRenderTest {
             compose.runOnIdle { page = name }
             compose.waitUntil(10_000L) { screen.has("atlas-photos-sort") }
             shot("$name-opens-$look")
+            if (name == "similar") matchLabelsStayOnOneLine(look)
             screen.openMenu()
             shot("$name-menu-$look")
             screen.choose(other)
             repeat(5) { Thread.sleep(50); compose.waitForIdle() } // the order is worked out off Main
             shot("$name-sorted-$look")
+        }
+    }
+
+    /** At 200% text "Related" broke into "Relate" and "d" and hid most of the photo. */
+    private fun matchLabelsStayOnOneLine(look: String) {
+        for (tag in listOf("atlas-visual-hit-0-strong", "atlas-visual-hit-7-related")) {
+            val found = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithTag(tag, useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(found) }
+            val text = found.single()
+            assertEquals("$look: ${text.layoutInput.text} on one line", 1, text.lineCount)
+            assertFalse("$look: ${text.layoutInput.text} is not cut off", text.isLineEllipsized(0))
         }
     }
 
