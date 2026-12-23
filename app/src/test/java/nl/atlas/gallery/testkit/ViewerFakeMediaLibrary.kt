@@ -27,8 +27,8 @@ import org.robolectric.android.controller.ContentProviderController
 import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.shadows.StorageVolumeBuilder
 
-/** One synthetic picture of a [FakeMediaLibrary]. */
-data class FakePicture(val name: String, val folder: String, val takenAtMillis: Long, val color: Int = 0xFF2F7F86.toInt())
+/** One synthetic picture of a [ViewerFakeMediaLibrary]. */
+data class ViewerFakePicture(val name: String, val folder: String, val takenAtMillis: Long, val color: Int = 0xFF2F7F86.toInt())
 
 /**
  * The real MainActivity in a JVM test: a MediaStore with synthetic pictures and full photo
@@ -38,7 +38,7 @@ data class FakePicture(val name: String, val folder: String, val takenAtMillis: 
  * It answers only the calls the app makes for its catalogue and thumbnails; Robolectric draws no
  * system windows, so keyboard, bars and pixels still belong to the emulator journeys.
  */
-class FakeMediaLibrary(private val pictures: List<FakePicture>) : ExternalResource() {
+class ViewerFakeMediaLibrary(private val pictures: List<ViewerFakePicture>) : ExternalResource() {
     private var clock: Thread? = null
 
     override fun before() {
@@ -81,7 +81,7 @@ class FakeMediaLibrary(private val pictures: List<FakePicture>) : ExternalResour
         clock = null
     }
 
-    private class Provider(private val app: Application, private val pictures: List<FakePicture>) : ContentProvider() {
+    private class Provider(private val app: Application, private val pictures: List<ViewerFakePicture>) : ContentProvider() {
         override fun onCreate() = true
 
         override fun call(method: String, arg: String?, extras: Bundle?): Bundle? = when (method) {
@@ -106,7 +106,7 @@ class FakeMediaLibrary(private val pictures: List<FakePicture>) : ExternalResour
             return cursor
         }
 
-        private fun value(column: String, id: Long, picture: FakePicture): Any? = when (column) {
+        private fun value(column: String, id: Long, picture: ViewerFakePicture): Any? = when (column) {
             MediaStore.MediaColumns._ID -> id
             MediaStore.MediaColumns.DISPLAY_NAME -> picture.name
             MediaStore.MediaColumns.RELATIVE_PATH -> picture.folder
