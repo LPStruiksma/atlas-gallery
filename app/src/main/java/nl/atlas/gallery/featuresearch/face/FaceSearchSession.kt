@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featuresearch.face
 
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineDispatcher
@@ -115,8 +116,21 @@ class FaceSearchSession(
     private val mutableState = MutableStateFlow<FaceSearchState>(FaceSearchState.Idle)
     val state: StateFlow<FaceSearchState> get() = mutableState
 
+    /** Scroll place of the results grid, kept while a photo or person page covers it (#1884). */
+    var resultsGrid = LazyGridState()
+        private set
+
+    /**
+     * A new Activity draws the results (rotation, #1944): the same scroll place, without the
+     * layout objects of the Activity that is gone.
+     */
+    fun rehostResultsGrid() {
+        resultsGrid = LazyGridState(resultsGrid.firstVisibleItemIndex, resultsGrid.firstVisibleItemScrollOffset)
+    }
+
     suspend fun search(query: QueryFace, mediaLimit: Int = MEDIA_LIMIT) {
         val request = generation.incrementAndGet()
+        resultsGrid = LazyGridState()
         mutableState.value = FaceSearchState.Searching
         val outcome = try {
             withContext(io) { run(query, mediaLimit) }
@@ -162,6 +176,7 @@ class FaceSearchSession(
     /** Closed route or revoke: forget results; a late search cannot publish. */
     fun clear() {
         generation.incrementAndGet()
+        resultsGrid = LazyGridState()
         mutableState.value = FaceSearchState.Idle
     }
 

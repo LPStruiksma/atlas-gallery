@@ -53,6 +53,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import nl.atlas.gallery.featuregrid.TimelineDisplayedSlots
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -86,7 +89,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import nl.atlas.gallery.featuredesign.AtlasMotion
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
-import nl.atlas.gallery.featuredesign.rememberSelectedNameText
+import nl.atlas.gallery.featuredesign.AtlasHeadline
 import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
 import nl.atlas.gallery.featureorganization.SamsungSelectionTopBar
 import nl.atlas.gallery.featuregrid.AtlasRatioGallery
@@ -163,7 +166,15 @@ internal fun PersonPageScreen(
     sort: MediaSort = MediaSort.default,
     /** Null hides the sort control (tests of other header states). */
     onSort: ((MediaSort) -> Unit)? = null,
-    onShuffle: () -> Unit = {}
+    onShuffle: () -> Unit = {},
+    /**
+     * VIEW-R1 (review on #1840): the viewer closed on a photo of this album.
+     * The host passes it only once [ui]'s items are the current projection;
+     * the grid seeks to that photo (or its nearest surviving neighbour) when it
+     * is offscreen, then reports [onReturnApplied].
+     */
+    returnTarget: NativePersonViewerReturn? = null,
+    onReturnApplied: (NativePersonViewerReturn) -> Unit = {}
 ) {
     val items = ui.items
     val selecting = selectedUris != null
@@ -228,6 +239,11 @@ internal fun PersonPageScreen(
                 if (!selecting) samePerson?.invoke()
             }
         }
+        if (originalProportions && (hostedSelection || !selecting)) {
+            // Real-ratio rows keep their own position; a return there is plain.
+            val target = returnTarget
+            LaunchedEffect(target) { if (target != null) onReturnApplied(target) }
+        }
         if (items == null) {
             Column(Modifier.fillMaxSize()) {
                 header()
@@ -268,6 +284,21 @@ internal fun PersonPageScreen(
                 }
             }
         } else {
+            var displayed by remember { mutableStateOf<TimelineDisplayedSlots?>(null) }
+            val target = returnTarget
+            LaunchedEffect(target, displayed, items, catalogueEpoch) {
+                if (target == null) return@LaunchedEffect
+                // Wait for the grid's own plan of exactly this projection.
+                val slots = displayed?.takeIf {
+                    it.source === items && it.catalogueEpoch == catalogueEpoch
+                } ?: return@LaunchedEffect
+                val index = withContext(Dispatchers.Default) { nativePersonReturnIndex(target, items) }
+                if (index != null && index < slots.timeline.mediaCount) {
+                    val slot = slots.timeline.entryForMedia(index)
+                    if (!gridState.isItemOnScreen(slot)) gridState.scrollToItem(slot)
+                }
+                onReturnApplied(target)
+            }
             AtlasTimelineGallery(
                 items = items,
                 sort = sort.timelineSort(),
@@ -275,6 +306,7 @@ internal fun PersonPageScreen(
                 gridState = gridState,
                 onOpen = onOpen,
                 busy = searching,
+                onDisplayedSlots = { displayed = it },
                 viewKey = "people",
                 catalogueEpoch = catalogueEpoch,
                 // #642: a person's photos are spread over many days; merge the
@@ -506,25 +538,9 @@ internal fun PersonNameDialog(
     onRetry: ((String) -> Unit)? = null,
     expandedMatches: Boolean = false,
     onExpandedChange: (Boolean) -> Unit = {},
-    onQueryChange: (String) -> Unit = {},
-    // The restored query after cancelling a merge suggestion is not the saved name.
-    originalName: String = initial
+    onQueryChange: (String) -> Unit = {}
 ) {
-    val (field, updateField) = rememberSelectedNameText(initial)
-    val text = field.text
-    var submitted by remember(initial) { mutableStateOf(false) }
-    // One submission per unchanged attempt. A failed save can leave the dialog
-    // open with a retry affordance, and a new edit is a new attempt.
-    LaunchedEffect(error) { if (error != null) submitted = false }
-    fun changeField(next: androidx.compose.ui.text.input.TextFieldValue) {
-        if (next.text != field.text) submitted = false
-        updateField(next)
-    }
-    fun save(candidate: String) {
-        if (submitted || candidate.isBlank() || busy || loading || error != null || !valid) return
-        submitted = true
-        if (candidate == originalName) onDismiss() else onSave(candidate)
-    }
+    var text by remember { mutableStateOf(initial) }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -547,8 +563,8 @@ internal fun PersonNameDialog(
                             style = MaterialTheme.typography.titleMedium)
                         sourcePreview(compact)
                         if (valid) {
-                            OutlinedTextField(value = field,
-                                onValueChange = { if (it.text.length <= 80) { changeField(it); onQueryChange(it.text) } },
+                            OutlinedTextField(value = text,
+                                onValueChange = { if (it.length <= 80) { text = it; onQueryChange(it) } },
                                 enabled = !busy, singleLine = true,
                                 placeholder = { Text("Name") },
                                 keyboardOptions = KeyboardOptions(
@@ -556,7 +572,7 @@ internal fun PersonNameDialog(
                                 keyboardActions = KeyboardActions(onDone = {
                                     if (!busy && !loading && error == null && text.isNotBlank()) {
                                         keyboard?.hide()
-                                        save(text)
+                                        onSave(text)
                                     }
                                 }),
                                 modifier = Modifier.fillMaxWidth().focusRequester(focus)
@@ -595,7 +611,7 @@ internal fun PersonNameDialog(
                                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                         .clickable {
                                             keyboard?.hide()
-                                            if (onPick == null) save(person.name) else if (!submitted && !busy && !loading && valid && error == null) { submitted = true; onPick(person) }
+                                            if (onPick == null) onSave(person.name) else onPick(person)
                                         }.testTag("atlas-person-name-suggestion"),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -617,8 +633,8 @@ internal fun PersonNameDialog(
                                 modifier = Modifier.heightIn(min = 48.dp)) {
                                 Text(if (valid) "Cancel" else "Return")
                             }
-                            Button(onClick = { keyboard?.hide(); save(text) },
-                                enabled = valid && !busy && !loading && error == null && text.isNotBlank() && !submitted,
+                            Button(onClick = { keyboard?.hide(); onSave(text) },
+                                enabled = valid && !busy && !loading && error == null && text.isNotBlank(),
                                 modifier = Modifier.heightIn(min = 48.dp)
                                     .testTag("atlas-person-name-save")) { Text("Save") }
                         }
@@ -634,14 +650,14 @@ internal fun PersonNameDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    value = field,
-                    onValueChange = { if (it.text.length <= 80) changeField(it) },
+                    value = text,
+                    onValueChange = { if (it.length <= 80) text = it },
                     singleLine = true,
                     placeholder = { Text("Name") },
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = {
-                        save(text)
+                        if (text.isNotBlank()) onSave(text)
                     }),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus)
                         .testTag("atlas-person-name-field")
@@ -649,7 +665,7 @@ internal fun PersonNameDialog(
                 shown.forEach { person ->
                     Row(
                         Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
-                            .clickable { save(person.name) }
+                            .clickable { text = person.name; onSave(person.name) }
                             .padding(vertical = 6.dp)
                             .testTag("atlas-person-name-suggestion"),
                         verticalAlignment = Alignment.CenterVertically,
@@ -664,7 +680,7 @@ internal fun PersonNameDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { save(text) }, enabled = text.isNotBlank() && !submitted,
+            TextButton(onClick = { onSave(text) }, enabled = text.isNotBlank(),
                 modifier = Modifier.testTag("atlas-person-name-save")) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
@@ -715,7 +731,7 @@ internal fun PersonMergePicker(
         Surface(Modifier.fillMaxSize().testTag("atlas-person-merge-picker"),
             color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize()) {
-                AtlasGalleryHeader(title = "Merge with", onBack = onDismiss)
+                AtlasGalleryHeader(title = "Merge with", onBack = onDismiss, headline = AtlasHeadline.Sub)
                 if (people.isEmpty()) {
                     Text("No other named people yet", Modifier.padding(24.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -810,7 +826,7 @@ internal fun HiddenPeopleScreen(
     val visiblePeople = scopedNamedMatches(people, searchText) { it.name }
     // AtlasGalleryHeader already clears the status bar here (People's own inset).
     Column(Modifier.fillMaxSize().background(DeepBg).testTag("atlas-people-hidden")) {
-        AtlasGalleryHeader(title = "Hidden", onBack = onBack,
+        AtlasGalleryHeader(title = "Hidden", onBack = onBack, headline = AtlasHeadline.Sub,
             actions = {
             AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                 historyScope = SearchHistoryScope.PEOPLE,

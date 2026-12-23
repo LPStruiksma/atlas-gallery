@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.PhotoAlbum
@@ -61,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuredesign.AtlasSpace
+import nl.atlas.gallery.featuredesign.TileDensitySkip
 
 /** Large type (font scale 1.5 and up) drops the Albums home to two columns (preflight A4). */
 @Composable
@@ -78,19 +80,19 @@ fun LazyGridScope.albumsHomeLeadingItems(
     coverRenderer: (@Composable (MediaRecord, Modifier) -> Unit)?
 ): Int {
     var emitted = 0
-    item(key = "org2-albums-heading", span = { GridItemSpan(maxLineSpan) }) {
+    item(key = TileDensitySkip("org2-albums-heading"), span = { GridItemSpan(maxLineSpan) }) {
         SectionHeading("Albums", "atlas-albums-section-albums")
     }
     emitted++
     if (albums.isEmpty()) {
-        item(key = "org2-new-album-card") { NewAlbumCard(onNewAlbum) }
+        item(key = TileDensitySkip("org2-new-album-card")) { NewAlbumCard(onNewAlbum) }
         emitted++
     }
     albums.forEach { entry ->
         item(key = "org2-album-" + entry.uid) { ListAlbumCard(entry, onOpen, coverRenderer) }
         emitted++
     }
-    item(key = "org2-folders-heading", span = { GridItemSpan(maxLineSpan) }) {
+    item(key = TileDensitySkip("org2-folders-heading"), span = { GridItemSpan(maxLineSpan) }) {
         SectionHeading("Folders", "atlas-albums-section-folders")
     }
     emitted++
@@ -144,7 +146,7 @@ private fun ListAlbumCard(
     val large = LocalDensity.current.fontScale >= 1.5f
     Column(
         Modifier.fillMaxWidth().clip(corner)
-            .semantics { contentDescription = entry.title + ", " + count }
+            .semantics { contentDescription = entry.title + ", " + count + (entry.living?.let { ", " + livingCardWords(it) } ?: "") }
             .clickable(role = Role.Button, onClickLabel = "Open album") { onOpen(entry) }
             .testTag("atlas-list-album-card")
             .padding(bottom = 8.dp)
@@ -167,6 +169,17 @@ private fun ListAlbumCard(
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (large) 3 else 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 2.dp))
+        // ORG-LIVE (#1788) frame 19: a living album is an ordinary card with one quiet kind line.
+        entry.living?.let { living ->
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 3.dp).testTag("atlas-living-card-mark")) {
+                Icon(Icons.Outlined.Autorenew, contentDescription = null, modifier = Modifier.size(14.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(4.dp))
+                Text(livingCardWords(living), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }
 
@@ -301,28 +314,13 @@ fun AlbumNameField(
     placeholder: String = "New album",
     onConfirm: () -> Unit
 ) {
-    // A parent may replace the editor's target while this field stays mounted.
-    // A local edit is echoed back as value: never reselect it on that echo.
-    var field by remember { mutableStateOf(
-        androidx.compose.ui.text.input.TextFieldValue(value,
-            selection = androidx.compose.ui.text.TextRange(0, value.length))
-    ) }
-    var lastEmitted by remember { mutableStateOf<String?>(null) }
-    if (field.text != value && value != lastEmitted) {
-        field = androidx.compose.ui.text.input.TextFieldValue(value,
-            selection = androidx.compose.ui.text.TextRange(0, value.length))
-    }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val ok = check == AlbumNameCheck.Ok
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
-                value = field, onValueChange = { next ->
-                    field = next
-                    lastEmitted = next.text
-                    onValueChange(next.text)
-                }, singleLine = true,
+                value = value, onValueChange = onValueChange, singleLine = true,
                 placeholder = { Text(placeholder) },
                 isError = check is AlbumNameCheck.Problem,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences,
@@ -373,27 +371,15 @@ fun NameSheet(
     onDismiss: () -> Unit
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var typed by rememberSaveable(initial) { mutableStateOf(initial) }
-    var submitted by remember(initial) { mutableStateOf(false) }
-    fun submit() {
-        if (submitted || check(typed) != AlbumNameCheck.Ok) return
-        submitted = true
-        if (typed.trim() == initial.trim() && title.startsWith("Rename")) onDismiss()
-        else onConfirm(typed.trim())
-    }
+    var typed by rememberSaveable { mutableStateOf(initial) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state,
         modifier = Modifier.testTag("atlas-album-name-sheet")) {
         Column(Modifier.fillMaxWidth().imePadding().padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(horizontal = 24.dp).semantics { heading() })
-            AlbumNameField(typed, { next ->
-                // A failed destination check leaves this sheet open. A different
-                // name is a new attempt; keep the one-shot guard for the same text.
-                if (next != typed) submitted = false
-                typed = next
-            }, check(typed), confirmLabel, placeholder) {
-                submit()
+            AlbumNameField(typed, { typed = it }, check(typed), confirmLabel, placeholder) {
+                onConfirm(typed.trim())
             }
         }
     }

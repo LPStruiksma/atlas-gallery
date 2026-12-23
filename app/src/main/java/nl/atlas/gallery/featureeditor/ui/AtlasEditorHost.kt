@@ -21,6 +21,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.layout.ContentScale
+import nl.atlas.gallery.featureeditor.ui.panels.DecoratePanel
+import nl.atlas.gallery.featureeditor.ui.panels.DecorateSticker
+import nl.atlas.gallery.featureeditor.overlay.DecorationAssetStore
+import nl.atlas.gallery.featureeditor.overlay.StoredSticker
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -40,6 +48,12 @@ import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.featureeditor.engine.EditHistory
 import nl.atlas.gallery.featureeditor.engine.EditOperation
 import nl.atlas.gallery.featureeditor.engine.RecipeJson
+import nl.atlas.gallery.featureeditor.filter.CustomFilterStore
+import nl.atlas.gallery.featureeditor.render.EditorAssets
+import nl.atlas.gallery.featureeditor.render.FilterEditorAssets
+import nl.atlas.gallery.featureeditor.render.Lut3D
+import nl.atlas.gallery.featureeditor.render.PlacedRaster
+import nl.atlas.gallery.featureeditor.engine.OverlayLayer
 import nl.atlas.gallery.featureeditor.save.EditorSaveResult
 import nl.atlas.gallery.featureeditor.save.EditorSaver
 import nl.atlas.gallery.featureeditor.save.RevertConfirmation
@@ -92,7 +106,41 @@ internal fun AtlasEditorHost(
     val appContext = context.applicationContext
     val scope = rememberCoroutineScope()
     val saver = remember { EditorSaver(appContext) }
-    val loader = remember { EditorPhotoLoader(appContext, saver) }
+    // EDIT-15 (#916): the verified Atlas looks and the user's saved looks render on the stage and
+    // in the export; one lock because PlanRenderer's assets are single-threaded and a preview
+    // render can overlap an export.
+    // EDIT-16 (#917): sticker layers resolve their pixels from the content-addressed store, in
+    // the preview and in the saved photo (PlanRenderer draws every decoration layer).
+    val decorationStore = remember { DecorationAssetStore(File(appContext.filesDir, "editor-stickers")) }
+    val filterAssets = remember {
+        LockedEditorAssets(decorationStore.withLooks(
+            FilterEditorAssets({ appContext.assets.open(it) }, CustomFilterStore(FiltersEnvironment.filtersDirectory(appContext)))))
+    }
+    var stickers by remember { mutableStateOf<List<StoredSticker>>(emptyList()) }
+    var stickerError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(decorationStore) {
+        stickers = withContext(Dispatchers.IO) {
+            runCatching { decorationStore.ensureAtlasSet() }
+                .onFailure { Log.w("AtlasEditor", "Atlas stickers could not be prepared", it) }
+                .getOrElse { decorationStore.catalogue() }
+        }
+    }
+    val stickerPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { picked ->
+        if (picked == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            try {
+                val entry = withContext(Dispatchers.IO) { importSticker(appContext, decorationStore, picked, stickers.count { !it.atlas } + 1) }
+                stickers = listOf(entry) + stickers.filter { it.sha256 != entry.sha256 }
+                stickerError = null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("AtlasEditor", "sticker import failed for $picked", e)
+                stickerError = "That image could not be made into a sticker"
+            }
+        }
+    }
+    val loader = remember { EditorPhotoLoader(appContext, saver, filterAssets) }
     val copyIntents = remember { EditorCopyIntents(File(appContext.noBackupFilesDir, "editor-copy-intents")) }
     val photoUri = remember(uri) { Uri.parse(uri) }
     val latestExit by rememberUpdatedState(onExit)
@@ -117,6 +165,10 @@ internal fun AtlasEditorHost(
     // SourceChanged: the history to carry onto the reopened version, and the Save it stopped.
     var keepHistory by remember { mutableStateOf<EditHistory?>(null) }
     var changedDuring by remember { mutableStateOf<EditorSaveMode?>(null) }
+    // EDIT-15: the open tool and the reference picker survive activity recreation (rotation while
+    // the system photo picker is open), so a chosen reference still reaches the Filters panel.
+    var savedTool by rememberSaveable { mutableStateOf<String?>(null) }
+    val referencePicker = rememberSystemReferencePicker()
     // Unresolved copy request shown to the user: Try again checks it, Stop abandons it.
     var unresolvedCopy by remember { mutableStateOf(false) }
 
@@ -144,6 +196,7 @@ internal fun AtlasEditorHost(
                 photo = result.photo
                 preview = result.photo.proxy.asImageBitmap()
                 state = state.opened(result.photo.history, result.photo.canRevertFile)
+                EditorTool.entries.firstOrNull { it.name == savedTool && state.tool != it }?.let { state = state.selectTool(it) }
                 changedDuring?.let { mode -> state = state.saveFailed(mode, SaveProblem.SOURCE_CHANGED) }
                 if (resumed is CopyResume.Unresolved) { unresolvedCopy = true; state = state.copyUnresolved() }
                 onReady?.invoke { op -> state = state.edit(op) }
@@ -392,6 +445,10 @@ internal fun AtlasEditorHost(
             override fun dismissSave() { abandonCopy(); state = state.saveDismissed() }
             override fun finishInterrupted() = runResolve()
             override fun retryRevert() { state = state.saveDismissed().askRevert() }
+            override fun selectTool(tool: EditorTool) {
+                state = state.selectTool(tool)
+                savedTool = state.tool?.name
+            }
         }
     }
 
@@ -403,6 +460,32 @@ internal fun AtlasEditorHost(
             modifier = modifier.pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) awaitPointerEvent(PointerEventPass.Final).changes.forEach { it.consume() }
+                }
+            },
+            toolPanel = { tool ->
+                val h = state.history
+                when (tool) {
+                    EditorTool.FILTERS -> if (h != null) FiltersPanelHost(
+                        history = h, photo = photo?.proxy, enabled = !state.isBusy,
+                        commit = { op -> state = state.edit(op) },
+                        preview = { op -> state = state.previewEdit(op) },
+                        commitPending = { state = state.commitEdit() },
+                        picker = referencePicker,
+                    )
+                    EditorTool.DECORATE -> if (h != null) DecoratePanel(
+                        history = h,
+                        onEdit = { ops -> state = state.editAll(ops) },
+                        onPreview = { op -> state = if (op == null) state.cancelEdit() else state.previewEdit(op) },
+                        stickers = stickers.map { DecorateSticker(it.sha256, it.label, it.aspect) },
+                        onImportSticker = {
+                            stickerPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        error = stickerError,
+                        onDismissError = { stickerError = null },
+                    ) {
+                        preview?.let { Image(it, "Photo being decorated", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
+                    }
+                    else -> Unit
                 }
             },
             onFirstPixel = {
@@ -417,4 +500,29 @@ internal fun AtlasEditorHost(
             },
         )
     }
+}
+
+/** Serialises an [EditorAssets] that keeps per-instance caches across the preview and export threads. */
+internal class LockedEditorAssets(private val inner: EditorAssets) : EditorAssets {
+    override fun bitmap(contentHash: String): android.graphics.Bitmap? = synchronized(this) { inner.bitmap(contentHash) }
+    override fun lut(lutId: String, lutHash: String?): Lut3D? = synchronized(this) { inner.lut(lutId, lutHash) }
+    override fun overlay(layer: OverlayLayer, sourceWidth: Int, sourceHeight: Int): PlacedRaster? =
+        synchronized(this) { inner.overlay(layer, sourceWidth, sourceHeight) }
+}
+
+/**
+ * EDIT-16: the user's picked image as a sticker: decoded upright, at most 1024 px on its long
+ * edge (keeps transparency), stored by SHA-256 and listed first in the Sticker tool.
+ */
+internal fun importSticker(context: android.content.Context, store: DecorationAssetStore, uri: Uri, n: Int): StoredSticker {
+    val source = android.graphics.ImageDecoder.createSource(context.contentResolver, uri)
+    val bitmap = android.graphics.ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+        decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+        val long = max(info.size.width, info.size.height)
+        if (long > 1024) {
+            val k = 1024.0 / long
+            decoder.setTargetSize((info.size.width * k).toInt().coerceAtLeast(1), (info.size.height * k).toInt().coerceAtLeast(1))
+        }
+    }
+    return try { store.addUserSticker(bitmap, "Your image $n") } finally { bitmap.recycle() }
 }

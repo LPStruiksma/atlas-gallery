@@ -1,0 +1,191 @@
+package nl.atlas.gallery
+
+import android.app.Application
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
+import nl.atlas.gallery.featureface.FaceAuthorizedMediaDirectory
+import nl.atlas.gallery.featureface.FaceVisibleMedia
+import nl.atlas.gallery.featureface.toDurableFaceKey
+import nl.atlas.gallery.featurepersistence.FaceIndexStore
+import nl.atlas.gallery.featurepersistence.IndexedFaceBox
+import nl.atlas.gallery.featurepersistence.IndexedMedia
+import nl.atlas.gallery.featurevisual.store.VisualIndexStore
+import nl.atlas.gallery.featurevisual.store.VisualMedia
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/**
+ * PERF-PEOPLE-READS-1 (#2157): People status, Swap person and person open
+ * must not wait behind background People work. Synthetic rows only.
+ *
+ * On the owner phone (speed test v3, 338,619 faces) the three reads took up to
+ * 5-7 s while the background worker ran. Causes, each pinned here:
+ * 1. a face-quality backfill evicted the People home after every photo, so each
+ *    read rebuilt the whole-library summary ([heldHomeCoversCurrent]);
+ * 2. People status's visual-index counts queued behind the indexer's
+ *    @Synchronized writes ([VisualIndexStore.progress]);
+ * 3. person open checked the grant twice per photo
+ *    ([FaceAuthorizedMediaDirectory.authorizedUris]).
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
+class PeopleReadLatencyTest {
+    private val app get() = RuntimeEnvironment.getApplication()
+
+    /** A writer that holds [hold] for [holdMs] on another thread, started before the reads. */
+    private fun holding(holdMs: Long, hold: (started: () -> Unit, release: CountDownLatch) -> Unit,
+                        reads: () -> Unit) {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val writer = thread(name = "synthetic-long-writer") {
+            hold({ started.countDown() }, release)
+        }
+        assertTrue("writer did not start", started.await(10, TimeUnit.SECONDS))
+        val t0 = System.nanoTime()
+        try {
+            reads()
+        } finally {
+            release.countDown()
+        }
+        val readMs = (System.nanoTime() - t0) / 1_000_000
+        writer.join(holdMs + 10_000)
+        assertTrue("reads waited $readMs ms for a writer that held ${holdMs} ms", readMs < holdMs / 2)
+    }
+
+    @Test fun visualCountsDoNotQueueBehindTheIndexersLongWrite() {
+        VisualIndexStore(app).use { store ->
+            store.beginSnapshot("visual-a")
+            store.stageBatch("visual-a", List(40) { VisualMedia("synthetic-$it", "r1", null) })
+            store.commitSnapshot("visual-a", "model-a", 4)
+            val before = requireNotNull(store.progress("visual-a"))
+            holding(3_000, { started, release ->
+                // As the indexer does: a @Synchronized store method around one write transaction.
+                synchronized(store) {
+                    val db = store.writableDatabase
+                    db.beginTransaction()
+                    try {
+                        db.execSQL("UPDATE catalog SET state='running'")
+                        started()
+                        release.await(3, TimeUnit.SECONDS)
+                        db.setTransactionSuccessful()
+                    } finally {
+                        db.endTransaction()
+                    }
+                }
+            }) {
+                // The last committed counts, read now; the uncommitted claim is not visible.
+                assertEquals(before, store.progress("visual-a"))
+                assertNull(store.progress("visual-other"))
+            }
+            assertEquals(40, store.progress("visual-a")?.running)
+        }
+    }
+
+    @Test fun faceStatusAndReferenceReadsDoNotWaitForALongWriterTransaction() {
+        FaceIndexStore(app).use { store ->
+            val one = IndexedMedia("synthetic-one", "r1")
+            store.beginSnapshot("faces-a")
+            store.stageBatch("faces-a", listOf(one, IndexedMedia("synthetic-two", "r1")))
+            store.commitSnapshot("faces-a", "detector")
+            val lease = requireNotNull(store.claim("faces-a", 1_000))
+            assertTrue(store.complete(lease, List(2) { IndexedFaceBox(0f, 0f, 1f, 1f) }))
+            val face = store.pendingFaceReviewPage("faces-a", limit = 1).single().observation.nativeFaceUid
+            val progress = store.progress("faces-a")
+            val counts = store.reviewCounts("faces-a")
+            holding(3_000, { started, release ->
+                // A publication part: the cluster writer keeps one write transaction open.
+                val db = store.writableDatabase
+                db.beginTransaction()
+                try {
+                    db.execSQL("UPDATE catalog SET attempts=attempts+1")
+                    started()
+                    release.await(3, TimeUnit.SECONDS)
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
+                }
+            }) {
+                // People status's counts and Swap person's reference reads.
+                assertEquals(progress, store.progress("faces-a"))
+                assertEquals(counts, store.reviewCounts("faces-a"))
+                assertEquals("faces-a", store.activeEpoch())
+                assertNotNull(store.faceLocation("faces-a", face))
+                assertEquals("UNREVIEWED", store.reviewObservationState("faces-a", face))
+            }
+        }
+    }
+
+    @Test fun aHeldHomeKeepsItsCoversForAMinuteAfterAQualityOnlyWrite() {
+        assertTrue(heldHomeCoversCurrent(null, 5_000_000L))
+        assertTrue(heldHomeCoversCurrent(1_000L, 1_000L))
+        assertTrue(heldHomeCoversCurrent(1_000L, 1_000L + HOME_COVER_REFRESH_MS - 1))
+        assertFalse(heldHomeCoversCurrent(1_000L, 1_000L + HOME_COVER_REFRESH_MS))
+        // A backfill scores about one photo per second: within one refresh window the
+        // held home is served, so a People read rebuilds the summary at most once a minute.
+        val writes = (0 until 120).map { 10_000L + it * 1_000L }
+        var staleSince: Long? = null
+        var rebuilds = 0
+        for (now in writes) {
+            if (!heldHomeCoversCurrent(staleSince, now)) { rebuilds++; staleSince = null }
+            if (staleSince == null) staleSince = now
+        }
+        assertEquals(1, rebuilds)
+    }
+
+    private fun row(id: Long) = FaceVisibleMedia(
+        uri = "content://media/external_primary/images/media/$id",
+        volumeName = "external_primary", isVideo = false, id = id,
+        providerVersion = "synthetic-provider", generationModified = 10 + id,
+        sizeBytes = 1_000L + id, modifiedAtSeconds = 1_700_000_000L, editorRevision = 0L,
+        widthPixels = 1920, heightPixels = 1080, orientationDegrees = 0, durationMs = 0L)
+
+    @Test fun aPersonAlbumChecksTheGrantPerWindowNotTwicePerPhoto() {
+        val rows = List(2_000) { row(it + 1L) }
+        val checks = AtomicInteger()
+        var granted = true
+        val directory = FaceAuthorizedMediaDirectory.build("grant-a", rows, { it }, { "grant-a" },
+            { checks.incrementAndGet(); granted })
+        val keys = rows.map { it.toDurableFaceKey() } +
+            row(9_999).toDurableFaceKey() + // not in this grant
+            rows[3].copy(sizeBytes = 1L).toDurableFaceKey() // another revision
+        checks.set(0)
+        val uris = directory.authorizedUris(keys)
+        assertEquals(rows.map { it.uri } + listOf(null, null), uris)
+        // Same answers as the per-photo gate.
+        assertEquals(rows[7].uri, directory.authorizedUri(rows[7].toDurableFaceKey()))
+        assertThrows(SecurityException::class.java) { directory.authorizedUri(row(9_999).toDurableFaceKey()) }
+        val windows = keys.size / FaceAuthorizedMediaDirectory.CHECK_EVERY
+        checks.set(0)
+        directory.authorizedUris(keys)
+        assertEquals(windows + 2, checks.get())
+        assertTrue("was ${2 * keys.size} checks per album", checks.get() < 10)
+        // A grant lost while the album resolves drops the whole answer.
+        var budget = Int.MAX_VALUE
+        val losing = FaceAuthorizedMediaDirectory.build("grant-b", rows, { it }, { "grant-b" },
+            { budget-- > 0 })
+        budget = 2 // the start and the first window pass; the grant is gone at the second
+        assertThrows(SecurityException::class.java) { losing.authorizedUris(keys) }
+        granted = false
+        assertThrows(SecurityException::class.java) { directory.authorizedUris(keys.take(1)) }
+    }
+
+    @Test fun readStatsLineCarriesNumbersOnly() {
+        val stats = PeopleReadStats()
+        stats.homeServed(); stats.homeServed()
+        stats.homeBuilt(1_200); stats.homeBuilt(300)
+        stats.visualCounts(40)
+        assertEquals("home served 2, rebuilt 2 (max 1200 ms, total 1500 ms); " +
+            "visual counts 1 (max 40 ms, total 40 ms)", stats.snapshot().line())
+    }
+}

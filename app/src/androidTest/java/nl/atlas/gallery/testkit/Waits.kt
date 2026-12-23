@@ -20,16 +20,31 @@ import nl.atlas.gallery.screenDump
  * shard can be read without a diagnostic branch.
  *
  * Each poll advances the Compose (virtual) clock by one frame and lets about
- * 10 ms of real time pass, so both product timers and real work move on.
+ * 10 ms of real time pass, so both product timers and real work move on. A
+ * timeout inside [condition] itself is one failed poll, not the end of the wait.
  */
 fun ComposeTestRule.awaitThat(
     label: String, timeoutMs: Long = 15_000L, condition: () -> Boolean
 ) {
+    // Compose's own captureToImage() throws the same exception when the window
+    // draws no frame within 2 s. Inside a poll that is "not yet" (#2259).
+    var slowPoll: ComposeTimeoutException? = null
+    var slowPolls = 0
     try {
-        waitUntil(timeoutMs) { condition() }
+        waitUntil(timeoutMs) {
+            try {
+                condition()
+            } catch (inner: ComposeTimeoutException) {
+                slowPoll = inner
+                slowPolls++
+                false
+            }
+        }
     } catch (timeout: ComposeTimeoutException) {
+        slowPoll?.let(timeout::addSuppressed)
+        val polls = if (slowPolls == 0) "" else " ($slowPolls polls timed out themselves, the last one is below)"
         throw AssertionError("timed out (${timeoutMs / 1000} s) at ${testLine()} waiting for: " +
-            "$label; on screen: ${screenDump(label)}; device: ${describeDevice()}", timeout)
+            "$label$polls; on screen: ${screenDump(label)}; device: ${describeDevice()}", timeout)
     }
 }
 
@@ -77,6 +92,6 @@ internal fun ComposeTestRule.rootViews(): List<View> =
 internal fun testLine(): String = Throwable().stackTrace
     .firstOrNull {
         it.fileName?.endsWith("Test.kt") == true && !it.className.contains(".testkit.") ||
-            it.fileName == "TestKitSelfTest.kt"
+            it.fileName == "TestKitSelfTest.kt" || it.fileName == "RealUseSelfTest.kt"
     }
     ?.let { "${it.fileName}:${it.lineNumber}" } ?: "unknown step"

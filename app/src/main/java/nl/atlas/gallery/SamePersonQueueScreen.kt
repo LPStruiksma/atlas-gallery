@@ -121,12 +121,6 @@ internal fun SamePersonQueueRoute(
     var mixedBusy by remember { mutableStateOf(false) }
     var undoBusy by remember { mutableStateOf(false) }
     var nameRequest by remember { mutableStateOf<QueueNameRequest?>(null) }
-    // Keep the editor's opening value distinct from local typing. Passing the
-    // evolving draft as `initial` recreates selection state on every keystroke.
-    var openingName by remember { mutableStateOf("") }
-    // Preserve the typed query when the merge confirmation returns to this editor.
-    // Unlike nameDraft, this changes only between editor instances, never per keystroke.
-    var restoredNameDraft by remember { mutableStateOf<String?>(null) }
     var nameDraft by remember { mutableStateOf("") }
     var nameExpanded by remember { mutableStateOf(false) }
     var nameCandidate by remember { mutableStateOf<NativePersonAlbum?>(null) }
@@ -259,9 +253,7 @@ internal fun SamePersonQueueRoute(
         }
         queueNameError = null
         nameRequest = captured
-        openingName = captured.facts.name.orEmpty()
-        restoredNameDraft = null
-        nameDraft = openingName
+        nameDraft = captured.facts.name.orEmpty()
         nameExpanded = false
         nameCandidate = null
         nameError = null
@@ -423,8 +415,7 @@ internal fun SamePersonQueueRoute(
                         sourceFailed = !sourceReady
                     }
                 }
-                PersonNameDialog(initial = restoredNameDraft ?: openingName,
-                    originalName = openingName,
+                PersonNameDialog(initial = nameDraft,
                     suggestions = { typed ->
                         if (current) request.suggestions(state, skipScope, typed) else emptyList()
                     },
@@ -437,7 +428,6 @@ internal fun SamePersonQueueRoute(
                     onPick = { picked ->
                         if (!nameBusy && current && picked in
                             request.suggestions(state, skipScope, picked.name)) {
-                            restoredNameDraft = nameDraft
                             nameCandidate = picked
                             nameError = null
                         }

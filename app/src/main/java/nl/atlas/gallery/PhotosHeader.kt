@@ -13,8 +13,9 @@ import nl.atlas.gallery.featuredesign.AtlasOrderLine
  * Photos route controls for the compact header (#492). They replace the
  * former count/sort toolbar row and the "Timeline & dates" / "Original
  * proportions" chip row, which together pushed photos ~110 dp down.
- * Original proportions has no menu entry: like Samsung Gallery, you pinch out
- * past the largest grid into it and pinch back in to leave (#494).
+ * Like Samsung Gallery, you pinch out past the largest grid into Original
+ * proportions and pinch back in to leave (#494); since ONE-2 (#1210) every
+ * stop is also one tap away in the View sheet ([PicturesViewSheet]).
  */
 internal fun photosHeaderStatus(isSorting: Boolean, isFiltering: Boolean, count: Int): String =
     when {
@@ -23,21 +24,24 @@ internal fun photosHeaderStatus(isSorting: Boolean, isFiltering: Boolean, count:
         else -> "${NumberFormat.getIntegerInstance().format(count)} photos & videos"
     }
 
-/** Overflow entries; the tags are the former chip/button tags so tests and tooling still find them. */
+/**
+ * Overflow entries: actions only (One Atlas). ONE-2 (#1210) moved the former
+ * "Timeline & dates" entry into Pictures' View sheet ([PicturesViewSheet]),
+ * where its switch keeps the `atlas-timeline-toggle` tag.
+ */
 internal fun photosHeaderMenu(
-    timelineSelected: Boolean,
     canDeclutter: Boolean,
-    onToggleTimeline: () -> Unit,
     onDeclutter: () -> Unit,
     folderRename: FolderRenameAvailability = FolderRenameAvailability.Absent,
     onRenameFolder: () -> Unit = {},
     /** #1855: an empty folder made in Atlas; Rename and Delete change only Atlas's own list. */
     emptyFolder: Boolean = false,
     onRenameEmptyFolder: () -> Unit = {},
-    onDeleteEmptyFolder: () -> Unit = {}
+    onDeleteEmptyFolder: () -> Unit = {},
+    /** #1854: a physical folder whose every item may go to Android's Trash. */
+    canDeleteFolder: Boolean = false,
+    onDeleteFolder: () -> Unit = {}
 ): List<AtlasHeaderMenuItem> = buildList {
-    add(AtlasHeaderMenuItem("Timeline & dates", "atlas-timeline-toggle",
-        checked = timelineSelected, onClick = onToggleTimeline))
     if (canDeclutter) add(AtlasHeaderMenuItem("Declutter", "atlas-open-declutter",
         onClick = onDeclutter))
     // #1853: folder page only. Dimmed with one line why when the folder can't be renamed now.
@@ -48,6 +52,8 @@ internal fun photosHeaderMenu(
             "atlas-folder-rename", enabled = false, subtitle = folderRename.reason, onClick = {}))
         FolderRenameAvailability.Absent -> Unit
     }
+    if (canDeleteFolder) add(AtlasHeaderMenuItem("Delete folder", "atlas-folder-delete",
+        subtitle = "Items go to Trash", onClick = onDeleteFolder))
     if (emptyFolder) {
         add(AtlasHeaderMenuItem("Rename folder", "atlas-folder-rename", onClick = onRenameEmptyFolder))
         add(AtlasHeaderMenuItem("Delete folder", "atlas-empty-folder-delete", onClick = onDeleteEmptyFolder))

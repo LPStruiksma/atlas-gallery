@@ -119,3 +119,16 @@ test('a thrown listener callback keeps its full stack trace, and every callback 
     assert.match(listener, new RegExp(`override fun ${cb}\\([^)]*\\) = guarded\\("${cb}"\\)`), `${cb} is guarded`);
   }
 });
+
+test('a crashed baseline app costs one wait, and the probe leaves the home screen (#2187)', () => {
+  const check = listener.slice(listener.indexOf('private fun checkBaseline('), listener.indexOf('override fun testFinished('));
+  assert.match(check, /val target = base\.withHomeIfTopAppIsGone\(drift\)/, 'home replaces a baseline app that is gone');
+  assert.match(check, /baseline = target/, 'the new baseline is kept for the tests after it');
+  assert.match(check, /restore\(target, drift\)/, 'other drift is still restored');
+  assert.ok(check.indexOf('"drift ${') < check.indexOf('withHomeIfTopAppIsGone'), 'the drift is logged first');
+  const probe = read('app', 'src', 'androidTest', 'java', 'nl', 'atlas', 'gallery', 'MediaLocationPermissionProbeTest.kt');
+  const settings = probe.slice(probe.indexOf('private fun observeSettings('), probe.indexOf('@Test fun explicitRequestObservation'));
+  const cleanup = settings.slice(settings.lastIndexOf('} finally {'));
+  assert.match(cleanup, /shell\("am force-stop com\.android\.settings"\)[\s\S]*shell\("input keyevent KEYCODE_HOME"\)/,
+    'also after a failed observation, Settings is closed before the suite records its baseline');
+});
