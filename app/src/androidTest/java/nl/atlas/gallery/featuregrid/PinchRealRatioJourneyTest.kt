@@ -328,7 +328,7 @@ private val FIXTURE_SIZES =
     listOf(90 to 160, 160 to 90, 240 to 80, 100 to 100, 90 to 120, 160 to 100)
 
 /** Start at the largest supported Pictures square stop, regardless of earlier tests. */
-private fun resetDensity(context: Context) {
+internal fun resetDensity(context: Context) {
     context.getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE)
         .edit().clear().putString("photos.zoom.v1", "SMALL").commit().let { check(it) }
     // SORT-0 persists Pictures order across launches: another journey can
