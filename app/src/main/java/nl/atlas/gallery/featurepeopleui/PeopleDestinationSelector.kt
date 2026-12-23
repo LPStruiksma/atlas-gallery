@@ -148,7 +148,7 @@ internal fun PeopleDestinationSelector(
                 )
                 Column(Modifier.weight(1f).padding(top = 8.dp)) {
                     Text(album.name)
-                    Text("${album.observations.size} confirmed faces",
+                    Text(confirmedFaceCount(album.observations.size),
                         style = MaterialTheme.typography.bodySmall)
                 }
                 // A display preference only: keep the original list and its

@@ -111,6 +111,21 @@ fun currentNativeReviewCommandWithLiveScopeOrNull(
     )
 }
 
+/** #447: why the two gates here refused; call it only after one did. */
+fun nativeReviewRefusal(
+    queue: NativeFaceReviewQueue?,
+    renderedPermissionEpoch: String?,
+    renderedSourceGeneration: String?,
+    liveStateAtAction: NativeReviewActionSnapshot?
+): PeopleReviewRefusal = when {
+    queue == null || liveStateAtAction == null -> PeopleReviewRefusal.NO_LIVE
+    renderedPermissionEpoch.isNullOrBlank() || queue.permissionEpoch != renderedPermissionEpoch ||
+        liveStateAtAction.scope.permissionEpoch != renderedPermissionEpoch -> PeopleReviewRefusal.EPOCH
+    renderedSourceGeneration.isNullOrBlank() || queue.sourceGeneration != renderedSourceGeneration ||
+        liveStateAtAction.scope.sourceGeneration != renderedSourceGeneration -> PeopleReviewRefusal.GENERATION
+    else -> PeopleReviewRefusal.STALE_SNAPSHOT
+}
+
 /** Read-only pagination is equally scope sensitive; never load old pages. */
 fun nativeReviewNextPageAllowed(
     queue: NativeFaceReviewQueue?,
