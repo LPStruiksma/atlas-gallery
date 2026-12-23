@@ -19,6 +19,7 @@ import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import org.junit.rules.ExternalResource
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.shadows.ShadowLog
 
 /**
  * People for the real MainActivity in a JVM test: turned on, with full photo
@@ -34,8 +35,18 @@ internal class FakePeople : ExternalResource() {
     /** The catalogue People serves now; another one after each library change it has followed. */
     val epoch: String? get() = store.activeEpoch()
 
-    /** True once People follows the library the app shows. */
-    val ready: Boolean get() = epoch?.let(host::scopeCurrent) == true
+    /**
+     * True once People follows the library the app shows, and is done with it: it serves the new
+     * catalogue a moment before it has finished, and what a test scans in between can be lost.
+     */
+    val ready: Boolean get() = epoch?.let(host::scopeCurrent) == true && publicationDone()
+
+    private fun publicationDone(): Boolean {
+        val log = ShadowLog.getLogsForTag("ATLAS_FACE").orEmpty().map { it.msg }
+        val done = log.indexOfLast { it.startsWith("publication_done") && it.contains("published=true") }
+        return done >= 0 && done > log.indexOfLast {
+            it.startsWith("publication_ready") || it.startsWith("publication_carry") }
+    }
 
     /** Scans everything: the photos at [positions] (0 is the newest) show [person], the others nobody. */
     fun name(person: String, positions: Set<Int>) {
