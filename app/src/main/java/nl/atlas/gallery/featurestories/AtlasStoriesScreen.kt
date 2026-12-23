@@ -89,6 +89,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import nl.atlas.gallery.featuresearch.AtlasSearch
+import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.scopedNamedMatches
 
@@ -334,7 +335,13 @@ fun AtlasStoriesScreen(
     modifier: Modifier = Modifier,
     playback: StoryPlaybackState = rememberStoryPlaybackState(deck),
     /** Optional observer invoked after Media3 release (useful for lifecycle diagnostics). */
-    onVideoPlayerReleased: () -> Unit = {}
+    onVideoPlayerReleased: () -> Unit = {},
+    /**
+     * BRAND-L7 (#660, #824 B5): Whole library leaves Stories for the existing
+     * Search tab with a blank query. Stories clears its own query and closes
+     * playback first; the host routes.
+     */
+    onSearchWholeLibrary: (() -> Unit)? = null
 ) {
     var searchText by remember(currentGrantEpoch, currentCatalogRevision) { mutableStateOf("") }
     val cards = scopedNamedMatches(
@@ -423,13 +430,26 @@ fun AtlasStoriesScreen(
             backTag = "atlas-stories-back",
             actions = {
                 AtlasSearch(query = searchText, onQueryChange = { searchText = it },
-                    historyScope = SearchHistoryScope.STORIES)
+                    historyScope = SearchHistoryScope.STORIES,
+                    barNoMatchText = if (searchText.isNotBlank() && cards.isEmpty())
+                        "No stories match “${searchText.trim()}”" else null,
+                    onScopeChange = { scope ->
+                        if (scope == AtlasSearchScope.LIBRARY && onSearchWholeLibrary != null) {
+                            searchText = ""
+                            playback.close()
+                            onSearchWholeLibrary()
+                        }
+                    })
             }
         )
         if (cards.isEmpty() &&
             playback.awaitingDeck(deck, currentGrantEpoch, currentCatalogRevision)) {
             // #457: a restored slideshow waits for the re-planned deck.
             StoriesPlanningPlaceholder()
+        } else if (cards.isEmpty() && searchText.isNotBlank()) {
+            // A search that hides every story is not an empty Stories page.
+            AtlasEmptyState(title = "No matching stories", icon = Icons.Outlined.AutoStories,
+                modifier = Modifier.testTag("atlas-stories-empty"))
         } else if (cards.isEmpty()) {
             // DESIGN-6 #136: the shared quiet state.
             AtlasEmptyState(title = "Your stories will appear here",

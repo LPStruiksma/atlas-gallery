@@ -73,6 +73,7 @@ import nl.atlas.gallery.featuresearch.scopedMediaMatches
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
 import nl.atlas.gallery.featuresearch.ScopedFacetPanel
 import nl.atlas.gallery.featurecollections.LivingRulePerson
+import nl.atlas.gallery.featuresearch.describedSearch
 import nl.atlas.gallery.featuresearch.hasScopedChips
 import nl.atlas.gallery.featuresearch.rememberScopedFacetSuggestions
 import nl.atlas.gallery.featuresearch.scene.Panel
@@ -794,12 +795,18 @@ internal fun NativePersonAlbumRoute(
         onChangePortrait = if (request.person != null && !facts?.faces.isNullOrEmpty())
             ({ choosingCover = true }) else null,
         searchAction = {
+            val pageName = facts?.name ?: request.name.takeIf { request.person != null } ?: "This person"
             AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                 historyScope = SearchHistoryScope.PERSON,
+                // After the Search key the page itself says what the scene search found.
+                barNoMatchText = if (visibleMedia?.isEmpty() == true && sceneState == SceneSearchState.Idle)
+                    "No pictures match ${describedSearch(searchText)}" else null,
+                chipsActive = searchFacets.hasScopedChips(),
                 onScopeChange = { next ->
                     if (next == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                 },
                 onClosed = { searchFacets = LocalSearchFacets() },
+                scopeChip = rememberOverviewScopeChip(pageName, media?.items?.firstOrNull()),
                 onSubmitted = {
                     sceneSubmits++
                     // The best matches are at the top of the new list.
@@ -810,6 +817,7 @@ internal fun NativePersonAlbumRoute(
                         onFacetsChange = { searchFacets = it },
                         onPick = { searchFacets = searchFacets.withSuggestion(it); searchText = "" },
                         typed = searchText, onTypedChange = { searchText = it },
+                        scopeLabel = pageName, preview = SearchPicture,
                         // A named person's page: the person joins the rule, as the page holds only their photos.
                         onSaveAsLivingAlbum = request.person?.let { person ->
                             onSaveAsLivingAlbum?.let { open ->
