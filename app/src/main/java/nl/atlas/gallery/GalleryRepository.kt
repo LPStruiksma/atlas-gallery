@@ -847,6 +847,10 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 if (!clearing && !mediaAccessRevoked) rescan()
                 return@launch
             }
+            val unchanged = result.items === snapshot.items ||
+                (resumeCheck && sameGalleryRows(result.items, snapshot.items))
+            // #2312: the lists on screen first, so no page starts over when the change arrives.
+            if (!unchanged) listsAhead.prepare(snapshot.items, result.items)
             val liveGrant = readGalleryMediaGrant(getApplication<Application>())
             if (clearing || mediaAccessRevoked || _busy.value ||
                 _publishedInventory.value !== snapshot ||
@@ -854,8 +858,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 inventoryDirty = true
                 return@launch
             }
-            if (result.items === snapshot.items ||
-                (resumeCheck && sameGalleryRows(result.items, snapshot.items))) {
+            if (unchanged) {
                 publishedCheckpoint = result.checkpoint
                 pendingChangedItems.clear()
                 pendingUnknownChange = false
@@ -912,6 +915,9 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     // draw already filtered. Null still means "unknown" (fail-closed in the UI).
     internal val hiddenLive = nl.atlas.gallery.featurepersistence.HiddenLiveSet()
     internal val hiddenPrefetch = hiddenLive.keys
+
+    /** #2312: the lists on screen, made again for the next library before it is published. */
+    internal val listsAhead = ListsAhead()
 
     init {
         application.contentResolver.registerContentObserver(
@@ -1204,6 +1210,8 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 // provider version/generation checks but BEFORE the main
                 // thread publishes. Recheck the observer and live grant here
                 // with no suspension between admission and publication.
+                // #2312: the lists on screen first, so no page starts over when it arrives.
+                if (refreshQueue.mayPublish(ticket)) listsAhead.prepare(_publishedInventory.value.items, inventory)
                 val latestRequest = refreshQueue.mayPublish(ticket)
                 if (latestRequest) {
                     val grantAtPublication =

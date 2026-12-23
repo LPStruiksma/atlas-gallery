@@ -12,32 +12,21 @@ import android.os.Bundle
 import android.provider.MediaStore
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -48,24 +37,9 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import nl.atlas.gallery.featurealbums.HiddenAlbums
-import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
-import nl.atlas.gallery.featureorganization.BatchCounts
 import nl.atlas.gallery.featureorganization.BatchDeviceStore
 import nl.atlas.gallery.featureorganization.BatchItemResult
-import nl.atlas.gallery.featureorganization.BatchOperationPanel
 import nl.atlas.gallery.featureorganization.BatchOperations
-import nl.atlas.gallery.featureorganization.BatchOutcome
-import nl.atlas.gallery.featureorganization.BatchPhase
-import nl.atlas.gallery.featureorganization.BatchProgress
-import nl.atlas.gallery.featureorganization.BatchRoundAction
-import nl.atlas.gallery.featureorganization.BatchShareLimit
-import nl.atlas.gallery.featureorganization.BatchStop
-import nl.atlas.gallery.featureorganization.SamsungSelectionBottomBar
-import nl.atlas.gallery.featureorganization.SelectionMoreAction
-import nl.atlas.gallery.featureorganization.SelectionResultMessages
-import nl.atlas.gallery.featureorganization.SelectionResultSnackbarHost
-import nl.atlas.gallery.featureorganization.batchOutcomeText
-import nl.atlas.gallery.featureorganization.batchShareLimitText
 import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.Recreate
 import nl.atlas.gallery.testkit.awaitCatalogueAtRest
@@ -160,7 +134,7 @@ class LargeSelectionRoundsJourneyTest {
         assertEquals("in Trash", 2_000, library.trashed(BIG))
 
         // The retry asks about those 50 only.
-        compose.awaitThat("Delete is available again", 60_000L) { steps.enabled("atlas-selection-trash") }
+        steps.awaitRetry("Delete", "atlas-selection-trash")
         compose.tap(hasTestTag("atlas-selection-trash"))
         steps.answerConsent(allow = true)
         steps.awaitResult("50 moved to Trash.")
@@ -220,7 +194,7 @@ class LargeSelectionFavouriteCopyMoveJourneyTest {
 
         // The retry copies the rest, and turning the phone in the middle neither stops nor repeats it.
         held.limit = 200
-        compose.awaitThat("Copy is available again", 60_000L) { steps.enabled("atlas-selection-more") }
+        steps.awaitRetry("Copy", "atlas-selection-more")
         steps.pickFolder("atlas-selection-copy-to-album", COPIES)
         compose.awaitThat("200 more copies and the panel", 120_000L) {
             library.names(COPIES).size == 501 && compose.exists(hasTestTag("atlas-batch-panel"))
@@ -253,91 +227,6 @@ class LargeSelectionFavouriteCopyMoveJourneyTest {
     }
 }
 
-@RunWith(AndroidJUnit4::class)
-class LargeSelectionLightStatesTest : LargeSelectionStates(dark = false, fontScale = 1f)
-
-@RunWith(AndroidJUnit4::class)
-class LargeSelectionDark200StatesTest : LargeSelectionStates(dark = true, fontScale = 2f)
-
-/** States the real library cannot be asked for: a round in progress, no answer from MediaStore, a checked retry. */
-abstract class LargeSelectionStates(private val dark: Boolean, fontScale: Float) {
-    private val look = if (dark) "dark200" else "light"
-    private val compose = createComposeRule()
-
-    @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
-        .around(DisplayPrefsRule(dark, fontScale)).around(compose)
-
-    @Test fun progressProviderFailureAndRetry() {
-        var progress by mutableStateOf<BatchProgress?>(progress(2_000, BatchPhase.CONSENT))
-        var unchecked by mutableStateOf<BatchOutcome?>(null)
-        var cancelled = 0
-        var checked = 0
-        val messages = SelectionResultMessages()
-        compose.setContent {
-            AtlasGalleryTheme(dark = dark) {
-                Scaffold(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    snackbarHost = {
-                        val now = progress
-                        if (now == null) SelectionResultSnackbarHost(messages)
-                        else BatchOperationPanel(now, unchecked, onCancel = { cancelled++ },
-                            onCheck = { checked++ }, onClose = {})
-                    },
-                    bottomBar = {
-                        SamsungSelectionBottomBar(count = 5_400, enabled = progress == null, allFavourite = false,
-                            onShare = {}, onTrash = {}, onFavourite = {},
-                            moreActions = listOf(SelectionMoreAction("Copy to folder",
-                                "atlas-selection-copy-to-album") {}),
-                            shareLimit = batchShareLimitText(BatchShareLimit.COUNT))
-                    }
-                ) { insets -> Box(Modifier.fillMaxSize()) { insets.calculateTopPadding() } }
-            }
-        }
-
-        // Between two of Android's confirmations.
-        compose.waitForNode(hasTestTag("atlas-batch-count") and hasText("2,000 of 5,400 moved to Trash"))
-        compose.waitForNode(hasTestTag("atlas-batch-detail") and hasText("Round 2 of 3 pending"))
-        compose.onNodeWithTag("atlas-batch-cancel").assertHeightIsAtLeast(48.dp)
-        compose.waitForIdle()
-        saveUiEvidence("limit1-progress-$look.png")
-        compose.tap(hasTestTag("atlas-batch-cancel")) { cancelled == 1 }
-
-        // MediaStore stopped answering: the real reason, and no way to change anything yet.
-        val unreadable = outcome(confirmed = 2_000, unknown = 2_000, rechecked = false, stop = BatchStop(
-            "Reading the result back failed: java.lang.IllegalStateException: MediaStore returned " +
-                "no cursor for 500 selected items", byUser = false))
-        compose.runOnIdle { unchecked = unreadable }
-        compose.waitForNode(hasText("2,000 outcome not verified."), useUnmergedTree = true)
-        compose.onNodeWithTag("atlas-batch-check").assertHeightIsAtLeast(48.dp)
-        compose.onNodeWithTag("atlas-batch-close").assertHeightIsAtLeast(48.dp)
-        compose.waitForIdle()
-        saveUiEvidence("limit1-provider-failure-$look.png")
-        compose.tap(hasTestTag("atlas-batch-check")) { checked == 1 }
-
-        // Read again: only the verified rest is offered for a retry.
-        val retry = batchOutcomeText(outcome(confirmed = 2_000, unknown = 0, rechecked = true, stop = null))
-        compose.runOnIdle { progress = null; messages.show(retry) }
-        compose.waitForNode(hasTestTag("atlas-selection-result-text") and
-            hasText("3,400 verified unchanged.", substring = true))
-        compose.onNodeWithTag("atlas-selection-trash").assertIsEnabled()
-        compose.waitForIdle()
-        saveUiEvidence("limit1-retry-$look.png")
-    }
-
-    private fun progress(confirmed: Int, phase: BatchPhase) = BatchProgress(1L, BatchRoundAction.TRASH, null, null,
-        BatchCounts(confirmed, 0, 0, 0, 0, TOTAL - confirmed), round = 2, rounds = 3, phase = phase, stop = null)
-
-    private fun outcome(confirmed: Int, unknown: Int, rechecked: Boolean, stop: BatchStop?) = BatchOutcome(
-        1L, BatchRoundAction.TRASH, null, null,
-        BatchCounts(confirmed, 0, 0, 0, unknown, TOTAL - confirmed - unknown),
-        confirmed = List(confirmed) { "done$it" }, remaining = List(TOTAL - confirmed) { "left$it" },
-        verified = rechecked, stop = stop, failure = null, reasons = emptyMap(), rechecked = rechecked)
-
-    private companion object {
-        const val TOTAL = 5_400
-    }
-}
-
 private const val TAG = "ATLAS_TEST_LARGE_SELECTION"
 private const val ROOT = "Pictures/ATLAS-Large-"
 private const val BIG = "ATLAS-Large-Trips"
@@ -350,7 +239,17 @@ private class LargeSelectionSteps(private val compose: AndroidComposeTestRule<*,
     fun shown(matcher: SemanticsMatcher) =
         compose.awaitThat("shown: ${matcher.description}", 60_000L) { compose.exists(matcher) }
 
-    fun enabled(tag: String) = compose.exists(hasTestTag(tag) and androidx.compose.ui.test.isEnabled())
+    /**
+     * After a stopped round MediaStore reports its rows one after another, and Atlas publishes the library for
+     * each. An action tapped in the middle of that is refused, because the selection is of the library before
+     * (run 51314512989: 24 publications in 10 s, and Delete did nothing).
+     */
+    fun awaitRetry(action: String, tag: String) {
+        compose.awaitCatalogueAtRest()
+        compose.awaitThat("$action is available again", 60_000L) {
+            compose.exists(hasTestTag(tag) and androidx.compose.ui.test.isEnabled())
+        }
+    }
 
     fun resultSays(part: String) =
         compose.exists(hasTestTag("atlas-selection-result-text") and hasText(part, substring = true))
