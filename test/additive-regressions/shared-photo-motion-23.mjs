@@ -250,7 +250,9 @@ test("one moving photo owns drawing while the viewer and matching destination ar
   assert.doesNotMatch(motion, /\.alpha\(1f - progress.value\)/);
 });
 test("animation-off Back closes directly before any committed wait and keeps only the authorized anchor", () => {
-  assert.match(main, /if \(sharedPhotoAnimationDisabled\(context\)\) \{\s*closeViewer\(keepReturnAnchor =/);
+  assert.match(main, /if \(sharedPhotoAnimationDisabled\(context\)\) \{\s*cutToGallery\(\)/);
+  // #2301: a seek prepared for an older library is not kept, but its photo is looked up again.
+  assert.match(main, /fun cutToGallery\(\) \{\s*val request = returnPreparation\?\.request\s*if \(request == null \|\| canKeepReturnAnchor\(\)\) closeViewer\(keepReturnAnchor = true\)\s*else closeViewerWithPlainReturn\(request\)/);
   assert.match(main, /if \(returnPreparation != null && !keepReturnAnchor\)/);
   assert.match(main, /fun canKeepReturnAnchor\(\): Boolean/);
   assert.doesNotMatch(main, /withTimeoutOrNull\(1500L\)/);
