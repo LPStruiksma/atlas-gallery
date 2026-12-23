@@ -25,6 +25,9 @@ import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureRoboImage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import nl.atlas.gallery.featuregrid.CrossNeighboursPlanned
 import nl.atlas.gallery.featuregrid.ORIGINAL_PROPORTIONS_ACTION
 import nl.atlas.gallery.testkit.FakeMediaLibrary
@@ -43,6 +46,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLog
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.pow
@@ -163,17 +167,29 @@ class PicturesLadderPinchJvmTest {
             }
             assertTrue("one photo selected", exists(hasTestTag("atlas-selection-count") and hasText("1 selected")))
             assertTrue("the next stop is not planned yet", !planned())
-            val at = tile(photo).center
-            val from = if (inwards) 560f else 380f
-            fingers(at, from, down = true)
-            for (step in 1..9) { fingers(at, from * STOP.pow(if (inwards) -step / 10f else step / 10f)); frames(1) }
-            assertTrue("still not planned when the fingers leave", !planned())
-            lift()
+            withoutPlans {
+                val at = tile(photo).center
+                val from = if (inwards) 560f else 380f
+                fingers(at, from, down = true)
+                for (step in 1..9) { fingers(at, from * STOP.pow(if (inwards) -step / 10f else step / 10f)); frames(1) }
+                assertTrue("still not planned when the fingers leave", !planned())
+                lift()
+                frames(40)
+            }
             // Do not wait for its neighbours: the next pinch comes just as early.
             waitFor(stop) { stop(stop) && exists(hasTestTag(tag)) }
             assertTrue("still selected at $stop",
                 exists(hasTestTag("atlas-selection-count") and hasText("1 selected")))
         }
+    }
+
+    /** Other stops are planned on the shared worker threads: all of them wait while [run] goes on. */
+    private fun withoutPlans(run: () -> Unit) {
+        val done = CountDownLatch(1)
+        repeat(maxOf(2, Runtime.getRuntime().availableProcessors())) {
+            CoroutineScope(Dispatchers.Default).launch { done.await() }
+        }
+        try { run() } finally { done.countDown() }
     }
 
     /** A photo comes in while the fingers are on the screen (#1681). */
