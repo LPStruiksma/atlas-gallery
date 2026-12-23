@@ -1,0 +1,36 @@
+// #1826: a story is a full-screen place and must not inherit Collections' slab.
+// Source contract for the existing Scaffold; runtime evidence is supplied separately.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const source = readFileSync(new URL('../../app/src/main/java/nl/atlas/gallery/MainActivity.kt', import.meta.url), 'utf8');
+const scaffold = source.slice(source.indexOf('    Scaffold(\n'), source.indexOf('    ) { insets ->', source.indexOf('    Scaffold(\n')));
+
+test('only active Story playback hides ordinary slab navigation while retaining the selection branch', () => {
+  assert.ok(scaffold.startsWith('    Scaffold(\n'), 'read the real host Scaffold');
+  assert.match(scaffold, /bottomBar = \{(?:\s|\/\/[^\n]*\n)*if \(!settingsOpen && !statusOpen &&\s*!\(tab == 1 && storiesOpen &&\s*storyPlayback\.resolvedOrNull\(storyDeck,\s*storyTokens\?\.grantEpoch, storyTokens\?\.catalogRevision\) != null\)\) \{/,
+    'Only a live Story player (not its grid or after close) hides the Scaffold bottomBar');
+  assert.match(scaffold, /if \(photosSelection != null\) \{/,
+    'the existing selection bar remains available outside Stories');
+  assert.match(scaffold, /\} else if \(!\(trashOpen && trashOwnBar && tab == 1\)\) \{(?:\s|\/\/[^\n]*\n)*AtlasGalleryNavigation\(/,
+    'the ordinary slab must retain its original branch');
+});
+
+test('story close and story viewer keep their original navigation behavior', () => {
+  assert.match(source, /AtlasCollectionsSection\.STORIES -> \{ tab = 1; storiesOpen = true \}/);
+  assert.match(source, /tab == 1 && storiesOpen -> \{\s*AtlasStoriesScreen\(/);
+  assert.match(source, /onBack = \{ storiesOpen = false \}/);
+  assert.match(source, /if \(target != null\) openViewer\(curationRecords, target\)/);
+  assert.match(source, /tab == 1 && !storiesOpen && !photoDnaOpen/,
+    'only regular Collections draws beneath its own slab');
+});
+
+// The player clears its position on close; the host must observe that exact
+// Compose state so the regular Collections slab reappears on the Stories grid.
+test('closing Story playback restores the normal navigation slab on the Stories grid', () => {
+  assert.match(source, /val storyPlayback = rememberStoryPlaybackState\(storyDeck\)/);
+  assert.match(scaffold, /storyPlayback\.resolvedOrNull\(storyDeck,\s*storyTokens\?\.grantEpoch, storyTokens\?\.catalogRevision\) != null/);
+  assert.doesNotMatch(scaffold, /!\(tab == 1 && storiesOpen\)\)/,
+    'the route may remain open after its player closes');
+});
