@@ -362,7 +362,8 @@ internal fun peopleWithPresentFaces(
     val names = state.names.filterKeys { it in present }
     return if (names.size == state.names.size) state
     else PeopleClusterReviewState(state.permissionEpoch, state.sourceGeneration,
-        state.clusters, names, hidden = state.hidden.filterTo(HashSet()) { it in names })
+        state.clusters, names, hidden = state.hidden.filterTo(HashSet()) { it in names },
+        ignored = state.ignored, birthDates = state.birthDates)
 }
 
 /**
