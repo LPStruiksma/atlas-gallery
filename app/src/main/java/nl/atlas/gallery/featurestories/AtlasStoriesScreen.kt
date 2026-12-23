@@ -444,7 +444,9 @@ fun AtlasStoriesScreen(
             AtlasEmptyState(title = "Your stories will appear here",
                 icon = Icons.Outlined.AutoStories,
                 modifier = Modifier.testTag("atlas-stories-empty"))
-        } else if (order != null) {
+        } else if (order == null) {
+            StoriesPlanningPlaceholder()
+        } else {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 state = gridState,
@@ -473,8 +475,9 @@ fun AtlasStoriesScreen(
 }
 
 /**
- * Shown while a restored slideshow waits for its re-planned deck (#457). A
- * load like any other (DESIGN-6 #136 state 7): quiet for 300 ms, then one line.
+ * Shown while a restored slideshow waits for its re-planned deck (#457), and
+ * while the overview's kept order is worked out again (#177). A load like any
+ * other (DESIGN-6 #136 state 7): quiet for 300 ms, then one line.
  */
 @Composable
 private fun StoriesPlanningPlaceholder() {

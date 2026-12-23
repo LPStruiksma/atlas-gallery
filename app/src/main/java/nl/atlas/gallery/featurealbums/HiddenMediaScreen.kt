@@ -109,7 +109,8 @@ fun HiddenMediaScreen(
                     Text("Back to Albums")
                 }
             }
-            shown != null -> {
+            shown == null -> AtlasGalleryLoading("Loading hidden items…", bottomInset = 0.dp)
+            else -> {
                 // Real shapes (the approved brief): three columns, each tile at its own
                 // aspect ratio, never a square crop.
                 LazyVerticalStaggeredGrid(

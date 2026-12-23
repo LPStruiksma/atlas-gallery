@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.GridSortState
 import nl.atlas.gallery.PhotosOrderLine
+import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
 import nl.atlas.gallery.featuredesign.AtlasSpace
 import nl.atlas.gallery.featurevisual.store.VisualMedia
 import nl.atlas.gallery.featuresearch.AtlasSearch
@@ -172,7 +173,10 @@ private fun Results(
             style = MaterialTheme.typography.bodySmall)
     }
     Spacer(Modifier.height(8.dp))
-    if (hits == null) return
+    if (hits == null) {
+        AtlasGalleryLoading("Sorting your results…", bottomInset = 0.dp)
+        return
+    }
     if (hits.isEmpty()) {
         Message("atlas-visual-search-empty", "No similar photos found.")
         return

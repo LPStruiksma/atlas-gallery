@@ -61,6 +61,7 @@ import nl.atlas.gallery.PhotosOrderLine
 import nl.atlas.gallery.order
 import nl.atlas.gallery.rememberGridSort
 import nl.atlas.gallery.resultsSort
+import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.ScopedMediaSearchSnapshot
@@ -431,7 +432,7 @@ private fun ResultsGrid(
         return
     }
     if (hits == null) {
-        Box(modifier)
+        Box(modifier) { AtlasGalleryLoading("Sorting your results…", bottomInset = 0.dp) }
         return
     }
     // The worker narrowed the already ranked face results without widening the grant.
