@@ -1,7 +1,6 @@
 package nl.atlas.gallery
 
 import android.content.Context
-import android.os.Looper
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -14,9 +13,8 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipe
 import androidx.lifecycle.ViewModelProvider
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
@@ -35,11 +33,9 @@ import org.junit.runner.RunWith
 import org.junit.runners.model.Statement
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowChoreographer
-import java.time.Duration
+import kotlin.math.abs
 
 /**
  * #1439: Pictures opens in real-shape day rows, or on the zoom stop chosen last, in the real
@@ -134,16 +130,16 @@ class PicturesStartupJvmTest {
         waitFor("Pictures as it was left") { stateDescribed("7 columns") && !exists(hasTestTag("atlas-header-back")) }
     }
 
-    @Test fun scrollingHidesTheHeaderWithoutMovingThePhotos() {
+    @Test fun foldingTheHeaderLeavesThePhotosWhereTheyAre() {
         waitFor("the day rows") { tiles().size >= 8 }
-        val height = bounds(HEADER).height
-        drag(-height * .5f)
-        val tag = tiles()[4]
-        val before = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
-        drag(-height * 1.5f)
-        val after = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
-        // The drag moves the photos by the drag only (touch slop aside); folding the header adds nothing.
-        assertEquals("photo $tag", before - height * 1.5f, after, 30f)
+        val open = bounds(HEADER)
+        // Row 1 goes to the top of the list, which lies under the open header.
+        compose.onNodeWithTag(ROWS).performScrollToIndex(1)
+        frames(40)
+        assertTrue("the header folded: $open, now ${bounds(HEADER)}", bounds(HEADER).height < open.height - 10f)
+        val tops = compose.onAllNodes(TILE, useUnmergedTree = true).fetchSemanticsNodes().map { it.positionInRoot.y }
+        assertTrue("row 1 stays where the open header ended (${open.bottom}): $tops",
+            tops.any { abs(it - open.bottom) <= 1f })
         screenshot("pictures-startup-scrolled")
     }
 
@@ -157,26 +153,6 @@ class PicturesStartupJvmTest {
         waitFor("the folder's card") { exists(card) }
         compose.onNode(card).performClick()
         waitFor("the open folder") { exists(hasTestTag("atlas-header-back")) }
-    }
-
-    /**
-     * The grid's frame counter re-arms itself on every vsync while the grid scrolls. Robolectric's
-     * Choreographer answers at once, so "idle" would never come: here a vsync waits for the clock.
-     */
-    private fun drag(byPx: Float) {
-        ShadowChoreographer.setPaused(true)
-        try {
-            compose.onNodeWithTag(ROWS).performTouchInput {
-                val from = center.copy(y = height * .75f)
-                swipe(from, from.copy(y = from.y + byPx), 1_000L)
-            }
-            repeat(40) {
-                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
-                frames(1)
-            }
-        } finally {
-            ShadowChoreographer.setPaused(false)
-        }
     }
 
     @OptIn(ExperimentalRoborazziApi::class)
