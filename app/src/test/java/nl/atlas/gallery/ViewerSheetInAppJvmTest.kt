@@ -12,8 +12,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.core.view.WindowCompat
-import nl.atlas.gallery.testkit.ViewerFakeMediaLibrary
-import nl.atlas.gallery.testkit.ViewerFakePicture
+import nl.atlas.gallery.testkit.FakeMediaLibrary
+import nl.atlas.gallery.testkit.FakePicture
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -32,8 +32,8 @@ import org.robolectric.annotation.GraphicsMode
 class ViewerSheetInAppJvmTest {
     private val compose = createAndroidComposeRule<MainActivity>()
 
-    @get:Rule val chain: RuleChain = RuleChain.outerRule(ViewerFakeMediaLibrary(List(PICTURES) { step ->
-        ViewerFakePicture("IMG_142_${step + 1}.png", "Pictures/ATLAS-Viewer-142/", 1_790_000_000_000L - step * 1_000L)
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(FakeMediaLibrary(List(PICTURES) { step ->
+        FakePicture("IMG_142_${step + 1}.png", "Pictures/ATLAS-Viewer-142/", 1_790_000_000_000L - step * 1_000L)
     })).around(compose)
 
     /** Hide from the sheet: the neighbour comes with its sheet, "Photo hidden" and Undo lie over the photo. */
