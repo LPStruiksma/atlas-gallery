@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -101,9 +102,12 @@ fun FaceSearchRoute(
     onOpenPeople: () -> Unit,
     onClose: () -> Unit,
     facetPeople: List<PersonEntry> = emptyList(),
-    onSearchWholeLibrary: (() -> Unit)? = null
+    onSearchWholeLibrary: (() -> Unit)? = null,
+    /** Runs a search; the app gives one that outlives a rotation (#1944). */
+    searchScope: CoroutineScope? = null
 ) {
     val scope = rememberCoroutineScope()
+    val workScope = searchScope ?: scope
     val close by rememberUpdatedState(onClose)
     // A revoke or replaced scope must drop results on the next host change.
     LaunchedEffect(session, portVersion) {
@@ -150,7 +154,7 @@ fun FaceSearchRoute(
                     is FaceReferencePreparation.Ready -> QueryFacePickerScreen(ready.source, ready.capture,
                         onFaceChosen = { face ->
                             onStep(FaceSearchStep.Results)
-                            scope.launch { session.search(face) }
+                            workScope.launch { session.search(face) }
                         },
                         onBack = back)
                 }

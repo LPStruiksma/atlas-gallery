@@ -4,7 +4,7 @@ One pattern for every instrumented test in `app/src/androidTest`. It comes from 
 
 ## The ten rules
 
-**1. Wait for an outcome, never for a time.** Every wait is `awaitThat("label") { condition }` (or `waitForNode(matcher)` for "this node exists"). On timeout it reports the label, the test line, the screen and the device. No `Thread.sleep`, no bare `waitUntil`. A test that encodes its own clip gets each input buffer from `encoder.awaitInputBuffer("frame $frame") { drain(false) }`, which has a time limit (#2248).
+**1. Wait for an outcome, never for a time.** Every wait is `awaitThat("label") { condition }` (or `waitForNode(matcher)` for "this node exists"). On timeout it reports the label, the test line, the screen and the device. No `Thread.sleep`, no bare `waitUntil`. A slow `captureWhole()` inside the condition (no frame within its own 2 s) is one failed look; the wait goes on until its own limit. A test that encodes its own clip gets each input buffer from `encoder.awaitInputBuffer("frame $frame") { drain(false) }`, which has a time limit (#2248).
 
 ```kotlin
 compose.awaitThat("the person album to open") { compose.exists(hasTestTag("atlas-native-person-album")) }
@@ -43,7 +43,7 @@ compose.tap(hasTestTag("atlas-photos-sort-date"))
 
 **8. Product code does not wait a fixed time for the system.** React to the inset, layout or state itself. A refused action logs why.
 
-**9. Capture only a node that is whole on screen.** `captureToImage()` copies only the visible part of a node; `node.captureWhole()` scrolls it in and refuses a node that is still cut.
+**9. Capture only a node that is whole on screen.** `captureToImage()` copies only the visible part of a node; `node.captureWhole()` scrolls it in and refuses a node that is still cut. A lazy list prepares its next row in idle time: `onAllNodes` returns that row too, at the list's top-left corner. When a test reads positions, count only nodes with `layoutInfo.isPlaced` ([#1839](https://github.com/LPStruiksma/atlas-gallery/issues/1839)).
 
 Exception for **failure-only forensics**: `node.captureTimeoutViewport()` (testkit) intentionally records the current clipped viewport *without scrolling*. Use it only after an assertion timeout when the cut-off or moving state itself is evidence, never for passing assertions or acceptance screenshots. Compare it with the node's geometry in the same failure log.
 
