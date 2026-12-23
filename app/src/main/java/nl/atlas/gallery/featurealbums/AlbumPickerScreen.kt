@@ -130,7 +130,8 @@ fun AlbumPickerScreen(
         CreateAlbumDialog(
             nameProblem = nameProblem,
             onDismiss = { creating = false },
-            onCreate = { name -> creating = false; onCreate(name) }
+            // Done and Create may land together: the first one creates.
+            onCreate = { name -> if (creating) { creating = false; onCreate(name) } }
         )
     }
 }

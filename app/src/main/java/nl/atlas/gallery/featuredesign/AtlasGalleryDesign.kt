@@ -62,7 +62,6 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -72,7 +71,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.core.view.WindowCompat
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -823,11 +821,16 @@ fun AtlasGalleryHeader(
      * scrolled.
      */
     orderLine: (@Composable () -> Unit)? = null,
-    /** SORT-1S (#177): the order line under an open header search, for a page whose results stand in it. */
+    /**
+     * SORT-1S (#177): the open search field takes the headline block's place, and the
+     * [orderLine]'s. This one stands under the field, for a page whose results stand in it.
+     */
     searchOrderLine: (@Composable () -> Unit)? = null,
     headline: AtlasHeadline = AtlasHeadline.Slim,
     /** EDITORIAL.md §1: the year or count set on the headline's baseline, e.g. "2026". */
     secondary: String? = null,
+    /** False on a page that must not move under a finger while the keyboard opens ([AtlasHeaderAboveList]). */
+    foldsForKeyboard: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     val overflow = buildList {
@@ -843,7 +846,7 @@ fun AtlasGalleryHeader(
     // title stays in the slim bar there, as it does while the page is scrolled.
     // EDITORIAL-0B (#2044): the same while the keyboard is up, so a form or a
     // search under the header keeps the room it had under the slim bar.
-    val imeUp = atlasImeUp()
+    val imeUp = foldsForKeyboard && atlasImeUp()
     val collapsed = scrolled || imeUp || atlasShortWindow(LocalConfiguration.current.screenHeightDp)
     val slim = headline == AtlasHeadline.Slim
     val hasTitle = title.isNotBlank()
@@ -905,19 +908,21 @@ fun AtlasGalleryHeader(
             titleTag = "atlas-header-title"
         )
     }
-    if (orderLine != null && searchBar == null) AnimatedVisibility(
-        visible = !scrolled,
-        enter = fadeIn(AtlasMotion.rigid(200)) + expandVertically(AtlasMotion.rigid(200)),
-        exit = fadeOut(AtlasMotion.rigid(200)) + shrinkVertically(AtlasMotion.rigid(200))
-    ) { orderLine() }
+    if (orderLine != null && searchBar == null) HeaderOrderLine(!scrolled, orderLine)
     if (searchBar == null && hasBlock && !collapsed && !slim) AtlasHeadlineRule()
     }
-    if (searchBar != null) {
-        searchBar()
-        if (searchOrderLine != null && !scrolled) searchOrderLine()
-    }
+    searchBar?.invoke()
+    if (searchBar != null && searchOrderLine != null) HeaderOrderLine(!scrolled, searchOrderLine)
     }
 }
+
+/** The order line folds away with the headline while the page is scrolled. */
+@Composable
+private fun HeaderOrderLine(shown: Boolean, orderLine: @Composable () -> Unit) = AnimatedVisibility(
+    visible = shown,
+    enter = fadeIn(AtlasMotion.rigid(200)) + expandVertically(AtlasMotion.rigid(200)),
+    exit = fadeOut(AtlasMotion.rigid(200)) + shrinkVertically(AtlasMotion.rigid(200))
+) { orderLine() }
 
 /**
  * The [AtlasHeadline.Slim] title column: the title in ink (Editorial type, no
@@ -1241,12 +1246,16 @@ fun AtlasEmptyState(
  * light fill is 8.36:1 and on the dark fill 6.67:1 (QUIET_FRAME.md colour).
  */
 @Composable
-private fun AtlasQuietAction(label: String, onAction: () -> Unit) {
+internal fun AtlasQuietAction(
+    label: String, onAction: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
+    tag: String = "atlas-empty-action"
+) {
     Button(
         onClick = onAction,
-        modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget)
+        enabled = enabled,
+        modifier = modifier.heightIn(min = AtlasSpace.MinimumTarget)
             .widthIn(min = AtlasQuietState.ActionMinWidth)
-            .testTag("atlas-empty-action"),
+            .testTag(tag),
         shape = RoundedCornerShape(AtlasTokens.Radii.Slab),
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer,

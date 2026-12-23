@@ -3,12 +3,13 @@ package nl.atlas.gallery
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -62,9 +63,17 @@ class One14aIdentityJvmScreenshotTest {
         }
     }
 
+    /** As the app gives them: 56 dp previews with their own corners, and one large picture. */
+    @Composable
+    private fun Faces(group: UnknownFaceCluster, shown: Int = 0) = UnknownGroupFacesPage(group,
+        group.members[shown], onShow = {},
+        preview = { Portrait(it, Modifier.size(56.dp).clip(RoundedCornerShape(12.dp))) },
+        large = { Portrait(it) }, onBack = {}, onName = {})
+
+    private val group = UnknownFaceCluster(FaceClusterId(faces[0]), faces.take(5), null)
+    private val shots = mutableListOf<JvmScreenshotPair>()
+
     @Test fun recordsCoverPhotoAndFacesPages() {
-        val shots = mutableListOf<JvmScreenshotPair>()
-        val group = UnknownFaceCluster(FaceClusterId(faces[0]), faces.take(5), null)
         val big = UnknownFaceCluster(FaceClusterId(faces[0]), (0 until 40).map { face(it) }, null)
         for (scale in listOf(1f, 2f)) {
             val pct = (scale * 100).toInt()
@@ -75,19 +84,32 @@ class One14aIdentityJvmScreenshotTest {
                 Phone(scale) { PersonCoverPage(faces, null, { Portrait(it) }, {}, null, {}, "Mila") }
             }
             shots += jvmScreenshot("one14a-faces-$pct") {
-                Phone(scale) { UnknownGroupFacesPage(group, { Portrait(it) }, {}) }
+                Phone(scale) { Faces(group) }
             }
             shots += jvmScreenshot("one14a-faces-many-$pct") {
-                Phone(scale) { UnknownGroupFacesPage(big, { Portrait(it) }, {}) }
+                Phone(scale) { Faces(big, shown = 6) }
+            }
+            shots += jvmScreenshot("one14a-cover-photo-problem-$pct") {
+                Phone(scale) {
+                    PersonCoverPage(faces, faces[2].localHex, { Portrait(it) }, {}, {}, {}, "Mila",
+                        problem = personRefusalText("STALE_SNAPSHOT"))
+                }
             }
         }
-        // Short viewport (a landscape phone is ~360 dp tall): the faces must stay reachable.
-        shots += jvmScreenshot("one14a-faces-short") {
-            Phone(1f) { Box(Modifier.fillMaxWidth().height(360.dp)) { UnknownGroupFacesPage(group, { Portrait(it) }, {}) } }
-        }
+        recorded()
+    }
+
+    /** A landscape phone: the faces must stay reachable. */
+    @Config(qualifiers = "w780dp-h360dp-land-480dpi")
+    @Test fun recordsTheShortWindow() {
+        shots += jvmScreenshot("one14a-faces-short") { Phone(1f) { Faces(group) } }
         shots += jvmScreenshot("one14a-cover-photo-short") {
-            Phone(1f) { Box(Modifier.fillMaxWidth().height(360.dp)) { PersonCoverPage(faces, faces[2].localHex, { Portrait(it) }, {}, {}, {}, "Mila") } }
+            Phone(1f) { PersonCoverPage(faces, faces[2].localHex, { Portrait(it) }, {}, {}, {}, "Mila") }
         }
+        recorded()
+    }
+
+    private fun recorded() {
         shots.forEach { assertTrue(it.light.exists() && it.dark.exists()) }
     }
 }

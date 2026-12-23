@@ -19,7 +19,7 @@ test('only active Story playback hides ordinary slab navigation while retaining 
 
 test('story close and story viewer keep their original navigation behavior', () => {
   assert.match(source, /AtlasCollectionsSection\.STORIES -> \{ tab = 1; storiesOpen = true \}/);
-  assert.match(source, /tab == 1 && storiesOpen -> \{\s*AtlasStoriesScreen\(/);
+  assert.match(source, /tab == 1 && storiesOpen -> \{\s*(?:\/\/[^\n]*\s*)*(?:val storyScenes = rememberStoryScenes\([^{}]*?\)\s*)?AtlasStoriesScreen\(/);
   assert.match(source, /onBack = \{ storiesOpen = false \}/);
   assert.match(source, /if \(target != null\) openViewer\(curationRecords, target\)/);
   assert.match(source, /tab == 1 && !storiesOpen && !photoDnaOpen/,

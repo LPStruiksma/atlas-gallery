@@ -978,6 +978,8 @@ internal class PeopleDiscoveryHost(
     // PERF (#119): room for a People screen of portraits plus the Same person?
     // pair on screen and the next one (crops are at most 192 px, ~150 KB).
     private val faceCrops = FaceCropCache<Bitmap>(FACE_CROP_CACHE_ENTRIES)
+    private val largeFaceCrops = FaceCropCache<Bitmap>(LARGE_FACE_CROP_CACHE_ENTRIES)
+    private val largeFaceCropLock = Any()
 
     /**
      * The identity-review snapshot last handed out, with the store generation
@@ -1393,6 +1395,7 @@ internal class PeopleDiscoveryHost(
         liveReview = null
         liveHome = null
         faceCrops.clear()
+        largeFaceCrops.clear()
         PeopleScanWorkRuntime.clear()
         scheduler.cancel()
         scheduler.disarm()
@@ -1894,6 +1897,7 @@ internal class PeopleDiscoveryHost(
         optInMemory.savePublished(null)
         optInMemory.savePublishedVisual(null)
         faceCrops.clear()
+        largeFaceCrops.clear()
         PeopleScanWorkRuntime.clear()
         scheduler.cancel()
         scheduler.disarm()
@@ -2950,22 +2954,37 @@ internal class PeopleDiscoveryHost(
      * COVER-3: one permission-scoped, person-checked cover edit.
      * Called on IO; a stale chooser may not mutate People or a newer grant.
      */
-    fun choosePersonCover(galleryGrant: String?, person: PersonKey,
-                          selectedFaceUid: String?): Boolean {
-        val epoch = displayEpoch(galleryGrant) ?: return false
-        val applied = synchronized(reviewLock) {
-            if (!scopeCurrent(epoch)) return@synchronized false
-            val ok = try { store.setPersonCoverOverride(epoch, person, selectedFaceUid) }
-                catch (_: SQLException) { false } catch (_: IllegalArgumentException) { false }
-            if (ok) {
-                // The cover edit advances the People review generation.
-                liveReview = null
-                liveHome = null
+    fun choosePersonCover(galleryGrant: String?, person: PersonKey, selectedFaceUid: String?): Boolean =
+        choosePersonCoverOrRefuse(galleryGrant, person, selectedFaceUid) == null
+
+    /** As [choosePersonCover]: null when the cover is saved, else why it was not. */
+    fun choosePersonCoverOrRefuse(galleryGrant: String?, person: PersonKey,
+                                  selectedFaceUid: String?): PeopleReviewOutcome.Refused? {
+        val epoch = displayEpoch(galleryGrant)
+        val refused = synchronized(reviewLock) {
+            when {
+                epoch == null || !scopeCurrent(epoch) -> PeopleReviewOutcome.Refused(
+                    "SCOPE_REPLACED", "People permission or repository scope is no longer current")
+                else -> try {
+                    if (store.setPersonCoverOverride(epoch, person, selectedFaceUid)) null
+                    else PeopleReviewOutcome.Refused("STALE_SNAPSHOT",
+                        "Store rejected the cover: changed People epoch or model, or not this person's face")
+                } catch (error: SQLException) {
+                    PeopleReviewOutcome.Refused("COMMIT_EXCEPTION", error.toString(), error)
+                } catch (error: IllegalArgumentException) {
+                    PeopleReviewOutcome.Refused("COMMIT_EXCEPTION", error.toString(), error)
+                }
+            }.also {
+                if (it == null) {
+                    // The cover edit advances the People review generation.
+                    liveReview = null
+                    liveHome = null
+                }
             }
-            ok
         }
-        if (applied) changed()
-        return applied
+        if (refused == null) changed()
+        else Log.w("PeopleDiscoveryHost", "Person cover refused ${refused.code}: ${refused.detail}", refused.error)
+        return refused
     }
 
     /** Read through the same active permission and model fence as face crops. IO only. */
@@ -3341,9 +3360,10 @@ internal class PeopleDiscoveryHost(
      * directory (grant, key and revision) before any pixel is read, and the
      * scope is checked again after the decode, so a revoked or changed source
      * never yields a crop. Crops live only in a bounded in-memory cache that a
-     * new epoch or a revoke empties. Blocking; IO only.
+     * new epoch or a revoke empties. [large] is the one big face on a page (#1898).
+     * Blocking; IO only.
      */
-    fun faceCrop(epoch: String?, nativeFaceUid: String): Bitmap? {
+    fun faceCrop(epoch: String?, nativeFaceUid: String, large: Boolean = false): Bitmap? {
         if (epoch == null) return null
         val s = synchronized(lock) { scope?.takeIf { optedIn && it.epoch == epoch } }
             ?: return null
@@ -3354,7 +3374,8 @@ internal class PeopleDiscoveryHost(
         val uri = try { s.directory.authorizedUri(media) }
             catch (_: SecurityException) { return null }
         val key = FaceCropKey(epoch, nativeFaceUid, media.canonicalMediaKey, media.sourceRevision)
-        val crop = faceCrops.get(key) ?: decodeCrop(uri, location.box, location.frameMs)
+        val crop = if (large) largeFaceCrop(key, uri, location.box, location.frameMs) ?: return null
+        else faceCrops.get(key) ?: decodeCrop(uri, location.box, location.frameMs)
             ?.also { faceCrops.put(key, it) } ?: return null
         // A revoke may have raced the decode; never hand out a crop past it.
         return crop.takeIf { scopeCurrent(epoch) }
@@ -3394,9 +3415,23 @@ internal class PeopleDiscoveryHost(
         return (uri to location.box).takeIf { scopeCurrent(epoch) }
     }
 
+    /** One at a time: each reads much of a photo into memory before the cut. */
+    private fun largeFaceCrop(key: FaceCropKey, uri: String, box: IndexedFaceBox, frameMs: Long?): Bitmap? =
+        synchronized(largeFaceCropLock) {
+            largeFaceCrops.get(key) ?: try {
+                decodeCrop(uri, box, frameMs, large = true)
+            } catch (full: OutOfMemoryError) {
+                // The page keeps showing the small crop.
+                Log.w("PeopleDiscoveryHost", "Large face crop not decoded", full)
+                null
+            }?.also { largeFaceCrops.put(key, it) }
+        }
+
     // VS-V1c: a video face is cropped from its keyframe at frame_ms.
-    private fun decodeCrop(uri: String, box: IndexedFaceBox, frameMs: Long?): Bitmap? = try {
-        faceCropDecoder.decodeAt(uri, box, frameMs)
+    private fun decodeCrop(
+        uri: String, box: IndexedFaceBox, frameMs: Long?, large: Boolean = false
+    ): Bitmap? = try {
+        if (large) faceCropDecoder.decodeLarge(uri, box, frameMs) else faceCropDecoder.decodeAt(uri, box, frameMs)
     } catch (stopped: CancellationException) {
         throw stopped
     } catch (_: IOException) {
@@ -3414,9 +3449,23 @@ internal class PeopleDiscoveryHost(
      * answer is null or empty once the scope is revoked, held or replaced,
      * or once [galleryGrant] (read at every call) names another publication.
      */
-    fun faceSearchPort(galleryGrant: () -> String?): FaceSearchPort = SearchPort(galleryGrant)
+    fun faceSearchPort(galleryGrant: () -> String?): FaceSearchPort = SearchPort(null, galleryGrant)
 
-    private inner class SearchPort(private val galleryGrant: () -> String?) : FaceSearchPort {
+    /**
+     * KEEP-2 (#2266): the same port for results that stay on screen while the library changes. They
+     * go by [photoAccess], what Android lets ATLAS read now or null, not by their epoch.
+     */
+    fun faceSearchPort(photoAccess: () -> Any?, galleryGrant: () -> String?): FaceSearchPort =
+        SearchPort(photoAccess, galleryGrant)
+
+    private inner class SearchPort(
+        private val photoAccess: (() -> Any?)?, private val galleryGrant: () -> String?
+    ) : FaceSearchPort {
+        override fun access(): Any? {
+            val read = photoAccess ?: return liveEpoch()
+            return read()?.takeIf { synchronized(lock) { optedIn } && photoGrantCurrent() }
+        }
+
         private fun scope(epoch: String): Scope? {
             val grant = galleryGrant() ?: return null
             return synchronized(lock) {
@@ -3760,12 +3809,17 @@ internal fun PeopleReviewRoute(
     // temporarily missing) page stays on screen for the entire review visit.
     // Do not expose an old page in the composition before the IO reload starts.
     var loadedVersion by remember { mutableStateOf<Long?>(null) }
+    // One tap, one change: from a tap until the page that shows its result is loaded, a second
+    // one (Done pressed twice) would only be refused, and say that nothing was changed.
+    var sending by remember { mutableStateOf(false) }
+    var loadedReload by remember { mutableIntStateOf(0) }
     // PEOPLE-OPEN-1 (#1805): keep the last page of this grant on screen while
     // a newer one loads (a scan signals a change after every batch, so nulling
     // it made the screen fall back to "not ready" most of the time). Actions
     // stay off until the fresh page for the current version has arrived.
     LaunchedEffect(galleryGrant, liveEpoch, after, reload, version) {
         loadedVersion = null
+        val asked = reload
         val startedNs = android.os.SystemClock.elapsedRealtimeNanos()
         val fresh = withContext(Dispatchers.IO) { host.reviewPage(galleryGrant, after) }
         Log.i("AtlasPerf", "people.reviewPage ms=" +
@@ -3773,6 +3827,7 @@ internal fun PeopleReviewRoute(
             " shown=" + (page != null))
         page = fresh
         loadedVersion = version
+        loadedReload = asked
     }
     val userEdits = LocalUserEdits.current
     val editFeedback = (LocalContext.current.applicationContext as? AtlasApplication)?.editFeedback
@@ -3788,6 +3843,7 @@ internal fun PeopleReviewRoute(
         reload++
     }
     fun settled(refusal: PeopleReviewOutcome.Refused?) {
+        sending = false
         if (refusal == null) reload++ else refused(refusal.code)
     }
     // Display hints are only valid for this exact published review generation.
@@ -3816,9 +3872,11 @@ internal fun PeopleReviewRoute(
             }
         },
         reviewBackendReady = current != null,
+        busy = { sending || loadedReload != reload },
         onDecide = { command ->
+            sending = true
             userEdits.submit("People decision", { host.decideOrRefuse(command) },
-                completed = ::settled, failed = { reload++ })
+                completed = ::settled, failed = { settled(null) })
         },
         onClose = onClose,
         onNextPage = current?.nextCursor?.let { next -> { after = next } },
@@ -3827,12 +3885,20 @@ internal fun PeopleReviewRoute(
         coverByPerson = coverHints,
         liveClusterReviewAtAction = { host.liveReview(liveEpoch) },
         onClusterReviewCommand = { command ->
+            sending = true
             userEdits.submit("People cluster review", { host.reviewWithResult(command) },
-                completed = { settled(it as? PeopleReviewOutcome.Refused) }, failed = { reload++ })
+                completed = { settled(it as? PeopleReviewOutcome.Refused) }, failed = { settled(null) })
         },
         onRefused = { why -> refused(why.code) },
         clusterFacePreview = { face ->
             FaceCropPreview(host, liveEpoch, face.localHex, "Face preview unavailable")
+        },
+        clusterFaceLarge = { face ->
+            // The small crop until the sharp one is there, or when there is none.
+            FaceCropPreview(host, liveEpoch, face.localHex, "Face preview unavailable",
+                Modifier.fillMaxSize(), large = true) {
+                FaceCropPreview(host, liveEpoch, face.localHex, "Face preview unavailable")
+            }
         },
         sourcePreview = { candidate ->
             FaceCropPreview(host, candidate.key.permissionEpoch, candidate.key.nativeFaceUid,

@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -20,7 +21,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
-import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipe
 import androidx.lifecycle.ViewModelProvider
 import nl.atlas.gallery.featuregrid.ORIGINAL_PROPORTIONS_ACTION
 import nl.atlas.gallery.featuregrid.SQUARE_GRID_ACTION
@@ -125,6 +126,37 @@ class FavouritesInTheAppJvmTest {
         heartsGoUnderAPhotoOf(ROWS)
     }
 
+    @Test fun aSearchInTheWholeLibraryLeavesThePageWhereItWas() {
+        openFavourites()
+        scrollDown()
+        val before = tops(SQUARE)
+        compose.onNodeWithTag("atlas-search-expand").performClick()
+        waitFor("the search bar") { exists(hasTestTag("atlas-search-scope-library")) }
+        compose.onNodeWithTag("atlas-search-scope-library").performClick()
+        waitFor("the Search tab") { exists(hasTestTag("atlas-search-field")) && !exists(TITLE) }
+        systemBack()
+        waitFor("the page again") { exists(TITLE) && tops(SQUARE).isNotEmpty() }
+        frames(60)
+        assertEquals(before, tops(SQUARE))
+    }
+
+    /** Not from Atlas, which ends its own selection: another app takes the last hearts away. */
+    @Test fun aSelectionEndsWhenTheLastHeartGoesInAnotherApp() {
+        openFavourites()
+        compose.onNode(tile(1L, SQUARE)).performSemanticsAction(SemanticsActions.OnLongClick)
+        waitFor("a selection") { exists(SELECTION) }
+        library.setFavourite((2L..160L).toSet(), false)
+        waitFor("one favourite") { hearts() == 1 && tops(SQUARE).keys == setOf(1L) }
+        frames(60)
+        assertTrue("the photo that is left is still selected", exists(SELECTION))
+        library.setFavourite(setOf(1L), false)
+        waitFor("no favourites") { hearts() == 0 && exists(hasTestTag("atlas-favourites-empty")) }
+        frames(60)
+        assertTrue("nothing left to select", !exists(SELECTION))
+        assertTrue("the tab bar is back", exists(hasTestTag("atlas-nav-photos")))
+        assertTrue("and Back above the page", exists(TITLE))
+    }
+
     /** #177: Favourites sorts like every album, and Pictures stays as it was. */
     @Test fun anOrderOfItsOwnKeepsItsPlaceTooAndIsThereOnTheNextVisit() {
         openFavourites()
@@ -179,7 +211,10 @@ class FavouritesInTheAppJvmTest {
         compose.onNode(tile(1L, SQUARE)).performSemanticsAction(SemanticsActions.OnClick)
         compose.mainClock.autoAdvance = true
         waitFor("photo 1") { counter() == "1 of 160" }
-        compose.onNodeWithTag("atlas-main-pager").performTouchInput { swipeLeft() }
+        // Over the photo: its details stand below it (#142) and scroll by themselves.
+        compose.onNodeWithTag("atlas-main-pager").performTouchInput {
+            swipe(Offset(right - 1f, height * .25f), Offset(left + 1f, height * .25f))
+        }
         waitFor("photo 2") { counter() == "2 of 160" }
         systemBack()
         waitFor("photo 2 in the grid") { !exists(hasTestTag("atlas-viewer")) && 2L in tops(SQUARE) }
@@ -343,6 +378,7 @@ class FavouritesInTheAppJvmTest {
         const val RATIO_GRID = "atlas-ratio-gallery"
         const val FIELD = "atlas-scoped-search-field"
         val ROW = hasTestTag("atlas-collections-favourites")
+        val SELECTION = hasTestTag("atlas-selection-top-bar")
         val TITLE = hasTestTag("atlas-header-title") and hasText("Favourites")
         val COUNT = Regex("(\\d+) photos?")
         val SQUARE = Regex("atlas-timeline-media-(\\d+)")

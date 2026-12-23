@@ -22,10 +22,12 @@ data class FakeVideo(val id: Long, val name: String, val folder: String, val tak
 
 /**
  * Adds [videos] to the [FakeMediaLibrary] around it, which holds pictures only. The player gets
- * their address and start position as on a phone; opening the footage itself fails.
+ * their address and start position as on a phone; opening the footage itself fails. Without
+ * videos it is not there at all: the library changes and asks as if it stood alone.
  */
 class FakeVideos(private val videos: List<FakeVideo>) : ExternalResource() {
     override fun before() {
+        if (videos.isEmpty()) return
         val resolver = RuntimeEnvironment.getApplication().contentResolver
         val pictures = checkNotNull(resolver.acquireContentProviderClient(MediaStore.AUTHORITY)?.localContentProvider) {
             "no FakeMediaLibrary around these videos"

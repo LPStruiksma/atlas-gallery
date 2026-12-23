@@ -129,9 +129,9 @@ class ViewerSheet142EvidenceTest {
         for (a in tags) for (b in tags) if (a < b) assertTrue("$a and $b overlap", !bounds(a).overlaps(bounds(b)))
     }
 
-    private fun mediaAction(label: String) = compose.runOnIdle {
-        compose.onNode(hasTestTag("atlas-photo-surface") and hasClickAction()).fetchSemanticsNode()
-            .config[SemanticsActions.CustomActions].single { it.label == label }.action()
+    private fun mediaAction(label: String): Boolean {
+        val photo = compose.onNode(hasTestTag("atlas-photo-surface") and hasClickAction()).fetchSemanticsNode()
+        return compose.runOnIdle { photo.config[SemanticsActions.CustomActions].single { it.label == label }.action() }
     }
 
     @Test fun portraitSheetAndFullScreen() {
@@ -203,16 +203,21 @@ class ViewerSheet142EvidenceTest {
             shot("landscape-sheet-dark-200")
             look(dark = false, fontScale = 1f); shot("landscape-sheet-light-100")
             compose.showViewerFullScreen()
-            // The clip: transport and actions share the band, and the strip has gone.
+            // The clip: transport and actions share the band; the strip stays above it only where it fits.
             repeat(fixtures.photos.size) {
                 compose.awaitScreenStill("viewer-142-landscape-page-$it")
                 compose.swipeViewerPhoto()
             }
             compose.awaitThat("the clip's transport", 20_000L) { compose.exists(hasTestTag("atlas-video-seek")) }
-            compose.onAllNodesWithTag("atlas-filmstrip").assertCountEquals(0)
             for (font in listOf(1f, 2f)) {
                 look(dark = true, fontScale = font)
                 assertOneClearBand("atlas-video-controls")
+                val controls = bounds("atlas-video-controls")
+                val centreBottom = bounds("atlas-viewer").height * .6f
+                compose.onAllNodesWithTag("atlas-filmstrip").fetchSemanticsNodes().map { it.boundsInRoot }.forEach {
+                    assertTrue("strip $it above the transport $controls", it.bottom <= controls.top)
+                    assertTrue("strip $it clear of the picture's centre $centreBottom", it.top >= centreBottom)
+                }
                 assertTargets("atlas-video-play-pause", "atlas-video-seek", "atlas-share-media",
                     "atlas-video-save-frame", "atlas-viewer-more")
                 val seek = bounds("atlas-video-seek").width / density

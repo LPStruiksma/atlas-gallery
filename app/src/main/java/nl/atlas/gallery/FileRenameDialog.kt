@@ -35,7 +35,8 @@ internal fun FileRenameDialog(
     onClose: () -> Unit
 ) {
     val draft = planFileNameRename(currentName, base, emptySet())
-    val unchanged = base.trim() == fileRenameStem(currentName)
+    // "photo .jpg": the name as it is, spaces included, is unchanged too.
+    val unchanged = fileRenameStem(currentName).let { base == it || base.trim() == it }
     val field = rememberNameFieldText(base)
     val focus = remember { FocusRequester() }
     AlertDialog(
@@ -68,7 +69,7 @@ internal fun FileRenameDialog(
         },
         confirmButton = {
             TextButton(onClick = onSave,
-                enabled = !busy && draft is FileNameRenameDecision.Ready,
+                enabled = !busy && !unchanged && draft is FileNameRenameDecision.Ready,
                 modifier = Modifier.testTag("atlas-file-rename-save")) { Text("Save") }
         },
         dismissButton = {

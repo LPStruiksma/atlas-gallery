@@ -110,7 +110,7 @@ class FavouritesPageJvmTest {
                 listState = rememberLazyListState(),
                 onCategory = {}, onSettings = {}, onPhotoDna = {}, onHideAlbums = {}, onRetry = { retry++ },
                 favourites = favouritesLandingMember(favourites.projection, { null }) { opened++ },
-                favouritesState = favourites.state
+                favouritesState = favourites.state, favouritesFailure = favourites.failure
             ) { _, modifier -> Box(modifier) }
         }
     }
@@ -260,6 +260,7 @@ class FavouritesPageJvmTest {
         showLanding()
         await("the failure line") { exists(hasTestTag("atlas-collections-source-failed-favourites")) }
         assertTrue(exists(hasText("Favourites could not load")))
+        assertTrue("and why", exists(hasText("IllegalStateException: synthetic catalogue failure")))
         assertTrue("the rest of Collections stays", exists(hasText("Synthetic album")))
         broken = false
         compose.onNodeWithText("Retry").performClick()

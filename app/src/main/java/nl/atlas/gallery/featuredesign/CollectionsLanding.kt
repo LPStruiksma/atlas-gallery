@@ -50,6 +50,7 @@ internal data class CollectionLandingMember(
 private data class LandingFrame(
     val favourites: CollectionLandingMember?,
     val favouritesState: CollectionSourceState,
+    val favouritesFailure: String?,
     val members: List<CollectionLandingMember>,
     val access: CollectionAccess,
     val load: CollectionLoad,
@@ -87,11 +88,14 @@ internal fun CollectionsLanding(
     /** FAV-1 (#1189): the first row, always; null when there are no favourites. */
     favourites: CollectionLandingMember? = null,
     favouritesState: CollectionSourceState = CollectionSourceState.READY,
+    /** Why it could not load, as the error itself says it. */
+    favouritesFailure: String? = null,
     /** COLLECT-1 (#576): Videos, Screenshots and the other types, under the rows with names. */
     types: CollectionTypeBand? = null,
     preview: @Composable (MediaRecord, Modifier) -> Unit
 ) {
-    val live = LandingFrame(favourites, favouritesState, members, access, load, albumsState, peopleState, types)
+    val live = LandingFrame(favourites, favouritesState, favouritesFailure, members, access, load,
+        albumsState, peopleState, types)
     val latest by rememberUpdatedState(live)
     var held by remember { mutableStateOf<LandingFrame?>(null) }
     val frame = held ?: live
@@ -150,7 +154,7 @@ internal fun CollectionsLanding(
                             modifier = Modifier.padding(vertical = 12.dp))
                     }
                 }
-                favouritesRow(frame.favourites, frame.favouritesState, onRetry, preview)
+                favouritesRow(frame.favourites, frame.favouritesState, frame.favouritesFailure, onRetry, preview)
                 when (frame.load) {
                     CollectionLoad.LOADING -> {
                         item {
@@ -272,12 +276,14 @@ private fun LazyListScope.sourceLines(
 }
 
 @Composable
-internal fun CollectionsSourceFailed(source: String, noun: String, onRetry: () -> Unit) {
+internal fun CollectionsSourceFailed(source: String, noun: String, onRetry: () -> Unit, reason: String? = null) {
     Row(Modifier.fillMaxWidth().testTag("atlas-collections-source-failed-$source"),
         verticalAlignment = Alignment.CenterVertically) {
-        Text("$noun could not load",
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f))
+        Column(Modifier.weight(1f)) {
+            Text("$noun could not load", style = MaterialTheme.typography.bodyMedium)
+            if (reason != null) Text(reason, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         TextButton(onClick = onRetry,
             modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget)) {
             Text("Retry")

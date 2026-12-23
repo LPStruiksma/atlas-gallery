@@ -10,6 +10,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -59,7 +61,10 @@ internal class StoriesSearchInTheAppJvmTest : SortedPagesDriver(PICTURES) {
         assertTrue("still in Stories", exists(hasTestTag(BACK)))
         assertTrue("and no photo came in", ids().isEmpty())
         typeHere("")
-        awaitStories("all of them again", ON_THIS_DAY, LAST_MONTH, FAVORITES)
+        // The open bar leaves room for one row of them.
+        waitFor("all of them again", { "shown ${stories()}" }) {
+            TAGS.values.all { runCatching { compose.onNodeWithTag("atlas-stories-grid").performScrollToNode(hasTestTag(it)) }.isSuccess }
+        }
     }
 
     @Test fun wholeLibraryIsTheBlankSearchTabAndBackIsStoriesWithoutASearch() {
@@ -143,6 +148,11 @@ internal class StoriesSearchInTheAppJvmTest : SortedPagesDriver(PICTURES) {
                     text.size.width >= text.multiParagraph.maxIntrinsicWidth - 1)
             }
             shot("typing-$name")
+            // The Search key also offers a search by scene (#180): its card scrolls, over the stories the words found.
+            compose.onNodeWithTag(PAGE_FIELD).performImeAction()
+            frames(20)
+            waitFor("the story its words found, $name") { exists(hasTestTag("atlas-story-on_this_day")) }
+            shot("found-$name")
             // To the very end: at 200% one story is taller than the room above the bar.
             compose.onNodeWithTag("atlas-stories-grid").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 10_000f) }
             frames(5)

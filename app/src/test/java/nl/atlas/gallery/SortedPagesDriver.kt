@@ -45,6 +45,7 @@ import org.robolectric.RuntimeEnvironment
  */
 internal abstract class SortedPagesDriver(pictures: List<FakePicture> = SIXTY, videos: List<FakeVideo> = emptyList()) {
     protected val compose = createAndroidComposeRule<MainActivity>()
+    protected val library = FakeMediaLibrary(pictures)
     protected val people = FakePeople()
 
     /** Vera comes from an imported list, on the first twelve pictures. */
@@ -58,7 +59,6 @@ internal abstract class SortedPagesDriver(pictures: List<FakePicture> = SIXTY, v
     }
 
     @get:Rule(order = -2) val drain = DrainMainLooperRule()
-    protected val library = FakeMediaLibrary(pictures)
     @get:Rule val chain: RuleChain = RuleChain.outerRule(library).around(FakeVideos(videos))
         .around(people).around(importedList).around(compose)
 
@@ -116,7 +116,8 @@ internal abstract class SortedPagesDriver(pictures: List<FakePicture> = SIXTY, v
     }
 
     protected fun openFromDetails(link: String, page: String, opened: Boolean = false) {
-        if (!opened) compose.onNodeWithTag("atlas-viewer-details-open").performClick()
+        // A photo opens above its details (#142); the button is there only for a photo that fills the screen.
+        if (!opened && !exists(hasTestTag(link))) compose.onNodeWithTag("atlas-viewer-details-open").performClick()
         waitFor("Details with $link") { exists(hasTestTag(link)) }
         compose.onNodeWithTag(link).performScrollTo().performClick()
         waitFor(page) { exists(hasTestTag(page)) }

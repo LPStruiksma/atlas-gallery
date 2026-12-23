@@ -468,7 +468,8 @@ class ResultsSortJvmTest {
         for (index in listOf(0, 5, 8)) {
             assertEquals("tile $index", index + 1, openTile(index))
             assertEquals((1..14).toList(), openedIds())
-            assertSame(results().records, opened.last().first)
+            assertEquals("the session's own rows", (1..14).map { id -> results().records.single { it.id.toInt() == id } },
+                opened.last().first)
             assertEquals(mapOf(uri(6, true) to 4_000L), startsAt)
             screen.assertLine("Date taken, newest first")
         }

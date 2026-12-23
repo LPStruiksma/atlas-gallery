@@ -37,6 +37,8 @@ class AppSceneSearchPort(
 
     override fun scopeCurrent(scope: String): Boolean = faces.scopeCurrent(scope)
 
+    override fun access(): Any? = faces.access()
+
     override fun source(scope: String): VisualVectorSource? =
         if (!faces.scopeCurrent(scope)) null else visualSource(scope)
 

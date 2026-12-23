@@ -344,8 +344,7 @@ class PeopleDiscoveryHostTest {
         fun refusals() = testShell("logcat -d -s ATLAS_REVIEW").lines().filter { "ATLAS_REVIEW refused" in it }
         fun typeName() {
             compose.awaitThat("a group that can be named", WAIT_MS) {
-                compose.exists(hasTestTag("atlas-group-name") and isEnabled()) &&
-                    !compose.exists(hasTestTag("atlas-cluster-review-read-only"))
+                compose.exists(hasTestTag("atlas-group-1-destination-toggle-search") and isEnabled())
             }
             val field = compose.onAllNodesWithTag("atlas-group-name")[0].fetchSemanticsNode().id
             compose.typeText(SemanticsMatcher("the first group's name field") { it.id == field }, "Synthetic Ada")
@@ -367,9 +366,8 @@ class PeopleDiscoveryHostTest {
         assertTrue(line, "refused action=NameCluster reason=generation where=screen" in line)
         assertTrue("nothing written", store.peopleReview(epoch)!!.names.isEmpty())
 
-        // The typed name belongs to the replaced page, so it goes with it.
-        compose.awaitThat("the page is loaded again", WAIT_MS) { !compose.exists(createButton) }
-        typeName()
+        // The typed name is still there on the page that was loaded again.
+        compose.awaitThat("the page is loaded again", WAIT_MS) { compose.exists(createButton) }
         compose.tap(createButton)
         compose.awaitThat("the next tap is saved", WAIT_MS) {
             store.peopleReview(epoch)?.names?.values?.contains("Synthetic Ada") == true

@@ -2,7 +2,6 @@ package nl.atlas.gallery
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +17,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -37,9 +37,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -65,23 +67,28 @@ internal fun PersonFaceCoverChooser(
     onChoose: (NativeFaceObservationId) -> Unit,
     onAutomatic: (() -> Unit)?,
     onDismiss: () -> Unit,
+    opening: String,
+    problem: String? = null,
     personName: String? = null
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        PersonCoverPage(faces, selectedUid, portrait, onChoose, onAutomatic, onDismiss, personName)
+        PersonCoverPage(faces, selectedUid, portrait, onChoose, onAutomatic, onDismiss, personName, opening, problem)
     }
 }
 
 /**
  * Saves the picked face as its place in exactly this list, so the pick survives a rotation
- * and no face id reaches the saved-state Bundle. On another list nothing is picked.
+ * and no face id reaches the saved-state Bundle. On another list, or in another opening of
+ * the page (Android also hands saved state to a restarted app), nothing is picked.
  */
-private fun pickedFaceSaver(faces: List<NativeFaceObservationId>) =
-    Saver<NativeFaceObservationId?, List<Int>>(
+private fun pickedFaceSaver(faces: List<NativeFaceObservationId>, opening: String) =
+    Saver<NativeFaceObservationId?, List<Any>>(
         save = { picked ->
-            faces.indexOf(picked).takeIf { it >= 0 }?.let { listOf(it, faces.hashCode()) }
+            faces.indexOf(picked).takeIf { it >= 0 }?.let { listOf(it, faces.hashCode(), opening) }
         },
-        restore = { (place, list) -> faces.getOrNull(place)?.takeIf { list == faces.hashCode() } }
+        restore = { (place, list, of) ->
+            faces.getOrNull(place as Int)?.takeIf { list == faces.hashCode() && of == opening }
+        }
     )
 
 /** The page itself, separate from its full-screen window so JVM renders can draw it. */
@@ -93,10 +100,14 @@ internal fun PersonCoverPage(
     onChoose: (NativeFaceObservationId) -> Unit,
     onAutomatic: (() -> Unit)?,
     onDismiss: () -> Unit,
-    personName: String? = null
+    personName: String? = null,
+    /** Names this opening of the page: a saved pick only comes back in it. */
+    opening: String = "",
+    /** Why the last save was refused; nothing was changed. */
+    problem: String? = null
 ) {
     val c = MaterialTheme.colorScheme
-    var picked by rememberSaveable(stateSaver = pickedFaceSaver(faces)) {
+    var picked by rememberSaveable(stateSaver = pickedFaceSaver(faces, opening)) {
         mutableStateOf<NativeFaceObservationId?>(null)
     }
     val pending = picked?.takeIf { it in faces }
@@ -108,6 +119,9 @@ internal fun PersonCoverPage(
         backTag = "atlas-person-cover-back",
         modifier = Modifier.testTag("atlas-person-cover-chooser"),
         bottomBar = {
+            if (problem != null) Text(problem, color = c.error, style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite }.testTag("atlas-person-cover-problem"))
             val save: @Composable (Modifier) -> Unit = { m ->
                 Button(onClick = { pending?.let(onChoose) }, enabled = pending != null,
                     shape = CircleShape,
@@ -174,15 +188,14 @@ internal fun PersonCoverPage(
                 Box(Modifier.aspectRatio(1f)
                     .clip(RoundedCornerShape(8.dp))
                     .then(if (selected) Modifier.border(2.dp, c.primaryContainer, RoundedCornerShape(8.dp)) else Modifier)
-                    .clickable(role = Role.RadioButton, onClickLabel = "Choose as cover photo") {
-                        picked = face
-                    }
-                    .semantics {
-                        contentDescription = if (selected) "Selected cover photo" else "Choose cover photo"
-                    }
+                    .selectable(selected, role = Role.RadioButton) { picked = face }
+                    .semantics { contentDescription = "Face ${index + 1} of ${faces.size}" }
                     .testTag("atlas-person-cover-choice-$index"),
                     contentAlignment = Alignment.Center) {
-                    portrait(face)
+                    // The tile says which face it is; the picture inside has nothing to add.
+                    Box(Modifier.fillMaxSize().clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+                        portrait(face)
+                    }
                     if (selected) {
                         Box(Modifier.align(Alignment.TopStart).padding(6.dp)
                             .testTag("atlas-person-cover-checked")) { AtlasSelectionSphere() }

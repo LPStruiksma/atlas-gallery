@@ -19,8 +19,10 @@ import nl.atlas.gallery.SortDirection.ASCENDING
 import nl.atlas.gallery.SortDirection.DESCENDING
 import nl.atlas.gallery.featurealbums.AlbumMediaFilter
 import nl.atlas.gallery.featurealbums.AlbumRoute
+import nl.atlas.gallery.featurealbums.album
 import nl.atlas.gallery.featurecollections.COLLECTION_ROUTE_VOLUME
 import nl.atlas.gallery.featurecollections.collectionRoutePath
+import nl.atlas.gallery.featuresearch.UtilityType
 import nl.atlas.gallery.featuresearch.scene.SceneTile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -64,7 +66,7 @@ class PageSortTest {
         assertNull("Pictures' own list, not sorted again", before.mediaSort)
         assertSame("one album, one order", before, sorts.album(harbour))
 
-        sorts.choosePictures(byName, keep = true)
+        sorts.choosePictures(byName)
         assertEquals(byName, sorts.album(harbour)!!.shownSort)
         assertNull(sorts.album(harbour)!!.mediaSort)
 
@@ -72,7 +74,7 @@ class PageSortTest {
         assertEquals(MediaSort(MediaSortKey.SIZE, DESCENDING), sorts.album(harbour)!!.mediaSort)
         assertEquals("Pictures", byName, sorts.pictures)
         assertEquals("another page", byName, sorts.of(DAY_PAGE).shownSort)
-        sorts.choosePictures(MediaSort.default, keep = true)
+        sorts.choosePictures(MediaSort.default)
         assertEquals("its own from now on", MediaSortKey.SIZE, sorts.album(harbour)!!.shownSort.key)
 
         // The next start of the app, or a turned phone.
@@ -82,9 +84,23 @@ class PageSortTest {
         assertEquals(MediaSort.default, next.importedPerson(77).shownSort)
     }
 
+    /** #576: the grid has no "Date added" of its own, and it is no shuffle either: the page goes to its top. */
+    @Test fun dateAddedAndRandomAreTwoOrders() {
+        val page = sorts().album(UtilityType.RECENTLY_ADDED.album)!!
+        assertEquals(MediaSortSelection(ADDED, DESCENDING), page.selection)
+        assertNull("in the order it comes", page.mediaSort)
+        for (direction in SortDirection.entries) {
+            page.choose(MediaSortSelection(ADDED, direction))
+            val added = page.shownSort
+            assertFalse("no headers of the day it was taken", added.usesDateHeaders)
+            page.choose(page.selection.copy(key = "random"))
+            assertNotEquals("$direction", added, page.shownSort)
+        }
+    }
+
     @Test fun aPagesShuffleIsPicturesUntilItIsShuffledThere() {
         val sorts = sorts(seed = 5L)
-        sorts.choosePictures(random.asStandardSort()!!, keep = true)
+        sorts.choosePictures(random.asStandardSort()!!)
         assertNull("the same shuffle", sorts.album(harbour)!!.mediaSort)
         assertEquals(5L, sorts.album(harbour)!!.seed)
 
@@ -105,19 +121,29 @@ class PageSortTest {
         assertEquals(5L, sorts(seed = 9L).album(harbour)!!.seed)
     }
 
-    @Test fun aGridFromLibraryInsightsHasNoOrderOfItsOwnAndLeavesPicturesAlone() {
+    @Test fun aGridFromLibraryInsightsHasTheOrderOfItsVisitAndLeavesTheAlbumAndPicturesAlone() {
         val sorts = sorts()
         sorts.album(harbour)!!.choose(random)
-        assertNull(sorts.album(harbour, insights = true))
-        assertNull("Pictures itself", sorts.album(null))
-        sorts.choosePictures(byName, keep = false)
-        assertEquals("on screen", byName, sorts.pictures)
-        assertEquals("not kept", MediaSort.default, sorts().pictures)
+        assertNull("Pictures itself", sorts.album(null, insights = true))
+        fun grid(of: PageSorts = sorts) = of.album(harbour, insights = true)!!
+        sorts.openInsights()
+        assertEquals(bySize, grid().selection)
+        grid().choose(byName.asSelection())
+        assertEquals("a turned phone", byName, grid(sorts()).shownSort)
+        assertEquals("the album", random, sorts.album(harbour)!!.selection)
+        assertEquals("Pictures", MediaSort.default, sorts.pictures)
+        sorts.openInsights()
+        assertEquals("the next row", bySize, grid().selection)
+
+        // Pictures' own list is already in that order then, and is not sorted again.
+        sorts.choosePictures(bySize.asStandardSort()!!)
+        assertEquals(bySize, grid().selection)
+        assertNull(grid().mediaSort)
     }
 
     @Test fun aSearchOpensOnRelevanceAndKeepsItsChoiceForItselfOnly() {
         val sorts = sorts()
-        sorts.choosePictures(byName, keep = true)
+        sorts.choosePictures(byName)
         val first = sorts.search("a")
         assertEquals(RELEVANCE, first.selection.key)
         assertEquals("RELEVANCE:DESCENDING", first.sourceSort)
@@ -173,7 +199,7 @@ class PageSortTest {
         var pictures by mutableStateOf(MediaSort.default)
         var words by mutableStateOf<List<MediaRecord>?>(listOf(b, c, a))
         var tiles by mutableStateOf(emptyList<SceneTile>())
-        compose.setContent { note(sort.orderSearch(words, tiles, pictures) { tops++ }) }
+        compose.setContent { note(sort.orderSearch(words, tiles, pictures) { tops++ }?.photos) }
         await("newest first", b, c, a)
         assertSame("the list itself, not a copy", words, drawn.last())
 

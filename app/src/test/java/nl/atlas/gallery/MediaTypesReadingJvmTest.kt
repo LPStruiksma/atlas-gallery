@@ -21,6 +21,7 @@ import nl.atlas.gallery.featuremedia.FileMarkStore
 import nl.atlas.gallery.featuremedia.FileMarks
 import nl.atlas.gallery.testkit.CameraFile
 import nl.atlas.gallery.testkit.FakePicture
+import nl.atlas.gallery.testkit.FakeVideo
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -84,6 +85,32 @@ internal class MediaTypesReadingJvmTest : ReadingDriver() {
         assertRead("in Pictures off the charger", false)
         power(BatteryManager.BATTERY_STATUS_FULL)
         assertRead("in Pictures, full and on the charger", true)
+    }
+
+    /** The viewer is open as long as one of its own pages is on screen (#142): a video, Details, a folder above it. */
+    @Test fun neverBehindAVideoNorBehindWhatDetailsOpens() {
+        power(BatteryManager.BATTERY_STATUS_CHARGING)
+        openCollections()
+        assertRead("in Collections", true)
+        waitFor("Videos") { scrollsTo("atlas-collections-type-video") }
+        compose.onNodeWithTag("atlas-collections-type-video").performClick()
+        waitFor("the page") { exists(hasTestTag("atlas-header-title") and hasText("Videos")) && ids().isNotEmpty() }
+        openPhoto(VIDEO)
+        waitFor("the video's own page") { listOf("player", "poster").any { exists(hasTestTag("atlas-viewer-video-$it")) } }
+        assertRead("behind a video", false)
+        back()
+        waitFor("the page again") { !exists(hasTestTag("atlas-viewer")) }
+        back()
+        openSelfies()
+        openPhoto(ids().first())
+        openFromDetails("atlas-details-open-folder", "atlas-details-folder-album")
+        assertRead("behind the folder that Details opened", false)
+        back()
+        waitFor("the photo with its details") { !exists(hasTestTag("atlas-details-folder-album")) }
+        assertRead("behind Details", false)
+        back()
+        waitFor("one Back leaves both") { !exists(hasTestTag("atlas-viewer")) }
+        assertRead("on the page after the photo", true)
     }
 
     /** Android can end Atlas at any moment it is not in front. */
@@ -172,7 +199,8 @@ internal class MediaTypesWithoutHiddenJvmTest : ReadingDriver() {
     private fun asksForTheTypes() = library.questions.any { it == "date_added >= ?" }
 }
 
-internal abstract class ReadingDriver : SortedPagesDriver(PICTURES) {
+internal abstract class ReadingDriver : SortedPagesDriver(PICTURES,
+    listOf(FakeVideo(VIDEO.toLong(), "clip.mp4", "Pictures/$HARBOUR/", NOW, 8_000L))) {
     init { READS.set(0) }
     protected val marksFile get() = File(RuntimeEnvironment.getApplication().noBackupFilesDir, "file-marks")
 
@@ -229,6 +257,7 @@ internal abstract class ReadingDriver : SortedPagesDriver(PICTURES) {
 
     protected companion object {
         const val LANDING = "atlas-collections-list"
+        const val VIDEO = 9_001
         val READS = AtomicInteger()
         private val JPEG = ByteArrayOutputStream().also { out ->
             Bitmap.createBitmap(120, 90, Bitmap.Config.ARGB_8888).run {

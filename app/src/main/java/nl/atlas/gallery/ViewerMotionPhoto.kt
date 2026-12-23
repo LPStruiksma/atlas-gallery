@@ -86,6 +86,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import java.io.EOFException
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -143,7 +144,9 @@ internal class ViewerMotionSource {
         val (of, range) = next ?: return null
         next = null
         if (of != uri) return null
+        // A file on the phone does not get better by asking again: Media3's own retries kept a cut clip silent for 3 s.
         return ProgressiveMediaSource.Factory(MotionClipDataSource.Factory(context, Uri.parse(uri), range))
+            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(0))
             .createMediaSource(MediaItem.Builder().setUri(uri).setTag(range).build())
     }
 }
@@ -386,7 +389,9 @@ internal fun rememberViewerMotionPhoto(
         motion.ready(ready && focused)
         if (!motion.ready || motion.range != null) return@LaunchedEffect
         delay(LOOK_AFTER_MS)
-        val found = lookup.lookup(media.uri, "${media.uri}#$revision#${media.generationModified}",
+        // A photo from another app comes without a date of change: its answer may be another file's tomorrow.
+        val dated = media.generationModified > 0L || media.modifiedAtSeconds > 0L
+        val found = lookup.lookup(media.uri, "${media.uri}#$revision#${media.generationModified}".takeIf { dated },
             media.modifiedAtSeconds * 1_000L)
         when (found) {
             is MotionPhotoDetectionResult.Found -> motion.range = found.range

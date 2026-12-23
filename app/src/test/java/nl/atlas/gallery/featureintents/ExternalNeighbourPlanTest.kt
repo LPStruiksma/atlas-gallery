@@ -6,7 +6,7 @@ import org.junit.Test
 
 class ExternalNeighbourPlanTest {
     private fun row(id: Long, taken: Long, video: Boolean = false) =
-        NeighbourRow(id, video, taken, "IMG_$id.jpg", "DCIM/Camera/", 1L, 0L)
+        NeighbourRow(id, video, taken, "IMG_$id.jpg", "DCIM/Camera/", 1L, 0L, 0L)
 
     @Test fun folderIsNewestFirstWithIdBreakingTies() {
         val rows = listOf(row(1, 100), row(2, 300), row(3, 200), row(4, 300))

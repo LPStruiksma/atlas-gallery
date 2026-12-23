@@ -44,11 +44,13 @@ import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featuretrash.TrashLoad
 import nl.atlas.gallery.featuretrash.TrashRepository
 import nl.atlas.gallery.featuretrash.TrashRowState
+import nl.atlas.gallery.testkit.ConfigurationRule
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.awaitWindowSettled
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
 import org.json.JSONObject
+import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
 import org.junit.rules.TestRule
 import org.junit.runners.model.Statement
@@ -89,10 +91,16 @@ abstract class AcceptanceJourney(private val traces: Boolean = false) {
         })
     protected val compose = createAndroidComposeRule<MainActivity>()
 
+    private val device = ConfigurationRule()
+
     /** The S24+ screen, the library, then [inner], and the app last. */
-    protected fun journeyRules(vararg inner: TestRule): RuleChain =
-        inner.fold(RuleChain.outerRule(S24DisplayRule()).around(fixtures)) { chain, rule -> chain.around(rule) }
-            .around(compose)
+    protected fun journeyRules(vararg inner: TestRule): RuleChain {
+        val message = object : ExternalResource() {
+            override fun before() = device.fullScreenMessageSeen()
+        }
+        val outer = RuleChain.outerRule(S24DisplayRule()).around(device).around(message).around(fixtures)
+        return inner.fold(outer) { chain, rule -> chain.around(rule) }.around(compose)
+    }
 
     /** Multiples of four years keep a Feb 29 run on a real leap day. */
     private fun onThisDay(step: Int): LocalDate = LocalDate.now(zone).minusYears(4L * step)

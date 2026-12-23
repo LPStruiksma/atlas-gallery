@@ -17,7 +17,8 @@ import kotlinx.coroutines.withContext
 /**
  * Keeps the last 128 answers that follow from a file's own bytes: a clip, no clip, or a malformed
  * trailer. An error while opening or reading is returned with its original cause but not kept, so
- * the next lookup tries again.
+ * the next lookup tries again. Nor is an answer kept for a file that nobody can say has changed: the
+ * null mediaKey of a photo that another app opened here.
  */
 internal class MotionPhotoLookup(
     private val capacity: Int = 128,
@@ -25,17 +26,18 @@ internal class MotionPhotoLookup(
 ) {
     constructor(resolver: ContentResolver) : this(read = { uri -> readMediaFile(resolver, uri, ::detectMotionPhoto) })
 
-    /** One file is read at a time; a kept answer does not wait for it. */
-    private val reading = Mutex()
+    /** A file is read by one lookup at a time. Another file does not wait: a cloud provider can be slow to open one. */
+    private class Turn { val lock = Mutex(); var users = 0 }
+    private val reading = HashMap<String, Turn>()
     private val cache = LinkedHashMap<Pair<String, Long>, MotionPhotoDetectionResult>(16, 0.75f, true)
 
-    suspend fun lookup(uri: Uri, mediaKey: String, modifiedMillis: Long): MotionPhotoDetectionResult =
+    suspend fun lookup(uri: Uri, mediaKey: String?, modifiedMillis: Long): MotionPhotoDetectionResult =
         lookup(uri.toString(), mediaKey, modifiedMillis)
 
-    suspend fun lookup(uri: String, mediaKey: String, modifiedMillis: Long): MotionPhotoDetectionResult =
+    suspend fun lookup(uri: String, mediaKey: String?, modifiedMillis: Long): MotionPhotoDetectionResult =
         withContext(Dispatchers.IO) {
-            val key = mediaKey to modifiedMillis
-            kept(key) ?: reading.withLock {
+            val key = mediaKey?.let { it to modifiedMillis }
+            kept(key) ?: inTurn(uri) {
                 // The lookup this one waited for may have been for the same photo.
                 kept(key) ?: try {
                     read(uri).also { keep(key, it) }
@@ -47,9 +49,19 @@ internal class MotionPhotoLookup(
             }
         }
 
-    private fun kept(key: Pair<String, Long>) = synchronized(cache) { cache[key] }
+    private suspend fun <T> inTurn(uri: String, block: () -> T): T {
+        val turn = synchronized(reading) { reading.getOrPut(uri) { Turn() }.also { it.users++ } }
+        try {
+            return turn.lock.withLock { block() }
+        } finally {
+            synchronized(reading) { if (--turn.users == 0) reading.remove(uri) }
+        }
+    }
 
-    private fun keep(key: Pair<String, Long>, result: MotionPhotoDetectionResult) {
+    private fun kept(key: Pair<String, Long>?) = key?.let { synchronized(cache) { cache[it] } }
+
+    private fun keep(key: Pair<String, Long>?, result: MotionPhotoDetectionResult) {
+        if (key == null) return
         synchronized(cache) {
             cache[key] = result
             if (cache.size > capacity) cache.remove(cache.keys.first())

@@ -84,7 +84,11 @@ class FaceSearchSessionTest {
             onCorpus()
             return corpus.takeIf { scopeCurrent(epoch) }
         }
+        /** How often the grant was asked about a photo. */
+        var asked = 0
+        override fun mediaKey(record: MediaRecord): String? = key(record.id.toInt())
         override fun authorizedUri(epoch: String, media: IndexedMedia): String? {
+            asked++
             if (!scopeCurrent(epoch)) return null
             val n = media.revision.removePrefix("rev").toInt()
             return if (n in unauthorized || media != media(n)) null else uri(n)
@@ -341,5 +345,110 @@ class FaceSearchSessionTest {
         assertEquals(FaceSearchState.Unavailable, search.searchNow())
         port.onCorpus = {}
         assertTrue("the user may try again", search.searchNow() is FaceSearchState.Results)
+    }
+
+    // FIND-2 (#181): a search inside one screen.
+
+    private fun FaceSearchSession.searchInside(
+        inside: List<MediaRecord>, reference: FaceReference = FaceReference.Picked(queryFace()), limit: Int = 5_000
+    ) = runBlocking { search(reference, inside, limit) }.let { state.value }
+
+    @Test fun insideAScreenTheLibrarysRankingStaysAndOnlyThatScreensItemsAreLeft() {
+        val port = FakePort(corpus(listOf(Row(1, 1, at(query, 0.80f)), Row(2, 2, at(query, 0.62f)),
+            Row(3, 3, at(query, 0.42f)), Row(4, 4, at(query, 0.31f)), Row(5, 5, at(query, 0.90f)),
+            Row(6, 7, at(query, 0.70f), frameMs = 4_000L), Row(7, 7, at(query, 0.75f), frameMs = 9_000L))))
+        val everywhere = (session(port).searchNow() as FaceSearchState.Results).records.map { it.uri }
+        assertEquals(listOf(uri(5), uri(1), uri(2), uri(3)), everywhere)
+
+        // The screen's own order is another one, with a video, a look-alike (4) and somebody else (9) in it.
+        val screen = listOf(3, 9, 7, 4, 2, 1).map { gallery.getValue(uri(it)) }
+        val state = session(port).searchInside(screen) as FaceSearchState.Results
+        assertEquals("best first, as in the whole library", listOf(uri(1), uri(7), uri(2), uri(3)),
+            state.records.map { it.uri })
+        assertEquals(everywhere.filter { it != uri(5) }, state.records.filter { !it.isVideo }.map { it.uri })
+        assertEquals("each with its place on the screen", listOf(5, 2, 4, 0), state.hits.map { it.at })
+        val video = state.hits.single { it.record.isVideo }
+        assertEquals("the video opens at its best moment", 9_000L, video.frameMs)
+        assertEquals("a box of one moment is not drawn over a whole video", emptyList<IndexedFaceBox>(), video.boxes)
+        assertEquals(listOf(box(1)), state.boxesByUri[uri(1)])
+        assertTrue(state.hits.filter { !it.record.isVideo }.all { it.frameMs == null })
+    }
+
+    /** #181: 5,000 better matches elsewhere may not push a screen's own ones out of the answer. */
+    @Test fun noLimitCutsTheRankingBeforeTheScreensOwnItemsArePickedOut() {
+        val port = FakePort(corpus((1..6).map { Row(it, it, at(query, 0.9f - it * 0.01f)) }))
+        val state = session(port).searchInside(listOf(gallery.getValue(uri(6))), limit = 3) as FaceSearchState.Results
+        assertEquals(listOf(uri(6)), state.records.map { it.uri })
+        assertFalse(state.truncated)
+        assertEquals("the grant is not asked about the better matches elsewhere", 1, port.asked)
+    }
+
+    /** Then the limit counts the screen's own matches, and the page says that there were more. */
+    @Test fun theLimitCountsTheScreensOwnMatches() {
+        val port = FakePort(corpus((1..6).map { Row(it, it, at(query, 0.9f - it * 0.01f)) }))
+        val screen = listOf(6, 5, 4, 2).map { gallery.getValue(uri(it)) }
+        val state = session(port).searchInside(screen, limit = 3) as FaceSearchState.Results
+        assertEquals("the best three of the four", listOf(uri(2), uri(4), uri(5)), state.records.map { it.uri })
+        assertTrue(state.truncated)
+        assertEquals("the same three in the screen's order", listOf(uri(5), uri(4), uri(2)),
+            state.hits.sortedBy { it.at }.map { it.record.uri })
+        val all = session(port).searchInside(screen, limit = 4) as FaceSearchState.Results
+        assertFalse("nothing is left out", all.truncated)
+    }
+
+    /** The cover People drew for her may have been given to somebody else since. */
+    @Test fun aCoverConfirmedAsSomebodyElseBringsNoneOfTheirPhotos() {
+        val adas = random()
+        val bos = random()
+        val bo = PersonKey("native-bo")
+        val port = FakePort(corpus(listOf(Row(1, 1, adas), Row(2, 2, at(adas, 0.9f)), Row(3, 3, bos),
+            Row(4, 4, at(bos, 0.9f))), ClusterReviewFacts(confirmed = mapOf(id(1) to ada, id(3) to bo))))
+        val state = session(port).searchInside(gallery.values.toList(), FaceReference.Person(ada, cover = id(3)))
+        assertEquals(setOf(uri(1), uri(2)), (state as FaceSearchState.Results).records.mapTo(HashSet()) { it.uri })
+    }
+
+    @Test fun aPersonIsSearchedForByTheirConfirmedFaces() {
+        val adas = random()
+        val facts = ClusterReviewFacts(confirmed = mapOf(id(1) to ada, id(2) to ada))
+        val port = FakePort(corpus(listOf(Row(1, 1, adas), Row(2, 2, at(adas, 0.9f)), Row(3, 3, at(adas, 0.7f)),
+            Row(4, 4, at(adas, 0.05f))), facts))
+        val everywhere = session(port).let { s ->
+            runBlocking { s.search(FaceReference.Person(ada, cover = id(2))) }
+            s.state.value
+        } as FaceSearchState.Results
+        assertEquals("her own faces and one nobody has confirmed yet", setOf(uri(1), uri(2), uri(3)),
+            everywhere.records.mapTo(HashSet()) { it.uri })
+        val album = listOf(4, 3).map { gallery.getValue(uri(it)) }
+        val state = session(port).searchInside(album, FaceReference.Person(ada)) as FaceSearchState.Results
+        assertEquals("she may come from outside the screen, a match may not", listOf(uri(3)),
+            state.records.map { it.uri })
+        val nobody = session(port)
+        assertEquals(FaceSearchState.Failed, nobody.searchInside(album, FaceReference.Person(PersonKey("native-bo"))))
+        assertEquals("None of this person's confirmed faces is in the face index now", nobody.failure)
+    }
+
+    /** Raw diagnostics: the page shows the reason itself, never a general word for it. */
+    @Test fun everySearchWithoutAnAnswerSaysWhy() {
+        val port = FakePort(corpus(listOf(Row(1, 1, at(query, 0.9f)))))
+        val search = session(port)
+        assertTrue(search.searchNow() is FaceSearchState.Results)
+        assertNull(search.failure)
+        search.searchNow(queryFace("sface-some-other-version"))
+        assertEquals("The face was read with sface-some-other-version, the index with $model", search.failure)
+        port.onCorpus = { throw IllegalStateException("disk I/O error 1802") }
+        search.searchNow()
+        assertEquals("IllegalStateException: disk I/O error 1802", search.failure)
+        port.onCorpus = { throw OutOfMemoryError("synthetic constrained heap") }
+        search.searchNow()
+        assertEquals("OutOfMemoryError: synthetic constrained heap", search.failure)
+        port.onCorpus = {}
+        assertTrue(search.searchNow() is FaceSearchState.Results)
+        assertNull("an answer clears the last reason", search.failure)
+        port.epoch = "epoch-2"
+        search.revalidate()
+        assertEquals("Photo access changed, or People was turned off, after the search", search.failure)
+        port.epoch = null
+        search.searchNow()
+        assertEquals("People is off, or has not read this library yet", search.failure)
     }
 }

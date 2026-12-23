@@ -2,23 +2,18 @@ package nl.atlas.gallery.featurepeopleui
 
 import android.util.Log
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import nl.atlas.gallery.featuredesign.AtlasSelectionSphere
 import nl.atlas.gallery.featuredesign.AtlasSpace
 import nl.atlas.gallery.featuredesign.AtlasTaskPage
 import androidx.compose.foundation.background
@@ -42,11 +37,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -64,6 +61,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.NonSkippableComposable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
@@ -77,6 +76,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
@@ -92,7 +93,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.AtlasHeaderAboveList
+import nl.atlas.gallery.featuredesign.AtlasHeaderHeight
 import nl.atlas.gallery.featuredesign.AtlasHeadline
+import nl.atlas.gallery.featuredesign.NameFieldFocus
+import nl.atlas.gallery.featuredesign.scrollPastFoldedRoom
 import nl.atlas.gallery.featuredesign.AtlasLoadingArc
 import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.featuredesign.atlasRuleColor
@@ -177,7 +182,11 @@ fun UnknownFacesReviewScreen(
      */
     refreshing: Boolean = false,
     /** #447: a tap was refused here and logged; the host says why and loads the page again. */
-    onRefused: (PeopleReviewRefusal) -> Unit = {}
+    onRefused: (PeopleReviewRefusal) -> Unit = {},
+    /** The same face for the one large picture on the Faces page; null draws [clusterFacePreview]. */
+    clusterFaceLarge: (@Composable (NativeFaceObservationId) -> Unit)? = null,
+    /** From a tap until the page that shows its result is here: a second tap sends nothing. */
+    busy: () -> Boolean = { false }
 ) {
     // Suppress a whole stale page; never briefly render old private previews.
     val display = LocalReviewDisplay.current
@@ -217,6 +226,15 @@ fun UnknownFacesReviewScreen(
     var showSmallGroups by rememberSaveable { mutableStateOf(false) }
     val canEditPeople = reviewBackendReady && liveClusterReviewAtAction != null &&
         onClusterReviewCommand != null
+    val working = busy()
+    // Held here, above the key(...) below: a reload (a scan batch, a refused tap) makes every
+    // group anew, and the person's place, typed name and open page must outlive that.
+    var pagesTurned by remember { mutableIntStateOf(0) }
+    val listState = remember(currentPermissionEpoch, pagesTurned) { LazyListState() }
+    val names = remember(currentPermissionEpoch) { TypedNames() }
+    var facesPage by remember(currentPermissionEpoch) { mutableStateOf<OpenGroup?>(null) }
+    // "Who is this?" on the Faces page: the group whose name field gets the cursor.
+    var naming by remember(currentPermissionEpoch) { mutableStateOf<OpenGroup?>(null) }
     fun refused(action: String, why: PeopleReviewRefusal) {
         Log.w(REVIEW_LOG_TAG, reviewRefusedLine(action, why.reason, "screen"))
         onRefused(why)
@@ -226,6 +244,7 @@ fun UnknownFacesReviewScreen(
     fun resolveDestination(
         candidates: List<NativePersonAlbum>, selectedPosition: Int?, excluded: PersonKey?
     ): PersonKey? {
+        if (busy()) return null
         val live = liveClusterReviewAtAction?.invoke()
         return currentSelectedReviewedPersonOrNull(
             visiblePeople, candidates, selectedPosition, excluded,
@@ -237,6 +256,7 @@ fun UnknownFacesReviewScreen(
     }
 
     fun sendPeopleDecision(action: PeopleReviewAction) {
+        if (busy()) return
         val rendered = visiblePeople
         val live = liveClusterReviewAtAction?.invoke()
         val permitted = currentPeopleReviewActionOrNull(
@@ -255,7 +275,14 @@ fun UnknownFacesReviewScreen(
     // (the #411 lesson: per-frame recomposition lost a Create tap).
     val reviewImeInsets = WindowInsets.ime
     val reviewDensity = LocalDensity.current
-    var listHeightPx by remember { mutableIntStateOf(0) }
+    var listPx by remember { mutableIntStateOf(0) }
+    var headerPx by remember { mutableIntStateOf(0) }
+    // With the headline folded, as it is once the form has scrolled into view.
+    val listHeightPx by remember(reviewDensity) {
+        derivedStateOf {
+            if (listPx == 0) 0 else listPx + headerPx - with(reviewDensity) { AtlasHeaderHeight.roundToPx() }
+        }
+    }
     // #448: the sticky header's height. The name form asks to be shown below
     // it, not merely inside the list, or in landscape the header covers the field.
     val stickyHeaderPx = remember { mutableIntStateOf(0) }
@@ -281,24 +308,39 @@ fun UnknownFacesReviewScreen(
     // ONE-6A (#1806, ONE_ATLAS §3 and §6): the shared page header with a back
     // arrow and the title only. How detection and grouping work is told once in
     // Settings → About, not on this screen (Lukas 2026-12-10 overrides #357).
-    Column(modifier.fillMaxSize().testTag("atlas-unknown-faces-page")) {
-    AtlasGalleryHeader(title = UNKNOWN_FACES_TITLE, onBack = onClose,
-        backDescription = "Back to People", headline = AtlasHeadline.Sub)
+    // The headline folds with the scroll only: folding for the keyboard moved every row up
+    // under a finger that was on its way to one.
+    val listPadding = remember {
+        PaddingValues(start = AtlasTokens.Spacing.Gutter, end = AtlasTokens.Spacing.Gutter,
+            top = 4.dp, bottom = 20.dp)
+    }
+    AtlasHeaderAboveList(listState, listPadding,
+        modifier = modifier.fillMaxSize().testTag("atlas-unknown-faces-page"),
+        header = {
+            AtlasGalleryHeader(title = UNKNOWN_FACES_TITLE, onBack = onClose,
+                modifier = Modifier.onSizeChanged { headerPx = it.height },
+                backDescription = "Back to People", headline = AtlasHeadline.Sub,
+                foldsForKeyboard = false)
+        }
+    ) { padding ->
     key(ReviewReferenceKey(current), selectionScope,
         currentPermissionEpoch, currentSourceGeneration) {
         LazyColumn(
+            state = listState,
             // #448: atlasImePadding, not imePadding: inside the app scaffold the
             // tab pill's padding is already applied, and adding the full IME inset
             // on top left a 350 px dead band above the keyboard on the S24+.
             modifier = Modifier.fillMaxSize().atlasImePadding()
-                .onSizeChanged { listHeightPx = it.height }
+                .onSizeChanged { listPx = it.height }
                 .testTag("atlas-unknown-face-review-screen"),
-            contentPadding = PaddingValues(start = AtlasTokens.Spacing.Gutter,
-                end = AtlasTokens.Spacing.Gutter, top = 4.dp, bottom = 20.dp),
+            contentPadding = padding,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             if (visiblePeople != null) {
-                if (!canEditPeople) {
+                // Not for the moment a newer page takes to load: a line that comes and goes
+                // above them moves every row twice.
+                val readOnly = !canEditPeople && !refreshing
+                if (readOnly) {
                     item {
                         Text("You can view faces, but can't make changes right now.",
                             modifier = Modifier.testTag("atlas-cluster-review-read-only"),
@@ -315,11 +357,13 @@ fun UnknownFacesReviewScreen(
                         // scrolls with the list instead of pinning. Pinned (even in one
                         // row) it left 249 px in landscape for a form needing 354 px,
                         // and 26 px too little with two name matches.
-                        item { UnknownGroupHeader(group, clusterFacePreview, compact = false) }
+                        item { UnknownGroupHeader(group, clusterFacePreview, compact = false) { facesPage = OpenGroup(group) } }
                     } else {
                         stickyHeader {
                             Box(Modifier.onSizeChanged { stickyHeaderPx.intValue = it.height }) {
-                                UnknownGroupHeader(group, clusterFacePreview, compact = false)
+                                UnknownGroupHeader(group, clusterFacePreview, compact = false) {
+                                    facesPage = OpenGroup(group)
+                                }
                             }
                         }
                     }
@@ -327,12 +371,17 @@ fun UnknownFacesReviewScreen(
                         UnknownIdentityGroupCard(
                             group = group, albums = albums, reviewState = visiblePeople,
                             selectionScope = selectionScope,
-                            enabled = canEditPeople,
+                            enabled = canEditPeople && !working,
                             onAction = ::sendPeopleDecision,
                             resolveDestination = ::resolveDestination,
                             destinationTagPrefix = "atlas-group-${index + 1}-destination",
                             preview = clusterFacePreview, coverByPerson = coverByPerson,
-                            stickyHeaderPx = { if (compactHeader) 0 else stickyHeaderPx.intValue }
+                            stickyHeaderPx = { if (compactHeader) 0 else stickyHeaderPx.intValue },
+                            name = names.of(group),
+                            onName = { names.type(group, it) },
+                            onShown = listState::scrollPastFoldedRoom,
+                            takesCursor = naming?.isStill(group) == true,
+                            onCursor = { naming = null }
                         )
                     }
                 }
@@ -355,7 +404,7 @@ fun UnknownFacesReviewScreen(
                     itemsIndexed(albums) { index, album ->
                         ReviewedIdentityCard(
                             album = album, allAlbums = albums, selectionScope = selectionScope,
-                            enabled = canEditPeople,
+                            enabled = canEditPeople && !working,
                             onAction = ::sendPeopleDecision,
                             resolveDestination = ::resolveDestination,
                             destinationTagPrefix = "atlas-album-${index + 1}-destination",
@@ -366,7 +415,8 @@ fun UnknownFacesReviewScreen(
                 if (visiblePeople.undoHistory.isNotEmpty()) {
                     item {
                         ReviewButton("Undo last People review change",
-                            { sendPeopleDecision(PeopleReviewAction.Undo) }, enabled = canEditPeople)
+                            { sendPeopleDecision(PeopleReviewAction.Undo) },
+                            enabled = canEditPeople && !working)
                     }
                 }
             }
@@ -415,7 +465,9 @@ fun UnknownFacesReviewScreen(
                         candidate = candidate,
                         currentPermissionEpoch = currentPermissionEpoch,
                         reviewable = reviewBackendReady,
-                        onDecide = { attempted ->
+                        enabled = !working,
+                        onDecide = decide@{ attempted ->
+                            if (busy()) return@decide
                             // Revalidate against *this* visible review page.
                             val live = liveReviewStateAtAction()
                             val command = currentNativeReviewCommandWithLiveScopeOrNull(
@@ -437,7 +489,7 @@ fun UnknownFacesReviewScreen(
                                 if (nativeReviewNextPageAllowed(
                                         current, currentPermissionEpoch,
                                         currentSourceGeneration, live
-                                    )) onNextPage()
+                                    )) { pagesTurned++; onNextPage() }
                                 else refused("NextPage", nativeReviewRefusal(current,
                                     currentPermissionEpoch, currentSourceGeneration, live))
                             })
@@ -452,6 +504,55 @@ fun UnknownFacesReviewScreen(
             }
         }
     }
+    }
+
+    val groups = visiblePeople?.clusters?.unknownClusters
+    // The page is a window of its own, outside the list: the keyboard and a reload change the
+    // rows under it. It follows its group and closes when that is gone.
+    facesPage?.let { open ->
+        val group = groups?.let(open::find)
+        if (group != null) UnknownGroupAllFacesPage(group, open.face,
+            onShow = { facesPage = OpenGroup(group, it) },
+            preview = clusterFacePreview, large = clusterFaceLarge ?: clusterFacePreview,
+            onBack = { facesPage = null },
+            onName = { facesPage = null; naming = open })
+    }
+    LaunchedEffect(selectionScope, naming) {
+        if (groups == null) return@LaunchedEffect
+        names.keep(groups)
+        if (facesPage?.find(groups) == null) facesPage = null
+        val place = naming?.let { group -> peopleGroupsToShow(groups, showSmallGroups).indexOfFirst(group::isStill) }
+            ?: return@LaunchedEffect
+        if (place < 0) { naming = null; return@LaunchedEffect }
+        // Each group is its faces and its card; the read-only line stands above them.
+        val card = place * 2 + if (canEditPeople || refreshing) 1 else 2
+        if (listState.layoutInfo.visibleItemsInfo.none { it.index == card }) listState.scrollToItem(card - 1)
+    }
+}
+
+/**
+ * A group the person opened, by its faces: a reload makes new groups, and an id can change when
+ * a group grows. [face] is the one shown large.
+ */
+private class OpenGroup(private val group: UnknownFaceCluster, val face: NativeFaceObservationId = group.members.first()) {
+    fun find(groups: List<UnknownFaceCluster>): UnknownFaceCluster? =
+        groups.firstOrNull { face in it.members } ?: groups.firstOrNull(::isStill)
+    fun isStill(other: UnknownFaceCluster): Boolean =
+        other === group || other.id == group.id || other.members.any { it in group.members }
+}
+
+/** Names typed and not yet saved, in memory only, each under a face of its group ([OpenGroup]). */
+@Stable
+private class TypedNames {
+    private val typed = mutableStateMapOf<NativeFaceObservationId, String>()
+    fun of(group: UnknownFaceCluster): String =
+        typed.entries.firstOrNull { it.key in group.members }?.value.orEmpty()
+    fun type(group: UnknownFaceCluster, name: String) {
+        val face = typed.keys.firstOrNull { it in group.members } ?: group.members.first()
+        if (name.isEmpty()) typed.remove(face) else typed[face] = name
+    }
+    fun keep(groups: List<UnknownFaceCluster>) {
+        typed.keys.toList().forEach { face -> if (groups.none { face in it.members }) typed.remove(face) }
     }
 }
 
@@ -508,9 +609,9 @@ private val NAME_FORM_KEYBOARD_MARGIN = 16.dp
 private fun UnknownGroupHeader(
     group: UnknownFaceCluster,
     preview: @Composable (NativeFaceObservationId) -> Unit,
-    compact: Boolean = false
+    compact: Boolean = false,
+    onSeeAll: () -> Unit
 ) {
-    var showAll by remember(group) { mutableStateOf(false) }
     // Six full-size face crops and the See all action fit in landscape, but
     // not in a narrow portrait viewport when suggestion actions need the
     // compact header. Shrink these noninteractive previews before clipping any.
@@ -530,7 +631,7 @@ private fun UnknownGroupHeader(
                         preview(face)
                     }
                 }
-                TextButton(onClick = { showAll = true }) {
+                TextButton(onClick = onSeeAll) {
                     Text("See all faces")
                 }
             }
@@ -540,7 +641,7 @@ private fun UnknownGroupHeader(
                 Text(reviewFaceCount(group.members.size), it.semantics { heading() },
                     style = MaterialTheme.typography.titleMedium)
             }
-            val seeAll: @Composable () -> Unit = { ReviewLink("See all faces", { showAll = true }) }
+            val seeAll: @Composable () -> Unit = { ReviewLink("See all faces", onSeeAll) }
             val words: @Composable () -> Unit = {
                 FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween,
                     itemVerticalAlignment = Alignment.CenterVertically) { count(Modifier); seeAll() }
@@ -579,25 +680,26 @@ private fun UnknownGroupHeader(
             HorizontalDivider(Modifier.padding(top = 4.dp), color = atlasRuleColor())
         }
     }
-    if (showAll) {
-        UnknownGroupAllFacesPage(group, preview, onBack = { showAll = false })
-    }
 }
 
 /**
  * ONE-14A (#1898): "See all faces" as an Editorial task page instead of a dialog. The
  * chosen face is the hero, every member is a tile (held sphere on the one shown), and the
- * existing "Who is this?" naming step stays the one action. Back and "Who is this?" both
- * return to this exact group; nothing is named or changed here.
+ * existing "Who is this?" naming step stays the one action. Back returns to this exact group
+ * and "Who is this?" also puts the cursor in its name field; nothing is named or changed here.
  */
 @Composable
 private fun UnknownGroupAllFacesPage(
     group: UnknownFaceCluster,
+    shown: NativeFaceObservationId,
+    onShow: (NativeFaceObservationId) -> Unit,
     preview: @Composable (NativeFaceObservationId) -> Unit,
-    onBack: () -> Unit
+    large: @Composable (NativeFaceObservationId) -> Unit,
+    onBack: () -> Unit,
+    onName: () -> Unit
 ) {
     Dialog(onDismissRequest = onBack, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        UnknownGroupFacesPage(group, preview, onBack)
+        UnknownGroupFacesPage(group, shown, onShow, preview, large, onBack, onName)
     }
 }
 
@@ -605,23 +707,28 @@ private fun UnknownGroupAllFacesPage(
 @Composable
 internal fun UnknownGroupFacesPage(
     group: UnknownFaceCluster,
+    shown: NativeFaceObservationId,
+    onShow: (NativeFaceObservationId) -> Unit,
     preview: @Composable (NativeFaceObservationId) -> Unit,
-    onBack: () -> Unit
+    large: @Composable (NativeFaceObservationId) -> Unit,
+    onBack: () -> Unit,
+    onName: () -> Unit
 ) {
     val c = MaterialTheme.colorScheme
-    var selected by remember(group) { mutableIntStateOf(0) }
-    val index = selected.coerceIn(0, group.members.lastIndex)
-    // At large font sizes the hero gives room to the text; the grid still scrolls.
-    val heroHeight = if (LocalDensity.current.fontScale >= 1.5f) 120.dp else 188.dp
+    val count = group.members.size
+    val index = group.members.indexOf(shown).coerceAtLeast(0)
+    // Square, as a face crop is: a wide box would cut the forehead and chin off. At large text or
+    // in a short window it gives its room to the words and the faces under it.
+    val hero = if (LocalDensity.current.fontScale >= 1.5f ||
+        atlasShortWindow(LocalConfiguration.current.screenHeightDp)) 120.dp else 228.dp
     AtlasTaskPage(
         title = "Faces",
-        sub = if (group.members.size == 1) "1 face in this group"
-            else "${group.members.size} faces in this group",
+        sub = if (count == 1) "1 face in this group" else "$count faces in this group",
         onBack = onBack,
         backTag = "atlas-all-faces-back",
         modifier = Modifier.testTag("atlas-all-faces-page"),
         bottomBar = {
-            Button(onClick = onBack, shape = CircleShape,
+            Button(onClick = onName, shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(c.primaryContainer, c.onPrimaryContainer),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                     .testTag("atlas-all-faces-name")) {
@@ -638,29 +745,23 @@ internal fun UnknownGroupFacesPage(
             // viewport always leaves every face reachable.
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column {
-                    Box(Modifier.fillMaxWidth().height(heroHeight)
-                        .clip(RoundedCornerShape(8.dp)).testTag("atlas-all-faces-hero"),
-                        contentAlignment = Alignment.Center) {
-                        preview(group.members[index])
+                    ReviewFaceTile(Modifier.size(hero).testTag("atlas-all-faces-hero")) {
+                        val face = group.members[index]
+                        key(face) { large(face) }
                     }
-                    Text("Face ${index + 1} of ${group.members.size}", color = c.onSurfaceVariant,
+                    Text("Face ${index + 1} of $count", color = c.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 6.dp, bottom = 4.dp))
                 }
             }
             gridItemsIndexed(group.members) { i, face ->
-                val on = i == index
-                Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(6.dp))
-                    .then(if (on) Modifier.border(2.dp, c.primaryContainer, RoundedCornerShape(6.dp)) else Modifier)
-                    .clickable(role = Role.Button,
-                        onClickLabel = "Show face ${i + 1} of ${group.members.size}") { selected = i }
-                    .semantics { contentDescription = "Face ${i + 1} of ${group.members.size}" }
+                ReviewFaceTile(Modifier.aspectRatio(1f)
+                    .selectable(i == index, role = Role.RadioButton) { onShow(face) }
+                    .semantics { contentDescription = "Face ${i + 1} of $count" }
                     .testTag("atlas-all-faces-tile-$i"),
-                    contentAlignment = Alignment.Center) {
-                    preview(face)
-                    if (on) Box(Modifier.align(Alignment.TopStart).padding(4.dp)) {
-                        AtlasSelectionSphere(size = 20.dp)
-                    }
+                    chosen = true.takeIf { i == index }) {
+                    // The tile says which face it is; the picture inside has nothing to add.
+                    Box(Modifier.clearAndSetSemantics {}, propagateMinConstraints = true) { preview(face) }
                 }
             }
         }
@@ -726,9 +827,16 @@ private fun UnknownIdentityGroupCard(
     destinationTagPrefix: String,
     preview: @Composable (NativeFaceObservationId) -> Unit,
     coverByPerson: Map<PersonKey, NativeFaceObservationId>,
-    stickyHeaderPx: () -> Int = { 0 }
+    stickyHeaderPx: () -> Int,
+    /** The typed name, held by the screen so a reload does not take it. */
+    name: String,
+    onName: (String) -> Unit,
+    /** After the form was scrolled into view for the keyboard. */
+    onShown: suspend () -> Unit,
+    /** Puts the cursor in the name field, then [onCursor]. */
+    takesCursor: Boolean,
+    onCursor: () -> Unit
 ) {
-    var name by remember(selectionScope, group) { mutableStateOf("") }
     var tooLong by remember(selectionScope, group) { mutableStateOf(false) }
     var searching by remember(selectionScope, group) { mutableStateOf(false) }
     var splitting by remember(selectionScope, group) { mutableStateOf(false) }
@@ -783,6 +891,7 @@ private fun UnknownIdentityGroupCard(
                 val top = if (headerPx > 0) minOf(0f, nameFieldTop - headerPx) else nameFieldTop
                 nameFormView.bringIntoView(Rect(0f, top, nameFormSize.width.toFloat(),
                     nameFormSize.height + margin))
+                onShown()
             }
         }
     }
@@ -809,10 +918,12 @@ private fun UnknownIdentityGroupCard(
             onAction(PeopleReviewAction.NameCluster(
                 group.id, newPersonKey(reviewState, group.id), cleanedName))
         }
+        val nameField = remember { FocusRequester() }
+        if (takesCursor) NameFieldFocus(nameField, onCursor)
         OutlinedTextField(
             value = name,
             onValueChange = {
-                if (it.length <= 80) { name = it; tooLong = false }
+                if (it.length <= 80) { onName(it); tooLong = false }
                 else tooLong = true
             },
             singleLine = true, label = { Text("Name this person") },
@@ -824,7 +935,7 @@ private fun UnknownIdentityGroupCard(
                 if (enabled && cleanedName.isNotBlank() && duplicates.isEmpty()) createPerson()
                 else defaultKeyboardAction(ImeAction.Done)
             }),
-            modifier = Modifier.fillMaxWidth().testTag("atlas-group-name")
+            modifier = Modifier.fillMaxWidth().focusRequester(nameField).testTag("atlas-group-name")
                 .onPlaced { nameFieldTop = it.positionInParent().y }
                 .onFocusChanged { nameFocused = it.isFocused }
         )
@@ -1129,6 +1240,7 @@ private fun DetectedFaceRow(
     /** Current grant; a wrong epoch hides the entire row. */
     currentPermissionEpoch: String?,
     reviewable: Boolean,
+    enabled: Boolean,
     onDecide: (NativeFaceReviewCommand) -> Unit,
     sourcePreview: @Composable () -> Unit
 ) {
@@ -1158,9 +1270,10 @@ private fun DetectedFaceRow(
                 if (candidate.decision == DetectionReviewChoice.UNREVIEWED) FlowRow(
                     Modifier.padding(top = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    ReviewButton("Not a face", { decide(DetectionReviewChoice.NOT_A_FACE) })
-                    ReviewLink("Later", { decide(DetectionReviewChoice.LATER) })
-                } else ReviewLink("Undo decision", { decide(DetectionReviewChoice.UNREVIEWED) })
+                    ReviewButton("Not a face", { decide(DetectionReviewChoice.NOT_A_FACE) }, enabled = enabled)
+                    ReviewLink("Later", { decide(DetectionReviewChoice.LATER) }, enabled = enabled)
+                } else ReviewLink("Undo decision", { decide(DetectionReviewChoice.UNREVIEWED) },
+                    enabled = enabled)
             }
         }
     }

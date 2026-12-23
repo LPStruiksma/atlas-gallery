@@ -126,6 +126,17 @@ internal class OpenWindows(content: @Composable () -> Unit) : Closeable {
         settle()
     }
 
+    /** As [click], on the button that says [words]. */
+    fun clickText(words: String) {
+        val button = nodes().last { node ->
+            node.config.getOrNull(SemanticsActions.OnClick) != null && all(node).any { said ->
+                said.config.getOrNull(SemanticsProperties.Text)?.any { it.text == words } == true
+            }
+        }
+        checkNotNull(button.config[SemanticsActions.OnClick].action).invoke()
+        settle()
+    }
+
     fun recreate(content: @Composable () -> Unit) {
         controller.recreate()
         show(content)

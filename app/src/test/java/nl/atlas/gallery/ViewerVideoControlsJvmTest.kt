@@ -2,6 +2,9 @@ package nl.atlas.gallery
 
 import android.content.Context
 import android.view.accessibility.AccessibilityManager
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -21,6 +24,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.Lifecycle
 import java.util.Locale
 import nl.atlas.gallery.featuremedia.video.VideoScrubMath
@@ -232,6 +236,38 @@ internal class ViewerVideoControlsJvmTest : ViewerVideoStage() {
         touch { up() }; after(500)
         doubleTap(.5f); after(400)
         assertTrue(videoActions().any { it.label == "Zoom in" })
+    }
+
+    /** The page asks for its TalkBack actions while it is composed. */
+    @Test fun aPinchComposesThePageOnlyWhenItsActionsChange() {
+        val controls = ViewerVideoControls(ViewerSpeedMemory(mutableStateOf(ViewerSpeedMemory.NONE)))
+        controls.zoom.measured(IntSize(1_080, 2_340), IntSize(1_080, 1_920))
+        var composed = 0
+        rule.setContent {
+            controls.actions("content://a", playing = false, ready = false, rememberCoroutineScope(), cut = true)
+            SideEffect { composed++ }
+        }
+        rule.waitForIdle()
+        val before = composed
+        repeat(10) {
+            rule.runOnIdle { controls.zoom.step(1.05f, Offset.Zero, Offset(540f, 1_170f)) }
+            after(32)
+        }
+        assertTrue("${controls.zoom.pose}", controls.zoom.pose.scale > 1.5f)
+        assertEquals("only for Zoom out instead of Zoom in", before + 1, composed)
+    }
+
+    /** The pager laid this video out while the photo before it was on screen; no finger has touched it. */
+    @Test fun talkBackZoomsAVideoThatWasSwipedTo() {
+        show(start = 1)
+        nextItem(); after(700)
+        assertEquals("3 of 8", counter())
+        act("Zoom in"); after(400)
+        assertTrue("${videoActions().map { it.label }}", videoActions().any { it.label == "Zoom out" })
+        assertEquals("Zoomed in", said())
+        act("Zoom out"); after(400)
+        assertTrue(videoActions().any { it.label == "Zoom in" })
+        assertEquals("Zoomed out", said())
     }
 
     /** Info on a zoomed video: it stands whole over its details, and swiping goes on. */

@@ -7,6 +7,7 @@ const collection = read('featurealbums/FavouritesCollection.kt');
 const types = read('featurealbums/MediaTypeCollections.kt');
 const search = read('featuresearch/LocalFacetedSearch.kt');
 const main = read('MainActivity.kt');
+const overview = read('OverviewSearchHost.kt');
 
 // A typed route no MediaStore path can equal, so a folder called "Favourites" stays its own album.
 assert.match(albums, /object FavouritesRoute \{\n    const val PATH = "\\u0000favourites"\n    const val VOLUME = "\\u0000favourites"/);
@@ -32,11 +33,15 @@ assert.match(collection, /if \(!enabled\) completed = null/);
 // A folder's timeline is keyed on the page before its search, so its header field outlives a letter (#1920).
 assert.match(main, /key\(if \(albumRoute == null\) "photos-timeline" else if \(filledPage != null\) grants\s+else CatalogSourceKey\(overviewBase\)\)/);
 assert.match(main, /preserveScrollOnIncremental = if \(filledPage != null\) pageSorts\.album\(albumRoute\)\?\.shuffled == false\s+else publishedGallery\.incremental && albumRoute == null,/);
-// In every layout, within one visit, one search and one order of its own (#177).
-assert.match(main, /val keepPlaceFor = if \(filledPage != null\) \{\s+val order = pageSorts\.album\(albumRoute\)\s+listOf\(grants, order\?\.shownSort, order\?\.seed,\s+overviewSearch, overviewSearch\.query, overviewSearch\.facets\)\s+\} else pictures\.takeIf \{ albumRoute == null && !scopedActive \}/);
-assert.equal(main.split('keepPlaceFor = keepPlaceFor,').length - 1, 3);
+// In every layout, within one visit, one search and one order of its own (#177), as every page's search (#2266).
+assert.match(main, /val keepPlaceFor = pageSearch\.placeIn\(grants, sort,\s+\(pageSorts\.album\(albumRoute, insightsReturn\)\?\.seed \?: pageSorts\.seed\),\s+album = albumRoute != null, visit = filledPage != null\)/);
+assert.match(overview, /active \|\| visit -> listOf\(grants, sort, seed, search, search\.query, search\.facets, scenes\?\.sorting\)\s+album -> null\s+else -> Triple\(grants, sort, seed\)/);
+// The three layouts of Pictures' own page; an imported person's page hands its own key on (#2266).
+assert.equal(main.split(`\n${' '.repeat(36)}keepPlaceFor = keepPlaceFor,`).length - 1, 3);
 // An opened album starts at its top: a scroll of a grid that was never shown would wait forever before that.
-assert.match(main, /LaunchedEffect\(albumRoute, sort, albumOrder\?\.seed, pageSorts\.pictures, pageSorts\.seed\) \{\n(?:\s+\/\/.*\n)+\s+photosGridState\.requestScrollToItem\(0\)/);
+assert.match(main, /LaunchedEffect\(albumRoute, sort, albumOrder\?\.seed, pageSorts\.pictures, pageSorts\.seed, albumWaits\) \{/);
+assert.match(main, /if \(orderChanged \|\| pageChanged\) photosGridState\.requestScrollToItem\(0\)/);
+assert.doesNotMatch(main, /photosGridState\.scrollToItem\(0\)/);
 assert.match(main, /if \(albumOpened\) ratioListState\.requestScrollToItem\(0\)/);
 assert.match(main, /reset\.forEach \{ it\.requestScrollToItem\(0\) \}/);
 // The row opens the page only while the grant and hidden albums it was drawn for still hold.

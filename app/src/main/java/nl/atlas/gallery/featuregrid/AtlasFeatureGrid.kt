@@ -5,6 +5,7 @@ import nl.atlas.gallery.featuredesign.LocalAtlasResultClearance
 import nl.atlas.gallery.featuredesign.aboveResultCards
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import android.content.Context
+import android.content.res.Configuration
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import androidx.compose.animation.core.animate
@@ -60,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -159,7 +161,7 @@ fun AtlasFeatureGrid(
     emptyDetail: String? = null,
     /** Live batch selection (null outside selection mode), as on the timeline grid. */
     selectedMediaUris: Set<String>? = null,
-    /** Long-press (and drag) selection; null turns selection off (Search, People). */
+    /** Long-press (and drag) selection; null turns selection off. */
     onSelectionChange: ((Set<String>) -> Unit)? = null,
     /** A tap while selecting toggles the tile instead of opening it. */
     onMediaToggle: ((MediaRecord) -> Unit)? = null,
@@ -189,11 +191,15 @@ fun AtlasFeatureGrid(
     // distinguishes equal-looking catalogs published under different grants.
     val sourceEpoch = GridCatalogIdentity(items, catalogueEpoch)
     // The logical density survives rotation; only the measured physical grid changes.
+    // #2266: it is the window that is wide, never the box a tall header leaves: under the Search tab's
+    // fields and cards the photos got five or even 35 columns, and jumped whenever one came or left.
+    val wideWindow = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     // #177: a landscape tile takes its size from the height. What a page's controls leave over is
     // sometimes one row high; the photos in it stay photos then, and never shrink to dots.
     val leastHeightPx = with(LocalDensity.current) { 240.dp.roundToPx() }
-    fun columnsFor(level: GridDensity, widthPx: Int, heightPx: Int): Int = landscapeGridColumns(
-        widthPx.coerceAtLeast(1), heightPx.coerceAtLeast(leastHeightPx), level.columns, gapPx)
+    fun columnsFor(level: GridDensity, widthPx: Int, heightPx: Int): Int =
+        if (!wideWindow) level.columns else landscapeGridColumns(
+            widthPx.coerceAtLeast(1), heightPx.coerceAtLeast(leastHeightPx), level.columns, gapPx)
 
     var pendingAnchor by remember { mutableStateOf<GridAnchorCommit?>(null) }
     val currentOpen by rememberUpdatedState(onOpen)
@@ -331,6 +337,7 @@ fun AtlasFeatureGrid(
     }
 
     val pinch = rememberGalleryPinchLadder()
+    val dragSelect = rememberDragSelectHold(items, enabled = onSelectionChange != null)
     Column(modifier) {
         if (showViewAs) GridViewAsControl(density, onChoose = ::chooseAtCentre)
         if (items.isEmpty()) {
@@ -535,7 +542,8 @@ fun AtlasFeatureGrid(
             CompositionLocalProvider(LocalGridTileFallbackPixels provides tileFallback) {
             // #1681: the pinch detector lives on this box, outside the keyed grid,
             // so a republish (new sourceEpoch) never drops a pinch in flight.
-            Box(Modifier.fillMaxSize().clipToBounds().galleryPinchLadder(pinch)) {
+            Box(Modifier.fillMaxSize().clipToBounds().galleryPinchLadder(pinch)
+                .dragSelectHold(dragSelect, frameScope)) {
             // Position-only lazy keys may be saved by Compose. Remount the grid
             // on any new source/grant or density, never by a private URI.
             // #1681: the detector sits above the keyed grid; it calls these.
@@ -577,22 +585,14 @@ fun AtlasFeatureGrid(
                     if (cross != null) settleCross(it.ordinal) else chooseDensity(it, focus)
                 }
             })
-            key(sourceEpoch, density, actualColumns, viewKey) {
-            LazyVerticalGrid(
-            columns = GridCells.Fixed(actualColumns),
-            state = state,
-            contentPadding = PaddingValues(start = 3.dp, end = 3.dp,
-                bottom = LocalAtlasBottomChrome.current).aboveResultCards(),
-            horizontalArrangement = Arrangement.spacedBy(AtlasTokens.Spacing.GridGap),
-            verticalArrangement = Arrangement.spacedBy(AtlasTokens.Spacing.GridGap),
-            modifier = Modifier.zIndex(if (liveOnTop) 1f else 0f).fillMaxSize()
             // Samsung long-press drag selection, as on the timeline and original rows.
             // Every slot of the plain grid is a media item at the same index.
-            .gridDragSelect(
-                enabled = onSelectionChange != null,
+            // #2250: timed above the keyed grid too, so a new list never drops it.
+            dragSelect.Bind(if (onSelectionChange == null) null else gridDragSelect(
+                layout = items,
+                items = items,
                 gridState = state,
-                frameScope = frameScope,
-                isMediaSlot = { it in items.indices },
+                mediaAt = { it },
                 onStart = start@{ mediaIndex ->
                     val sink = selectionChangeCurrent ?: return@start false
                     val range = DragSelectRange.start(mediaIndex,
@@ -608,7 +608,17 @@ fun AtlasFeatureGrid(
                     if (range != null) selectionChangeCurrent?.invoke(range.extendTo(mediaIndex))
                 },
                 onEnd = { dragHolder[0] = null }
-            )
+            ))
+            key(sourceEpoch, density, actualColumns, viewKey) {
+            LazyVerticalGrid(
+            columns = GridCells.Fixed(actualColumns),
+            state = state,
+            contentPadding = PaddingValues(start = 3.dp, end = 3.dp,
+                bottom = LocalAtlasBottomChrome.current).aboveResultCards(),
+            horizontalArrangement = Arrangement.spacedBy(AtlasTokens.Spacing.GridGap),
+            verticalArrangement = Arrangement.spacedBy(AtlasTokens.Spacing.GridGap),
+            modifier = Modifier.zIndex(if (liveOnTop) 1f else 0f).fillMaxSize()
+            .dragSelectPress(dragSelect)
             .semantics {
                 val actions = buildList {
                     if (originalCurrent != null) add(

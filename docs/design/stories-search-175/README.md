@@ -17,6 +17,7 @@ The search came with the shared bar of [#660](https://github.com/LPStruiksma/atl
 
 - **Back from Search goes to Stories**, not to Pictures (T9 and the behaviour table show the older host rule). Stories comes back whole: no words, no open bar.
 - **The Search tab is blank also when an earlier search stood there.** The handoff clears those words and filters too.
+- **The Search key also looks for the described scene** in the photos of the stories ([#180](https://github.com/LPStruiksma/atlas-gallery/issues/180)). Until the language file is there, a card offers it above the stories.
 - **The icon at the top of Stories stays** next to the search button in the slab. Both open the same search.
 
 `StoriesSearchInTheAppJvmTest`, `StoriesSearchJvmTest` and the emulator journey `StoriesSearchJourneyTest` run this.
