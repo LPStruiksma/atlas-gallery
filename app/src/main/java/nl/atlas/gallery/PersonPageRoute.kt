@@ -113,6 +113,7 @@ internal data class NativePersonAlbumRequest(
 }
 
 private val personPageOpenings = java.util.concurrent.atomic.AtomicLong()
+private val personPageProcess = java.util.UUID.randomUUID().toString()
 private fun nextPersonPageOpening(): Long = personPageOpenings.incrementAndGet()
 
 /**
@@ -348,7 +349,10 @@ internal fun NativePersonAlbumRoute(
         mutableStateOf(selectionRotationState.value?.forOpening(request.opening).orEmpty())
     }
     var selected by remember(request) { mutableStateOf<Set<String>?>(null) }
-    var choosingCover by remember(request) { mutableStateOf(false) }
+    // ONE-14A: the Cover photo page stays open when the phone turns. Saved with this opening and
+    // this process: Android also hands saved state to a restarted app, where no person page is open.
+    var coverPageOf by rememberSaveable { mutableStateOf<String?>(null) }
+    val coverPageHere = "$personPageProcess:${request.opening}"
     val chosenCover by produceState<String?>(null, galleryGrant, request.target, version, epoch) {
         value = request.person?.let { person ->
             withContext(Dispatchers.IO) { host.currentPersonCover(galleryGrant, person) }
@@ -793,7 +797,7 @@ internal fun NativePersonAlbumRoute(
         },
         samePerson = samePersonCard,
         onChangePortrait = if (request.person != null && !facts?.faces.isNullOrEmpty())
-            ({ choosingCover = true }) else null,
+            ({ coverPageOf = coverPageHere }) else null,
         searchAction = {
             val pageName = facts?.name ?: request.name.takeIf { request.person != null } ?: "This person"
             AtlasSearch(query = searchText, onQueryChange = { searchText = it },
@@ -853,7 +857,7 @@ internal fun NativePersonAlbumRoute(
     }
     }
     val coverPerson = request.person
-    if (choosingCover && coverPerson != null && facts != null && epoch != null) {
+    if (coverPageOf == coverPageHere && coverPerson != null && facts != null && epoch != null) {
         PersonFaceCoverChooser(
             faces = facts.faces,
             selectedUid = chosenCover,
@@ -862,7 +866,7 @@ internal fun NativePersonAlbumRoute(
                 userEdits.submit("Person cover", {
                     host.choosePersonCover(galleryGrant, coverPerson, face.localHex)
                 }, completed = { saved ->
-                    if (saved) { if (pageActive.get()) choosingCover = false }
+                    if (saved) { if (pageActive.get()) coverPageOf = null }
                     else editFeedback?.show("Person cover wasn't saved: stale or rejected cover choice")
                 })
             },
@@ -870,11 +874,12 @@ internal fun NativePersonAlbumRoute(
                 userEdits.submit("Automatic person cover", {
                     host.choosePersonCover(galleryGrant, coverPerson, null)
                 }, completed = { cleared ->
-                    if (cleared) { if (pageActive.get()) choosingCover = false }
+                    if (cleared) { if (pageActive.get()) coverPageOf = null }
                     else editFeedback?.show("Automatic person cover wasn't saved: stale or rejected cover choice")
                 })
             }) else null,
-            onDismiss = { choosingCover = false }
+            onDismiss = { coverPageOf = null },
+            personName = request.name
         )
     }
 }

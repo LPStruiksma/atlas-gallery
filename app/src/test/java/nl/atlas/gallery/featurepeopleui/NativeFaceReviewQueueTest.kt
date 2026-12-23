@@ -127,6 +127,18 @@ class NativeFaceReviewQueueTest {
         ))
     }
 
+    /** #447: the word a refused face decision or "More unknown faces" gets in the log. */
+    @Test fun aRefusedPageHasAReason() {
+        val p = page()
+        fun reason(live: NativeReviewActionSnapshot?, epoch: String? = "grant1") =
+            nativeReviewRefusal(p, epoch, "snapshot1", live).reason
+        assertEquals("no-live", reason(null))
+        assertEquals("epoch", reason(live(p, "grant2", "snapshot1")))
+        assertEquals("epoch", reason(live(p), epoch = null))
+        assertEquals("generation", reason(live(p, "grant1", "snapshot2")))
+        assertEquals("stale-snapshot", reason(live(page())))
+    }
+
     @Test fun liveCurrentScopeAllowsOnlyCurrentPageUid() {
         val p = page()
         val scope = live(p)

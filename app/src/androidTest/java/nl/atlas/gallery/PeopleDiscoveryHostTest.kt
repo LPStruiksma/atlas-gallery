@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
@@ -58,7 +59,9 @@ import org.junit.Assert.assertNotEquals
 import nl.atlas.gallery.testkit.KeyboardRule
 import nl.atlas.gallery.testkit.TestKeyboard
 import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
+import nl.atlas.gallery.testkit.testShell
 import nl.atlas.gallery.testkit.typeText
 import org.junit.Rule
 import org.junit.rules.ExternalResource
@@ -312,7 +315,7 @@ class PeopleDiscoveryHostTest {
         }
 
         // Page is loaded before any batch has produced a face.
-        compose.waitForNode(hasText("No unknown-face observations are awaiting review.", substring = true), WAIT_MS)
+        compose.waitForNode(hasText("No faces left to review.", substring = true), WAIT_MS)
         compose.onAllNodesWithTag("atlas-unknown-identity-group")
             .fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
 
@@ -323,8 +326,55 @@ class PeopleDiscoveryHostTest {
             compose.onAllNodesWithTag("atlas-unknown-identity-group")
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText("No unknown-face observations are awaiting review.")
+        compose.onNodeWithText("No faces left to review.")
             .assertDoesNotExist()
+    }
+
+    /**
+     * #447: a Create tap that lands on a page whose snapshot was just replaced writes nothing,
+     * leaves one `ATLAS_REVIEW refused` line and reloads the page, so the next tap is saved.
+     * Every reason and every other button: PeopleReviewRefusalTest and the JVM state tests.
+     */
+    @Test fun aRefusedReviewTapIsLoggedAndTheReloadedPageSavesTheNextOne() {
+        val host = host()
+        host.start("gallery-7", inventory)
+        drain()
+        val epoch = host.displayEpoch("gallery-7")!!
+        compose.setContent { MaterialTheme { PeopleReviewRoute(host, "gallery-7", onClose = {}) } }
+        fun refusals() = testShell("logcat -d -s ATLAS_REVIEW").lines().filter { "ATLAS_REVIEW refused" in it }
+        fun typeName() {
+            compose.awaitThat("a group that can be named", WAIT_MS) {
+                compose.exists(hasTestTag("atlas-group-name") and isEnabled()) &&
+                    !compose.exists(hasTestTag("atlas-cluster-review-read-only"))
+            }
+            val field = compose.onAllNodesWithTag("atlas-group-name")[0].fetchSemanticsNode().id
+            compose.typeText(SemanticsMatcher("the first group's name field") { it.id == field }, "Synthetic Ada")
+        }
+        val createButton = hasTestTag("atlas-group-create-person") and isEnabled()
+        val before = refusals().size
+        typeName()
+        val create = compose.onNode(createButton).fetchSemanticsNode()
+            .config[SemanticsActions.OnClick].action!!
+        compose.runOnUiThread {
+            // The store moves on without a signal and another reader sees it first.
+            val stored = store.peopleReview(epoch)!!
+            store.commitPeopleReview(epoch, stored.generation, stored.clusters, stored.names, stored.hidden)!!
+            host.reviewState(epoch)
+            create()
+        }
+        compose.awaitThat("the refusal is logged", WAIT_MS) { refusals().size > before }
+        val line = refusals().drop(before).single()
+        assertTrue(line, "refused action=NameCluster reason=generation where=screen" in line)
+        assertTrue("nothing written", store.peopleReview(epoch)!!.names.isEmpty())
+
+        // The typed name belongs to the replaced page, so it goes with it.
+        compose.awaitThat("the page is loaded again", WAIT_MS) { !compose.exists(createButton) }
+        typeName()
+        compose.tap(createButton)
+        compose.awaitThat("the next tap is saved", WAIT_MS) {
+            store.peopleReview(epoch)?.names?.values?.contains("Synthetic Ada") == true
+        }
+        assertEquals("no other refusal", before + 1, refusals().size)
     }
 
     @Test fun optInScanProgressClustersReviewThenRevokeStops() {

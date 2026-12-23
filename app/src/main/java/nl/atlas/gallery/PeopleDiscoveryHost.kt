@@ -150,9 +150,13 @@ import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
 import nl.atlas.gallery.featurepeopleui.PeopleHomeGroup
 import nl.atlas.gallery.featurepeopleui.PeopleHomePerson
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
+import nl.atlas.gallery.featurepeopleui.PeopleReviewRefusal
+import nl.atlas.gallery.featurepeopleui.peopleReviewRefusal
+import nl.atlas.gallery.featurepeopleui.REVIEW_LOG_TAG
 import nl.atlas.gallery.featurepeopleui.ReviewReferenceKey
 import nl.atlas.gallery.featurepeopleui.applyCurrentPeopleReviewCommand
 import nl.atlas.gallery.featurepeopleui.presentNativeFaceScan
+import nl.atlas.gallery.featurepeopleui.reviewRefusedLine
 import nl.atlas.gallery.featurepeopleui.reviewTally
 import nl.atlas.gallery.featurepeople.identity.ReviewTap
 import nl.atlas.gallery.featurepeople.identity.ReviewTally
@@ -1016,6 +1020,8 @@ internal class PeopleDiscoveryHost(
     }
     private val reviewLock = Any()
     @Volatile private var liveReview: LiveReview? = null
+    /** #447: [changes] when [currentReview] last served [liveReview] as current. Under [reviewLock]. */
+    private var reviewServedAt = -1L
     private val _changes = MutableStateFlow(0L)
 
     /** Bumped after every state change and every batch; Compose rereads [status]. */
@@ -2691,23 +2697,28 @@ internal class PeopleDiscoveryHost(
         // an opt-out or a failure (restageReadGap checks all three).
         val held = !live && restageReadGap(epoch)
         if (!live && !held && !committedBehind(epoch)) return null
+        val signalled = _changes.value
         val generation = store.peopleReviewGeneration(epoch)
             ?: return if (live || held) heldReview(epoch) else null
         liveReview?.takeIf {
             it.state.permissionEpoch == epoch && it.storeGeneration == generation
-        }?.let { if (live) servedReview = it; return it }
+        }?.let { reviewServedAt = signalled; if (live) servedReview = it; return it }
         // OOM fix (264k faces): drop the stale snapshot before reading its
         // replacement, so a reload after a publication never holds two full
         // copies. The served one stays only while a restage may still need it.
         liveReview?.let { stale ->
             liveReview = null
             if (live && servedReview === stale && !restageReadGap(epoch)) servedReview = null
+            // #447: a page still holds the object dropped here, and each tap on it would be
+            // refused. Whoever moved the generation normally signals; if nobody has since the
+            // object was last served (a batch still running, say), tell the pages to reload.
+            if (stale.state.permissionEpoch == epoch && reviewServedAt == signalled) changed()
         }
         val stored = store.peopleReview(epoch)
             ?: return if (live || held) heldReview(epoch) else null
         LiveReview(PeopleClusterReviewState(epoch, "$epoch|${stored.generation}",
             stored.clusters, stored.names, hidden = stored.hidden), stored.generation)
-            .also { liveReview = it; if (live) servedReview = it }
+            .also { liveReview = it; reviewServedAt = signalled; if (live) servedReview = it }
     }
 
     /** #699: the kept snapshot of [epoch] while a restage replaces it, else null. */
@@ -2768,6 +2779,12 @@ internal class PeopleDiscoveryHost(
      * Unsupported operations succeed with undo=null, never an inert button.
      */
     fun reviewWithResult(command: PeopleClusterReviewCommand): PeopleReviewOutcome {
+        val before = liveReview?.state
+        return commitReview(command).also { if (it is PeopleReviewOutcome.Refused) logReviewRefused(
+            command.action.javaClass.simpleName, hostRefusalReason(command.expectedState, before, it.code), it) }
+    }
+
+    private fun commitReview(command: PeopleClusterReviewCommand): PeopleReviewOutcome {
         val epoch = command.expectedState.permissionEpoch
         if (!scopeCurrent(epoch)) return PeopleReviewOutcome.Refused(
             "SCOPE_REPLACED", "People permission or repository scope is no longer current")
@@ -2967,7 +2984,7 @@ internal class PeopleDiscoveryHost(
         val snapshot = codec.decode(bytes)
         val epoch = displayEpoch(galleryGrant)
             ?: error("People is unavailable; grant photo access and open People first")
-        val result = synchronized(reviewLock) {
+        val result = try { synchronized(reviewLock) {
             require(scopeCurrent(epoch)) { "People permission changed" }
             val merged = store.importNativeNamesSnapshot(epoch, snapshot)
             liveReview = null
@@ -2982,8 +2999,10 @@ internal class PeopleDiscoveryHost(
                     parts < MAX_REGROUP_PARTS)
             }
             merged
+        } } finally {
+            // #447: also when the regrouping fails: the names are in and the live review is gone.
+            changed()
         }
-        changed()
         return result
     }
 
@@ -3428,10 +3447,40 @@ internal class PeopleDiscoveryHost(
     }
 
     /** Durable LATER / NOT_A_FACE / Undo; the store rechecks epoch and UID. Blocking; IO only. */
-    fun decide(command: NativeFaceReviewCommand): Boolean =
-        scopeCurrent(command.permissionEpoch) &&
-            store.reviewObservation(command.permissionEpoch, command.nativeFaceUid,
-                command.decision.name).also { if (it) changed() }
+    fun decide(command: NativeFaceReviewCommand): Boolean = decideOrRefuse(command) == null
+
+    /** As [decide]: null when the decision is stored, else why it was not (#447). */
+    fun decideOrRefuse(command: NativeFaceReviewCommand): PeopleReviewOutcome.Refused? {
+        val refused = when {
+            !scopeCurrent(command.permissionEpoch) -> PeopleReviewOutcome.Refused(
+                "SCOPE_REPLACED", "People permission or repository scope is no longer current")
+            !store.reviewObservation(command.permissionEpoch, command.nativeFaceUid,
+                command.decision.name) -> PeopleReviewOutcome.Refused("STALE_SNAPSHOT",
+                "Store has no such processed face in the active epoch, or no decision to undo")
+            else -> null
+        }
+        if (refused == null) changed()
+        else logReviewRefused(command.decision.name, hostRefusalReason(null, null, refused.code), refused)
+        return refused
+    }
+}
+
+/** #447: [reviewRefusedLine] for a refusal in the host, with its full reason. */
+private fun logReviewRefused(action: String, reason: String, refused: PeopleReviewOutcome.Refused) {
+    Log.w(REVIEW_LOG_TAG, reviewRefusedLine(action, reason, "host") +
+        " code=${refused.code} detail=${refused.detail}")
+}
+
+/** The log line's reason for a host refusal [code]; [live] is what the host held before the write. */
+internal fun hostRefusalReason(
+    expected: PeopleClusterReviewState?, live: PeopleClusterReviewState?, code: String
+): String = when (code) {
+    "SCOPE_REPLACED" -> PeopleReviewRefusal.EPOCH.reason
+    "COMMIT_STALE" -> PeopleReviewRefusal.GENERATION.reason
+    "STALE_SNAPSHOT" -> (expected?.let {
+        peopleReviewRefusal(it, it.permissionEpoch, it.sourceGeneration, live)
+    } ?: PeopleReviewRefusal.STALE_SNAPSHOT).reason
+    else -> code.lowercase(java.util.Locale.ROOT).replace('_', '-')
 }
 
 /** Process-owned IO scope so starting or stopping Scan now never dies with a screen composition. */
@@ -3691,6 +3740,15 @@ internal fun PeopleReviewRoute(
     }
     val displayed = page?.takeIf { it.queue.permissionEpoch == liveEpoch &&
         liveEpoch != null && host.scopeCurrent(liveEpoch) }
+    // #447: a refused tap wrote nothing. Say why, in the person page's words, and load the page
+    // again: until it holds the live snapshot, every next tap would be refused too.
+    fun refused(code: String) {
+        editFeedback?.show(personRefusalText(code))
+        reload++
+    }
+    fun settled(refusal: PeopleReviewOutcome.Refused?) {
+        if (refusal == null) reload++ else refused(refusal.code)
+    }
     // Display hints are only valid for this exact published review generation.
     // Never use a stale home cover after a grant or membership change.
     val coverHints = host.liveHomePeople(liveEpoch)
@@ -3718,10 +3776,8 @@ internal fun PeopleReviewRoute(
         },
         reviewBackendReady = current != null,
         onDecide = { command ->
-            userEdits.submit("People decision", { host.decide(command) }, completed = { ok ->
-                if (ok) reload++
-                else editFeedback?.show("People decision wasn't saved: stale or rejected review state")
-            })
+            userEdits.submit("People decision", { host.decideOrRefuse(command) },
+                completed = ::settled, failed = { reload++ })
         },
         onClose = onClose,
         onNextPage = current?.nextCursor?.let { next -> { after = next } },
@@ -3730,11 +3786,10 @@ internal fun PeopleReviewRoute(
         coverByPerson = coverHints,
         liveClusterReviewAtAction = { host.liveReview(liveEpoch) },
         onClusterReviewCommand = { command ->
-            userEdits.submit("People cluster review", { host.review(command) }, completed = { ok ->
-                if (ok) reload++
-                else editFeedback?.show("People cluster review wasn't saved: stale or rejected review state")
-            })
+            userEdits.submit("People cluster review", { host.reviewWithResult(command) },
+                completed = { settled(it as? PeopleReviewOutcome.Refused) }, failed = { reload++ })
         },
+        onRefused = { why -> refused(why.code) },
         clusterFacePreview = { face ->
             FaceCropPreview(host, liveEpoch, face.localHex, "Face preview unavailable")
         },

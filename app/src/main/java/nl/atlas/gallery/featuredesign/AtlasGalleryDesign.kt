@@ -813,6 +813,8 @@ fun AtlasGalleryHeader(
     menuItems: List<AtlasHeaderMenuItem> = emptyList(),
     /** EDITORIAL-0B (#2044): a screen that adopted the shared header keeps its own Back tag. */
     backTag: String = "atlas-header-back",
+    /** False while the page is saving and may not be left. */
+    backEnabled: Boolean = true,
     /** A long task title (Declutter) may wrap to three lines at the [AtlasHeadline.Sub] size. */
     wrapTitle: Boolean = false,
     /**
@@ -858,6 +860,7 @@ fun AtlasGalleryHeader(
         if (onBack != null) {
             IconButton(
                 onClick = onBack,
+                enabled = backEnabled,
                 modifier = Modifier.size(AtlasSpace.MinimumTarget).testTag(backTag)
             ) {
                 Icon(backIcon, contentDescription = backDescription)
