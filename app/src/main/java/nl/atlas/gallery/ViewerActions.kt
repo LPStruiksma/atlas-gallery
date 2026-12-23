@@ -58,11 +58,11 @@ internal class ViewerActionBar(
     val moreOpen: Boolean,
     val moreFocus: FocusRequester,
     val onMore: () -> Unit,
+    val moreMenu: @Composable () -> Unit,
     /** #580: every row of More, for the sheet a video shows instead of the menu. */
     val moreRows: List<ViewerMoreRow> = emptyList(),
     /** #580: a screen reader is on, so its focus can be put back here after that sheet. */
-    val moreTakesFocus: Boolean = false,
-    val moreMenu: @Composable () -> Unit
+    val moreTakesFocus: Boolean = false
 ) {
     val isEmpty: Boolean get() = actions.isEmpty() && !hasMore
     val count: Int get() = actions.size + if (hasMore) 1 else 0

@@ -55,7 +55,8 @@ internal object ForegroundActivity {
  * FEEL-1-PHONE (#1861): the five FEEL-1 journeys (#1803) measured inside the
  * app, on the real library, with the phone's own animation settings: Pictures
  * grid fling, grid pinch, viewer swipe through the next photos, details open
- * and close, filmstrip scrub.
+ * and close, filmstrip scrub. A sixth (#142) opens a photo as it opens now, with its
+ * details under it, and swipes on; the others hide the details first.
  *
  * The journeys are driven like a finger would: touch events dispatched into
  * Atlas's own window, at the places the screens' test tags give (the same
@@ -300,7 +301,10 @@ internal class FrameBudgetJourneys(
                         notes += "swipe up left details shut; opened with Info"
                         awaitNode(TAG_DETAILS, SETTLE_TIMEOUT_MS) ?: throw Skip("details did not open (swipe up, then Info)")
                     }
-                    swipe(details, from = .2f, to = .9f, vertical = true, durationMs = 250L)
+                    // The handle hides them; the rows under it only scroll (#142).
+                    val handle = awaitNode(TAG_DETAILS_HANDLE, 2_000L) ?: throw Skip("details show no $TAG_DETAILS_HANDLE")
+                    swipe(details, from = (handle.bounds.center.y - details.bounds.top) / details.bounds.height,
+                        to = .9f, vertical = true, durationMs = 250L)
                     // The close animation can take seconds on a slow device: settle first, then look.
                     awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
                     val open = setOf(TAG_DETAILS, TAG_DETAILS_DRAG)
@@ -323,6 +327,22 @@ internal class FrameBudgetJourneys(
                     swipe(strip, from = .85f, to = .15f, vertical = false, durationMs = 140L)
                     awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
                     swipe(strip, from = .2f, to = .8f, vertical = false, durationMs = 600L)
+                }
+            }
+            VIEWER_SHEET -> {
+                need(mediaCount, 2)
+                val tile = firstTile(act, rec)
+                measure(rec) {
+                    tap(tile)
+                    val pager = awaitNode(TAG_PAGER, 5_000L) ?: throw Skip("viewer did not open")
+                    awaitNode(TAG_DETAILS, 5_000L)
+                        ?: throw Skip("the first item opened without its details (a video, or landscape)")
+                    awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+                    repeat(minOf(SHEET_SWIPES, mediaCount - 1)) {
+                        // On the photo: the middle of the screen belongs to the details.
+                        swipe(pager, from = .85f, to = .15f, vertical = false, durationMs = 160L, across = .25f)
+                        awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+                    }
                 }
             }
             PEOPLE_TAB -> {
@@ -485,25 +505,28 @@ internal class FrameBudgetJourneys(
         throw Skip("Collections row $name not reached")
     }
 
-    /** The viewer on the first photo of Pictures, or the viewer already open. */
-    /**
-     * The viewer freshly opened on the first photo on screen, as each FEEL-1
-     * viewer journey starts (its chrome and filmstrip shown, details closed).
-     */
-    private suspend fun openViewer(act: Activity, rec: FrameRecorder): Node {
+    /** Pictures at rest, and the first photo on screen, for a journey that opens it. */
+    private suspend fun firstTile(act: Activity, rec: FrameRecorder): Node {
         closeViewer(act)
         val grid = showPictures(act)
         awaitQuiet(rec, SETTLE_MS, 5_000L)
         // A whole tile inside the grid, so the tap never lands on the header above it.
         val g = grid.bounds
-        val tile = nodes().filter {
+        return nodes().filter {
             it.tag.startsWith(TILE_PREFIXES) && it.bounds.width > 0f && it.bounds.height > 0f &&
                 it.bounds.left >= g.left && it.bounds.top >= g.top &&
                 it.bounds.right <= g.right && it.bounds.bottom <= g.bottom
         }
             .minWithOrNull(compareBy<Node>({ it.bounds.top }, { it.bounds.left }))
             ?: throw Skip("no photo tile on screen")
-        tap(tile)
+    }
+
+    /**
+     * The viewer freshly opened on the first photo on screen, as each FEEL-1
+     * viewer journey starts (its chrome and filmstrip shown, details closed).
+     */
+    private suspend fun openViewer(act: Activity, rec: FrameRecorder): Node {
+        tap(firstTile(act, rec))
         val pager = awaitNode(TAG_PAGER, 5_000L) ?: throw Skip("viewer did not open")
         // Ready like Feel1FrameBudgetTest's openFirstPhoto: counter and filmstrip shown, opening settled.
         awaitNode(TAG_COUNTER, 5_000L) ?: throw Skip("viewer chrome not shown")
@@ -599,10 +622,13 @@ internal class FrameBudgetJourneys(
         delay(250L)
     }
 
-    /** One finger from [from] to [to] (fractions of the node) along its width or height. */
-    private suspend fun swipe(n: Node, from: Float, to: Float, vertical: Boolean, durationMs: Long) {
+    /** One finger from [from] to [to] (fractions of the node) along its width or height, [across] the other. */
+    private suspend fun swipe(
+        n: Node, from: Float, to: Float, vertical: Boolean, durationMs: Long, across: Float = .5f
+    ) {
         val b = n.bounds
-        fun at(f: Float) = if (vertical) Offset(b.center.x, b.top + b.height * f) else Offset(b.left + b.width * f, b.center.y)
+        fun at(f: Float) = if (vertical) Offset(b.left + b.width * across, b.top + b.height * f)
+            else Offset(b.left + b.width * f, b.top + b.height * across)
         move(n.root, listOf(at(from) to at(to)), durationMs)
     }
 
@@ -831,6 +857,7 @@ internal class FrameBudgetJourneys(
         const val VIEWER_SWIPE = "feel_viewer_swipe"
         const val DETAILS = "feel_details"
         const val FILMSTRIP = "feel_filmstrip"
+        const val VIEWER_SHEET = "feel_viewer_sheet"
         // SPEED-TEST-4 (#2156): the screens the original five do not reach.
         const val PEOPLE_TAB = "people_tab_open"
         const val PERSON_PAGE = "person_page_scroll"
@@ -841,6 +868,7 @@ internal class FrameBudgetJourneys(
         const val MIN_FLING_ITEMS = 40
         /** Spec: the pager moves to the next 10 photos. */
         const val VIEWER_SWIPES = 10
+        const val SHEET_SWIPES = 5
 
         private const val SETTLE_MS = 400L
         private const val SETTLE_TIMEOUT_MS = 10_000L

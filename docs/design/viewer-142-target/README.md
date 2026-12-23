@@ -16,7 +16,9 @@ states before anyone builds.
 The viewer follows the DESIGN-8R5 boards: the sheet under the photo (beside it in landscape), full screen by dragging the photo up, ring-only selection and one landscape band. Runtime proof is [`ViewerSheetJvmTest`](../../../app/src/test/java/nl/atlas/gallery/ViewerSheetJvmTest.kt) and [`ViewerVideoTransportJvmTest`](../../../app/src/test/java/nl/atlas/gallery/ViewerVideoTransportJvmTest.kt) (JVM) and [`ViewerSheet142EvidenceTest`](../../../app/src/androidTest/java/nl/atlas/gallery/ViewerSheet142EvidenceTest.kt) (emulator renders, `scripts/ui-evidence.d/142-viewer-sheet.txt`). Where it differs from the boards:
 
 * **Place headline.** Atlas has no place-name source yet, so the date is the headline and the time stands above it (the board's no-place fallback).
-* **Seek bar at 200% text.** The boards leave about 110 dp between the two time labels. Under 200 dp the labels move above the bar, inside the same band, so the bar keeps at least 200 dp.
+* **Seek bar at 200% text.** The boards leave about 110 dp between the two time labels. Under 180 dp the labels move above the bar, inside the same band, so the bar keeps at least 180 dp.
+* **Video strip in landscape.** As on the boards it stands 12 dp above the transport where that leaves the middle fifth of the picture free: at 832×384 with the three-button bar, not with the gesture bar and not at 640×360. The strip and the seek bar move together.
+* **Messages.** The boards show none. "Moved to Trash" with Undo and album results stand over the photo, above the sheet (left of it in landscape), and above the strip and slab in full screen.
 * **Very narrow landscape.** The slab first drops its names, then gives up icons one by one; More always stays in the band and holds what left it.
 
 Still unverified: the physical S24+ (gestures, one-handed reach) and spoken TalkBack.

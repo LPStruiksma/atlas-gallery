@@ -103,8 +103,8 @@ class SpeedTestSmoothnessJourneyTest {
         fun row(id: String) = requireNotNull(lines.firstOrNull { it.startsWith("$id · ") }) { "no row for $id in:\n$report" }
         fun measured(row: String) = row.contains(" frames · ") && " janky " in row &&
             listOf("p50 ", "p90 ", "p99 ").all { it in row }
-        // The original five, unchanged: each measured, now with the display mode on its line.
-        for (id in SpeedTestSteps.feelSteps.take(5)) {
+        // The original five, unchanged, and the open sheet (#142): each measured, with the display mode on its line.
+        for (id in SpeedTestSteps.feelSteps.take(6)) {
             val r = row(id)
             assertTrue("$id did not run: $r\n$report", measured(r))
             assertTrue("$id has no display mode: $r", " mode " in r)

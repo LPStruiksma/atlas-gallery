@@ -160,10 +160,11 @@ class ViewerDetailsMotionFrameTimeTest {
             val settledSurface = idOf("atlas-viewer-details")
             saveUiEvidence("details-motion-open.png")
 
-            // 3) Drag the open surface down (rows at the top) and let it close.
+            // 3) Drag the open surface down by its handle and let it close.
+            val handle = compose.onNodeWithTag("atlas-viewer-sheet-handle").fetchSemanticsNode().size.height
             recorder.start()
             val surface = compose.onNodeWithTag("atlas-viewer-details")
-            surface.performTouchInput { down(center.copy(y = height * .2f)) }
+            surface.performTouchInput { down(center.copy(y = handle / 2f)) }
             frame()
             repeat(12) {
                 surface.performTouchInput { moveBy(Offset(0f, height * .06f), delayMillis = 16L) }

@@ -6,6 +6,9 @@ import android.net.Uri
 import android.view.View
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import nl.atlas.gallery.featureeditor.ui.AtlasEditorHost
 import nl.atlas.gallery.featureeditor.ui.EditorExit
 import nl.atlas.gallery.featureeditor.ui.editorOpenStart
@@ -13,9 +16,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animate
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.foundation.gestures.snapping.SnapLayoutInfoProvider
 import androidx.compose.foundation.gestures.snapping.SnapPosition
@@ -154,11 +154,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import android.content.res.Configuration
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.PhotoAlbum
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.paneTitle
 import kotlin.math.roundToInt
 import nl.atlas.gallery.featuredesign.LocalAtlasDark
@@ -254,6 +252,8 @@ internal fun GalleryViewer(
     onDetailsOpenChanged: ((Boolean) -> Unit)? = null,
     /** DESIGN-8 (#142): photos open in portrait with their details sheet under them. */
     sheetFirst: Boolean = false,
+    /** DESIGN-8 (#142): where the host puts its messages; this viewer keeps it off its sheet and slab. */
+    messageArea: ViewerMessageArea? = null,
     onBack: () -> Unit
 ) {
     // A new immutable album OR an explicit different requested entry URI
@@ -268,11 +268,15 @@ internal fun GalleryViewer(
     val autoplayActivatedPage = rememberSaveable { mutableIntStateOf(VIEWER_NO_AUTOPLAY_PAGE) }
     // DESIGN-8 (#142): whether photos show their sheet, as the user last left it; kept
     // from photo to photo, across a video, a remount (Trash) and a rotation.
-    val landscapeEntry = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val landscapeEntry = LocalWindowInfo.current.containerSize.let { it.width > it.height }
     val photoSheet = rememberSaveable { mutableStateOf(sheetFirst && !landscapeEntry) }
     // VIDEO-1 (#580): the chosen speed of the one video it belongs to, also across a rotation.
     val storedSpeed = rememberSaveable { mutableStateOf(ViewerSpeedMemory.NONE) }
     val videoSpeed = remember(storedSpeed) { ViewerSpeedMemory(storedSpeed) }
+    // The restored state belongs to the item this viewer came back on. After Trash or Hide
+    // its neighbour starts by its own rule: a video full screen, a photo as the user left photos.
+    val restoredSource = remember { CatalogSourceKey(items) }
+    val messagePlace = messageArea?.place()
     key(CatalogSourceKey(items), startUri) {
         GalleryViewerSnapshot(items, startUri, timingProbe, onEdit, onAiEdit, onPrint, onExitSettledUri,
             faceSearch, faceHighlights, findSimilar, videoStartPositions, onTrashed,
@@ -280,7 +284,8 @@ internal fun GalleryViewer(
             onPrepareSettledUri, returnRevealUri, onCommitGestureFrame, onViewerTimingUpdated,
             onFocusedUriChanged, onOpenDetailsFolder, onOpenDetailsDay, onFileRenamed, sameSpot, topLabel,
             rotationPlayback, albums, onLibraryChanged, videoAutoplay, autoplayActivatedPage, onGesturePerformed, tipOverlay,
-            restoredDetailsOpen, onDetailsOpenChanged, photoSheet, videoSpeed, onBack)
+            restoredDetailsOpen && restoredSource == CatalogSourceKey(items), onDetailsOpenChanged, photoSheet,
+            messagePlace, videoSpeed, onBack)
     }
 }
 
@@ -326,6 +331,7 @@ private fun GalleryViewerSnapshot(
     restoredDetailsOpen: Boolean,
     onDetailsOpenChanged: ((Boolean) -> Unit)?,
     photoSheet: MutableState<Boolean>,
+    messagePlace: MutableState<(() -> PaddingValues)?>?,
     videoSpeed: ViewerSpeedMemory,
     onBack: () -> Unit
 ) {
@@ -535,11 +541,12 @@ private fun GalleryViewerSnapshot(
     var detailsShown by remember { mutableStateOf(detailsOpen) }
     val detailsProgress = remember { mutableFloatStateOf(if (detailsOpen) 1f else 0f) }
     var detailsJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    LaunchedEffect(Unit) { if (detailsOpen) onDetailsOpenChanged?.invoke(true) }
+    LaunchedEffect(Unit) { onDetailsOpenChanged?.invoke(detailsOpen) }
     var moreOpen by remember { mutableStateOf(false) }
     // How far media-side controls (play, error, tip) keep from the safe bottom edge:
     // the measured height of the strip and slab, which grows with the text size.
-    var bottomClearance by remember { mutableStateOf(164.dp) }
+    var chromeHeight by remember { mutableStateOf(148.dp) }
+    val bottomClearance = chromeHeight + 16.dp
     // SHARE-1BC (#1127): counts More opens so B/C eligibility is re-read on each
     // open; the error (if any) of the last B/C activation, shown over the same item.
     var moreOpens by remember { mutableIntStateOf(0) }
@@ -898,23 +905,24 @@ private fun GalleryViewerSnapshot(
     // DESIGN-8 (#142): where the sheet lies and the photo rests for item [index]. Bars and
     // cutout count while hidden too, so hiding the chrome moves neither.
     val sheetInsets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
+    // Read through the updated state: gestures and collectors below outlive the page they started on.
+    fun decodedSize(index: Int): IntSize =
+        if (index == pagerState.currentPage) latestFocusedReturnSize.value else IntSize.Zero
     fun sheetFrame(index: Int, width: Float, height: Float): ViewerSheetFrame = with(density) {
         val media = items[index.coerceIn(items.indices)]
-        val decoded = if (index == pagerState.currentPage) focusedReturnSize.value else IntSize.Zero
         viewerSheetFrame(ViewerSheetMetrics(width, height,
             left = sheetInsets.getLeft(density, safeDirection).toFloat(), top = sheetInsets.getTop(density).toFloat(),
             right = sheetInsets.getRight(density, safeDirection).toFloat(),
             bottom = sheetInsets.getBottom(density).toFloat(),
             topRow = VIEWER_TOP_ROW.toPx(), gap = VIEWER_SHEET_GAP.toPx(),
             sideMin = VIEWER_SHEET_SIDE_MIN.toPx(), sideMax = VIEWER_SHEET_SIDE_MAX.toPx()),
-            viewerAspect(viewerOrientedSize(media, decoded)))
+            viewerAspect(viewerOrientedSize(media, decodedSize(index))))
     }
     /** How the sheet at [progress] poses item [index] in a page of [width] x [height] px. */
     fun sheetPose(index: Int, progress: Float, width: Float, height: Float): ViewerPinchExitPose {
         if (progress <= 0f) return ViewerPinchExitPose()
-        val decoded = if (index == pagerState.currentPage) focusedReturnSize.value else IntSize.Zero
         return viewerDetailsPhotoTransform(progress, width, height, sheetFrame(index, width, height).photo,
-            viewerAspect(viewerOrientedSize(items[index.coerceIn(items.indices)], decoded)))
+            viewerAspect(viewerOrientedSize(items[index.coerceIn(items.indices)], decodedSize(index))))
     }
     fun settledSheetPose(progress: Float = detailsProgress.floatValue) = sheetPose(
         pagerState.settledPage, progress, viewerWidthPx.intValue.toFloat(), viewerHeightPx.intValue.toFloat())
@@ -923,7 +931,7 @@ private fun GalleryViewerSnapshot(
     if (sharedRestFrame != null) LaunchedEffect(sharedRestFrame) {
         snapshotFlow {
             val media = items[pagerState.settledPage.coerceIn(items.indices)]
-            val size = viewerOrientedSize(media, focusedReturnSize.value)
+            val size = viewerOrientedSize(media, latestFocusedReturnSize.value)
             if (!detailsOpen || media.isVideo) null else sharedPhotoGestureFrame(viewerWidthPx.intValue,
                 viewerHeightPx.intValue, size.width, size.height, settledSheetPose(1f))
         }.collect { sharedRestFrame.value = it }
@@ -932,10 +940,42 @@ private fun GalleryViewerSnapshot(
         val page = pagerState.settledPage.coerceIn(items.indices)
         val uri = items[page].uri
         val size = if (page == pagerState.currentPage && !pagerState.isScrollInProgress &&
-            !items[page].isVideo) focusedReturnSize.value else IntSize.Zero
+            !items[page].isVideo) latestFocusedReturnSize.value else IntSize.Zero
         latestCommitGestureFrame?.invoke(uri, sharedPhotoGestureFrame(
             viewerWidthPx.intValue, viewerHeightPx.intValue, size.width, size.height, pose))
     }
+    /** The sheet's top edge at rest in px: a page swipe takes it toward the next photo's own. */
+    fun sheetTop(width: Float, height: Float): Float {
+        val offset = pagerState.currentPageOffsetFraction
+        val top = sheetFrame(pagerState.currentPage, width, height).sheet.top
+        val next = sheetFrame(pagerState.currentPage + if (offset < 0f) -1 else 1, width, height).sheet.top
+        return top + (next - top) * abs(offset)
+    }
+    // "Moved to Trash", Undo: over the photo, above the strip and slab (and a portrait video's
+    // play row), and above or beside the sheet.
+    if (messagePlace != null) DisposableEffect(messagePlace, density) {
+        messagePlace.value = {
+            val width = viewerWidthPx.intValue.toFloat()
+            val height = viewerHeightPx.intValue.toFloat()
+            val open = max(detailsProgress.floatValue, videoMore.progress.floatValue)
+            val safe = sheetInsets.getBottom(density)
+            val playRow = if (width <= height && items[pagerState.currentPage.coerceIn(items.indices)].isVideo)
+                16.dp + VIEWER_TARGET else 0.dp
+            val aboveSlab = safe + with(density) { (chromeHeight + playRow).toPx() }
+            var right = sheetInsets.getRight(density, safeDirection).toFloat()
+            val bottom = if (width > height) {
+                right = max(right, (width - sheetFrame(pagerState.currentPage, width, height).sheet.left) * open)
+                aboveSlab + (safe - aboveSlab) * open
+            } else max(aboveSlab, (height - sheetTop(width, height)) * open)
+            with(density) { PaddingValues.Absolute(
+                sheetInsets.getLeft(density, safeDirection).toDp(), 0.dp, right.toDp(), bottom.toDp()) }
+        }
+        onDispose { messagePlace.value = null }
+    }
+    // The one test for the landscape layout, the sheet's own: the viewer's shape. In split
+    // screen the configuration can still call a wide window upright.
+    val landscapeChrome = if (viewerWidthPx.intValue > 0) viewerWidthPx.intValue > viewerHeightPx.intValue
+        else windowSize.width > windowSize.height
     /** How far the open sheet travels to leave the screen: one px of finger is one px of sheet. */
     fun detailsPanelPx(): Float {
         val height = viewerHeightPx.intValue.toFloat()
@@ -989,42 +1029,19 @@ private fun GalleryViewerSnapshot(
             if (open != detailsOpen) settleDetails(open)
         }
     }
-    val detailsScroll = remember {
-        object : NestedScrollConnection {
-            // Finger up while the surface is not fully open: raise it first.
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source != NestedScrollSource.UserInput || available.y >= 0f) return Offset.Zero
-                val p = detailsProgress.floatValue
-                val panel = detailsPanelPx()
-                if (p >= 1f || panel <= 0f) return Offset.Zero
-                detailsJob?.cancel()
-                val next = (p - available.y / panel).coerceAtMost(1f)
-                detailsProgress.floatValue = next
-                return Offset(0f, -(next - p) * panel)
-            }
-            // Finger down once the rows are scrolled to the top: lower it.
-            override fun onPostScroll(
-                consumed: Offset, available: Offset, source: NestedScrollSource
-            ): Offset {
-                if (source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
-                val p = detailsProgress.floatValue
-                val panel = detailsPanelPx()
-                if (p <= 0f || panel <= 0f) return Offset.Zero
-                detailsJob?.cancel()
-                val next = (p - available.y / panel).coerceAtLeast(0f)
-                detailsProgress.floatValue = next
-                return Offset(0f, (p - next) * panel)
-            }
-            override suspend fun onPreFling(available: Velocity): Velocity {
-                val p = detailsProgress.floatValue
-                val panel = detailsPanelPx()
-                if (p >= 1f || panel <= 0f) return Velocity.Zero
-                settleDetailsByDrag(viewerDetailsSettleOpen(detailsOpen, p, -available.y, panel,
-                    detailsFlingPx), -available.y / panel)
-                return available
-            }
-        }
-    }
+    // The handle moves the sheet 1:1 with the finger. The rows under it only scroll:
+    // their top edge never hides the sheet (board gesture rule 5).
+    val sheetHandleDrag = Modifier.draggable(
+        rememberDraggableState { dy ->
+            detailsProgress.floatValue = viewerDetailsDragProgress(detailsProgress.floatValue, dy, detailsPanelPx())
+        },
+        Orientation.Vertical,
+        onDragStarted = { detailsJob?.cancel() },
+        onDragStopped = { velocityY ->
+            val panel = detailsPanelPx()
+            settleDetailsByDrag(viewerDetailsSettleOpen(detailsOpen, detailsProgress.floatValue, -velocityY, panel,
+                detailsFlingPx), if (panel > 0f) -velocityY / panel else 0f)
+        })
     fun finishViewerDrag(velocityY: Float, gateOpen: Boolean) {
         if (viewerDownDismissCommits(dragOffset.floatValue, velocityY, dragThresholdPx,
                 flingThresholdPx, currentZoom.floatValue, gateOpen)) {
@@ -1257,6 +1274,7 @@ private fun GalleryViewerSnapshot(
                     onToggleChrome = { chromeVisible = !chromeVisible },
                     detailsAction = detailsAction,
                     bottomClearance = bottomClearance,
+                    landscape = landscapeChrome,
                     // #961 rev 4: a tap on the picture while the seeker is
                     // open folds it (Samsung onFocusOut) and keeps the chrome.
                     onSurfaceTap = {
@@ -1390,7 +1408,6 @@ private fun GalleryViewerSnapshot(
         }
         val topLabelText = topLabel?.invoke(current)
         val largeChromeText = LocalDensity.current.fontScale > VIEWER_LARGE_TEXT
-        val landscapeChrome = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
         // Every action of the item on screen, once: the sheet, the slab and More only draw it.
         val latestCurrent by rememberUpdatedState(current)
         val favourite = favouriteOverrides[current.uri] ?: current.isFavorite
@@ -1532,7 +1549,7 @@ private fun GalleryViewerSnapshot(
             val asSheet = current.isVideo && !inSheet
             return ViewerActionBar(actionSet.visible.mapNotNull(::actionRow), hasMore = rows.isNotEmpty() || asSheet,
                 moreOpen, moreFocus, onMore = { moreLimit = visibleLimit; moreOpens++; moreOpen = true },
-                moreRows = closing, moreTakesFocus = asSheet && screenReader()) {
+                moreMenu = {
                 // While one surface leaves and the other arrives, the menu belongs to the one that stays.
                 if (moreOpen && inSheet == detailsOpen && closing.isNotEmpty() && !asSheet)
                     ViewerMoreMenu(current, closing, safeWindow, onDismiss = {
@@ -1540,7 +1557,7 @@ private fun GalleryViewerSnapshot(
                         // Keyboard users land back on More; touch shows no focus ring.
                         if (inputModes.inputMode == InputMode.Keyboard) runCatching { moreFocus.requestFocus() }
                     })
-            }
+            }, moreRows = closing, moreTakesFocus = asSheet && screenReader())
         }
         // DESIGN-8 (#142): the top row stays over the photo with the sheet open too; in
         // landscape it ends where the sheet beside the photo begins.
@@ -1651,23 +1668,13 @@ private fun GalleryViewerSnapshot(
                 else -> viewerSlabIconWidth(bar.count) + 8.dp
             }
             val besideWidth = (bandWidth - slabWidth).coerceAtLeast(0.dp)
-            val transportWidth = if (landscapeChrome && current.isVideo) besideWidth else 0.dp
-            val stripWidth = if (landscapeChrome) besideWidth - transportWidth else maxWidth
-            Column(Modifier.fillMaxWidth().onSizeChanged {
-                bottomClearance = with(density) { it.height.toDp() } + 16.dp
-            }, horizontalAlignment = Alignment.CenterHorizontally) {
-            // SAME-SPOT (#1774): one more line of this chrome, above the strip.
-            // Gone from the first frame of a zoom, and with the chrome itself.
-            sameSpotAnswer?.takeIf {
-                it.currentUri == current.uri && zoomAllowsPaging && access == ViewerAccess.LIBRARY
-            }?.let { spot ->
-                SameSpotChromeRow(spot, onOpenDetails = ::openDetails,
-                    onOpenVisit = { visit -> sameSpot?.openVisit(spot, visit) })
-            }
-            ViewerChromeBand(landscapeChrome, current.isVideo, Modifier.fillMaxWidth().then(
-                if (landscapeChrome) Modifier.padding(horizontal = 8.dp, vertical = 8.dp) else Modifier)) {
-            if (hasStrip && (!landscapeChrome || stripWidth >= STRIP_ITEM_WIDTH * 3))
-            BoxWithConstraints(Modifier.width(stripWidth).height(STRIP_HEIGHT)) {
+            val stripWidth = if (landscapeChrome) besideWidth else maxWidth
+            val stripFits = hasStrip && (!landscapeChrome || stripWidth >= STRIP_ITEM_WIDTH * 3)
+            // Landscape video: how tall strip and transport may stand together above the band's
+            // 8 dp and still leave the picture's centre free, with 4 dp of air.
+            val clearOfCentre = with(density) { (viewerHeightPx.intValue * (1f - VIEWER_CENTRE_BOTTOM) -
+                sheetInsets.getBottom(density)).toDp() } - 12.dp
+            val filmstrip: @Composable () -> Unit = { BoxWithConstraints(Modifier.width(stripWidth).height(STRIP_HEIGHT)) {
                 val contentPad = (maxWidth - STRIP_ITEM_WIDTH) / 2
                 // VIDEO-V2 (#961): once a video is current and everything is at
                 // rest, its slot expands into the frame strip (Samsung VIEW:V16).
@@ -1799,15 +1806,30 @@ private fun GalleryViewerSnapshot(
                         foldable = !loneVideoStrip
                     )
                 }
+            } }
+            Column(Modifier.fillMaxWidth().onSizeChanged {
+                chromeHeight = with(density) { it.height.toDp() }
+            }, horizontalAlignment = Alignment.CenterHorizontally) {
+            // SAME-SPOT (#1774): one more line of this chrome, above the strip.
+            // Gone from the first frame of a zoom, and with the chrome itself.
+            sameSpotAnswer?.takeIf {
+                it.currentUri == current.uri && zoomAllowsPaging && access == ViewerAccess.LIBRARY
+            }?.let { spot ->
+                SameSpotChromeRow(spot, onOpenDetails = ::openDetails,
+                    onOpenVisit = { visit -> sameSpot?.openVisit(spot, visit) })
             }
-            // Landscape video: the same bottom band owns play, seek and the times, and
-            // nothing sits higher over the playing picture.
-            if (landscapeChrome && current.isVideo) ViewerVideoTransport(videoScrubBridge,
-                enabled = videoScrubBridge.uri == current.uri, modifier = Modifier.width(transportWidth), media = current)
-            if (landscapeChrome) {
-                if (stripWidth < STRIP_ITEM_WIDTH * 3 && transportWidth == 0.dp) Spacer(Modifier.width(besideWidth))
-                Spacer(Modifier.width(8.dp))
-            } else Spacer(Modifier.height(10.dp))
+            ViewerChromeBand(landscapeChrome, Modifier.fillMaxWidth().then(
+                if (landscapeChrome) Modifier.padding(horizontal = 8.dp, vertical = 8.dp) else Modifier)) {
+            // Landscape video: play, seek and the times beside the slab, the strip above them where it fits.
+            if (landscapeChrome && current.isVideo) ViewerTransportColumn(stripWidth, clearOfCentre,
+                strip = filmstrip.takeIf { stripFits }, stripHeight = STRIP_HEIGHT) { stripShown ->
+                // #580: without room for the strip the held seek bar shows the frames.
+                ViewerVideoTransport(videoScrubBridge, enabled = videoScrubBridge.uri == current.uri,
+                    media = current.takeIf { !stripShown })
+            } else if (stripFits) filmstrip()
+            else if (landscapeChrome) Spacer(Modifier.width(besideWidth))
+            if (landscapeChrome) Spacer(Modifier.width(8.dp))
+            else Spacer(Modifier.height(10.dp))
             // The one #3448E0 slab (24 dp radius) with the named actions.
             if (!bar.isEmpty) ViewerActionSlab(bar, named = namedSlab, equalCells = !landscapeChrome,
                 modifier = if (landscapeChrome) Modifier
@@ -1819,7 +1841,7 @@ private fun GalleryViewerSnapshot(
         // VIDEO-1 (#580): More on a video, where the details sheet lies, so the video stays whole.
         if (videoMore.shown || videoSheet) ViewerVideoMoreSheet(videoMore, wanted = videoSheet,
             sheet = { width, height -> sheetFrame(pagerState.currentPage, width, height).sheet },
-            beside = viewerWidthPx.intValue > viewerHeightPx.intValue,
+            beside = landscapeChrome,
             speed = videoControls.speedOf(current.uri),
             ready = videoScrubBridge.uri == current.uri && videoScrubBridge.durationMs > 0L,
             rows = actionBar(inSheet = false, visibleLimit = moreLimit).moreRows,
@@ -1860,22 +1882,17 @@ private fun GalleryViewerSnapshot(
                 shown.let { file -> renameController.names[file.uri]?.let { file.copy(name = it) } ?: file },
                 Modifier.layout { measurable, constraints ->
                     val height = constraints.maxHeight.toFloat()
-                    fun sheet(index: Int) = sheetFrame(index, constraints.maxWidth.toFloat(), height).sheet
-                    val sheet = sheet(pagerState.currentPage)
+                    val sheet = sheetFrame(pagerState.currentPage, constraints.maxWidth.toFloat(), height).sheet
                     val placeable = measurable.measure(Constraints.fixed(sheet.width.roundToInt(),
                         (height - sheet.top).roundToInt().coerceAtLeast(0)))
                     layout(constraints.maxWidth, constraints.maxHeight) {
                         placeable.placeWithLayer(sheet.left.roundToInt(), sheet.top.roundToInt()) {
-                            // The top edge travels with a page swipe toward the next photo's own.
-                            val offset = pagerState.currentPageOffsetFraction
-                            val next = sheet(pagerState.currentPage + if (offset < 0f) -1 else 1).top
-                            val top = sheet.top + (next - sheet.top) * abs(offset)
+                            val top = sheetTop(constraints.maxWidth.toFloat(), height)
                             translationY = top - sheet.top + (height - top) * (1f - detailsProgress.floatValue)
                             alpha = exitBackdropAlpha()
                         }
                     }
                 }
-                    .nestedScroll(detailsScroll)
                     .semantics { paneTitle = "Details" }
                     .testTag(if (detailsOpen) "atlas-viewer-details"
                         else "atlas-details-drag-preview"),
@@ -1897,7 +1914,8 @@ private fun GalleryViewerSnapshot(
                 actions = if (sheetBar.isEmpty) null else { { ViewerSheetActions(sheetBar) } },
                 sameTime = sameTime?.let { near -> { ViewerSameTimeRow(items, near) { requestViewerSelection(it) } } },
                 onHide = { settleDetails(false) },
-                beside = viewerWidthPx.intValue > viewerHeightPx.intValue
+                handleModifier = sheetHandleDrag,
+                beside = landscapeChrome
             )
         }
         renameController.dialog()
@@ -1945,6 +1963,8 @@ private val VIEWER_TOP_ROW = VIEWER_TARGET + 16.dp
 private val VIEWER_SHEET_GAP = 12.dp
 private val VIEWER_SHEET_SIDE_MIN = 300.dp
 private val VIEWER_SHEET_SIDE_MAX = 360.dp
+/** Nothing stands over the middle fifth of a landscape video: its lower edge, from the top. */
+private const val VIEWER_CENTRE_BOTTOM = .6f
 /** Beside a named slab the landscape transport keeps at least this. */
 private val VIEWER_TRANSPORT_MIN = 300.dp
 /** Provider reads for the sheet start this long after its photo is on screen. */
@@ -2162,9 +2182,9 @@ private fun ViewerScrubPreview(
 
 /** One responsive control band in landscape, preserving the existing portrait stack. */
 @Composable
-private fun ViewerChromeBand(landscape: Boolean, video: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
-    // A transport with its times above the bar is taller than the slab: they share the bottom edge.
-    if (landscape) Row(modifier, verticalAlignment = if (video) Alignment.Bottom else Alignment.CenterVertically) { content() }
+private fun ViewerChromeBand(landscape: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
+    // Strip, transport and slab differ in height: they share the bottom edge.
+    if (landscape) Row(modifier, verticalAlignment = Alignment.Bottom) { content() }
     else Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) { content() }
 }
 
@@ -2271,6 +2291,8 @@ private fun ViewerVideoPage(
     detailsAction: CustomAccessibilityAction?,
     /** Height of the strip and slab under the play control, from the safe bottom edge. */
     bottomClearance: Dp,
+    /** The transport shares the viewer's bottom band; else play and time float above the strip. */
+    landscape: Boolean,
     playerHost: ViewerVideoPlayerHost<ExoPlayer>? = null,
     scrubBridge: ViewerVideoScrubBridge? = null,
     onSurfaceTap: () -> Unit = onToggleChrome,
@@ -2336,7 +2358,7 @@ private fun ViewerVideoPage(
             Box(Modifier.fillMaxSize().testTag("atlas-viewer-video-player")) {
                 VideoPage(media.uri, resumePositionMs, onSavePosition, onLivePosition,
                     chromeVisible = controlsShown, onToggleChrome = onSurfaceTap,
-                    bottomClearance = bottomClearance,
+                    bottomClearance = bottomClearance, landscape = landscape,
                     // The still poster below, moved here with its picture (#2037).
                     poster = { posterImage() },
                     playerHost = playerHost,
@@ -3712,6 +3734,8 @@ internal fun VideoPage(
     chromeVisible: Boolean = true,
     onToggleChrome: () -> Unit = {},
     bottomClearance: Dp = 164.dp,
+    /** #142: with a [scrubBridge], the viewer's own bottom band has the controls. */
+    landscape: Boolean = false,
     /** Drawn over the video surface until Media3 renders its first frame. */
     poster: (@Composable () -> Unit)? = null,
     /** Viewer-lifetime player host; null falls back to a page-scoped lazy host. */
@@ -4210,9 +4234,7 @@ internal fun VideoPage(
                 }
             }
         }
-        val separateVideoControls = scrubBridge == null ||
-            androidx.compose.ui.platform.LocalConfiguration.current.orientation !=
-                android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val separateVideoControls = scrubBridge == null || !landscape
         if (separateVideoControls) AnimatedVisibility(chromeVisible && playbackFailure == null && !retrying,
             modifier = Modifier.align(Alignment.BottomCenter)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(

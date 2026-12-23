@@ -396,7 +396,7 @@ internal class ViewerVideoControlsJvmTest : ViewerVideoStage() {
         rule.onNodeWithTag("atlas-video-frame-strip").assertIsDisplayed()
     }
 
-    @Test @Config(qualifiers = S24_LANDSCAPE) fun holdingTheSeekBarPutsTheFramesInItsPlace() {
+    @Test @Config(qualifiers = NARROW_LANDSCAPE) fun holdingTheSeekBarPutsTheFramesInItsPlace() {
         show()
         // A drag that starts at once is an ordinary seek.
         touch("atlas-video-seek") { swipe(center, Offset(width * .75f, centerY), 120) }; after(300)

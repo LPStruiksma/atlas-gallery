@@ -2,9 +2,6 @@ package nl.atlas.gallery
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.rememberScrollableState
-import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -104,17 +101,12 @@ internal fun ViewerSheetHeader(
     }
 }
 
-/**
- * The pinned grab bar: a tap hides the sheet; a drag on it moves the sheet
- * through the same nested scroll as the rows (it never scrolls by itself).
- */
+/** The pinned grab bar: a tap hides the sheet, a drag on it ([modifier], from the viewer) moves the sheet. */
 @Composable
 internal fun ViewerSheetHandle(onHide: () -> Unit, modifier: Modifier = Modifier,
     /** #580: another sheet with the same bar names its own way out. */
     label: String? = null) {
-    Box(modifier.fillMaxWidth()
-        .scrollable(rememberScrollableState { 0f }, Orientation.Vertical),
-        contentAlignment = Alignment.Center) {
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Box(Modifier.size(96.dp, 48.dp).clip(RoundedCornerShape(24.dp))
             .clickable(role = Role.Button, onClick = onHide)
             .semantics { contentDescription = "Hide details"; label?.let { contentDescription = it } }

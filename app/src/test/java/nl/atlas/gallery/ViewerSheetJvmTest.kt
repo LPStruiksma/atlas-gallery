@@ -8,11 +8,14 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -33,6 +36,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -50,6 +54,11 @@ import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import nl.atlas.gallery.featuredesign.AtlasDarkRoute
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
+import nl.atlas.gallery.featuredesign.AtlasPhoneThemeLayer
+import nl.atlas.gallery.featureorganization.HiddenUndoMessages
+import nl.atlas.gallery.featureorganization.HiddenUndoSnackbarHost
+import nl.atlas.gallery.featureorganization.SelectionResultMessages
+import nl.atlas.gallery.featureorganization.SelectionResultSnackbarHost
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -84,12 +93,25 @@ class ViewerSheetJvmTest {
     private val photoDir = File("../docs/design/trash-1-preflight/photos")
     private val names = listOf("s-bay.jpg", "s-coast.jpg", "bo.jpg", "s-hills.jpg", "daan-lake.jpg", "s-fjord.jpg")
     private val bitmaps by lazy { names.map { BitmapFactory.decodeFile(File(photoDir, it).path)!! } }
+    /** Pictures of another shape than the stock one of the same id. */
+    private val shapes = mutableMapOf<Int, Bitmap>()
     private val oldLocale = Locale.getDefault()
 
     private var fontScale by mutableStateOf(1f)
     private var phoneDark by mutableStateOf(false)
     private var closed = 0
     private var sheetOpen: Boolean? = null
+    // The host as MainActivity has it: the open list, its entry, the retained sheet state and the messages.
+    private var items by mutableStateOf(emptyList<MediaRecord>())
+    private var entry by mutableStateOf("")
+    private var hostSheetOpen by mutableStateOf(false)
+    private var committed: Pair<String, Rect?>? = null
+    private val restFrame = mutableStateOf<Rect?>(null)
+    private val hidden = HiddenUndoMessages()
+    private val albumResults = SelectionResultMessages()
+    private val messageArea = ViewerMessageArea()
+    /** A full-screen layer over the viewer (the editor, a person page): null, or dark bars or not. */
+    private var layerDark by mutableStateOf<Boolean?>(null)
     private val actions = mutableStateListOf<String>()
 
     @Before fun images() {
@@ -97,7 +119,7 @@ class ViewerSheetJvmTest {
         SingletonImageLoader.setUnsafe(ImageLoader.Builder(RuntimeEnvironment.getApplication()).components {
             add(coil3.intercept.Interceptor { chain ->
                 val id = Uri.parse(chain.request.data.toString()).lastPathSegment!!.toInt()
-                SuccessResult(bitmaps[id % bitmaps.size].asImage(), chain.request, DataSource.MEMORY)
+                SuccessResult((shapes[id] ?: bitmaps[id % bitmaps.size]).asImage(), chain.request, DataSource.MEMORY)
             })
         }.build())
     }
@@ -111,11 +133,11 @@ class ViewerSheetJvmTest {
         clear(); set(2026, Calendar.NOVEMBER, day, 18, minute) }.timeInMillis
 
     /** Six from one evening, newest first, then six from another day. */
-    private fun library(video: Int = -1) = List(12) { i ->
-        MediaRecord(i.toLong(), "content://media/external/${if (i == video) "video" else "images"}/media/$i", "IMG_2026112$i.jpg",
+    private fun library(vararg videos: Int, sized: Boolean = true) = List(12) { i ->
+        MediaRecord(i.toLong(), "content://media/external/${if (i in videos) "video" else "images"}/media/$i", "IMG_2026112$i.jpg",
             "DCIM/ATLAS-SYNTHETIC/", 4_200_000L, if (i < 6) evening(50 - i * 6) else evening(50 - i, day = 19),
-            isVideo = i == video, widthPixels = bitmaps[i % bitmaps.size].width,
-            heightPixels = bitmaps[i % bitmaps.size].height)
+            isVideo = i in videos, widthPixels = if (sized) bitmaps[i % bitmaps.size].width else 0,
+            heightPixels = if (sized) bitmaps[i % bitmaps.size].height else 0)
     }
 
     private val people = ViewerPhotoPeople(MutableStateFlow(0L),
@@ -127,26 +149,37 @@ class ViewerSheetJvmTest {
         },
         onOpen = { actions += "person ${it.name}" }, onName = { _, _ -> true })
 
-    private fun show(items: List<MediaRecord> = library(), start: Int = 2, sheetFirst: Boolean = true,
-        withPeople: Boolean = true, access: ViewerAccess = ViewerAccess.LIBRARY) {
-        insets()
+    private fun show(list: List<MediaRecord> = library(), start: Int = 2, sheetFirst: Boolean = true,
+        withPeople: Boolean = true, access: ViewerAccess = ViewerAccess.LIBRARY, restoredOpen: Boolean = false,
+        threeButtons: Boolean = false, window: Modifier = Modifier.fillMaxSize()) {
+        insets(threeButtons)
+        items = list; entry = list[start].uri; hostSheetOpen = restoredOpen
         rule.setContent {
             AtlasGalleryTheme(dark = phoneDark) {
                 val density = LocalDensity.current
                 CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale),
                     LocalViewerDimensionsReader provides ViewerDimensionsReader { _, _ -> null },
                     LocalAiEditDetailsReader provides AiEditDetailsReader { _, _ -> null },
-                    LocalViewerMetadataReader provides ViewerMetadataReader { _, _ -> null }) {
+                    LocalViewerMetadataReader provides ViewerMetadataReader { _, _ -> null },
+                    LocalSharedPhotoRestFrame provides restFrame) {
+                    Box(window) {
                     AtlasDarkRoute(pageColor = Color.Transparent) {
                         Box(Modifier.fillMaxSize().background(Color.Black)) {
-                            GalleryViewer(items, items[start].uri, onEdit = { true }, onAiEdit = {},
+                            GalleryViewer(items, entry, onEdit = { true }, onAiEdit = {},
                                 onPrint = {}, onTrashed = {}, onHideToggle = {}, access = access,
                                 findSimilar = ViewerFindSimilar { _, _ -> actions += "find similar" },
                                 photoPeople = people.takeIf { withPeople },
                                 albums = ViewerAlbums({ emptyList() }, { actions += "album ${it.id}" }, {}),
-                                sheetFirst = sheetFirst, onDetailsOpenChanged = { sheetOpen = it },
-                                onBack = { closed++ })
+                                sheetFirst = sheetFirst, restoredDetailsOpen = hostSheetOpen,
+                                onDetailsOpenChanged = { sheetOpen = it; hostSheetOpen = it },
+                                onCommitGestureFrame = { uri, frame -> committed = uri to frame },
+                                messageArea = messageArea, onBack = { closed++ })
+                            layerDark?.let { AtlasPhoneThemeLayer(phoneDark, darkBars = it) {} }
                         }
+                    }
+                    HiddenUndoSnackbarHost(hidden, Modifier.align(Alignment.BottomCenter).padding(messageArea))
+                    SelectionResultSnackbarHost(albumResults,
+                        Modifier.align(Alignment.BottomCenter).padding(messageArea))
                     }
                 }
             }
@@ -155,15 +188,16 @@ class ViewerSheetJvmTest {
     }
 
     /**
-     * Gesture navigation on the S24+, measured in viewer-142-target/gesture-833-input.json.
-     * A listener, because Robolectric dispatches its own empty insets when the bars change.
+     * Navigation on the S24+: gestures as measured in viewer-142-target/gesture-833-input.json,
+     * or the 48 dp three-button bar, at the right edge in landscape. A listener, because Robolectric dispatches its own empty insets when the bars change.
      */
-    private fun insets() = rule.runOnUiThread {
+    private fun insets(threeButtons: Boolean) = rule.runOnUiThread {
         val d = rule.activity.resources.displayMetrics.density
         val land = rule.activity.resources.configuration.orientation == 2
         fun px(dp: Float) = (dp * d).toInt()
         val status = Insets.of(0, px(if (land) 24.2f else 47.8f), 0, 0)
-        val nav = Insets.of(0, 0, 0, px(24.2f))
+        val nav = if (threeButtons && land) Insets.of(0, 0, px(48f), 0)
+            else Insets.of(0, 0, 0, px(if (threeButtons) 48f else 24.2f))
         val cutout = if (land) Insets.of(px(44.4f), 0, 0, 0) else status
         val all = WindowInsetsCompat.Builder()
             .setInsets(WindowInsetsCompat.Type.statusBars(), status)
@@ -186,7 +220,10 @@ class ViewerSheetJvmTest {
         assertTrue(file.path, file.length() > 0)
     }
 
-    private fun bounds(tag: String): Rect = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+    /** The one node with this tag, or with the first of these tags that is on screen. */
+    private fun bounds(vararg tags: String): Rect = tags.firstNotNullOf { tag ->
+        rule.onAllNodesWithTag(tag).fetchSemanticsNodes().also { assertTrue("$tag ${it.size}", it.size < 2) }
+            .firstOrNull()?.boundsInRoot }
     private val dp get() = rule.activity.resources.displayMetrics.density
     private fun sheetIsOpen() = rule.onAllNodesWithTag("atlas-viewer-details").fetchSemanticsNodes().isNotEmpty()
     private fun counter() = rule.onNodeWithTag("atlas-photo-counter").fetchSemanticsNode()
@@ -268,8 +305,8 @@ class ViewerSheetJvmTest {
             assertTrue("$what: $tag $it", it.width >= 48 * dp - 1 && it.height >= 48 * dp - 1) }
     }
 
-    private fun landscapeBands(name: String) {
-        show(library(video = 2), start = 1)
+    private fun landscapeBands(name: String, threeButtons: Boolean = false, strip: Boolean = false) {
+        show(library(2), start = 1, threeButtons = threeButtons)
         for (scale in listOf(1f, 2f)) {
             fontScale = scale; rule.waitForIdle()
             assertOneClearBand("$name photo font $scale", "atlas-filmstrip")
@@ -280,7 +317,13 @@ class ViewerSheetJvmTest {
         for (scale in listOf(1f, 2f)) {
             fontScale = scale; rule.waitForIdle()
             assertOneClearBand("$name video font $scale", "atlas-video-controls")
-            rule.onAllNodesWithTag("atlas-filmstrip").assertCountEquals(0)
+            rule.onAllNodesWithTag("atlas-filmstrip").assertCountEquals(if (strip) 1 else 0)
+            if (strip) {
+                val tiles = bounds("atlas-filmstrip")
+                assertEquals("12 dp above the transport", 12f,
+                    (bounds("atlas-video-controls").top - tiles.bottom) / dp, .5f)
+                assertTrue("$tiles clear of the picture's middle fifth", tiles.top > bounds("atlas-viewer").height * .6f)
+            }
             shot("$name-video-font${(scale * 100).toInt()}")
         }
     }
@@ -289,6 +332,13 @@ class ViewerSheetJvmTest {
 
     @Test @Config(qualifiers = "w640dp-h360dp-land-450dpi") fun narrowLandscapeSharesOneBand() =
         landscapeBands("landscape-640")
+
+    /** The three-button board: without a bar at the bottom the strip fits above the transport. */
+    @Test @Config(qualifiers = S24_LANDSCAPE) fun threeButtonLandscapeKeepsTheVideoStrip() =
+        landscapeBands("landscape-832-buttons", threeButtons = true, strip = true)
+
+    @Test @Config(qualifiers = "w640dp-h360dp-land-450dpi") fun threeButtonNarrowLandscapeHidesTheVideoStrip() =
+        landscapeBands("landscape-640-buttons", threeButtons = true)
 
     // ---- the two states ------------------------------------------------------------
 
@@ -357,21 +407,266 @@ class ViewerSheetJvmTest {
         assertTrue(sheetIsOpen())
     }
 
+    /** On the photo: the middle of the viewer belongs to the sheet. */
+    private fun nextPhoto() {
+        rule.onNodeWithTag("atlas-viewer").performTouchInput {
+            swipe(Offset(width * .9f, height * .25f), Offset(width * .1f, height * .25f), 200) }
+        rule.waitForIdle()
+    }
+
     /** The sheet stays from photo to photo; hidden stays hidden; a video starts full screen. */
     @Test fun theChosenStateFollowsThePhotos() {
-        show(library(video = 4))
-        // On the photo: the middle of the viewer belongs to the sheet.
-        fun next() { rule.onNodeWithTag("atlas-viewer").performTouchInput {
-            swipe(Offset(width * .9f, height * .25f), Offset(width * .1f, height * .25f), 200) }
-            rule.waitForIdle() }
+        show(library(4))
         assertEquals("3 of 12", counter())
-        next()
+        nextPhoto()
         assertEquals("4 of 12", counter())
         assertTrue(sheetIsOpen())
         dragPhoto(.35f, .05f)
-        next()
+        nextPhoto()
         assertEquals("5 of 12", counter())
         assertFalse(sheetIsOpen())
+        nextPhoto()
+        assertEquals("6 of 12", counter())
+        assertFalse("hidden stays hidden after the video", sheetIsOpen())
+    }
+
+    /** Paged to with the sheet open, a video is full screen with its player; the next photo has its sheet. */
+    @Test fun anOpenSheetSkipsAVideoAndReturnsWithTheNextPhoto() {
+        show(library(3))
+        assertTrue(sheetIsOpen())
+        nextPhoto()
+        assertEquals("4 of 12", counter())
+        assertFullScreenVideo()
+        nextPhoto()
+        assertEquals("5 of 12", counter())
+        assertTrue(sheetIsOpen()); assertEquals(true, sheetOpen)
+        rule.onAllNodesWithTag("atlas-viewer-action-slab").assertCountEquals(0)
+    }
+
+    private fun assertFullScreenVideo() {
+        assertFalse(sheetIsOpen()); assertEquals(false, sheetOpen)
+        // The player mounts once the page has been still for a moment.
+        rule.mainClock.advanceTimeBy(1_000); rule.waitForIdle()
+        val player = rule.onNodeWithTag("atlas-viewer-video-player", useUnmergedTree = true).fetchSemanticsNode()
+        assertEquals("the video fills the viewer", bounds("atlas-viewer"), player.boundsInRoot)
+        rule.onNodeWithTag("atlas-viewer-action-slab").assertIsDisplayed()
+    }
+
+    /** Delete or Hide: the host drops the item on screen and enters the list at its neighbour. */
+    private fun dropCurrent() {
+        rule.runOnIdle {
+            val index = counter().substringBefore(' ').toInt() - 1
+            items = items - items[index]
+            entry = items[index].uri
+        }
+        rule.waitForIdle()
+    }
+
+    @Test fun afterDeleteOrHideTheNextItemStartsByItsOwnRule() {
+        show(library(3))
+        assertTrue(sheetIsOpen())
+        dropCurrent()
+        assertEquals("3 of 11", counter())
+        assertFullScreenVideo()
+        dropCurrent()
+        assertEquals("3 of 10", counter())
+        assertTrue("a photo keeps the sheet", sheetIsOpen()); assertEquals(true, sheetOpen)
+        rule.onNodeWithTag("atlas-viewer-sheet-handle").performClick(); rule.waitForIdle()
+        dropCurrent()
+        assertEquals("3 of 9", counter())
+        assertFalse("and keeps it hidden", sheetIsOpen())
+    }
+
+    /** A recreated Activity gives the video its open details back; only that item gets them. */
+    @Test fun aRecreationRestoresTheDetailsOfAVideoOnce() {
+        show(library(2, 3), restoredOpen = true)
+        assertTrue(sheetIsOpen())
+        dropCurrent()
+        assertFullScreenVideo()
+    }
+
+    /** What the return motion and the sheet's drag know belongs to the photo on screen, not the first one. */
+    @Test fun aSwipeToAPhotoOfAnotherShapeMovesTheReturnAndTheDragToIt() {
+        // Upright, then wide; the library knows neither size, so only the decoded picture tells.
+        val upright = Bitmap.createBitmap(bitmaps[3], 200, 0, 300, 525)
+        shapes[2] = upright
+        val list = library(sized = false)
+        fun awaitShape(aspect: Float) = rule.waitUntil("the photo's own shape $aspect", 10_000) {
+            restFrame.value?.let { kotlin.math.abs(it.height / it.width - aspect) < .01f } == true }
+        show(list)
+        awaitShape(525f / 300f)
+        val uprightTop = bounds("atlas-viewer-details").top
+        val uprightRest = restFrame.value!!
+        nextPhoto()
+        assertEquals("4 of 12", counter())
+        awaitShape(525f / 700f)
+        val wideTop = bounds("atlas-viewer-details").top
+        assertTrue("$wideTop above $uprightTop", wideTop < uprightTop - 30 * dp)
+        assertTrue("at rest $uprightRest, then ${restFrame.value}", restFrame.value!!.width > uprightRest.width)
+
+        // The sheet's edge stays under the finger.
+        dragPhoto(.30f, .24f, release = false)
+        val from = bounds("atlas-viewer-details").top
+        rule.onNodeWithTag("atlas-viewer").performTouchInput { moveBy(Offset(0f, -60f)) }
+        rule.waitForIdle()
+        assertEquals("60 px of finger", 60f, bounds("atlas-details-drag-preview", "atlas-viewer-details").top - from, 1.5f)
+        rule.onNodeWithTag("atlas-viewer").performTouchInput { moveBy(Offset(0f, 200f)); advanceEventTime(400); move(); up() }
+        rule.waitForIdle()
+        assertTrue(sheetIsOpen())
+
+        // Back returns from the rest frame above; a drag down from the frame it lets go of.
+        fun dragHome(): Pair<String, Rect?>? {
+            rule.onNodeWithTag("atlas-viewer").performTouchInput {
+                swipe(Offset(centerX, height * .2f), Offset(centerX, height * .6f), 250) }
+            rule.waitForIdle()
+            return committed
+        }
+        val swiped = dragHome()
+        assertEquals(list[3].uri, swiped?.first)
+        // The same photo opened directly returns from exactly the same frame.
+        restFrame.value = null; entry = list[3].uri; committed = null
+        rule.waitForIdle()
+        awaitShape(525f / 700f)
+        assertEquals(dragHome(), swiped)
+        assertEquals("$swiped", 525f / 700f, swiped!!.second!!.let { it.height / it.width }, .01f)
+    }
+
+    /** Board gesture rule 5: at their top edge the rows stop; only the handle lets a finger hide the sheet. */
+    @Test fun scrollingTheRowsNeverHidesTheSheet() {
+        show()
+        val rest = bounds("atlas-viewer-details")
+        fun rows(from: Float, to: Float, millis: Long) {
+            rule.onNodeWithTag("atlas-viewer-details").performTouchInput {
+                swipe(Offset(centerX, height * from), Offset(centerX, height * to), millis) }
+            rule.waitForIdle()
+            assertEquals(rest, bounds("atlas-viewer-details"))
+            assertTrue(sheetIsOpen())
+        }
+        rows(.3f, .95f, 900)
+        rows(.3f, .95f, 90)
+        rows(.9f, .4f, 300)
+        rows(.3f, .95f, 90)
+        rows(.3f, .95f, 90)
+        assertEquals(0, closed)
+    }
+
+    @Test fun theHandleMovesTheSheetWithTheFinger() {
+        show()
+        val rest = bounds("atlas-viewer-details").top
+        fun handle() = rule.onNodeWithTag("atlas-viewer-sheet-handle")
+        fun top() = bounds("atlas-viewer-details").top
+        handle().performTouchInput { down(center); moveBy(Offset(0f, viewConfiguration.touchSlop + 10f)) }
+        rule.waitForIdle()
+        val start = top()
+        handle().performTouchInput { repeat(5) { advanceEventTime(40); moveBy(Offset(0f, 30f)) } }
+        rule.waitForIdle()
+        assertEquals("150 px of finger", 150f, top() - start, 2f)
+        // A short slow drag falls back.
+        handle().performTouchInput { advanceEventTime(400); move(); up() }
+        rule.waitForIdle()
+        assertTrue(sheetIsOpen()); assertEquals(rest, top(), 1f)
+        // A flick hides it, and so does a slow drag past the turn.
+        handle().performTouchInput { swipe(center, center + Offset(0f, 90 * dp), 60) }
+        rule.waitForIdle()
+        assertFalse(sheetIsOpen())
+        rule.onNodeWithTag("atlas-viewer-details-open").performClick(); rule.waitForIdle()
+        handle().performTouchInput { down(center)
+            repeat(20) { advanceEventTime(40); moveBy(Offset(0f, 15 * dp)) }; advanceEventTime(400); move(); up() }
+        rule.waitForIdle()
+        assertFalse(sheetIsOpen())
+        assertEquals(0, closed)
+    }
+
+    // ---- around the sheet ----------------------------------------------------------
+
+    /** Edit and Cancel, or a person page and Back: the light sheet's navigation bar is as it was. */
+    @Test fun aLayerOverTheSheetGivesTheNavigationBarBack() {
+        val window = rule.activity.window
+        val bars = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+        @Suppress("DEPRECATION")
+        fun look() = rule.runOnIdle { listOf(bars.isAppearanceLightNavigationBars, bars.isAppearanceLightStatusBars,
+            window.navigationBarColor, window.statusBarColor) }
+        show(threeButtons = true)
+        val sheet = look()
+        assertEquals("dark buttons on the light sheet, light status icons on black", listOf(true, false), sheet.take(2))
+        for (dark in listOf(true, false)) {
+            layerDark = dark; rule.waitForIdle()
+            assertEquals("layer dark $dark", listOf(!dark, !dark), look().take(2))
+            layerDark = null; rule.waitForIdle()
+            assertEquals("back from a layer, dark $dark", sheet, look())
+        }
+        // Its bars can change while it is open (a viewer over a page).
+        layerDark = false; rule.waitForIdle(); layerDark = true; rule.waitForIdle(); layerDark = null; rule.waitForIdle()
+        assertEquals(sheet, look())
+        rule.onNodeWithTag("atlas-viewer-sheet-handle").performClick(); rule.waitForIdle()
+        val full = look()
+        assertEquals("light buttons on the black viewer", listOf(false, false), full.take(2))
+        layerDark = false; rule.waitForIdle(); layerDark = null; rule.waitForIdle()
+        assertEquals(full, look())
+    }
+
+    /** "Moved to Trash" with Undo, and an album result: over the photo, never over an action. */
+    private fun messagesStayClear(name: String, threeButtons: Boolean = false) {
+        show(library(4), threeButtons = threeButtons)
+        fun check(what: String) {
+            rule.waitForIdle()
+            val viewer = bounds("atlas-viewer")
+            for (host in listOf("atlas-hidden-result", "atlas-selection-result")) {
+                if (host == "atlas-hidden-result") hidden.show("Moved to Trash") {}
+                else albumResults.show("Added 1 to The long summer with everyone")
+                rule.waitForIdle()
+                val message = bounds(host)
+                assertTrue("$what: $message inside $viewer", message.left >= viewer.left && message.top >= viewer.top &&
+                    message.right <= viewer.right && message.bottom <= viewer.bottom)
+                for (tag in listOf("atlas-viewer-details", "atlas-viewer-action-slab", "atlas-filmstrip",
+                    "atlas-video-controls", "atlas-back", "atlas-viewer-details-open"))
+                    rule.onAllNodesWithTag(tag).fetchSemanticsNodes().forEach {
+                        assertFalse("$what: $host $message over $tag ${it.boundsInRoot}", it.boundsInRoot.overlaps(message)) }
+                shot("message-$name-$what-${if (host == "atlas-hidden-result") "trash" else "album"}")
+                rule.runOnIdle { hidden.current?.let { hidden.dismiss(it.generation) }
+                    albumResults.current?.let { albumResults.dismiss(it.generation) } }
+            }
+        }
+        for (scale in listOf(1f, 2f)) {
+            fontScale = scale; rule.waitForIdle()
+            val font = "font${(scale * 100).toInt()}"
+            if (!sheetIsOpen()) { rule.onNodeWithTag("atlas-viewer-details-open").performClick(); rule.waitForIdle() }
+            check("sheet-$font")
+            rule.onNodeWithTag("atlas-viewer-sheet-handle").performClick(); rule.waitForIdle()
+            check("full-$font")
+        }
+        rule.onNodeWithTag("atlas-thumbnail-4").performClick()
+        for (scale in listOf(1f, 2f)) { fontScale = scale; check("video-font${(scale * 100).toInt()}") }
+    }
+
+    @Test fun messagesStayClearInPortrait() = messagesStayClear("portrait")
+
+    @Test @Config(qualifiers = S24_LANDSCAPE) fun messagesStayClearInLandscape() = messagesStayClear("landscape-832")
+
+    @Test @Config(qualifiers = S24_LANDSCAPE) fun messagesStayClearInThreeButtonLandscape() =
+        messagesStayClear("landscape-832-buttons", threeButtons = true)
+
+    @Test @Config(qualifiers = "w640dp-h360dp-land-450dpi") fun messagesStayClearInNarrowLandscape() =
+        messagesStayClear("landscape-640")
+
+    /** Split screen on an older Android: the configuration says upright, the viewer is wider than tall. */
+    @Test @Config(qualifiers = "w600dp-h900dp-port-320dpi") fun aWideWindowInAnUprightConfigurationKeepsItsTopRow() {
+        show(window = Modifier.size(600.dp, 440.dp))
+        if (!sheetIsOpen()) { rule.onNodeWithTag("atlas-viewer-details-open").performClick(); rule.waitForIdle() }
+        val sheet = bounds("atlas-viewer-details")
+        assertTrue("beside the photo: $sheet", sheet.left > 200 * dp)
+        fun assertBack() = bounds("atlas-back").let {
+            assertTrue("Back $it", it.left >= 0f && it.width >= 48 * dp - 1 && it.height >= 48 * dp - 1) }
+        assertBack()
+        assertTrue("Back beside the sheet", bounds("atlas-back").right <= sheet.left)
+        shot("split-600x440-sheet")
+        rule.onNodeWithTag("atlas-viewer-sheet-handle").performClick(); rule.waitForIdle()
+        shot("split-600x440-full")
+        assertBack()
+        assertTrue("one band", bounds("atlas-filmstrip").let { strip ->
+            strip.right <= bounds("atlas-viewer-action-slab").left })
+        rule.onNodeWithTag("atlas-back").performClick(); rule.waitForIdle()
+        assertEquals(1, closed)
     }
 
     @Test fun moreFromThisEveningShowsThatPhotoHere() {

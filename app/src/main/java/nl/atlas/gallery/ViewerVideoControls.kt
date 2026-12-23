@@ -463,7 +463,8 @@ internal fun BoxScope.ViewerVideoMarks(
     val edgeTop = WindowInsets.systemGestures.union(WindowInsets.systemBarsIgnoringVisibility)
         .union(WindowInsets.displayCutout).getTop(density)
     AnimatedVisibility(controls.fast, Modifier.align(Alignment.TopCenter)
-        .padding(top = with(density) { edgeTop.toDp() } + 8.dp),
+        // TalkBack's 2x keeps the controls, so the mark goes under the top row.
+        .padding(top = with(density) { edgeTop.toDp() } + if (controlsShown) topRow else 8.dp),
         enter = fadeIn(AtlasMotion.quickIn()), exit = fadeOut(AtlasMotion.quickOut())) {
         Row(Modifier.testTag("atlas-video-mark-2x").clearAndSetSemantics { }
             .background(MARK_GROUND, RoundedCornerShape(22.dp)).heightIn(min = 40.dp)

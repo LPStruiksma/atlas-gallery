@@ -41,7 +41,8 @@ import java.util.Collections
  * FEEL-1 (#1803): frame-time budget of the five journeys the motion language
  * is judged on (grid fling, grid pinch, viewer swipe, details open/close,
  * filmstrip scrub), on the running Activity with animations ON, plus a
- * screen recording of each.
+ * screen recording of each. These hide a photo's details first; a sixth (#142)
+ * opens it with them, as it opens now, and swipes on.
  *
  * Measurement: the platform's FrameMetrics per drawn frame on the Activity
  * window, in real time (the Compose clock runs free, so frames are paced by
@@ -56,7 +57,7 @@ import java.util.Collections
  * Recordings come from `screenrecord`, which drops presented frames on the
  * hosted emulator (atlas-emulator-capture facts, #1471) and, while it runs,
  * makes every frame late (baseline run on #1818: 100 % janky, median 254 ms).
- * So the five journeys run twice: first measured with no recorder, then
+ * So the journeys run twice: first measured with no recorder, then
  * recorded with no measurement. The recordings show the movement, the JSON
  * measures it.
  *
@@ -259,9 +260,25 @@ class Feel1FrameBudgetTest {
                     }
                     compose.waitForNode(hasTestTag("atlas-viewer-details"))
                     compose.awaitThat("details opened", 10_000L) { recorder.quietFor(400L) }
+                    // From the handle: the rows under it only scroll (#142).
+                    val handle = compose.onNodeWithTag("atlas-viewer-sheet-handle").fetchSemanticsNode().size.height
                     compose.onNodeWithTag("atlas-viewer-details").performTouchInput {
-                        swipe(center.copy(y = height * .2f), center.copy(y = height * .9f), 250L)
+                        swipe(center.copy(y = handle / 2f), center.copy(y = height * .9f), 250L)
                     }
+                },
+                // As a photo opens for a person: its details under it, and there while paging (#142).
+                Journey("viewer-sheet-swipe", prepare = { compose.waitForNode(mediaTile()) }) {
+                    compose.onAllNodes(mediaTile())[0].performClick()
+                    compose.waitForNode(hasTestTag("atlas-viewer-details"))
+                    compose.awaitThat("photo opened with its details", 10_000L) { recorder.quietFor(400L) }
+                    repeat(3) {
+                        compose.onNodeWithTag("atlas-main-pager").performTouchInput {
+                            swipe(Offset(width * .85f, height * .25f), Offset(width * .15f, height * .25f), 160L)
+                        }
+                        compose.awaitThat("swipe with details settled", 10_000L) { recorder.quietFor(400L) }
+                    }
+                    assertTrue("the details stay while paging", compose.onAllNodes(hasTestTag("atlas-viewer-details"))
+                        .fetchSemanticsNodes().isNotEmpty())
                 },
                 Journey("filmstrip-scrub", prepare = ::openFirstPhoto) {
                     compose.onNodeWithTag("atlas-filmstrip").performTouchInput {

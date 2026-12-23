@@ -36,11 +36,15 @@ test("LAND-1: landscape viewer has one measured bottom control band, no elevated
   assert.match(viewer, /actionBar\(inSheet = false, visibleLimit = iconCount - 1\)/);
   assert.match(viewer, /if \(current\.isVideo\) VIEWER_TARGET \+ 8\.dp else 0\.dp/);
   assert.doesNotMatch(viewer, /atlas-viewer-landscape-(top-)?overflow|atlas-viewer-landscape-menu/);
-  // Landscape video: play, seek and times share that band, on the same scrub bridge.
-  assert.match(viewer, /if \(landscapeChrome && current\.isVideo\) ViewerVideoTransport\(videoScrubBridge,/);
+  // Landscape video: play, seek and times share that band, on the same scrub bridge; the strip
+  // stands above them only where it leaves the middle fifth of the picture free.
+  assert.match(viewer, /if \(landscapeChrome && current\.isVideo\) ViewerTransportColumn\(stripWidth, clearOfCentre,\s+strip = filmstrip\.takeIf \{ stripFits \}/);
+  assert.match(viewer, /ViewerVideoTransport\(videoScrubBridge,/);
+  assert.match(viewer, /VIEWER_CENTRE_BOTTOM = \.6f/);
   const transport = source("app/src/main/java/nl/atlas/gallery/ViewerVideoTransport.kt");
   assert.match(transport, /bridge\.togglePlay\(\)/);
-  assert.match(transport, /VIEWER_SEEK_BESIDE_MIN = 200\.dp/);
+  assert.match(transport, /VIEWER_SEEK_BESIDE_MIN = 180\.dp/);
+  assert.match(transport, /stripHeight \+ STRIP_GAP \+ controls\.height\.toDp\(\)\) <= room/);
   // The accepted seek treatment (#2148): opaque 8 dp black backing, black-rimmed thumb.
   assert.match(transport, /8\.dp\.toPx\(\), Color\.Black\)/);
   assert.match(transport, /drawCircle\(Color\.Black, 8\.dp\.toPx\(\)/);

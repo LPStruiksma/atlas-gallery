@@ -5349,6 +5349,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var viewerAlbumUri by rememberSaveable { mutableStateOf<String?>(null) }
     val viewerAlbumResults = remember { SelectionResultMessages() }
     viewerAlbumResultsHolder.value = viewerAlbumResults
+    val viewerMessages = remember { ViewerMessageArea() }
     val viewerAlbumActions = remember(vm) { AlbumActions(vm.collections, atlasScope, viewerAlbumResults) }
     val latestViewerLibrary = rememberUpdatedState(media)
     val viewerAlbums = remember(currentListAlbums) {
@@ -5413,7 +5414,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     topLabel = if (!layer.sameSpot) null else { photo ->
                         "Same spot" to sameSpotMonthLabel(photo.takenAtMillis)
                     },
-                    sheetFirst = true,
+                    sheetFirst = true, messageArea = viewerMessages,
                     restoredDetailsOpen = nestedDetailsOpen[detailsLayers.indexOfFirst { it === layer }] == true,
                     onDetailsOpenChanged = { open ->
                         val position = detailsLayers.indexOfFirst { it === layer }
@@ -5660,7 +5661,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             },
             swapPerson = viewerSwapPerson,
             rotationPlayback = vm.rotation.playback,
-            sheetFirst = true,
+            sheetFirst = true, messageArea = viewerMessages,
             restoredDetailsOpen = viewerDetailsOpen,
             onDetailsOpenChanged = {
                 viewerDetailsOpen = it
@@ -5805,10 +5806,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
       }
       HiddenUndoSnackbarHost(hiddenResults,
-          Modifier.align(Alignment.BottomCenter).padding(bottom = 188.dp))
-      // ORG-2 (#1568): "Added 1 to Honeymoon" with Undo, above the filmstrip.
+          Modifier.align(Alignment.BottomCenter).padding(viewerMessages))
+      // ORG-2 (#1568): "Added 1 to Honeymoon" with Undo, clear of the viewer's actions.
       SelectionResultSnackbarHost(viewerAlbumResults,
-          Modifier.align(Alignment.BottomCenter).padding(bottom = 188.dp))
+          Modifier.align(Alignment.BottomCenter).padding(viewerMessages))
       viewerAlbumUri?.let { uri ->
           AddToAlbumSheet(
               albums = currentListAlbums,

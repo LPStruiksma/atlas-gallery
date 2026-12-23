@@ -9,7 +9,10 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.rememberScrollableState
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -257,7 +260,9 @@ internal fun ViewerVideoMoreSheet(
                 drawRoundRect(ground, size = whole, cornerRadius = corner)
                 drawRoundRect(line, Offset(.5f, .5f), Size(whole.width - 1f, whole.height), corner, Stroke(1.dp.toPx()))
             }) {
-            ViewerSheetHandle(onClose, label = "Close More")
+            // Without rows of its own to scroll, the bar hands its drag to the sheet.
+            ViewerSheetHandle(onClose, Modifier.scrollable(rememberScrollableState { 0f }, Orientation.Vertical),
+                label = "Close More")
             VideoMoreRows(beside, speed, ready, rows, onSpeed, Modifier.weight(1f))
         }
     }
