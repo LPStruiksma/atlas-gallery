@@ -13,8 +13,8 @@ import nl.atlas.gallery.featuresearch.GrantScopedSearchSession
  * when a recreated Activity builds its first composition. Every restore is gated
  * on the same media grant that opened the route. KEEP-1 (#2181): a newer library on
  * that grant keeps the viewer and its Details while the focused photo still exists
- * ([detailsAccessHolds]); a changed grant closes it. Declutter still wants the exact
- * publication.
+ * ([detailsAccessHolds]); a changed grant closes it. Declutter, search by face and Find
+ * similar still want the exact publication.
  */
 internal class RotationRoutes {
     /** The open photo/video route: its list, the focused item, and what admitted it. */
@@ -96,6 +96,60 @@ internal class RotationRoutes {
     /** The grant and publication an open Declutter deck was first seen on. */
     class DeclutterGate(val grants: GalleryMediaGrant, val epoch: Long)
     var declutterGate: DeclutterGate? = null
+
+    /** ROT-1b (#1944): the face and Find similar sessions, with their running searches. */
+    var results: RetainedSearch? = null
+
+    /**
+     * The grant and publication an open face or Find similar step was last checked on.
+     * A new Activity keeps the step only on exactly this pair, as Declutter does.
+     */
+    var resultGate: DeclutterGate? = null
+
+    fun resultGateHolds(grants: GalleryMediaGrant, epoch: Long, showable: Boolean): Boolean =
+        resultGate?.let {
+            grants.hasAny && showable && it.grants == grants && it.epoch == epoch && epoch >= 0L
+        } == true
+
+    /** Follows the stack: opening a search records its pair, closing the last one forgets it. */
+    fun trackResults(open: Boolean, grants: GalleryMediaGrant, epoch: Long, showable: Boolean) {
+        if (!open) resultGate = null
+        else if (resultGate == null && grants.hasAny && showable && epoch >= 0L)
+            resultGate = DeclutterGate(grants, epoch)
+    }
+
+    enum class ResultsFence {
+        /** Nothing changed, or no search is open. */
+        KEEP,
+        /** A newer library on the same grant: drop stale results, keep the step. */
+        RECHECK,
+        /** Another or no grant: close the step. */
+        CLOSE
+    }
+
+    /** What a new grant or publication does to an open search while its Activity lives. */
+    fun resultsFence(grants: GalleryMediaGrant, epoch: Long, showable: Boolean): ResultsFence {
+        val gate = resultGate ?: return ResultsFence.KEEP
+        return when {
+            !grants.hasAny || !showable || gate.grants != grants -> ResultsFence.CLOSE
+            gate.epoch != epoch -> ResultsFence.RECHECK
+            else -> ResultsFence.KEEP
+        }
+    }
+
+    /** Results of an older publication are gone; a search closed meanwhile stays closed. */
+    fun resultsRechecked(grants: GalleryMediaGrant, epoch: Long) {
+        if (resultGate != null) resultGate = DeclutterGate(grants, epoch)
+    }
+
+    /**
+     * Forgets the results, not the sessions: AtlasApp remembers these same objects, so a
+     * later search must land in the ones the next Activity gets.
+     */
+    fun clearResults() {
+        results?.clear()
+        resultGate = null
+    }
 
     fun declutterGateHolds(grants: GalleryMediaGrant, epoch: Long, showable: Boolean): Boolean =
         declutterGate?.let {
