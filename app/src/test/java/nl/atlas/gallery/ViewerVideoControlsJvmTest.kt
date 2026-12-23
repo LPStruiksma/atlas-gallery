@@ -234,6 +234,19 @@ internal class ViewerVideoControlsJvmTest : ViewerVideoStage() {
         assertTrue(videoActions().any { it.label == "Zoom in" })
     }
 
+    /** The pager laid this video out while the photo before it was on screen; no finger has touched it. */
+    @Test fun talkBackZoomsAVideoThatWasSwipedTo() {
+        show(start = 1)
+        nextItem(); after(700)
+        assertEquals("3 of 8", counter())
+        act("Zoom in"); after(400)
+        assertTrue("${videoActions().map { it.label }}", videoActions().any { it.label == "Zoom out" })
+        assertEquals("Zoomed in", said())
+        act("Zoom out"); after(400)
+        assertTrue(videoActions().any { it.label == "Zoom in" })
+        assertEquals("Zoomed out", said())
+    }
+
     /** Info on a zoomed video: it stands whole over its details, and swiping goes on. */
     @Test fun detailsOnAZoomedVideoLeaveItWholeAndThePagerFree() {
         show()

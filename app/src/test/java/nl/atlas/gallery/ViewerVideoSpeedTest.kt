@@ -4,6 +4,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.unit.IntSize
 import androidx.media3.common.VideoSize
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -42,6 +44,17 @@ class ViewerVideoSpeedTest {
         assertEquals(4f, memory.of("content://a"), 0f)
         memory.keepOnly("content://b")
         assertEquals("gone after another item", 1f, memory.of("content://a"), 0f)
+    }
+
+    @Test fun aZoomThatChangesNothingSaysNothing() {
+        val controls = ViewerVideoControls(ViewerSpeedMemory(mutableStateOf(ViewerSpeedMemory.NONE)))
+        fun zoom() = controls.actions("content://a", playing = false, ready = false,
+            CoroutineScope(Dispatchers.Unconfined), cut = true).single().action()
+        zoom()
+        assertEquals("a video without a size yet", "", controls.said)
+        controls.zoom.measured(IntSize(1_080, 2_340), IntSize(1_080, 1_920))
+        zoom()
+        assertEquals("Zoomed in", controls.said)
     }
 
     @Test fun thePortKeepsThePitchAndThePlayState() {
