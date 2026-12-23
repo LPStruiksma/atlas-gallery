@@ -5,6 +5,7 @@
 #   bash scripts/ci_ui_evidence.sh pull-some    # every screenshot on the device; none is fine
 #   bash scripts/ci_ui_evidence.sh pull-on-exit # for EXIT trap; 300 s timeout, warns with exact exit code, exits 0
 #   bash scripts/ci_ui_evidence.sh verify       # declared set present + base64 log groups
+#   bash scripts/ci_ui_evidence.sh merge [--declared-only] OLD NEW... # merge artifacts; newer input wins
 #
 # Pulling discovers the screenshots by listing the device's evidence directory,
 # so no shared name list has to be edited by every UI PR. The expected set is
@@ -70,11 +71,11 @@ pull_discovered() {
   # geometry; the aggregated parity job continues to validate PNGs only.
   # Fixed allowlist prevents exporting arbitrary files from a device.
   local report
-  for report in viewer-609-photo.json viewer-609-video.json; do
+  for report in viewer-609-photo.json viewer-609-video.json org-p1-probe.json; do
     if adb shell test -f "$remote_dir/$report"; then
       adb exec-out cat "$remote_dir/$report" > "ui-evidence/$report"
       python3 -m json.tool "ui-evidence/$report" >/dev/null
-      echo "Pulled DESIGN-8M measurement report: $report"
+      echo "Pulled measurement report: $report"
     fi
   done
   # FEEL-1 (#1803): the frame-budget report and the five journey recordings
@@ -83,6 +84,15 @@ pull_discovered() {
     adb exec-out cat "$remote_dir/feel1-frame-budget.json" > "ui-evidence/feel1-frame-budget.json"
     python3 -m json.tool "ui-evidence/feel1-frame-budget.json" >/dev/null
     echo "Pulled FEEL-1 frame-budget report"
+  fi
+  # J1 (#2133): the daily-use journey's per-step report (one JSON line per step
+  # and a final "journey: atlas-daily passed N/M" line). Printed into the job log.
+  if adb shell test -f "$remote_dir/acceptance-daily-journey.jsonl"; then
+    adb exec-out cat "$remote_dir/acceptance-daily-journey.jsonl" > "ui-evidence/acceptance-daily-journey.jsonl"
+    echo "::group::acceptance-daily-journey.jsonl"
+    cat "ui-evidence/acceptance-daily-journey.jsonl"
+    echo "::endgroup::"
+    grep '^journey: atlas-daily passed ' "ui-evidence/acceptance-daily-journey.jsonl" || true
   fi
   local clip
   for clip in grid-fling grid-pinch viewer-swipe details-open-close filmstrip-scrub; do
@@ -113,6 +123,39 @@ case "$mode" in
       echo "::warning::UI-evidence pull on exit failed with status ${pull_status} (124 = 300 s timeout); the job's own exit status is unchanged"
     fi
     exit 0
+    ;;
+  merge)
+    shift
+    # --declared-only (U6 carry, #991): copy only declared screenshots, so a
+    # failure-only diagnostic shot of an earlier red run is not carried.
+    declared_only=0
+    if [[ "${1:-}" == "--declared-only" ]]; then declared_only=1; shift; fi
+    if [[ "$#" -lt 1 ]]; then
+      echo "usage: $0 merge [--declared-only] EVIDENCE_DIR [EVIDENCE_DIR ...]" >&2
+      exit 2
+    fi
+    declared_names=" "
+    if [[ "$declared_only" == 1 ]]; then
+      declared_names+="$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$declared_dir"/*.txt | grep -v '^$' | tr '\n' ' ')"
+    fi
+    # Inputs are ordered oldest to newest. Copy only known evidence names and
+    # never follow symlinks supplied by an artifact.
+    for source in "$@"; do
+      [[ -d "$source" ]] || { echo "::error::Evidence input is not a directory: $source" >&2; exit 1; }
+      while IFS= read -r -d '' file; do
+        [[ ! -L "$file" ]] || { echo "::error::Refusing evidence symlink: $file" >&2; exit 1; }
+        base="$(basename "$file")"
+        if [[ "$base" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*\.png$ ||
+              "$base" == viewer-609-photo.json || "$base" == viewer-609-video.json ]]; then
+          if [[ "$declared_only" == 1 && "$base" == *.png && "$declared_names" != *" ${base%.png} "* ]]; then
+            echo "Not carried (undeclared): $file"
+            continue
+          fi
+          cp -- "$file" "ui-evidence/$base"
+        fi
+      done < <(find "$source" -maxdepth 1 -type f -print0)
+    done
+    echo "Merged UI evidence from $# artifacts (newer files win)"
     ;;
   verify)
     UI_EVIDENCE_DECLARED_DIR="$declared_dir" UI_EVIDENCE_NAME_RE="$name_re" python3 -c '
@@ -171,7 +214,7 @@ print(f"PASS: {len(declared)} real PNG screenshots")
     done
     ;;
   *)
-    echo "usage: $0 pull|pull-some|pull-on-exit|verify" >&2
+    echo "usage: $0 pull|pull-some|pull-on-exit|merge|verify" >&2
     exit 2
     ;;
 esac

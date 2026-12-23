@@ -47,12 +47,13 @@ internal data class AtlasDiagnosticsSnapshot(
     val heapUsedBytes: Long = 0,
     val heapLimitBytes: Long = 0,
     val freeStorageBytes: Long = 0,
-    val images: Int = 0,
-    val videos: Int = 0,
+    /** Null: this process has no published library (a background run), never reported as 0. */
+    val images: Int? = 0,
+    val videos: Int? = 0,
     val mediaStoreImages: Int? = null,
     val mediaStoreVideos: Int? = null,
-    val volumes: Int = 0,
-    val folders: Int = 0,
+    val volumes: Int? = 0,
+    val folders: Int? = 0,
     val photoAccess: String = "NONE",
     val peoplePhase: String = "UNAVAILABLE",
     val peopleEligible: Int? = null,
@@ -66,6 +67,8 @@ internal data class AtlasDiagnosticsSnapshot(
     val publicationDurationMs: Long? = null,
     /** #1546: the last long People step, kept across process death. */
     val peopleStep: PeopleStepRecord? = null,
+    /** #2157: People home served vs rebuilt and visual-count times, numbers only. */
+    val peopleReads: PeopleReadStats.Snapshot? = null,
     /** SWAP-L1 (#1531): Swap person step timings by [PerformanceAggregates.SWAP_KEYS] key. */
     val swapTimings: Map<String, PerformanceAggregates.Summary> = emptyMap(),
     val visualOptIn: Boolean? = null,
@@ -166,13 +169,14 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     line("Free storage bytes", count(s.freeStorageBytes))
     line("Images", count(s.images))
     line("Videos", count(s.videos))
-    line("Published library items", count(s.images.toLong() + s.videos))
+    val published = if (s.images != null && s.videos != null) s.images.toLong() + s.videos else null
+    line("Published library items", count(published))
     line("MediaStore images", count(s.mediaStoreImages))
     line("MediaStore videos", count(s.mediaStoreVideos))
     line("MediaStore items", if (s.mediaStoreImages != null && s.mediaStoreVideos != null)
         count(s.mediaStoreImages.toLong() + s.mediaStoreVideos) else "unavailable")
-    line("Library minus MediaStore", if (s.mediaStoreImages != null && s.mediaStoreVideos != null)
-        (s.images.toLong() + s.videos - s.mediaStoreImages - s.mediaStoreVideos).toString()
+    line("Library minus MediaStore", if (published != null && s.mediaStoreImages != null && s.mediaStoreVideos != null)
+        (published - s.mediaStoreImages - s.mediaStoreVideos).toString()
         else "unavailable")
     line("Volumes", count(s.volumes))
     line("Folders", count(s.folders))
@@ -194,6 +198,7 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     line("People last step epoch ms", count(s.peopleStep?.atMs))
     line("People last step duration ms", count(s.peopleStep?.durationMs))
     line("People last step failure", stepFailure(s.peopleStep?.failure))
+    line("People reads this session", s.peopleReads?.line() ?: "not read")
     // SWAP-L1 (#1531): p50 / p90 / max in ms, then the sample count; numbers only.
     for (key in PerformanceAggregates.SWAP_KEYS) {
         val t = s.swapTimings[key]

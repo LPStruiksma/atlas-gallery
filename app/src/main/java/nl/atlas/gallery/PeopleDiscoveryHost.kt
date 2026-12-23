@@ -152,6 +152,7 @@ import nl.atlas.gallery.featurepeopleui.PeopleHomePerson
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepeopleui.ReviewReferenceKey
 import nl.atlas.gallery.featurepeopleui.applyCurrentPeopleReviewCommand
+import nl.atlas.gallery.featurepeopleui.prepareSplit
 import nl.atlas.gallery.featurepeopleui.presentNativeFaceScan
 import nl.atlas.gallery.featurepeopleui.reviewTally
 import nl.atlas.gallery.featurepeople.identity.ReviewTap
@@ -167,6 +168,7 @@ import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.featurepersistence.IndexedFacePageCursor
 import nl.atlas.gallery.featurepersistence.IndexedMedia
 import nl.atlas.gallery.featurepersistence.PublishedPeopleCounts
+import nl.atlas.gallery.featurepeople.splitcommit.SplitCommitResult
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceFailure
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceGraph
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceResult
@@ -990,6 +992,10 @@ internal class PeopleDiscoveryHost(
         val hidden: Set<String>?, val hiddenGeneration: Any?
     )
     @Volatile private var liveHome: LiveHome? = null
+    /** #2157: set by a quality-only write after [liveHome] was built; guarded by [reviewLock]. */
+    private var homeCoversStaleSinceMs: Long? = null
+    /** #2157: aggregate counts and times of People reads (numbers only). */
+    internal val readStats = PeopleReadStats()
     /**
      * HIDE-1 (#585): canonical face-index keys of hidden media. People home
      * counts and covers skip them; the index itself keeps its full inventory.
@@ -1077,6 +1083,14 @@ internal class PeopleDiscoveryHost(
     private fun committedBehind(epoch: String): Boolean =
         stagingEpoch == epoch && liveEpoch != null && restageReadGap(liveEpoch) &&
             try { store.activeEpoch() == epoch } catch (_: SQLException) { false }
+
+    /**
+     * PEOPLE-OPEN-1 (#1805): People may show its last frame again while a
+     * restage publishes. Only for an opted-in run with no failure and the
+     * photo grant current; the face epoch itself changes with every publication.
+     */
+    fun retainsPeopleDisplay(): Boolean =
+        synchronized(lock) { optedIn && failure == null } && photoGrantCurrent()
 
     /** True while [epoch] is the live, granted scope of an opted-in run. */
     fun scopeCurrent(epoch: String): Boolean =
@@ -2132,8 +2146,12 @@ internal class PeopleDiscoveryHost(
                         store = { source, scores ->
                             store.backfillQualityIfNull(owned.epoch, source, scores).also { written ->
                                 // The review revision does not change for quality-only writes.
-                                // Evict the home projection before the next Compose refresh.
-                                if (written > 0) synchronized(reviewLock) { liveHome = null }
+                                // #2157: one write per photo used to evict the whole home, so
+                                // every People read while the backfill ran rebuilt the
+                                // whole-library summary (seconds at 300k faces). The home
+                                // now keeps its covers and refreshes them at most every
+                                // HOME_COVER_REFRESH_MS.
+                                if (written > 0) markHomeCoversStale()
                             }
                         },
                         reader = scanReader,
@@ -2549,8 +2567,10 @@ internal class PeopleDiscoveryHost(
             kept = visualDataKept
             running = optedIn && faceEpoch != null && scope?.epoch == faceEpoch
         }
-        val read = if (enabled && failure == null && faceEpoch != null)
-            authorizedVisualProgress(store, faceEpoch) else null
+        val read = if (enabled && failure == null && faceEpoch != null) {
+            val started = clockElapsedMs()
+            authorizedVisualProgress(store, faceEpoch).also { readStats.visualCounts(clockElapsedMs() - started) }
+        } else null
         val mayDelete = !enabled && (kept || try { visualModelCopyExists() }
             catch (_: RuntimeException) { false })
         return VisualIndexStatus(
@@ -2620,6 +2640,18 @@ internal class PeopleDiscoveryHost(
         return null
     }
 
+    /**
+     * #2157: a quality-only write landed after the home was built. Its covers
+     * may improve; nothing else in it changed.
+     */
+    private fun markHomeCoversStale() {
+        val now = clockElapsedMs()
+        synchronized(reviewLock) { if (homeCoversStaleSinceMs == null) homeCoversStaleSinceMs = now }
+    }
+
+    /** True when the held home's covers have waited for a refresh long enough. Caller holds [reviewLock]. */
+    private fun homeCoversDue(): Boolean = !heldHomeCoversCurrent(homeCoversStaleSinceMs, clockElapsedMs())
+
     /** No vector decode or full clustering on the People home path. */
     private fun currentHome(epoch: String): PeopleHomeSummary? = synchronized(reviewLock) {
         if (!scopeCurrent(epoch)) return null
@@ -2630,12 +2662,15 @@ internal class PeopleDiscoveryHost(
         val hidden = hiddenMediaKeys ?: return null
         liveHome?.takeIf {
             it.state.permissionEpoch == epoch && it.storeGeneration == generation &&
-                it.hidden == hidden && it.hiddenGeneration === hiddenGeneration
-        }?.let { return it.state }
+                it.hidden == hidden && it.hiddenGeneration === hiddenGeneration && !homeCoversDue()
+        }?.let { readStats.homeServed(); return it.state }
+        val buildStarted = clockElapsedMs()
+        homeCoversStaleSinceMs = null
         val stored = store.peopleHome(epoch, hidden) ?: run {
             liveHome = null
             return null
         }
+        readStats.homeBuilt(clockElapsedMs() - buildStarted)
         PeopleHomeSummary(epoch, "$epoch|${stored.generation}",
             stored.people.mapValues { (_, person) ->
                 PeopleHomePerson(person.name, person.faceCount, person.coverFaceUid,
@@ -2736,8 +2771,7 @@ internal class PeopleDiscoveryHost(
      */
     fun reviewWithResult(command: PeopleClusterReviewCommand): PeopleReviewOutcome {
         val epoch = command.expectedState.permissionEpoch
-        if (!scopeCurrent(epoch)) return PeopleReviewOutcome.Refused(
-            "SCOPE_REPLACED", "People permission or repository scope is no longer current")
+        scopeRefusal(epoch)?.let { return it.also { refused -> logSplit(command, refused) } }
         val result = synchronized(reviewLock) {
             val live = liveReview?.takeIf { it.state === command.expectedState }
                 ?: return@synchronized PeopleReviewOutcome.Refused(
@@ -2747,15 +2781,15 @@ internal class PeopleDiscoveryHost(
                     Log.e("PeopleDiscoveryHost", "People review reducer failed", error)
                     return@synchronized PeopleReviewOutcome.Refused(
                         "REDUCER_EXCEPTION", error.toString(), error)
-                } ?: return@synchronized PeopleReviewOutcome.Refused(
-                    "INVALID_ACTION", "Review reducer refused " +
-                        command.action.javaClass.name + " at " + live.storeGeneration)
+                } ?: return@synchronized reducerRefusal(command, live)
             val originalTally = reviewTally(live.state, command.action)
             val delta = PeopleUndoJournal.capture(live.state, next, command.action)
             val pending = delta?.let {
                 PendingPeopleUndo(UUID.randomUUID().toString(),
                     command.action.javaClass.simpleName, it, originalTally)
             }
+            // Planning a large split takes a while; access may be gone by now.
+            scopeRefusal(epoch)?.let { return@synchronized it }
             val generation = try {
                 store.commitPeopleReview(epoch, live.storeGeneration, next.clusters,
                     next.names, next.hidden, originalTally, pendingUndo = pending)
@@ -2765,20 +2799,64 @@ internal class PeopleDiscoveryHost(
                     "COMMIT_EXCEPTION", error.toString(), error)
             }
             if (generation == null) {
+                val now = try { store.peopleReviewGeneration(epoch) ?: "nothing readable in this epoch" }
+                    catch (error: SQLException) { error.toString() }
                 liveReview = null
                 liveHome = null
                 PeopleReviewOutcome.Refused("COMMIT_STALE",
-                    "Store rejected changed People epoch, model, publication or review generation")
+                    "Store rejected changed People epoch, model, publication or review generation: " +
+                        "expected ${live.storeGeneration}, the store has $now")
             } else {
+                // #2193: a restage may start before anything reads the review again. Its
+                // kept snapshot must already hold this change, or a person named a moment
+                // ago reads as gone and their page closes.
                 liveReview = LiveReview(
                     next.copy(sourceGeneration = epoch + "|" + generation), generation)
+                    .also { servedReview = it }
                 liveHome = null
                 PeopleReviewOutcome.Accepted(generation,
                     pending?.let { PeopleUndoToken(epoch, generation, it.id) })
             }
         }
+        logSplit(command, result)
         changed()
         return result
+    }
+
+    /** Null while [scopeCurrent]; otherwise the refusal with the part that is missing. */
+    private fun scopeRefusal(epoch: String): PeopleReviewOutcome.Refused? {
+        val missing = when {
+            !photoGrantCurrent() -> "photo access is not granted now"
+            !synchronized(lock) { optedIn } -> "People is turned off"
+            liveEpoch != epoch -> "another photo list replaced the one this was decided on"
+            else -> return null
+        }
+        return PeopleReviewOutcome.Refused("SCOPE_REPLACED",
+            "People permission or repository scope is no longer current: $missing")
+    }
+
+    /** A refused split names its own reason; other actions have none to give (#233). */
+    private fun reducerRefusal(
+        command: PeopleClusterReviewCommand, live: LiveReview
+    ): PeopleReviewOutcome.Refused {
+        val split = (command.action as? PeopleReviewAction.AcceptSplit)
+            ?.let { prepareSplit(live.state, it) }
+        return if (split is SplitCommitResult.Refused) PeopleReviewOutcome.Refused(split.code, split.detail)
+            else PeopleReviewOutcome.Refused("INVALID_ACTION", "Review reducer refused " +
+                command.action.javaClass.name + " at " + live.storeGeneration)
+    }
+
+    /** #233: one line per accepted or refused split: codes, counts and generations only. */
+    private fun logSplit(command: PeopleClusterReviewCommand, outcome: PeopleReviewOutcome) {
+        val action = command.action as? PeopleReviewAction.AcceptSplit ?: return
+        val shape = "groups=${action.approval.groups.map { it.members.size }} " +
+            "unsure=${action.approval.unsure.size} named=${action.approval.sourcePerson != null}"
+        when (outcome) {
+            is PeopleReviewOutcome.Accepted -> Log.i("ATLAS_SPLIT_COMMIT",
+                "accepted $shape generation=${outcome.generation} undo=${outcome.undo != null}")
+            is PeopleReviewOutcome.Refused -> Log.w("ATLAS_SPLIT_COMMIT",
+                "refused $shape code=${outcome.code} detail=${outcome.detail}", outcome.error)
+        }
     }
 
     /**
@@ -2828,7 +2906,7 @@ internal class PeopleDiscoveryHost(
             val generation = try {
                 store.commitPeopleReview(token.epoch, live.storeGeneration,
                     restored.clusters, restored.names, restored.hidden, tally,
-                    requiredUndoId = token.id)
+                    requiredUndoId = token.id, restoredCovers = saved.delta.covers)
             } catch (error: Exception) {
                 Log.e("PeopleDiscoveryHost", "People Undo commit failed", error)
                 return@synchronized PeopleReviewOutcome.Refused(
@@ -2842,6 +2920,7 @@ internal class PeopleDiscoveryHost(
             } else {
                 liveReview = LiveReview(restored.copy(
                     sourceGeneration = token.epoch + "|" + generation), generation)
+                    .also { servedReview = it }
                 liveHome = null
                 PeopleReviewOutcome.Accepted(generation, undo = null)
             }
@@ -3051,45 +3130,69 @@ internal class PeopleDiscoveryHost(
     }
 
     /**
+     * #2193: one store read for the live scope of [galleryGrant]. A staged-behind
+     * restage commits its epoch in the store before the host swaps to it; in between
+     * the store no longer serves the scope's epoch, and [read] (null when its epoch is
+     * not served) must not pass for "nothing there". The committed catalogue was built
+     * from the same inventory as the scope's directory, so it answers instead
+     * ([committedBehind]). A swap during the read starts over on the new scope. Null
+     * when People cannot answer yet or the scope is gone; [changes] moves when it can.
+     */
+    private inline fun <T : Any> readServed(
+        galleryGrant: String?, read: (scope: Scope, storeEpoch: String) -> T?
+    ): T? {
+        repeat(3) {
+            val s = synchronized(lock) {
+                scope?.takeIf { optedIn && it.galleryGrant == galleryGrant }
+            } ?: return null
+            if (!scopeCurrent(s.epoch)) return null
+            read(s, s.epoch)?.let { return it }
+            stagingEpoch?.takeIf(::committedBehind)?.let { staged ->
+                read(s, staged)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    /**
      * URIs of [person]'s photos under the current grant: confirmed faces and
      * the ones grouping added on its own (#580, stored with membership, so no
      * review snapshot is needed), each resolved through the scope's
      * authorized directory (a photo outside the grant or at another revision
-     * is left out). Null while the scope is gone. Blocking; IO only.
+     * is left out). Null while the scope is gone or not readable yet ([readServed]).
+     * Blocking; IO only.
      */
-    fun personAlbumUris(galleryGrant: String?, person: PersonKey): Set<String>? {
-        val s = synchronized(lock) {
-            scope?.takeIf { optedIn && it.galleryGrant == galleryGrant }
-        } ?: return null
-        if (!scopeCurrent(s.epoch)) return null
-        val uris = HashSet<String>()
-        for (m in store.personMedia(s.epoch, person)) {
-            try { uris += s.directory.authorizedUri(FaceMediaKey(m.key, m.revision)) }
-            catch (_: SecurityException) { if (!scopeCurrent(s.epoch)) return null }
+    fun personAlbumUris(galleryGrant: String?, person: PersonKey): Set<String>? =
+        readServed(galleryGrant) { s, storeEpoch ->
+            store.servedPersonMedia(storeEpoch, person)?.let { media ->
+                // #2157: one grant window for the whole album, not two checks per photo.
+                try { s.directory.authorizedUris(media.map { FaceMediaKey(it.key, it.revision) }) }
+                catch (_: SecurityException) { null }
+            }?.filterNotNullTo(HashSet())
         }
-        return uris
-    }
 
     /**
      * #551 person page: the URIs, under the current grant, of the photos and
      * videos that hold [faces] (a person's confirmed faces or one unknown
      * group), each with the faces it holds, so "Remove from this person" can
      * turn selected photos into exact faces. A medium outside the grant or at
-     * another revision is left out. Null while the scope is gone. Blocking; IO only.
+     * another revision is left out. Null while the scope is gone or not readable
+     * yet ([readServed]). Blocking; IO only.
      */
     fun personPageFaces(
         galleryGrant: String?, faces: Collection<NativeFaceObservationId>
     ): Map<String, Set<NativeFaceObservationId>>? {
-        val s = synchronized(lock) {
-            scope?.takeIf { optedIn && it.galleryGrant == galleryGrant }
-        } ?: return null
-        if (!scopeCurrent(s.epoch)) return null
-        val media = store.faceMedia(s.epoch, faces.map { it.localHex })
-        return facesByAuthorizedUri(media) { key ->
-            try { s.directory.authorizedUri(FaceMediaKey(key.key, key.revision)) }
-            catch (_: SecurityException) {
-                if (!scopeCurrent(s.epoch)) return null
-                null
+        val uids = faces.map { it.localHex }
+        return readServed(galleryGrant) { s, storeEpoch ->
+            store.servedFaceMedia(storeEpoch, uids)?.let { media ->
+                // #2157: resolve each medium once, under one grant window.
+                val distinct = media.values.distinct()
+                try { s.directory.authorizedUris(distinct.map { FaceMediaKey(it.key, it.revision) }) }
+                catch (_: SecurityException) { null }?.let { resolved ->
+                    val byMedia = HashMap<IndexedMedia, String?>(distinct.size * 2)
+                    for ((i, m) in distinct.withIndex()) byMedia[m] = resolved[i]
+                    facesByAuthorizedUri(media) { byMedia[it] }
+                }
             }
         }
     }
@@ -3102,17 +3205,16 @@ internal class PeopleDiscoveryHost(
      * at the same revision, else nothing is shown. Null while the scope is
      * gone. Blocking; IO only.
      */
-    fun photoPeople(galleryGrant: String?, photo: MediaRecord): List<PhotoPerson>? {
-        val s = synchronized(lock) {
-            scope?.takeIf { optedIn && it.galleryGrant == galleryGrant }
-        } ?: return null
-        if (!scopeCurrent(s.epoch)) return null
+    fun photoPeople(galleryGrant: String?, photo: MediaRecord): List<PhotoPerson>? =
+        readServed(galleryGrant) { s, storeEpoch -> photoPeople(s, storeEpoch, photo) }
+
+    private fun photoPeople(s: Scope, storeEpoch: String, photo: MediaRecord): List<PhotoPerson>? {
         // #1802: videos too. Their faces are stored per keyframe; the store
         // folds them into one circle per person or group.
         val key = detailsFaceKey(s, photo) ?: return emptyList()
         val faces = try {
-            store.photoFaces(s.epoch, key.canonicalMediaKey, key.sourceRevision,
-                includeVideoFrames = photo.isVideo)
+            store.servedPhotoFaces(storeEpoch, key.canonicalMediaKey, key.sourceRevision,
+                includeVideoFrames = photo.isVideo) ?: return null
         } catch (failure: SQLException) {
             Log.w(PEOPLE_DETAILS_TAG, "Details People read failed for one medium", failure)
             return emptyList()

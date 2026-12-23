@@ -7,7 +7,9 @@ test('scroll recorder uses primitive rings and flushes at callback disposal (#12
   assert.match(aggregate, /private val values = DoubleArray\(capacity\)/);
   const frame = aggregate.split('@Synchronized fun recordGridFrame')[1].split('private fun persist')[0];
   assert.doesNotMatch(frame, /\b(?:save|flush|toList)\(/);
-  assert.match(read('MainActivity.kt'), /choreographer\.removeFrameCallback\(callback\)\s+android\.os\.Trace\.endSection\(\)\s+PerformanceSession\.scrollEnded\(\)/);
+  // #2158: the counter moved to GridScrollFrameCounter; disposal still stops it, then flushes.
+  assert.match(read('MainActivity.kt'), /PerformanceSession\.recordGridScrollCost\(counter\.stop\(\)\)\s+android\.os\.Trace\.endSection\(\)\s+PerformanceSession\.scrollEnded\(\)/);
+  assert.match(read('featureperf/GridScrollFrameCounter.kt'), /fun stop\(\)[\s\S]*?removeVsyncCallback\(vsync\)[\s\S]*?removeFrameCallback\(frameCallback\)/);
   assert.match(read('PerformancePrefsStore.kt'), /override fun saveBatch[\s\S]*?edit\.commit\(\)/);
 });
 

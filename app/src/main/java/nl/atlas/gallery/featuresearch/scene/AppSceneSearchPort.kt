@@ -7,6 +7,7 @@ import nl.atlas.gallery.featureface.toFaceVisibleMedia
 import nl.atlas.gallery.featurepersistence.IndexedMedia
 import nl.atlas.gallery.featuresearch.face.FaceSearchPort
 import nl.atlas.gallery.featurevisual.nls.OfflineSceneTextEncoder
+import nl.atlas.gallery.featurevisual.nls.ScenePhaseTimings
 import nl.atlas.gallery.featurevisual.nls.SceneTextEncoder
 import nl.atlas.gallery.featurevisual.nls.tokenizer.GemmaTokenizerSetup
 import nl.atlas.gallery.featurevisual.search.VisualVectorSource
@@ -26,6 +27,11 @@ class AppSceneSearchPort(
     private val visualSource: (faceEpoch: String) -> VisualVectorSource?
 ) : SceneSearchPort {
     override val encoder: SceneTextEncoder = OfflineSceneTextEncoder(context)
+
+    init {
+        // PERF-SEARCH-1 (#2155): scene phases go to the aggregate store (numbers only).
+        ScenePhaseTimings.sink = { key, ms -> nl.atlas.gallery.PerformanceSession.recordSceneMs(key, ms) }
+    }
 
     override fun liveScope(): String? = faces.liveEpoch()
 

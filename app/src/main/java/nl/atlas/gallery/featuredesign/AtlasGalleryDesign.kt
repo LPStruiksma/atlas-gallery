@@ -31,7 +31,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
@@ -654,9 +653,12 @@ fun AtlasFoldWhenScrolled(listState: LazyListState?, header: @Composable () -> U
     // again and every swipe would flip it (Codex on #2082). So a folded
     // headline stays folded while the list is at its top with nothing more
     // below, and opens again once the list can scroll and is back at the top.
+    // #2200: the room for a result card counts as "nothing more": it goes away
+    // by itself, and the headline would then have opened over the last rows.
+    val clearance = LocalAtlasResultClearance.current
     var folded by remember(listState) { mutableStateOf(false) }
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.scrolledFromTop() to listState.canScrollForward }
+    LaunchedEffect(listState, clearance) {
+        snapshotFlow { listState.scrolledFromTop() to (listState.canScrollForward && clearance.heightPx == 0) }
             .collect { (scrolled, more) -> folded = scrolled || (folded && !more) }
     }
     CompositionLocalProvider(LocalAtlasHeaderCollapsed provides folded, content = header)
@@ -679,7 +681,10 @@ fun AtlasScrollAwayHeader(
     header: @Composable () -> Unit,
     content: @Composable (headerHeight: Dp) -> Unit
 ) {
-    var headerPx by remember { mutableIntStateOf(0) }
+    // VIEW-R2 (#2241): the open height outlives this composable, so a grid that
+    // comes back scrolled keeps its rows where they were.
+    val openHeader = rememberOpenHeaderHeight(gridState, "scroll-away")
+    var headerPx by openHeader::px
     // Flips only when the grid crosses its top, not on every scroll frame.
     val collapsed by remember(gridState) { derivedStateOf { gridState.scrolledFromTop() } }
     Box(modifier.clipToBounds()) {
@@ -760,7 +765,7 @@ enum class AtlasHeadline {
  * - under it the headline block: the title in Funnel Display 700 at 52 sp
  *   ([AtlasHeadline.Page]) or 32 sp ([AtlasHeadline.Sub]) in ink, an
  *   optional [secondary] (the year or a count) on the same baseline in
- *   Funnel Display 500, 22 sp, ink-secondary, the one-line [subtitle] count,
+ *   Funnel Display 500, 22 sp, ink-secondary, the [subtitle] count in full,
  *   the [orderLine], then a 1 dp `rule` that closes the block.
  *
  * While the grid under an [AtlasScrollAwayHeader] is scrolled away from its
@@ -1069,13 +1074,13 @@ private fun AtlasHeadlineBlock(
                 }
             }
         }
+        // #1779: never cut. A count is one line at the normal text size and takes the
+        // lines it needs at a large one, or when an album adds a note to it.
         if (!subtitle.isNullOrBlank()) Text(
             subtitle,
             modifier = Modifier.testTag("atlas-header-subtitle"),
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }

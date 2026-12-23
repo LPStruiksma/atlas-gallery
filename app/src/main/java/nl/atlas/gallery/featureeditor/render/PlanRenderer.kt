@@ -10,11 +10,16 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.os.SystemClock
 import android.os.Trace
+import android.util.Log
 import nl.atlas.gallery.featureeditor.engine.EditOperation
 import nl.atlas.gallery.featureeditor.engine.Matrix3
 import nl.atlas.gallery.featureeditor.engine.NormRect
+import nl.atlas.gallery.featureeditor.engine.OverlayKind
+import nl.atlas.gallery.featureeditor.engine.OverlayLayer
 import nl.atlas.gallery.featureeditor.engine.RenderPlan
 import nl.atlas.gallery.featureeditor.engine.RenderStage
+import nl.atlas.gallery.featureeditor.overlay.DecorationCodec
+import nl.atlas.gallery.featureeditor.overlay.DecorationRasterizer
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sqrt
@@ -262,13 +267,22 @@ class PlanRenderer(
         ((r.bottom * h).toFloat() - region.originY) * region.scale,
     )
 
-    /** Draws decoration layers in z-order through the segment's source-to-output matrix. */
+    /**
+     * Draws decoration layers in z-order through the segment's source-to-output matrix. A layer
+     * the assets place themselves ([EditorAssets.overlay]) is drawn as that raster; every other
+     * run of layers goes through EDIT-9's [DecorationRasterizer] in one isolated pass, so a
+     * stroke eraser removes earlier decorations of that run and never the photo.
+     */
     private fun drawOverlays(canvas: Canvas, overlays: RenderStage.Overlays, program: SegmentProgram, tile: IntRect, strict: Boolean) {
+        val run = mutableListOf<OverlayLayer>()
+        fun flush() {
+            if (run.isNotEmpty()) drawDecorations(canvas, run.toList(), overlays.sourceToOutput, program, tile, strict)
+            run.clear()
+        }
         for (layer in overlays.layers) {
-            // Strict (export) refuses any layer it cannot draw, hashed or not: a text, stroke or
-            // shape layer with no rasteriser would otherwise be dropped from a "successful" save.
             val placed = assets.overlay(layer, program.sourceWidth, program.sourceHeight)
-                ?: if (strict) throw MissingAssetException("${layer.kind.key} overlay") else continue
+            if (placed == null) { run += layer; continue }
+            flush()
             val m = Matrix3.translate(-tile.left.toDouble(), -tile.top.toDouble()) * overlays.sourceToOutput * placed.rasterToSource
             canvas.save()
             canvas.concat(Matrix().apply { setValues(m.values().map { it.toFloat() }.toFloatArray()) })
@@ -276,6 +290,53 @@ class PlanRenderer(
             canvas.drawBitmap(placed.bitmap, 0f, 0f, overlayPaint)
             canvas.restore()
         }
+        flush()
+    }
+
+    /**
+     * EDIT-16 (#917): text, ink, shape, emoji and sticker layers in the preview and the saved
+     * photo. Strict (export) refuses a layer it cannot draw (undecodable, or sticker pixels missing
+     * from the content store) with [MissingAssetException] carrying the original cause; the
+     * preview leaves that layer out and logs why.
+     */
+    private fun drawDecorations(
+        canvas: Canvas, layers: List<OverlayLayer>, sourceToOutput: Matrix3, program: SegmentProgram,
+        tile: IntRect, strict: Boolean,
+    ) {
+        val drawable = if (strict) layers else layers.filter { layer ->
+            val decoded = runCatching { DecorationCodec.decode(layer) }
+            decoded.exceptionOrNull()?.let {
+                Log.w(OVERLAY_LOG_TAG, "preview leaves out undecodable ${layer.kind.key} layer ${layer.layerId}", it)
+                return@filter false
+            }
+            if (layer.kind == OverlayKind.STICKER && layer.contentHash?.let(assets::bitmap) == null) {
+                Log.w(OVERLAY_LOG_TAG, "preview leaves out sticker layer ${layer.layerId}: pixels ${layer.contentHash} not in the content store")
+                return@filter false
+            }
+            true
+        }
+        if (drawable.isEmpty()) return
+        val saved = canvas.save()
+        try {
+            canvas.translate(-tile.left.toFloat(), -tile.top.toFloat())
+            DecorationRasterizer.draw(
+                canvas, RenderStage.Overlays(drawable, sourceToOutput),
+                program.sourceWidth, program.sourceHeight, program.outputWidth, program.outputHeight,
+            ) { hash -> assets.bitmap(hash) }
+        } catch (failure: IllegalArgumentException) {
+            refuseOrLog(drawable, failure, strict)
+        } catch (failure: IllegalStateException) {
+            if (failure is MissingAssetException) throw failure
+            refuseOrLog(drawable, failure, strict)
+        } finally {
+            canvas.restoreToCount(saved)
+        }
+    }
+
+    private fun refuseOrLog(layers: List<OverlayLayer>, cause: Throwable, strict: Boolean) {
+        val kinds = layers.joinToString("+") { it.kind.key } + " overlay"
+        if (strict) throw MissingAssetException(kinds).apply { initCause(cause) }
+        Log.w(OVERLAY_LOG_TAG, "preview leaves out $kinds layers ${layers.joinToString { it.layerId }}", cause)
     }
 
     /** Texels per source pixel the output needs: the geometry's area scale, at most 1. */
@@ -290,6 +351,8 @@ class PlanRenderer(
         backend.close()
     }
 }
+
+private const val OVERLAY_LOG_TAG = "AtlasOverlays"
 
 /** An asset the recipe needs (a hashed LUT, patch or mask, or an overlay rasteriser) is unavailable; exports refuse rather than guess. */
 class MissingAssetException(kind: String) : IllegalStateException("Missing $kind asset for this edit")

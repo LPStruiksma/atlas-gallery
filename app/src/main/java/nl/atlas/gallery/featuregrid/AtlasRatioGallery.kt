@@ -1,6 +1,9 @@
 package nl.atlas.gallery.featuregrid
 
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
+import nl.atlas.gallery.featuredesign.LocalAtlasResultClearance
+import nl.atlas.gallery.featuredesign.aboveResultCards
+import nl.atlas.gallery.featuredesign.atOwnEnd
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +39,7 @@ import nl.atlas.gallery.SharedPhotoOrigins
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import kotlin.math.pow
 import kotlinx.coroutines.Job
@@ -85,6 +89,7 @@ import nl.atlas.gallery.featureorganization.DragSelectRange
 import nl.atlas.gallery.featureorganization.SelectionCheckCircle
 import kotlin.coroutines.coroutineContext
 import nl.atlas.gallery.featuredesign.AtlasMotion
+import nl.atlas.gallery.featuredesign.scrolledFromTop
 
 /**
  * Original-proportion preview, deliberately independent of Lane M's unmerged record API.
@@ -110,6 +115,7 @@ fun AtlasRatioGallery(
     onOpen: (MediaRecord) -> Unit,
     modifier: Modifier = Modifier,
     state: LazyListState = rememberLazyListState(),
+    relativeDayRevision: Int = 0,
     onLayoutReady: (RatioLayout) -> Unit = {},
     /** The host publication epoch, including grant changes on a reused list. */
     catalogueEpoch: Long = 0L,
@@ -133,7 +139,9 @@ fun AtlasRatioGallery(
     /** Capture time for day headings and the sphere's month; null for undated sorts. */
     dateMillisOf: ((MediaRecord) -> Long)? = null,
     /** Tests and screenshots: keep the fast-scroll handle shown and grabbable. */
-    fastScrollAlwaysShown: Boolean = false
+    fastScrollAlwaysShown: Boolean = false,
+    /** VIEW-R2 (#2241): as on the timeline; the rows open on the photos that were on screen. */
+    keepPlaceFor: Any? = null
 ) {
     val dayMode = dayStop != null && dayStop.isDayStop()
     val dayStopChangeCurrent by rememberUpdatedState(onDayStopChange)
@@ -149,6 +157,38 @@ fun AtlasRatioGallery(
     val currentAspect by rememberUpdatedState(aspectRatioOf)
     val currentLayoutReady by rememberUpdatedState(onLayoutReady)
     val compactCurrent by rememberUpdatedState(onCompactGridRequested)
+    // VIEW-R2 (#2241): the rows leave the screen while a photo is open (and on a
+    // republish, which mounts them anew); keep the photos, not a row number.
+    val leftPlace = remember { arrayOfNulls<GridPlace>(1) }
+    val shownRows = remember { arrayOfNulls<Pair<RatioLayout, List<MediaRecord>>>(1) }
+    val dayStopCurrent by rememberUpdatedState(dayStop)
+    val keepPlaceCurrent by rememberUpdatedState(keepPlaceFor)
+    DisposableEffect(state) {
+        leftPlace[0] = GridPlaces.take(state, keepPlaceFor, dayStop,
+            state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset)
+        onDispose {
+            val shown = shownRows[0]
+            val scope = keepPlaceCurrent
+            GridPlaces.leave(state, when {
+                scope == null || !state.scrolledFromTop() -> null
+                // Left again before the changed library was laid out: still the same place.
+                leftPlace[0] != null -> leftPlace[0]
+                shown == null || shown.first.rows.size != state.layoutInfo.totalItemsCount -> null
+                else -> {
+                    val (rows, photos) = shown
+                    val marks = state.layoutInfo.visibleItemsInfo.flatMap { visible ->
+                        val row = rows.rows[visible.index]
+                        (0 until row.mediaCount).mapNotNull { inRow ->
+                            photos.getOrNull(row.firstMediaIndex + inRow)
+                                ?.let { PlaceMark(it.uri, visible.offset + row.headerPx) }
+                        }
+                    }
+                    GridPlace(scope, dayStopCurrent, state.firstVisibleItemIndex,
+                        state.firstVisibleItemScrollOffset, marks, photos)
+                }
+            })
+        }
+    }
     var pinchZoom by remember { mutableFloatStateOf(1f) }
     var pinchFocus by remember { mutableStateOf(Offset.Zero) }
     // Layer only while pinching or springing back; set at start and end only.
@@ -171,8 +211,10 @@ fun AtlasRatioGallery(
     // #1681: one detector above the plan-ready branch and the keyed rows, so a
     // catalogue republish mid-pinch neither restarts nor removes it.
     val pinch = rememberGalleryPinchLadder()
+    val dragSelect = rememberDragSelectHold(items, enabled = onSelectionChange != null)
     BoxWithConstraints(modifier.fillMaxSize()
-        .then(if (onCompactGridRequested == null) Modifier else Modifier.galleryPinchLadder(pinch))) {
+        .then(if (onCompactGridRequested == null) Modifier else Modifier.galleryPinchLadder(pinch))
+        .dragSelectHold(dragSelect, pinchScope)) {
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.roundToPx() }
         val heightPx = with(density) { maxHeight.roundToPx() }
@@ -215,7 +257,15 @@ fun AtlasRatioGallery(
         // #1912: every day stop's plan for this catalogue, viewport and learned
         // ratios, so a pinch draws the stop it enters from a real plan and the
         // commit shows that same plan without re-planning.
-        val dayPlans = remember(catalogEpoch, widthPx, density.density, headerPx, learnedGeneration) {
+        // HABIT-1 (review on #1825): day rows group photos by local day in the
+        // zone they were planned in. A time-zone change (the host's day pulse
+        // ticks on ACTION_TIMEZONE_CHANGED) drops every cached day plan and
+        // re-plans the shown one, so a day the new zone splits never keeps the
+        // old grouping under a refreshed heading.
+        // Keyed on the zone itself, never on the stop, so moving between stops
+        // keeps the cache exactly as before (a pinch reuses its planned stops).
+        val planZone = remember(relativeDayRevision) { java.time.ZoneId.systemDefault() }
+        val dayPlans = remember(catalogEpoch, widthPx, density.density, headerPx, learnedGeneration, planZone) {
             mutableStateMapOf<GalleryZoomStop, RatioLayout>()
         }
         LaunchedEffect(catalogEpoch) {
@@ -224,7 +274,7 @@ fun AtlasRatioGallery(
             relearnWhenIdle(snapshotFlow { learned.size },
                 snapshotFlow { dayCross == null && dayCommit == null }) { learnedGeneration = it }
         }
-        LaunchedEffect(catalogEpoch, planInputs, learnedGeneration) {
+        LaunchedEffect(catalogEpoch, planInputs, learnedGeneration, planZone) {
             // #1912: a day stop a pinch already planned (and committed) is reused as is.
             val cached = dayOptions?.let { o -> dayPlans[o.stop]?.takeIf { it.options == o.asRatioOptions() } }
             if (cached != null) {
@@ -245,10 +295,18 @@ fun AtlasRatioGallery(
             val capturedAspect = currentAspect
             val capturedDate = if (dayOptions?.dayHeaderPx?.let { it > 0 } == true) dateOfCurrent else null
             val learnedNow = if (learnedGeneration == 0) emptyMap() else learned.toMap()
+            // Also on the list the rows left: the shapes learned from decoded previews went with
+            // them, so the same row number can hold other photos.
+            val leftMarks = if (plan == null) leftPlace[0]?.marks else null
+            var leftAnchor: PlaceAnchor? = null
             val parentContext = coroutineContext
             val computed = withContext(Dispatchers.Default) {
+                if (leftMarks != null) leftAnchor = placeAnchorOrNull(leftMarks, items.size,
+                    { items[it].uriHashCodeWithoutAllocation() }, { items[it].uri }) {
+                    parentContext.ensureActive()
+                }
                 if (dayOptions != null) {
-                    val zone = java.time.ZoneId.systemDefault()
+                    val zone = planZone
                     val projection = ArrayList<DayMedia>(items.size)
                     items.forEachIndexed { index, media ->
                         if ((index and 511) == 0) parentContext.ensureActive()
@@ -272,6 +330,8 @@ fun AtlasRatioGallery(
             stopAnchor[0] = null
             // A re-plan may move rows; keep the photo at the top of the screen
             // where it was instead of jumping (first plan: host restores focus).
+            // VIEW-R2 (#2241): after a photo the rows mount again; when the library
+            // changed meanwhile, their raw row number shows other photos.
             val anchor = if (previous == null) null else {
                 val firstRow = previous.rows.getOrNull(state.firstVisibleItemIndex)
                 firstRow?.let { it.firstMediaIndex to state.firstVisibleItemScrollOffset }
@@ -289,9 +349,19 @@ fun AtlasRatioGallery(
                 state.requestScrollToItem(target.firstRowIndex, target.firstRowScrollOffsetPx)
             } else if (anchor != null && anchor.first < computed.mediaCount) {
                 state.requestScrollToItem(computed.rowIndexOf(anchor.first), anchor.second)
+            } else if (leftPlace[0]?.stillAt(state.firstVisibleItemIndex,
+                    state.firstVisibleItemScrollOffset) == true) leftAnchor?.let { place ->
+                val target = computed.placeMedia(place.mediaIndex, place.topPx)
+                state.requestScrollToItem(target.firstRowIndex, target.firstRowScrollOffsetPx)
             }
         }
         val ready = plan
+        SideEffect {
+            if (ready != null) {
+                shownRows[0] = ready to items
+                if (items.isNotEmpty()) leftPlace[0] = null
+            }
+        }
         // #1912: while idle, plan the other day stops a pinch from here can enter
         // (Default dispatcher, after the shown stop has settled; a pinch that
         // starts first simply finds no layer yet and shows the live rows alone).
@@ -313,7 +383,7 @@ fun AtlasRatioGallery(
                 for (stop in wanted) {
                     val options = dayLayoutOptions(stop, widthPx, heightPx, density.density, headerPx)
                     val built = withContext(Dispatchers.Default) {
-                        planDayRows(dayProjection(items, capturedAspect, learnedNow, capturedDate) {
+                        planDayRows(dayProjection(items, capturedAspect, learnedNow, capturedDate, planZone) {
                             parentContext.ensureActive()
                         }, options) { parentContext.ensureActive() }
                     }
@@ -328,6 +398,11 @@ fun AtlasRatioGallery(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("Arranging original proportions…", style = MaterialTheme.typography.bodyMedium)
             }
+        } else if (ready.rows.isEmpty() && leftPlace[0] != null) {
+            // Async sorting briefly supplies an empty list. A mounted empty list resets the
+            // position to the top: right for an album or a search that opens on these rows,
+            // wrong for the photos that are about to come back.
+            Box(Modifier.fillMaxSize())
         } else {
             // Observe only the active rows while pinching. The host checks the
             // request's permission epoch before entering the square timeline.
@@ -615,36 +690,37 @@ fun AtlasRatioGallery(
                         }
                     }
                 }
+            // Samsung long-press drag selection, as on the square grid.
+            // #2250: timed above the keyed rows too, so a new list never drops it.
+            dragSelect.Bind(if (onSelectionChange == null) null else DragSelectGrid(
+                layout = ready,
+                items = items,
+                hitSlot = { x, y -> state.ratioHitMedia(ready, x, y) },
+                mediaAt = { it },
+                visibleTop = { 0f },
+                scrollBy = { state.scrollBy(it) },
+                onStart = start@{ mediaIndex ->
+                    val sink = selectionChangeCurrent ?: return@start false
+                    val range = DragSelectRange.start(mediaIndex,
+                        selectionCurrent.orEmpty()) { items.getOrNull(it)?.uri }
+                        ?: return@start false
+                    dragHolder[0] = range
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    sink(range.selection)
+                    true
+                },
+                onExtend = { mediaIndex ->
+                    val range = dragHolder[0]
+                    if (range != null) selectionChangeCurrent?.invoke(range.extendTo(mediaIndex))
+                },
+                onEnd = { dragHolder[0] = null }
+            ))
             // Layout and grant changes remount positional remembered cells;
             // never serialize a raw MediaStore URI as a lazy saveable key.
             key(catalogEpoch, options, ready) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize().then(zoomOutModifier)
-                    // Samsung long-press drag selection, as on the square grid.
-                    .dragSelectGesture(
-                        enabled = onSelectionChange != null,
-                        key = ready,
-                        frameScope = pinchScope,
-                        hitSlot = { x, y -> state.ratioHitMedia(ready, x, y) },
-                        visibleTop = { 0f },
-                        scrollBy = { state.scrollBy(it) },
-                        isMediaSlot = { it in items.indices },
-                        onStart = start@{ mediaIndex ->
-                            val sink = selectionChangeCurrent ?: return@start false
-                            val range = DragSelectRange.start(mediaIndex,
-                                selectionCurrent.orEmpty()) { items.getOrNull(it)?.uri }
-                                ?: return@start false
-                            dragHolder[0] = range
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            sink(range.selection)
-                            true
-                        },
-                        onExtend = { mediaIndex ->
-                            val range = dragHolder[0]
-                            if (range != null) selectionChangeCurrent?.invoke(range.extendTo(mediaIndex))
-                        },
-                        onEnd = { dragHolder[0] = null }
-                    )
+                    .dragSelectPress(dragSelect)
                     .testTag("atlas-ratio-gallery")
                     .zoomEntryLayer(entryZoom) { options.targetRowHeightPx.toFloat() }
                     // Draw-phase reads only; pointer input above stays unscaled.
@@ -672,7 +748,7 @@ fun AtlasRatioGallery(
                     }),
                 state = state,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    bottom = LocalAtlasBottomChrome.current),
+                    bottom = LocalAtlasBottomChrome.current).aboveResultCards(),
                 verticalArrangement = Arrangement.spacedBy(gapDp)
             ) {
                 itemsIndexed(ready.rows, key = { index, _ -> gridLazySaveablePositionKey(index) }) { rowIndex, row ->
@@ -681,6 +757,7 @@ fun AtlasRatioGallery(
                         val first = items[row.firstMediaIndex]
                         DayHeading(
                             millis = dateOfCurrent?.invoke(first) ?: 0L,
+                            relativeDayRevision = relativeDayRevision,
                             heightDp = with(density) { row.headerPx.toDp() },
                             selecting = selectedMediaUris != null && onSelectionChange != null,
                             daySelected = selectedMediaUris != null && run {
@@ -766,7 +843,7 @@ fun AtlasRatioGallery(
                                     onImageSize = if (!needsRatio) null else { w, h ->
                                         learnedRatioOrNull(w, h)?.let { learned[mediaUri] = it }
                                     }, gridTile = true, mediaUri = mediaUri)
-                                if (media.isVideo) Text("▶", Modifier.align(Alignment.BottomEnd).padding(6.dp))
+                                if (media.isVideo) VideoTileMark(Modifier.align(Alignment.BottomEnd))
                                 val context = LocalContext.current
                                 val animated by androidx.compose.runtime.produceState(false, mediaUri) {
                                     value = isAnimatedMedia(context, media)
@@ -885,17 +962,17 @@ internal const val DAY_HEADING_PADDING_DP = 18f
 @Composable
 private fun DayHeading(
     millis: Long,
+    relativeDayRevision: Int,
     heightDp: androidx.compose.ui.unit.Dp,
     selecting: Boolean,
     daySelected: Boolean,
     onToggleDay: () -> Unit
 ) {
     val locale = java.util.Locale.getDefault()
-    val label = remember(millis, locale) {
-        val zone = java.time.ZoneId.systemDefault()
-        epochDayOrNull(millis, zone)?.let {
-            dayHeadingLabel(it, java.time.LocalDate.now(zone), locale)
-        }.orEmpty()
+    val zone = java.time.ZoneId.systemDefault()
+    val today = java.time.LocalDate.now(zone)
+    val label = remember(millis, locale, zone, today, relativeDayRevision) {
+        epochDayOrNull(millis, zone)?.let { dayHeadingLabel(it, today, locale) }.orEmpty()
     }
     Row(
         Modifier.fillMaxWidth().height(heightDp)
@@ -931,9 +1008,10 @@ private fun DayRowsFastScroll(
     alwaysShown: Boolean
 ) {
     val rowCount = layout.rows.size
-    val current by remember(layout) {
+    val clearance = LocalAtlasResultClearance.current
+    val current by remember(layout, clearance) {
         derivedStateOf {
-            dayRowsThumbFraction(state.firstVisibleItemIndex, rowCount, !state.canScrollForward)
+            dayRowsThumbFraction(state.firstVisibleItemIndex, rowCount, state.atOwnEnd(clearance))
         }
     }
     val scrolling by remember { derivedStateOf { state.isScrollInProgress } }
@@ -1011,9 +1089,9 @@ internal fun dayProjection(
     aspectOf: (MediaRecord) -> Float?,
     learned: Map<String, Float>,
     dateOf: ((MediaRecord) -> Long)?,
+    zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
     checkpoint: () -> Unit
 ): List<DayMedia> {
-    val zone = java.time.ZoneId.systemDefault()
     val out = ArrayList<DayMedia>(items.size)
     items.forEachIndexed { index, media ->
         if ((index and 511) == 0) checkpoint()

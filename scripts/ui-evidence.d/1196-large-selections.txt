@@ -1,0 +1,17 @@
+# #1196 LIMIT-1 large selections (LargeSelectionTrashJourneyTest,
+# LargeSelectionRoundsJourneyTest, LargeSelectionFavouriteCopyMoveJourneyTest,
+# LargeSelectionLight/Dark200StatesTest): invented flat squares only.
+limit1-over-old-limit
+limit1-trash-consent
+limit1-trash-done
+limit1-share-over-limit
+limit1-second-round-consent
+limit1-round-cancelled
+limit1-copy-stopped-dark
+limit1-move-done-dark
+limit1-progress-light
+limit1-provider-failure-light
+limit1-retry-light
+limit1-progress-dark200
+limit1-provider-failure-dark200
+limit1-retry-dark200

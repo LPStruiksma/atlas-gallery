@@ -1,6 +1,7 @@
 package nl.atlas.gallery.featuresearch.scene
 
 import android.content.Context
+import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -15,8 +16,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -32,6 +36,39 @@ import nl.atlas.gallery.featurevisual.nls.tokenizer.TokenizerSetupState
 import nl.atlas.gallery.featurevisual.search.VisualVectorSource
 
 /**
+ * FIND-1A (#2098): the app's one language file and one set of feedback notes, shared by the
+ * Search tab and every person's page. The notes are kept in memory once read, so a second
+ * ledger over the same file would still show, and write back, notes the user cleared or
+ * turned off on the other screen. A download is the app's too: leaving the page that
+ * started it does not stop it.
+ */
+class SceneSearchDevice internal constructor(
+    internal val tokenizer: GemmaTokenizerSetup,
+    internal val ledger: SceneFeedbackLedger,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+) {
+    private var download: Deferred<TokenizerSetupState>? = null
+
+    /** Starts the download, or joins the one that is running. Cancelling the caller leaves it running. */
+    internal suspend fun setUpLanguageFile(): TokenizerSetupState = synchronized(this) {
+        download?.takeIf { it.isActive } ?: scope.async { tokenizer.setUp() }.also { download = it }
+    }.await()
+
+    internal fun cancelLanguageFile() = synchronized(this) { download?.cancel() }
+
+    companion object {
+        private var shared: Pair<Context, SceneSearchDevice>? = null
+
+        /** Building it checks the language file's bytes, once per app. */
+        fun of(context: Context): SceneSearchDevice = synchronized(this) {
+            val app = context.applicationContext
+            shared?.takeIf { it.first === app }?.second ?: SceneSearchDevice(GemmaTokenizerSetup(app),
+                SceneFeedbackLedger(AndroidPrivateSceneFeedbackPersistence(app))).also { shared = app to it }
+        }
+    }
+}
+
+/**
  * NLS-3C (#248): everything the Search tab needs for scene search, kept out of
  * MainActivity's AtlasApp (at the JVM 64 KB method limit). The host owns the
  * session, the explicit language-file download, "Not now" and the opt-in
@@ -41,9 +78,13 @@ import nl.atlas.gallery.featurevisual.search.VisualVectorSource
 class SceneSearchHost internal constructor(
     private val scope: CoroutineScope,
     val session: SceneSearchSession,
-    private val tokenizer: GemmaTokenizerSetup,
-    private val ledger: SceneFeedbackLedger
+    private val device: SceneSearchDevice
 ) {
+    internal constructor(scope: CoroutineScope, session: SceneSearchSession,
+                         tokenizer: GemmaTokenizerSetup, ledger: SceneFeedbackLedger) :
+        this(scope, session, SceneSearchDevice(tokenizer, ledger, scope))
+
+    private val ledger get() = device.ledger
     var declined by mutableStateOf(false)
         private set
     var feedback by mutableStateOf<SceneFeedbackUi>(SceneFeedbackUi.Closed)
@@ -51,6 +92,9 @@ class SceneSearchHost internal constructor(
     private var search: Job? = null
     private var download: Job? = null
     private var last: Request? = null
+
+    /** The words of the search that was asked for last, from the Search key until [clear]. */
+    val requested: String? get() = last?.text
 
     private class Request(
         val text: String, val facets: LocalSearchFacets, val media: List<MediaRecord>,
@@ -98,12 +142,14 @@ class SceneSearchHost internal constructor(
         declined = false
         if (download?.isActive == true) return
         download = scope.launch {
-            val outcome = tokenizer.setUp()
-            if (outcome == TokenizerSetupState.Ready) retry()
+            if (device.setUpLanguageFile() == TokenizerSetupState.Ready) retry()
         }
     }
 
-    fun cancelDownload() { download?.cancel() }
+    fun cancelDownload() {
+        device.cancelLanguageFile()
+        download?.cancel()
+    }
 
     fun notNow() { declined = true }
 
@@ -177,8 +223,13 @@ class SceneSearchHost internal constructor(
 
     fun closeFeedback() { feedback = SceneFeedbackUi.Closed }
 
-    val languageFileState get() = tokenizer.state
+    val languageFileState get() = device.tokenizer.state
 }
+
+/** An instrumented test puts a made-up index and text model around the app's port; app code never sets it. */
+@VisibleForTesting
+@Volatile
+internal var sceneSearchPortForTest: ((SceneSearchPort) -> SceneSearchPort)? = null
 
 @Composable
 fun rememberSceneSearchHost(
@@ -189,11 +240,9 @@ fun rememberSceneSearchHost(
     val scope = rememberCoroutineScope()
     val app = context.applicationContext
     val host = remember(faces) {
-        val tokenizer = GemmaTokenizerSetup(app)
-        SceneSearchHost(scope,
-            SceneSearchSession(AppSceneSearchPort(app, faces, tokenizer, visualSource)),
-            tokenizer,
-            SceneFeedbackLedger(AndroidPrivateSceneFeedbackPersistence(app)))
+        val device = SceneSearchDevice.of(app)
+        val port = AppSceneSearchPort(app, faces, device.tokenizer, visualSource)
+        SceneSearchHost(scope, SceneSearchSession(sceneSearchPortForTest?.invoke(port) ?: port), device)
     }
     DisposableEffect(host) { onDispose { host.clear() } }
     return host
@@ -216,6 +265,11 @@ fun SceneSearchHost.Panel(
     // A grant change drops results at once (same rule as Find similar).
     LaunchedEffect(granted, epoch) { withContext(Dispatchers.IO) { session.revalidate() } }
     val host = this
+    // The language file can arrive through another page, or one the user left meanwhile.
+    val waitsForFile = (state as? SceneSearchState.Unavailable)?.problem == SceneSearchProblem.NEEDS_LANGUAGE_FILE
+    LaunchedEffect(host, waitsForFile, file == TokenizerSetupState.Ready) {
+        if (waitsForFile && file == TokenizerSetupState.Ready) host.retry()
+    }
     Column(modifier) {
         if (feedback !is SceneFeedbackUi.Marking) SceneSearchPanel(state,
             SceneLanguageFile(file, GemmaTokenizerSetup.MODEL_SIZE_BYTES),
@@ -260,7 +314,8 @@ fun SceneSearchEffects(
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0] ?: Locale.ROOT
     val text = facets.text.trim()
     LaunchedEffect(host, text, active) {
-        val shown = host.session.state.value.queryOrNull
+        // Also a search that was asked for and shows nothing yet.
+        val shown = host.session.state.value.queryOrNull ?: host.requested
         if (!active || (shown != null && shown != text)) host.clear()
     }
     LaunchedEffect(host, submits, active, facets.copy(text = ""), epoch,

@@ -45,6 +45,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.S24DisplayRule
 import nl.atlas.gallery.benchmark.BenchmarkReport
+import nl.atlas.gallery.featuremedia.MicroThumbnails
 import nl.atlas.gallery.saveUiEvidence
 import nl.atlas.gallery.testkit.advanceVirtualTime
 import nl.atlas.gallery.testkit.awaitScreenStill
@@ -54,6 +55,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -76,6 +78,18 @@ class PinchCrossFlowEvidenceTest {
     private val compose = createAndroidComposeRule<ComponentActivity>()
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(compose)
+
+    /**
+     * #2144: the handover frames assume the micro-thumbnail tier is on, as it
+     * is with full media access. That tier is process-wide state, and a test
+     * that ran earlier in the same shard process may have switched it off
+     * (PerfGrid3FlingRecompositionAndroidTest's cleanup does): the light run
+     * then logged `micro=false ... no_room=86` and a 57.1 handover diff.
+     * Set it here so the result never depends on shard order.
+     */
+    @Before fun microThumbnailsOn() {
+        MicroThumbnails.applyGrant(images = true, videos = true, selected = false)
+    }
 
     private val tile = SemanticsMatcher("timeline photo tile") {
         it.config.getOrElseNullable(SemanticsProperties.TestTag) { null }
@@ -772,6 +786,11 @@ class PinchCrossFlowLandscapeEvidenceTest {
     private val compose = createAndroidComposeRule<ComponentActivity>()
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule(landscape = true)).around(compose)
+
+    /** Same as [PinchCrossFlowEvidenceTest.microThumbnailsOn] (#2144). */
+    @Before fun microThumbnailsOn() {
+        MicroThumbnails.applyGrant(images = true, videos = true, selected = false)
+    }
 
     @Test fun landscapePinch() {
         InstrumentationRegistry.getInstrumentation().targetContext
