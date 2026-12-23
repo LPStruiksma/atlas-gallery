@@ -70,7 +70,6 @@ fun HiddenMediaScreen(
     onUnhide: (List<MediaRecord>, onDone: (Boolean) -> Unit) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
-    tileRenderer: (@Composable (MediaRecord, Modifier) -> Unit)? = null,
     /**
      * SORT-1R (#177): opens a photo in the viewer on the list as the grid shows it. The screen
      * can only be sorted when the host passes this: [onOpen] opens the host's own list, and the
@@ -78,7 +77,8 @@ fun HiddenMediaScreen(
      */
     onOpenIn: ((List<MediaRecord>, MediaRecord) -> Unit)? = null,
     /** The host's, so the place outlives the viewer ([rememberHiddenGrid]). Never one that is saved. */
-    gridState: LazyStaggeredGridState = remember { LazyStaggeredGridState() }
+    gridState: LazyStaggeredGridState = remember { LazyStaggeredGridState() },
+    tileRenderer: (@Composable (MediaRecord, Modifier) -> Unit)? = null
 ) {
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     var submitting by remember { mutableStateOf(false) }
