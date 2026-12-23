@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="2340" viewBox="0 0 1080 2340" role="img" aria-labelledby="title description"><title id="title">P14-PARTIAL-GRANT proposed Places UI</title><desc id="description">Synthetic scenic fixtures only, not Android proof</desc>
+<rect x="0" y="0" width="1080" height="2340" rx="0" fill="#FFFFFF"/>
+<rect x="0" y="0" width="1080" height="85" rx="0" fill="#F2F3F8"/>
+<text x="60" y="61" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="33">09:41</text>
+<text x="810" y="61" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="32">●  ▰  ▰</text>
+<text x="55" y="210" fill="#2639C9" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="84">‹</text>
+<text x="170" y="210" fill="#2639C9" font-family="Funnel Sans, Arial, sans-serif" font-weight="700" font-size="83">Places</text>
+<text x="70" y="298" fill="#5A5F7A" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="27">PROPOSED • PRE-BUILD • SYNTHETIC FIXTURES</text>
+<rect x="70" y="365" width="845" height="94" rx="47" fill="#F2F3F8"/>
+<text x="102" y="425" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="39">Showing 4 eligible fixture photos</text>
+<rect x="70" y="505" width="940" height="303" rx="27" fill="#F2F3F8"/>
+<text x="104" y="581" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="42">Sample Cove (fixture)</text>
+<text x="104" y="648" fill="#5A5F7A" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="32">3 currently accessible photos</text>
+<rect x="104" y="669" width="205" height="110" rx="14" fill="#D2DBCA"/>
+<path d="M104 759.2 L177.8 702 L231.1 738.3 L263.9 718.5 L309 752.6 V779 H104Z" fill="#6EA6B1"/>
+<circle cx="263.9" cy="695.4" r="7.700000000000001" fill="#FAE9C0"/>
+<rect x="323" y="669" width="260" height="110" rx="14" fill="#E5C8A3"/>
+<path d="M323 759.2 L416.6 702 L484.2 738.3 L525.8 718.5 L583 752.6 V779 H323Z" fill="#C5A486"/>
+<circle cx="525.8" cy="695.4" r="7.700000000000001" fill="#FAE9C0"/>
+<rect x="597" y="669" width="165" height="110" rx="14" fill="#C1CFD5"/>
+<path d="M597 759.2 L656.4 702 L699.3 738.3 L725.7 718.5 L762 752.6 V779 H597Z" fill="#8BA6A1"/>
+<circle cx="725.7" cy="695.4" r="7.700000000000001" fill="#FAE9C0"/>
+<text x="932" y="581" fill="#2639C9" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="60">›</text>
+<rect x="70" y="852" width="940" height="303" rx="27" fill="#F2F3F8"/>
+<text x="104" y="928" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="42">Demo Ridge (fixture)</text>
+<text x="104" y="995" fill="#5A5F7A" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="32">1 currently accessible photo</text>
+<rect x="104" y="1016" width="205" height="110" rx="14" fill="#D2DBCA"/>
+<path d="M104 1106.2 L177.8 1049 L231.1 1085.3 L263.9 1065.5 L309 1099.6 V1126 H104Z" fill="#6EA6B1"/>
+<circle cx="263.9" cy="1042.4" r="7.700000000000001" fill="#FAE9C0"/>
+<text x="932" y="928" fill="#2639C9" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="60">›</text>
+<text x="80" y="1410" fill="#5A5F7A" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="34">Count only distinct IDs within the current grant.</text>
+<rect x="118" y="2110" width="844" height="150" rx="75" fill="#2639C9"/>
+<rect x="423" y="2127" width="351" height="116" rx="58" fill="#FFFFFF"/>
+<text x="180" y="2206" fill="#FFFFFF" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="45">Pictures</text>
+<text x="460" y="2206" fill="#2639C9" font-family="Funnel Sans, Arial, sans-serif" font-weight="700" font-size="43">Collections</text>
+<circle cx="880" cy="2185" r="56" fill="#FFFFFF"/>
+<text x="859" y="2205" fill="#2639C9" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="54">⌕</text>
+<rect x="365" y="2316" width="350" height="10" rx="5" fill="#5A5F7A"/>
+<text x="67" y="2025" fill="#5A5F7A" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="27">State partial • 1080×2340px</text>
+</svg>

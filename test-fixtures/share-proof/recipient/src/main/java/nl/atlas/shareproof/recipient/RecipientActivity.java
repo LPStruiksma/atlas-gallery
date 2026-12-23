@@ -46,7 +46,8 @@ public final class RecipientActivity extends Activity {
     private final Set<String> seen = new HashSet<>();
     private String nonce, invocation, phase;
     private Uri retained;
-    private boolean awaiting, ownerFinished, revokeCase, revoked, cancelCase, canceled;
+    private boolean awaiting, ownerFinished, revokeCase, revoked, cancelCase, canceled, rebootCase;
+    private String probeError;
     private int ownerTask;
     private static HolderActivity holder;
     private BroadcastReceiver receiver;
@@ -60,12 +61,14 @@ public final class RecipientActivity extends Activity {
                 || !command.getExtras().keySet().equals(new java.util.HashSet<>(java.util.Arrays.asList("caseNonce", "invocationId", "phase")))
                 || command.getData() != null || command.getClipData() != null
                 || (command.getFlags() & GRANT_FLAGS) != 0 || awaiting) return false;
-        if (initial ? !("grant".equals(p) || "send".equals(p) || "revoke-grant".equals(p) || "stage-uncommitted".equals(p) || "cold-ungranted".equals(p) || "product-grant".equals(p) || "product-revoke-grant".equals(p)) : !n.equals(nonce)
+        if (initial ? !("grant".equals(p) || "send".equals(p) || "revoke-grant".equals(p) || "stage-uncommitted".equals(p) || "cold-ungranted".equals(p) || "product-grant".equals(p) || "product-revoke-grant".equals(p)
+                || "product-stage-uncommitted".equals(p) || "product-reboot-grant".equals(p) || "product-reboot-probe".equals(p)) : !n.equals(nonce)
                 || !new java.util.HashSet<>(java.util.Arrays.asList("reread", "post-kill", "status", "holder", "finish-owner", "deny", "finish-holder",
                         "publisher-reject-phase", "publisher-reject-extra", "publisher-reject-invocation",
                         "publisher-reject-replay", "publisher-reject-second-grant", "caller-control",
                         "revoke", "revoked-deny", "finish-revoked", "cancel-uncommitted", "canceled-post-kill", "finish-canceled", "direct-denials", "ungranted-mime")).contains(p)) return false;
-        if (!initial && productCase) {
+        if (!initial && productCase && rebootCase) return false;
+        if (!initial && productCase && !cancelCase) {
             if (revokeCase) {
                 if (!("status".equals(p) || "revoke".equals(p) || "revoked-deny".equals(p)
                         || "finish-revoked".equals(p))) return false;
@@ -79,11 +82,18 @@ public final class RecipientActivity extends Activity {
                 && !revokeCase) return false;
         if (!seen.add(i)) return false;
         if (initial) {
-            productCase = "product-grant".equals(p) || "product-revoke-grant".equals(p);
+            productCase = p.startsWith("product-");
             revokeCase = "revoke-grant".equals(p) || "product-revoke-grant".equals(p);
-            cancelCase = "stage-uncommitted".equals(p);
+            cancelCase = "stage-uncommitted".equals(p) || "product-stage-uncommitted".equals(p);
+            rebootCase = "product-reboot-grant".equals(p) || "product-reboot-probe".equals(p);
         }
-        nonce = n; invocation = i; phase = ("product-grant".equals(p) || "product-revoke-grant".equals(p)) ? "grant" : p;
+        nonce = n; invocation = i;
+        switch (p) {
+            case "product-grant": case "product-revoke-grant": case "product-reboot-grant": phase = "grant"; break;
+            case "product-stage-uncommitted": phase = "stage-uncommitted"; break;
+            case "product-reboot-probe": phase = "reboot-probe"; break;
+            default: phase = p;
+        }
         return true;
     }
 
@@ -115,6 +125,7 @@ public final class RecipientActivity extends Activity {
         if (!command(launch, true)) { finish(); return; }
         if ("send".equals(phase)) { requestPublisher(); return; }
         if ("cold-ungranted".equals(phase)) { coldUngranted(); return; }
+        if ("reboot-probe".equals(phase)) { rebootProbe(); return; }
         receiver = new BroadcastReceiver() {
             @Override public void onReceive(Context context, Intent intent) {
                 // The fixture command protocol uses ordered shell broadcasts.
@@ -366,6 +377,45 @@ public final class RecipientActivity extends Activity {
         publish(null, null, null, error, true);
     }
 
+    private File retentionFile() {
+        return new File(getFilesDir(), "reboot-" + nonce + ".retained");
+    }
+    private void clearRetention() {
+        File[] all = getFilesDir().listFiles();
+        if (all != null) for (File f : all) if (f.getName().endsWith(".retained")) f.delete();
+    }
+
+    // After a real reboot: the same installed recipient probes the one URI it
+    // retained for this case. No grant may exist; MIME must be a real null and
+    // query/read must throw SecurityException. Then the control reports cleanup.
+    private void rebootProbe() {
+        String error = "SecurityException";
+        try {
+            File f = retentionFile();
+            File[] all = getFilesDir().listFiles();
+            int count = 0;
+            if (all != null) for (File x : all) if (x.getName().endsWith(".retained")) count++;
+            if (!f.isFile() || count != 1 || f.length() > 128) throw new IllegalStateException("retention");
+            retained = Uri.parse(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+            if (!canonicalProductUri(retained)) throw new IllegalStateException("retention");
+        } catch (Exception e) {
+            clearRetention();
+            failure("RetentionInvalid");
+            finish();
+            return;
+        }
+        if (checkUriPermission(retained, Process.myPid(), Process.myUid(),
+                Intent.FLAG_GRANT_READ_URI_PERMISSION) != android.content.pm.PackageManager.PERMISSION_DENIED)
+            error = "UnexpectedGrant";
+        try {
+            if (getContentResolver().getType(retained) != null) error = "UnexpectedMime";
+        } catch (Exception e) { error = "UnexpectedMimeOutcome"; }
+        try { queryDenied(retained); } catch (Exception e) { error = "UnexpectedQueryOutcome"; }
+        try { readDenied(retained); } catch (Exception e) { error = "UnexpectedReadOutcome"; }
+        probeError = error;
+        requestPublisher();
+    }
+
     // Product mode has one fixed component and bounded phases, never a
     // caller-selected package, URI, payload or arbitrary phase. No raw URI is published.
     private static boolean canonicalProductUri(Uri uri) {
@@ -449,7 +499,10 @@ public final class RecipientActivity extends Activity {
                 failure("UnexpectedPublisherOutcome"); return;
             }
             try {
-                Uri uncommitted = Uri.parse("content://nl.atlas.shareproof.publisher.proof/canceled");
+                // Product stages never carry a token; a fixed canonical token must deny.
+                Uri uncommitted = Uri.parse(productCase
+                        ? "content://nl.atlas.gallery.share/v1/AAAAAAAAAAAAAAAAAAAAAA"
+                        : "content://nl.atlas.shareproof.publisher.proof/canceled");
                 queryDenied(uncommitted);
                 readDenied(uncommitted);
                 canceled = !stage;
@@ -459,6 +512,15 @@ public final class RecipientActivity extends Activity {
         }
         if (resultCode != RESULT_OK || data == null) { failure("PublisherRejected"); return; }
         if (productCase) {
+            if ("reboot-probe".equals(phase)) {
+                String error = probeError;
+                if (data.getData() != null || data.getClipData() != null || (data.getFlags() & GRANT_FLAGS) != 0)
+                    error = "UnexpectedGrant";
+                clearRetention();
+                publish(null, null, null, error, true);
+                finish();
+                return;
+            }
             if ("status".equals(phase) || "revoke".equals(phase)) {
                 if (data.getData() != null || data.getClipData() != null || (data.getFlags() & GRANT_FLAGS) != 0) {
                     failure("UnexpectedGrant"); return;
@@ -478,6 +540,13 @@ public final class RecipientActivity extends Activity {
             if (checkUriPermission(retained, Process.myPid(), Process.myUid(),
                     Intent.FLAG_GRANT_READ_URI_PERMISSION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 failure("InvalidGrant"); return;
+            }
+            if (rebootCase) {
+                // Reboot-only retention: this one received canonical URI, private to this
+                // app and bound to this case, never in evidence, never regranted.
+                try {
+                    writePrivate(retentionFile(), retained.toString().getBytes(StandardCharsets.UTF_8));
+                } catch (Exception e) { failure("RetentionFailed"); return; }
             }
             read();
             return;

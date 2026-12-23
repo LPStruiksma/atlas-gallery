@@ -13,7 +13,12 @@ data class StoryMedia(
     val isVideo: Boolean = false,
     val isFavorite: Boolean = false,
     val isHidden: Boolean = false,
-    val isTrashed: Boolean = false
+    val isTrashed: Boolean = false,
+    /** TRIP-ROUTE (#1786): where it was taken, read on this phone; null when unknown. */
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    /** Width / height when the provider reported both, for real-shape rows. */
+    val aspect: Float? = null
 )
 
 /** Both strings must change when MediaStore or the current selected-media grant changes. */
@@ -36,7 +41,7 @@ data class ManualStory(
     val orderedUris: List<String>
 )
 
-enum class StoryKind { ON_THIS_DAY, LAST_MONTH, FAVORITES, MANUAL }
+enum class StoryKind { ON_THIS_DAY, LAST_MONTH, FAVORITES, MANUAL, TRIP }
 
 data class StoryCard(
     val key: String,
@@ -44,7 +49,13 @@ data class StoryCard(
     val caption: String,
     val kind: StoryKind,
     val items: List<StoryMedia>,
-    val missingCount: Int = 0
+    val missingCount: Int = 0,
+    /**
+     * TRIP-ROUTE (#1786): set only for a trip with at least two distinct GPS
+     * day stops. Such a story opens on its route page; any other story,
+     * including a trip with fewer stops, opens the player directly.
+     */
+    val route: TripRoute? = null
 ) {
     val cover: StoryMedia get() = items.firstOrNull { it.isFavorite } ?: items.first()
 }
@@ -104,6 +115,8 @@ fun planStories(
         it.orderedUris.take(MAX_MANUAL_URIS)
     }.filter(::safeContentUri).toSet()
     val availableManual = HashMap<String, StoryMedia>()
+    // TRIP-ROUTE (#1786): everything that may be suggested, for the trip finder.
+    val tripPool = ArrayList<StoryMedia>()
 
     catalog.media.forEachIndexed { index, item ->
         if ((index and 1023) == 0) cancellationCheckpoint?.invoke()
@@ -126,6 +139,7 @@ fun planStories(
         }.getOrNull() ?: return@forEachIndexed
         if (requestedManually) availableManual[item.uri] = item
         if (eligibleForSuggestion && date !in suggestionPolicy.excludedDates) {
+            tripPool += item
             if (date.isBefore(today) && date.month == today.month && date.dayOfMonth == today.dayOfMonth) {
                 addBounded(matchingDay, date, item)
             }
@@ -160,6 +174,18 @@ fun planStories(
         caption = "Favorites captured in the last 120 days", kind = StoryKind.FAVORITES,
         items = favorites
     )
+    // Without one known position there can be no trip; skip the finder (and its checkpoints).
+    val trips = if (tripPool.none { it.latitude != null }) emptyList()
+        else TripFinder.find(tripPool, zone) { cancellationCheckpoint?.invoke() }
+    for (trip in trips) {
+        val route = buildTripRoute(trip, zone) ?: continue
+        cards += StoryCard(
+            key = "trip:" + route.firstDate + ":" + route.lastDate,
+            title = tripDateTitle(route.firstDate, route.lastDate),
+            caption = tripMetaLine(route), kind = StoryKind.TRIP,
+            items = tripPlayItems(route), route = route.takeIf { it.hasRoute }
+        )
+    }
     val manualIds = HashSet<String>()
     for (definition in manualStories.take(MAX_MANUAL_STORIES)) {
         val id = definition.id.trim()

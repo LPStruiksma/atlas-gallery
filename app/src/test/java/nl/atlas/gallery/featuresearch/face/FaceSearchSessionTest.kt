@@ -14,6 +14,7 @@ import nl.atlas.gallery.featureface.search.FaceSearchCorpus
 import nl.atlas.gallery.featurepeople.cluster.ClusterReviewFacts
 import nl.atlas.gallery.featurepeople.cluster.FacePair
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featurepersistence.HiddenMedia
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.featurepersistence.IndexedMedia
 import org.junit.Assert.assertEquals
@@ -134,6 +135,19 @@ class FaceSearchSessionTest {
         assertFalse(state.truncated)
     }
 
+    /** HIDE-1 (#585): MainActivity resolves hits through the filtered catalogue. */
+    @Test fun hiddenMediaIsNeverAFaceSearchHit() {
+        val port = FakePort(corpus(listOf(Row(1, 1, at(query, 0.8f)), Row(2, 2, at(query, 0.7f)),
+            Row(3, 3, at(query, 0.6f)))))
+        val hidden = setOf(HiddenMedia.keyOf(gallery.getValue(uri(2))))
+        val visible = HiddenMedia.visible(gallery.values.toList(), hidden)
+        val filtered = FaceSearchSession(port,
+            records = { uris -> visible.filter { it.uri in uris }.associateBy { it.uri } },
+            io = Dispatchers.Unconfined, cpu = Dispatchers.Unconfined)
+        val state = filtered.searchNow() as FaceSearchState.Results
+        assertEquals(listOf(uri(1), uri(3)), state.records.map { it.uri })
+    }
+
     @Test fun confirmedPersonOffersTheirAlbumOnlyWithAName() {
         val facts = ClusterReviewFacts(confirmed = mapOf(id(1) to ada, id(2) to ada))
         val rows = listOf(Row(1, 1, at(query, 0.9f)), Row(2, 2, at(query, 0.2f)),
@@ -199,6 +213,18 @@ class FaceSearchSessionTest {
         val session = session(port)
         port.onCorpus = { session.clear() }
         assertEquals(FaceSearchState.Idle, session.searchNow())
+    }
+
+    /** ROT-1b (#1944): the next Activity draws the same results at the same place, in a new grid state. */
+    @Test fun aNewActivityGetsTheSameResultsAndScrollPlaceWithoutTheOldGrid() {
+        val session = session(FakePort(corpus(listOf(Row(1, 1, at(query, 0.9f))))))
+        val results = session.searchNow() as FaceSearchState.Results
+        val old = session.resultsGrid
+        session.rehostResultsGrid()
+        assertTrue(session.state.value === results)
+        assertTrue("the old Activity's layout is let go", session.resultsGrid !== old)
+        assertEquals(old.firstVisibleItemIndex, session.resultsGrid.firstVisibleItemIndex)
+        assertEquals(old.firstVisibleItemScrollOffset, session.resultsGrid.firstVisibleItemScrollOffset)
     }
 
     @Test fun mediaLimitTruncatesTheGrid() {

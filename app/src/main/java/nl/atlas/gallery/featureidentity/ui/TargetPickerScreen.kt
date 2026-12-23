@@ -5,7 +5,6 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -52,6 +51,7 @@ import kotlinx.coroutines.launch
 import nl.atlas.gallery.featureaiedit.provider.EditImage
 import nl.atlas.gallery.featureidentity.engine.TargetFace
 import kotlin.math.max
+import nl.atlas.gallery.featuredesign.AtlasMotion
 
 /**
  * S2 target: only when the photo has several possible faces (IDS-7 `Ask`). Each face gets a 2 dp
@@ -62,7 +62,7 @@ import kotlin.math.max
 internal fun TargetPickerScreen(state: SwapPersonUiState, source: EditImage, machine: SwapPersonMachine) {
     val reduced = rememberReducedMotion()
     val pulse = if (reduced) 1f else rememberInfiniteTransition(label = "pulse").animateFloat(
-        0.55f, 1f, infiniteRepeatable(tween(1200), RepeatMode.Reverse), label = "pulse").value
+        0.55f, 1f, infiniteRepeatable(AtlasMotion.loop(1200, AtlasMotion.SineInOut70), RepeatMode.Reverse), label = "pulse").value
     val ring = remember { Animatable(0f) }
     var tapped by remember { mutableStateOf<TargetFace?>(null) }
     val scope = rememberCoroutineScope()
@@ -76,7 +76,7 @@ internal fun TargetPickerScreen(state: SwapPersonUiState, source: EditImage, mac
         if (tapped != null) return
         tapped = face
         scope.launch {
-            ring.animateTo(1f, tween(if (reduced) 0 else SwapMotion.SELECT_MS))
+            ring.animateTo(1f, AtlasMotion.orCut(AtlasMotion.rigid(SwapMotion.SELECT_MS), reduced))
             machine.tapFace(face)
             tapped = null
             ring.snapTo(0f)

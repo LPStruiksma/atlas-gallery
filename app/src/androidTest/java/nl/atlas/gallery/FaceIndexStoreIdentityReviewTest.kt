@@ -27,6 +27,8 @@ import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.featurepersistence.IndexedMedia
 import nl.atlas.gallery.featurepersistence.NativePeopleNamesBackupCodec
+import nl.atlas.gallery.featurepersistence.PendingPeopleUndo
+import nl.atlas.gallery.featurepersistence.PeopleUndoJournal
 import nl.atlas.gallery.featurepersistence.PeopleReviewRecords
 import nl.atlas.gallery.featurepersistence.StoredPeopleReview
 import nl.atlas.gallery.featurepersistence.StoredPersonSummary
@@ -1166,4 +1168,79 @@ class FaceIndexStoreIdentityReviewTest {
             assertEquals(mapOf(ana to "Ana"), store.peopleReview("epoch-v3")?.names)
         }
     }
+    /**
+     * #1750: real SQLite journal survives cold review reads; an exact two-face
+     * inverse restores all confirmed counts and its tally once. A later write
+     * or duplicate token cannot apply an older inverse.
+     */
+    @Test fun durableUndoRestoresExactlyOneCommittedMutation() = withStore { store ->
+        val epoch = "undo-epoch"
+        val first = scannedLibrary(store, epoch)
+        val named = nameBiggest(epoch, first)
+        val namedGeneration = requireNotNull(store.commitPeopleReview(epoch, first.generation,
+            named.clusters, named.names))
+        val beforeStored = requireNotNull(store.peopleReview(epoch))
+        val before = PeopleClusterReviewState(epoch, namedGeneration, beforeStored.clusters,
+            beforeStored.names, hidden = beforeStored.hidden)
+        val belonging = before.clusters.reviews.confirmed.keys.sortedBy { it.localHex }
+        assertEquals(3, belonging.size)
+        val action = PeopleReviewAction.SplitPerson(ana, belonging.take(2).toSet())
+        val removed = requireNotNull(reviewPeopleCluster(before, action))
+        val delta = requireNotNull(PeopleUndoJournal.capture(before, removed, action))
+        val record = PendingPeopleUndo("undo-accepted-once", "SplitPerson", delta,
+            reviewTally(before, action))
+        val afterGeneration = requireNotNull(store.commitPeopleReview(epoch,
+            namedGeneration, removed.clusters, removed.names, removed.hidden,
+            record.tally, pendingUndo = record))
+        assertEquals(1, count(store, "people_confirmed"))
+        // Reload the state, not the reducer's in-memory undoHistory.
+        val coldStored = requireNotNull(store.peopleReview(epoch))
+        val cold = PeopleClusterReviewState(epoch, afterGeneration, coldStored.clusters,
+            coldStored.names, hidden = coldStored.hidden)
+        assertTrue(cold.undoHistory.isEmpty())
+        val available = requireNotNull(store.peopleUndo(epoch))
+        assertEquals(afterGeneration, available.token.generation)
+        assertEquals("undo-accepted-once", available.token.id)
+        assertEquals(delta, available.delta)
+        val restored = requireNotNull(PeopleUndoJournal.restore(cold, available.delta))
+        assertNull("wrong token cannot commit the inverse",
+            store.commitPeopleReview(epoch, afterGeneration,
+                restored.clusters, restored.names, restored.hidden,
+                requiredUndoId = "not-our-token"))
+        assertEquals(1, count(store, "people_confirmed"))
+        val tally = ReviewTally(ReviewTap.UNDONE, 0, undoes = available.tally)
+        val finalGeneration = requireNotNull(store.commitPeopleReview(epoch, afterGeneration,
+            restored.clusters, restored.names, restored.hidden, tally,
+            requiredUndoId = available.token.id))
+        assertEquals(3, count(store, "people_confirmed"))
+        assertEquals(before.clusters.reviews.confirmed,
+            requireNotNull(store.peopleReview(epoch)).clusters.reviews.confirmed)
+        assertNull(store.peopleUndo(epoch))
+        assertNull("completed Undo must not run twice",
+            store.commitPeopleReview(epoch, afterGeneration,
+                restored.clusters, restored.names, restored.hidden,
+                tally, requiredUndoId = available.token.id))
+        assertEquals(3, count(store, "people_confirmed"))
+        assertEquals(mapOf(ReviewTap.TAKEN_OUT to TapCount(0, 0),
+            ReviewTap.UNDONE to TapCount(1, 0)), store.peopleReviewTally(epoch))
+        assertNotEquals(afterGeneration, finalGeneration)
+
+        // Subsequent rename generates a different token and makes the old one inert.
+        val renameBeforeStored = requireNotNull(store.peopleReview(epoch))
+        val renameBefore = PeopleClusterReviewState(epoch, finalGeneration,
+            renameBeforeStored.clusters, renameBeforeStored.names, hidden = renameBeforeStored.hidden)
+        val rename = PeopleReviewAction.RenamePerson(ana, "Ana Two")
+        val renamed = requireNotNull(reviewPeopleCluster(renameBefore, rename))
+        val newEntry = PendingPeopleUndo("later-rename", "RenamePerson",
+            requireNotNull(PeopleUndoJournal.capture(renameBefore, renamed, rename)), null)
+        val renameGeneration = requireNotNull(store.commitPeopleReview(epoch,
+            finalGeneration, renamed.clusters, renamed.names, renamed.hidden,
+            pendingUndo = newEntry))
+        assertEquals("later-rename", requireNotNull(store.peopleUndo(epoch)).token.id)
+        assertNull(store.commitPeopleReview(epoch, renameGeneration,
+            renameBefore.clusters, renameBefore.names, renameBefore.hidden,
+            requiredUndoId = available.token.id))
+        assertEquals("Ana Two", requireNotNull(store.peopleReview(epoch)).names[ana])
+    }
+
 }

@@ -1,5 +1,7 @@
 package nl.atlas.gallery
 
+import nl.atlas.gallery.featurepeopleui.FaceDiscoveryPhase
+
 /**
  * #45: the only representation permitted across the diagnostics export boundary.
  * Strings arriving from Android, SQLite or media code are UNTRUSTED. This formatter
@@ -45,14 +47,17 @@ internal data class AtlasDiagnosticsSnapshot(
     val heapUsedBytes: Long = 0,
     val heapLimitBytes: Long = 0,
     val freeStorageBytes: Long = 0,
-    val images: Int = 0,
-    val videos: Int = 0,
-    val volumes: Int = 0,
-    val folders: Int = 0,
+    /** Null: this process has no published library (a background run), never reported as 0. */
+    val images: Int? = 0,
+    val videos: Int? = 0,
+    val mediaStoreImages: Int? = null,
+    val mediaStoreVideos: Int? = null,
+    val volumes: Int? = 0,
+    val folders: Int? = 0,
     val photoAccess: String = "NONE",
     val peoplePhase: String = "UNAVAILABLE",
-    val peopleEligible: Int = 0,
-    val peopleProcessed: Int = 0,
+    val peopleEligible: Int? = null,
+    val peopleProcessed: Int? = null,
     val peopleFaces: Int? = null,
     val peopleClusters: Int? = null,
     val peopleDirty: Boolean? = null,
@@ -60,6 +65,12 @@ internal data class AtlasDiagnosticsSnapshot(
     val peopleOptIn: Boolean? = null,
     val lastPublicationMs: Long? = null,
     val publicationDurationMs: Long? = null,
+    /** #1546: the last long People step, kept across process death. */
+    val peopleStep: PeopleStepRecord? = null,
+    /** #2157: People home served vs rebuilt and visual-count times, numbers only. */
+    val peopleReads: PeopleReadStats.Snapshot? = null,
+    /** SWAP-L1 (#1531): Swap person step timings by [PerformanceAggregates.SWAP_KEYS] key. */
+    val swapTimings: Map<String, PerformanceAggregates.Summary> = emptyMap(),
     val visualOptIn: Boolean? = null,
     val visualDone: Int? = null,
     val visualTotal: Int? = null,
@@ -81,13 +92,13 @@ internal data class AtlasDiagnosticsSnapshot(
 
 private val VERSION = Regex("[0-9]+(?:\\.[0-9]+){1,5}(?:-[0-9]+)?")
 private val DEVICE = Regex("(?:SM-[A-Z0-9]{3,12}|Pixel [0-9]{1,2}[a-z]?(?: Pro| XL)?|sdk_gphone[0-9]{1,2}(?:_[a-z0-9]+)*)")
-private val PHASES = setOf("UNAVAILABLE", "READY", "QUEUED", "SCANNING", "PAUSED",
-    "FINISHED", "FAILED", "PERMISSION_REQUIRED", "BATTERY_LOW", "STORAGE_LOW",
-    "REVIEW_AVAILABLE")
+private val PHASES = FaceDiscoveryPhase.entries.mapTo(HashSet()) { it.name }
 private val ACCESS = setOf("NONE", "FULL", "SELECTED", "PARTIAL")
 private val OUTCOMES = setOf("SUCCESS", "FAILED", "SNAPSHOT_CHANGED", "OUT_OF_MEMORY",
     "CANCELLED", "SUPERSEDED", "PROVIDER_ERROR", "PERMISSION_DENIED")
 private val STATES = setOf("ENQUEUED", "RUNNING", "SUCCEEDED", "FAILED", "BLOCKED", "CANCELLED")
+private val CRASH_TIME = Regex("(?m)^Time: (\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z)$")
+private val CRASH_VERSION = Regex("(?m)^Version: ([A-Za-z0-9_.-]{1,64})$")
 private val CRASH_EXCEPTION = Regex(
     "(?m)^Exception: (java\\.lang\\.(?:OutOfMemoryError|IllegalStateException|" +
         "IllegalArgumentException|NullPointerException|RuntimeException|" +
@@ -110,6 +121,25 @@ private fun safeLog(raw: String): String? {
     return raw.takeIf { it.length <= 240 }
 }
 
+private val STEP_FAILURE = Regex("[A-Za-z0-9_.$]{1,120}(?:: [ -~]{0,400})?")
+
+/**
+ * #1546: the raw exception class and message of a failed People step. Our own
+ * failures carry fixed messages and SQLite's carry codes, never row values.
+ * #45 still holds for this export: a message with a path or URI, or one that
+ * is not a single printable line, is withheld, and the line says exactly that
+ * (the full message stays in the ATLAS_FACE logcat line on the phone).
+ */
+internal fun stepFailure(raw: String?): String {
+    if (raw == null) return "none"
+    val type = raw.substringBefore(": ")
+    if (!STEP_FAILURE.matches(raw)) return if (Regex("[A-Za-z0-9_.$]{1,120}").matches(type))
+        "$type: message withheld (not one printable line, ${raw.length} chars)"
+        else "withheld (not an exception line, ${raw.length} chars)"
+    if ('/' in raw || '\\' in raw) return "$type: message withheld (contains a path or URI)"
+    return raw
+}
+
 private fun code(value: String?, allowed: Set<String>): String =
     value?.takeIf { it in allowed } ?: "unknown"
 private fun count(value: Number?): String =
@@ -119,6 +149,10 @@ private fun yesNo(value: Boolean?): String = when (value) {
     false -> "no"
     null -> "unavailable"
 }
+
+// The grouping fast path deliberately omits progress while the writer is busy.
+private fun progressOmitted(phase: String, eligible: Int?): Boolean =
+    phase == FaceDiscoveryPhase.GROUPING.name && eligible == 0
 
 internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = buildString(4096) {
     fun line(name: String, value: String) {
@@ -135,12 +169,22 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     line("Free storage bytes", count(s.freeStorageBytes))
     line("Images", count(s.images))
     line("Videos", count(s.videos))
+    val published = if (s.images != null && s.videos != null) s.images.toLong() + s.videos else null
+    line("Published library items", count(published))
+    line("MediaStore images", count(s.mediaStoreImages))
+    line("MediaStore videos", count(s.mediaStoreVideos))
+    line("MediaStore items", if (s.mediaStoreImages != null && s.mediaStoreVideos != null)
+        count(s.mediaStoreImages.toLong() + s.mediaStoreVideos) else "unavailable")
+    line("Library minus MediaStore", if (published != null && s.mediaStoreImages != null && s.mediaStoreVideos != null)
+        (published - s.mediaStoreImages - s.mediaStoreVideos).toString()
+        else "unavailable")
     line("Volumes", count(s.volumes))
     line("Folders", count(s.folders))
     line("Photo access", code(s.photoAccess, ACCESS))
     line("People phase", code(s.peoplePhase, PHASES))
-    line("People eligible", count(s.peopleEligible))
-    line("People processed", count(s.peopleProcessed))
+    val omitted = progressOmitted(s.peoplePhase, s.peopleEligible)
+    line("People eligible", count(s.peopleEligible.takeUnless { omitted }))
+    line("People processed", count(s.peopleProcessed.takeUnless { omitted }))
     line("People faces", count(s.peopleFaces))
     line("People clusters", count(s.peopleClusters))
     line("People dirty", yesNo(s.peopleDirty))
@@ -148,6 +192,19 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     line("People opted in", yesNo(s.peopleOptIn))
     line("Last People publication epoch ms", count(s.lastPublicationMs))
     line("Last People publication duration ms", count(s.publicationDurationMs))
+    // #1546: a STARTED step with no later DONE/FAILED was cut off by process death.
+    line("People last step", code(s.peopleStep?.step, PeopleStepRecord.STEPS))
+    line("People last step state", code(s.peopleStep?.state, PeopleStepRecord.STATES))
+    line("People last step epoch ms", count(s.peopleStep?.atMs))
+    line("People last step duration ms", count(s.peopleStep?.durationMs))
+    line("People last step failure", stepFailure(s.peopleStep?.failure))
+    line("People reads this session", s.peopleReads?.line() ?: "not read")
+    // SWAP-L1 (#1531): p50 / p90 / max in ms, then the sample count; numbers only.
+    for (key in PerformanceAggregates.SWAP_KEYS) {
+        val t = s.swapTimings[key]
+        line("Swap person $key", if (t == null || t.count == 0) "no samples"
+            else "p50 ${count(t.p50)} · p90 ${count(t.p90)} · max ${count(t.max)} · ${t.count} samples")
+    }
     line("Visual opted in", yesNo(s.visualOptIn))
     line("Visual done", count(s.visualDone))
     line("Visual total", count(s.visualTotal))
@@ -173,6 +230,11 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     // Never copy the stored report verbatim. Even a corrupted/app-modified file
     // cannot smuggle its free-text message into an export.
     line("Last crash recorded", yesNo(s.lastCrash != null))
+    // Historical crash metadata must not be mistaken for this build's failure.
+    line("Crash time", s.lastCrash?.let { CRASH_TIME.find(it)?.groupValues?.get(1) }
+        ?: "unavailable")
+    line("Crash version", s.lastCrash?.let { CRASH_VERSION.find(it)?.groupValues?.get(1) }
+        ?.takeIf(VERSION::matches) ?: "unavailable")
     line("Crash exception", s.lastCrash?.let { CRASH_EXCEPTION.find(it)?.groupValues?.get(1) }
         ?: "unavailable")
     for (exit in s.exits.takeLast(5)) {
@@ -226,9 +288,9 @@ internal object AtlasDiagnosticsRing {
 
     fun people(phase: String, processed: Int, eligible: Int) {
         synchronized(lock) {
-            appendLog("ATLAS_PEOPLE phase=" + code(phase, PHASES) +
-                " processed=" + processed.coerceAtLeast(0) +
-                " eligible=" + eligible.coerceAtLeast(0))
+            val label = "ATLAS_PEOPLE phase=" + code(phase, PHASES)
+            appendLog(if (progressOmitted(phase, eligible)) label else
+                "$label processed=${processed.coerceAtLeast(0)} eligible=${eligible.coerceAtLeast(0)}")
         }
     }
 
