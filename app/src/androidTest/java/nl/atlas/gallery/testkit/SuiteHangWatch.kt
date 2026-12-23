@@ -165,10 +165,16 @@ internal class SuiteHangWatch(
         val what = "$name: $activity is finishing and still paused after ${now - since} ms (#1368)"
         notClosing = what
         dumpAll(what, testThread)
-        for (command in listOf("dumpsys activity activities", "dumpsys window transitions")) {
+        for ((command, lines) in listOf(
+            "dumpsys activity activities" to 400,
+            // The transitions that Android's shell still plays or keeps waiting.
+            "dumpsys activity service com.android.systemui/.SystemUIService WMShell" to 400,
+            // The home screen takes part in most of them: what it is busy with.
+            "timeout 30 su 0 debuggerd -b ${testShell("pidof $LAUNCHER").substringBefore(' ')}" to 1_500,
+        )) {
             Log.w(HANG_LOG_TAG, "--- $command ---")
             runCatching { testShell(command) }.getOrElse { "failed: $it" }.lineSequence()
-                .filter(String::isNotBlank).take(300).forEach { Log.w(HANG_LOG_TAG, it) }
+                .filter(String::isNotBlank).take(lines).forEach { Log.w(HANG_LOG_TAG, it) }
         }
     }
 
@@ -234,6 +240,7 @@ internal class SuiteHangWatch(
         const val KEEP_MS = 15_000L
         const val AFTER_INTERRUPT_MS = 30_000L
         const val ESPRESSO_DONE_MS = 10_000L
+        const val LAUNCHER = "com.android.launcher3"
     }
 }
 
