@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -171,7 +172,7 @@ fun AtlasRatioGallery(
     val selectionChangeCurrent by rememberUpdatedState(onSelectionChange)
     val toggleCurrent by rememberUpdatedState(onMediaToggle)
     val haptics = LocalHapticFeedback.current
-    val dragHolder = remember { arrayOfNulls<DragSelectRange>(1) }
+    val dragHolder = remember { mutableStateOf<DragSelectRange?>(null) }
     val currentOpen by rememberUpdatedState(onOpen)
     val currentAspect by rememberUpdatedState(aspectRatioOf)
     val currentLayoutReady by rememberUpdatedState(onLayoutReady)
@@ -659,8 +660,12 @@ fun AtlasRatioGallery(
                 }
             }
             // #1681: newer photos are laid out here first, then replace these in place.
+            val fastScrollAt = remember(ready) { mutableStateOf<Float?>(null) }
             if (dayMode && dayOptions != null) KeepPictures(busy = {
-                dayCross != null || dayCommit != null || handedOver != null || state.isScrollInProgress
+                dayCross != null || dayCommit != null || handedOver != null || state.isScrollInProgress ||
+                    fastScrollAt.value != null || dragHolder.value != null
+            }, place = {
+                Triple(currentStop, state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset)
             }) { next ->
                 val marks = if (!state.scrolledFromTop()) emptyList() else
                     ready.dayCrossVisibleCells(liveScrollTop(), heightPx).filter { !it.header }.mapNotNull { cell ->
@@ -845,16 +850,16 @@ fun AtlasRatioGallery(
                             val range = DragSelectRange.start(mediaIndex,
                                 selectionCurrent.orEmpty()) { items.getOrNull(it)?.uri }
                                 ?: return@start false
-                            dragHolder[0] = range
+                            dragHolder.value = range
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             sink(range.selection)
                             true
                         },
                         onExtend = { mediaIndex ->
-                            val range = dragHolder[0]
+                            val range = dragHolder.value
                             if (range != null) selectionChangeCurrent?.invoke(range.extendTo(mediaIndex))
                         },
-                        onEnd = { dragHolder[0] = null }
+                        onEnd = { dragHolder.value = null }
                     )
                     .testTag("atlas-ratio-gallery")
                     .zoomEntryLayer(entryZoom) { options.targetRowHeightPx.toFloat() }
@@ -1018,7 +1023,7 @@ fun AtlasRatioGallery(
             }
             // BRAND-L8: fast scroll and the held sphere work the same as on the squares.
             if (dayMode && completePlan && ready.rows.size > 1) {
-                DayRowsFastScroll(items, ready, state, dateOfCurrent, fastScrollAlwaysShown,
+                DayRowsFastScroll(items, ready, state, fastScrollAt, dateOfCurrent, fastScrollAlwaysShown,
                     with(density) { shellHeaderPx.toDp() })
             }
         }
@@ -1147,6 +1152,7 @@ private fun DayRowsFastScroll(
     items: List<MediaRecord>,
     layout: RatioLayout,
     state: LazyListState,
+    held: MutableState<Float?>,
     dateOf: ((MediaRecord) -> Long)?,
     alwaysShown: Boolean,
     topInset: androidx.compose.ui.unit.Dp
@@ -1158,7 +1164,7 @@ private fun DayRowsFastScroll(
         }
     }
     val scrolling by remember { derivedStateOf { state.isScrollInProgress } }
-    var dragging by remember(layout) { mutableStateOf<Float?>(null) }
+    var dragging by held
     val scope = rememberCoroutineScope()
     val shown = dragging ?: current
     val mediaIndex = layout.rows[dayRowsRowAt(shown, rowCount)].firstMediaIndex

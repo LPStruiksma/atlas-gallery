@@ -4,10 +4,15 @@ import android.content.Context
 import android.provider.Settings
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.AccessibilityAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -21,6 +26,7 @@ import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureRoboImage
 import nl.atlas.gallery.featuregrid.CrossNeighboursPlanned
+import nl.atlas.gallery.featuregrid.ORIGINAL_PROPORTIONS_ACTION
 import nl.atlas.gallery.testkit.FakeMediaLibrary
 import nl.atlas.gallery.testkit.FakePicture
 import org.junit.Assert.assertEquals
@@ -35,6 +41,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowLog
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -179,6 +186,149 @@ class PicturesLadderPinchJvmTest {
         newPhotoComesIn(photo, place, if (rows) ROWS else SQUARES)
     }
 
+    /** The page keeps the photos it shows while a finger still selects on them, on both screens (#1681). */
+    @Test fun aNewPhotoDuringADragSelectionFromTheRows() = photoDuringDragSelection(rows = true)
+    @Test fun aNewPhotoDuringADragSelectionFromTheSquares() = photoDuringDragSelection(rows = false)
+
+    private fun photoDuringDragSelection(rows: Boolean) {
+        val tag = if (rows) ROWS else SQUARES
+        val photo = openAt(rows)
+        // The bar above the selection may move the photos a little: measure after the long press.
+        longPress(photo)
+        val place = tile(photo)
+        root().performTouchInput { moveTo(place.center.copy(x = place.right + place.width / 2f)) }
+        waitFor("the photo beside it too") { selected(2) }
+        addPhoto()
+        waitFor("the scan with the new photo") { scanned { it.size == PICTURES + 1 } }
+        repeat(60) {
+            frames(1)
+            assertEquals("nothing moves under the finger", place, tile(photo, tag))
+            assertTrue("still selected", selected(2) && isSelected(photo))
+        }
+        // Not on a day heading, which holds no photo.
+        val below = tiles().map { it.boundsInRoot }.filter { it.top >= place.bottom }.minWith(compareBy({ it.top }, { it.left }))
+        root().performTouchInput { moveTo(below.center) }
+        waitFor("the drag goes on") { !selected(2) }
+        root().performTouchInput { up() }
+        waitFor("the new photo") { !keeps() }
+        frames(30)
+        assertTrue("still selected", isSelected(photo))
+    }
+
+    /** The fast-scroll handle too: it moves the page itself, so nothing scrolls. */
+    @Test fun aNewPhotoWhileTheFastScrollHandleIsHeld() {
+        openAt(rows = true)
+        // The handle takes touches only once the page has scrolled a little.
+        root().performTouchInput {
+            down(Offset(width * .4f, height * .5f))
+            moveBy(Offset(0f, -60f))
+            repeat(12) { move() }
+            up()
+        }
+        frames(10)
+        root().performTouchInput { down(Offset(width - 4f, height * .5f)) }
+        waitFor("the handle") { exists(hasTestTag("atlas-fast-scroll-bubble")) }
+        frames(10)
+        val photo = tileNear(Offset(screen().width * .4f, screen().height * .6f))
+        val place = tile(photo)
+        addPhoto()
+        waitFor("the scan with the new photo") { scanned { it.size == PICTURES + 1 } }
+        repeat(60) { frames(1); assertTrue("the page waits for the finger", keeps()) }
+        assertEquals(place, tile(photo))
+        root().performTouchInput { up() }
+        waitFor("the new photo") { !keeps() }
+    }
+
+    /** Selected photos stay selected in every frame while newer photos are made ready. */
+    @Test fun aNewPhotoLeavesTheSelectionInTheRows() = photoWhileSelecting(rows = true)
+    @Test fun aNewPhotoLeavesTheSelectionInTheSquares() = photoWhileSelecting(rows = false)
+
+    private fun photoWhileSelecting(rows: Boolean) {
+        val photo = openAt(rows)
+        act(photo, SemanticsActions.OnLongClick)
+        waitFor("one selected") { selected(1) }
+        addPhoto()
+        waitFor("the new photo") {
+            assertTrue("selected in every frame", selected(1) && isSelected(photo))
+            scanned { it.size == PICTURES + 1 } && !keeps()
+        }
+        frames(30)
+        assertTrue(selected(1) && isSelected(photo))
+    }
+
+    /** Deleted in another app, still drawn because a pinch holds the page. */
+    @Test fun aPhotoThatIsGoneIsNeitherOpenedNorSelectedInTheRows() = photoGone(rows = true)
+    @Test fun aPhotoThatIsGoneIsNeitherOpenedNorSelectedInTheSquares() = photoGone(rows = false)
+
+    private fun photoGone(rows: Boolean) {
+        val tag = if (rows) ROWS else SQUARES
+        val gone = openAt(rows)
+        val at = tile(gone).center
+        val there = tiles(tag).map { id(it.config[SemanticsProperties.TestTag]) }.first { it != gone }
+        fingers(at, 700f, down = true)
+        for (step in 1..8) { fingers(at, 700f * STOP.pow(-.19f * step / 8)); frames(1) }
+        pictures[gone.toInt() - 1] = pictures[gone.toInt() - 1].copy(deleted = true)
+        refresh()
+        waitFor("the scan without the photo") { scanned { it.size == PICTURES - 1 } }
+        frames(40)
+        assertTrue("still drawn", held(gone, tag))
+        act(gone, SemanticsActions.OnClick, tag)
+        frames(20)
+        assertTrue("no other photo opens for it", !exists(VIEWER))
+        act(there, SemanticsActions.OnLongClick, tag)
+        waitFor("a photo that is there is selected") { selected(1) && isSelected(there, tag) }
+        act(gone, SemanticsActions.OnClick, tag)
+        waitFor("the photo that is gone does not stay selected") { frames(10); selected(1) && !isSelected(gone, tag) }
+        lift()
+        waitFor("the photos without it") { !exists(LAYER) && !held(gone, tag) }
+        assertTrue("the selection stays", selected(1) && isSelected(there, tag))
+    }
+
+    /** The rows are asked for while a scan is not on screen yet: they open on the photo as soon as it is. */
+    @Test fun aSwitchToTheRowsDuringAScanOpensOnThePhotoInTheMiddle() {
+        // The finger that selects holds the page, so the scan waits.
+        longPress(openAt(rows = false))
+        val scan = library.publishedInventory.value.epoch
+        refresh()
+        waitFor("a scan that changes nothing") { library.publishedInventory.value.epoch > scan }
+        frames(20)
+        assertTrue("the finger holds the page", keeps())
+        val middle = bounds(SQUARES).center
+        val photos = tiles().sortedBy { (it.boundsInRoot.center - middle).getDistance() }.take(3)
+            .map { id(it.config[SemanticsProperties.TestTag]) }
+        val switch = compose.onNodeWithTag(SQUARES).fetchSemanticsNode().config[SemanticsActions.CustomActions]
+            .first { it.label == ORIGINAL_PROPORTIONS_ACTION }.action
+        compose.runOnUiThread { switch() }
+        waitFor("only the rows") { !keeps() && !exists(hasTestTag(SQUARES)) }
+        waitFor("$photos in the rows") { photos.any { held(it, ROWS) } }
+        root().performTouchInput { up() }
+    }
+
+    /** The finger stays down. */
+    private fun longPress(photo: String) {
+        val at = tile(photo).center
+        root().performTouchInput { down(at) }
+        waitFor("the long press") { selected(1) }
+        frames(20)
+    }
+
+    private fun act(photo: String, action: SemanticsPropertyKey<AccessibilityAction<() -> Boolean>>, tag: String? = null) {
+        val run = tiles(tag).first { id(it.config[SemanticsProperties.TestTag]) == photo }.config[action].action!!
+        compose.runOnUiThread { run() }
+        frames(2)
+    }
+    private fun selected(count: Int) = exists(hasTestTag("atlas-selection-count") and hasText("$count selected"))
+    private fun isSelected(photo: String, tag: String? = null) = tiles(tag).first { id(it.config[SemanticsProperties.TestTag]) == photo }
+        .config.getOrNull(SemanticsProperties.Selected) == true
+    private fun scanned(test: (List<MediaRecord>) -> Boolean) = test(library.publishedInventory.value.items)
+
+    private var shownBefore = 0
+    private fun shownNewer() = ShadowLog.getLogsForTag("ATLAS_HOLD").count { "#1681 kept epoch" in it.msg }
+
+    /** The page still goes on with the photos it showed before [refresh]. */
+    private fun keeps() = shownNewer() == shownBefore
+    private fun refresh() { shownBefore = shownNewer(); library.refresh() }
+
     /** Pictures in day rows or squares, scrolled down; a photo in the middle of the screen. */
     private fun openAt(rows: Boolean): String {
         waitFor("the day rows, with the squares behind them planned") { stop("Medium rows, real shape") && planned() }
@@ -198,7 +348,7 @@ class PicturesLadderPinchJvmTest {
 
     private fun addPhoto() {
         pictures += FakePicture("IMG_1681_new.png", "Pictures/ATLAS-Ladder/", 1_790_000_100_000L, COLORS[0])
-        library.refresh()
+        refresh()
     }
 
     /** The photos on screen stay in their places, with their pictures, until and after the new one is in. */
@@ -287,7 +437,9 @@ class PicturesLadderPinchJvmTest {
         val until = System.nanoTime() + millis * 1_000_000L
         while (!reached()) {
             if (System.nanoTime() > until) throw AssertionError("not reached in $millis ms: $what; " +
-                "layer ${exists(LAYER)}, planned ${planned()}, " +
+                "layer ${exists(LAYER)}, planned ${planned()}, keeps ${keeps()}, " +
+                "selection ${compose.onAllNodesWithTag("atlas-selection-count", useUnmergedTree = true).fetchSemanticsNodes()
+                    .map { it.config.getOrNull(SemanticsProperties.Text) }}, " +
                 "states ${compose.onAllNodes(STATED).fetchSemanticsNodes().map { it.config[SemanticsProperties.StateDescription] }}")
             frames(1)
         }
@@ -322,6 +474,7 @@ class PicturesLadderPinchJvmTest {
         const val HEADER = "atlas-scrolling-header"
         val PREFIX = mapOf(ROWS to "atlas-ratio-media-", SQUARES to "atlas-timeline-media-")
         val LAYER = hasTestTag("atlas-pinch-cross-layer")
+        val VIEWER = hasContentDescription("Photo viewer: ", substring = true)
         val STATED = SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)
         val COLORS = intArrayOf(0xFF2F7F86.toInt(), 0xFFB5653A.toInt(), 0xFF6A8F3C.toInt(), 0xFF7A5C9E.toInt(),
             0xFFC9A23B.toInt())

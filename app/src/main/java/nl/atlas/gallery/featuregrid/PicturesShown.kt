@@ -15,10 +15,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import nl.atlas.gallery.CatalogSourceKey
@@ -26,6 +29,7 @@ import nl.atlas.gallery.GalleryMediaGrant
 import nl.atlas.gallery.GalleryPublishedInventory
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuremedia.ThumbnailPipeline
+import nl.atlas.gallery.featureorganization.GalleryBatchSelection
 
 /** The photos the Pictures rows and squares show, and the publication they belong to. */
 internal class PicturesShown(
@@ -44,10 +48,47 @@ internal fun keepPicturesFor(published: GalleryPublishedInventory, grant: Galler
     vararg orderAndHidden: Any?): Any? =
     if (!published.showable(grant) || grant.selectionScoped) null else listOf(grant, *orderAndHidden)
 
+/**
+ * The photos the viewer opens with for a tap on [uri] in a grid that draws these: the [newest], or
+ * these while the newest are still being put in order. Null when the photo is no longer in the
+ * [library]: the viewer would open on another one.
+ */
+internal fun PicturesShown.viewerPhotosFor(uri: String, newest: List<MediaRecord>,
+    library: List<MediaRecord>): List<MediaRecord>? {
+    if (newest === items) return newest
+    val hash = uri.hashCode()
+    val there = newest.ifEmpty { library }.any { it.uriHashCodeWithoutAllocation() == hash && it.uri == uri }
+    return if (there) newest.ifEmpty { items } else null
+}
+
+/** Where the photo [uri] is in these, with its address; null when it is gone. */
+internal suspend fun PicturesShown.anchorOn(uri: String): Pair<Int, String>? = withContext(Dispatchers.Default) {
+    val hash = uri.hashCode()
+    items.indexOfFirst { it.uriHashCodeWithoutAllocation() == hash && it.uri == uri }.takeIf { it >= 0 }?.let { it to uri }
+}
+
+/**
+ * [selection] as a grid that draws these photos shows and changes it; null when it belongs to other
+ * photos. While newer photos are made ready, the page's selection may already be the newer list's
+ * (and the other way round): it goes on here on these. MainActivity brings a changed one over to the
+ * newest list, without the photos that are gone, and only that one can be shared, moved or deleted.
+ */
+internal fun PicturesShown.selectionHere(selection: GalleryBatchSelection?, newest: List<MediaRecord>,
+    newestEpoch: Long, accessOk: Boolean): GalleryBatchSelection? = when {
+    selection == null || !accessOk -> null
+    selection.isCurrentFor(items, publicationEpoch, true) -> selection
+    (items !== newest || publicationEpoch != newestEpoch) && selection.epoch in publicationEpoch..newestEpoch ->
+        selection.movedTo(items, publicationEpoch)
+    else -> null
+}
+
 /** What a grid on screen does for [PicturesKeeper]. */
 internal interface PicturesScreen {
-    /** A pinch (also its settle and hand-over) or a scroll runs; snapshot state only. */
+    /** A pinch (also its settle and hand-over), a scroll or a drag selection runs; snapshot state only. */
     val busy: Boolean
+
+    /** Where it is: another value after [prepare] means it jumped meanwhile, with no movement to see. */
+    val place: Any?
 
     /** Lays [next] out where this screen is now and gets its photos in memory. */
     suspend fun prepare(next: PicturesShown)
@@ -99,15 +140,31 @@ internal class PicturesKeeper {
             else do {
                 snapshotFlow { screens.none { it.busy } }.first { it }
                 // A library that changes again and again (a long sync) is shown unprepared now and then.
-                if (SystemClock.uptimeMillis() - keptSince < KEEP_MAX_MS) screens.lastOrNull()?.prepare(newest)
-                // A pinch that began meanwhile goes first again.
-            } while (screens.any { it.busy })
+                val undisturbed = SystemClock.uptimeMillis() - keptSince >= KEEP_MAX_MS || prepareUndisturbed(newest)
+                // A pinch that began meanwhile goes first again; one that came and went left the page elsewhere.
+            } while (!undisturbed || screens.any { it.busy })
             android.util.Log.i("ATLAS_HOLD", "#1681 kept epoch ${old.publicationEpoch} (${old.items.size}) for " +
                 "$publicationEpoch (${items.size}) during ${SystemClock.uptimeMillis() - keptSince}ms")
             shown = newest
             letGo++
         }
         return if (keep) checkNotNull(old) else newest
+    }
+
+    /** False when the page moved while it laid [next] out: that is where the page was, not where it is. */
+    private suspend fun prepareUndisturbed(next: PicturesShown): Boolean {
+        val screen = screens.lastOrNull() ?: return true
+        val place = screen.place
+        var touched = false
+        coroutineScope {
+            val watch = launch(start = CoroutineStart.UNDISPATCHED) {
+                snapshotFlow { screens.any { it.busy } }.first { it }
+                touched = true
+            }
+            screen.prepare(next)
+            watch.cancel()
+        }
+        return !touched && screen.place == place
     }
 
     private companion object {
@@ -124,14 +181,17 @@ internal val LocalPicturesKeeper = compositionLocalOf<PicturesKeeper?> { null }
 
 /** Takes part in [LocalPicturesKeeper] while this screen is composed. */
 @Composable
-internal fun KeepPictures(busy: () -> Boolean, prepare: suspend (PicturesShown) -> Unit) {
+internal fun KeepPictures(busy: () -> Boolean, place: () -> Any? = { null },
+    prepare: suspend (PicturesShown) -> Unit) {
     val keeper = LocalPicturesKeeper.current ?: return
     val leaving by rememberUpdatedState(LocalScreenHeld.current)
     val prepareNow by rememberUpdatedState(prepare)
     val busyNow by rememberUpdatedState(busy)
+    val placeNow by rememberUpdatedState(place)
     DisposableEffect(keeper) {
         val screen = object : PicturesScreen {
             override val busy: Boolean get() = busyNow()
+            override val place: Any? get() = placeNow()
             override suspend fun prepare(next: PicturesShown) { if (!leaving) prepareNow(next) }
         }
         keeper.enter(screen)

@@ -9,10 +9,14 @@ import kotlinx.coroutines.CompletableDeferred
 import nl.atlas.gallery.GalleryMediaGrant
 import nl.atlas.gallery.GalleryPublishedInventory
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featureorganization.GalleryBatchSelection
+import nl.atlas.gallery.featureorganization.resolveBatchSelection
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,6 +40,7 @@ class PicturesKeeperTest {
     private val old = Library(photos(3), 1L)
     private var library by mutableStateOf(old)
     private var busy by mutableStateOf(false)
+    private var place = 0
     private var laidOut = CompletableDeferred<Unit>()
     private val prepared = ArrayList<Long>()
     private lateinit var shown: PicturesShown
@@ -46,7 +51,7 @@ class PicturesKeeperTest {
             val now = library
             shown = keeper.show(now.items, now.epoch, now.epoch, now.access, now.pending)
             CompositionLocalProvider(LocalPicturesKeeper provides keeper) {
-                KeepPictures(busy = { busy }) { next -> prepared += next.publicationEpoch; laidOut.await() }
+                KeepPictures(busy = { busy }, place = { place }) { next -> prepared += next.publicationEpoch; laidOut.await() }
             }
         }
         compose.waitForIdle()
@@ -95,6 +100,71 @@ class PicturesKeeperTest {
         compose.waitForIdle()
         assertSame(newer.items, shown.items)
         assertEquals("laid out again where the pinch left the page", listOf(2L, 2L), prepared)
+    }
+
+    /** A short scroll or pinch, over before the newer photos are laid out for where the page was. */
+    @Test fun aScrollThatCameAndWentMeanwhileCounts() = laidOutAgainAfter {
+        busy = true
+        compose.waitForIdle()
+        busy = false
+    }
+
+    /** To the top at once, say: nothing scrolls, the page is just somewhere else. */
+    @Test fun aJumpMeanwhileCounts() = laidOutAgainAfter { place = 7 }
+
+    private fun laidOutAgainAfter(move: () -> Unit) {
+        open()
+        val newer = Library(photos(4), 2L)
+        publish(newer)
+        move()
+        compose.waitForIdle()
+        val first = laidOut
+        laidOut = CompletableDeferred()
+        first.complete(Unit)
+        compose.waitForIdle()
+        assertSame("laid out for where the page no longer is", old.items, shown.items)
+        assertEquals("laid out again where the page is now", listOf(2L, 2L), prepared)
+        laidOut.complete(Unit)
+        compose.waitForIdle()
+        assertSame(newer.items, shown.items)
+    }
+
+    @Test fun aTapOpensThePhotoOrNothing() {
+        val drawn = PicturesShown(old.items, 1L, 1L)
+        val gone = old.items[1]
+        val newer = photos(5).filter { it.uri != gone.uri }
+        val kept = old.items[2].uri
+        assertSame("nothing newer", old.items, drawn.viewerPhotosFor(gone.uri, old.items, old.items))
+        assertSame("in the newest photos", newer, drawn.viewerPhotosFor(kept, newer, newer))
+        assertNull("gone: not another photo", drawn.viewerPhotosFor(gone.uri, newer, newer))
+        assertSame("while they are put in order", old.items, drawn.viewerPhotosFor(kept, emptyList(), newer))
+        assertNull(drawn.viewerPhotosFor(gone.uri, emptyList(), newer))
+    }
+
+    @Test fun aSelectionGoesOnOnThePhotosOnScreen() {
+        val drawn = PicturesShown(old.items, 1L, 1L)
+        val (first, gone, last) = old.items
+        fun here(selection: GalleryBatchSelection?, newest: List<MediaRecord>, epoch: Long = 2L, access: Boolean = true) =
+            drawn.selectionHere(selection, newest, epoch, access)
+        val selection = checkNotNull(GalleryBatchSelection.of(old.items, 1L, setOf(first.uri, gone.uri)))
+        assertSame("nothing newer", selection, here(selection, old.items, 1L))
+        assertSame("while the newer ones are put in order", selection, here(selection, emptyList()))
+        // MainActivity's effect has brought it over to the newer photos.
+        val newer = photos(5).filter { it.uri != gone.uri }
+        val moved = selection.rebasedOnto(newer, 2L)
+        assertEquals("the photo that is gone is not selected", setOf(first.uri), moved.uris)
+        assertEquals(setOf(first.uri), here(moved, newer)?.uris)
+        // The next tap, also on the photo that is only still drawn.
+        val tapped = checkNotNull(here(moved, newer)).toggledKeepingMode(gone).toggledKeepingMode(last)
+        assertEquals(setOf(first.uri, gone.uri, last.uri), here(tapped, newer)?.uris)
+        assertFalse("never shared or deleted like this", tapped.isCurrentFor(newer, 2L, true))
+        assertNull(resolveBatchSelection(tapped, newer))
+        val again = tapped.rebasedOnto(newer, 2L)
+        assertTrue(again.isCurrentFor(newer, 2L, true))
+        assertEquals("only what is still there", setOf(first.uri, last.uri),
+            resolveBatchSelection(again, newer)?.map { it.uri }?.toSet())
+        assertNull("no access", here(selection, newer, access = false))
+        assertNull("another page's selection", PicturesShown(newer, 2L, 2L).selectionHere(selection, newer, 2L, true))
     }
 
     @Test fun aLibraryThatKeepsChangingIsShownInTheEnd() {

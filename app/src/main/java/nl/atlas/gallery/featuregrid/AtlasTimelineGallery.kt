@@ -324,8 +324,8 @@ fun AtlasTimelineGallery(
     val squareResizeCurrent by rememberUpdatedState(onSquareResizePerformed)
     val haptics = LocalHapticFeedback.current
     val frameScope = rememberCoroutineScope()
-    // One drag at a time; plain holder, the drag itself is not UI state.
-    val dragHolder = remember { arrayOfNulls<DragSelectRange>(1) }
+    // One drag at a time; state only for KeepPictures below, nothing is composed from it.
+    val dragHolder = remember { mutableStateOf<DragSelectRange?>(null) }
     val rangeDragExtended = remember { booleanArrayOf(false) }
     val toggleCurrent by rememberUpdatedState(onMediaToggle)
     // Never leave a host holding slots of a timeline that is no longer mounted.
@@ -1047,7 +1047,9 @@ fun AtlasTimelineGallery(
                 // #1681: newer photos are laid out here first, then replace these in place.
                 KeepPictures(busy = {
                     cross != null || handedOver != null || commitScroll != null ||
-                        draggingState.value != null || gridState.isScrollInProgress
+                        draggingState.value != null || dragHolder.value != null || gridState.isScrollInProgress
+                }, place = {
+                    Triple(density, gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
                 }) { next ->
                     val info = gridState.layoutInfo
                     val marks = if (!gridState.scrolledFromTop()) emptyList() else info.visibleItemsInfo.mapNotNull {
@@ -1153,14 +1155,14 @@ fun AtlasTimelineGallery(
                                 val range = DragSelectRange.start(slot.mediaIndex,
                                     selectionCurrent.orEmpty()) { items.getOrNull(it)?.uri }
                                     ?: return@start false
-                                dragHolder[0] = range
+                                dragHolder.value = range
                                 rangeDragExtended[0] = false
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 sink(range.selection)
                                 true
                             },
                             onExtend = { slotIndex ->
-                                val range = dragHolder[0]
+                                val range = dragHolder.value
                                 val slot = ready.geometry.timeline.slots.getOrNull(slotIndex)
                                     as? TimelineSlot.Media
                                 if (range != null && slot != null) {
@@ -1170,9 +1172,9 @@ fun AtlasTimelineGallery(
                             },
                             onEnd = {
                                 if (rangeDragExtended[0]) {
-                                    dragHolder[0]?.selection?.let { rangeDragSelectionCurrent?.invoke(it) }
+                                    dragHolder.value?.selection?.let { rangeDragSelectionCurrent?.invoke(it) }
                                 }
-                                dragHolder[0] = null
+                                dragHolder.value = null
                                 rangeDragExtended[0] = false
                             }
                         )
