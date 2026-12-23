@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featuresearch.visual
 
+import androidx.activity.compose.BackHandler
 import nl.atlas.gallery.PageBack
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -36,6 +37,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.PersonEntry
+import nl.atlas.gallery.ReportShownResults
+import nl.atlas.gallery.ResultsSelection
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.ScopedMediaSearchSnapshot
 import nl.atlas.gallery.featuresearch.currentScopedMediaSearchOrNull
@@ -79,6 +82,8 @@ fun FindSimilarRoute(
     onSearchWholeLibrary: (() -> Unit)? = null,
     /** Runs a search and its pose re-rank; the app gives one that outlives a rotation (#1944). */
     searchScope: CoroutineScope? = null,
+    /** SELECT-2 (#1187): the app's selection on these results; null turns selecting off. */
+    selection: ResultsSelection? = null,
     thumbnail: suspend (MediaRecord) -> ImageBitmap?
 ) {
     val scope = rememberCoroutineScope()
@@ -106,6 +111,8 @@ fun FindSimilarRoute(
             }
             FindSimilarStep.Results -> {
                 PageBack { close() }
+                // After the page's own Back, so it wins: a selection ends before the search does.
+                BackHandler(enabled = selection?.selecting == true) { selection?.end() }
                 val state by session.state.collectAsState()
                 val ui = state.ui()
                 if (ui == null) {
@@ -137,6 +144,10 @@ fun FindSimilarRoute(
                         else -> currentScopedMediaSearchOrNull(searchSnapshot, source, source,
                             facetPeople, results.scope, resultQuery, AtlasSearchScope.THIS_SCREEN,
                             resultFacets)
+                    }
+                    ReportShownResults(selection, filteredRecords)
+                    val recordOf = remember(results) {
+                        results?.hits.orEmpty().associate { it.hit.media to it.record }::get
                     }
                     val facetSuggestions by rememberScopedFacetSuggestions(
                         source, facetPeople, resultFacets, resultQuery)
@@ -171,6 +182,8 @@ fun FindSimilarRoute(
                         filtering = (resultQuery.isNotBlank() || facetsActive) && filteredRecords == null,
                         facetsActive = facetsActive,
                         onSearchClosed = { resultFacets = LocalSearchFacets() },
+                        selection = selection,
+                        recordOf = recordOf,
                         searchSuggestionsTool = {
                             ScopedFacetPanel(resultFacets, facetPeople, facetSuggestions,
                                 onFacetsChange = { resultFacets = it },

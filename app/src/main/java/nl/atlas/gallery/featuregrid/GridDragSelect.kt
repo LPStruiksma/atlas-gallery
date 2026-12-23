@@ -4,16 +4,24 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import nl.atlas.gallery.featureorganization.DragSelectRange
 import nl.atlas.gallery.featureorganization.dragAutoScrollStep
 
 /** One measured grid cell in the grid's own drawn coordinates. */
@@ -95,6 +103,43 @@ internal fun Modifier.gridDragSelect(
     visibleTop = { gridState.layoutInfo.beforeContentPadding.toFloat() },
     scrollBy = { gridState.scrollBy(it) },
     isMediaSlot = isMediaSlot, onStart = onStart, onExtend = onExtend, onEnd = onEnd)
+
+/**
+ * Long-press and drag selection of a photo grid that has no day headers of its own: the plain grid
+ * and, since SELECT-2 (#1187), the results of a face or similar search. [keyAt] gives the photo in a
+ * slot, or null for a heading or button between the photos, which a drag passes over. A null
+ * [onSelectionChange] turns selecting off.
+ */
+@Composable
+internal fun Modifier.gridSelection(
+    gridState: LazyGridState,
+    selected: Set<String>?,
+    onSelectionChange: ((Set<String>) -> Unit)?,
+    keyAt: (slotIndex: Int) -> String?
+): Modifier {
+    val haptics = LocalHapticFeedback.current
+    val frameScope = rememberCoroutineScope()
+    val selectedNow by rememberUpdatedState(selected)
+    val change by rememberUpdatedState(onSelectionChange)
+    val key by rememberUpdatedState(keyAt)
+    val drag = remember { arrayOfNulls<DragSelectRange>(1) }
+    return gridDragSelect(
+        enabled = onSelectionChange != null,
+        gridState = gridState,
+        frameScope = frameScope,
+        isMediaSlot = { key(it) != null },
+        onStart = start@{ slot ->
+            val sink = change ?: return@start false
+            val range = DragSelectRange.start(slot, selectedNow.orEmpty()) { key(it) } ?: return@start false
+            drag[0] = range
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            sink(range.selection)
+            true
+        },
+        onExtend = { slot -> drag[0]?.let { change?.invoke(it.extendTo(slot)) } },
+        onEnd = { drag[0] = null }
+    )
+}
 
 /**
  * The long press selects its anchor immediately. Range extension begins only

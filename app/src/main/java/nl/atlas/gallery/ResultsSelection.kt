@@ -1,0 +1,227 @@
+package nl.atlas.gallery
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import nl.atlas.gallery.featuredesign.AtlasTabPillHeight
+import nl.atlas.gallery.featureorganization.GalleryBatchSelection
+import nl.atlas.gallery.featureorganization.SamsungSelectionTopBar
+import nl.atlas.gallery.featureorganization.toggleAll
+import nl.atlas.gallery.featuresearch.scene.SceneTile
+import nl.atlas.gallery.featuresearch.scene.mergeSceneResults
+
+/*
+ * SELECT-2 (#1187): long-press, drag and "All" on search results.
+ *
+ * There is one selection in the app, Photos' GalleryBatchSelection, with one top bar and one
+ * action pill. A result list gets a ResultsSelection: that same selection, bound to the exact
+ * list on screen. Nothing here chooses, limits or changes photos in its own way.
+ */
+
+/** Where a result list's selection lives; it never carries over to another place. */
+internal object ResultsPlace {
+    const val FACE = "face"
+    const val SIMILAR = "similar"
+    const val SEARCH = "search"
+    fun person(id: Long) = "person:$id"
+
+    /**
+     * The result list on screen, or null when the shown page is not one. An open face or similar
+     * search covers the page under it, also while it has no results to select.
+     */
+    fun of(
+        faceOpen: Boolean, faceResults: Boolean, similarOpen: Boolean, similarResults: Boolean,
+        personId: Long?, searching: Boolean
+    ): String? = when {
+        similarOpen -> SIMILAR.takeIf { similarResults }
+        faceOpen -> FACE.takeIf { faceResults }
+        personId != null -> person(personId)
+        else -> SEARCH.takeIf { searching }
+    }
+
+    /**
+     * The rotation snapshot's scope. It takes the album-path slot, so a selection in one result
+     * list can never be restored onto an album, Pictures or another result list.
+     */
+    fun scopePath(place: String): String = "atlas-results:$place"
+}
+
+/**
+ * The app's one selection as a result list sees it: made anew for each frame, for the exact list
+ * that frame shows. [list] holds only what is on screen (found, loaded, allowed and not hidden),
+ * so that is all "All" and a drag can reach. While the list, the library or the photo access has
+ * moved on, or an action runs, nothing changes.
+ */
+class ResultsSelection(
+    private val list: List<MediaRecord>,
+    private val epoch: Long,
+    /** The selection made in this place, or null while nothing is being selected. */
+    private val current: () -> GalleryBatchSelection?,
+    /** Live: the photo access is current and no action is running. */
+    private val allowed: () -> Boolean,
+    private val onChange: (GalleryBatchSelection?) -> Unit,
+    /** A list drawn outside the app's scaffold reports what it shows, narrowed by its own search. */
+    private val onShown: (List<MediaRecord>?) -> Unit = {}
+) {
+    val selecting: Boolean get() = current() != null
+
+    /** The chosen photos' keys, or null while nothing is being selected. */
+    val uris: Set<String>? get() = current()?.uris
+    val count: Int get() = current()?.count ?: 0
+    val allSelected: Boolean get() = list.isNotEmpty() && count >= list.size
+    val canChange: Boolean get() = allowed()
+
+    /** A long press or a drag: starts selecting, or replaces what was chosen. */
+    fun select(uris: Set<String>) {
+        if (!allowed()) return
+        val now = current()
+        if (now == null) GalleryBatchSelection.of(list, epoch, uris)?.let(onChange)
+        else if (now.isCurrentFor(list, epoch, true)) onChange(now.replaced(uris))
+    }
+
+    /** A tap while selecting. Samsung: letting go of the last photo keeps the mode open. */
+    fun toggle(media: MediaRecord) = change { it.toggledKeepingMode(media) }
+
+    /** "All": every photo of this result list, or none of them. */
+    fun toggleAll() = change { now -> now.replaced(toggleAll(list.size, now.uris) { list.getOrNull(it)?.uri }) }
+
+    fun end() = onChange(null)
+
+    fun shown(records: List<MediaRecord>?) = onShown(records)
+
+    private fun change(next: (GalleryBatchSelection) -> GalleryBatchSelection) {
+        val now = current()
+        if (now != null && allowed() && now.isCurrentFor(list, epoch, true)) onChange(next(now))
+    }
+}
+
+/** Reports the list a face or similar result page shows, and that it is gone when the page goes. */
+@Composable
+internal fun ReportShownResults(selection: ResultsSelection?, records: List<MediaRecord>?) {
+    val report by rememberUpdatedState(selection)
+    SideEffect { report?.shown(records) }
+    DisposableEffect(Unit) { onDispose { report?.shown(null) } }
+}
+
+/** Photos' selection top bar ("All" and "N selected") for a result list. */
+@Composable
+internal fun ResultsSelectionTopBar(selection: ResultsSelection, modifier: Modifier = Modifier) =
+    SamsungSelectionTopBar(count = selection.count, allSelected = selection.allSelected,
+        onToggleAll = selection::toggleAll, modifier = modifier, enabled = selection.canChange)
+
+/**
+ * The selection top bar takes the place of the row right above the photos, [resting], at the height
+ * that row had: the photos under the finger that started the selection do not move.
+ */
+@Composable
+internal fun SelectionBarInPlace(selection: ResultsSelection?, resting: @Composable () -> Unit) {
+    var restingPx by remember { mutableIntStateOf(0) }
+    val kept = with(LocalDensity.current) { restingPx.toDp() }
+    if (selection?.selecting == true) Box(
+        Modifier.fillMaxWidth().heightIn(min = kept), contentAlignment = Alignment.CenterStart
+    ) { ResultsSelectionTopBar(selection) }
+    else Box(Modifier.fillMaxWidth().onSizeChanged { restingPx = it.height }) { resting() }
+}
+
+/**
+ * Search controls above a list that is selecting: they stay in place and readable, greyed, and take
+ * no touch, so the query cannot change under the selection. TalkBack hears one disabled item.
+ */
+internal fun Modifier.restsWhileSelecting(selecting: Boolean, name: String = "Search"): Modifier =
+    if (!selecting) this
+    else alpha(RESTING_CONTROLS_ALPHA)
+        .clearAndSetSemantics { contentDescription = name; disabled() }
+        .pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+            }
+        }
+
+/** The keyboard goes away once a selection starts, and does not come back by itself. */
+@Composable
+internal fun KeyboardLeavesForSelection(selecting: Boolean) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
+    LaunchedEffect(selecting) {
+        if (selecting) {
+            focus.clearFocus()
+            keyboard?.hide()
+        }
+    }
+}
+
+/**
+ * One photo of a result list: a tap opens it, or toggles it while selecting. The long press by
+ * touch belongs to the grid (gridSelection); TalkBack gets the same start as an action here.
+ */
+internal fun Modifier.resultTile(selection: ResultsSelection?, media: MediaRecord?, onOpen: () -> Unit): Modifier {
+    if (selection == null || media == null) return clickable(onClick = onOpen)
+    val selecting = selection.selecting
+    return semantics {
+        if (selecting) selected = media.uri in selection.uris.orEmpty()
+        else onLongClick("Select ${media.name}") { selection.select(setOf(media.uri)); true }
+    }.clickable(onClickLabel = if (selecting) "Select ${media.name}" else null) {
+        if (selection.selecting) selection.toggle(media) else onOpen()
+    }
+}
+
+/** What the action pill covers at the bottom of a page drawn outside the app's scaffold. */
+internal fun selectionPillRoom(selection: ResultsSelection?): Dp =
+    if (selection?.selecting == true) AtlasTabPillHeight + 16.dp else 0.dp
+
+/**
+ * Search by face and Find similar fill the screen themselves, outside the app's scaffold: this
+ * puts the scaffold's own action pill and message line over them.
+ */
+@Composable
+internal fun ResultsSelectionLayer(
+    selecting: Boolean, messages: @Composable () -> Unit, pill: @Composable () -> Unit, content: @Composable () -> Unit
+) = Box(Modifier.fillMaxSize()) {
+    content()
+    Column(Modifier.align(Alignment.BottomCenter)) {
+        // Without the pill the line clears the page's own Back button.
+        Box(if (selecting) Modifier else Modifier.navigationBarsPadding().padding(bottom = 48.dp)) { messages() }
+        if (selecting) pill()
+    }
+}
+
+/**
+ * The Search tab's list with the photos found by their scene. Kept while both parts are the same:
+ * a selection belongs to one list object, so a new one per frame would make it stale at once.
+ */
+@Composable
+internal fun rememberMergedSceneResults(found: List<MediaRecord>, scenes: List<SceneTile>): List<MediaRecord> =
+    remember(CatalogSourceKey(found), CatalogSourceKey(scenes)) { mergeSceneResults(found, scenes) }
+
+private const val RESTING_CONTROLS_ALPHA = 0.38f

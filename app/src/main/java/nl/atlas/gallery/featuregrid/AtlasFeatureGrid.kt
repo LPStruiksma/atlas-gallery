@@ -80,7 +80,6 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.selected
-import nl.atlas.gallery.featureorganization.DragSelectRange
 import nl.atlas.gallery.featureorganization.SelectionCheckCircle
 
 private const val DENSITY_PREFS = "atlas_featuregrid_density"
@@ -155,7 +154,7 @@ fun AtlasFeatureGrid(
     emptyDetail: String? = null,
     /** Live batch selection (null outside selection mode), as on the timeline grid. */
     selectedMediaUris: Set<String>? = null,
-    /** Long-press (and drag) selection; null turns selection off (Search, People). */
+    /** Long-press (and drag) selection; null turns selection off. */
     onSelectionChange: ((Set<String>) -> Unit)? = null,
     /** A tap while selecting toggles the tile instead of opening it. */
     onMediaToggle: ((MediaRecord) -> Unit)? = null
@@ -208,7 +207,6 @@ fun AtlasFeatureGrid(
     val selectionCurrent by rememberUpdatedState(selectedMediaUris)
     val selectionChangeCurrent by rememberUpdatedState(onSelectionChange)
     val toggleCurrent by rememberUpdatedState(onMediaToggle)
-    val dragHolder = remember { arrayOfNulls<DragSelectRange>(1) }
 
     fun requestOriginal(focus: Offset) {
         val info = state.layoutInfo
@@ -534,27 +532,7 @@ fun AtlasFeatureGrid(
             modifier = Modifier.zIndex(if (liveOnTop) 1f else 0f).fillMaxSize()
             // Samsung long-press drag selection, as on the timeline and original rows.
             // Every slot of the plain grid is a media item at the same index.
-            .gridDragSelect(
-                enabled = onSelectionChange != null,
-                gridState = state,
-                frameScope = frameScope,
-                isMediaSlot = { it in items.indices },
-                onStart = start@{ mediaIndex ->
-                    val sink = selectionChangeCurrent ?: return@start false
-                    val range = DragSelectRange.start(mediaIndex,
-                        selectionCurrent.orEmpty()) { items.getOrNull(it)?.uri }
-                        ?: return@start false
-                    dragHolder[0] = range
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    sink(range.selection)
-                    true
-                },
-                onExtend = { mediaIndex ->
-                    val range = dragHolder[0]
-                    if (range != null) selectionChangeCurrent?.invoke(range.extendTo(mediaIndex))
-                },
-                onEnd = { dragHolder[0] = null }
-            )
+            .gridSelection(state, selectedMediaUris, onSelectionChange) { items.getOrNull(it)?.uri }
             .semantics {
                 val actions = buildList {
                     if (originalCurrent != null) add(

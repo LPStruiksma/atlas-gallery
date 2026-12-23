@@ -319,7 +319,6 @@ import nl.atlas.gallery.featuresearch.scene.Panel
 import nl.atlas.gallery.featuresearch.scene.SceneFeedbackUi
 import nl.atlas.gallery.featuresearch.scene.SceneSearchEffects
 import nl.atlas.gallery.featuresearch.scene.SceneSearchState
-import nl.atlas.gallery.featuresearch.scene.mergeSceneResults
 import nl.atlas.gallery.featuresearch.scene.rememberSceneSearchHost
 import nl.atlas.gallery.featuresearch.visual.AppFindSimilarPort
 import nl.atlas.gallery.featuresearch.visual.FindSimilarReference
@@ -2295,6 +2294,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var personPageRemover by remember {
         mutableStateOf<PersonPageRemover?>(null, referentialEqualityPolicy())
     }
+    // SELECT-2 (#1187): so does a list of search results (ResultsSelection.kt). A page
+    // outside the scaffold reports the exact list it shows.
+    var selectionResultsPlace by remember { mutableStateOf<String?>(null) }
+    var resultsShown by remember {
+        mutableStateOf<List<MediaRecord>?>(null, referentialEqualityPolicy())
+    }
     val selectionGrantBits = "${grants.images}:${grants.videos}:${grants.selected}"
     // A live selection is mirrored for Activity recreation. A restored
     // snapshot is only a pending request until reconciled with the publication.
@@ -2302,7 +2307,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         val live = batchSelection
         if (live != null) {
             val snapshot = SelectionRotationState.capture(live,
-                selectionPersonOpening?.let(::personSelectionScopePath)
+                selectionResultsPlace?.let(ResultsPlace::scopePath)
+                    ?: selectionPersonOpening?.let(::personSelectionScopePath)
                     ?: selectionAlbumRoute?.relativePath, selectionAlbumRoute?.volumeName,
                 selectionAlbumRoute?.mediaFilter?.name, selectionGrantBits)
             if (pendingSelectionRestore != snapshot) pendingSelectionRestore = snapshot
@@ -3324,6 +3330,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val bottomSearch = rememberBottomSearch(vm.rotation,
         "$overviewRoute:${navigation.depth}:${navigation.current.page}:$trashOpen:${storyPlayback.route?.storyKey}",
         grants, photoOpen = viewerUri != null)
+    // SELECT-2 (#1187): the result list on screen, and none while a page covers it.
+    val resultsPlace = ResultsPlace.of(faceStep != null, faceResults != null,
+        similarStep != null, similarResults != null, personFilter, searchActive)
     // SELECT-P1 (#1747): an open person page selects over the list it shows.
     val personPageOpening = nativePersonAlbum?.opening?.takeIf {
         tab == 2 && !peopleReviewOpen && personFilter == null
@@ -3331,7 +3340,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val overviewBase = when {
         personFilter != null -> selectedPersonPhotos.orEmpty()
         personPageOpening != null -> personPageShown.orEmpty()
-        tab == 3 -> if (!searchActive) sorted else mergeSceneResults(searched.orEmpty(),
+        tab == 3 -> if (!searchActive) sorted else rememberMergedSceneResults(searched.orEmpty(),
             sceneResults?.tiles.orEmpty())
         else -> albumItems
     }
@@ -3345,8 +3354,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val browsingPending = sortPending || albumSelectionPending || scopedPending || personAlbumPending
     val visible = when {
         // Face search results are the viewer's list while that route is open.
-        faceStep == FaceSearchStep.Results -> faceResults?.records.orEmpty()
-        similarStep == FindSimilarStep.Results -> similarResults?.records.orEmpty()
+        faceStep == FaceSearchStep.Results -> faceResults?.let { resultsShown ?: it.records }.orEmpty()
+        similarStep == FindSimilarStep.Results -> similarResults?.let { resultsShown ?: it.records }.orEmpty()
         else -> scopedVisible
     }
     // VIEW-R1: stable route/scope identity, intentionally without publication epoch
@@ -3419,11 +3428,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     LaunchedEffect(CatalogSourceKey(visible), publishedGallery.epoch, tab,
         originalProportions, timelineEnabled, personFilter, albumRoute,
         pendingSelectionRestore, grants, busy, sortPending, albumSelectionPending,
-        scopedPending, personPageOpening, personPageShown == null) {
+        scopedPending, searchPending, personAlbumPending, personPageOpening, personPageShown == null,
+        resultsPlace) {
+        // A result list covers the person page it was opened from.
+        val personOpening = personPageOpening.takeIf { resultsPlace == null }
         // Every Photos layout (timeline, plain grid, original rows) selects,
-        // and so does an open person page (SELECT-P1 #1747).
-        val invalidScope = (tab != 0 && personPageOpening == null) ||
-            personFilter != null || !grants.hasAny ||
+        // and so do an open person page (SELECT-P1 #1747) and search results (SELECT-2 #1187).
+        val invalidScope = (resultsPlace == null && (tab != 0 && personOpening == null ||
+            personFilter != null || faceStep != null || similarStep != null)) || !grants.hasAny ||
             !publishedGallery.showable(grants) || publishedGallery.epoch < 0L
         if (invalidScope) {
             batchSelection = null
@@ -3432,11 +3444,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
         // The person page is still resolving its list: keep the selection on
         // its own list until the page shows one again (like sortPending below).
-        val personPagePending = personPageOpening != null && personPageShown == null
+        val personPagePending = personOpening != null && personPageShown == null
+        // Only these lists sort, narrow or merge on a worker; face and similar results arrive whole.
+        val listPending = sortPending || albumSelectionPending || scopedPending || searchPending ||
+            personAlbumPending
         val selection = batchSelection
         if (selection != null) {
-            if (selectionAlbumRoute != albumRoute ||
-                selectionPersonOpening != personPageOpening) {
+            if (selectionAlbumRoute != albumRoute || selectionResultsPlace != resultsPlace ||
+                selectionPersonOpening != personOpening) {
                 batchSelection = null
                 pendingSelectionRestore = null
             } else if (personPagePending) {
@@ -3449,7 +3464,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 // Move picker was up left "Select items" (0) and the target tap
                 // did nothing. Keep the selection on its own list until the new
                 // scope has settled; this effect runs again when it has.
-                if (sortPending || albumSelectionPending || scopedPending) {
+                if (listPending) {
                     SelectionRepublicationSeam.observer?.invoke(SelectionRebase(
                         publishedGallery.epoch, selection.count, selection.count, deferred = true))
                     return@LaunchedEffect
@@ -3470,12 +3485,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             val saved = pendingSelectionRestore ?: return@LaunchedEffect
             // Async sorting and album filtering may publish empty placeholders.
             // Do not consume a pending save until the exact scope has loaded.
-            if (busy || sortPending || albumSelectionPending || scopedPending ||
-                personPagePending || visible.isEmpty()) return@LaunchedEffect
+            if (busy || listPending || personPagePending || visible.isEmpty()) return@LaunchedEffect
             val restored = withContext(Dispatchers.Default) {
                 val worker = currentCoroutineContext()
                 saved.restore(visible, publishedGallery.epoch, selectionGrantBits,
-                    personPageOpening?.let(::personSelectionScopePath)
+                    resultsPlace?.let(ResultsPlace::scopePath)
+                        ?: personOpening?.let(::personSelectionScopePath)
                         ?: albumRoute?.relativePath, albumRoute?.volumeName,
                     albumRoute?.mediaFilter?.name,
                     authorized = readGalleryMediaGrant(context) == grants &&
@@ -3489,7 +3504,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 pendingSelectionRestore = null
                 if (restored != null) {
                     selectionAlbumRoute = albumRoute
-                    selectionPersonOpening = personPageOpening
+                    selectionPersonOpening = personOpening
+                    selectionResultsPlace = resultsPlace
                     batchSelection = restored
                 }
             }
@@ -5783,6 +5799,146 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     }
 
+    // #556: Photos' selection actions, for every place that selects (SELECT-2 #1187). A local
+    // composable, so a page outside the scaffold can show the very same pill.
+    @Composable fun SelectionActionsPill(photosSelection: GalleryBatchSelection) {
+        // SELECT-P1 (#1747): on a person page the same pill adds one action,
+        // "Remove from this person", offered only when the chosen photos can
+        // leave the person (not none, not every one).
+        val personRemover = personPageRemover?.takeIf { personPageOpening != null && resultsPlace == null }
+        val personRemovable = remember(personRemover, photosSelection.uris) {
+            val chosen = photosSelection.uris
+            personRemover != null && chosen.isNotEmpty() && personRemover.canRemove(chosen)
+        }
+        val live = photosSelection.isCurrentFor(visible, publishedGallery.epoch,
+            galleryAccessCurrent())
+        val singleSelectedPhoto = photosSelection.uris.singleOrNull()
+            ?.takeIf { live }
+            ?.let { uri -> visible.firstOrNull { it.uri == uri && !it.isVideo } }
+        // Hidden (never greyed out) until the type check says it is a supported still.
+        val swapPersonSelectable by produceState(false, singleSelectedPhoto?.uri) {
+            value = false
+            val photo = singleSelectedPhoto ?: return@produceState
+            value = withContext(Dispatchers.IO) { SwapPersonMediaCheck.eligible(context, photo) }
+        }
+        // CREATE-1 (#1596): 2 to 50 still photos, in pick order; otherwise no Create item at all.
+        val createCandidates = remember(photosSelection, visible, live) {
+            if (!live || !CreateEligibility.offersCreate(photosSelection.count, false)) null else {
+                val byUri = HashMap<String, MediaRecord>(photosSelection.count * 2)
+                for (record in visible) if (photosSelection.contains(record)) byUri[record.uri] = record
+                val picked = photosSelection.uris.mapNotNull { byUri[it] }
+                picked.takeIf { it.size == photosSelection.count && it.none { r -> r.isVideo } }
+            }
+        }
+        createSheetUris?.let { uris ->
+            val sheetPhotos = remember(uris, visible) {
+                val wanted = uris.toHashSet()
+                val byUri = visible.filter { it.uri in wanted }.associateBy { it.uri }
+                uris.mapNotNull { byUri[it] }
+            }
+            if (live && sheetPhotos.size == uris.size) {
+                CreateSheet(sheetPhotos,
+                    onPick = { kind ->
+                        createSheetUris = null
+                        createUris = uris.joinToString("\n")
+                        createKind = if (kind == CreateKind.GIF) "gif" else "collage"
+                    },
+                    onDismiss = { createSheetUris = null })
+            } else {
+                LaunchedEffect(uris) { createSheetUris = null }
+            }
+        }
+        SamsungSelectionBottomBar(
+            count = photosSelection.count,
+            enabled = live && !batchOperating,
+            allFavourite = selectionAllFavourite,
+            onShare = { shareBatch() },
+            // Android 10 has no consent-mediated trash or favourite request.
+            onTrash = if (Build.VERSION.SDK_INT >= 30) ({ trashBatch() }) else null,
+            onFavourite = if (Build.VERSION.SDK_INT >= 30) ({ favouriteBatch() }) else null,
+            // AIE-3 is only offered for ONE selected image, inside More. The
+            // Samsung copy/move actions remain unchanged, including on Android 10.
+            moreActions = (
+                // CREATE-1 (#1596): first in More's list, so it sits right after Favourite.
+                createCandidates?.let { picked ->
+                    listOf(SelectionMoreAction("Create", "atlas-selection-create") {
+                        createSheetUris = picked.map { it.uri }
+                    })
+                } ?: emptyList()
+            ) + (if (personRemover != null && personRemovable) listOf(
+                // SELECT-P1 (#1747): the person page's own action.
+                SelectionMoreAction("Remove from this person",
+                    SELECTION_REMOVE_FROM_PERSON_TAG) {
+                    val selection = batchSelection
+                    if (selection != null && !batchOperating) {
+                        personRemover.remove(selection.uris) {
+                            if (batchSelection === selection) {
+                                batchSelection = null
+                                pendingSelectionRestore = null
+                            }
+                        }
+                    }
+                }) else emptyList()) + (
+                singleSelectedPhoto?.let { photo ->
+                    listOf(SelectionMoreAction("AI Edit", "atlas-selection-ai-edit") {
+                        openAiEdit(photo)
+                        batchSelection = null
+                        pendingSelectionRestore = null
+                    }) + (if (swapPersonSelectable) listOf(
+                        // IDS-11 (#478): directly after AI Edit, one supported still photo only.
+                        SelectionMoreAction("Swap person", "atlas-selection-swap-person") {
+                            openSwapPerson(photo)
+                            batchSelection = null
+                            pendingSelectionRestore = null
+                        }) else emptyList())
+                } ?: emptyList()
+            ) + listOf(
+                // ORG-2 (#1568): the pill's direct list action, never in More.
+                if (resultsPlace == null && openListAlbum != null) SelectionMoreAction("Remove from album",
+                    SELECTION_REMOVE_FROM_ALBUM_TAG) {
+                    val selection = batchSelection
+                    if (selection != null) albumActions.remove(openListAlbum, selection.uris) {
+                        batchSelection = null
+                        pendingSelectionRestore = null
+                    }
+                } else SelectionMoreAction("Add to album", SELECTION_ADD_TO_ALBUM_TAG) {
+                    addToAlbumOpen = true
+                }
+            ) + (if (Build.VERSION.SDK_INT >= 30) listOf(
+                SelectionMoreAction("Copy to folder", "atlas-selection-copy-to-album") {
+                    albumPicker = AlbumTransferMode.COPY
+                },
+                SelectionMoreAction("Move to folder", "atlas-selection-move-to-album") {
+                    albumPicker = AlbumTransferMode.MOVE
+                }
+            ) else emptyList()) + listOf(
+                // HIDE-1 (#585): hide from every ordinary surface; files stay put.
+                SelectionMoreAction("Hide", "atlas-selection-hide") { hideBatch() }
+            )
+        )
+    }
+    // SELECT-2 (#1187): the app's selection for the result list in [place], over what it shows now.
+    fun resultsSelection(place: String) = ResultsSelection(visible, publishedGallery.epoch,
+        current = { batchSelection?.takeIf { selectionResultsPlace == place } },
+        allowed = { !batchOperating && galleryAccessCurrent() },
+        onChange = { next ->
+            if (next == null) pendingSelectionRestore = null
+            else {
+                selectionAlbumRoute = albumRoute
+                selectionPersonOpening = null
+                selectionResultsPlace = place
+            }
+            batchSelection = next
+        },
+        onShown = { resultsShown = it })
+    @Composable fun ResultsPage(selection: ResultsSelection, page: @Composable () -> Unit) {
+        ResultsSelectionLayer(selecting = selection.selecting,
+            messages = {
+                SelectionResultSnackbarHost(selectionResults, onRetryLocation = { retryLocationChoice = true })
+                HiddenUndoSnackbarHost(hiddenResults)
+            },
+            pill = { batchSelection?.let { SelectionActionsPill(it) } }, content = page)
+    }
     // Special routes do not have a measurable grid destination. Preserve their
     // existing return path; never mount them as a shared-element underlay.
     if (currentUri == null) {
@@ -5792,10 +5948,81 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         SearchOriginReturn(it, visible, ::currentCoverSourceOrNull, hiddenKeys,
             onHandled = { searchReturn = null }, onOpen = { items, uri -> openViewer(items, uri) })
     }
+    // ORG-2 (#1568): the album sheets. Each writes list rows only; the files stay put.
+    fun selectedRecordsOrNull(): (() -> List<MediaRecord>?) {
+        val selection = batchSelection
+        return { selection?.let { resolveBatchSelection(it, it.source) } }
+    }
+    fun endSelection() {
+        batchSelection = null
+        pendingSelectionRestore = null
+    }
+    if (addToAlbumOpen) {
+        @Composable fun AddToAlbumRoute() {
+            AddToAlbumSheet(
+                albums = currentListAlbums,
+                existing = currentListAlbums.map { it.collection },
+                onAdd = { entry ->
+                    addToAlbumOpen = false
+                    albumActions.add(entry, selectedRecordsOrNull()) { endSelection() }
+                },
+                onCreate = { name ->
+                    addToAlbumOpen = false
+                    albumActions.create(name, selectedRecordsOrNull()) { endSelection() }
+                },
+                onMoveToFolder = if (Build.VERSION.SDK_INT >= 30) ({
+                    addToAlbumOpen = false
+                    albumPicker = AlbumTransferMode.MOVE
+                }) else null,
+                onCopyToFolder = if (Build.VERSION.SDK_INT >= 30) ({
+                    addToAlbumOpen = false
+                    albumPicker = AlbumTransferMode.COPY
+                }) else null,
+                onDismiss = { addToAlbumOpen = false }
+            )
+        }
+        AddToAlbumRoute()
+    }
+    LaunchedEffect(batchSelection == null) { if (batchSelection == null) addToAlbumOpen = false }
+    val pickerMode = albumPicker
+    if (pickerMode != null) {
+        @Composable fun AlbumPickerRoute() {
+            AlbumPickerScreen(
+                title = if (pickerMode == AlbumTransferMode.COPY) "Copy to folder" else "Move to folder",
+                // #1855: empty folders made in Atlas are destinations too, first.
+                albums = pickerAlbumCards?.albums?.let { withEmptyFolders(it, emptyFolders.entries) },
+                onPick = { picked ->
+                    albumPicker = null
+                    transferBatch(pickerMode,
+                        AlbumTransferTarget(picked.volumeName, picked.relativePath, picked.title))
+                },
+                onCreate = { name ->
+                    albumPicker = null
+                    transferBatch(pickerMode, AlbumTransferTarget(
+                        MediaStore.VOLUME_EXTERNAL_PRIMARY, newAlbumRelativePath(name), name))
+                },
+                nameProblem = { typed ->
+                    val existing = pickerAlbumCards?.albums.orEmpty()
+                        .map { AlbumBucketKey(it.volumeName, it.relativePath) } + emptyFolders.entries.map { it.key }
+                    albumNameProblem(typed, existing, MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                        ?.let(::albumNameProblemText)
+                },
+                onClose = { albumPicker = null },
+                coverRenderer = { record, modifier ->
+                    MediaPreview(record, modifier, ContentScale.Crop, 512)
+                }
+            )
+        }
+        AlbumPickerRoute()
+        return
+    }
+
     val similarRoute = similarStep
     if (similarRoute != null) {
         PageLayer(pageMotion) {
-            FindSimilarRoute(
+            val selection = resultsSelection(ResultsPlace.SIMILAR)
+            ResultsPage(selection) { FindSimilarRoute(
+                selection = selection,
                 session = similarSession,
                 portVersion = faceHostVersion,
                 searchScope = vm.viewModelScope,
@@ -5830,7 +6057,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         AppFindSimilarPort.thumbnail(context, record.uri)?.asImageBitmap()
                     }
                 }
-            )
+            ) }
         }
         return
     }
@@ -5838,7 +6065,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val faceRoute = faceStep
     if (faceRoute != null) {
         PageLayer(pageMotion) {
-            FaceSearchRoute(
+            val selection = resultsSelection(ResultsPlace.FACE)
+            ResultsPage(selection) { FaceSearchRoute(
+                selection = selection,
                 port = facePort,
                 portVersion = faceHostVersion,
                 searchScope = vm.viewModelScope,
@@ -5888,47 +6117,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 },
                 facetPeople = people,
                 onSearchWholeLibrary = { leaveFaceResults(); tab = 3 }
-            )
+            ) }
         }
         return
     }
 
-    // ORG-2 (#1568): the album sheets. Each writes list rows only; the files stay put.
-    fun selectedRecordsOrNull(): (() -> List<MediaRecord>?) {
-        val selection = batchSelection
-        return { selection?.let { resolveBatchSelection(it, it.source) } }
-    }
-    fun endSelection() {
-        batchSelection = null
-        pendingSelectionRestore = null
-    }
-    if (addToAlbumOpen) {
-        @Composable fun AddToAlbumRoute() {
-            AddToAlbumSheet(
-                albums = currentListAlbums,
-                existing = currentListAlbums.map { it.collection },
-                onAdd = { entry ->
-                    addToAlbumOpen = false
-                    albumActions.add(entry, selectedRecordsOrNull()) { endSelection() }
-                },
-                onCreate = { name ->
-                    addToAlbumOpen = false
-                    albumActions.create(name, selectedRecordsOrNull()) { endSelection() }
-                },
-                onMoveToFolder = if (Build.VERSION.SDK_INT >= 30) ({
-                    addToAlbumOpen = false
-                    albumPicker = AlbumTransferMode.MOVE
-                }) else null,
-                onCopyToFolder = if (Build.VERSION.SDK_INT >= 30) ({
-                    addToAlbumOpen = false
-                    albumPicker = AlbumTransferMode.COPY
-                }) else null,
-                onDismiss = { addToAlbumOpen = false }
-            )
-        }
-        AddToAlbumRoute()
-    }
-    LaunchedEffect(batchSelection == null) { if (batchSelection == null) addToAlbumOpen = false }
     if (newAlbumOpen) {
         // ORG-LIVE (#1788) frame 02: the one New album sheet with the kind choice.
         @Composable fun NewAlbumRoute() {
@@ -5972,39 +6165,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             )
         }
         RenameAlbumRoute()
-    }
-
-    val pickerMode = albumPicker
-    if (pickerMode != null) {
-        @Composable fun AlbumPickerRoute() {
-            AlbumPickerScreen(
-                title = if (pickerMode == AlbumTransferMode.COPY) "Copy to folder" else "Move to folder",
-                // #1855: empty folders made in Atlas are destinations too, first.
-                albums = pickerAlbumCards?.albums?.let { withEmptyFolders(it, emptyFolders.entries) },
-                onPick = { picked ->
-                    albumPicker = null
-                    transferBatch(pickerMode,
-                        AlbumTransferTarget(picked.volumeName, picked.relativePath, picked.title))
-                },
-                onCreate = { name ->
-                    albumPicker = null
-                    transferBatch(pickerMode, AlbumTransferTarget(
-                        MediaStore.VOLUME_EXTERNAL_PRIMARY, newAlbumRelativePath(name), name))
-                },
-                nameProblem = { typed ->
-                    val existing = pickerAlbumCards?.albums.orEmpty()
-                        .map { AlbumBucketKey(it.volumeName, it.relativePath) } + emptyFolders.entries.map { it.key }
-                    albumNameProblem(typed, existing, MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                        ?.let(::albumNameProblemText)
-                },
-                onClose = { albumPicker = null },
-                coverRenderer = { record, modifier ->
-                    MediaPreview(record, modifier, ContentScale.Crop, 512)
-                }
-            )
-        }
-        AlbumPickerRoute()
-        return
     }
 
     }
@@ -6124,127 +6284,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         storyTokens?.grantEpoch, storyTokens?.catalogRevision) != null)) {
             val photosSelection = batchSelection?.takeIf {
                 ((tab == 0 && personFilter == null) ||
+                    (resultsPlace != null && selectionResultsPlace == resultsPlace) ||
                     (personPageOpening != null && selectionPersonOpening == personPageOpening)) &&
                     !statusOpen
             }
-            // SELECT-P1 (#1747): on a person page the same pill adds one action,
-            // "Remove from this person", offered only when the chosen photos can
-            // leave the person (not none, not every one).
-            val personRemover = personPageRemover?.takeIf {
-                photosSelection != null && personPageOpening != null
-            }
-            val personRemovable = remember(personRemover, photosSelection?.uris) {
-                val chosen = photosSelection?.uris
-                personRemover != null && !chosen.isNullOrEmpty() && personRemover.canRemove(chosen)
-            }
             // #556: Samsung swaps the tab bar for the selection actions.
             if (photosSelection != null) {
-                val live = photosSelection.isCurrentFor(visible, publishedGallery.epoch,
-                    galleryAccessCurrent())
-                val singleSelectedPhoto = photosSelection.uris.singleOrNull()
-                    ?.takeIf { live }
-                    ?.let { uri -> visible.firstOrNull { it.uri == uri && !it.isVideo } }
-                // Hidden (never greyed out) until the type check says it is a supported still.
-                val swapPersonSelectable by produceState(false, singleSelectedPhoto?.uri) {
-                    value = false
-                    val photo = singleSelectedPhoto ?: return@produceState
-                    value = withContext(Dispatchers.IO) { SwapPersonMediaCheck.eligible(context, photo) }
-                }
-                // CREATE-1 (#1596): 2 to 50 still photos, in pick order; otherwise no Create item at all.
-                val createCandidates = remember(photosSelection, visible, live) {
-                    if (!live || !CreateEligibility.offersCreate(photosSelection.count, false)) null else {
-                        val byUri = HashMap<String, MediaRecord>(photosSelection.count * 2)
-                        for (record in visible) if (photosSelection.contains(record)) byUri[record.uri] = record
-                        val picked = photosSelection.uris.mapNotNull { byUri[it] }
-                        picked.takeIf { it.size == photosSelection.count && it.none { r -> r.isVideo } }
-                    }
-                }
-                createSheetUris?.let { uris ->
-                    val sheetPhotos = remember(uris, visible) {
-                        val wanted = uris.toHashSet()
-                        val byUri = visible.filter { it.uri in wanted }.associateBy { it.uri }
-                        uris.mapNotNull { byUri[it] }
-                    }
-                    if (live && sheetPhotos.size == uris.size) {
-                        CreateSheet(sheetPhotos,
-                            onPick = { kind ->
-                                createSheetUris = null
-                                createUris = uris.joinToString("\n")
-                                createKind = if (kind == CreateKind.GIF) "gif" else "collage"
-                            },
-                            onDismiss = { createSheetUris = null })
-                    } else {
-                        LaunchedEffect(uris) { createSheetUris = null }
-                    }
-                }
-                SamsungSelectionBottomBar(
-                    count = photosSelection.count,
-                    enabled = live && !batchOperating,
-                    allFavourite = selectionAllFavourite,
-                    onShare = { shareBatch() },
-                    // Android 10 has no consent-mediated trash or favourite request.
-                    onTrash = if (Build.VERSION.SDK_INT >= 30) ({ trashBatch() }) else null,
-                    onFavourite = if (Build.VERSION.SDK_INT >= 30) ({ favouriteBatch() }) else null,
-                    // AIE-3 is only offered for ONE selected image, inside More. The
-                    // Samsung copy/move actions remain unchanged, including on Android 10.
-                    moreActions = (
-                        // CREATE-1 (#1596): first in More's list, so it sits right after Favourite.
-                        createCandidates?.let { picked ->
-                            listOf(SelectionMoreAction("Create", "atlas-selection-create") {
-                                createSheetUris = picked.map { it.uri }
-                            })
-                        } ?: emptyList()
-                    ) + (if (personRemover != null && personRemovable) listOf(
-                        // SELECT-P1 (#1747): the person page's own action.
-                        SelectionMoreAction("Remove from this person",
-                            SELECTION_REMOVE_FROM_PERSON_TAG) {
-                            val selection = batchSelection
-                            if (selection != null && !batchOperating) {
-                                personRemover.remove(selection.uris) {
-                                    if (batchSelection === selection) {
-                                        batchSelection = null
-                                        pendingSelectionRestore = null
-                                    }
-                                }
-                            }
-                        }) else emptyList()) + (
-                        singleSelectedPhoto?.let { photo ->
-                            listOf(SelectionMoreAction("AI Edit", "atlas-selection-ai-edit") {
-                                openAiEdit(photo)
-                                batchSelection = null
-                                pendingSelectionRestore = null
-                            }) + (if (swapPersonSelectable) listOf(
-                                // IDS-11 (#478): directly after AI Edit, one supported still photo only.
-                                SelectionMoreAction("Swap person", "atlas-selection-swap-person") {
-                                    openSwapPerson(photo)
-                                    batchSelection = null
-                                    pendingSelectionRestore = null
-                                }) else emptyList())
-                        } ?: emptyList()
-                    ) + listOf(
-                        // ORG-2 (#1568): the pill's direct list action, never in More.
-                        if (openListAlbum != null) SelectionMoreAction("Remove from album",
-                            SELECTION_REMOVE_FROM_ALBUM_TAG) {
-                            val selection = batchSelection
-                            if (selection != null) albumActions.remove(openListAlbum, selection.uris) {
-                                batchSelection = null
-                                pendingSelectionRestore = null
-                            }
-                        } else SelectionMoreAction("Add to album", SELECTION_ADD_TO_ALBUM_TAG) {
-                            addToAlbumOpen = true
-                        }
-                    ) + (if (Build.VERSION.SDK_INT >= 30) listOf(
-                        SelectionMoreAction("Copy to folder", "atlas-selection-copy-to-album") {
-                            albumPicker = AlbumTransferMode.COPY
-                        },
-                        SelectionMoreAction("Move to folder", "atlas-selection-move-to-album") {
-                            albumPicker = AlbumTransferMode.MOVE
-                        }
-                    ) else emptyList()) + listOf(
-                        // HIDE-1 (#585): hide from every ordinary surface; files stay put.
-                        SelectionMoreAction("Hide", "atlas-selection-hide") { hideBatch() }
-                    )
-                )
+                SelectionActionsPill(photosSelection)
             } else if (!(trashOpen && trashOwnBar && tab == 1)) {
                 // TRASH-1 (#1188): Trash's own Restore / Delete forever bar (selection, preview) takes the slab's place.
                 AtlasGalleryNavigation(
@@ -6654,7 +6700,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             if (((tab != 1 && tab != 2) || personFilter != null || statusOpen || settingsOpen) &&
                 !headerScrollsWithGrid && !searchOwnsTop) {
                 val ratioSelection = batchSelection?.takeIf {
-                    photosControls && !settingsOpen
+                    (photosControls || personFilter != null) && !settingsOpen
                 }
                 // Original rows and the plain grid: the selection top bar takes
                 // the header's place (the timeline draws its own in the grid).
@@ -6903,6 +6949,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 personBwFolderOnly = !personBwFolderOnly
                             },
                             emptyText = if (scopedActive && !scopedPending) "No matching pictures" else "No photos yet",
+                            selection = resultsPlace?.let { resultsSelection(it) },
                             onOpen = { openViewer(visible, it.uri) }
                         )
                     }
@@ -6989,6 +7036,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             if (selection == null) {
                                                 selectionAlbumRoute = albumRoute
                                                 selectionPersonOpening = null
+                                                selectionResultsPlace = null
                                                 batchSelection = GalleryBatchSelection.of(
                                                     visible, publishedGallery.epoch, uris)
                                             } else if (selection.isCurrentFor(visible,
@@ -7122,6 +7170,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             if (selection == null) {
                                                 selectionAlbumRoute = albumRoute
                                                 selectionPersonOpening = null
+                                                selectionResultsPlace = null
                                                 batchSelection = GalleryBatchSelection.of(
                                                     visible, publishedGallery.epoch, uris)
                                             } else if (selection.isCurrentFor(visible,
@@ -7198,6 +7247,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             if (selection == null) {
                                                 selectionAlbumRoute = albumRoute
                                                 selectionPersonOpening = null
+                                                selectionResultsPlace = null
                                                 batchSelection = GalleryBatchSelection.of(
                                                     visible, publishedGallery.epoch, uris)
                                             } else if (selection.isCurrentFor(visible,
@@ -7607,6 +7657,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         )
                     }
                     tab == 3 -> {
+                        val selection = resultsSelection(ResultsPlace.SEARCH)
+                        KeyboardLeavesForSelection(selection.selecting)
+                        // SELECT-2 (#1187): the query stays readable, and at rest, while selecting.
+                        Column(Modifier.restsWhileSelecting(selection.selecting)) {
                         AtlasSearch(
                             query = overviewQuery,
                             onQueryChange = { overviewQuery = it },
@@ -7730,6 +7784,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 if (done != null && total != null && done < total) done to total else null
                             },
                             onOpenLibraryStatus = { settingsOpen = true })
+                        }
+                        SelectionBarInPlace(selection) {
                         if (searchActive && visible.isNotEmpty() && !busy &&
                             !searchPending && !scopedPending) {
                             OutlinedButton(
@@ -7748,6 +7804,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     .testTag("atlas-search-declutter")
                             ) { Text("Review these results with Declutter") }
                         }
+                        }
                         // #644: at rest Search shows only the field, recents and
                         // suggestions; results appear once there is a query.
                         // Key by identity, not Compose's structural List.equals over 150k rows.
@@ -7757,10 +7814,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             state = searchGridState,
                             busy = busy || sortPending || searchPending || scopedPending,
                             onOpen = { openViewer(visible, it.uri) },
-                            // NLS-3C feedback: tiles marked as "doesn't fit".
-                            selectedMediaUris = (sceneHost.feedback as? SceneFeedbackUi.Marking)?.marked,
+                            // NLS-3C feedback: tiles marked as "doesn't fit", else the selection.
+                            selectedMediaUris = (sceneHost.feedback as? SceneFeedbackUi.Marking)?.marked
+                                ?: selection.uris,
+                            onSelectionChange = if (sceneHost.feedback is SceneFeedbackUi.Marking) null
+                                else selection::select,
                             onMediaToggle = if (sceneHost.feedback is SceneFeedbackUi.Marking)
-                                ({ sceneHost.toggleMark(it.uri) }) else null,
+                                ({ sceneHost.toggleMark(it.uri) }) else selection::toggle,
                             viewKey = "search",
                             catalogueEpoch = publishedGallery.epoch,
                             // Pinch-only, as on Samsung's grids: no View as row.
@@ -7829,6 +7889,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                                     source === personPageShown && source.isNotEmpty()) {
                                                     selectionAlbumRoute = albumRoute
                                                     selectionPersonOpening = nativeAlbum.opening
+                                                    selectionResultsPlace = null
                                                     batchSelection = if (uris.isEmpty())
                                                         GalleryBatchSelection.empty(source,
                                                             publishedGallery.epoch)
@@ -8110,6 +8171,8 @@ internal fun PeopleAlbumContent(
     onToggleBlackAndWhite: () -> Unit,
     catalogueEpoch: Long = 0L,
     emptyText: String = "No photos yet",
+    /** SELECT-2 (#1187): the app's selection on this person's photos; null turns selecting off. */
+    selection: ResultsSelection? = null,
     onOpen: (MediaRecord) -> Unit
 ) {
     // Explicitly own vertical layout. Previously the component relied on the
@@ -8117,7 +8180,8 @@ internal fun PeopleAlbumContent(
     // grid could overlap and misroute a tap to an image beneath the filter.
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            Modifier.fillMaxWidth().restsWhileSelecting(selection?.selecting == true, "B&W folder")
+                .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -8156,6 +8220,9 @@ internal fun PeopleAlbumContent(
                 aspectRatioOf = { it.displayAspectRatioOrNull() },
                 onOpen = onOpen,
                 catalogueEpoch = catalogueEpoch,
+                selectedMediaUris = selection?.uris,
+                onSelectionChange = selection?.let { it::select },
+                onMediaToggle = selection?.let { it::toggle },
                 onCompactGridRequested = { request ->
                     if (request.catalogueEpoch == catalogueEpoch) {
                         returnDensity = request.destination?.squareDensityOrNull()
@@ -8173,6 +8240,9 @@ internal fun PeopleAlbumContent(
             viewKey = "people",
             emptyText = emptyText,
             catalogueEpoch = catalogueEpoch,
+            selectedMediaUris = selection?.uris,
+            onSelectionChange = selection?.let { it::select },
+            onMediaToggle = selection?.let { it::toggle },
             onOriginalProportionsRequested = { request ->
                 if (request.catalogueEpoch == catalogueEpoch &&
                     request.destination == GalleryZoomStop.ORIGINAL) {

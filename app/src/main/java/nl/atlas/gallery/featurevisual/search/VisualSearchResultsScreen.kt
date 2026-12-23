@@ -2,21 +2,23 @@ package nl.atlas.gallery.featurevisual.search
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -35,9 +37,18 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import nl.atlas.gallery.KeyboardLeavesForSelection
+import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.ResultsSelection
+import nl.atlas.gallery.ResultsSelectionTopBar
+import nl.atlas.gallery.featuregrid.gridSelection
+import nl.atlas.gallery.featureorganization.SelectionCheckCircle
 import nl.atlas.gallery.featurevisual.store.VisualMedia
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
+import nl.atlas.gallery.restsWhileSelecting
+import nl.atlas.gallery.resultTile
+import nl.atlas.gallery.selectionPillRoom
 
 /**
  * VS-S2a (#468): results of "find similar", not yet wired into the host
@@ -68,17 +79,26 @@ fun VisualSearchResultsScreen(
     /** FIND-COMBO: caller-owned album/person chips, shown inside the shared search bar. */
     searchSuggestionsTool: (@Composable () -> Unit)? = null,
     onSearchClosed: () -> Unit = {},
-    facetsActive: Boolean = false
+    facetsActive: Boolean = false,
+    /** SELECT-2 (#1187): the app's selection on these results; null turns selecting off. */
+    selection: ResultsSelection? = null,
+    /** The gallery's own row of a hit, which is what a selection holds. */
+    recordOf: (VisualMedia) -> MediaRecord? = { null }
 ) {
+    val selecting = selection?.selecting == true
+    KeyboardLeavesForSelection(selecting)
     Column(modifier.fillMaxSize().padding(16.dp).testTag("atlas-visual-search")) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack, modifier = Modifier.testTag("atlas-visual-search-back")) {
-                Text("Back")
+        // The selection bar takes the title's place in the same row, so the photos stay where they are.
+        Row(Modifier.heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (selecting) ResultsSelectionTopBar(selection, Modifier.weight(1f)) else {
+                TextButton(onClick = onBack, modifier = Modifier.testTag("atlas-visual-search-back")) {
+                    Text("Back")
+                }
+                Text("Similar photos", Modifier.weight(1f),
+                    style = MaterialTheme.typography.headlineSmall)
             }
-            Text("Similar photos", Modifier.weight(1f),
-                style = MaterialTheme.typography.headlineSmall)
             if (onSearchQueryChange != null) {
-                AtlasSearch(query = searchQuery, onQueryChange = onSearchQueryChange,
+                AtlasSearch(modifier = Modifier.restsWhileSelecting(selecting), query = searchQuery, onQueryChange = onSearchQueryChange,
                     onScopeChange = { next ->
                         if (next == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                     },
@@ -86,7 +106,6 @@ fun VisualSearchResultsScreen(
                     suggestionsTool = searchSuggestionsTool)
             }
         }
-        Spacer(Modifier.height(8.dp))
         when (state) {
             VisualSearchUiState.Loading -> Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.testTag("atlas-visual-search-loading"))
@@ -109,7 +128,7 @@ fun VisualSearchResultsScreen(
                         else state.result.copy(hits = state.result.hits.filter {
                             it.media in visibleMedia.orEmpty()
                         })
-                    Results(result, poseEnabled, onPoseToggle, onOpen, thumbnail)
+                    Results(result, poseEnabled, onPoseToggle, onOpen, thumbnail, selection, recordOf)
                 }
             }
         }
@@ -127,9 +146,12 @@ private fun Results(
     poseEnabled: Boolean,
     onPoseToggle: (Boolean) -> Unit,
     onOpen: (VisualMedia) -> Unit,
-    thumbnail: suspend (VisualMedia) -> ImageBitmap?
+    thumbnail: suspend (VisualMedia) -> ImageBitmap?,
+    selection: ResultsSelection?,
+    recordOf: (VisualMedia) -> MediaRecord?
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().restsWhileSelecting(selection?.selecting == true, "Emphasise pose"),
+        verticalAlignment = Alignment.CenterVertically) {
         Text("Emphasise pose", Modifier.weight(1f))
         Switch(checked = poseEnabled, onCheckedChange = onPoseToggle,
             modifier = Modifier.testTag("atlas-visual-search-pose-toggle"))
@@ -154,14 +176,20 @@ private fun Results(
         Message("atlas-visual-search-empty", "No similar photos found.")
         return
     }
+    val gridState = rememberLazyGridState()
     LazyVerticalGrid(
         columns = GridCells.Adaptive(104.dp),
-        modifier = Modifier.fillMaxSize().testTag("atlas-visual-search-grid"),
+        state = gridState,
+        modifier = Modifier.fillMaxSize()
+            .gridSelection(gridState, selection?.uris, selection?.let { it::select }) { slot ->
+                result.hits.getOrNull(slot)?.let { recordOf(it.media)?.uri }
+            }.testTag("atlas-visual-search-grid"),
+        contentPadding = PaddingValues(bottom = selectionPillRoom(selection)),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         itemsIndexed(result.hits, key = { _, hit -> hit.media.key + "#" + (hit.media.frameMs ?: -1L) }) { index, hit ->
-            HitTile(index, hit, onOpen, thumbnail)
+            HitTile(index, hit, onOpen, thumbnail, selection, recordOf(hit.media))
         }
     }
 }
@@ -171,7 +199,9 @@ private fun HitTile(
     index: Int,
     hit: VisualHit,
     onOpen: (VisualMedia) -> Unit,
-    thumbnail: suspend (VisualMedia) -> ImageBitmap?
+    thumbnail: suspend (VisualMedia) -> ImageBitmap?,
+    selection: ResultsSelection?,
+    record: MediaRecord?
 ) {
     val image by produceState<ImageBitmap?>(null, hit.media) { value = thumbnail(hit.media) }
     val label = bandLabel(hit.band)
@@ -181,13 +211,15 @@ private fun HitTile(
     Box(
         Modifier.aspectRatio(1f).clip(RoundedCornerShape(8.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable { onOpen(hit.media) }
+            .resultTile(selection, record) { onOpen(hit.media) }
             .semantics { contentDescription = description }
             .testTag("atlas-visual-hit-$index")
     ) {
         image?.let {
             Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
+        if (selection?.selecting == true) SelectionCheckCircle(record?.uri in selection.uris.orEmpty(),
+            Modifier.align(Alignment.TopStart).padding(5.dp))
         // VS-V2: a video hit shows its best moment's time; opening passes
         // hit.media (with frame_ms) so the viewer can seek there (VS-S2b).
         if (moment != null) {
