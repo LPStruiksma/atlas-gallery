@@ -7,6 +7,8 @@ const source = (p) => readFileSync(p, 'utf8');
 const search = source('app/src/main/java/nl/atlas/gallery/featuresearch/AtlasSearch.kt');
 const scoped = source('app/src/main/java/nl/atlas/gallery/featuresearch/ScopedSearch.kt');
 const main = source('app/src/main/java/nl/atlas/gallery/MainActivity.kt');
+// #1920: MainActivity's scoped matching moved here, off the AtlasApp method.
+const overview = source('app/src/main/java/nl/atlas/gallery/OverviewSearchHost.kt');
 const albums = source('app/src/main/java/nl/atlas/gallery/featurealbums/AtlasAlbumsScreen.kt');
 const people = source('app/src/main/java/nl/atlas/gallery/featurepeopleui/PeopleHomeScreen.kt');
 const stories = source('app/src/main/java/nl/atlas/gallery/featurestories/AtlasStoriesScreen.kt');
@@ -32,7 +34,9 @@ assert.match(main, /AtlasSearch\(/); // Pictures, album, person, Search destinat
 assert.match(main, /selectedScope = overviewScope/);
 // NAV-1 (#1808): a jump pushes on the one back stack, so Back returns to the origin.
 assert.match(main, /onSearchWholeLibrary = \{ vm\.jumpNav\(\); tab = 3 \}/);
-assert.match(main, /val scopedActive = overviewQuery\.isNotBlank\(\) &&\s*\(tab == 0 \|\| personFilter != null\)/);
+// #1920: words or chips make the page's own search active.
+assert.match(main, /val scopedActive = overviewSearch\.active &&\s*\(tab == 0 \|\| personFilter != null\)/);
+assert.match(main, /var overviewQuery by overviewSearch\.queryState/);
 assert.match(main, /if \(searchActive\) key\(CatalogSourceKey\(visible\)\)/);
 assert.match(albums, /AtlasSearch\(/); // Albums list
 assert.match(albums, /scope == AtlasSearchScope\.LIBRARY\) onSearchWholeLibrary\?\.invoke\(\)/);
@@ -57,7 +61,8 @@ assert.match(visualResults, /AtlasSearch\(/);
 
 // Regression: folder/person scope escalation cannot leave the narrow route active.
 assert.match(main, /onScopeChange = \{ requested ->[\s\S]*?requested == AtlasSearchScope\.LIBRARY[\s\S]*?personFilter = null[\s\S]*?album = null[\s\S]*?albumVolume = null[\s\S]*?tab = 3/);
-assert.match(main, /scopedMediaMatches\(overviewBase, sorted, people, overviewQuery,\s*AtlasSearchScope\.THIS_SCREEN/);
+assert.match(main, /rememberOverviewMatches\(overviewSearch, scopedActive, overviewBase, sorted, people,/);
+assert.match(overview, /scopedMediaMatches\(base, library, people, query, AtlasSearchScope\.THIS_SCREEN,/);
 // Global Search remains inline even when expanded chrome is dismissed.
 assert.match(search, /persistentInline: Boolean = false/);
 assert.match(search, /if \(persistentInline\) \{\s*contents\(\)/);

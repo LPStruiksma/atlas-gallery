@@ -12,6 +12,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.UserHandle
 import android.os.storage.StorageManager
@@ -19,6 +20,7 @@ import android.provider.MediaStore
 import android.provider.Settings
 import java.io.File
 import java.time.Duration
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import org.junit.rules.ExternalResource
 import org.robolectric.RuntimeEnvironment
@@ -38,8 +40,31 @@ data class FakePicture(val name: String, val folder: String, val takenAtMillis: 
  * It answers only the calls the app makes for its catalogue and thumbnails; Robolectric draws no
  * system windows, so keyboard, bars and pixels still belong to the emulator journeys.
  */
-class FakeMediaLibrary(private val pictures: List<FakePicture>) : ExternalResource() {
+class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
+    private val library = Library(pictures)
     private var clock: Thread? = null
+
+    /** A photo taken while the app is open: MediaStore has one more row and says so. */
+    fun add(picture: FakePicture) {
+        library.add(picture)
+        RuntimeEnvironment.getApplication().contentResolver.notifyChange(
+            ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, library.rows.size.toLong()), null)
+    }
+
+    /** The rows, their ids 1, 2, 3… and the provider generation each was added at. */
+    private class Library(pictures: List<FakePicture>) {
+        /** Another library is another MediaStore: the app may not know its rows from the last test. */
+        val version = "atlas-test:${libraries.incrementAndGet()}"
+        @Volatile var generation = 1L
+            private set
+        @Volatile var rows: List<Pair<FakePicture, Long>> = pictures.map { it to 1L }
+            private set
+
+        fun add(picture: FakePicture) {
+            rows = rows + (picture to generation + 1)
+            generation++
+        }
+    }
 
     override fun before() {
         val app = RuntimeEnvironment.getApplication()
@@ -55,7 +80,7 @@ class FakeMediaLibrary(private val pictures: List<FakePicture>) : ExternalResour
         shadowOf(app.getSystemService(StorageManager::class.java)).addStorageVolume(
             StorageVolumeBuilder("primary", Environment.getExternalStorageDirectory(), "Internal storage",
                 UserHandle.getUserHandleForUid(0), Environment.MEDIA_MOUNTED).setIsPrimary(true).build())
-        ContentProviderController.of(Provider(app, pictures)).create(ProviderInfo().apply {
+        ContentProviderController.of(Provider(app, library)).create(ProviderInfo().apply {
             authority = MediaStore.AUTHORITY
             name = Provider::class.java.name
             exported = true
@@ -79,14 +104,17 @@ class FakeMediaLibrary(private val pictures: List<FakePicture>) : ExternalResour
         clock?.interrupt()
         clock?.join()
         clock = null
+        // The activity is closed by now. What its page still posted must run (DrainMainLooperRule),
+        // or later screenshots in this process wait for a frame that never comes.
+        shadowOf(Looper.getMainLooper()).idle()
     }
 
-    private class Provider(private val app: Application, private val pictures: List<FakePicture>) : ContentProvider() {
+    private class Provider(private val app: Application, private val library: Library) : ContentProvider() {
         override fun onCreate() = true
 
         override fun call(method: String, arg: String?, extras: Bundle?): Bundle? = when (method) {
-            "get_version" -> Bundle().apply { putString(Intent_EXTRA_TEXT, "atlas-test:1") }
-            "get_generation" -> Bundle().apply { putLong(Intent_EXTRA_INDEX, 1L) }
+            "get_version" -> Bundle().apply { putString(Intent_EXTRA_TEXT, library.version) }
+            "get_generation" -> Bundle().apply { putLong(Intent_EXTRA_INDEX, library.generation) }
             else -> null
         }
 
@@ -95,18 +123,19 @@ class FakeMediaLibrary(private val pictures: List<FakePicture>) : ExternalResour
             val columns = projection ?: arrayOf(MediaStore.MediaColumns._ID)
             val cursor = MatrixCursor(columns)
             if ("images" !in uri.pathSegments && "file" !in uri.pathSegments) return cursor
-            // Changes since a generation: nothing ever changes here.
-            if (selection.orEmpty().contains(MediaStore.MediaColumns.GENERATION_MODIFIED)) return cursor
+            // Changes since a generation: only what was added after it.
+            val since = if (selection.orEmpty().contains(MediaStore.MediaColumns.GENERATION_MODIFIED))
+                selectionArgs.orEmpty().firstOrNull()?.toLongOrNull() ?: 0L else 0L
             val only = uri.lastPathSegment?.toLongOrNull()
-            pictures.forEachIndexed { index, picture ->
+            library.rows.forEachIndexed { index, (picture, generation) ->
                 val id = index + 1L
-                if (only != null && only != id) return@forEachIndexed
-                cursor.addRow(columns.map { column -> value(column, id, picture) })
+                if (only != null && only != id || generation <= since) return@forEachIndexed
+                cursor.addRow(columns.map { column -> value(column, id, picture, generation) })
             }
             return cursor
         }
 
-        private fun value(column: String, id: Long, picture: FakePicture): Any? = when (column) {
+        private fun value(column: String, id: Long, picture: FakePicture, generation: Long): Any? = when (column) {
             MediaStore.MediaColumns._ID -> id
             MediaStore.MediaColumns.DISPLAY_NAME -> picture.name
             MediaStore.MediaColumns.RELATIVE_PATH -> picture.folder
@@ -117,7 +146,7 @@ class FakeMediaLibrary(private val pictures: List<FakePicture>) : ExternalResour
             MediaStore.MediaColumns.WIDTH -> WIDTH
             MediaStore.MediaColumns.HEIGHT -> HEIGHT
             MediaStore.MediaColumns.ORIENTATION -> 0
-            MediaStore.MediaColumns.GENERATION_MODIFIED, MediaStore.MediaColumns.GENERATION_ADDED -> 1L
+            MediaStore.MediaColumns.GENERATION_MODIFIED, MediaStore.MediaColumns.GENERATION_ADDED -> generation
             MediaStore.MediaColumns.IS_FAVORITE, MediaStore.MediaColumns.IS_TRASHED,
             MediaStore.MediaColumns.IS_PENDING -> 0
             MediaStore.MediaColumns.MIME_TYPE -> "image/png"
@@ -129,7 +158,7 @@ class FakeMediaLibrary(private val pictures: List<FakePicture>) : ExternalResour
             val file = File(app.cacheDir, "fake-media-$id.png")
             synchronized(this) {
                 if (!file.exists()) Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888).run {
-                    eraseColor(pictures[(id - 1).toInt()].color)
+                    eraseColor(library.rows[(id - 1).toInt()].first.color)
                     file.outputStream().use { compress(Bitmap.CompressFormat.PNG, 100, it) }
                 }
             }
@@ -143,6 +172,7 @@ class FakeMediaLibrary(private val pictures: List<FakePicture>) : ExternalResour
     }
 
     private companion object {
+        val libraries = AtomicInteger()
         const val WIDTH = 120
         const val HEIGHT = 90
         const val Intent_EXTRA_TEXT = "android.intent.extra.TEXT"

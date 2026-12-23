@@ -115,6 +115,13 @@ fun LocalSearchControls(
     onRemoveRecent: (SearchHistoryEntry) -> Unit = {},
     /** FIND-3a: a submitted search as words plus picked people, for history. */
     onSubmittedSearch: ((SearchHistoryEntry) -> Unit)? = null,
+    /**
+     * BRAND-L7 (#660): the bottom bar's Details entry asked for the extra
+     * filters. They open as the ⋮ Filters item opens them, then
+     * [onFiltersRequestHandled] lets the caller drop the request.
+     */
+    openFiltersRequested: Boolean = false,
+    onFiltersRequestHandled: () -> Unit = {},
     /** Count of accessible photos in the current named People publication. */
     personPhotoCounts: Map<String, Int> = emptyMap(),
     /** Grant-bound, previously computed quick choices; never scan media in Compose. */
@@ -149,6 +156,12 @@ fun LocalSearchControls(
     }
     val currentRecents = history.forGrant(currentPermissionEpoch)
     var extraFilters by remember { mutableStateOf(false) }
+    LaunchedEffect(openFiltersRequested) {
+        if (openFiltersRequested) {
+            extraFilters = true
+            onFiltersRequestHandled()
+        }
+    }
     var overflowOpen by remember { mutableStateOf(false) }
     Column(
         modifier = modifier.fillMaxWidth().testTag("atlas-local-search"),

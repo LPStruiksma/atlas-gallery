@@ -830,6 +830,8 @@ internal fun HiddenPeopleScreen(
             actions = {
             AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                 historyScope = SearchHistoryScope.PEOPLE,
+                barNoMatchText = if (visiblePeople.isEmpty() && people.isNotEmpty())
+                    "No people match “${searchText.trim()}”" else null,
                 onScopeChange = { scope ->
                     if (scope == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                 })

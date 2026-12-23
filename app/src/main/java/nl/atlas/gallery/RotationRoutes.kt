@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.SaverScope
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.GrantScopedSearchSession
+import nl.atlas.gallery.featuresearch.ScopedSearchState
 
 /**
  * ROT-1 (#1192): what a configuration change (rotation) keeps of the open routes.
@@ -33,19 +34,47 @@ internal class RotationRoutes {
         val startPositions: Map<String, Long>? = null
     )
 
-    /** Overview search text and scope, valid only for the route string it was typed on. */
+    /** One overview page's search (words, scope, chips), valid only for its route string and photo access. */
     class SearchRoute(
         val route: String,
-        val query: String,
-        val scope: AtlasSearchScope,
+        query: String,
+        scope: AtlasSearchScope,
         val grants: GalleryMediaGrant
-    )
+    ) : ScopedSearchState(query, scope)
 
     var viewer: ViewerRoute? = null
 
     /** Hidden's grid while Hidden is open, its viewer included; null from the moment it closes. */
     var hiddenGrid: LazyStaggeredGridState? = null
-    var search: SearchRoute? = null
+
+    /** #1920: the searches of the pages on the back stack, by the depth each was opened at. */
+    private var searches: List<Pair<Int, SearchRoute>> = emptyList()
+
+    /**
+     * #1920: the search of the page at [depth] of the back stack. Back to a page
+     * under this one and a recreated Activity find the search they left; a page
+     * opened on top starts with its own. Settings, a result list or a deck over
+     * a page has the same [route] and does not end that page's search.
+     *
+     * Without photo access nothing is shown, so nothing is searched: the kept
+     * searches wait, and only return on the very access they were typed on.
+     */
+    fun searchAt(depth: Int, route: String, grants: GalleryMediaGrant, scope: AtlasSearchScope): SearchRoute {
+        if (!grants.hasAny) return SearchRoute(route, "", scope, grants)
+        val open = searches.filter { (at, search) -> at <= depth && search.grants == grants }
+        open.lastOrNull()?.second?.takeIf { it.route == route }?.let { return it.also { searches = open } }
+        val fresh = SearchRoute(route, "", scope, grants)
+        searches = open.filter { (at, _) -> at < depth } + (depth to fresh)
+        return fresh
+    }
+
+    /** NAV-1: a slab tap that leaves an open page starts over: no page returns, nor its search. */
+    fun forgetSearches() {
+        searches = emptyList()
+    }
+
+    /** BRAND-L7 (#660): the search bar was open above the slab, so the kept text stays visible. */
+    var bottomSearchOpen = false
 
     /**
      * Activity-only Details overlays are children of one exact viewer route.
