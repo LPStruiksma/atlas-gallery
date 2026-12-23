@@ -20,7 +20,7 @@ import nl.atlas.gallery.featuredesign.AtlasOrderLine
 internal fun photosHeaderStatus(isSorting: Boolean, isFiltering: Boolean, count: Int): String =
     when {
         isSorting -> "Ordering library…"
-        isFiltering -> "Filtering selected album locally…"
+        isFiltering -> "Loading…"
         else -> "${NumberFormat.getIntegerInstance().format(count)} photos & videos"
     }
 
