@@ -211,6 +211,7 @@ internal object SpeedTestSteps {
     const val FEEL_VIEWER_SWIPE = FrameBudgetJourneys.VIEWER_SWIPE
     const val FEEL_DETAILS = FrameBudgetJourneys.DETAILS
     const val FEEL_FILMSTRIP = FrameBudgetJourneys.FILMSTRIP
+    const val FEEL_VIEWER_SHEET = FrameBudgetJourneys.VIEWER_SHEET
     const val FEEL_PEOPLE_TAB = FrameBudgetJourneys.PEOPLE_TAB
     const val FEEL_PERSON_PAGE = FrameBudgetJourneys.PERSON_PAGE
     const val FEEL_STORIES = FrameBudgetJourneys.STORIES
@@ -220,9 +221,9 @@ internal object SpeedTestSteps {
     const val VIDEO_FIRST_FRAME = "video_first_frame"
 
     val peopleSteps = setOf(PEOPLE_READY, PEOPLE_STATUS, PEOPLE_MEMBERSHIP, PERSON_OPEN, PHOTO_PEOPLE, SWAP_REFS)
-    /** The original five FEEL-1 journeys first, unchanged, then the v4 screens. */
+    /** The original five FEEL-1 journeys first, unchanged, then the photo with its details (#142) and the v4 screens. */
     val feelSteps = listOf(FEEL_GRID_FLING, FEEL_GRID_PINCH, FEEL_VIEWER_SWIPE, FEEL_DETAILS, FEEL_FILMSTRIP,
-        FEEL_PEOPLE_TAB, FEEL_PERSON_PAGE, FEEL_STORIES)
+        FEEL_VIEWER_SHEET, FEEL_PEOPLE_TAB, FEEL_PERSON_PAGE, FEEL_STORIES)
 
     val labels = linkedMapOf(
         FEEL_GRID_FLING to "Smoothness: fling the Pictures grid",
@@ -230,6 +231,7 @@ internal object SpeedTestSteps {
         FEEL_VIEWER_SWIPE to "Smoothness: swipe to the next 10 photos",
         FEEL_DETAILS to "Smoothness: open and close photo details",
         FEEL_FILMSTRIP to "Smoothness: scrub the viewer filmstrip",
+        FEEL_VIEWER_SHEET to "Smoothness: open a photo and swipe with its details",
         FEEL_PEOPLE_TAB to "Smoothness: open People",
         FEEL_PERSON_PAGE to "Smoothness: scroll the first person's page",
         FEEL_STORIES to "Smoothness: open Stories",
