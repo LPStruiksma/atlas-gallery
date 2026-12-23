@@ -24,5 +24,16 @@ internal fun collectionsCatalogueOf(
     )
 }
 
+/**
+ * #2312: while the albums are resolved against the [current] library, the ones
+ * of the library before it still tell what is in an open album: a photo that is
+ * gone is not in the current library, so it is not shown either. Only between
+ * two real scans under the same access to all photos and videos.
+ */
+internal fun CollectionsSnapshot?.heldFor(current: GalleryPublishedInventory): Boolean {
+    val grant = (this?.source as? GalleryPublishedInventory)?.scanBoundGrant ?: return false
+    return grant == current.scanBoundGrant && grant.images && grant.videos
+}
+
 internal fun mountedMediaVolumes(context: Context): Set<String> =
     runCatching { MediaStore.getExternalVolumeNames(context) }.getOrDefault(emptySet())

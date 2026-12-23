@@ -81,6 +81,16 @@ class ViewerMoreMenuTest {
         assertTrue(p.y >= 100 + 135)
     }
 
+    /** #142: More sits in the slab or the sheet, low on the screen; the menu opens above it. */
+    @Test fun menuOpensAboveALowMoreButton() {
+        val anchor = IntRect(900, 1900, 1035, 2050)
+        val p = position.calculatePosition(anchor, IntSize(1080, 2340), LayoutDirection.Ltr, IntSize(600, 700))
+        assertEquals(1900 - 700, p.y)
+        // Fits on neither side: inside the safe window as before.
+        val tall = position.calculatePosition(anchor, IntSize(1080, 2340), LayoutDirection.Ltr, IntSize(600, 1800))
+        assertEquals(2200 - 135 - 1800, tall.y)
+    }
+
     @Test fun menuTallerThanTheSafeWindowStartsAtTheTopMargin() {
         val anchor = IntRect(900, 150, 1035, 285)
         val p = position.calculatePosition(anchor, IntSize(1080, 2340), LayoutDirection.Ltr, IntSize(600, 2100))

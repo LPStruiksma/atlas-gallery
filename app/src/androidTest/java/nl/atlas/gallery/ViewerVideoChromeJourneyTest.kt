@@ -95,11 +95,11 @@ class ViewerVideoChromeJourneyTest {
                     .assertHasClickAction()
                     .assert(hasContentDescription("Play video"))
                 // VIDEO-V2/V3 (#961): the frame strip replaces the seek bar;
-                // Save frame sits left of the compact play pill.
+                // #142: Save frame is a named action in the slab under it.
                 compose.onNodeWithTag("atlas-video-frame-strip").assertIsDisplayed()
                 compose.onNodeWithTag("atlas-video-frame-run").assertIsDisplayed()
                 compose.onNodeWithTag("atlas-video-save-frame").assertHasClickAction()
-                    .assert(hasContentDescription("Save frame as photo"))
+                    .assert(hasText("Save frame"))
                 compose.onAllNodesWithTag("atlas-video-seek").assertCountEquals(0)
                 saveUiEvidence("viewer-video-$theme-still.png")
                 recorder.capture("video/short/$theme/portrait/still",
