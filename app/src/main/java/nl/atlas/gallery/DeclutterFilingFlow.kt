@@ -220,7 +220,8 @@ internal class DeclutterFilingFlow(
                 } else if (mode == AlbumTransferMode.COPY) {
                     finish(plan, runAlbumTransferSteps(context, plan))
                 } else {
-                    // Android's own permission dialog is the confirmation for a Move.
+                    // Move, with the folder's name, was tapped for this one photo. Android asks on top of
+                    // that, unless it lets Atlas manage media (#1648); the photo can move back.
                     val request = MediaStore.createWriteRequest(context.contentResolver,
                         plan.steps.map { Uri.parse(it.source.uri) })
                     val launch = launchMove ?: error("Move launcher not attached")
@@ -269,7 +270,9 @@ internal fun rememberDeclutterFilingFlow(
             context.getSharedPreferences("atlas_recent_folders", Context.MODE_PRIVATE)), retained)
     }
     val currentDeckOpen by rememberUpdatedState(deckOpen)
+    val media = currentMediaManagement()
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        if (it.resultCode == Activity.RESULT_OK) media.answeredYes()
         flow.onMoveConsent(it.resultCode, currentDeckOpen())
     }
     flow.launchMove = { launcher.launch(it) }
@@ -332,7 +335,8 @@ internal fun DeclutterRouteBody(
     onExit: () -> Unit,
     onSearchWholeLibrary: () -> Unit,
     onTrashRequest: (List<MediaRecord>) -> Unit,
-    onSwipePerformed: (() -> Unit)? = null
+    onSwipePerformed: (() -> Unit)? = null,
+    rounds: DeclutterRounds = remember { DeclutterRounds() }
 ) {
     val context = LocalContext.current
     val folders = remember(albums, emptyFolders) {
@@ -364,7 +368,8 @@ internal fun DeclutterRouteBody(
             onTrashRequest = onTrashRequest,
             compareSimilar = compareSimilar,
             filing = filing.host(folders, onFile),
-            onSwipePerformed = onSwipePerformed
+            onSwipePerformed = onSwipePerformed,
+            rounds = rounds
         )
         DeclutterFilingPicker(filing, folders) {
             folders.orEmpty().map { AlbumBucketKey(it.volumeName, it.relativePath) }

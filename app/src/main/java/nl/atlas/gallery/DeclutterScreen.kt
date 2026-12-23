@@ -51,6 +51,15 @@ import kotlinx.coroutines.delay
 private fun readableBytes(size: Long): String = cleanupSize(size)
 
 /**
+ * #1648: when Android doesn't ask about each round, one tap on the counted Delete goes through all
+ * of them. [goOn] is true while more rounds follow the running one by themselves; Stop clears it.
+ */
+@Stable
+internal class DeclutterRounds {
+    var goOn by mutableStateOf(false)
+}
+
+/**
  * Source-level wrapper (TIDY-1): with a [keepStore] and [scopeKey] it offers to
  * resume where saved Keeps end and records new Keeps. Without them it behaves
  * exactly like the plain folder review.
@@ -77,14 +86,15 @@ internal fun DeclutterScreen(
     /** TIDY-1C (#944): filing the current card into a folder; null hides File. */
     filing: DeclutterFilingHost? = null,
     /** TIPS-1 (#1650): a real swipe decision, never inferred. */
-    onSwipePerformed: (() -> Unit)? = null
+    onSwipePerformed: (() -> Unit)? = null,
+    rounds: DeclutterRounds = remember { DeclutterRounds() }
 ) {
     if (scopeKey == null || keepStore == null) {
         DeclutterReviewScreen(folder, deck, onExit, onSearchWholeLibrary,
             onTrashRequest, verifying, validationError, 0, deck.size, null, null, null,
             completedBatch, onBatchConsumed, retention,
             DeclutterReviewRetention.Key(deck, scopeKey, false, 0),
-            compareSimilar, compareAdvisor, filing, onSwipePerformed)
+            compareSimilar, compareAdvisor, filing, onSwipePerformed, rounds)
         return
     }
     val sourceKey = CatalogSourceKey(deck)
@@ -178,7 +188,8 @@ internal fun DeclutterScreen(
         compareSimilar = compareSimilar,
         compareAdvisor = compareAdvisor,
         filing = filing,
-        onSwipePerformed = onSwipePerformed
+        onSwipePerformed = onSwipePerformed,
+        rounds = rounds
     )
 }
 
@@ -340,8 +351,10 @@ private fun DeclutterResetDialog(kept: Int, onConfirm: () -> Unit, onCancel: () 
 }
 
 /**
- * Left = stage for trash, right = keep, both reversible until the Android OS
- * approval request. No direct file or MediaStore mutations occur here.
+ * Left = stage for trash, right = keep, both reversible until the counted Delete
+ * on the review page. That asks Android, which may answer without a window (#1648):
+ * this page and its number are then what the user says yes to. No direct file or
+ * MediaStore mutations occur here.
  */
 @androidx.compose.runtime.NonSkippableComposable
 @Composable
@@ -365,7 +378,8 @@ private fun DeclutterReviewScreen(
     compareSimilar: Boolean = false,
     compareAdvisor: CompareQualityAdvisor = UncalibratedQualityAdvisor,
     filing: DeclutterFilingHost? = null,
-    onSwipePerformed: (() -> Unit)? = null
+    onSwipePerformed: (() -> Unit)? = null,
+    rounds: DeclutterRounds
 ) {
     // ROT-1: the review kept across a rotation, for this very deck/choice only.
     val restored = remember(CatalogSourceKey(deck)) {
@@ -495,6 +509,9 @@ private fun DeclutterReviewScreen(
     )
     val maxTrashBatch = DECLUTTER_TRASH_BATCH_SIZE
     val batch = remember(pending) { pending.take(maxTrashBatch) }
+    // #1648: Android doesn't ask about each round, so one tap is for all of them.
+    val media = currentMediaManagement()
+    val allAtOnce = media.state == MediaManagementState.ON
     val searchWholeLibrary = {
         confirmingLeave = null
         searchText = ""
@@ -516,8 +533,13 @@ private fun DeclutterReviewScreen(
                 session = session.completeTrashBatch(completedBatch)
                 reviewing = true
                 searchText = ""
+                val next = session.nextTrashBatch()
+                val further = rounds.goOn && next.isNotEmpty() && media.silent()
                 onBatchConsumed(session.stagedCount == 0)
+                rounds.goOn = further && session.stagedCount > next.size
+                if (further) onTrashRequest(next)
             } else {
+                rounds.goOn = false
                 android.util.Log.e("ATLAS_DECLUTTER", "Trash result does not match the current staged batch")
                 // Rebuild rather than risk another request against an ambiguous deck.
                 onBatchConsumed(true)
@@ -617,6 +639,8 @@ private fun DeclutterReviewScreen(
             LinearProgressIndicator(Modifier.fillMaxWidth()
                 .testTag("atlas-declutter-verifying"))
             Text("Checking ${batch.size}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (rounds.goOn) TextButton(onClick = { rounds.goOn = false },
+                modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-declutter-stop")) { Text("Stop here") }
         }
         if (onKeep != null && sourceTotal > 0) {
             Text(
@@ -687,7 +711,7 @@ private fun DeclutterReviewScreen(
                         }
                     } else {
                         itemsIndexed(visiblePending, key = { _, media -> media.uri }) { index, media ->
-                            if (searchText.isBlank() && index == maxTrashBatch) {
+                            if (!allAtOnce && searchText.isBlank() && index == maxTrashBatch) {
                                 Text("Remaining ${pendingCount - maxTrashBatch}",
                                     style = MaterialTheme.typography.titleMedium)
                             }
@@ -719,7 +743,8 @@ private fun DeclutterReviewScreen(
                         }
                     }
                     if (pending.size > maxTrashBatch && searchText.isNotBlank()) {
-                        item { Text("Clear the search to review the next 200 files.") }
+                        item { Text(if (allAtOnce) "Clear the search to delete all $pendingCount files."
+                            else "Clear the search to review the next 200 files.") }
                     }
                     // In short landscape windows this action stays reachable
                     // via the same scroll, instead of compressing the primary CTA.
@@ -731,13 +756,16 @@ private fun DeclutterReviewScreen(
                 }
                 // The list yields available height to the counted Delete target.
                 Button(
-                    onClick = { if (!verifying) onTrashRequest(batch) },
+                    onClick = { if (!verifying) {
+                        rounds.goOn = pendingCount > batch.size && media.silent()
+                        onTrashRequest(batch)
+                    } },
                     enabled = !verifying && batch.isNotEmpty() &&
                         (pending.size <= maxTrashBatch || searchText.isBlank()),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                         .testTag("atlas-declutter-trash")
-                ) { Text(if (pendingCount > maxTrashBatch) "Delete ${batch.size} of $pendingCount"
-                    else "Delete ${batch.size}") }
+                ) { Text(if (pendingCount > maxTrashBatch && !allAtOnce) "Delete ${batch.size} of $pendingCount"
+                    else "Delete $pendingCount") }
             }
         } else if (current == null && pendingCount == 0 && session.unmarked.isEmpty() && !session.hasCommittedTrash && onKeep != null && onRestartSource != null) {
             // The last photo was kept in this session: same completed state as a reopen.

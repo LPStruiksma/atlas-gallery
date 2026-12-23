@@ -665,7 +665,8 @@ fun batchProgressTitle(progress: BatchProgress): String =
     "${batchCount(progress.counts.confirmed)} of ${batchCount(progress.counts.total)} " +
         donePhrase(progress.action, progress.favourite)
 
-fun batchProgressDetail(progress: BatchProgress): String {
+/** [silent] (#1648): Android answers by itself, so there is no confirmation to wait for. */
+fun batchProgressDetail(progress: BatchProgress, silent: Boolean = false): String {
     val round = if (progress.action != BatchRoundAction.COPY && progress.rounds > 1)
         "Round ${batchCount(progress.round)} of ${batchCount(progress.rounds)}" else null
     return when {
@@ -674,7 +675,8 @@ fun batchProgressDetail(progress: BatchProgress): String {
         progress.phase == BatchPhase.WORKING ->
             listOfNotNull(progress.destination?.let { "To ${it.title}" }, round).joinToString(" · ")
         round != null -> "$round pending"
-        progress.phase == BatchPhase.CONSENT -> "Opening Android confirmation"
+        progress.phase == BatchPhase.CONSENT && !silent -> "Opening Android confirmation"
+        progress.phase == BatchPhase.CONSENT -> progress.destination?.let { "To ${it.title}" } ?: "Moving to Trash"
         progress.counts.confirmed > 0 && progress.destination != null -> "To ${progress.destination.title}"
         else -> "Checking the selected items"
     }

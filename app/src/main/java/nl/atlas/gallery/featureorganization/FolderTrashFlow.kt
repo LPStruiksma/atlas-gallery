@@ -22,6 +22,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import nl.atlas.gallery.currentMediaManagement
 import nl.atlas.gallery.featurealbums.AlbumBucketKey
 import nl.atlas.gallery.featuretrash.TrashRepository
 import nl.atlas.gallery.readGalleryMediaGrant
@@ -64,8 +65,10 @@ fun rememberFolderTrashOffer(folder: AlbumBucketKey?, hiddenKeys: Set<String>?, 
 
 /**
  * Returns the folder page's Delete folder action: a fresh plan, then Android's
- * own Trash dialog (no Atlas dialog first). The waiting URI set is saved state,
- * because Android trashes the items even if the activity was recreated.
+ * own Trash request (no Atlas dialog first; without a window when Android lets
+ * Atlas manage media, #1648: Undo and Open Trash are the way back). The waiting
+ * URI set is saved state, because Android trashes the items even if the activity
+ * was recreated.
  */
 @Composable
 fun rememberFolderTrash(
@@ -79,6 +82,7 @@ fun rememberFolderTrash(
 ): (AlbumBucketKey) -> Unit {
     if (Build.VERSION.SDK_INT < 30) return {}
     val context = LocalContext.current
+    val media = currentMediaManagement()
     val scope = rememberCoroutineScope()
     val latestHidden = rememberUpdatedState(hiddenKeys)
     var pendingUris by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
@@ -95,6 +99,7 @@ fun rememberFolderTrash(
         pendingUris = emptyList()
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         val consented = result.resultCode == Activity.RESULT_OK
+        if (consented) media.answeredYes()
         val name = folder.relativePath.trimEnd('/').substringAfterLast('/')
         scope.launch {
             val states = try {
@@ -116,6 +121,7 @@ fun rememberFolderTrash(
                     else SelectionResultAction("Undo", "atlas-trash-undo") { onUndo(moved) },
                 secondAction = if (moved.isEmpty()) null
                     else SelectionResultAction("Open Trash", "atlas-folder-trash-open", onOpenTrash))
+            if (moved.isNotEmpty()) media.offer.succeeded()
         }
     }
     return remember(context, results, launcher) {

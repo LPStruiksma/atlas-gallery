@@ -1,14 +1,17 @@
 package nl.atlas.gallery.testkit
 
 import android.Manifest
+import android.app.AppOpsManager
 import android.app.Application
 import android.app.PendingIntent
 import android.content.ClipData
+import android.content.ComponentName
 import android.content.ContentProvider
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ProviderInfo
 import android.database.Cursor
 import android.database.MatrixCursor
@@ -70,11 +73,38 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
 
     /**
      * Android's part of the last dialog when the user allows it: the photos are favourites or in the
-     * trash now. For a move Android only gives consent; the app then changes the rows itself.
+     * trash now, or gone for good. For a move Android only gives consent; the app then changes the
+     * rows itself.
      */
     fun allow() {
         val (request, values) = library.requests.last()
-        library.change(request.ids) { it.with(values ?: return@change it) }
+        if (request.method == "create_delete_request") library.remove(request.ids)
+        else library.change(request.ids) { it.with(values ?: return@change it) }
+    }
+
+    /** The photos Android still has, those in the trash too. */
+    val ids: List<Long> get() = library.rows.map { it.id }
+    val trashed: List<Long> get() = library.rows.filter { it.trashed }.map { it.id }
+
+    /**
+     * #1648: whether Android lets the app change photos without its question, as set on Android's own
+     * screen. Null: the app can't ask for it, as before its manifest names the permission.
+     */
+    fun mediaManagement(on: Boolean?) {
+        val app = RuntimeEnvironment.getApplication()
+        val packages = shadowOf(app.packageManager)
+        val info = packages.getInternalMutablePackageInfo(app.packageName)
+        val others = info.requestedPermissions.orEmpty().filter { it != Manifest.permission.MANAGE_MEDIA }
+        info.requestedPermissions = (if (on == null) others else others + Manifest.permission.MANAGE_MEDIA).toTypedArray()
+        val screen = ComponentName("com.android.settings", "com.android.settings.ManageMedia")
+        packages.addActivityIfNotPresent(screen)
+        packages.addIntentFilterForActivity(screen, IntentFilter(Settings.ACTION_REQUEST_MANAGE_MEDIA).apply {
+            addCategory(Intent.CATEGORY_DEFAULT)
+            addDataScheme("package")
+        })
+        shadowOf(app.getSystemService(AppOpsManager::class.java)).setMode(
+            checkNotNull(AppOpsManager.permissionToOp(Manifest.permission.MANAGE_MEDIA)), app.applicationInfo.uid,
+            app.packageName, if (on == true) AppOpsManager.MODE_ALLOWED else AppOpsManager.MODE_ERRORED)
     }
 
     /** Android's own hearts on the pictures with these [ids] go on or off, as after its question or by another app. */
@@ -121,7 +151,7 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
         val requests = CopyOnWriteArrayList<Pair<FakeChangeRequest, ContentValues?>>()
 
         @Synchronized fun add(picture: FakePicture) {
-            val row = Row(rows.size + 1L, picture, generation + 1)
+            val row = Row((rows.maxOfOrNull { it.id } ?: 0L) + 1L, picture, generation + 1)
             rows = rows + row
             generation++
             tell(row.id)
@@ -135,6 +165,12 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
             return ids.size
         }
 
+        @Synchronized fun remove(ids: List<Long>) {
+            rows = rows.filter { it.id !in ids }
+            generation++
+            ids.forEach(::tell)
+        }
+
         private fun tell(id: Long) = RuntimeEnvironment.getApplication().contentResolver.notifyChange(
             ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id), null)
     }
@@ -142,6 +178,10 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
     override fun before() {
         val app = RuntimeEnvironment.getApplication()
         forgetTheLastTestsApplication()
+        // Robolectric allows every special access that is not named; a new phone allows none.
+        shadowOf(app.getSystemService(AppOpsManager::class.java)).setMode(
+            checkNotNull(AppOpsManager.permissionToOp(Manifest.permission.MANAGE_MEDIA)), app.applicationInfo.uid,
+            app.packageName, AppOpsManager.MODE_ERRORED)
         // Robolectric's native buffers must be set up from the test thread: first used from one of
         // the app's own threads, they abort the test process ("Class not found: java/nio/FloatBuffer").
         Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.ByteBuffer.allocate(4))
@@ -229,7 +269,7 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
         override fun call(method: String, arg: String?, extras: Bundle?): Bundle? = when (method) {
             "get_version" -> Bundle().apply { putString(Intent_EXTRA_TEXT, library.version) }
             "get_generation" -> Bundle().apply { putLong(Intent_EXTRA_INDEX, library.generation) }
-            "create_trash_request", "create_favorite_request", "create_write_request" -> {
+            "create_trash_request", "create_favorite_request", "create_write_request", "create_delete_request" -> {
                 val photos = checkNotNull(extras?.getParcelable("clip_data", ClipData::class.java)) { "$method without photos" }
                 library.requests += FakeChangeRequest(method,
                     List(photos.itemCount) { ContentUris.parseId(photos.getItemAt(it).uri) }) to
@@ -244,17 +284,22 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
 
         override fun query(uri: Uri, projection: Array<String>?, selection: String?,
             selectionArgs: Array<String>?, sortOrder: String?): Cursor =
-            rows(uri, projection, selection, selectionArgs, withTrash = false)
+            rows(uri, projection, selection, selectionArgs, MediaStore.MATCH_EXCLUDE)
 
-        /** #1196: a batch reads its own rows before and after a change, those in the trash too. */
-        override fun query(uri: Uri, projection: Array<String>?, queryArgs: Bundle?, signal: CancellationSignal?): Cursor? =
-            if (queryArgs?.getInt(MediaStore.QUERY_ARG_MATCH_TRASHED) != MediaStore.MATCH_INCLUDE)
+        /**
+         * #1196: a batch reads its own rows before and after a change, those in the trash too; the Trash
+         * page only those (#1648).
+         */
+        override fun query(uri: Uri, projection: Array<String>?, queryArgs: Bundle?, signal: CancellationSignal?): Cursor? {
+            val trash = queryArgs?.getInt(MediaStore.QUERY_ARG_MATCH_TRASHED)
+            return if (trash != MediaStore.MATCH_INCLUDE && trash != MediaStore.MATCH_ONLY)
                 super.query(uri, projection, queryArgs, signal)
             else rows(uri, projection, queryArgs.getString(ContentResolver.QUERY_ARG_SQL_SELECTION),
-                queryArgs.getStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS), withTrash = true)
+                queryArgs.getStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS), trash)
+        }
 
         private fun rows(uri: Uri, projection: Array<String>?, selection: String?,
-            selectionArgs: Array<String>?, withTrash: Boolean): Cursor {
+            selectionArgs: Array<String>?, trash: Int): Cursor {
             val columns = projection ?: arrayOf(MediaStore.MediaColumns._ID)
             val cursor = MatrixCursor(columns)
             if ("images" !in uri.pathSegments && "file" !in uri.pathSegments) return cursor
@@ -266,7 +311,8 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
             val only = uri.lastPathSegment?.toLongOrNull()
             for (row in library.rows) {
                 // As MediaStore: what is in the trash is not there unless it is asked for by name.
-                if (only != null && only != row.id || row.modified <= since || row.trashed && !withTrash ||
+                if (only != null && only != row.id || row.modified <= since ||
+                    row.trashed && trash == MediaStore.MATCH_EXCLUDE || !row.trashed && trash == MediaStore.MATCH_ONLY ||
                     folder != null && folder != row.folder) continue
                 cursor.addRow(columns.map { column -> value(column, row) })
             }
@@ -289,6 +335,7 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
             MediaStore.MediaColumns.GENERATION_MODIFIED -> row.modified
             MediaStore.MediaColumns.IS_FAVORITE -> if (row.favourite) 1 else 0
             MediaStore.MediaColumns.IS_TRASHED -> if (row.trashed) 1 else 0
+            MediaStore.MediaColumns.DATE_EXPIRES -> if (row.trashed) System.currentTimeMillis() / 1000L + 30 * 86_400L else null
             MediaStore.MediaColumns.IS_PENDING -> 0
             MediaStore.MediaColumns.MIME_TYPE -> "image/png"
             MediaStore.Files.FileColumns.MEDIA_TYPE -> MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE
@@ -300,7 +347,7 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
             val file = File(app.cacheDir, "fake-media-$id.png")
             synchronized(this) {
                 if (!file.exists()) Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888).run {
-                    eraseColor(library.rows[(id - 1).toInt()].picture.color)
+                    eraseColor(library.rows.first { it.id == id }.picture.color)
                     file.outputStream().use { compress(Bitmap.CompressFormat.PNG, 100, it) }
                 }
             }

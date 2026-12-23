@@ -56,9 +56,12 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import nl.atlas.gallery.MediaManagementState
 import nl.atlas.gallery.PhotosOrderLine
+import nl.atlas.gallery.currentMediaManagement
 import nl.atlas.gallery.order
 import nl.atlas.gallery.rememberGridSort
+import nl.atlas.gallery.featuredesign.AtlasConfirm
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -81,16 +84,19 @@ import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
 import nl.atlas.gallery.featuredesign.AtlasSpace
 import nl.atlas.gallery.featureorganization.SelectionCheckCircle
 
-/** One user-confirmed scope, frozen at the tap and walked one consent per batch. */
+/** One user-confirmed scope, frozen at the tap and walked one request to Android per batch. */
 private data class TrashRun(
     val op: TrashOp,
     val batches: List<List<String>>,
     val index: Int = 0,
     val done: Int = 0,
     val skipped: Int = 0,
-    val submitted: List<String> = emptyList()
+    val submitted: List<String> = emptyList(),
+    /** The user said yes to Atlas's own question for all of it (#1648). */
+    val confirmed: Boolean = false
 ) {
     val total get() = batches.sumOf { it.size }
+    val left get() = batches.drop(index).sumOf { it.size }
 }
 
 /**
@@ -111,10 +117,12 @@ private data class TrashLeftover(val op: TrashOp, val uris: List<String>)
 
 /**
  * TRASH-1 (#1188): Android's Trash, shown under existing access (frames:
- * docs/design/TRASH1_PREFLIGHT.md). Restore and Delete forever always go
- * through Android's own consent; Atlas adds no dialog on top. Success is read
- * back from the provider, never inferred from the dialog. API 30+ only; the
- * caller does not offer the entry on API 29.
+ * docs/design/TRASH1_PREFLIGHT.md). Restore and Delete forever are requests to
+ * Android, which asks about each batch in its own window. When Android lets Atlas
+ * manage media there is no such window (#1648): Atlas then asks once itself before
+ * anything is deleted for good, and the batches follow each other. Success is read
+ * back from the provider, never inferred from the answer. API 30+ only; the caller
+ * does not offer the entry on API 29.
  */
 @RequiresApi(Build.VERSION_CODES.R)
 @OptIn(ExperimentalFoundationApi::class)
@@ -139,6 +147,7 @@ fun TrashScreen(
 ) {
     val context = LocalContext.current
     val repo = remember(context) { TrashRepository(context.applicationContext) }
+    val media = currentMediaManagement()
     val scope = rememberCoroutineScope()
     var load by remember { mutableStateOf<TrashLoad>(TrashLoad.Loading) }
     var reloadKey by remember { mutableIntStateOf(0) }
@@ -148,6 +157,9 @@ fun TrashScreen(
     var seedPreview by remember { mutableStateOf(seed?.previewUri) }
     var run by remember { mutableStateOf<TrashRun?>(null) }
     var awaitingContinue by remember { mutableStateOf(false) }
+    /** What Atlas's own question is open for; nothing is submitted before its yes. */
+    var question by remember { mutableStateOf<TrashRun?>(null) }
+    var stopAsked by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf(seed?.message) }
     var leftover by remember {
@@ -180,12 +192,21 @@ fun TrashScreen(
         leftover = if (!cancelled && left.isNotEmpty()) TrashLeftover(r.op, left) else null
         run = null
         awaitingContinue = false
+        stopAsked = false
         busy = false
+        if (!cancelled && r.done > 0) media.offer.succeeded()
     }
+
+    // Read right before anything is deleted for good: Android's setting can change at any moment.
+    fun mustAsk(r: TrashRun) = r.op == TrashOp.DELETE_FOREVER && !r.confirmed && media.silent()
+
+    // The launcher's callback and this function call each other.
+    val submit = remember { arrayOf<(TrashRun) -> Unit>({}) }
 
     val consent = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) media.answeredYes()
         val r = run ?: run { busy = false; reloadKey++; onChanged(); return@rememberLauncherForActivityResult }
         scope.launch {
             val after = withContext(Dispatchers.IO) { repo.states(r.submitted) }
@@ -208,12 +229,16 @@ fun TrashScreen(
                     " after the request" else null
                 finish(next, cancelled, reason, stillTrashed)
             } else {
-                // Every further batch is an explicit, separate consent.
-                run = next.copy(index = next.index + 1)
-                awaitingContinue = true
-                busy = false
+                val further = next.copy(index = next.index + 1)
+                run = further
                 message = TrashPlan.outcome(r.op, false, next.done,
                     next.total - next.done - next.skipped, next.skipped)
+                if (media.silent() && !mustAsk(further)) submit[0](further)
+                else {
+                    // Android asks about every further batch, so each is the user's own next step.
+                    awaitingContinue = true
+                    busy = false
+                }
             }
         }
     }
@@ -226,6 +251,9 @@ fun TrashScreen(
             val states = withContext(Dispatchers.IO) { repo.states(batch) }
             val valid = TrashPlan.submittable(batch, states)
             val skipped = r.skipped + (batch.size - valid.size)
+            if (stopAsked) { finish(r, false); return@launch }
+            // Turned on in the meantime: Android's window is no longer there to stop this.
+            if (mustAsk(r)) { busy = false; question = r; return@launch }
             if (valid.isEmpty()) {
                 val next = r.copy(skipped = skipped)
                 if (r.index + 1 >= r.batches.size) finish(next, false)
@@ -248,13 +276,34 @@ fun TrashScreen(
         }
     }
 
+    submit[0] = ::submitCurrent
+
+    /** The one way in for a new run, a further batch and a yes: with Atlas's question first where it must. */
+    fun proceed(r: TrashRun) {
+        if (busy || question != null) return
+        if (mustAsk(r)) { question = r; return }
+        if (run == null) { message = null; leftover = null }
+        submitCurrent(r)
+    }
+
     fun start(op: TrashOp, visibleUris: List<String>) {
         if (busy || run != null) return // single flight
         val frozen = TrashPlan.freeze(visibleUris)
         if (frozen.isEmpty()) return
-        message = null
-        leftover = null
-        submitCurrent(TrashRun(op, TrashPlan.batches(frozen)))
+        proceed(TrashRun(op, TrashPlan.batches(frozen)))
+    }
+
+    question?.let { r ->
+        AtlasConfirm(
+            question = TrashPlan.foreverQuestion(r.left),
+            consequence = "This can't be undone.",
+            actionLabel = "Delete forever",
+            onConfirm = { question = null; proceed(r.copy(confirmed = true)) },
+            // Between two batches the choice to go on or stop comes back.
+            onDismiss = { question = null; awaitingContinue = run != null },
+            modifier = Modifier.testTag("atlas-trash-forever-question"),
+            confirmTag = "atlas-trash-forever-confirm",
+            cancelTag = "atlas-trash-forever-cancel")
     }
 
     val selecting = selectMode || selected.isNotEmpty()
@@ -363,12 +412,19 @@ fun TrashScreen(
                             message?.let { TrashMessage(it) }
                             if (awaitingContinue) run?.let { r ->
                                 val n = r.batches[r.index].size
-                                Button(onClick = { submitCurrent(r) }, enabled = !busy,
+                                Button(onClick = { proceed(r) }, enabled = !busy,
                                     modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-trash-continue")) {
                                     Text(if (r.op == TrashOp.RESTORE) "Restore, ${itemCount(n)}"
                                         else "Delete forever, ${itemCount(n)}")
                                 }
                                 OutlinedButton(onClick = { finish(r, cancelled = false) },
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-trash-stop")) {
+                                    Text("Stop here")
+                                }
+                            }
+                            // The batches go on by themselves, until this.
+                            else if (media.state == MediaManagementState.ON) run?.takeIf { it.batches.size > 1 }?.let {
+                                OutlinedButton(onClick = { stopAsked = true }, enabled = !stopAsked,
                                     modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-trash-stop")) {
                                     Text("Stop here")
                                 }

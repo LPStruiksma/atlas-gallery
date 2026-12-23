@@ -928,7 +928,9 @@ class MainActivity : ComponentActivity() {
                                 ExternalPickerHost(entry, session, galleryVm, onFinish = ::answerPick)
                             }
                         } else {
-                            remember { AtlasAppState() }.AtlasApp(galleryVm)
+                            remember { AtlasAppState(MediaManagement.of(applicationContext)) }.run {
+                                WithMediaManagement(mediaManagement) { AtlasApp(galleryVm) }
+                            }
                         }
                     }
                 }
@@ -3008,8 +3010,10 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             // Refresh inventory after each successful bounded request; the
             // live review owns its frozen deck until the final round.
             vm.refresh()
-            Toast.makeText(context, "Moved selected items to Android Trash",
-                Toast.LENGTH_LONG).show()
+            mediaManagement.answeredYes()
+            // #1648: said once, after the last of the rounds that follow each other by themselves.
+            if (completedDeclutterBatch == null || !declutterRounds.goOn) Toast.makeText(context,
+                "Moved selected items to Android Trash", Toast.LENGTH_LONG).show()
         } else {
             Toast.makeText(context, "Trash canceled · your photos are unchanged",
                 Toast.LENGTH_SHORT).show()
@@ -4005,10 +4009,10 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     // #365: selection batch results appear as one snackbar above the visible
     // pill (Scaffold snackbarHost). A new result replaces the old; no Undo.
-    // Batch Trash is always Android's own consent dialog (createTrashRequest);
-    // ATLAS never deletes directly. Only RESULT_OK means anything changed.
-    // TRASH-1 (#1188): Undo restores exactly the items the provider confirms are
-    // still trashed from that action, through Android's own consent dialog.
+    // Batch Trash is always a request to Android (createTrashRequest), which asks first
+    // unless it lets Atlas manage media (#1648). ATLAS never deletes directly. Only
+    // RESULT_OK means anything changed. TRASH-1 (#1188): Undo restores exactly the items
+    // the provider confirms are still trashed from that action, by the same kind of request.
     var pendingUndoUris by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     var undoInViewer by rememberSaveable { mutableStateOf(false) }
     val undoTrashLauncher = rememberLauncherForActivityResult(
@@ -4016,6 +4020,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     ) { result ->
         val uris = pendingUndoUris
         pendingUndoUris = emptyList()
+        if (result.resultCode == Activity.RESULT_OK) mediaManagement.answeredYes()
         val host = if (undoInViewer) viewerAlbumResultsHolder.value else selectionResults
         atlasScope.launch {
             val restored = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) withContext(Dispatchers.IO) {
@@ -4027,10 +4032,12 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 result.resultCode != Activity.RESULT_OK -> "Undo cancelled. The items are in Trash."
                 else -> "Nothing was restored. The items are in Trash."
             }, SelectionResultDuration.SHORT)
+            if (restored > 0) mediaManagement.offer.succeeded()
         }
     }
     fun undoTrash(uris: List<String>, inViewer: Boolean) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || pendingUndoUris.isNotEmpty()) return
+        mediaManagement.offer.withdraw()
         val host = if (inViewer) viewerAlbumResultsHolder.value else selectionResults
         atlasScope.launch {
             try {
@@ -4048,7 +4055,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             } catch (e: Exception) {
                 Log.w("AtlasTrash", "undo restore request failed for ${uris.size} items", e)
                 pendingUndoUris = emptyList()
-                host?.show("Couldn't open Android's restore dialog. The items are in Trash.")
+                host?.show("Couldn't ask Android to restore the items ($e). They are in Trash.")
             }
         }
     }
@@ -4062,6 +4069,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
             host?.show(text, movedToTrash = true, action = if (trashed.isEmpty()) null else
                 SelectionResultAction("Undo", "atlas-trash-undo") { undoTrash(trashed, inViewer) })
+            if (trashed.isNotEmpty()) mediaManagement.offer.succeeded()
         }
     }
     // Partial photo access: Android refuses ACCESS_MEDIA_LOCATION without asking twice (#1460 probe).
@@ -4194,13 +4202,14 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
         RetryLocationSettingsDialog()
     }
-    // Photo DNA Trash is also only Android's own consent dialog (#442).
+    // Photo DNA Trash is also only a request to Android (#442), after its own counted review.
     val photoDnaTrashLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
         photoDnaVerifying = false
         if (result.resultCode == Activity.RESULT_OK) {
             vm.refresh()
+            mediaManagement.answeredYes()
             Toast.makeText(context, "Moved selected copies to Android Trash",
                 Toast.LENGTH_LONG).show()
         } else {
@@ -4638,7 +4647,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             onOpenTrash = ::openTrashPage))
     }
     SelectionBatches()
-    // #1854 Delete folder: Android's Trash dialog, then what the provider confirms.
+    // #1854 Delete folder: Android's Trash request, then what the provider confirms.
     val deleteFolder = rememberFolderTrash(selectionResults, hiddenKeys,
         onResult = { folder, allTrashed ->
             vm.refresh()
@@ -4787,7 +4796,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 onTrashRequest = { selected ->
                     val ownerDeck = itemsForReview ?: return@DeclutterRouteBody
                     declutterTrashError = null
-                    // A left swipe NEVER deletes. Counted Delete requests only Android's approval.
+                    // A left swipe NEVER deletes. Counted Delete only asks Android for Trash.
                     if (Build.VERSION.SDK_INT < 30) {
                         Toast.makeText(context,
                             "Android Trash requires Android 11 or newer",
@@ -4853,7 +4862,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             }
                         }
                     }
-                }
+                },
+                rounds = declutterRounds
             )
         // TIPS-1 (#1650): the Clean up route returns before the Pictures scaffold, so it hosts its own tip.
         GestureTipHost(
@@ -5507,7 +5517,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                     messages = remember { SelectionResultMessages() }, modifier = slotModifier
                 )
             },
-            // Trash went through Android's own consent dialog; only RESULT_OK lands here.
+            // Android moved it to Trash; only RESULT_OK lands here.
             // Drop the photo from this viewer and show its neighbour, like Samsung does.
             onTrashed = { gone ->
                 if (viewerRoute === renderedRoute && viewerUri != null) {
@@ -5524,6 +5534,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                     }
                 }
                 vm.refresh()
+                mediaManagement.answeredYes()
                 showTrashedWithUndo(listOf(gone.uri), inViewer = viewerUri != null,
                     text = "Moved to Trash")
             },
@@ -5698,6 +5709,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
       // ORG-2 (#1568): "Added 1 to Honeymoon" with Undo, clear of the viewer's actions.
       SelectionResultSnackbarHost(viewerAlbumResults,
           Modifier.align(Alignment.BottomCenter).padding(viewerMessages))
+      MediaManagementOfferHost(viewerAlbumResults, hiddenResults) { scaffoldTipBlocked() }
       viewerAlbumUri?.let { uri ->
           AddToAlbumSheet(
               albums = currentListAlbums,
@@ -6237,6 +6249,11 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                     messages = selectionResults, onRetryLocation = { retryLocationChoice = true }
                 )
                 BatchOperationPanelHost(batchOps)
+                MediaManagementOfferHost(selectionResults, hiddenResults) {
+                    // Collections and Albums end in the Trash row, which a card would lie on (#2198).
+                    scaffoldTipBlocked() || trashOwnBar || settingsOpen || tab == 1 && !trashOpen ||
+                        tipCurrentUri != null || viewerUri != null
+                }
                 HiddenUndoSnackbarHost(hiddenResults)
             }
         },

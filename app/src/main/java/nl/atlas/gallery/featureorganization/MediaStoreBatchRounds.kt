@@ -54,6 +54,7 @@ import nl.atlas.gallery.CurrentDeclutterMedia
 import nl.atlas.gallery.GalleryMediaGrant
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.TRANSFER_LOG
+import nl.atlas.gallery.currentMediaManagement
 import nl.atlas.gallery.readGalleryMediaGrant
 import nl.atlas.gallery.sameReviewedMedia
 import nl.atlas.gallery.viewerCanChangeInMediaStore
@@ -559,6 +560,7 @@ class BatchScreen(
 @Composable
 fun BatchOperationHost(operations: BatchOperations, screen: BatchScreen) {
     val owner = LocalLifecycleOwner.current
+    val media = currentMediaManagement()
     val live by rememberUpdatedState(screen)
     // Saved, because Android can return a result to a recreated activity.
     var launchedToken by rememberSaveable { mutableStateOf("") }
@@ -571,6 +573,9 @@ fun BatchOperationHost(operations: BatchOperations, screen: BatchScreen) {
         val trash = launchedTrash
         launchedToken = ""
         launchedTrash = ArrayList()
+        // #1648: a heart is no reason for the offer, Android asks for it with or without the permission.
+        if (result.resultCode == Activity.RESULT_OK &&
+            (trash.isNotEmpty() || operations.progress.value?.action.deletesOrMoves())) media.answeredYes()
         // Whatever a late answer changed is read from the library, not guessed.
         if (!operations.consentResult(token, result.resultCode, notSentReason(result.data))) {
             live.onLibraryChanged()
@@ -662,10 +667,15 @@ fun BatchOperationHost(operations: BatchOperations, screen: BatchScreen) {
             }
         }
         showBatchResult(settled, live)
-        if ((outcome?.counts?.confirmed ?: 0) > 0) live.onLibraryChanged()
+        if ((outcome?.counts?.confirmed ?: 0) > 0) {
+            live.onLibraryChanged()
+            if (outcome?.stop == null && settled.action.deletesOrMoves()) media.offer.succeeded()
+        }
         operations.consumed(settled)
     }
 }
+
+private fun BatchRoundAction?.deletesOrMoves() = this == BatchRoundAction.TRASH || this == BatchRoundAction.MOVE
 
 private const val FIRST_RESULT_WAIT_MILLIS = 30_000L
 private const val RETURNED_RESULT_WAIT_MILLIS = 1_500L
