@@ -723,7 +723,9 @@ internal fun NativePersonAlbumRoute(
             panel = {
                 scene.Panel(granted = galleryGrant != null, epoch = catalogueEpoch,
                     indexProgress = personIndexProgress(host, galleryGrant, version, sceneState),
-                    onOpenLibraryStatus = openLibraryStatus)
+                    onOpenLibraryStatus = openLibraryStatus,
+                    // Without scenes of its own the list is still the page's.
+                    ranked = sceneSort.mediaSort == null && (merged == null || withScenes != null))
             },
             ranked = withScenes != null && sceneSort.mediaSort == null,
             order = sceneSort.takeIf { withScenes != null },

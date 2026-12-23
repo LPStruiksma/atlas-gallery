@@ -7838,7 +7838,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         val done = v.done; val total = v.total
                                         if (done != null && total != null && done < total) done to total else null
                                     },
-                                    onOpenLibraryStatus = { settingsOpen = true })
+                                    onOpenLibraryStatus = { settingsOpen = true },
+                                    ranked = pageSorts.search(searchSession.searchId).mediaSort == null)
                             },
                             declutter = if (rememberWhileSettled(searchSettled, visible.isNotEmpty())) ({ modifier ->
                                 OutlinedButton(
