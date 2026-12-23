@@ -55,6 +55,20 @@ class PeopleClusterReviewStateTest {
         assertEquals(b.clusters.reviews, undone.clusters.reviews)
     }
 
+    /** Else the two facts contradict each other and Alice can never be split (#233). */
+    @Test fun mergeEndsAnEarlierNotThisPersonAboutTheMergedFaces() {
+        val s0 = start(face(1, 1f, 0f), face(2, 1f, 0f), face(3, 0f, 1f), face(4, 0f, 1f))
+        val a = changed(s0, PeopleReviewAction.NameCluster(
+            s0.clusters.unknownClusters.first { id(1) in it.members }.id, alice, "Alice"))
+        val no = changed(a, PeopleReviewAction.SeparateClusterFromPerson(
+            a.clusters.unknownClusters.single().id, alice))
+        assertEquals(2, no.clusters.reviews.rejectedPeople.size)
+        val b = changed(no, PeopleReviewAction.NameCluster(no.clusters.unknownClusters.single().id, bob, "Bob"))
+        val merged = changed(b, PeopleReviewAction.MergePeople(bob, alice))
+        assertEquals(4, merged.clusters.reviews.confirmed.values.count { it == alice })
+        assertTrue(merged.clusters.reviews.rejectedPeople.isEmpty())
+    }
+
     @Test fun splitUnknownAndSplitNamedAreBothUndoable() {
         val s0 = start(face(1, 1f, 0f), face(2, 1f, 0f), face(3, 1f, 0f))
         val cluster = s0.clusters.unknownClusters.single()
