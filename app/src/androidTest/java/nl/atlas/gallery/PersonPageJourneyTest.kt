@@ -892,7 +892,7 @@ class PersonPageJourneyTest {
             }
         }
         compose.waitForNode(hasTestTag("atlas-same-queue-yes"), WAIT_MS, useUnmergedTree = true)
-        compose.onNodeWithText("1 open").assertExists()
+        compose.onNodeWithText("1 open question").assertExists()
         compose.onNodeWithText("Unnamed person").assertExists()
         compose.onNodeWithText("Unnamed group").assertExists()
         compose.awaitThat("face crops of both sides", WAIT_MS) {

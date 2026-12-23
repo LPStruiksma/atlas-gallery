@@ -4,25 +4,22 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,25 +38,54 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import java.util.Locale
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import nl.atlas.gallery.featuredesign.AtlasEmptyState
+import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.AtlasHeadline
+import nl.atlas.gallery.featuredesign.AtlasLoadingArc
+import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterId
+import nl.atlas.gallery.featurepeople.splitpreview.REVIEW_SETTLE_MS
+import nl.atlas.gallery.featurepeople.splitpreview.REVIEW_WIDE_DP
+import nl.atlas.gallery.featurepeople.splitpreview.ReviewAction
+import nl.atlas.gallery.featurepeople.splitpreview.ReviewButton
+import nl.atlas.gallery.featurepeople.splitpreview.ReviewButtonKind
+import nl.atlas.gallery.featurepeople.splitpreview.ReviewChoiceMark
+import nl.atlas.gallery.featurepeople.splitpreview.ReviewFacePair
+import nl.atlas.gallery.featurepeople.splitpreview.ReviewFaceTile
+import nl.atlas.gallery.featurepeople.splitpreview.ReviewFoldedLine
+import nl.atlas.gallery.featurepeople.splitpreview.ReviewLink
+import nl.atlas.gallery.featurepeople.splitpreview.ReviewRail
+import nl.atlas.gallery.featurepeople.splitpreview.reviewFaceCount
+import nl.atlas.gallery.featurepeople.splitpreview.reviewFoldedLine
+import nl.atlas.gallery.featurepeople.splitpreview.reviewSideBarPadding
+import nl.atlas.gallery.featurepeople.splitpreview.reviewStacked
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState
 import nl.atlas.gallery.featurepeopleui.QueueNameRequest
 import nl.atlas.gallery.featurepeopleui.NativePersonAlbum
@@ -441,11 +467,9 @@ internal fun SamePersonQueueRoute(
                             Row(Modifier.fillMaxWidth().testTag("atlas-same-queue-name-sources"),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
                                 request.samples.take(if (compact) 1 else 2).forEach { sample ->
-                                    Box(Modifier.size(if (compact) 64.dp else 72.dp).clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                                    .testTag("atlas-same-queue-name-source"),
-                                    contentAlignment = Alignment.Center) {
-                                    if (current) PersonFaceImage(host, request.epoch, sample)
+                                    ReviewFaceTile(Modifier.size(if (compact) 64.dp else 72.dp)
+                                        .testTag("atlas-same-queue-name-source")) {
+                                        if (current) PersonFaceImage(host, request.epoch, sample)
                                     }
                                 }
                             }
@@ -485,27 +509,9 @@ internal fun SamePersonQueueRoute(
                     onDismiss = { if (!nameBusy) { nameCandidate = null; nameError = null } },
                     onMerge = { if (portraitsReady) saveName(candidate.name, candidate) },
                     portraits = {
-                        Row(Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(sourcePortrait to (request.facts.name ?: "Unnamed group"),
-                                candidatePortrait to candidate.name)
-                                .forEachIndexed { index, (image, label) ->
-                                    Column(Modifier.weight(1f),
-                                        horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Box(Modifier.size(112.dp).clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                                            .testTag("atlas-same-queue-merge-face-$index"),
-                                            contentAlignment = Alignment.Center) {
-                                            if (image != null) {
-                                                Image(image, "Face", Modifier.fillMaxSize()
-                                                    .testTag("atlas-same-queue-merge-image-$index"),
-                                                    contentScale = ContentScale.Crop)
-                                            } else PersonPortraitFallback()
-                                        }
-                                        Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    }
-                                }
-                        }
+                        SamePersonMergeFaces(
+                            sourcePortrait to (request.facts.name ?: "Unnamed group"),
+                            candidatePortrait to candidate.name)
                     }, enabled = portraitsReady || portraitFailed, busy = nameBusy,
                     loading = !portraitsReady && !portraitFailed,
                     error = nameError ?: if (portraitFailed) "Face unavailable. Try again." else null,
@@ -520,6 +526,16 @@ internal fun SamePersonQueueRoute(
         }
     }
 }
+
+/** Both sides of the merge question; a portrait that is not there yet shows the placeholder. */
+@Composable
+internal fun SamePersonMergeFaces(vararg sides: Pair<ImageBitmap?, String>) =
+    ReviewFacePair(sides.map { it.second }, "atlas-same-queue-merge-face") { index ->
+        val image = sides[index].first
+        if (image != null) Image(image, "Face", Modifier.fillMaxSize()
+            .testTag("atlas-same-queue-merge-image-$index"), contentScale = ContentScale.Crop)
+        else PersonPortraitFallback()
+    }
 
 /** One answer of the queue screen, waiting for or past its commit. */
 internal class SamePersonQueueAnswer(
@@ -699,134 +715,248 @@ internal fun SamePersonQueueScreen(
     onNameOther: (() -> Unit)? = null,
     nameError: String? = null
 ) {
+    // A slow double tap on one question must not also answer the next: Yes has
+    // no Undo. The buttons stay enabled, so TalkBack notices nothing.
+    var settled by remember { mutableStateOf(item?.key) }
+    LaunchedEffect(item?.key) {
+        val asked = item?.key ?: return@LaunchedEffect
+        if (settled != null && settled != asked) delay(REVIEW_SETTLE_MS)
+        settled = asked
+    }
+    fun whenSettled(answer: () -> Unit) { if (settled == item?.key) answer() }
+    val count = when (open) {
+        0 -> null
+        1 -> "1 open question"
+        else -> "%,d open questions".format(Locale.US, open)
+    }
     Surface(color = MaterialTheme.colorScheme.background,
         modifier = Modifier.fillMaxSize().testTag("atlas-same-queue")) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose, enabled = !actionBusy,
-                    modifier = Modifier.testTag("atlas-same-queue-close")) {
-                    Icon(Icons.Filled.Close, contentDescription = "Close")
-                }
-                Column(Modifier.weight(1f).padding(start = 4.dp)) {
-                    Text("Same person?", style = MaterialTheme.typography.titleMedium)
-                    if (open > 0) Text(
-                        if (open == 1) "1 open" else "%,d open".format(Locale.US, open),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.testTag("atlas-same-queue-open"))
-                }
-                if (canUndoMixed) TextButton(onClick = onUndoMixed,
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-same-queue-undo")) {
-                    Text("Undo")
-                }
-            }
-            if (nameError != null) Text(nameError, Modifier.padding(horizontal = 24.dp),
-                color = MaterialTheme.colorScheme.error)
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                when {
-                    item != null -> Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        SamePersonSide(item.subjectName ?: "Unnamed person",
-                            faceCount(item.subjectFaces), item.subjectSamples, face,
-                            "atlas-same-queue-subject", "atlas-same-queue-subject-name",
-                            if (item.subjectName == null) "Name first group" else "Edit name ${item.subjectName}",
-                            nameEnabled && !actionBusy, onNameSubject)
-                        TextButton(onClick = onToggleSubject, enabled = !actionBusy,
-                            modifier = Modifier.heightIn(min = 48.dp)
-                                .testTag("atlas-same-queue-subject-mixed")) {
-                            Text(if (markSubject) "Not one person (selected)" else "Not one person")
-                        }
-                        Text("and", style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        SamePersonSide("Unnamed group", faceCount(item.otherFaces),
-                            item.otherSamples, face, "atlas-same-queue-other",
-                            "atlas-same-queue-other-name", "Name second group",
-                            nameEnabled && !actionBusy, onNameOther)
-                        TextButton(onClick = onToggleOther, enabled = !actionBusy,
-                            modifier = Modifier.heightIn(min = 48.dp)
-                                .testTag("atlas-same-queue-other-mixed")) {
-                            Text(if (markOther) "Not one person (selected)" else "Not one person")
-                        }
-                        if (markSubject || markOther) TextButton(onClick = onMarkMixed,
-                            enabled = !actionBusy,
-                            modifier = Modifier.heightIn(min = 48.dp)
-                                .testTag("atlas-same-queue-confirm-mixed")) {
-                            Text(if (markSubject && markOther) "Mark both groups"
-                                else "Mark this group")
-                        }
+        BoxWithConstraints(Modifier.fillMaxSize().reviewSideBarPadding().statusBarsPadding()) {
+            val wide = maxWidth >= REVIEW_WIDE_DP.dp
+            Column(Modifier.fillMaxSize()) {
+                AtlasGalleryHeader(
+                    title = "Same person?",
+                    subtitle = count,
+                    // A review you can leave at any question: a cross (ONE_ATLAS).
+                    onBack = onClose, backEnabled = !actionBusy,
+                    backDescription = "Close", backIcon = Icons.Filled.Close,
+                    backTag = "atlas-same-queue-close", headline = AtlasHeadline.Sub
+                ) {
+                    if (canUndoMixed) TextButton(onClick = onUndoMixed,
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-same-queue-undo")) {
+                        Text("Undo")
                     }
-                    !loaded -> CircularProgressIndicator(
-                        Modifier.size(32.dp).testTag("atlas-same-queue-loading"))
-                    else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(if (skippedSome) "No unskipped questions."
-                            else "No open questions.",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(32.dp).testTag("atlas-same-queue-empty"))
-                        if (skippedSome) TextButton(onClick = onShowSkipped,
-                            modifier = Modifier.heightIn(min = 48.dp)
-                                .testTag("atlas-same-queue-show-skipped")) {
-                            Text("Show skipped")
+                }
+                if (nameError != null) Text(nameError,
+                    Modifier.padding(horizontal = AtlasTokens.Spacing.Gutter, vertical = 8.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error)
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    when {
+                        // Keyed, so the next question starts at its top with empty ticks.
+                        item != null -> key(item.key) {
+                            SamePersonQuestion(item, reviewFoldedLine(count), wide, face,
+                                markSubject, markOther, onToggleSubject, onToggleOther, actionBusy,
+                                nameEnabled, onNameSubject, onNameOther)
+                        }
+                        !loaded -> AtlasLoadingArc(null, tag = "atlas-same-queue-loading")
+                        else -> Column(horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            AtlasEmptyState(
+                                if (skippedSome) "Only skipped questions left." else "No open questions.",
+                                titleTag = "atlas-same-queue-empty", compact = true, bottomInset = 0.dp)
+                            if (skippedSome) ReviewButton("Show skipped", onShowSkipped,
+                                Modifier.testTag("atlas-same-queue-show-skipped"))
                         }
                     }
                 }
-            }
-            if (item != null) Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(onClick = { onAnswer(false) }, enabled = !actionBusy,
-                    modifier = Modifier.weight(1f).testTag("atlas-same-queue-no")) { Text("No") }
-                TextButton(onClick = onSkip, enabled = !actionBusy,
-                    modifier = Modifier.testTag("atlas-same-queue-skip")) { Text("Skip") }
-                Button(onClick = { onAnswer(true) }, enabled = !actionBusy,
-                    modifier = Modifier.weight(1f).testTag("atlas-same-queue-yes")) { Text("Yes") }
+                if (item != null) {
+                    // Marking a group is the choice in hand, so it takes the lapis from Yes.
+                    val marking = markSubject || markOther
+                    ReviewRail(
+                        listOf(
+                            ReviewAction("No", "atlas-same-queue-no", enabled = !actionBusy) {
+                                whenSettled { onAnswer(false) }
+                            },
+                            ReviewAction("Skip", "atlas-same-queue-skip", ReviewButtonKind.Text,
+                                !actionBusy) { whenSettled(onSkip) },
+                            ReviewAction("Yes", "atlas-same-queue-yes",
+                                if (marking) ReviewButtonKind.Outlined else ReviewButtonKind.Filled,
+                                !actionBusy) { whenSettled { onAnswer(true) } }
+                        ),
+                        lead = if (!marking) null else ReviewAction(
+                            if (markSubject && markOther) "Mark both groups" else "Mark this group",
+                            "atlas-same-queue-confirm-mixed", ReviewButtonKind.Filled,
+                            !actionBusy, onMarkMixed),
+                        wide = wide
+                    )
+                }
             }
         }
     }
 }
 
-private fun faceCount(n: Int): String =
-    if (n == 1) "1 face" else "%,d faces".format(Locale.US, n)
+/** Both groups side by side, so the faces are compared, not remembered. */
+@Composable
+private fun SamePersonQuestion(
+    item: SamePersonQueueItem,
+    /** The open count, in a window too short to have it in the header. */
+    count: String?,
+    wide: Boolean,
+    face: @Composable (NativeFaceObservationId) -> Unit,
+    markSubject: Boolean,
+    markOther: Boolean,
+    onToggleSubject: () -> Unit,
+    onToggleOther: () -> Unit,
+    actionBusy: Boolean,
+    nameEnabled: Boolean,
+    onNameSubject: (() -> Unit)?,
+    onNameOther: (() -> Unit)?
+) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    val gutter = AtlasTokens.Spacing.Gutter
+    val side = (maxWidth - gutter * 3) / 2
+    // Portrait: as wide as the column, a little taller than wide, like the face
+    // crops. Side by side with its words: as tall as the page allows.
+    val above = if (count == null) gutter else 8.dp +
+        with(LocalDensity.current) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() }
+    val hero = if (wide) {
+        val width = minOf((maxHeight - above - gutter).coerceIn(120.dp, 320.dp) * HERO_ASPECT,
+            side * 0.38f)
+        DpSize(width, width / HERO_ASPECT)
+    } else DpSize(side, side / if (reviewStacked()) 1f else HERO_ASPECT)
+    val strip = item.subjectSamples.size > 1 || item.otherSamples.size > 1
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxWidth().verticalScroll(scroll)
+        .padding(start = gutter, end = gutter, top = if (count == null) gutter else 0.dp,
+            bottom = gutter)) {
+        if (count != null) ReviewFoldedLine(count,
+            Modifier.padding(bottom = 8.dp).testTag("atlas-same-queue-open"))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gutter)) {
+            SamePersonSide(
+                title = item.subjectName ?: "Unnamed person", count = reviewFaceCount(item.subjectFaces),
+                samples = item.subjectSamples, hero = hero, strip = strip, wide = wide, face = face,
+                tag = "atlas-same-queue-subject", nameTag = "atlas-same-queue-subject-name",
+                markTag = "atlas-same-queue-subject-mixed",
+                nameLabel = if (item.subjectName == null) "Name first group" else "Edit name",
+                nameDescription = if (item.subjectName == null) "Name first group"
+                    else "Edit name ${item.subjectName}",
+                nameEnabled = nameEnabled && !actionBusy, onName = onNameSubject,
+                marked = markSubject, markDescription = "Not one person, first group",
+                markEnabled = !actionBusy, onToggle = onToggleSubject, modifier = Modifier.weight(1f))
+            SamePersonSide(
+                title = "Unnamed group", count = reviewFaceCount(item.otherFaces),
+                samples = item.otherSamples, hero = hero, strip = strip, wide = wide, face = face,
+                tag = "atlas-same-queue-other", nameTag = "atlas-same-queue-other-name",
+                markTag = "atlas-same-queue-other-mixed",
+                nameLabel = "Name second group", nameDescription = "Name second group",
+                nameEnabled = nameEnabled && !actionBusy, onName = onNameOther,
+                marked = markOther, markDescription = "Not one person, second group",
+                markEnabled = !actionBusy, onToggle = onToggleOther, modifier = Modifier.weight(1f))
+        }
+    }
+    // More below: the last line fades into the page, above the answers.
+    val page = MaterialTheme.colorScheme.background
+    if (scroll.canScrollForward) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(28.dp)
+        .background(Brush.verticalGradient(listOf(page.copy(alpha = 0f), page))))
+}
 
-/** One side of the question: who, how many faces, and a few of them. */
+/** Width over height of the large face: close to a face crop's own shape. */
+private const val HERO_ASPECT = 0.78f
+
+/** One side of the question: its faces, who, how many, and what can be said about it. */
 @Composable
 private fun SamePersonSide(
     title: String,
     count: String,
     samples: List<NativeFaceObservationId>,
+    hero: DpSize,
+    strip: Boolean,
+    wide: Boolean,
     face: @Composable (NativeFaceObservationId) -> Unit,
     tag: String,
     nameTag: String,
+    markTag: String,
+    nameLabel: String,
     nameDescription: String,
     nameEnabled: Boolean,
-    onName: (() -> Unit)?
+    onName: (() -> Unit)?,
+    marked: Boolean,
+    markDescription: String,
+    markEnabled: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Column(Modifier.fillMaxWidth().testTag(tag),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            if (onName != null) IconButton(onClick = onName, enabled = nameEnabled,
-                modifier = Modifier.size(48.dp).testTag(nameTag)) {
-                Icon(Icons.Filled.Edit, contentDescription = nameDescription)
+    val words: @Composable () -> Unit = {
+        Column(Modifier.fillMaxWidth()) {
+            Column(Modifier.semantics(mergeDescendants = true) {}) {
+                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis)
+                Text(count, style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (onName != null) ReviewLink(nameLabel, onName,
+                Modifier.testTag(nameTag).semantics { contentDescription = nameDescription },
+                nameEnabled)
+            Box(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .toggleable(marked, enabled = markEnabled, role = Role.Checkbox) { onToggle() }
+                    .semantics { contentDescription = markDescription }
+                    .testTag(markTag),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Beside the first line, also when large text wraps the label.
+                    val style = MaterialTheme.typography.labelLarge
+                    val halfLine = with(LocalDensity.current) { (style.lineHeight.toPx() / 2).roundToInt() }
+                    ReviewChoiceMark(marked, Modifier.alignBy { it.measuredHeight / 2 })
+                    Text("Not one person", Modifier.alignBy { halfLine }, style = style)
+                }
             }
         }
-        Text(count, style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            // Keyed by face, so a slot never shows the previous question's crop.
-            for (sample in samples) key(sample) {
-                Box(
-                    Modifier.size(72.dp).clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                    contentAlignment = Alignment.Center
-                ) { face(sample) }
+    }
+    // Its own TalkBack group: all of one side is read before the other.
+    val group = modifier.testTag(tag).semantics { isTraversalGroup = true }
+    if (wide) Row(group, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        SamePersonFaces(samples, hero, strip, wide, face)
+        words()
+    } else Column(group, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SamePersonFaces(samples, hero, strip, wide, face)
+        words()
+    }
+}
+
+/** One large face, the group's other samples in a strip along it. */
+@Composable
+private fun SamePersonFaces(
+    samples: List<NativeFaceObservationId>,
+    hero: DpSize,
+    strip: Boolean,
+    wide: Boolean,
+    face: @Composable (NativeFaceObservationId) -> Unit
+) {
+    val gap = 4.dp
+    val slot = ((if (wide) hero.height else hero.width) - gap * 2) / 3
+    val rest = samples.drop(1)
+    // Keyed by face, so a slot never shows the previous question's crop.
+    val large: @Composable () -> Unit = {
+        samples.firstOrNull()?.let { first ->
+            // A lone face beside a group with a strip takes that room too, so both sides end level.
+            val spare = if (strip && rest.isEmpty()) gap + slot else 0.dp
+            key(first) {
+                ReviewFaceTile(if (wide) Modifier.size(hero.width + spare, hero.height)
+                    else Modifier.size(hero.width, hero.height + spare)) { face(first) }
             }
         }
+    }
+    val small: @Composable () -> Unit = {
+        for (sample in rest) key(sample) { ReviewFaceTile(Modifier.size(slot)) { face(sample) } }
+    }
+    if (wide) Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+        large()
+        if (rest.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(gap)) { small() }
+    } else Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+        large()
+        if (rest.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(gap)) { small() }
     }
 }
