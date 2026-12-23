@@ -48,6 +48,7 @@ import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.awaitWindowSettled
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
+import nl.atlas.gallery.testkit.testShell
 import org.json.JSONObject
 import org.junit.rules.RuleChain
 import org.junit.rules.TestRule
@@ -91,7 +92,9 @@ abstract class AcceptanceJourney(private val traces: Boolean = false) {
 
     /** The S24+ screen, the library, then [inner], and the app last. */
     protected fun journeyRules(vararg inner: TestRule): RuleChain =
-        inner.fold(RuleChain.outerRule(S24DisplayRule()).around(fixtures)) { chain, rule -> chain.around(rule) }
+        inner.fold(RuleChain.outerRule(S24DisplayRule()).around(FullScreenMessageSeen()).around(fixtures)) { chain, rule ->
+            chain.around(rule)
+        }
             .around(compose)
 
     /** Multiples of four years keep a Feb 29 run on a real leap day. */
@@ -564,4 +567,26 @@ internal object JourneyTags {
     const val MOTION_BUTTON = "atlas-motion-button"
     // #142
     const val SHEET_HANDLE = "atlas-viewer-sheet-handle"
+}
+
+/**
+ * As if somebody tapped "Got it" on Android's "Viewing full screen" once before. That message comes
+ * the first time an app hides the system bars and takes every Back until it is answered: the first
+ * run of the M3 journey lost five steps to it.
+ */
+private class FullScreenMessageSeen : TestRule {
+    override fun apply(base: Statement, description: org.junit.runner.Description) = object : Statement() {
+        override fun evaluate() {
+            val before = testShell("settings get secure $KEY")
+            testShell("settings put secure $KEY confirmed")
+            try {
+                base.evaluate()
+            } finally {
+                if (before.isEmpty() || before == "null") testShell("settings delete secure $KEY")
+                else testShell("settings put secure $KEY $before")
+            }
+        }
+    }
+
+    private companion object { const val KEY = "immersive_mode_confirmations" }
 }
