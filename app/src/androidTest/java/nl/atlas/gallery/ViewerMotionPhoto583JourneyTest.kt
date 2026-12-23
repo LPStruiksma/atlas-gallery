@@ -270,9 +270,9 @@ class ViewerMotionPhoto583JourneyTest {
     /** Five photos at the top of the timeline. */
     private class MotionPhotos : TestRule {
         private val run = java.util.UUID.randomUUID().toString().take(8)
-        private val uris = java.util.TreeMap<Int, Uri>()
+        private val uris = mutableListOf<Uri>()
         private lateinit var context: Context
-        val ids get() = uris.values.map(ContentUris::parseId)
+        val ids get() = uris.map(ContentUris::parseId)
         fun name(i: Int) = "ATLAS_583_${run}_$i.${if (i == HEIC) "heic" else "jpg"}"
 
         override fun apply(base: Statement, description: Description) = object : Statement() {
@@ -293,21 +293,32 @@ class ViewerMotionPhoto583JourneyTest {
                     val noise = mp4.copyOf(first) + ByteArray(mp4.size - first).also { java.util.Random(583).nextBytes(it) }
                     val noon = java.time.LocalDate.now().plusDays(3).atTime(12, 0)
                         .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-                    listOf(google(mp4), still(1) + trailer(mp4),
+                    val files = listOf(google(mp4), still(1) + trailer(mp4),
                         // HEIC keeps the clip in the file and only its place in the trailer.
                         heic + mp4 + trailer("mpv2".toByteArray() + ByteBuffer.allocate(8).putInt(heic.size).putInt(mp4.size).array()),
-                        still(3), google(noise)).withIndex().reversed().forEach { (i, bytes) ->
-                        insert(bytes, i, noon - i * 60_000L)
-                        // MediaStore forgets a date the file itself does not hold; then the second of writing decides the order.
-                        if (i > 0) SystemClock.sleep(1_100L)
+                        still(3), google(noise))
+                    // MediaStore drops a date the file itself does not hold. What counts then is the second of
+                    // writing, so all five have to fall in one; on the edge of two they are written again.
+                    for (attempt in 1..5) {
+                        removeAll()
+                        files.forEachIndexed { i, bytes -> insert(bytes, i, noon - i * 60_000L) }
+                        if (uris.map(::writtenAt).distinct().size == 1) break
                     }
                     base.evaluate()
                 } finally {
                     clip.delete()
-                    uris.values.forEach { runCatching { context.contentResolver.delete(it, null, null) } }
+                    removeAll()
                 }
             }
         }
+
+        private fun removeAll() {
+            uris.forEach { runCatching { context.contentResolver.delete(it, null, null) } }
+            uris.clear()
+        }
+
+        private fun writtenAt(uri: Uri): Long = context.contentResolver.query(
+            uri, arrayOf(MediaStore.MediaColumns.DATE_MODIFIED), null, null, null)!!.use { it.moveToFirst(); it.getLong(0) }
 
         private fun insert(bytes: ByteArray, i: Int, taken: Long) {
             val resolver = context.contentResolver
@@ -317,7 +328,7 @@ class ViewerMotionPhoto583JourneyTest {
                 put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/ATLAS-SYNTHETIC-$run/")
                 put(MediaStore.Images.Media.DATE_TAKEN, taken)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
-            })) { "MediaStore refused ${name(i)}" }.also { uris[i] = it }
+            })) { "MediaStore refused ${name(i)}" }.also { uris += it }
             requireNotNull(resolver.openOutputStream(uri)).use { it.write(bytes) }
             check(resolver.update(uri, ContentValues().apply {
                 put(MediaStore.MediaColumns.IS_PENDING, 0)
