@@ -99,7 +99,6 @@ import nl.atlas.gallery.featuremedia.ThumbnailPipeline
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -3407,55 +3406,22 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         publishedGallery.matchesGrantedScope(live) &&
         publishedGallery.satisfies(awaitingScopedRefresh) &&
         (pendingScopedGrant == null || pendingScopedGrant == live)
-    // A6 measures publication-to-next-Compose-frame, not MediaStore scan time.
-    LaunchedEffect(publishedGallery.epoch, publishedGallery.fromCache) {
-        if (grants.hasAny && publishedGallery.epoch >= 0L &&
-            !publishedGallery.fromCache && visible.isNotEmpty()) {
-            val started = android.os.SystemClock.elapsedRealtimeNanos()
-            withFrameNanos { }
-            PerformanceSession.recordActionElapsedNs(6, started)
-        }
-    }
-    // Observe frames only while a grid is actively scrolling. No idle frame
-    // polling, URI retention, or per-frame Compose state/recomposition.
-    val scrollView = androidx.compose.ui.platform.LocalView.current
-    LaunchedEffect(scrollView, tab, personFilter, viewerUri, settingsOpen,
-        originalProportions, timelineEnabled, albumRoute) {
-        if (settingsOpen || viewerUri != null || !grants.hasAny ||
-            (tab != 0 && tab != 3 && personFilter == null)) return@LaunchedEffect
-        snapshotFlow {
-            when {
-                personFilter != null -> personGridState.isScrollInProgress
-                tab == 3 -> searchGridState.isScrollInProgress
-                originalProportions -> ratioListState.isScrollInProgress
-                timelineEnabled -> timelineGridState.isScrollInProgress
-                else -> photosGridState.isScrollInProgress
-            }
-        }.collectLatest { scrolling ->
-            if (!scrolling) return@collectLatest
-            // PERF-FLING-2 (#2158): each interval is judged against the app's own
-            // vsync period (frame timelines), not the panel's top rate; the
-            // scroll's blocking GC and named frame-path parts are kept too.
-            val usageAction = usageScrollAction(tab, personFilter != null, album != null)
-            val counter = nl.atlas.gallery.featureperf.GridScrollFrameCounter({ scrollView.display }) { frameMs, budgetMs ->
-                // Usage counts only the grid actually scrolled (#119: A2 Pictures, A10 person).
-                PerformanceSession.recordGridFrame(frameMs, budgetMs,
-                    usageA2 = usageAction == UsageAction.A2, person = usageAction == UsageAction.A10)
-                if (usageAction == UsageAction.A10) {
-                    UsageRecorder.scrollFrame(10, frameMs, gridFrameOverBudget(frameMs, budgetMs))
-                }
-            }
-            android.os.Trace.beginSection("atlas_grid_scroll")
-            try {
-                counter.start()
-                kotlinx.coroutines.awaitCancellation()
-            } finally {
-                PerformanceSession.recordGridScrollCost(counter.stop())
-                android.os.Trace.endSection()
-                PerformanceSession.scrollEnded()
-            }
-        }
-    }
+    // A6 and A2/A10 (#119, #1018): PerformanceObservers.kt.
+    ObserveCatalogPublication(vm.publicationFrames, publishedGallery.epoch, publishedGallery.fromCache,
+        grants.hasAny, viewerReturnScope, visible.isNotEmpty())
+    val nativePersonShown = tab == 2 && nativePersonAlbum != null && personFilter == null
+    ObserveGridScrollFrames(
+        grid = when {
+            settingsOpen || viewerUri != null || !grants.hasAny -> null
+            personFilter != null -> personGridState
+            nativePersonShown -> nativePersonGridState
+            tab == 3 -> searchGridState
+            tab != 0 -> null
+            originalProportions -> ratioListState
+            timelineEnabled -> timelineGridState
+            else -> photosGridState
+        },
+        usage = usageScrollAction(tab, personFilter != null || nativePersonShown, album != null))
     // Revoke/reselect invalidates the ratio index synchronously by identity
     // before any previous image positions can be reused in a different scope.
     // A selection never survives a new tab, album, layout or lost access: the
@@ -5430,13 +5396,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 Box(Modifier.fillMaxSize().background(DeepBg)
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     .testTag("atlas-details-layer-person")) {
+                    val gridState = rememberLazyGridState()
+                    ObserveGridScrollFrames(gridState, UsageAction.A10)
                     NativePersonAlbumRoute(
                         host = discoveryHost,
                         galleryGrant = searchGrant,
                         request = layer.request,
                         people = discovery.status?.people,
                         sorted = detailsSorted,
-                        gridState = rememberLazyGridState(),
+                        gridState = gridState,
                         catalogueEpoch = publishedGallery.epoch,
                         // KEEP-1: the layer host above owns the grant check.
                         keepWhileRefreshing = true,
@@ -5500,6 +5468,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         currentListAlbums.firstOrNull { it.uid == layer.uid })
                     val items = rememberSteadyPageItems(hiddenKeys, entry?.shown).orEmpty()
                     val gridState = rememberLazyGridState()
+                    ObserveGridScrollFrames(gridState, usage = null)
                     AtlasPhoneThemeLayer(phoneDark, darkBars = barsDark) {
                         Column(Modifier.fillMaxSize().background(DeepBg)
                             .windowInsetsPadding(WindowInsets.safeDrawing)
@@ -5525,6 +5494,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 val loaded = rememberSteadyPageItems(hiddenKeys, folderSelection?.selected)
                 val items = loaded.orEmpty()
                 val gridState = rememberLazyGridState()
+                ObserveGridScrollFrames(gridState, usage = null)
                 // An album page follows the phone's theme, not the viewer's dark.
                 AtlasPhoneThemeLayer(phoneDark, darkBars = barsDark) {
                     Column(Modifier.fillMaxSize().background(DeepBg)

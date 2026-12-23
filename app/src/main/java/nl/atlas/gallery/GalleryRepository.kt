@@ -513,6 +513,8 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         navDraft.value?.let { navBase.value.commit(it, navHow.value) } ?: navBase.value
     }
     internal var navRestoreChecked = false
+    /** A6 (#1018): the publication whose first frame is still to be measured. */
+    internal val publicationFrames = PublicationFrameTimer()
     /** FLOW-7A (#1592): told just before a write changes the shown page, while it is still drawn. */
     internal var onNavWillMove: (() -> Unit)? = null
     private var navMoveNoted = false

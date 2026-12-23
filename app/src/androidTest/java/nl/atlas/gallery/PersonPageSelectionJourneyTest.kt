@@ -127,6 +127,9 @@ abstract class PersonPageSelectionJourney(
         val first = ids[0]
         val second = ids[1]
 
+        // 0. #1018: scrolling this page counts frames for the person row; it never did.
+        compose.assertGridDragIsCounted("atlas-timeline-grid", "a person's page", person = true)
+
         // 1. Long-press starts the Photos selection: its top bar and its pill.
         compose.onNodeWithTag("atlas-timeline-media-$first").performTouchInput { longClick() }
         compose.waitForNode(hasTestTag("atlas-selection-count") and hasText("1 selected"), WAIT_MS)
