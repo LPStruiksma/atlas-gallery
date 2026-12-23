@@ -7,12 +7,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import nl.atlas.gallery.featuregrid.ORIGINAL_PROPORTIONS_ACTION
 import nl.atlas.gallery.testkit.assertFullyVisible
+import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasContentDescription
@@ -552,6 +555,8 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
         compose.waitForNode(hasTestTag("atlas-collections-category-stories"))
         compose.onNodeWithTag("atlas-collections-category-stories").performClick()
         compose.waitForNode(hasTestTag("atlas-story-on_this_day"))
+        val slab = compose.onNodeWithTag("atlas-nav-pill", useUnmergedTree = true)
+        slab.assertIsDisplayed()
         compose.onNodeWithTag("atlas-story-on_this_day").performClick()
         compose.waitForNode(hasTestTag("atlas-story-open-gallery"))
         val pause = hasContentDescription("Pause slideshow")
@@ -565,11 +570,13 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
         compose.waitForNode(moment)
         val before = compose.onNode(moment).fetchSemanticsNode()
             .config[SemanticsProperties.ContentDescription]
+        slab.assertDoesNotExist()
         saveUiEvidence("flow3-story-before-$mode.png")
         compose.onNodeWithTag("atlas-story-open-gallery").performClick()
         compose.waitForNode(hasTestTag("atlas-photo-counter"))
         compose.mainClock.advanceTimeBy(600L)
         compose.waitForIdle()
+        slab.assertDoesNotExist()
         compose.onNodeWithTag("atlas-shared-photo-enter").assertDoesNotExist()
         compose.mainClock.autoAdvance = false
         try {
@@ -595,7 +602,18 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
         assertTrue("No-target Back must restore the same story moment",
             compose.onNode(moment).fetchSemanticsNode()
                 .config[SemanticsProperties.ContentDescription] == before)
+        slab.assertDoesNotExist()
         saveUiEvidence("flow3-story-restored-$mode.png")
+
+        // #1826: only the real Activity hosts the Collections slab around Stories.
+        compose.tap(hasTestTag("atlas-story-close")) {
+            compose.exists(hasTestTag("atlas-stories-grid")) && compose.exists(hasTestTag("atlas-nav-pill"))
+        }
+        compose.awaitScreenStill("Stories grid after close")
+        compose.onNodeWithTag("atlas-story-player").assertDoesNotExist()
+        slab.assertIsDisplayed()
+        compose.onNodeWithTag("atlas-nav-albums").assertIsSelected()
+        saveUiEvidence("flow3-story-exit-$mode.png")
     }
 
 
