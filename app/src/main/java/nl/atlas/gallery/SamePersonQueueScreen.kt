@@ -1,6 +1,7 @@
 package nl.atlas.gallery
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -55,6 +58,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import java.util.Locale
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -822,7 +826,8 @@ private fun SamePersonQuestion(
         DpSize(width, width / HERO_ASPECT)
     } else DpSize(side, side / if (reviewStacked()) 1f else HERO_ASPECT)
     val strip = item.subjectSamples.size > 1 || item.otherSamples.size > 1
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxWidth().verticalScroll(scroll)
         .padding(start = gutter, end = gutter, top = if (count == null) gutter else 0.dp,
             bottom = gutter)) {
         if (count != null) ReviewFoldedLine(count,
@@ -850,6 +855,10 @@ private fun SamePersonQuestion(
                 markEnabled = !actionBusy, onToggle = onToggleOther, modifier = Modifier.weight(1f))
         }
     }
+    // More below: the last line fades into the page, above the answers.
+    val page = MaterialTheme.colorScheme.background
+    if (scroll.canScrollForward) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(28.dp)
+        .background(Brush.verticalGradient(listOf(page.copy(alpha = 0f), page))))
 }
 
 /** Width over height of the large face: close to a face crop's own shape. */
@@ -889,16 +898,20 @@ private fun SamePersonSide(
             if (onName != null) ReviewLink(nameLabel, onName,
                 Modifier.testTag(nameTag).semantics { contentDescription = nameDescription },
                 nameEnabled)
-            Row(
+            Box(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     .toggleable(marked, enabled = markEnabled, role = Role.Checkbox) { onToggle() }
                     .semantics { contentDescription = markDescription }
                     .testTag(markTag),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                contentAlignment = Alignment.CenterStart
             ) {
-                ReviewChoiceMark(marked)
-                Text("Not one person", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Beside the first line, also when large text wraps the label.
+                    val style = MaterialTheme.typography.labelLarge
+                    val halfLine = with(LocalDensity.current) { (style.lineHeight.toPx() / 2).roundToInt() }
+                    ReviewChoiceMark(marked, Modifier.alignBy { it.measuredHeight / 2 })
+                    Text("Not one person", Modifier.alignBy { halfLine }, style = style)
+                }
             }
         }
     }
