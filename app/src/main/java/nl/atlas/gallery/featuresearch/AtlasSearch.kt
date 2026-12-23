@@ -208,7 +208,12 @@ fun AtlasSearch(
     /** FIND-COMBO: Close also drops the caller's facet chips, never leaving a hidden filter. */
     onClosed: () -> Unit = {},
     /** #177: the caller's chips narrow the page, also without words: the folded icon says so. */
-    chipsActive: Boolean = false
+    chipsActive: Boolean = false,
+    /**
+     * FIND-1A (#2098): the words were committed, by the keyboard's Search key or
+     * by picking a recent search. Typing alone never calls it; never for blank words.
+     */
+    onSubmitted: () -> Unit = {}
 ) {
     val history = LocalSearchHistory.current.takeIf { historyScope != null }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -239,6 +244,7 @@ fun AtlasSearch(
         }
         keyboard?.hide()
         if (headerSlot != null) focusManager.clearFocus()
+        if (query.isNotBlank()) onSubmitted()
     }
     // #1318: measure the host window here (the DropdownMenu popup below is
     // a separate window whose own inset does not describe the host). The
@@ -345,6 +351,7 @@ fun AtlasSearch(
                     onPick = { entry ->
                         onQueryChange(boundSearchQueryInput(entry.text))
                         history.remember(historyScope, entry)
+                        onSubmitted()
                     },
                     onRemove = { history.remove(historyScope, it) },
                     onClear = { history.clear(historyScope) }
@@ -398,6 +405,7 @@ fun AtlasSearch(
                                 history.remember(historyScope, entry)
                                 keyboard?.hide()
                                 focusManager.clearFocus()
+                                onSubmitted()
                             },
                             onRemove = { history.remove(historyScope, it) },
                             onClear = { history.clear(historyScope) }
