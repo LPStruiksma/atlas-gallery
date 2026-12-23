@@ -7897,7 +7897,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         if (done != null && total != null && done < total) done to total else null
                                     },
                                     onOpenLibraryStatus = { settingsOpen = true },
-                                    ranked = pageSorts.search(searchTab.searchId).mediaSort == null)
+                                    ranked = pageSorts.search(searchTab.searchId).mediaSort == null,
+                                    matches = visible.isNotEmpty())
                             },
                             declutter = if (rememberWhileSettled(searchSettled, visible.isNotEmpty())) ({ modifier ->
                                 OutlinedButton(

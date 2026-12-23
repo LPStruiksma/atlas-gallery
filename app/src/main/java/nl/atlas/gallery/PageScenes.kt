@@ -53,7 +53,9 @@ internal class PageScenes(
      * changed and the scenes are put among them again. It waits for that: its place is a place in
      * that list, and the shorter one without scenes would lose it.
      */
-    val awaited: Boolean
+    val awaited: Boolean,
+    /** The words found photos of the page by themselves. */
+    private val matches: Boolean
 ) {
     /** Words and scenes together, or null while either is unknown. */
     val items: List<MediaRecord>? get() = merge?.items
@@ -114,7 +116,7 @@ internal class PageScenes(
             host.Panel(granted = galleryGrant != null, epoch = epoch, indexProgress = progress,
                 onOpenLibraryStatus = onOpenLibraryStatus,
                 // Without scenes of its own the list is still the page's.
-                ranked = chosen.mediaSort == null && (merge == null || added), found = found)
+                ranked = chosen.mediaSort == null && (merge == null || added), found = found, matches = matches)
         }
     }
 }
@@ -214,7 +216,7 @@ internal fun rememberPageScenes(
             (before.sort != current.sort || before.seed != current.seed)) toTop()
         drawn[0] = current
     }
-    return PageScenes(search, host, state, current, order, awaited)
+    return PageScenes(search, host, state, current, order, awaited, matches = !words.isNullOrEmpty())
 }
 
 /** Done of total while the visual index is still being built, read only when the panel says so. */

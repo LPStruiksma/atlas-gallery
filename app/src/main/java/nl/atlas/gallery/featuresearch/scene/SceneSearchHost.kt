@@ -274,7 +274,9 @@ fun SceneSearchHost.Panel(
     modifier: Modifier = Modifier,
     ranked: Boolean = true,
     /** FIND-1 (#180): what the line says instead of the number of scenes, for a page that shows no photos (Stories). */
-    found: ((Int) -> String)? = null
+    found: ((Int) -> String)? = null,
+    /** Photos the words found themselves stand under the panel. */
+    matches: Boolean = false
 ) {
     val state by session.state.collectAsState()
     val file by languageFileState.collectAsState()
@@ -297,7 +299,8 @@ fun SceneSearchHost.Panel(
                 onRetry = host::retry,
                 onFeedback = { host.openFeedback(granted, epoch) }
             ),
-            indexProgress = indexProgress, setupDeclined = declined, ranked = ranked, found = found)
+            indexProgress = indexProgress, setupDeclined = declined, ranked = ranked, found = found,
+            matches = matches)
         SceneFeedbackPanel(feedback, SceneFeedbackActions(
             onAgree = { host.agree(granted, epoch) },
             onClose = host::closeFeedback,

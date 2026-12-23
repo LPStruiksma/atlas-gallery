@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -224,6 +225,40 @@ class PageSearchScenesJvmTest {
         app.frame("find1-180-no-results-light")
     }
 
+    /** The offer leaves room for what the words found: with large text, or on its side, it is short until "More". */
+    @Test fun theOfferOfTheLanguageFileDoesNotPushTheMatchesOffThePage() {
+        scenes.languageFile = false
+        openHarbour()
+        describe("IMG")
+        app.waitFor("the whole offer, with room for it") { app.exists("atlas-scene-language-file") }
+        assertAMatchIsInView("upright")
+        for ((look, change) in listOf<Pair<String, () -> Unit>>(
+            "font200" to { RuntimeEnvironment.setFontScale(2f) },
+            "land" to { RuntimeEnvironment.setFontScale(1f); RuntimeEnvironment.setQualifiers("+land") }
+        )) {
+            app.recreate(change)
+            app.waitFor("$look: the short offer") { app.exists(OFFER) && !app.exists("atlas-scene-language-file") }
+            assertAMatchIsInView(look)
+            app.frame("find1-180-language-offer-$look")
+        }
+        assertFalse("nothing is downloaded without its size and source in view", app.exists(hasText("Download")))
+        compose.onNode(hasContentDescription("More about search by what\u2019s in your photos")).performClick()
+        app.waitFor("the whole offer") { app.exists(hasText("Download")) && !app.exists(OFFER) }
+        assertTrue(says("It downloads from Google and stays on this phone"))
+        compose.onNode(hasText("Not now")).performScrollTo().performClick()
+        app.waitFor("the matches alone") { !app.exists("atlas-scene-language-file") && !app.exists(OFFER) }
+    }
+
+    /** A photo stands on the page where it can be tapped: at least half of a tile above the floating bar. */
+    private fun assertAMatchIsInView(where: String) {
+        val first = app.photos().first()
+        app.waitFor("$where: photo $first stands still") { app.photos().isNotEmpty() }
+        val bar = compose.onNodeWithTag("atlas-nav-pill", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val tile = app.photo(first).getUnclippedBoundsInRoot()
+        assertTrue("$where: the first match starts at ${tile.top}, the bar at ${bar.top}",
+            tile.top + (tile.bottom - tile.top) / 2 <= bar.top)
+    }
+
     /** On its side at 200% text the card is taller than the page: its buttons can be reached. */
     @Test fun aCardOnASmallPageScrolls() {
         scenes.languageFile = false
@@ -304,6 +339,7 @@ class PageSearchScenesJvmTest {
         const val HARBOUR = "ATLAS-Harbour"
         const val HILLS = "ATLAS-Hills"
         const val FIELD = "atlas-scoped-search-field"
+        const val OFFER = "atlas-scene-language-offer"
         /** What the whole library looks like the description, best first. */
         val RANKING = listOf(4L, 9L, 2L, 1L, 7L, 12L, 5L)
         val HARBOUR_IDS = listOf(1L, 3L, 5L, 7L, 9L, 11L)
