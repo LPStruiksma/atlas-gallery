@@ -153,6 +153,10 @@ class PersonCoverPageTest {
             }
         }
         attach()
+        // The header moves to the photo grid once the photos are read; a menu opened before
+        // that closes with it.
+        waitFor("atlas-person-portrait-edit")
+        compose.waitUntil("the person's photos are read", 20_000) { !shows("atlas-person-loading") }
         waitFor("atlas-header-more")
         compose.onNodeWithTag("atlas-header-more").performClick()
         waitFor("atlas-person-change-picture")
