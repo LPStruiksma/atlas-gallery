@@ -366,8 +366,8 @@ class PersonSceneSearchJvmTest {
                     }) { insets ->
                         // The app ends this page above the slab.
                         Box(Modifier.fillMaxSize().padding(bottom = insets.calculateBottomPadding())) {
-                            if (away) return@Box
-                            if (production) NativePersonAlbumRoute(people, "1", request, summary, library,
+                            if (away) Unit
+                            else if (production) NativePersonAlbumRoute(people, "1", request, summary, library,
                                 rememberLazyGridState(), 1L, onBack = {}, onOpen = { _, _ -> },
                                 onSearchWholeLibrary = {}, hostedSelection = hosted)
                             else NativePersonAlbumRoute(people, grant, request, summary, library,
@@ -495,6 +495,8 @@ class PersonSceneSearchJvmTest {
             waitFor("no page") { shown == null }
             lists.clear()
             compose.runOnIdle { away = false }
+            // The write reaches the page only when the main looper runs, which waiting on [shown] alone does not do.
+            compose.waitForIdle()
         }
         leaveAndReturn()
         shows(6, 5, 4, 3, 2, 1)
