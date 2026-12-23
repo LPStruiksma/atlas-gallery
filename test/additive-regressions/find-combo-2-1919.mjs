@@ -22,5 +22,9 @@ assert.match(global, /SearchPeopleModeSwitch\(/);
 // Every scoped bar wires the typed words so a Date pick keeps the leftover words.
 for (const f of ['PersonPageRoute.kt', 'featuresearch/face/FaceSearchResultsScreen.kt',
   'featuresearch/visual/FindSimilarRoute.kt']) {
-  assert.match(source(dir + f), /typed = \w+, onTypedChange = \{ \w+ = it \}/, f);
+  const text = source(dir + f);
+  const [, words, narrowed] = text.match(/typed = (\w+), onTypedChange = \{ (?:\1 = it|(narrow\(query = it\))) \}/) ?? [];
+  assert.ok(words, f);
+  // #177: results narrow through one function, which also goes to the top of the shorter list.
+  if (narrowed) assert.match(text, new RegExp(`fun narrow\\(query: String = ${words},[^)]*\\) \\{[^}]*\\b${words} = query\\n`), f);
 }
