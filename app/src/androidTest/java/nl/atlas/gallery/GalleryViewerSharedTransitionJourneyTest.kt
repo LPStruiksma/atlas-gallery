@@ -71,7 +71,18 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
             // A Pictures sort left by an earlier class (RandomViewerScrubJourneyTest
             // leaves Random; PR #1886 run 48764059271 put it in this shard) reorders the
             // mixed shapes, so the first ratio tile can be square: pin the dated order.
-            datedSort(SyntheticHeaderFixtures(sizes = mixedSizes).apply(base, description))
+            // #2084: the scanner drops DATE_TAKEN on these PNGs, so undated names fell back
+            // to the file's modified second. When the clock ticked over between two inserts
+            // the photos swapped places, the first ratio tile was one whose centre lies under
+            // the navigation pill, and the tap hit the pill. The date in the name keeps the
+            // made order, on one day (yesterday noon, never across midnight).
+            val noon = java.time.LocalDate.now().minusDays(1).atTime(12, 0)
+                .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            datedSort(SyntheticHeaderFixtures(
+                sizes = mixedSizes,
+                takenOf = { step, _ -> noon - step * 1_000L },
+                nameOf = { step, taken -> datedFixtureName("F3", step, taken) }
+            ).apply(base, description))
         } else {
             datedSort(SyntheticHeaderFixtures(
                 sizes = List(OFFSCREEN_COUNT) { mixedSizes[it % mixedSizes.size] },
@@ -104,7 +115,7 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
     private val mode = if (dark) "dark" else "light"
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
-        .around(SharedPhotoNightRule(dark)).around(SharedPhotoScaleRule()).around(fixtures).around(compose)
+        .around(SharedPhotoNightRule(dark)).around(SharedPhotoScaleRule()).around(PicturesTestStopRule("SMALL")).around(fixtures).around(compose)
 
     private val tile = SemanticsMatcher("authorized photo tile") { node ->
         val tag = node.config.getOrNull(SemanticsProperties.TestTag).orEmpty()
@@ -505,7 +516,7 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
             val tag = node.config.getOrNull(SemanticsProperties.TestTag).orEmpty()
             tag.startsWith("atlas-ratio-media-") && tag.endsWith("-photo") &&
                 node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
-                    .any { it.startsWith("IMG_HEADER_FIXTURE_") } &&
+                    .any { "_F3-" in it } &&
                 node.boundsInRoot.width > 0f && node.boundsInRoot.height > 0f &&
                 kotlin.math.abs(node.boundsInRoot.width / node.boundsInRoot.height - 1f) > .15f
         }
@@ -777,7 +788,10 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
     }
 
     private companion object {
-        const val OFFSCREEN_COUNT = 40
+        // At the 7-column square stop (PicturesTestStopRule("SMALL"), #1439) all 40
+        // photos fit on one S24 screen, so the target is never off screen.
+        // 140 tiles are 20 rows, about 2,900 px, above the ~2,000 px viewport.
+        const val OFFSCREEN_COUNT = 140
         const val OFFSCREEN_FOLDER = "ATLAS-Flow3-Offscreen"
     }
 

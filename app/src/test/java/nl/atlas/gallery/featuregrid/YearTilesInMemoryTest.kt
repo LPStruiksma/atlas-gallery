@@ -2,8 +2,17 @@ package nl.atlas.gallery.featuregrid
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.createComposeRule
 import kotlinx.coroutines.runBlocking
+import nl.atlas.gallery.LocalGalleryPublicationEpoch
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.MediaSort
 import nl.atlas.gallery.featuremedia.MicroThumbnails
 import nl.atlas.gallery.featuremedia.microThumbnailDiskKey
 import nl.atlas.gallery.featuremedia.microThumbnailMemoryKey
@@ -13,6 +22,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -32,6 +42,7 @@ import kotlin.math.min
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35])
 class YearTilesInMemoryTest {
+    @get:Rule val compose = createComposeRule()
     private val context get() = RuntimeEnvironment.getApplication()
     private val epoch = 1913L
     private val photos = List(5_000) { i ->
@@ -82,6 +93,28 @@ class YearTilesInMemoryTest {
         }
         for (i in month) assertTrue("photo $i keeps its larger copy", MicroThumbnails.fits(cached(i), 128))
         assertTrue("${MicroThumbnails.tiny.sizeBytes()} bytes", MicroThumbnails.tiny.sizeBytes() <= 16L * 1024 * 1024)
+    }
+
+    /** Pictures opens on the day rows, and one pinch runs from there to the year too. */
+    @Test fun aRestingPageOfDayRowsHasTheYearInMemory() {
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalGalleryPublicationEpoch provides epoch) {
+                    AtlasRatioGallery(items = photos, aspectRatioOf = { 4f / 3f }, onOpen = {},
+                        modifier = Modifier.fillMaxSize(), state = remember { LazyListState(firstVisibleItemIndex = 300) },
+                        catalogueEpoch = epoch, dayStop = GalleryZoomStop.MEDIUM, onDayStopChange = {},
+                        dateMillisOf = { it.takenAtMillis }, onCompactGridRequested = {},
+                        squareStopSort = MediaSort.default)
+                }
+            }
+        }
+        fun small() = photos.indices.filter { MicroThumbnails.tiny.get(microThumbnailMemoryKey(photos[it], epoch)!!) != null }
+        val screen = cellsPerScreen(28, side(28), 1_000)
+        compose.waitUntil(30_000L) { compose.mainClock.advanceTimeByFrame(); small().size >= 2 * screen }
+        compose.waitForIdle()
+        val year = small()
+        // The page's own photos and the squares beside it have larger copies.
+        assertEquals("photos without a picture", emptyList<Int>(), (year.first()..year.last()).filter { cached(it) == null })
     }
 
     @Test fun aYearCellTakesTheSmallCopyAndALargerCellReplacesIt() = runBlocking {

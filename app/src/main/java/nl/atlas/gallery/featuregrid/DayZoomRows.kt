@@ -113,10 +113,40 @@ fun planDayRows(
     items: List<DayMedia>,
     options: DayLayoutOptions,
     cancellationCheckpoint: (() -> Unit)? = null
+): RatioLayout = planDayRowsInternal(items, options, null, cancellationCheckpoint)
+
+/**
+ * Exact prefix of the full plan: the first [STARTUP_SCREENS] screens, ending at a complete
+ * row, so a flick before the full plan is there does not end at the first screen's bottom.
+ * Supply a lazy indexed projection to avoid constructing the entire catalogue.
+ * The result covers only its own mediaCount, not the full catalogue: callers
+ * must not use it as the complete fast-scroll or whole-day selection index.
+ */
+internal fun planDayRowsFirstViewport(
+    items: List<DayMedia>,
+    options: DayLayoutOptions,
+    cancellationCheckpoint: (() -> Unit)? = null
+): RatioLayout = planDayRowsInternal(items, options,
+    options.viewportHeightPx * STARTUP_SCREENS, cancellationCheckpoint)
+
+/** Screens of rows planned before the whole library's rows are there. */
+internal const val STARTUP_SCREENS = 4L
+
+/** True when [full] starts with exactly these rows, which are not all of its photos yet. */
+internal fun RatioLayout.beginsLike(full: RatioLayout): Boolean =
+    options == full.options && mediaCount < full.mediaCount && rows.size <= full.rows.size &&
+        rows.indices.all { rows[it] == full.rows[it] }
+
+private fun planDayRowsInternal(
+    items: List<DayMedia>,
+    options: DayLayoutOptions,
+    minimumContentHeightPx: Long?,
+    cancellationCheckpoint: (() -> Unit)?
 ): RatioLayout {
     val shared = options.asRatioOptions()
     if (items.isEmpty()) return RatioLayout(emptyList(), shared, 0, 0)
-    val rows = ArrayList<RatioRow>((items.size / 2).coerceAtLeast(1))
+    val rows = ArrayList<RatioRow>(if (minimumContentHeightPx == null)
+        (items.size / 2).coerceAtLeast(1) else minOf(items.size, 32))
     val width = options.viewportWidthPx
     val gap = options.gapPx
     val target = options.targetRowHeightPx.toDouble()
@@ -163,6 +193,8 @@ fun planDayRows(
     }
 
     while (offset < items.size) {
+        // Stop only between complete rows, with full-list lookahead preserved.
+        if (minimumContentHeightPx != null && top - gap >= minimumContentHeightPx) break
         if ((offset and 1023) == 0) cancellationCheckpoint?.invoke()
         val day = items[offset].day
         if (options.stop == GalleryZoomStop.ORIGINAL) {
@@ -223,7 +255,7 @@ fun planDayRows(
         offset += count
     }
     cancellationCheckpoint?.invoke()
-    return RatioLayout(rows, shared, items.size, top - gap)
+    return RatioLayout(rows, shared, offset, top - gap)
 }
 
 /** Local calendar day of a capture time, or null for a missing or impossible time. */

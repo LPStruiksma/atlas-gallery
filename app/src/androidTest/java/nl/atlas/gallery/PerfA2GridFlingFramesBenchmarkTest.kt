@@ -1,6 +1,5 @@
 package nl.atlas.gallery
 
-import android.content.Context
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
@@ -28,11 +27,13 @@ import coil3.SingletonImageLoader
 import nl.atlas.gallery.featuremedia.MicroThumbnails
 import nl.atlas.gallery.featureperf.BlockingGc
 import nl.atlas.gallery.featureperf.GridFramePath
+import nl.atlas.gallery.testkit.describeDevice
 import nl.atlas.gallery.testkit.withAnimatorScale
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -49,7 +50,8 @@ import kotlin.math.abs
 
 /**
  * PERF-A2A (#547): real MainActivity Pictures-grid fling timing with disposable
- * MediaStore images at 4 and 7 grid columns. Fixture insertion, publication
+ * MediaStore images on the default real-shape rows (#1439) and at 7 columns.
+ * Fixture insertion, publication
  * and thumbnail-memory reset happen BEFORE each measured series.
  *
  * Two independent measures per throw, both on the device's real clock:
@@ -79,27 +81,22 @@ class PerfA2GridFlingFramesBenchmarkTest {
             }
         }
     }
-    // Select density before activity launch, restore the prior preference.
-    private val densityRule = TestRule { base, description ->
-        object : Statement() {
-            override fun evaluate() {
-                val columns = when (description.methodName) {
-                    "fourColumnFling" -> 4
-                    "sevenColumnFling" -> 7
-                    else -> error("Unknown PERF-A2A method " + description.methodName)
-                }
-                val prefs = context.getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE)
-                val previous = if (prefs.contains("photos")) prefs.getInt("photos", 4) else null
-                check(prefs.edit().putInt("photos", columns).commit())
-                try {
-                    base.evaluate()
-                } finally {
-                    val edit = prefs.edit()
-                    if (previous == null) edit.remove("photos") else edit.putInt("photos", previous)
-                    check(edit.commit()) { "Cannot restore original grid density" }
-                }
-            }
+    /** The two pages of Pictures that scroll most: the default day rows and the 7-column squares. */
+    private enum class Page(val gridTag: String, val tileTag: String, val description: String) {
+        MEDIUM("atlas-ratio-gallery", "atlas-ratio-media-", "Medium rows, real shape"),
+        SMALL("atlas-timeline-grid", "atlas-timeline-media-", "7 columns");
+
+        fun mediaId(tag: String): Long? = tag.removePrefix(tileTag).substringBefore('-').toLongOrNull()
+    }
+
+    // Select the saved Pictures stop before activity launch, restore the prior preference.
+    private val stopRule = TestRule { base, description ->
+        val page = when (description.methodName) {
+            "mediumRowsFling" -> Page.MEDIUM
+            "sevenColumnFling" -> Page.SMALL
+            else -> error("Unknown PERF-A2A method " + description.methodName)
         }
+        PicturesTestStopRule(page.name).apply(base, description)
     }
     // Existing synthetic helper makes real 96x72 PNG MediaStore rows outside
     // measurement, grants access, clears stale catalogue, and deletes ONLY
@@ -112,17 +109,17 @@ class PerfA2GridFlingFramesBenchmarkTest {
     // on the test clock, which stands still while a throw is captured: ten throws
     // scrolled 16k-56k px without one timed tile, and every interval was 16.67 ms.
     @get:Rule val chain: TestRule = RuleChain.outerRule(emulatorOnly)
-        .around(S24DisplayRule()).around(densityRule).around(fixtures)
+        .around(S24DisplayRule()).around(stopRule).around(fixtures)
 
-    @Test fun fourColumnFling() = benchmark(4)
-    @Test fun sevenColumnFling() = benchmark(7)
+    @Test fun mediumRowsFling() = benchmark(Page.MEDIUM)
+    @Test fun sevenColumnFling() = benchmark(Page.SMALL)
 
     // CI turns animations off, and a fling then jumps to its end in one frame.
-    private fun benchmark(columns: Int) = withAnimatorScale("1") {
+    private fun benchmark(page: Page) = withAnimatorScale("1") {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             lateinit var activity: MainActivity
             scenario.onActivity { activity = it }
-            measure(activity, columns)
+            measure(activity, page)
         }
     }
 
@@ -138,7 +135,7 @@ class PerfA2GridFlingFramesBenchmarkTest {
         val tick = CountDownLatch(1)
         while (true) {
             onMain(read)?.let { return it }
-            check(SystemClock.uptimeMillis() < until) { "No $what within $timeoutMs ms" }
+            check(SystemClock.uptimeMillis() < until) { "No $what within $timeoutMs ms; ${describeDevice()}" }
             tick.await(100, TimeUnit.MILLISECONDS)
         }
     }
@@ -160,26 +157,33 @@ class PerfA2GridFlingFramesBenchmarkTest {
         it.name.startsWith("IMG_HEADER_FIXTURE_") && it.relativePath == "Pictures/" + FIXTURE_FOLDER + "/"
     }
 
-    private data class GridState(val scroll: Float, val end: Float, val tiles: Int, val bounds: Rect)
+    /**
+     * [scroll] is what a lazy grid tells accessibility, not a distance: first slot * 500 + the
+     * pixels scrolled into it. Its maximum is no end of the list either, only [scroll] + 100
+     * while the grid can go further (Compose `estimatedLazyMaxScrollOffset`).
+     */
+    private data class GridState(val scroll: Float, val tiles: Int, val bounds: Rect) {
+        val place get() = "slot ${scroll.toInt() / 500} + ${scroll.toInt() % 500} px"
+    }
 
     /** The grid stays rendered and displays IDs from a granted publication. Main thread. */
-    private fun readGrid(activity: MainActivity, vm: GalleryViewModel, columns: Int): GridState {
+    private fun readGrid(activity: MainActivity, vm: GalleryViewModel, page: Page): GridState {
         val all = nodes(activity)
-        val grid = requireNotNull(all.firstOrNull { tagOf(it) == GRID_TAG }) { "Pictures grid is gone" }
-        assertEquals("$columns columns", grid.config.getOrNull(SemanticsProperties.StateDescription))
+        val grid = requireNotNull(all.firstOrNull { tagOf(it) == page.gridTag }) { "Pictures grid is gone" }
+        assertEquals(page.description, grid.config.getOrNull(SemanticsProperties.StateDescription))
         val range = requireNotNull(grid.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)) { "No scroll range" }
         val publication = vm.publishedInventory.value
         assertTrue("Images grant lost", publication.observedGrant?.images == true)
         assertTrue("Synthetic fixture lost", fixtureCount(vm) >= FIXTURE_COUNT)
-        val visible = all.map(::tagOf).filter { it.startsWith(TILE_TAG) }
+        val visible = all.map(::tagOf).filter { it.startsWith(page.tileTag) }
         assertTrue("No displayed media tiles", visible.isNotEmpty())
         val ids = publication.items.mapTo(HashSet<Long>()) { it.id }
         assertTrue("Visible tile does not match granted publication",
-            visible.all { it.removePrefix(TILE_TAG).toLongOrNull() in ids })
-        return GridState(range.value(), range.maxValue(), visible.size, grid.boundsInWindow)
+            visible.all { page.mediaId(it) in ids })
+        return GridState(range.value(), visible.size, grid.boundsInWindow)
     }
 
-    private fun measure(activity: MainActivity, columns: Int) {
+    private fun measure(activity: MainActivity, page: Page) {
         val vm = onMain { ViewModelProvider(activity)[GalleryViewModel::class.java] }
         poll("published synthetic library", 90_000L) {
             true.takeIf {
@@ -188,9 +192,12 @@ class PerfA2GridFlingFramesBenchmarkTest {
             }
         }
         poll("scrollable Pictures grid", 60_000L) {
-            nodes(activity).firstOrNull { tagOf(it) == GRID_TAG }?.config
+            nodes(activity).firstOrNull { tagOf(it) == page.gridTag }?.config
                 ?.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.takeIf { it.maxValue() > 50f }
         }
+        // #1013: the throws are real touches, so another window on top (a system dialog)
+        // takes them. Name it here instead of failing later on a grid that did not move.
+        poll("focused ATLAS window", 20_000L) { true.takeIf { activity.hasWindowFocus() } }
         val hz = onMain { activity.display?.refreshRate } ?: 0f
         assertTrue("Display refresh rate unknown", hz > 0f)
         val vsyncMs = 1000.0 / hz
@@ -204,32 +211,36 @@ class PerfA2GridFlingFramesBenchmarkTest {
             SingletonImageLoader.get(context).memoryCache?.clear()
             MicroThumbnails.memory.clear()
             MicroThumbnails.tiny.clear()
-            var before = onMain { readGrid(activity, vm, columns) }
+            var before = onMain { readGrid(activity, vm, page) }
             val origin = IntArray(2)
             onMain { activity.window.decorView.getLocationOnScreen(origin) }
             val x = origin[0] + before.bounds.center.x
             val top = origin[1] + before.bounds.top + before.bounds.height * .30f
             val bottom = origin[1] + before.bounds.top + before.bounds.height * .76f
-            // Five real throws, each towards the farther end so none runs out of photos.
-            // Two more only to sample the main thread's stack, which slows it, so they
+            // Five real throws, down and up in turn, so each has the photos the one before it
+            // passed. Two more only to sample the main thread's stack, which slows it, so they
             // are not in the numbers.
+            // #2240: the direction used to come from the scroll range, which picks "down" only
+            // within 100 px of the top. An up throw ends just short of the top; at 100 px or more
+            // the next one went up as well, and those last pixels need no new tile. #1444 was the
+            // same mistake in the older fixed order (down, down, up, up): the second throw in one
+            // direction started at the end of the list and could not scroll.
             for (index in 0 until MEASURED_THROWS + 2) {
-                val down = before.scroll < before.end / 2
+                val down = index % 2 == 0
                 val sampled = index >= MEASURED_THROWS
                 val shot = capture.run(sampled) {
                     injectFling(x, if (down) bottom else top, if (down) top else bottom)
                 }
-                val after = onMain { readGrid(activity, vm, columns) }
-                assertTrue("Gesture did not scroll on throw ${index + 1}: before=${before.scroll}, after=${after.scroll}",
-                    abs(after.scroll - before.scroll) > 1f)
+                val after = onMain { readGrid(activity, vm, page) }
+                val moved = "throw ${index + 1} (${if (down) "down" else "up"}) from ${before.place} to ${after.place}"
+                if (abs(after.scroll - before.scroll) <= 1f)
+                    fail("Gesture did not scroll: $moved; ${describeDevice()}")
                 // The witness the old benchmark lacked: the grid composed while it was timed.
-                // Sampled throws are slowed by the stack sampler and may already have their
-                // tiles composed ahead, so they only log; measured throws must compose a tile.
+                // A sampled throw is in no number, so it only logs (#2240); a measured one must compose.
                 val composedTile = shot.sections.any { it.part == GridFramePath.TILE }
-                if (sampled) {
-                    if (!composedTile) Log.i("ATLAS_SCALE",
-                        "Sampled throw ${index + 1} composed no tile: scroll_delta=${rounded(after.scroll - before.scroll)}, sections=${shot.sections}")
-                } else assertTrue("Throw ${index + 1} was timed but no tile was composed in it: ${shot.sections}", composedTile)
+                val noTile = "$moved was timed but no tile was composed in it: ${shot.sections}"
+                if (!sampled) assertTrue(noTile, composedTile)
+                else if (!composedTile) Log.i("ATLAS_SCALE", "Sampled $noTile")
                 assertTrue("Too few drawn frames on throw ${index + 1}: ${shot.frames.size}", shot.frames.size >= 4)
                 if (sampled) shot.slowStacks(vsyncMs).forEach { (k, n) -> stacks.merge(k, n, Int::plus) }
                 else {
@@ -248,17 +259,18 @@ class PerfA2GridFlingFramesBenchmarkTest {
         }
         val display = context.resources.displayMetrics
         fun report(kind: String, json: JSONObject) {
-            val line = "PERF-A2A " + json.put("kind", kind).put("columns", columns)
+            val line = "PERF-A2A " + json.put("kind", kind).put("zoom_stop", page.name)
             Log.i("ATLAS_SCALE", line)
             println("ATLAS_SCALE $line")
         }
-        report("setup", JSONObject().put("unit", "PERF-A2A-547").put("schema", 2)
+        report("setup", JSONObject().put("unit", "PERF-A2A-547").put("schema", 3)
             .put("clock", "real; no Compose test rule; animator scale 1")
             .put("fixture", "$FIXTURE_COUNT synthetic MediaStore PNGs 96x72, setup outside measurement")
             .put("api", Build.VERSION.SDK_INT).put("emulator", Build.PRODUCT)
             .put("cpus", Runtime.getRuntime().availableProcessors())
             .put("screen", "${display.widthPixels}x${display.heightPixels}@${display.densityDpi}")
             .put("refresh_hz", rounded(hz))
+            .put("scroll_unit", "first slot * 500 + px into it, not a distance")
             .put("caveat", "software rendering: gpu, swap and total are not a phone's; judge main-thread work. " +
                 "First throw memory cleared; disk cache and background work uncontrolled"))
         rows.forEach { report("throw", it) }
@@ -496,8 +508,6 @@ class PerfA2GridFlingFramesBenchmarkTest {
     }
 
     private companion object {
-        const val GRID_TAG = "atlas-timeline-grid"
-        const val TILE_TAG = "atlas-timeline-media-"
         const val FIXTURE_FOLDER = "ATLAS-PERF-A2A-547"
         const val FIXTURE_COUNT = 1_000
         const val MEASURED_THROWS = 5

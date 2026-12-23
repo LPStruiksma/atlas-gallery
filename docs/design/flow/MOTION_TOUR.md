@@ -27,4 +27,6 @@ Observed at head `0cfe0cc` (FEEL-1 PR #1817, motion tokens in place), run [48468
 - These files are **observations only**. Motion appearance must never make this test fail; a missing/blank screenshot, fixture failure, inaccessible capture device or PNG write failure should retain the raw failure.
 - Compare relevant findings with FLOW-3, FLOW-6, FLOW-7A and FLOW-7B before editing animation behavior elsewhere. This unit changes no production motion.
 
+A pinch has its own held frames instead of a sheet: `pinchladder1912-*` (rows to squares and back at 25, 50 and 75 %, light and dark, from the right-hand column) and `pinchflow1912-*` (between the real-shape rows), declared in [`scripts/ui-evidence.d/pinch-flow-1912.txt`](../../../scripts/ui-evidence.d/pinch-flow-1912.txt). How smooth it is on the phone is the speed test's "pinch the Pictures grid" row, which also names what the pinch layers cost.
+
 The sheet names are declared in [`scripts/ui-evidence.d/motion-tour.txt`](../../../scripts/ui-evidence.d/motion-tour.txt) and are pulled by the existing `scripts/ci_ui_evidence.sh` discovery and aggregation path.

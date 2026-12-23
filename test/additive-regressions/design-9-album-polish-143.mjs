@@ -24,7 +24,7 @@ assert.match(albums, /style = MaterialTheme\.typography\.labelMedium/);
 assert.match(main, /val albumDetailOpen = photosControls && album != null && albumReturnToAlbums/);
 assert.match(main, /subtitle = if \(photosControls && !settingsOpen && !statusOpen\) \{/);
 assert.match(main, /if \(albumDetailOpen && !sortPending && !albumSelectionPending\)/);
-assert.match(main, /else photosHeaderStatus\(sortPending, albumSelectionPending, visible\.size\)/);
+assert.match(main, /else photosHeaderStatus\(sortPending && pictures\.items\.isEmpty\(\),\s*albumSelectionPending && pictures\.items\.isEmpty\(\), pictures\.items\.size\)/);
 assert.match(main, /header = if \(headerScrollsWithGrid\)/);
 assert.match(theme, /saveUiEvidence\("parity-24-albums-detail-\$mode\.png"\)/);
 // Keep bounded, stage-identified waits, lazy-grid semantics and inventory diagnostics.
@@ -35,8 +35,12 @@ assert.match(albumEvidence, /\.fetchSemanticsNodes\(\)\.size >= 6/);
 assert.match(albumEvidence, /fun inventoryDiagnostic\(\): String/);
 assert.match(albumEvidence, /Three pinned covers must share top row at S24 size/);
 assert.match(albumEvidence, /MediaStore\.Images\.Media\.RELATIVE_PATH/);
-assert.match(parityEvidence, /end0 = center - Offset\(100f, 0f\)/);
-assert.match(parityEvidence, /end1 = center \+ Offset\(100f, 0f\)/);
+assert.match(parityEvidence, /val focus = grid\.fetchSemanticsNode\(\)\.boundsInRoot\.center/);
+assert.match(parityEvidence, /start0 = focus - Offset\(150f, 0f\)/);
+assert.match(parityEvidence, /end0 = focus - Offset\(100f, 0f\)/);
+assert.match(parityEvidence, /start1 = focus \+ Offset\(150f, 0f\)/);
+assert.match(parityEvidence, /end1 = focus \+ Offset\(100f, 0f\)/);
+assert.match(parityEvidence, /assertPicturesStop\("SMALL"\)/);
 assert.match(parityEvidence, /SemanticsMatcher\.expectValue\(SemanticsProperties\.StateDescription, "7 columns"\)/);
 // Require paired real emulator snapshots from baseline and candidate in each theme.
 for (const revision of ['before', 'after']) {

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
@@ -24,6 +25,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import nl.atlas.gallery.LocalGalleryPublicationEpoch
 
 /**
  * #1836: the Pictures layout switch (original-ratio rows <-> square timeline,
@@ -51,6 +53,8 @@ internal fun HoldLeavingScreen(
     screen: Int,
     arrived: Boolean,
     modifier: Modifier = Modifier,
+    /** #1681: what the screens show, if a moment behind the newest library. */
+    pictures: PicturesShown? = null,
     content: @Composable (screen: Int, leaving: Boolean) -> Unit
 ) {
     var shown by remember { mutableIntStateOf(screen) }
@@ -115,7 +119,13 @@ internal fun HoldLeavingScreen(
                             }
                         }
                     }
-                Box(slot) { content(id, leaving) }
+                Box(slot) {
+                    CompositionLocalProvider(LocalScreenHeld provides leaving,
+                        LocalPicturesKeeper provides pictures?.keeper,
+                        LocalGalleryPublicationEpoch provides
+                            (pictures?.publicationEpoch ?: LocalGalleryPublicationEpoch.current)
+                    ) { content(id, leaving) }
+                }
             }
         }
     }
