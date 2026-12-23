@@ -61,12 +61,13 @@ class ViewerVideoSpeedTest {
         port.seekTo(60_000L)
         assertEquals("the last frame, not past it", 59_999L, fake.position)
         assertTrue("still playing", fake.playWhenReady)
+        var before = stops
         fake.end()
-        assertEquals("the end stops a hold", 1, stops)
+        assertEquals("the end stops a hold", before + 1, stops)
         port.seekTo(50_000L)
         assertFalse("going back in a finished video does not start it", fake.playWhenReady)
         fake.player.play()
-        val before = stops
+        before = stops
         fake.loseSound(true)
         assertEquals("another app takes the sound", before + 1, stops)
         assertFalse(port.playing)

@@ -985,6 +985,8 @@ private fun GalleryViewerSnapshot(
     val detailsAnimationsDisabled = LocalViewerAnimationsDisabled.current
     fun settleDetails(open: Boolean, velocityPerSecond: Float = 0f) {
         detailsJob?.cancel()
+        // #580: 2x ends while its player is still there.
+        if (open) videoControls.interrupt()
         detailsOpen = open
         if (open) detailsShown = true
         // A video always starts full screen; only photos remember the choice.

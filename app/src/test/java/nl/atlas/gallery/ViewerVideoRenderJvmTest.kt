@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -35,7 +36,7 @@ internal class ViewerVideoRenderJvmTest : ViewerVideoStage() {
         frames(2)
         show(at = 2_010_000L)
         after(800)
-        rule.waitUntil(20_000) { !there("atlas-video-frame-strip") || there("atlas-video-frame-image-10") }
+        rule.waitUntil(20_000) { !there("atlas-video-frame-strip") || there(LAST_FRAME) }
         for (scale in listOf(1f, 2f)) {
             fontScale = scale; after(300)
             val f = "font${(scale * 100).toInt()}"
@@ -72,7 +73,7 @@ internal class ViewerVideoRenderJvmTest : ViewerVideoStage() {
                 for ((slow, quick) in listOf("0.25" to "0.5", "0.5" to "0.75"))
                     apart(bounds("atlas-video-speed-$slow"), bounds("atlas-video-speed-$quick"), "$slow and $quick")
                 shot("$name-speed-sheet-$f-$theme")
-                rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; after(700)
+                back(); after(300)
             }
             phoneDark = false
         }
@@ -88,17 +89,20 @@ internal class ViewerVideoRenderJvmTest : ViewerVideoStage() {
     private fun framesInBar(name: String) {
         for (scale in listOf(1f, 2f)) {
             fontScale = scale; after(300)
+            // Where the strip has a place of its own the seek bar only seeks.
+            if (there("atlas-filmstrip") || there("atlas-video-frame-strip")) continue
             val f = "font${(scale * 100).toInt()}"
-            touch("atlas-video-seek") { down(center) }
+            // On the thumb: 33:30 of 1:23:45, as on the boards.
+            touch("atlas-video-seek") { down(Offset(8 * dp + (width - 16 * dp) * .4f, centerY)) }
             after(VIDEO_SEEKER_PRESS_MS + 500)
-            // The tiles are read on a worker of their own.
-            rule.waitUntil(20_000) { there("atlas-video-frame-image-10") }
+            // The tiles are read on a worker of their own, first to last.
+            rule.waitUntil(20_000) { there(LAST_FRAME) }
             shot("$name-frame-strip-$f")
             val strip = inside("atlas-video-frame-strip")
             for (tag in listOf("atlas-video-time", "atlas-video-play-pause", "atlas-viewer-action-slab"))
                 apart(strip, bounds(tag), "$name $f frames and $tag")
             touch { up() }; after(300)
-            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; after(500)
+            back()
             assertFalse(there("atlas-video-frame-strip"))
         }
     }
@@ -108,7 +112,7 @@ internal class ViewerVideoRenderJvmTest : ViewerVideoStage() {
         fake = FakeViewerPlayer(5_025_000L)
         frames(2)
         show(at = 2_010_000L)
-        tap(.5f); after(900)
+        fold(); tap(.5f); after(900)
         shot("portrait-hidden-font100")
         doubleTap(.8f); after(150)
         val mark = inside("atlas-video-mark-forward")
@@ -119,4 +123,6 @@ internal class ViewerVideoRenderJvmTest : ViewerVideoStage() {
         assertEquals((screen.right - edge) - (screen.width - 2 * edge) * .175f, mark.center.x, 3f)
         shot("portrait-hidden-seek-forward-font100")
     }
+
+    private companion object { const val LAST_FRAME = "atlas-video-frame-image-24" }
 }

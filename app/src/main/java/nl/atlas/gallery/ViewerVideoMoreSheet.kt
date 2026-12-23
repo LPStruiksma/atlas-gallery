@@ -16,6 +16,7 @@ import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -67,6 +68,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -268,6 +270,7 @@ internal fun ViewerVideoMoreSheet(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class) // systemBarsIgnoringVisibility
 @Composable
 private fun VideoMoreRows(
     beside: Boolean, speed: Float, ready: Boolean, rows: List<ViewerMoreRow>, onSpeed: (Float) -> Unit, modifier: Modifier
@@ -294,7 +297,9 @@ private fun VideoMoreRows(
                 PlainRow(row)
             }
         }
+        // The fade is as strong as there is still to scroll: words that nearly fit stay readable.
         if (scroll.canScrollForward) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(28.dp)
+            .graphicsLayer { alpha = ((scroll.maxValue - scroll.value) / 28.dp.toPx()).coerceIn(0f, 1f) }
             .background(Brush.verticalGradient(listOf(AtlasPageColor.copy(alpha = 0f), AtlasPageColor))))
         if (scroll.maxValue > 0) SheetScrollCue(scroll, Modifier.align(Alignment.CenterEnd).fillMaxHeight()
             .padding(vertical = 8.dp).offset(x = -(right - 11.dp).coerceAtLeast(4.dp)))
@@ -344,7 +349,11 @@ private fun SpeedRow(speed: Float, ready: Boolean, open: Boolean, modifier: Modi
         val withIcon = ROW_INDENT + fits <= maxWidth
         val oneLine = withIcon && ROW_INDENT + fits + width(value, valueStyle) + 8.dp <= maxWidth
         val indent = if (withIcon) ROW_INDENT else 0.dp
-        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        // The words of the state are the row's own; TalkBack has them already.
+        val below = if (!ready) VIDEO_SPEED_NOT_READY else value.takeIf { !open && !oneLine }
+        // Two lines stand closer together, so four rows still fit beside the video at 200 % text.
+        val space = if (below == null) 8.dp else 4.dp
+        Column(Modifier.fillMaxWidth().padding(vertical = space)) {
             Row(Modifier.heightIn(min = ROW - 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (withIcon) Icon(Icons.Outlined.Speed, null, Modifier.size(ROW_ICON), tint = ink)
                 Text(name, Modifier.padding(start = if (withIcon) indent - ROW_ICON else 0.dp).weight(1f), color = ink, style = nameStyle)
@@ -352,8 +361,6 @@ private fun SpeedRow(speed: Float, ready: Boolean, open: Boolean, modifier: Modi
                     .testTag("atlas-video-speed-value").clearAndSetSemantics { }, color = quiet, style = valueStyle, maxLines = 1)
                 if (ready) Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, Modifier.size(ROW_ICON), tint = quiet)
             }
-            // The words of the state are the row's own; TalkBack has them already.
-            val below = if (!ready) VIDEO_SPEED_NOT_READY else value.takeIf { !open && !oneLine }
             if (below != null) Text(below, Modifier.padding(start = indent).testTag("atlas-video-speed-value")
                 .clearAndSetSemantics { }, color = quiet, style = valueStyle)
         }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
@@ -428,6 +429,7 @@ internal fun Modifier.viewerVideoGestures(
 }
 
 /** Where double-taps count and marks may stand, from the phone's edges and the controls on screen. */
+@OptIn(ExperimentalLayoutApi::class) // systemBarsIgnoringVisibility
 @Composable
 private fun rememberVideoZones(size: IntSize, controlsShown: Boolean, topRow: Dp, bottomControls: Dp): ViewerVideoZones {
     val density = LocalDensity.current
@@ -449,6 +451,7 @@ private fun rememberVideoZones(size: IntSize, controlsShown: Boolean, topRow: Dp
  * "−10 s" or "+10 s" on the side that was tapped. They take no touch and TalkBack
  * cannot land on them; what it says stands apart, for a moment only.
  */
+@OptIn(ExperimentalLayoutApi::class) // systemBarsIgnoringVisibility
 @Composable
 internal fun BoxScope.ViewerVideoMarks(
     controls: ViewerVideoControls,

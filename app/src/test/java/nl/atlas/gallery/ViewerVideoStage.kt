@@ -153,8 +153,7 @@ internal abstract class ViewerVideoStage {
         }
         if (restoration == null) rule.setContent(content) else restoration.setContent(content)
         rule.waitForIdle()
-        if (start !in VIDEOS) return
-        loaded(playing, at)
+        if (start in VIDEOS) loaded(playing, at) else after(700)
     }
 
     /** The video on screen has settled and its player stands at [at]. */
@@ -214,8 +213,9 @@ internal abstract class ViewerVideoStage {
         rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
     protected fun counter() = rule.onNodeWithTag("atlas-photo-counter").fetchSemanticsNode()
         .config[SemanticsProperties.Text].joinToString()
-    protected fun state(tag: String) =
-        rule.onNodeWithTag(tag).fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)
+    /** The neighbours of the video on screen carry its tag too, without a word. */
+    protected fun state(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes()
+        .firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.StateDescription) }
     protected fun said() = rule.onNodeWithTag("atlas-video-said").fetchSemanticsNode()
         .config[SemanticsProperties.ContentDescription].joinToString()
     /** What TalkBack offers on the video, without the viewer's own Details action. */
@@ -227,6 +227,9 @@ internal abstract class ViewerVideoStage {
         rule.runOnIdle { action.action() }
         rule.waitForIdle()
     }
+    protected fun back() { rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; after(500) }
+    /** The frame strip opens by itself (#961) and takes the first tap beside it; Back folds it. */
+    protected fun fold() { if (there("atlas-video-frame-strip")) back(); assertTrue(!there("atlas-video-frame-strip")) }
     protected fun more() { rule.onNodeWithTag("atlas-viewer-more").performClick(); after(600) }
     protected val dp get() = rule.activity.resources.displayMetrics.density
 

@@ -529,11 +529,13 @@ internal fun ViewerVideoFrameStrip(
         Box(Modifier
             .align(Alignment.BottomStart)
             .offset { IntOffset(runLeft().roundToInt(), lift()) }
-            .layout { measurable, _ ->
+            .layout { measurable, room ->
                 val w = runWidth().roundToInt().coerceAtLeast(1)
                 val h = VIDEO_STRIP_TILE_HEIGHT.roundToPx()
                 val placeable = measurable.measure(Constraints.fixed(w, h))
-                layout(w, h) { placeable.place(0, 0) }
+                // Never wider than its place (#580): Compose centres what is, and then the
+                // frame under the line belonged to another moment on a long video.
+                layout(w.coerceAtMost(room.maxWidth), h) { placeable.place(0, 0) }
             }
             .viewerRingKeyline(VIDEO_STRIP_RADIUS)
             .clip(RoundedCornerShape(VIDEO_STRIP_RADIUS))

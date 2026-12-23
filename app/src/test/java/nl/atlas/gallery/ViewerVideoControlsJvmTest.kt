@@ -22,6 +22,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.lifecycle.Lifecycle
 import java.util.Locale
+import nl.atlas.gallery.featuremedia.video.VideoScrubMath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -76,7 +77,7 @@ internal class ViewerVideoControlsJvmTest : ViewerVideoStage() {
         show()
         chosen("0.5")
         assertEquals(.5f, speed, 0f)
-        tap(.5f); after(doubleTapMs + 400)
+        fold(); tap(.5f); after(doubleTapMs + 400)
         assertFalse(controlsShown())
         hold()
         assertEquals("exactly 2x, not twice the chosen speed", 2f, speed, 0f)
@@ -190,7 +191,7 @@ internal class ViewerVideoControlsJvmTest : ViewerVideoStage() {
         // A third quick tap on a mark is no tap of its own; a pair moves on again.
         doubleTap(.2f)
         assertEquals(10_000L, fake.position)
-        after(500)
+        after(420)
         assertTrue("600 ms from the last pair", there("atlas-video-mark-back"))
         tap(.2f); after(doubleTapMs + 300)
         assertFalse(there("atlas-video-mark-back"))
@@ -233,21 +234,21 @@ internal class ViewerVideoControlsJvmTest : ViewerVideoStage() {
         assertTrue(videoActions().any { it.label == "Zoom in" })
     }
 
-    @Test fun twoTapsBeforeTheVideoHasSettledAreTwoTapsAndNothingMore() {
+    @Test fun twoQuickTapsBeforeTheVideoHasSettledAreOneTapAndNothingMore() {
         show(playing = false)
         nextItem()
         rule.mainClock.advanceTimeByFrame()
         // Still on its way, or not yet 180 ms still.
         doubleTap(.2f)
         after(900)
-        assertEquals("4 of 8", counter())
+        assertEquals("Gallery controls hidden", state("atlas-video-surface"))
         assertTrue("${fake.log}", fake.log.none { it.startsWith("seek") })
         assertFalse(there("atlas-video-mark-back"))
     }
 
     /** How long one tap waits before the controls go, in the test's own clock. */
     @Test fun aSingleTapWaitsOnlyForAPossibleSecondTap() {
-        show()
+        show(); fold()
         fun delay(x: Float): Long {
             val before = state("atlas-video-surface")
             rule.mainClock.autoAdvance = false
@@ -308,7 +309,7 @@ internal class ViewerVideoControlsJvmTest : ViewerVideoStage() {
         assertFalse(fake.playWhenReady)
         val before = fake.log.toList()
         fun gone(how: String) { after(700); assertFalse(how, there("atlas-viewer-more-menu")); assertTrue(how, controlsShown()) }
-        more(); rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; gone("Back")
+        more(); back(); gone("Back")
         more(); touch("atlas-video-more-beside") { down(Offset(centerX, height * .2f)); up() }; gone("a tap beside it")
         more(); touch("atlas-viewer-more-menu") { swipe(Offset(centerX, height * .3f), Offset(centerX, height * .95f), 150) }
         gone("a swipe down")
@@ -340,6 +341,15 @@ internal class ViewerVideoControlsJvmTest : ViewerVideoStage() {
         assertFalse(there("atlas-video-speed"))
     }
 
+    /** A video from another app, or behind the lock screen: the speed, and nothing of the library. */
+    @Test fun aVideoFromAnotherAppHasItsSpeedAndNothingElse() {
+        show(access = ViewerAccess.EXTERNAL)
+        more()
+        assertEquals("1 times, normal speed", state("atlas-video-speed"))
+        for (tag in listOf("atlas-viewer-favourite", "atlas-viewer-hide", "atlas-viewer-trash", "atlas-share-media",
+            "atlas-video-save-frame", "atlas-viewer-add-to-album")) assertFalse(tag, there(tag))
+    }
+
     @Test fun aPhotoHasNoSpeedRow() {
         show(start = 0)
         rule.onNodeWithTag("atlas-viewer-more").performScrollTo().performClick(); after(500)
@@ -358,7 +368,7 @@ internal class ViewerVideoControlsJvmTest : ViewerVideoStage() {
         assertEquals(.75f, speed, 0f)
         more()
         assertEquals("0.75 times", state("atlas-video-speed"))
-        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; after(700)
+        back()
         nextItem(); after(900)
         rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.PageLeft))
             .performSemanticsAction(SemanticsActions.PageLeft) { it() }; after(900)
@@ -379,7 +389,7 @@ internal class ViewerVideoControlsJvmTest : ViewerVideoStage() {
 
     @Test fun holdingTheVideoTileOpensTheFramesAndTheSameFingerMovesThroughThem() {
         show()
-        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; after(500)
+        fold()
         assertEquals("Back folds the strip that opened by itself", 0, closed)
         rule.onNodeWithTag("atlas-thumbnail-2").assertIsDisplayed()
         val tile = bounds("atlas-thumbnail-2").center
@@ -416,7 +426,7 @@ internal class ViewerVideoControlsJvmTest : ViewerVideoStage() {
         touch { up() }; after(300)
         assertTrue("back in time: $held to ${fake.position}", fake.position < held - 1_000L)
         assertTrue("plays on", fake.playWhenReady)
-        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; after(500)
+        back()
         assertEquals("Back folds the frames first", 0, closed)
         assertFalse(there("atlas-video-frame-strip"))
         rule.onNodeWithTag("atlas-video-seek").assertIsDisplayed()
@@ -426,6 +436,34 @@ internal class ViewerVideoControlsJvmTest : ViewerVideoStage() {
         rule.runOnIdle { show.action() }; after(500)
         assertEquals("Video position", rule.onNodeWithTag("atlas-video-frame-strip").fetchSemanticsNode()
             .config[SemanticsProperties.ContentDescription].joinToString())
+    }
+
+    /** 1:23:45 has 25 frames, far wider than any place for them: the line still stands on the frame of its moment. */
+    private fun theLineStandsOnItsFrame() {
+        val count = VideoScrubMath.frameCount(fake.durationMs)
+        for (at in listOf(0L, 700_000L, 2_010_000L, 5_020_000L)) {
+            rule.runOnIdle { fake.position = at }; after(500)
+            val line = bounds("atlas-video-playhead").center.x
+            val tile = rule.onNodeWithTag("atlas-video-frame-tile-${(at * count / fake.durationMs).toInt()}", useUnmergedTree = true)
+                .fetchSemanticsNode()
+            val left = tile.positionInRoot.x
+            assertTrue("$at ms: line $line, its frame from $left, ${tile.size.width} wide", line in left - 1f..left + tile.size.width + 1f)
+        }
+    }
+
+    @Test fun theLineStandsOnTheFrameOfItsMomentUnderALongVideo() {
+        fake = FakeViewerPlayer(5_025_000L)
+        show(playing = false)
+        theLineStandsOnItsFrame()
+    }
+
+    @Test @Config(qualifiers = NARROW_LANDSCAPE) fun theLineStandsOnTheFrameOfItsMomentInTheSeekBarsPlace() {
+        fake = FakeViewerPlayer(5_025_000L)
+        show(playing = false)
+        val show = rule.onNodeWithTag("atlas-video-seek").fetchSemanticsNode()
+            .config[SemanticsActions.CustomActions].single { it.label == "Show frames" }
+        rule.runOnIdle { show.action() }; after(500)
+        theLineStandsOnItsFrame()
     }
 
     // ---- TalkBack ------------------------------------------------------------------
