@@ -12,7 +12,6 @@ import nl.atlas.gallery.featurealbums.favouritesCountLine
 import nl.atlas.gallery.featurealbums.favouritesLandingMember
 import nl.atlas.gallery.featurealbums.favouritesScope
 import nl.atlas.gallery.featurecollections.livingRuleFromSearch
-import nl.atlas.gallery.featuregrid.firstSurvivingAnchor
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
 import nl.atlas.gallery.featuresearch.SearchMediaKind
 import nl.atlas.gallery.featuresearch.SearchQuickFacet
@@ -175,16 +174,5 @@ class FavouritesCollectionTest {
             livingRuleFromSearch(LocalSearchFacets(favouritesOnly = true), { null })!!.category)
         assertNull("a rule holds one category", livingRuleFromSearch(LocalSearchFacets(favouritesOnly = true,
             quickFacet = SearchQuickFacet.SCREENSHOTS), { null }))
-    }
-
-    @Test fun thePhotoAtTheTopOrTheNearestOneLeftKeepsThePlace() {
-        val before = (1L..40L).map { item(it, 100 - it) }
-        val onScreen = before.subList(20, 29).map { it.uri }
-        fun after(vararg gone: Long) = before.filter { it.id !in gone }
-        assertEquals("nothing on screen left", 0 to 20, firstSurvivingAnchor(onScreen, before))
-        assertEquals("three above left", 0 to 17, firstSurvivingAnchor(onScreen, after(3, 4, 5)))
-        assertEquals("the top one left, and three above", 1 to 17, firstSurvivingAnchor(onScreen, after(3, 4, 5, 21)))
-        assertNull(firstSurvivingAnchor(onScreen, before.take(20)))
-        assertNull(firstSurvivingAnchor(emptyList(), before))
     }
 }

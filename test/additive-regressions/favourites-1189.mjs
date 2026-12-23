@@ -20,8 +20,8 @@ assert.match(main, /val source = if \(favourites\) picturesShown\.orEmpty\(\) el
 assert.match(main, /if \(route\.volumeName == FavouritesRoute\.VOLUME\) return record\.isKnownFavourite\(\)/);
 // The last row stays while the next library is counted only under the same grant and hidden sets,
 // and goes with the access.
-assert.match(main, /val favouritesRules = favouritesScope\(grants, hiddenKeys, hiddenAlbums\)/);
-assert.match(main, /albumRetryEpoch, enabled = collectionProjectionActive, scope = favouritesRules\)/);
+assert.match(main, /enabled = collectionProjectionActive, scope = favouritesScope\(grants, hiddenKeys, hiddenAlbums\)\)/);
+assert.match(main, /settled = media\.isNotEmpty\(\) \|\| !busy, favourites\.scope\)/);
 assert.match(collection, /scope != null && counted\.scope == scope/);
 assert.match(collection, /if \(!enabled\) completed = null/);
 // The page stays mounted and keeps its place when photos leave it, except in Shuffle.

@@ -22,10 +22,11 @@ import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import nl.atlas.gallery.featuredesign.CollectionLandingMember
 import nl.atlas.gallery.featuredesign.CollectionSourceState
 
-/** FAV-1 (#1189): the Favourites row's facts, or why there are none. */
+/** FAV-1 (#1189): the Favourites row's facts, or why there are none, and the [scope] they were read under. */
 internal class FavouritesCollection(
     val projection: FavouritesProjection?,
-    val state: CollectionSourceState
+    val state: CollectionSourceState,
+    val scope: FavouritesScope?
 )
 
 /** What decides which favourites may show: the photo grant, the hidden photos and the hidden albums. */
@@ -88,7 +89,7 @@ internal fun rememberFavouritesCollection(
         shown != null -> CollectionSourceState.READY
         key != null && failed == key to accessEpoch -> CollectionSourceState.FAILED
         else -> CollectionSourceState.LOADING
-    })
+    }, scope)
 }
 
 /** The first row of Collections, or null when there are no favourites. */
