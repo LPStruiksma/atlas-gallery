@@ -13,6 +13,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -20,15 +21,18 @@ import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.Random
 import java.util.UUID
+import kotlin.math.abs
 import kotlin.math.sqrt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -127,6 +131,11 @@ abstract class ResultsSortLooks(private val dark: Boolean, fontScale: Float) {
         }
     }
 
+    private fun hue(n: Int) = n * 55f % 360f
+
+    /** The flat colour of the top of photo [n]; no other photo has it. */
+    private fun sky(n: Int) = Color.HSVToColor(floatArrayOf(hue(n), 0.25f, 0.95f))
+
     /** A soft landscape in the photo's own colour, with noise so that a wider photo is a larger file. */
     private fun insertPhoto(n: Int, width: Int, taken: Long): MediaRecord {
         val name = "SORT177-$nonce-${NAMES[n - 1]}.png"
@@ -140,11 +149,11 @@ abstract class ResultsSortLooks(private val dark: Boolean, fontScale: Float) {
             }))
         created += uri
         val height = width * 3 / 4
-        val hue = n * 55f % 360f
+        val hue = hue(n)
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         try {
             Canvas(bitmap).apply {
-                drawColor(Color.HSVToColor(floatArrayOf(hue, 0.25f, 0.95f)))
+                drawColor(sky(n))
                 drawCircle(width * 0.7f, height * 0.3f, height * 0.14f,
                     Paint().apply { color = Color.HSVToColor(floatArrayOf(hue + 30f, 0.1f, 1f)) })
                 drawRect(0f, height * 0.6f, width.toFloat(), height.toFloat(),
@@ -296,6 +305,37 @@ abstract class ResultsSortLooks(private val dark: Boolean, fontScale: Float) {
         assertEquals("the viewer pages in the grid's order", order, items.map(::number))
     }
 
+    /**
+     * Waits until the tiles in view really show the photos of [order], read from the sky each one
+     * draws. So the grid is in its new order and every picture is loaded, not only the order line.
+     */
+    private fun awaitDrawn(screen: String, tile: Regex, order: List<Int>) {
+        var drawn = emptyList<Int?>()
+        try {
+            compose.awaitThat("$screen to draw the photos $order") {
+                val inView = compose.onAllNodes(SemanticsMatcher("a tile of $screen") { node ->
+                    tile.matches(node.config.getOrElseNullable(SemanticsProperties.TestTag) { null }.orEmpty())
+                }, useUnmergedTree = true).fetchSemanticsNodes(atLeastOneRootRequired = false)
+                    .filter { it.boundsInRoot.height >= it.size.height - 1f } // not cut off by the edge
+                    .sortedWith(compareBy({ it.positionInRoot.y }, { it.positionInRoot.x }))
+                if (inView.size < 2) return@awaitThat false
+                val pixels = compose.onRoot().captureToImage().asAndroidBitmap()
+                drawn = inView.map { node ->
+                    val at = node.boundsInRoot
+                    val shown = pixels.getPixel(at.center.x.toInt(), (at.top + at.height / 10f).toInt())
+                    (1..photos.size).firstOrNull { n -> alike(shown, sky(n)) }
+                }
+                drawn == order.take(drawn.size)
+            }
+        } catch (timeout: AssertionError) {
+            throw AssertionError("$screen drew the photos $drawn, not $order: ${timeout.message}", timeout)
+        }
+    }
+
+    /** A thumbnail is scaled and may be compressed, so its colour is not exact. */
+    private fun alike(a: Int, b: Int) = abs(Color.red(a) - Color.red(b)) <= 14 &&
+        abs(Color.green(a) - Color.green(b)) <= 14 && abs(Color.blue(a) - Color.blue(b)) <= 14
+
     private fun shot(state: String) {
         compose.waitForIdle()
         saveUiEvidence("sort-177-$state-$look.png")
@@ -311,13 +351,16 @@ abstract class ResultsSortLooks(private val dark: Boolean, fontScale: Float) {
 
         // Search by face.
         open("face_results", "Relevance")
+        val ranked = (1..photos.size).toList()
         compose.awaitThat("six faces") { compose.exists(hasTestTag("atlas-face-result-5")) }
+        awaitDrawn("face results", FACE, ranked)
         shot("face-relevance")
         pick("size")
         val first = hasTestTag("atlas-face-result-0") and
             hasContentDescription("Same person: ${photos[bySize[0] - 1].name}")
         compose.awaitThat("the largest face photo first") { compose.exists(first) }
         assertLine("Size, largest first")
+        awaitDrawn("face results by size", FACE, bySize)
         shot("face-size")
         compose.tap(first)
         assertOpened(bySize[0], bySize)
@@ -331,15 +374,17 @@ abstract class ResultsSortLooks(private val dark: Boolean, fontScale: Float) {
         compose.runOnIdle { page = "" }
         open("find_similar", "Relevance")
         compose.awaitThat("six results") { compose.exists(hasTestTag("atlas-visual-hit-5")) }
+        awaitDrawn("Find similar", SIMILAR, ranked)
         shot("similar-relevance")
         compose.tap(hasTestTag("atlas-visual-hit-0"))
-        assertOpened(1, (1..photos.size).toList())
+        assertOpened(1, ranked)
         open("find_similar", "Relevance")
         pick("date_created")
         compose.awaitThat("no pose switch in a date order") {
             !compose.exists(hasTestTag("atlas-visual-search-pose-toggle"))
         }
         assertLine("Date taken, newest first")
+        awaitDrawn("Find similar by date", SIMILAR, newest)
         shot("similar-date")
         compose.tap(hasTestTag("atlas-visual-hit-0"))
         assertOpened(newest[0], newest)
@@ -352,26 +397,25 @@ abstract class ResultsSortLooks(private val dark: Boolean, fontScale: Float) {
         }
         open("stories", "Suggested")
         compose.awaitThat("the stories as planned") { titles().take(2) == listOf("Harbour", "Birthday") }
+        awaitDrawn("Stories", STORY, listOf(3, 1, 4, 6))
         shot("stories-suggested")
         pick("file_name")
         compose.tap(hasTestTag("atlas-photos-sort-direction"))
         compose.awaitThat("the stories A to Z") { titles().take(2) == listOf("Attic", "Birthday") }
         assertLine("Name, A to Z")
+        awaitDrawn("Stories by name", STORY, listOf(6, 1, 3, 4))
         shot("stories-name")
         compose.runOnIdle { page = "" }
         open("stories", "Name, A to Z")
 
         // Hidden.
         open("hidden", "Date taken, newest first")
+        awaitDrawn("Hidden", HIDDEN, newest)
         shot("hidden-date")
         pick("size")
         assertLine("Size, largest first")
         val largest = photos[bySize[0] - 1]
-        compose.awaitThat("the largest hidden photo first") {
-            read("a hidden photo") { config ->
-                config.getOrElseNullable(SemanticsProperties.TestTag) { null }?.takeIf { it.startsWith("sort-177-hidden-") }
-            }.firstOrNull() == "sort-177-hidden-${largest.id}"
-        }
+        awaitDrawn("Hidden by size", HIDDEN, bySize)
         shot("hidden-size")
         compose.tap(hasTestTag("sort-177-hidden-${largest.id}"), useUnmergedTree = true)
         assertOpened(bySize[0], bySize)
@@ -390,6 +434,10 @@ abstract class ResultsSortLooks(private val dark: Boolean, fontScale: Float) {
     private companion object {
         const val DAY = 86_400_000L
         val SCREENS = listOf("face_results", "find_similar", "stories", "hidden")
+        val FACE = Regex("atlas-face-result-\\d+")
+        val SIMILAR = Regex("atlas-visual-hit-\\d+")
+        val STORY = Regex("atlas-story-manual")
+        val HIDDEN = Regex("sort-177-hidden-\\d+")
         val NAMES = listOf("delta", "bravo", "foxtrot", "alpha", "echo", "charlie")
     }
 }
