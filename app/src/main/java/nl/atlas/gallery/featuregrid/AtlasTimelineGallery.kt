@@ -97,6 +97,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaPreview
+import nl.atlas.gallery.featureperf.GridFramePath
 import nl.atlas.gallery.featuremedia.GridThumbnailPrefetch
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuremedia.AnimatedImageBadge
@@ -106,6 +107,7 @@ import nl.atlas.gallery.measureViewerReturn
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.semantics.onClick
 import java.time.YearMonth
@@ -1159,6 +1161,12 @@ fun AtlasTimelineGallery(
                                 }
                                 Row(
                                     Modifier.fillMaxWidth().height(with(localDensity) { headerHeightPx.toDp() })
+                                        .layout { measurable, constraints ->
+                                            GridFramePath.measure(GridFramePath.HEADER_LAYOUT) {
+                                                val child = measurable.measure(constraints)
+                                                layout(child.width, child.height) { child.place(0, 0) }
+                                            }
+                                        }
                                         .then(if (selectingNow) Modifier.semantics {
                                             selected = groupChecked
                                             onClick(label = if (groupChecked) "Deselect ${slot.label}"
