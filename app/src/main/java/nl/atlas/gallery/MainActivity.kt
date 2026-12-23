@@ -2134,6 +2134,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         if (!hiddenOpen || hidden == null) null
         else HiddenMedia.hiddenOnly(allMedia, hidden).sortedByDescending { it.takenAtMillis }
     }
+    val hiddenGrid = rememberHiddenGrid(vm.rotation, tab == 1 && hiddenOpen)
     fun toggleHiddenAlbum(album: AlbumBucketKey) {
         hiddenAlbums = HiddenAlbums.toggled(hiddenAlbums, album)
         HiddenAlbums.write(albumOrderStore, hiddenAlbums)
@@ -2639,6 +2640,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // A distinct token for each opened route, even when list and URI repeat.
     var viewerRoute by remember { mutableStateOf<Any?>(if (restoredViewer != null) Any() else null) }
     var viewerFocusedUri by remember { mutableStateOf<String?>(restoredViewer?.focusedUri) }
+    var viewerStartPositions by remember { mutableStateOf(restoredViewer?.startPositions) }
     // DETAILS-TAPS (#1653 rev 2) + DETAILS-PEOPLE (#1802): places opened from
     // the viewer's Details (folder, album, day, person, a photo opened there)
     // as ONE typed stack of layers above the still-mounted viewer. Back pops
@@ -2786,9 +2788,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         if (viewerUri == null || items == null || focused == null || viewerAccessEpoch < 0L || openedOn == null) {
             if (kept != null) vm.rotation.viewer = null
         } else if (kept == null || kept.items !== items || kept.focusedUri != focused ||
-            kept.hidden != hiddenViewer || kept.grants != openedOn || kept.epoch != viewerAccessEpoch) {
+            kept.hidden != hiddenViewer || kept.grants != openedOn || kept.epoch != viewerAccessEpoch ||
+            kept.startPositions !== viewerStartPositions) {
             vm.rotation.viewer = RotationRoutes.ViewerRoute(
-                items, focused, hiddenViewer, openedOn, viewerAccessEpoch)
+                items, focused, hiddenViewer, openedOn, viewerAccessEpoch, viewerStartPositions)
         }
         // Mirror the same typed stack after every composition, including the last Back pop.
         // On a fresh opening the old retained overlay is explicitly cleared below.
@@ -3848,7 +3851,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     LaunchedEffect(searchFacets) { searchGridState.scrollToItem(0) }
     LaunchedEffect(personFilter, personBwFolderOnly) { personGridState.scrollToItem(0) }
 
-    fun openViewer(items: List<MediaRecord>, uri: String, hiddenMode: Boolean = false) {
+    fun openViewer(items: List<MediaRecord>, uri: String, hiddenMode: Boolean = false,
+        startPositions: Map<String, Long>? = null) {
         // A click can be delivered while a scoped-grant refresh is pending.
         // Do not animate its decoded thumbnail across an access boundary.
         val actual = readGalleryMediaGrant(context)
@@ -3872,6 +3876,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         viewerDetailsOpen = false
         viewerRoute = Any()
         viewerFocusedUri = uri
+        viewerStartPositions = startPositions
         hiddenViewer = hiddenMode
         viewerItems = items
         viewerAccessEpoch = publishedGallery.epoch
@@ -3894,6 +3899,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         viewerItems = null
         viewerRoute = null
         viewerFocusedUri = null
+        viewerStartPositions = null
         hiddenViewer = false
         vm.rotation.playback.clear()
         viewerAccessEpoch = -1L
@@ -5725,8 +5731,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     similarStep = FindSimilarStep.Results
                     vm.viewModelScope.launch { similarSession.search(FindSimilarReference(record, frameMs)) }
                 },
-            videoStartPositions = (similarResults?.takeIf { contextItems === it.records }
-                ?.startPositions ?: sceneResults?.takeIf { tab == 3 }?.startPositions).orEmpty(),
+            videoStartPositions = (viewerStartPositions
+                ?: sceneResults?.takeIf { tab == 3 }?.startPositions).orEmpty(),
             // #553: People in swipe-up Details; a tap opens that person.
             // Back-nav fix (owner report 12-10): the person opens ABOVE this
             // viewer (detailsLayers), so Back returns to this photo, not Collections.
@@ -5849,14 +5855,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 step = similarRoute,
                 photos = sorted,
                 onStep = { similarStep = it },
-                onOpen = { items, record, _ ->
+                onOpen = { items, record, startPositions ->
                     val current = similarResults
                     val hidden = hiddenKeys
                     if (current != null && hidden != null && galleryAccessCurrent() &&
                         items.all { HiddenMedia.isVisibleToAtlas(it, hidden) } &&
-                        items.any { it.uri == record.uri } &&
-                        items.all { row -> current.records.any { it.uri == row.uri } }) {
-                        openViewer(items, record.uri)
+                        items.any { it.uri == record.uri } && current.holds(items)) {
+                        openViewer(items, record.uri, startPositions = startPositions)
                     }
                 },
                 // #643: the Visual search index switch lives in Settings.
@@ -5898,8 +5903,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     val hidden = hiddenKeys
                     if (current != null && hidden != null && galleryAccessCurrent() &&
                         items.all { HiddenMedia.isVisibleToAtlas(it, hidden) } &&
-                        items.any { it.uri == record.uri } &&
-                        items.all { row -> current.records.any { it.uri == row.uri } }) {
+                        items.any { it.uri == record.uri } && current.holds(items)) {
                         openViewer(items, record.uri)
                     }
                 },
@@ -7239,6 +7243,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             onOpenIn = { shown, record -> openViewer(shown, record.uri, hiddenMode = true) },
                             onUnhide = { records, onDone -> changeHidden(records, hide = false, onResult = onDone) },
                             onClose = { hiddenOpen = false },
+                            gridState = hiddenGrid,
                             tileRenderer = { record, modifier ->
                                 MediaPreview(record, modifier, ContentScale.Crop, 256)
                             }

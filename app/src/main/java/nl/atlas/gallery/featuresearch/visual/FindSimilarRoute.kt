@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -159,7 +158,14 @@ fun FindSimilarRoute(
                         results?.shown?.hits.orEmpty().mapNotNull { tiles[it.media] }
                     }
                     val sort = rememberGridSort(similarResultsSort, session.searchId)
-                    val gridState = rememberLazyGridState()
+                    val gridState = session.resultsGrid
+                    // Another filter shows another list: from its top, not where the last one was left.
+                    fun narrow(query: String = resultQuery, facets: LocalSearchFacets = resultFacets) {
+                        if (query == resultQuery && facets == resultFacets) return
+                        resultQuery = query
+                        resultFacets = facets
+                        gridState.requestScrollToItem(0)
+                    }
                     val order = sort.order(ranked, toTop = { gridState.requestScrollToItem(0) }) { it.record }
                     VisualSearchResultsScreen(
                         state = ui,
@@ -191,17 +197,17 @@ fun FindSimilarRoute(
                         },
                         onBack = onClose,
                         searchQuery = resultQuery,
-                        onSearchQueryChange = { resultQuery = it },
+                        onSearchQueryChange = { narrow(query = it) },
                         onSearchWholeLibrary = onSearchWholeLibrary,
                         visibleMedia = visibleMedia,
                         filtering = (resultQuery.isNotBlank() || facetsActive) && filteredRecords == null,
                         facetsActive = facetsActive,
-                        onSearchClosed = { resultFacets = LocalSearchFacets() },
+                        onSearchClosed = { narrow(facets = LocalSearchFacets()) },
                         searchSuggestionsTool = {
                             ScopedFacetPanel(resultFacets, facetPeople, facetSuggestions,
-                                onFacetsChange = { resultFacets = it },
-                                onPick = { resultFacets = resultFacets.withSuggestion(it); resultQuery = "" },
-                        typed = resultQuery, onTypedChange = { resultQuery = it })
+                                onFacetsChange = { narrow(facets = it) },
+                                onPick = { narrow(query = "", facets = resultFacets.withSuggestion(it)) },
+                                typed = resultQuery, onTypedChange = { narrow(query = it) })
                         },
                         thumbnail = { media ->
                             (session.state.value as? FindSimilarState.Results)

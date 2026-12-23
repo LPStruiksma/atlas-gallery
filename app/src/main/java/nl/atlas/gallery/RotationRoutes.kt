@@ -1,5 +1,10 @@
 package nl.atlas.gallery
 
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.SaverScope
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.GrantScopedSearchSession
 
@@ -23,7 +28,9 @@ internal class RotationRoutes {
         val focusedUri: String,
         val hidden: Boolean,
         val grants: GalleryMediaGrant,
-        val epoch: Long
+        val epoch: Long,
+        /** Where each video of a Find similar list starts: its best moment. Null for any other list. */
+        val startPositions: Map<String, Long>? = null
     )
 
     /** Overview search text and scope, valid only for the route string it was typed on. */
@@ -35,6 +42,9 @@ internal class RotationRoutes {
     )
 
     var viewer: ViewerRoute? = null
+
+    /** Hidden's grid while Hidden is open, its viewer included; null from the moment it closes. */
+    var hiddenGrid: LazyStaggeredGridState? = null
     var search: SearchRoute? = null
 
     /**
@@ -277,4 +287,20 @@ internal class DeclutterReviewRetention {
         resumeChoice = null
         review = null
     }
+}
+
+/**
+ * The scroll place of Hidden (#177). It outlives the viewer and a rotation in memory only, and is
+ * dropped once Hidden closes: the grid's layout holds the addresses of the photos it drew.
+ */
+@Composable
+internal fun rememberHiddenGrid(rotation: RotationRoutes, open: Boolean): LazyStaggeredGridState {
+    val grid = remember(rotation, open) {
+        // A new Activity takes over the place, not the layout objects of the one that is gone.
+        rotation.hiddenGrid?.takeIf { open }?.let { kept ->
+            with(LazyStaggeredGridState.Saver) { SaverScope { true }.save(kept)?.let(::restore) }
+        } ?: LazyStaggeredGridState()
+    }
+    SideEffect { rotation.hiddenGrid = grid.takeIf { open } }
+    return grid
 }

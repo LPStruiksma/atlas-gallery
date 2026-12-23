@@ -14,10 +14,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
-import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -74,13 +74,14 @@ fun HiddenMediaScreen(
      * can only be sorted when the host passes this: [onOpen] opens the host's own list, and the
      * viewer would then page in another order than the grid.
      */
-    onOpenIn: ((List<MediaRecord>, MediaRecord) -> Unit)? = null
+    onOpenIn: ((List<MediaRecord>, MediaRecord) -> Unit)? = null,
+    /** The host's, so the place outlives the viewer ([rememberHiddenGrid]). Never one that is saved. */
+    gridState: LazyStaggeredGridState = remember { LazyStaggeredGridState() }
 ) {
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     var submitting by remember { mutableStateOf(false) }
     val selecting = selected.isNotEmpty()
     val sort = rememberGridSort(hiddenSort)
-    val gridState = rememberLazyStaggeredGridState()
     val order = if (onOpenIn == null) null
         else sort.order(items.orEmpty(), toTop = { gridState.requestScrollToItem(0) }) { it }
     val shown = if (onOpenIn == null) items else order?.items

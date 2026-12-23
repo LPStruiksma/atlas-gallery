@@ -332,22 +332,29 @@ fun FaceSearchResultsScreen(
     }
     val facetSuggestions by rememberScopedFacetSuggestions(
         source, facetPeople, searchFacets, searchText)
+    // Another filter shows another list: from its top, not where the last one was left.
+    fun narrow(query: String = searchText, facets: LocalSearchFacets = searchFacets) {
+        if (query == searchText && facets == searchFacets) return
+        searchText = query
+        searchFacets = facets
+        gridState.requestScrollToItem(0)
+    }
     val sort = rememberGridSort(faceResultsSort, searchId)
     val order = sort.order(results?.hits.orEmpty(), toTop = { gridState.requestScrollToItem(0) }) { it.record }
     Column(Modifier.fillMaxSize().testTag("atlas-face-results")) {
         Header("Search by face", "Matches found on this device" +
             if (sort.mediaSort == null) ", best first" else "")
         if (results != null && visibleRecords?.isEmpty() != true) PhotosOrderLine(sort)
-        AtlasSearch(query = searchText, onQueryChange = { searchText = it },
+        AtlasSearch(query = searchText, onQueryChange = { narrow(query = it) },
             onScopeChange = { next ->
                 if (next == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
             },
-            onClosed = { searchFacets = LocalSearchFacets() },
+            onClosed = { narrow(facets = LocalSearchFacets()) },
             suggestionsTool = {
                 ScopedFacetPanel(searchFacets, facetPeople, facetSuggestions,
-                    onFacetsChange = { searchFacets = it },
-                    onPick = { searchFacets = searchFacets.withSuggestion(it); searchText = "" },
-                        typed = searchText, onTypedChange = { searchText = it })
+                    onFacetsChange = { narrow(facets = it) },
+                    onPick = { narrow(query = "", facets = searchFacets.withSuggestion(it)) },
+                    typed = searchText, onTypedChange = { narrow(query = it) })
             })
         when (state) {
             is FaceSearchState.Results -> ResultsGrid(state, order?.items, visibleRecords, onOpen, onOpenAlbum,

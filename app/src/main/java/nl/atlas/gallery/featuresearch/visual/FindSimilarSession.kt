@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featuresearch.visual
 
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import java.util.UUID
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicLong
@@ -110,6 +111,11 @@ sealed interface FindSimilarState {
 
         fun hitFor(media: VisualMedia): SimilarHit? =
             hits.firstOrNull { it.hit.media == media }
+
+        private val uris: Set<String> = records.mapTo(HashSet()) { it.uri }
+
+        /** Whether [items] are all results, as in a sorted or narrowed viewer list. One lookup per item. */
+        fun holds(items: List<MediaRecord>) = items.isNotEmpty() && items.all { it.uri in uris }
     }
 
     /** The stateless VisualSearchResultsScreen's state, or null for a typed problem. */
@@ -143,6 +149,15 @@ class FindSimilarSession(
     private val mutableState = MutableStateFlow<FindSimilarState>(FindSimilarState.Idle)
     val state: StateFlow<FindSimilarState> get() = mutableState
 
+    /** Scroll place of the results grid, kept while a photo covers it (as for face results, #1884). */
+    var resultsGrid = LazyGridState()
+        private set
+
+    /** A new Activity draws the results: the same place, without the old Activity's layout objects. */
+    fun rehostResultsGrid() {
+        resultsGrid = LazyGridState(resultsGrid.firstVisibleItemIndex, resultsGrid.firstVisibleItemScrollOffset)
+    }
+
     /**
      * The search these results belong to (SORT-1R #177): another reference is another search, and
      * its results open on Relevance. The pose switch re-ranks the same search. Unique across
@@ -153,6 +168,7 @@ class FindSimilarSession(
 
     suspend fun search(reference: FindSimilarReference, limit: Int = VisualQuery.DEFAULT_LIMIT) {
         val request = generation.incrementAndGet()
+        resultsGrid = LazyGridState()
         searchId = UUID.randomUUID().toString()
         mutableState.value = FindSimilarState.Searching
         val outcome = guarded(request) { run(reference, limit) }
@@ -218,6 +234,7 @@ class FindSimilarSession(
     /** Closed route or revoke: forget results and free the models; a late search cannot publish. */
     fun clear() {
         generation.incrementAndGet()
+        resultsGrid = LazyGridState()
         mutableState.value = FindSimilarState.Idle
         try { port.release() } catch (_: RuntimeException) { }
     }
