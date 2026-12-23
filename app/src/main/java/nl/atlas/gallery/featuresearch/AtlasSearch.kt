@@ -206,14 +206,24 @@ fun AtlasSearch(
      */
     noMatchText: String? = null,
     /** FIND-COMBO: Close also drops the caller's facet chips, never leaving a hidden filter. */
-    onClosed: () -> Unit = {}
+    onClosed: () -> Unit = {},
+    /**
+     * PEOPLE-NAV (#1646): the caller keeps its query while another page covers it (People,
+     * Hidden). Back there, or after a rotation, the field is open again with that query and
+     * without the keyboard. Not for a page the viewer mounts under itself: Back is the photo's.
+     */
+    keepsQuery: Boolean = false
 ) {
     val history = LocalSearchHistory.current.takeIf { historyScope != null }
     val keyboard = LocalSoftwareKeyboardController.current
-    // #1646: a screen that keeps its query across a route (People, Hidden) comes back with the bar open.
-    var expanded by remember { mutableStateOf(initialExpanded || query.isNotBlank()) }
-    // The bar came back open only because a query was kept: show it, but do not grab focus or the keyboard.
-    var restoredOpen by remember { mutableStateOf(!initialExpanded && query.isNotBlank()) }
+    val headerSlot = LocalAtlasHeaderSearchSlot.current
+        ?.takeIf { headerBar && !persistentInline && !initialExpanded }
+    // A query the screen then drops itself closes a field that only came back.
+    var resumed by remember { mutableStateOf(keepsQuery && headerSlot != null && query.isNotBlank()) }
+    var expanded by remember { mutableStateOf(initialExpanded || resumed) }
+    LaunchedEffect(resumed, query) {
+        if (resumed && query.isBlank()) { resumed = false; expanded = false }
+    }
     var localScope by remember { mutableStateOf(initialScope) }
     val scope = selectedScope ?: localScope
     val selectScope: (AtlasSearchScope) -> Unit = {
@@ -228,8 +238,6 @@ fun AtlasSearch(
             selectScope(initialScope)
         }
     }
-    val headerSlot = LocalAtlasHeaderSearchSlot.current
-        ?.takeIf { headerBar && !persistentInline && !initialExpanded }
     // #1599: the keyboard's Search key commits the query: it is remembered,
     // the keyboard goes away and the results stay on screen. Only Close
     // (or Back) ends the search; a tap on the page never clears it.
@@ -358,16 +366,17 @@ fun AtlasSearch(
         HeaderSearch(
             slot = headerSlot,
             expanded = expanded,
-            onExpand = { restoredOpen = false; expanded = true },
-            onClose = { restoredOpen = false; close() },
+            onExpand = { expanded = true },
+            onClose = close,
             modifier = modifier,
             bar = {
                 AtlasHeaderSearchBar(
-                    autoFocus = !restoredOpen,
                     query = query,
-                    onQueryChange = { onQueryChange(boundSearchQueryInput(it)) },
+                    onQueryChange = { resumed = false; onQueryChange(boundSearchQueryInput(it)) },
                     onSubmit = submit,
                     onClose = close,
+                    // A search that only came back shows its results, not the keyboard.
+                    takeFocus = !resumed,
                     trailingChips = if (singleRow) scopeChips else null
                 )
                 Column(
@@ -478,7 +487,7 @@ private fun HeaderSearch(
 /**
  * #1599: one rounded full-width search field: Close (back arrow) on the
  * left, the query, and Clear on the right once something is typed. It opens
- * with the keyboard up.
+ * with the keyboard up, unless [takeFocus] is false (a search that came back).
  */
 @Composable
 internal fun AtlasHeaderSearchBar(
@@ -486,15 +495,16 @@ internal fun AtlasHeaderSearchBar(
     onQueryChange: (String) -> Unit,
     onSubmit: () -> Unit,
     onClose: () -> Unit,
-    trailingChips: (@Composable () -> Unit)? = null,
-    autoFocus: Boolean = true
+    takeFocus: Boolean = true,
+    trailingChips: (@Composable () -> Unit)? = null
 ) {
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) {
-        if (!autoFocus) return@LaunchedEffect
-        focus.requestFocus()
-        keyboard?.show()
+        if (takeFocus) {
+            focus.requestFocus()
+            keyboard?.show()
+        }
     }
     val colors = MaterialTheme.colorScheme
     // The header may sit on a bare background (no Surface): set the icon colour here.

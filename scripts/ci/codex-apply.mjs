@@ -37,6 +37,10 @@ const matchesDenied = (name, entry) => {
 };
 export function codexPathRefusal(name, denied=[]) {
   if (pathDenied(name)) return 'protected or malformed path';
+  // Codex patch application is not authorized by semantic merge classification. Even
+  // after the owner opts this file out of legacy human-merge path lists, untrusted
+  // format patches must not write the Android manifest.
+  if (name==='app/src/main/AndroidManifest.xml') return 'AndroidManifest.xml is not Codex-writable';
   if (!CODEX_WRITABLE_PREFIXES.some(p=>name.startsWith(p))) return 'outside writable prefixes';
   if (selfGuard.has(name) || name.startsWith('test/additive-regressions/codex-apply'))
     return 'apply guard or its tests';

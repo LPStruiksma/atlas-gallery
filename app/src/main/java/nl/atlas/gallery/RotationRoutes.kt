@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import nl.atlas.gallery.featurepeopleui.PeopleListWords
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.GrantScopedSearchSession
 
@@ -11,8 +12,10 @@ import nl.atlas.gallery.featuresearch.GrantScopedSearchSession
  * process death restores nothing beyond what it restored before. MainActivity
  * mirrors its route state in here after each composition and reads it back once,
  * when a recreated Activity builds its first composition. Every restore is gated
- * on the same media grant and publication epoch that opened the route, so a
- * changed grant or a refreshed library still closes it.
+ * on the same media grant that opened the route. KEEP-1 (#2181): a newer library on
+ * that grant keeps the viewer and its Details while the focused photo still exists
+ * ([detailsAccessHolds]); a changed grant closes it. Declutter, search by face and Find
+ * similar still want the exact publication.
  */
 internal class RotationRoutes {
     /** The open photo/video route: its list, the focused item, and what admitted it. */
@@ -35,6 +38,50 @@ internal class RotationRoutes {
     var viewer: ViewerRoute? = null
     var search: SearchRoute? = null
 
+    /** PEOPLE-NAV (#1646): the search words of People and Hidden. */
+    val peopleWords = PeopleListWords()
+
+    /**
+     * Activity-only Details overlays are children of one exact viewer route.
+     * The parent list is compared by identity, not by walking media records.
+     * Opening the same URI from another route is deliberately a different parent.
+     */
+    class DetailsRoute(
+        val parent: ViewerRoute,
+        val layers: List<DetailsLayer>,
+        val detailsOpen: Boolean,
+        val nestedDetailsOpen: Map<Int, Boolean> = emptyMap()
+    )
+
+    private var details: DetailsRoute? = null
+
+    fun captureDetailsLayers(
+        parent: ViewerRoute, layers: List<DetailsLayer>, detailsOpen: Boolean,
+        nestedDetailsOpen: Map<Int, Boolean> = emptyMap()
+    ) {
+        details = if (layers.isEmpty() && !detailsOpen) null
+            else DetailsRoute(parent, layers, detailsOpen,
+                nestedDetailsOpen.filter { (index, open) -> index in layers.indices && open && layers[index] is DetailsLayer.Photo })
+    }
+
+    fun clearDetailsLayers() {
+        details = null
+    }
+
+    /** Only the same retained viewer on its own grant may bring back overlays. */
+    fun restorableDetailsLayers(
+        grants: GalleryMediaGrant, epoch: Long, showable: Boolean,
+        inLibrary: (String) -> Boolean
+    ): DetailsRoute? {
+        val route = restorableViewer(grants, epoch, showable, inLibrary) ?: return null
+        return details?.takeIf { kept ->
+            val parent = kept.parent
+            parent.items === route.items && parent.focusedUri == route.focusedUri &&
+                parent.hidden == route.hidden && parent.grants == route.grants &&
+                parent.epoch == route.epoch
+        }
+    }
+
     /** The Search tab's own state (text, facets, recents), scoped to a grant and a People generation. */
     var searchSession: GrantScopedSearchSession? = null
     private var generationFor: Any? = null
@@ -51,18 +98,80 @@ internal class RotationRoutes {
     class DeclutterGate(val grants: GalleryMediaGrant, val epoch: Long)
     var declutterGate: DeclutterGate? = null
 
+    /** ROT-1b (#1944): the face and Find similar sessions, with their running searches. */
+    var results: RetainedSearch? = null
+
+    /**
+     * The grant and publication an open face or Find similar step was last checked on.
+     * A new Activity keeps the step only on exactly this pair, as Declutter does.
+     */
+    var resultGate: DeclutterGate? = null
+
+    fun resultGateHolds(grants: GalleryMediaGrant, epoch: Long, showable: Boolean): Boolean =
+        resultGate?.let {
+            grants.hasAny && showable && it.grants == grants && it.epoch == epoch && epoch >= 0L
+        } == true
+
+    /** Follows the stack: opening a search records its pair, closing the last one forgets it. */
+    fun trackResults(open: Boolean, grants: GalleryMediaGrant, epoch: Long, showable: Boolean) {
+        if (!open) resultGate = null
+        else if (resultGate == null && grants.hasAny && showable && epoch >= 0L)
+            resultGate = DeclutterGate(grants, epoch)
+    }
+
+    enum class ResultsFence {
+        /** Nothing changed, or no search is open. */
+        KEEP,
+        /** A newer library on the same grant: drop stale results, keep the step. */
+        RECHECK,
+        /** Another or no grant: close the step. */
+        CLOSE
+    }
+
+    /** What a new grant or publication does to an open search while its Activity lives. */
+    fun resultsFence(grants: GalleryMediaGrant, epoch: Long, showable: Boolean): ResultsFence {
+        val gate = resultGate ?: return ResultsFence.KEEP
+        return when {
+            !grants.hasAny || !showable || gate.grants != grants -> ResultsFence.CLOSE
+            gate.epoch != epoch -> ResultsFence.RECHECK
+            else -> ResultsFence.KEEP
+        }
+    }
+
+    /** Results of an older publication are gone; a search closed meanwhile stays closed. */
+    fun resultsRechecked(grants: GalleryMediaGrant, epoch: Long) {
+        if (resultGate != null) resultGate = DeclutterGate(grants, epoch)
+    }
+
+    /**
+     * Forgets the results, not the sessions: AtlasApp remembers these same objects, so a
+     * later search must land in the ones the next Activity gets.
+     */
+    fun clearResults() {
+        results?.clear()
+        resultGate = null
+    }
+
     fun declutterGateHolds(grants: GalleryMediaGrant, epoch: Long, showable: Boolean): Boolean =
         declutterGate?.let {
             grants.hasAny && showable && it.grants == grants && it.epoch == epoch && epoch >= 0L
         } == true
     val playback = ViewerRotationPlayback()
     val declutterReview = DeclutterReviewRetention()
+    /** TIDY-1C (#944): a deck Move awaiting Android's consent and the moves made from the deck. */
+    val declutterFiling = DeclutterFilingRetention()
 
-    /** The viewer to reopen, or null when its grant or publication is no longer the one it was opened on. */
-    fun restorableViewer(grants: GalleryMediaGrant, epoch: Long, showable: Boolean): ViewerRoute? =
+    /**
+     * The viewer to reopen, or null when its grant is no longer the one it was opened on.
+     * [inLibrary] is asked only after a library change: a photo that left it stays closed.
+     */
+    fun restorableViewer(
+        grants: GalleryMediaGrant, epoch: Long, showable: Boolean,
+        inLibrary: (String) -> Boolean
+    ): ViewerRoute? =
         viewer?.takeIf {
-            grants.hasAny && showable && it.grants == grants && it.epoch == epoch && epoch >= 0L &&
-                it.items.isNotEmpty()
+            detailsAccessHolds(it.grants, it.epoch, grants, epoch, showable) &&
+                it.items.isNotEmpty() && (it.epoch == epoch || inLibrary(it.focusedUri))
         }
 }
 
@@ -79,11 +188,21 @@ internal class ViewerRotationPlayback {
     /** Set once by a restore; the matching video starts playing on its first load. */
     @Volatile var autoPlayUri: String? = null
 
+    /**
+     * VIDEO-AUTO (#1652): set by a restore. The restored viewer's entry page is
+     * not a new activation, so "Play videos automatically" leaves it to [autoPlayUri].
+     */
+    @Volatile private var restoredEntry = false
+
     /** A recreated Activity restores the viewer: carry the play intent of the pause that preceded it. */
     fun armAutoPlay() {
         autoPlayUri = pausedPlayingUri
         pausedPlayingUri = null
+        restoredEntry = true
     }
+
+    /** True once after a restore; the viewer reads it when it first composes. */
+    fun takeRestoredEntry(): Boolean = restoredEntry.also { restoredEntry = false }
 
     fun consumeAutoPlay(uri: String) {
         if (autoPlayUri == uri) autoPlayUri = null
@@ -93,6 +212,7 @@ internal class ViewerRotationPlayback {
         positions.clear()
         pausedPlayingUri = null
         autoPlayUri = null
+        restoredEntry = false
     }
 }
 

@@ -13,10 +13,12 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -27,8 +29,11 @@ import nl.atlas.gallery.featureface.FaceFrameReader
 import nl.atlas.gallery.featureface.OnDeviceFaceLocator
 import nl.atlas.gallery.featureface.onnx.SFaceModel
 import nl.atlas.gallery.featureface.work.PeopleScanWorkRuntime
-import nl.atlas.gallery.featurepersistence.FaceEmbeddingVectorCodec
+import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
+import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
+import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
@@ -48,17 +53,17 @@ import org.junit.runners.model.Statement
 
 /**
  * PEOPLE-NAV (#1646), end to end in the real MainActivity on the S24+ display:
- * the People list keeps its search query and its scroll place (the first visible
- * tile and its pixel offset) when a person page opens above it and Back returns,
- * and across an Activity recreation.
+ * the People list and the Hidden list keep their search query and their scroll
+ * place (the first visible tile and its pixel offset) when a person page opens
+ * above them and Back returns, and across an Activity recreation; an "Add name"
+ * row opens its own group's page and comes back to the same place.
  *
- * Fixture: [PEOPLE] synthetic photos (flat colour PNGs) in MediaStore, published
+ * Fixture: [PHOTOS] synthetic photos (flat colour PNGs) in MediaStore, published
  * by the app's own "Discover faces" through a real [PeopleDiscoveryHost] over an
- * app-private [FaceIndexStore]; one invented named person per photo is then
- * written to that store the way [Perf11CPersonRouteBenchmarkTest] writes it.
- * No face is detected and no real person or photo is involved.
- * Not covered here: the Hidden list and the unnamed-group page (the latter is
- * [PeoplePrototypeJourneyTest]); the same hoisting applies to both.
+ * app-private [FaceIndexStore]. The test then answers the scan itself: [PEOPLE]
+ * named people and [HIDDEN] hidden ones with a photo each, and [GROUPS] unnamed
+ * groups of [GROUP] photos, grouped by the app's own store and named through the
+ * host. No face is detected and no real person or photo is involved.
  */
 @RunWith(AndroidJUnit4::class)
 class PeopleNavLightJourneyTest : PeopleNavJourney(dark = false)
@@ -158,10 +163,92 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
             kotlin.math.abs(before.offsetPx - after.offsetPx) <= 2f)
         assertTrue("the search field shows the kept query",
             compose.exists(androidx.compose.ui.test.hasText(QUERY), useUnmergedTree = true))
+        // The brief: the results come back, the keyboard does not.
+        compose.onNodeWithTag("atlas-scoped-search-field").assertIsNotFocused()
         compose.awaitScreenStill("people-nav-1646")
         saveUiEvidence("1646-people-nav-search-back-$suffix.png")
     }
 
+    @Test fun theHiddenListAndAnAddNameRowComeBackToTheSamePlaceToo() {
+        seedPeople()
+        // An "Add name" row: past the named people, so far down the list.
+        compose.onNodeWithTag("atlas-people-home").performScrollToNode(hasTestTag("atlas-people-unnamed"))
+        scrollListBy(260f)
+        compose.awaitScreenStill("people-nav-1646")
+        val groups = rowTops("atlas-people-unnamed", "atlas-people-home")
+        saveUiEvidence("1646-people-nav-add-name-$suffix.png")
+        tapWholeRow("atlas-people-unnamed", "atlas-people-home")
+        compose.waitForNode(hasTestTag("atlas-person-page"), WAIT_MS, useUnmergedTree = true)
+        compose.awaitThat("the group's own $GROUP photos", WAIT_MS) { photosShown() == GROUP }
+        assertTrue("the page offers Add name",
+            compose.exists(androidx.compose.ui.test.hasText("Add name"), useUnmergedTree = true))
+        compose.awaitScreenStill("people-nav-1646")
+        saveUiEvidence("1646-people-nav-group-page-$suffix.png")
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForNode(hasTestTag("atlas-people-unnamed"), WAIT_MS, useUnmergedTree = true)
+        compose.awaitScreenStill("people-nav-1646")
+        assertTops("Back from a group", groups, rowTops("atlas-people-unnamed", "atlas-people-home"))
+
+        // Hidden: scrolled, then searched.
+        compose.tap(hasTestTag("atlas-header-more"))
+        compose.tap(hasTestTag("atlas-people-hidden-open"))
+        compose.waitForNode(hasTestTag(HIDDEN_ROW), WAIT_MS, useUnmergedTree = true)
+        compose.onNodeWithTag(HIDDEN_LIST).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 700f) }
+        compose.awaitScreenStill("people-nav-1646")
+        val scrolled = rowTops(HIDDEN_ROW, HIDDEN_LIST)
+        saveUiEvidence("1646-people-nav-hidden-$suffix.png")
+        openHiddenAndBack()
+        assertTops("Back from a hidden person", scrolled, rowTops(HIDDEN_ROW, HIDDEN_LIST))
+        compose.tap(hasTestTag("atlas-search-expand"))
+        compose.typeText(hasTestTag("atlas-scoped-search-field"), HIDDEN_QUERY, KeyboardAfter.Hidden)
+        compose.awaitThat("Hidden is filtered by \"$HIDDEN_QUERY\"", 30_000L) {
+            rowTops(HIDDEN_ROW, HIDDEN_LIST).size == 10
+        }
+        compose.awaitScreenStill("people-nav-1646")
+        val found = rowTops(HIDDEN_ROW, HIDDEN_LIST)
+        openHiddenAndBack()
+        assertTops("Back from a found hidden person", found, rowTops(HIDDEN_ROW, HIDDEN_LIST))
+        assertTrue("the Hidden search shows its words",
+            compose.exists(androidx.compose.ui.test.hasText(HIDDEN_QUERY), useUnmergedTree = true))
+        saveUiEvidence("1646-people-nav-hidden-back-$suffix.png")
+    }
+
+    private fun openHiddenAndBack() {
+        tapWholeRow(HIDDEN_ROW, HIDDEN_LIST)
+        compose.waitForNode(hasTestTag("atlas-person-page"), WAIT_MS, useUnmergedTree = true)
+        compose.awaitScreenStill("people-nav-1646")
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForNode(hasTestTag(HIDDEN_ROW), WAIT_MS, useUnmergedTree = true)
+        compose.awaitScreenStill("people-nav-1646")
+    }
+
+    /** Taps the first row that is whole inside its list: a cut-off one would be scrolled into view first. */
+    private fun tapWholeRow(row: String, list: String) {
+        val area = compose.onNodeWithTag(list).fetchSemanticsNode().boundsInRoot
+        val id = compose.onAllNodes(hasTestTag(row)).fetchSemanticsNodes()
+            .filter { it.positionInRoot.y >= area.top && it.positionInRoot.y + it.size.height <= area.bottom }
+            .minBy { it.positionInRoot.y }.id
+        compose.tap(androidx.compose.ui.test.SemanticsMatcher("the first whole $row") { it.id == id })
+    }
+
+    /** The tops of the rows that reach into a list, from the list's own top. */
+    private fun rowTops(row: String, list: String): List<Float> {
+        val area = compose.onNodeWithTag(list, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        return compose.onAllNodes(hasTestTag(row), useUnmergedTree = true)
+            .fetchSemanticsNodes(atLeastOneRootRequired = false)
+            .filter { it.positionInRoot.y + it.size.height > area.top && it.positionInRoot.y < area.bottom }
+            .map { it.positionInRoot.y - area.top }.sorted()
+    }
+
+    private fun assertTops(after: String, before: List<Float>, now: List<Float>) {
+        assertTrue("$after: rows were at $before, are at $now", before.isNotEmpty() && before.size == now.size &&
+            before.zip(now).all { (was, tops) -> kotlin.math.abs(was - tops) <= 2f })
+    }
+
+    private fun photosShown(): Int = compose.onAllNodes(
+        androidx.compose.ui.test.SemanticsMatcher("a photo of the page") {
+            it.config.getOrNull(SemanticsProperties.TestTag).orEmpty().startsWith("atlas-timeline-media-")
+        }, useUnmergedTree = true).fetchSemanticsNodes(atLeastOneRootRequired = false).size
 
     @Test fun recreatingTheActivityKeepsTheScrollPlace() {
         seedPeople()
@@ -275,7 +362,7 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
 
     private fun insertPhotos() {
         val now = System.currentTimeMillis() + 4 * 86_400_000L
-        for (i in 0 until PEOPLE) {
+        for (i in 0 until PHOTOS) {
             val taken = now - i * 60_000L
             val uri = requireNotNull(target.contentResolver.insert(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
@@ -331,7 +418,7 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
         PeopleDiscoveryHost.replaceAppForTest(host)
     }
 
-    /** Publish through the app's own "Discover faces", then give each fixture photo its own named person. */
+    /** Publish through the app's own "Discover faces", then answer the scan with the fixture's people. */
     private fun seedPeople() {
         compose.openPeopleSection(WAIT_MS)
         compose.waitForNode(hasTestTag("atlas-people-home"), WAIT_MS, useUnmergedTree = true)
@@ -342,40 +429,32 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
         compose.awaitThat("a published catalogue", WAIT_MS) {
             PeopleScanWorkRuntime.acquire(target)?.use { true } == true
         }
-        val db = store.writableDatabase
-        val rows = ArrayList<Pair<String, String>>()
-        db.rawQuery("SELECT media_key,revision FROM catalog", null).use { c ->
-            while (c.moveToNext()) rows += c.getString(0) to c.getString(1)
-        }
-        // The catalogue keys are opaque hashes, so every published photo gets its own person:
-        // the 48 fixtures plus whatever else the emulator library holds (a handful at most).
-        check(rows.size in PEOPLE until 100) {
-            "expected between $PEOPLE and 99 published rows, found ${rows.size}; " +
-                "sample keys ${rows.take(3).map { it.first }}"
-        }
-        val mine = rows.sortedBy { it.first }
-        db.beginTransaction()
-        try {
-            mine.forEachIndexed { n, (key, revision) ->
-                val uid = "%032x".format(n + 1)
-                val person = "person-%03d".format(n)
-                db.execSQL("INSERT INTO people_names(person_key,name) VALUES(?,?)",
-                    arrayOf(person, "Synthetic %03d".format(n)))
-                db.execSQL("UPDATE catalog SET state='processed' WHERE media_key=?", arrayOf(key))
-                db.execSQL("INSERT INTO faces(media_key,ordinal,face_uid,l,t,r,b) VALUES(?,0,?,0.1,0.1,0.5,0.5)",
-                    arrayOf<Any>(key, uid))
-                db.execSQL("INSERT INTO embeddings(face_uid,source_revision,model_version,vector) VALUES(?,?,?,?)",
-                    arrayOf<Any>(uid, revision, SFaceModel.EMBEDDER_VERSION,
-                        FaceEmbeddingVectorCodec.encode(FloatArray(SFaceModel.DIMENSION).also {
-                            it[n % SFaceModel.DIMENSION] = 1f })))
-                db.execSQL("INSERT INTO people_confirmed(face_uid,person_key) VALUES(?,?)",
-                    arrayOf<Any>(uid, person))
+        val epoch = requireNotNull(store.activeEpoch())
+        var photo = 0
+        while (true) {
+            val lease = store.claim(epoch, 60_000) ?: break
+            val n = photo++
+            // Whatever else the emulator library holds shows nobody.
+            val identity = when {
+                n < PEOPLE + HIDDEN -> n
+                n < PHOTOS -> PEOPLE + HIDDEN + (n - PEOPLE - HIDDEN) / GROUP
+                else -> null
             }
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
+            check(store.completeEmbeddings(lease,
+                listOfNotNull(identity?.let { IndexedFaceBox(0.1f, 0.1f, 0.5f, 0.5f) }),
+                listOfNotNull(identity?.let { own -> FloatArray(SFaceModel.DIMENSION) { if (it == own) 1f else 0f } }),
+                SFaceModel.EMBEDDER_VERSION)) { "photo $n was not stored" }
         }
-        db.execSQL("UPDATE cluster_generation SET dirty=0,pending=0 WHERE singleton=1")
+        check(photo >= PHOTOS) { "expected at least $PHOTOS published photos, found $photo" }
+        check(store.materializeClusters(epoch))
+        requireNotNull(host.reviewState(epoch)).clusters.unknownClusters.filter { it.members.size == 1 }
+            .forEachIndexed { n, group ->
+                val person = PersonKey("native-" + group.id.anchor.localHex)
+                val hidden = n >= PEOPLE
+                act(epoch, PeopleReviewAction.NameCluster(group.id, person,
+                    if (hidden) "Hidden %02d".format(n - PEOPLE) else "Synthetic %03d".format(n)))
+                if (hidden) act(epoch, PeopleReviewAction.SetPersonHidden(person, true))
+            }
         // The host re-reads on its change counter: pause and resume only bump it.
         host.pause()
         host.resume()
@@ -385,11 +464,23 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
         }
     }
 
+    private fun act(epoch: String, action: PeopleReviewAction) =
+        check(host.review(PeopleClusterReviewCommand(requireNotNull(host.reviewState(epoch)), action))) {
+            "refused: $action"
+        }
+
     private companion object {
         const val PEOPLE = 48
+        const val HIDDEN = 24
+        const val GROUPS = 6
+        const val GROUP = 3
+        const val PHOTOS = PEOPLE + HIDDEN + GROUPS * GROUP
         const val FOLDER = "ATLAS-PeopleNav-1646"
         const val WAIT_MS = 60_000L
+        const val HIDDEN_LIST = "atlas-people-hidden-list"
+        const val HIDDEN_ROW = "atlas-people-hidden-person"
         const val QUERY = "Synthetic 03"
+        const val HIDDEN_QUERY = "Hidden 1"
         val NAME_RE = Regex("Synthetic \\d{3}")
     }
 }

@@ -18,6 +18,14 @@ import nl.atlas.gallery.featureaiedit.save.AiEditSaver
 import nl.atlas.gallery.featureidentity.install.IdentityModelInstaller
 
 class AtlasApplication : Application() {
+    internal val editFeedback = UserEditFeedback()
+    internal val userEdits = UserEditScope(report = editFeedback::show)
+
+    override fun onTerminate() {
+        userEdits.close()
+        super.onTerminate()
+    }
+
     override fun onCreate() {
         super.onCreate()
         Trace.beginSection("atlas.startup.critical")
@@ -27,6 +35,8 @@ class AtlasApplication : Application() {
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                 runCatching { PerformanceSession.restoreSaved() }
             }
+            // LIFE-2: restore the last completed speed-test report without starting a run.
+            SpeedTestSession.install(this)
             // FEEL-1-PHONE (#1861): the Speed test's smoothness journeys need the Activity on screen.
             nl.atlas.gallery.featureperf.ForegroundActivity.install(this)
             registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {

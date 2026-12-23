@@ -18,6 +18,7 @@
     <application
         android:name=".AtlasApplication"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/atlas_data_extraction_rules"
         android:largeHeap="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -34,7 +35,8 @@
             </intent-filter>
             <!-- #573 Phase B: other apps and the camera hand ATLAS photos and videos.
                  MainActivity re-checks every one (featureintents): content:// only,
-                 provider MIME type, live grant; secure review alone shows over the
+                 provider MIME type, and the item must open for ATLAS (a caller grant
+                 or ATLAS's own media permission); secure review alone shows over the
                  lock screen. The filters only make ATLAS a listed choice. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

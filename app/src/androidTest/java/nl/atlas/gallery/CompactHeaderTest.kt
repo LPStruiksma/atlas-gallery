@@ -39,9 +39,7 @@ class CompactHeaderTest {
                         backDescription = "All albums",
                         onOpenLibraryStatus = { calls += "status" },
                         menuItems = photosHeaderMenu(
-                            timelineSelected = true,
                             canDeclutter = true,
-                            onToggleTimeline = { calls += "timeline" },
                             onDeclutter = { calls += "declutter" }
                         ),
                         // SORT-UI #1797: the order line sits under the slim row.
@@ -62,21 +60,20 @@ class CompactHeaderTest {
         rule.onNodeWithTag("atlas-media-sort-random").assertIsSelected()
         rule.onNodeWithTag("atlas-media-sort-size").performClick()
         rule.onNodeWithTag("atlas-photos-sort-direction").performClick()
-        listOf("atlas-timeline-toggle",
-            "atlas-open-declutter", "atlas-library-status").forEach { tag ->
+        listOf("atlas-open-declutter", "atlas-library-status").forEach { tag ->
             rule.onNodeWithTag("atlas-header-more").performClick()
             rule.onNodeWithTag(tag).performClick()
         }
         rule.runOnIdle {
-            assertEquals(listOf("back", "sort:SIZE:DESCENDING", "shuffle", "timeline",
+            assertEquals(listOf("back", "sort:SIZE:DESCENDING", "shuffle",
                 "declutter", "status"), calls)
         }
     }
 
     @Test fun declutterOnlyAppearsWhenItCanRun() {
-        val menu = photosHeaderMenu(true, canDeclutter = false, {}, {})
-        // #494: original proportions is reached by pinching, not a menu entry.
-        assertEquals(listOf("atlas-timeline-toggle"), menu.map { it.testTag })
+        val menu = photosHeaderMenu(canDeclutter = false, onDeclutter = {})
+        // ONE-2 (#1210): view choices live in the View sheet; the menu holds actions only.
+        assertEquals(emptyList<String>(), menu.map { it.testTag })
         assertEquals("Ordering library…", photosHeaderStatus(true, false, 3))
     }
 }
