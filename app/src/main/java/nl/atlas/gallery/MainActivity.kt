@@ -197,6 +197,8 @@ import nl.atlas.gallery.featuredesign.LocalAtlasDark
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.ReadOnlyComposable
 import nl.atlas.gallery.featuregrid.HoldLeavingScreen
+import nl.atlas.gallery.featuregrid.dateMillisOf
+import nl.atlas.gallery.featuregrid.timelineSort
 import nl.atlas.gallery.featuregrid.AtlasFeatureGrid
 import nl.atlas.gallery.featuregrid.awaitReadyUnlessUserDrags
 import nl.atlas.gallery.featuregrid.AtlasTimelineGallery
@@ -6738,10 +6740,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             val headerScrollsWithGrid = photosControls && timelineEnabled && !originalProportions &&
                 !settingsOpen && !statusOpen
             // #1439: Pictures opens on the real-shape rows, under the same header.
-            // Empty Pictures, albums and the plain grid's rows keep the one above.
+            // #1912: albums too, so a pinch between rows and squares moves only photos.
+            // Empty pages and the plain grid's rows keep the one above.
             val ratioHeaderScrollsWithGrid = photosControls && originalProportions &&
-                albumRoute == null && ratioReturnToTimeline && visible.isNotEmpty() &&
-                !settingsOpen && !statusOpen
+                ratioReturnToTimeline && visible.isNotEmpty() && !settingsOpen && !statusOpen
             val scrollingPhotosHeader: @Composable () -> Unit = {
                 Box(Modifier.fillMaxWidth().background(DeepBg)) {
                     val selecting = batchSelection
@@ -7061,9 +7063,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     dayStop = if (ratioReturnToTimeline) ratioDayStop else null,
                                     allowFirstViewportPrefix = albumRoute == null,
                                     // Held under the arriving squares, the rows keep their header (#1836).
-                                    header = if (ratioHeaderScrollsWithGrid || leaving && albumRoute == null &&
-                                        ratioReturnToTimeline) scrollingPhotosHeader else null,
+                                    header = if (ratioHeaderScrollsWithGrid || leaving && ratioReturnToTimeline)
+                                        scrollingPhotosHeader else null,
                                     pinHeader = batchSelection != null,
+                                    squareStopSort = sort,
                                     onDayStopChange = { next ->
                                         if (originalProportions && ratioReturnToTimeline &&
                                             next.isDayStop() && galleryAccessCurrent()) {
@@ -7071,15 +7074,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             if (albumRoute == null) picturesStartupPrefs.save(next)
                                         }
                                     },
-                                    dateMillisOf = when (sort.key) {
-                                        MediaSortKey.DATE_CREATED -> { media -> media.takenAtMillis }
-                                        MediaSortKey.DATE_MODIFIED -> { media ->
-                                            if (media.modifiedAtSeconds > 0L &&
-                                                media.modifiedAtSeconds <= Long.MAX_VALUE / 1000L)
-                                                media.modifiedAtSeconds * 1000L else media.takenAtMillis
-                                        }
-                                        else -> null
-                                    },
+                                    dateMillisOf = sort.dateMillisOf(),
                                     // G zoom ladder: pinch in from original rows to the
                                     // adjacent large square stop, focused on the pinched
                                     // photo once its URI is re-proven for this epoch.
@@ -7091,10 +7086,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                                 visible.size) { visible.getOrNull(it)?.uri }) {
                                             pendingRatioAnchor = null
                                             pendingRatioReturn = null
-                                            // A selection never survives a layout switch.
-                                            batchSelection = null
-                                            pendingSelectionRestore = null
-                                            pendingViewerReturn = request.focal?.let {
+                                            // A pinch keeps the selection at every stop (#1912);
+                                            // any other layout switch ends it.
+                                            if (!request.landed) {
+                                                batchSelection = null
+                                                pendingSelectionRestore = null
+                                            }
+                                            pendingViewerReturn = request.focal?.takeUnless { request.landed }?.let {
                                                 PendingViewerReturn(visible, it.mediaKey, 0,
                                                     grants, viewerReturnScope)
                                             }
@@ -7165,13 +7163,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 val atlasEpoch = publishedGallery.epoch
                                 AtlasTimelineGallery(
                                     items = visible,
-                                    sort = when (sort.key) {
-                MediaSortKey.DATE_CREATED, MediaSortKey.DATE_MODIFIED ->
-                    if (sort.direction == SortDirection.DESCENDING) TimelineSort.NEWEST else TimelineSort.OLDEST
-                MediaSortKey.SIZE ->
-                    if (sort.direction == SortDirection.DESCENDING) TimelineSort.LARGEST else TimelineSort.SMALLEST
-                MediaSortKey.FILE_NAME, MediaSortKey.RANDOM -> TimelineSort.RANDOM
-            },
+                                    sort = sort.timelineSort(),
                                     gridState = timelineGridState,
                                     relativeDayRevision = relativeDayRevision,
                                     onOpen = { openViewer(visible, it.uri) },
@@ -7206,14 +7198,16 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             dayStop != null && dayStop.isDayStop() &&
                                             request.isCurrentFor(publishedGallery.epoch,
                                                 visible.size) { visible.getOrNull(it)?.uri }) {
-                                            batchSelection = null
-                                            pendingSelectionRestore = null
+                                            if (!request.landed) {
+                                                batchSelection = null
+                                                pendingSelectionRestore = null
+                                            }
                                             pendingRatioReturn = null
                                             // The existing deferred effect re-checks grant,
                                             // route and URI before scrolling the ratio list.
-                                            pendingRatioAnchor = request.focal?.let {
-                                                it.itemIndex to it.mediaKey
-                                            }
+                                            // A finished pinch (#1912) brings its own scroll.
+                                            pendingRatioAnchor = request.focal?.takeUnless { request.landed }
+                                                ?.let { it.itemIndex to it.mediaKey }
                                             ratioReturnToTimeline = true
                                             completeGesture(GestureTips.Kind.ORIGINAL_PROPORTIONS)
                                             ratioDayStop = dayStop

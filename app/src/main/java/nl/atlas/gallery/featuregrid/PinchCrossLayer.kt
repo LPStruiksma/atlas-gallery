@@ -70,8 +70,15 @@ internal fun PinchCrossLayer(
     /** #1912: day-row headings (AtlasRatioGallery) use their own size and inset. */
     headerStyleOverride: androidx.compose.ui.text.TextStyle? = null,
     headerInsetDp: Float = 8f,
-    /** #1912 rev 2: headings fade separately from the photos (calmer than double headings). */
-    headerAlpha: () -> Float = { 1f }
+    /** Corner of a photo: the day rows' are square. */
+    cornerDp: Float = 3f,
+    /**
+     * #1912: photos and date headings are layers of their own, so headings can
+     * fade by themselves (never twice on screen) while the photos' picture is
+     * drawn once and only moved after that.
+     */
+    photoLayer: Modifier = Modifier,
+    headingLayer: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val epoch = LocalGalleryPublicationEpoch.current
@@ -106,73 +113,78 @@ internal fun PinchCrossLayer(
             }?.let { bitmaps = it }
         }
     }
-    val cornerPx = with(density) { 3.dp.toPx() }
+    val cornerPx = with(density) { cornerDp.dp.toPx() }
     val headerStartPx = with(density) { (if (selecting) 36.dp else headerInsetDp.dp).toPx() }
     val markPadPx = with(density) { 6.dp.toPx() }
     Box(modifier.testTag("atlas-pinch-cross-layer")) {
-        Canvas(Modifier.fillMaxSize()) { PinchCrossTiming.measure("draw") {
-            val path = Path()
-            cells.forEachIndexed { i, cell ->
-                if (cell.header) {
-                    val label = headerAt(cell.slotIndex)?.label ?: return@forEachIndexed
-                    val layout = measurer.measure(label, headerStyle, maxLines = 1)
-                    drawText(layout, topLeft = Offset(cell.left + headerStartPx,
-                        cell.top + (cell.height - layout.size.height) / 2f),
-                        alpha = headerAlpha().coerceIn(0f, 1f))
-                    return@forEachIndexed
-                }
-                val topLeft = Offset(cell.left.toFloat(), cell.top.toFloat())
-                val size = Size(cell.width.toFloat(), cell.height.toFloat())
-                val corner = CornerRadius(cornerPx, cornerPx)
-                drawRoundRect(surface, topLeft, size, corner)
-                val image = bitmaps.getOrNull(i)
-                if (image != null && image.width > 0 && image.height > 0) {
-                    path.reset()
-                    path.addRoundRect(RoundRect(topLeft.x, topLeft.y, topLeft.x + size.width,
-                        topLeft.y + size.height, corner))
-                    // ContentScale.Crop: fill the cell, crop the centre.
-                    val scale = max(size.width / image.width, size.height / image.height)
-                    val srcW = (size.width / scale).roundToInt().coerceIn(1, image.width)
-                    val srcH = (size.height / scale).roundToInt().coerceIn(1, image.height)
-                    clipPath(path) {
-                        drawImage(image,
+        Box(Modifier.fillMaxSize().then(photoLayer)) {
+            Canvas(Modifier.fillMaxSize()) { PinchCrossTiming.measure("draw") {
+                val path = Path()
+                cells.forEachIndexed { i, cell ->
+                    if (cell.header) return@forEachIndexed
+                    val topLeft = Offset(cell.left.toFloat(), cell.top.toFloat())
+                    val size = Size(cell.width.toFloat(), cell.height.toFloat())
+                    val corner = CornerRadius(cornerPx, cornerPx)
+                    if (cornerPx > 0f) drawRoundRect(surface, topLeft, size, corner)
+                    else drawRect(surface, topLeft, size)
+                    val image = bitmaps.getOrNull(i)
+                    if (image != null && image.width > 0 && image.height > 0) {
+                        // ContentScale.Crop: fill the cell, crop the centre.
+                        val scale = max(size.width / image.width, size.height / image.height)
+                        val srcW = (size.width / scale).roundToInt().coerceIn(1, image.width)
+                        val srcH = (size.height / scale).roundToInt().coerceIn(1, image.height)
+                        fun photo() = drawImage(image,
                             srcOffset = IntOffset((image.width - srcW) / 2, (image.height - srcH) / 2),
                             srcSize = IntSize(srcW, srcH),
                             dstOffset = IntOffset(cell.left, cell.top),
                             dstSize = IntSize(cell.width, cell.height))
+                        if (cornerPx > 0f) {
+                            path.reset()
+                            path.addRoundRect(RoundRect(topLeft.x, topLeft.y, topLeft.x + size.width,
+                                topLeft.y + size.height, corner))
+                            clipPath(path) { photo() }
+                        } else photo()
+                    }
+                    val media = mediaAt(cell.slotIndex)
+                    if (media?.isVideo == true) {
+                        val mark = measurer.measure("▶", markStyle, maxLines = 1)
+                        drawText(mark, topLeft = Offset(cell.left + cell.width - markPadPx - mark.size.width,
+                            cell.top + cell.height - markPadPx - mark.size.height))
                     }
                 }
-                val media = mediaAt(cell.slotIndex)
-                if (media?.isVideo == true) {
-                    val mark = measurer.measure("▶", markStyle, maxLines = 1)
-                    drawText(mark, topLeft = Offset(cell.left + cell.width - markPadPx - mark.size.width,
-                        cell.top + cell.height - markPadPx - mark.size.height))
+            } }
+            if (selecting) {
+                val selected = selectedMediaUris.orEmpty()
+                cells.forEach { cell ->
+                    val media = (if (cell.header) null else mediaAt(cell.slotIndex)) ?: return@forEach
+                    Box(Modifier.offset { IntOffset(cell.left, cell.top) }.padding(5.dp)) {
+                        SelectionCheckCircle(media.uri in selected)
+                    }
                 }
             }
-        } }
-        if (selecting) {
-            val selected = selectedMediaUris.orEmpty()
-            val headerCirclePx = with(density) { 8.dp.roundToPx() }
-            cells.forEach { cell ->
-                val header = if (cell.header) headerAt(cell.slotIndex) else null
-                val media = if (cell.header) null else mediaAt(cell.slotIndex)
-                when {
-                    media != null -> {
-                        Box(Modifier.offset { IntOffset(cell.left, cell.top) }.padding(5.dp)) {
-                            SelectionCheckCircle(media.uri in selected)
-                        }
+        }
+        val headings = remember(cells) { cells.filter { it.header } }
+        if (headings.isNotEmpty()) Box(Modifier.fillMaxSize().then(headingLayer)) {
+            Canvas(Modifier.fillMaxSize()) { PinchCrossTiming.measure("draw") {
+                for (cell in headings) {
+                    val label = headerAt(cell.slotIndex)?.label ?: continue
+                    val layout = measurer.measure(label, headerStyle, maxLines = 1)
+                    drawText(layout, topLeft = Offset(cell.left + headerStartPx,
+                        cell.top + (cell.height - layout.size.height) / 2f))
+                }
+            } }
+            if (selecting) {
+                val selected = selectedMediaUris.orEmpty()
+                val headerCirclePx = with(density) { 8.dp.roundToPx() }
+                headings.forEach { cell ->
+                    val header = headerAt(cell.slotIndex) ?: return@forEach
+                    val checked = groupFullySelected(header.firstMediaIndex, header.mediaCount,
+                        selected) { mediaUriAt?.invoke(it) }
+                    Box(Modifier.offset { IntOffset(cell.left + headerCirclePx, cell.top) }
+                        .padding(top = with(density) { ((cell.height - 20.dp.roundToPx()) / 2)
+                            .coerceAtLeast(0).toDp() })) {
+                        SelectionCheckCircle(checked, size = 20, onPage = true)
                     }
-                    header != null -> {
-                        val slot = header
-                        val checked = groupFullySelected(slot.firstMediaIndex, slot.mediaCount,
-                            selected) { mediaUriAt?.invoke(it) }
-                        Box(Modifier.offset { IntOffset(cell.left + headerCirclePx, cell.top) }
-                            .padding(top = with(density) { ((cell.height - 20.dp.roundToPx()) / 2)
-                                .coerceAtLeast(0).toDp() })) {
-                            SelectionCheckCircle(checked, size = 20, onPage = true)
-                        }
-                    }
-                    else -> Unit
                 }
             }
         }

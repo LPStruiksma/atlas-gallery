@@ -108,29 +108,23 @@ internal fun RatioLayout.dayCrossGhost(
 }
 
 /**
- * Pinch position on the day ladder, in stop ordinals (ORIGINAL 0, LARGE 1,
- * MEDIUM 2). Past either end the boundary stop is drawn alone, scaled about
- * the fingers by one [CROSS_STOP_ZOOM] per stop of overshoot (elastic edge,
- * and the zoom out toward the 7-column squares that the host hands over to).
+ * Pinch position in stop ordinals (ORIGINAL 0, LARGE 1, MEDIUM 2, then the
+ * squares SMALL 3, MONTH 4, YEAR 5). A host without squares behind its rows
+ * ends at MEDIUM. Past either end the boundary stop is drawn alone, scaled
+ * about the fingers by one [CROSS_STOP_ZOOM] per stop of overshoot.
  */
 internal const val DAY_CROSS_FIRST = 0
 internal const val DAY_CROSS_LAST = 2
 
-internal fun dayCrossFrame(position: Float): CrossFrame {
-    val v = if (position.isFinite()) position else 0f
-    val clamped = v.coerceIn(DAY_CROSS_FIRST.toFloat(), DAY_CROSS_LAST.toFloat())
-    val lower = kotlin.math.floor(clamped).toInt().coerceIn(DAY_CROSS_FIRST, DAY_CROSS_LAST)
-    val upper = minOf(lower + 1, DAY_CROSS_LAST)
-    val fraction = if (upper == lower) 0f else clamped - lower
-    return CrossFrame(lower, upper, fraction, 0f)
-}
+internal fun dayCrossFrame(position: Float, last: Int = DAY_CROSS_LAST): CrossFrame =
+    crossFrame(if (position.isFinite()) position.coerceAtLeast(DAY_CROSS_FIRST.toFloat()) else 0f, last)
 
-/** Scale of the boundary stop past the day ladder's ends: >1 past ORIGINAL, <1 past MEDIUM. */
-internal fun dayCrossOvershootScale(position: Float): Float {
+/** Scale of the boundary stop past the ladder's ends: >1 past ORIGINAL, <1 past [last]. */
+internal fun dayCrossOvershootScale(position: Float, last: Int = DAY_CROSS_LAST): Float {
     val v = if (position.isFinite()) position else 0f
     val beyond = when {
         v < DAY_CROSS_FIRST -> v - DAY_CROSS_FIRST
-        v > DAY_CROSS_LAST -> v - DAY_CROSS_LAST
+        v > last -> v - last
         else -> 0f
     }
     return Math.pow(CROSS_STOP_ZOOM.toDouble(), (-beyond).toDouble()).toFloat()
