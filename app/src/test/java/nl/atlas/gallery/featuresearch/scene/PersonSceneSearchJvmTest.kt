@@ -6,6 +6,7 @@ import android.os.Looper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -19,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -29,6 +31,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -343,6 +346,7 @@ class PersonSceneSearchJvmTest {
     @Volatile private var shown: List<MediaRecord>? = null
     /** Every list the page showed, the ids in order. */
     private val lists = java.util.Collections.synchronizedList(ArrayList<List<Long>>())
+    private lateinit var grid: LazyGridState
     /** A photo covers the page, or the phone turns: the page is gone, what the app keeps of it is not. */
     private var away by mutableStateOf(false)
 
@@ -399,7 +403,7 @@ class PersonSceneSearchJvmTest {
                                 rememberLazyGridState(), 1L, onBack = {}, onOpen = { _, _ -> },
                                 onSearchWholeLibrary = {}, hostedSelection = hosted)
                             else if (!covered) NativePersonAlbumRoute(people, grant, request, summary, inLibrary,
-                                rememberLazyGridState(), grant.toLong(), onBack = {}, onOpen = { _, _ -> },
+                                rememberLazyGridState().also { grid = it }, grant.toLong(), onBack = {}, onOpen = { _, _ -> },
                                 facetPeople = imported,
                                 onSearchWholeLibrary = {}, hostedSelection = hosted,
                                 keepWhileRefreshing = keep, gridEpoch = 1L, search = search,
@@ -556,6 +560,35 @@ class PersonSceneSearchJvmTest {
         compose.onNodeWithTag("atlas-search-clear").performClick()
         shows(6, 5, 4, 3, 2, 1)
         line("Date taken, oldest first")
+    }
+
+    /** #177: as in Pictures, only another order goes to the top. A low window, so that six photos scroll. */
+    @Config(qualifiers = "w412dp-h420dp-xxhdpi")
+    @Test fun anotherOrderOfTheScenesStartsAtItsTop() {
+        openAda()
+        search("beach")
+        shows(2, 5, 3, 4, 6, 1)
+        fun place() = grid.firstVisibleItemIndex to grid.firstVisibleItemScrollOffset
+        fun choose(key: String) {
+            for (tag in listOf("atlas-photos-sort", "atlas-media-sort-$key"))
+                compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
+        }
+        fun down(): Pair<Int, Int> {
+            compose.runOnIdle { grid.requestScrollToItem(5) }
+            compose.waitForIdle()
+            return place().also { assertTrue("scrolled: $it", it != 0 to 0) }
+        }
+        val before = down()
+        choose("relevance")
+        compose.waitForIdle()
+        assertEquals("the order it has is no other order", before, place())
+        choose("size")
+        shows(6, 5, 4, 3, 2, 1)
+        assertEquals(0 to 0, place())
+        down()
+        choose("random")
+        waitFor("another order") { shown != null && shown?.map { it.id } != listOf(6L, 5L, 4L, 3L, 2L, 1L) }
+        assertEquals(0 to 0, place())
     }
 
     /** #177: the page keeps its words over Back and a rotation, so also what the Search key found for them. */

@@ -710,10 +710,15 @@ internal fun NativePersonAlbumRoute(
         },
         sort = onScreen?.sort ?: personSort,
         onSort = { chosen ->
+            // #177: another order starts at its top, as in Pictures; the screen does it for the scenes' order.
+            if (chosen != personSort) gridState.requestScrollToItem(0)
             personSort = chosen
             sortPrefs.writeMediaSort(sortPrefix, chosen)
         },
-        onShuffle = { sortSeed++ },
+        onShuffle = {
+            sortSeed++
+            gridState.requestScrollToItem(0)
+        },
         // VIEW-R1: restore only against the projection of the current publication.
         returnTarget = returnTarget?.takeIf {
             media != null && resolvedFrom === sorted && orderedMedia != null &&

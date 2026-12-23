@@ -286,7 +286,8 @@ internal fun PersonPageScreen(
                 // SORT-UI #1797: the same order line as Pictures, under the
                 // person's name and count (no separate sort popup).
                 if (!selecting && onSort != null && items != null && (items.isNotEmpty() || narrowed)) {
-                    if (scene?.order != null) PhotosOrderLine(scene.order)
+                    if (scene?.order != null) PhotosOrderLine(scene.order,
+                        toTop = { gridState.requestScrollToItem(0) })
                     else PhotosOrderLine(sort = sort, onSort = onSort, onShuffle = onShuffle)
                 }
                 if (!selecting && scene != null) {

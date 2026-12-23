@@ -33,11 +33,12 @@ import nl.atlas.gallery.featuretrash.TrashPlan
 internal fun LazyListScope.favouritesRow(
     favourites: CollectionLandingMember?,
     state: CollectionSourceState,
+    failure: String?,
     onRetry: () -> Unit,
     preview: @Composable (MediaRecord, Modifier) -> Unit
 ) {
     if (state == CollectionSourceState.FAILED) item(key = "collections-source-favourites") {
-        CollectionsSourceFailed("favourites", "Favourites", onRetry)
+        CollectionsSourceFailed("favourites", "Favourites", onRetry, failure)
     } else if (favourites != null) item(key = "collections-favourites") {
         CollectionMemberRow(
             name = favourites.name,

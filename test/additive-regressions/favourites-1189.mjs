@@ -35,7 +35,9 @@ assert.match(overview, /active \|\| visit -> listOf\(grants, sort, seed, search,
 // The three layouts of Pictures' own page; an imported person's page hands its own key on (#2266).
 assert.equal(main.split(`\n${' '.repeat(36)}keepPlaceFor = keepPlaceFor,`).length - 1, 3);
 // An opened album starts at its top: a scroll of a grid that was never shown would wait forever before that.
-assert.match(main, /LaunchedEffect\(albumRoute, sort, albumOrder\?\.seed, pageSorts\.pictures, pageSorts\.seed\) \{\n(?:\s+\/\/.*\n)+\s+photosGridState\.requestScrollToItem\(0\)/);
+assert.match(main, /LaunchedEffect\(albumRoute, sort, albumOrder\?\.seed, pageSorts\.pictures, pageSorts\.seed, albumWaits\) \{/);
+assert.match(main, /if \(orderChanged \|\| pageChanged\) photosGridState\.requestScrollToItem\(0\)/);
+assert.doesNotMatch(main, /photosGridState\.scrollToItem\(0\)/);
 assert.match(main, /if \(albumOpened\) ratioListState\.requestScrollToItem\(0\)/);
 assert.match(main, /reset\.forEach \{ it\.requestScrollToItem\(0\) \}/);
 // The row opens the page only while the grant and hidden albums it was drawn for still hold.

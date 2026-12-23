@@ -49,6 +49,9 @@ import nl.atlas.gallery.featuresearch.scene.mergeSceneResults
 /** Days share one choice: a day is looked at once, and nobody arranges it apart from the others. */
 internal const val DAY_PAGE = "day"
 
+/** So do the grids that Library insights opens; every visit starts over ([PageSorts.openInsights]). */
+internal const val INSIGHTS_PAGE = "insights"
+
 /**
  * An album or folder, also when it is opened from a photo's Details: one album, one order. The key
  * is encoded: a character that XML cannot hold would make the whole sort file unreadable.
@@ -72,12 +75,12 @@ internal class PageSorts(private val prefs: SharedPreferences, seed: MutableLong
 
     /** Pictures' order, and its shuffle. */
     var pictures by mutableStateOf(prefs.readMediaSort("pictures"))
+        private set
     var seed by seed
 
-    /** Not to [keep] is for a grid from Library insights: its order is for that grid only. */
-    fun choosePictures(chosen: MediaSort, keep: Boolean) {
+    fun choosePictures(chosen: MediaSort) {
         pictures = chosen
-        if (keep) prefs.writeMediaSort("pictures", chosen)
+        prefs.writeMediaSort("pictures", chosen)
     }
 
     /** [page]'s sort: its own choice, or Pictures' order, whose list it shows a part of. */
@@ -89,9 +92,16 @@ internal class PageSorts(private val prefs: SharedPreferences, seed: MutableLong
         return sort
     }
 
-    /** The open album's; null on Pictures itself and on a grid from Library insights. */
+    /** The open album's, or that of a grid from Library [insights]; null on Pictures itself. */
     fun album(route: AlbumRoute?, insights: Boolean = false): GridSortState? =
-        route?.takeIf { !insights }?.let { of(albumPage(it.volumeName, it.relativePath)) }
+        route?.let { of(if (insights) INSIGHTS_PAGE else albumPage(it.volumeName, it.relativePath)) }
+
+    /**
+     * A row of Library insights shows its photos largest first, until another order is picked
+     * there or the next row is opened. The album itself and Pictures keep their own order.
+     */
+    fun openInsights() = of(INSIGHTS_PAGE).choose(
+        MediaSort(MediaSortKey.SIZE, SortDirection.DESCENDING).asSelection())
 
     /** A person from an imported list; a person named in Atlas has `person:*` (PersonPageSort.kt). */
     fun importedPerson(id: Long?): GridSortState = of("imported:$id")
@@ -283,5 +293,5 @@ internal fun PhotosOrderLine(sorts: PageSorts, album: AlbumRoute?, insights: Boo
     val own = sorts.album(album, insights)
     if (own != null) PhotosOrderLine(own)
     else PhotosOrderLine(sort = sorts.pictures,
-        onSort = { sorts.choosePictures(it, keep = !insights) }, onShuffle = { sorts.seed++ })
+        onSort = sorts::choosePictures, onShuffle = { sorts.seed++ })
 }
