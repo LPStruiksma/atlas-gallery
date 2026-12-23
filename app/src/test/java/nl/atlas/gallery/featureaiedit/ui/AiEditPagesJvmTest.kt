@@ -223,13 +223,14 @@ class AiEditPagesJvmTest {
                  height: Int? = null) {
             shots += jvmScreenshot("one14b-prompts-$name") {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
-                    Box(if (height == null) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(height.dp)) {
+                    Box(Modifier.fillMaxSize()) { Box(if (height == null) Modifier.fillMaxSize()
+                        else Modifier.fillMaxWidth().height(height.dp)) {
                         AiEditPromptsPage(
                             trail = AiEditLineage.trail(trailOf.candidates, trailOf.selectedId)
                                 .takeIf { trailOf.candidates.isNotEmpty() },
                             suggestions = suggestions, recentPrompts = list,
                             startAtSuggestions = false, onBack = {}, onSelectStep = {}, onSelectPrompt = {}, onClear = {})
-                    }
+                    } }
                 }
             }
         }
