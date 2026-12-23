@@ -495,9 +495,11 @@ fun AtlasSearch(
                         // Large text puts the second chip on its own line instead of breaking its words.
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { scopeChips() }
                     }
-                    if (noMatchText != null && (query.isNotBlank() || chipsActive)) {
+                    val offered = remember { OfferedSuggestions() }
+                    val noMatch = noMatchBesideSuggestions(noMatchText, offered)
+                    if (noMatch != null && (query.isNotBlank() || chipsActive)) {
                         Text(
-                            noMatchText,
+                            noMatch,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.testTag("atlas-search-no-match")
@@ -524,7 +526,7 @@ fun AtlasSearch(
                             onClear = { history.clear(historyScope) }
                         )
                     }
-                    suggestionsTool?.invoke()
+                    OfferingSuggestions(offered) { suggestionsTool?.invoke() }
                 }
             }
         )

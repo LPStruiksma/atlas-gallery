@@ -72,6 +72,7 @@ import nl.atlas.gallery.featuresearch.currentScopedMediaSearchOrNull
 import nl.atlas.gallery.featuresearch.scopedMediaMatches
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
 import nl.atlas.gallery.featuresearch.ScopedFacetPanel
+import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featurecollections.LivingRulePerson
 import nl.atlas.gallery.featuresearch.describedSearch
 import nl.atlas.gallery.featuresearch.hasScopedChips
@@ -252,7 +253,9 @@ internal fun NativePersonAlbumRoute(
     returnTarget: NativePersonViewerReturn? = null,
     onReturnApplied: (NativePersonViewerReturn) -> Unit = {},
     /** FIND-1A (#2098): the scene search behind the Search key; called from the first one on. */
-    sceneSearch: @Composable () -> SceneSearchHost = { rememberPersonSceneSearch(host, galleryGrant) }
+    sceneSearch: @Composable () -> SceneSearchHost = { rememberPersonSceneSearch(host, galleryGrant) },
+    /** #2266: this opening's words and chips. The app keeps them ([RotationRoutes.personSearch]). */
+    search: ScopedSearchState = remember(request.opening) { ScopedSearchState() }
 ) {
     val version by host.changes.collectAsState()
     val close by rememberUpdatedState(onGone)
@@ -454,10 +457,10 @@ internal fun NativePersonAlbumRoute(
     val media = resolved
     // Search only this grant-resolved person's ordered media, never the full catalogue.
     // Discard worker results from a changed grant, source identity or query.
-    val searchScope = if (keepWhileRefreshing) null else galleryGrant
-    var searchText by remember(request.opening, searchScope) { mutableStateOf("") }
+    // The words themselves stay (#2266): they belong to this opening and the photo access.
+    var searchText by search.queryState
     // FIND-COMBO (#1757): album/person chips narrow this person's own photos.
-    var searchFacets by remember(request.opening, searchScope) { mutableStateOf(LocalSearchFacets()) }
+    var searchFacets by search.facetsState
     val facetsActive = searchFacets.hasScopedChips()
     val searchSnapshot by produceState<ScopedMediaSearchSnapshot?>(
         null, media, searchText, searchFacets, facetPeople, galleryGrant, catalogueEpoch
@@ -516,13 +519,16 @@ internal fun NativePersonAlbumRoute(
     // FIND-1A (#2098): the Search key also looks for the described scene, as in the
     // Search tab but only inside this person's photos. Its matches follow the word
     // matches; without any, or once the words change, the list is the words' own.
-    var sceneSubmits by remember(request.opening, searchScope) { mutableIntStateOf(0) }
+    // #2266: a page that comes back with the words of its last Search key looks for them again.
+    var sceneSubmits by remember(search) {
+        mutableIntStateOf(if (search.submitted != null && search.submitted == searchText.trim()) 1 else 0)
+    }
     val scene = if (sceneSubmits > 0) sceneSearch() else null
     val sceneState = scene?.session?.state?.collectAsState()?.value ?: SceneSearchState.Idle
     // A kept page can show this library before People follows it (#2181). Its index answers
     // only then, so the search waits instead of saying that Visual search is off.
     val peopleFollows = remember(host, version, galleryGrant) { host.publishedAvatarEpoch(galleryGrant) != null }
-    if (scene != null) SceneSearchEffects(scene, sceneSubmits, active = media != null && peopleFollows,
+    if (scene != null) SceneSearchEffects(scene, sceneSubmits, active = media != null, waiting = !peopleFollows,
         facets = searchFacets.copy(text = searchText), media = media?.items.orEmpty(),
         people = facetPeople, epoch = galleryGrant.orEmpty(), nativePersonUris = emptyMap())
     val sceneResults = (sceneState as? SceneSearchState.Results)
@@ -726,7 +732,10 @@ internal fun NativePersonAlbumRoute(
         onShuffle = { sortSeed++ },
         // VIEW-R1: restore only against the projection of the current publication.
         returnTarget = returnTarget?.takeIf {
-            media != null && resolvedFrom === sorted && orderedMedia != null
+            media != null && resolvedFrom === sorted && orderedMedia != null &&
+                // The photo may be one that only its scene found: those are being looked for again.
+                (sceneSubmits == 0 || searchText.isBlank() ||
+                    sceneState != SceneSearchState.Idle && sceneState !is SceneSearchState.Searching)
         },
         onReturnApplied = onReturnApplied,
         dialog = dialog,
@@ -801,13 +810,14 @@ internal fun NativePersonAlbumRoute(
                 // After the Search key the page itself says what the scene search found.
                 barNoMatchText = if (visibleMedia?.isEmpty() == true && sceneState == SceneSearchState.Idle)
                     "No pictures match ${describedSearch(searchText)}" else null,
-                chipsActive = searchFacets.hasScopedChips(),
+                kept = search,
                 onScopeChange = { next ->
                     if (next == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                 },
                 onClosed = { searchFacets = LocalSearchFacets() },
                 scopeChip = rememberOverviewScopeChip(pageName, media?.items?.firstOrNull()),
                 onSubmitted = {
+                    search.submitted = searchText.trim()
                     sceneSubmits++
                     // The best matches are at the top of the new list.
                     gridState.requestScrollToItem(0)
@@ -887,8 +897,12 @@ internal fun NativePersonAlbumRoute(
 @Composable
 internal fun rememberPersonSceneSearch(host: PeopleDiscoveryHost, galleryGrant: String?): SceneSearchHost {
     val grant = rememberUpdatedState(galleryGrant)
-    val faces = remember(host) { host.faceSearchPort { grant.value } }
-    return rememberSceneSearchHost(LocalContext.current, faces, host::visualSearchSource)
+    val app = LocalContext.current.applicationContext
+    // KEEP-2 (#2266): scenes on screen stay while the library changes, and go with the photo access.
+    val faces = remember(host, app) {
+        host.faceSearchPort({ readGalleryMediaGrant(app).takeIf { it.hasAny && grant.value != null } }) { grant.value }
+    }
+    return rememberSceneSearchHost(app, faces, host::visualSearchSource)
 }
 
 /** Done of total while the visual index is still being built, read only when the panel says so. */

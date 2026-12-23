@@ -3354,9 +3354,23 @@ internal class PeopleDiscoveryHost(
      * answer is null or empty once the scope is revoked, held or replaced,
      * or once [galleryGrant] (read at every call) names another publication.
      */
-    fun faceSearchPort(galleryGrant: () -> String?): FaceSearchPort = SearchPort(galleryGrant)
+    fun faceSearchPort(galleryGrant: () -> String?): FaceSearchPort = SearchPort(null, galleryGrant)
 
-    private inner class SearchPort(private val galleryGrant: () -> String?) : FaceSearchPort {
+    /**
+     * KEEP-2 (#2266): the same port for results that stay on screen while the library changes. They
+     * go by [photoAccess], what Android lets ATLAS read now or null, not by their epoch.
+     */
+    fun faceSearchPort(photoAccess: () -> Any?, galleryGrant: () -> String?): FaceSearchPort =
+        SearchPort(photoAccess, galleryGrant)
+
+    private inner class SearchPort(
+        private val photoAccess: (() -> Any?)?, private val galleryGrant: () -> String?
+    ) : FaceSearchPort {
+        override fun access(): Any? {
+            val read = photoAccess ?: return liveEpoch()
+            return read()?.takeIf { synchronized(lock) { optedIn } && photoGrantCurrent() }
+        }
+
         private fun scope(epoch: String): Scope? {
             val grant = galleryGrant() ?: return null
             return synchronized(lock) {

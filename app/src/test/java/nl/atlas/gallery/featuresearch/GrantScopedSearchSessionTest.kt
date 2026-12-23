@@ -1,6 +1,7 @@
 package nl.atlas.gallery.featuresearch
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -58,9 +59,23 @@ class GrantScopedSearchSessionTest {
         val s = active().changeFacets(typed, "grant-A", "reviewed-people-1",
             "grant-A", "reviewed-people-1")
         val changed = s.enterScope("grant-A", "reviewed-people-2")
-        assertEquals(LocalSearchFacets(), changed.facets)
+        assertTrue(changed.facets.confirmedPersonIds.isEmpty())
+        assertFalse("faces of a person who is gone", changed.facets.onlyTheseIndexedFaces)
+        // KEEP-2 (#2266): the rest says nothing about People, so it stays.
+        assertEquals(typed.copy(confirmedPersonIds = emptySet(), onlyTheseIndexedFaces = false), changed.facets)
         assertTrue(changed.recent.terms.isEmpty())
         assertNull(s.currentOrNull("grant-A", "reviewed-people-2"))
+    }
+
+    @Test fun aPersonWithTheSameIdAndNameInBothPeopleListsStaysChosen() {
+        val s = active().changeFacets(typed, "grant-A", "reviewed-people-1",
+            "grant-A", "reviewed-people-1")
+        val one = s.enterScope("grant-A", "reviewed-people-2", samePeople = setOf(3L, 7L))
+        assertEquals("nobody is chosen by a list", setOf(3L), one.facets.confirmedPersonIds)
+        assertFalse("not the same people any more", one.facets.onlyTheseIndexedFaces)
+        assertEquals(typed, s.enterScope("grant-A", "reviewed-people-2", samePeople = setOf(3L, 9L)).facets)
+        assertEquals("another grant ends it whoever stayed", LocalSearchFacets(),
+            s.enterScope("grant-B", "reviewed-people-2", samePeople = setOf(3L, 9L)).facets)
     }
 
     @Test fun oldImeAndFilterCallbacksCannotWriteIntoNewGrant() {

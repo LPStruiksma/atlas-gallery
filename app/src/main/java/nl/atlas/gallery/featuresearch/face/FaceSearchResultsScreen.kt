@@ -66,6 +66,8 @@ import nl.atlas.gallery.ResultsSelection
 import nl.atlas.gallery.SelectionBarInPlace
 import nl.atlas.gallery.featuregrid.gridSelection
 import nl.atlas.gallery.featureorganization.SelectionCheckCircle
+import nl.atlas.gallery.featuresearch.currentResults
+import nl.atlas.gallery.featuresearch.rememberMatchesInPlace
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.ScopedMediaSearchSnapshot
@@ -123,7 +125,7 @@ fun FaceSearchRoute(
     val scope = rememberCoroutineScope()
     val workScope = searchScope ?: scope
     val close by rememberUpdatedState(onClose)
-    // A revoke or replaced scope must drop results on the next host change.
+    // Another photo access must drop results on the next host change.
     LaunchedEffect(session, portVersion) {
         withContext(Dispatchers.IO) { session.revalidate() }
     }
@@ -181,9 +183,11 @@ fun FaceSearchRoute(
                 FaceSearchResultsScreen(state,
                     onOpen = { records, record ->
                         scope.launch {
-                            // Re-check the grant at tap time, not only the last frame.
-                            if (withContext(Dispatchers.IO) { session.revalidate() })
-                                onOpen(records, record)
+                            // Re-check the grant and the library at tap time, not only the last frame.
+                            if (!withContext(Dispatchers.IO) { session.revalidate() }) return@launch
+                            val now = (session.state.value as? FaceSearchState.Results)?.records.orEmpty()
+                            val list = currentResults(records, now)
+                            list.firstOrNull { it.uri == record.uri }?.let { onOpen(list, it) }
                         }
                     },
                     onOpenAlbum = onOpenAlbum, onOpenPeople = onOpenPeople, onBack = onClose,
@@ -329,13 +333,13 @@ fun FaceSearchResultsScreen(
                 searchText, AtlasSearchScope.THIS_SCREEN, matches, searchFacets)
         }
     }
-    val visibleRecords = when {
+    val visibleRecords = rememberMatchesInPlace(when {
         results == null -> null
         searchText.isBlank() && !facetsActive -> source
         source == null -> null
         else -> currentScopedMediaSearchOrNull(searchSnapshot, source, source,
             facetPeople, results.epoch, searchText, AtlasSearchScope.THIS_SCREEN, searchFacets)
-    }
+    }, source, searchText, searchFacets)
     val facetSuggestions by rememberScopedFacetSuggestions(
         source, facetPeople, searchFacets, searchText)
     val selecting = selection?.selecting == true

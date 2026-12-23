@@ -91,6 +91,7 @@ import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.featuresearch.AtlasBottomSearchPanel
 import nl.atlas.gallery.featuresearch.AtlasBottomSearchState
+import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featuresearch.LocalAtlasBottomSearch
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
 import nl.atlas.gallery.featurevisual.nls.OfflineSceneTextEncoder
@@ -329,6 +330,8 @@ class PersonSceneSearchJvmTest {
     private var dark by mutableStateOf(false)
     private var fontScale by mutableStateOf(1f)
     private var grant by mutableStateOf("1")
+    /** Another page is on top: this one is not composed, as under the viewer and during a rotation. */
+    private var covered by mutableStateOf(false)
     @Volatile private var languageFile = true
     @Volatile private var failure: Throwable? = null
     @Volatile private var hold: CountDownLatch? = null
@@ -346,7 +349,8 @@ class PersonSceneSearchJvmTest {
 
     /** [production]: the page's own scene host instead of the synthetic port. */
     private fun openAda(with: Set<Long> = (1L..6L).toSet(), sort: MediaSort? = null, production: Boolean = false,
-                        keep: Boolean = false, bar: AtlasBottomSearchState? = null) {
+                        keep: Boolean = false, bar: AtlasBottomSearchState? = null,
+                        search: ScopedSearchState = ScopedSearchState()) {
         val person = seedAda(with)
         val target = PersonPageTarget.Named(person)
         if (sort != null) app.getSharedPreferences(MEDIA_SORT_PREFS, 0)
@@ -368,10 +372,10 @@ class PersonSceneSearchJvmTest {
                             if (production) NativePersonAlbumRoute(people, "1", request, summary, library,
                                 rememberLazyGridState(), 1L, onBack = {}, onOpen = { _, _ -> },
                                 onSearchWholeLibrary = {}, hostedSelection = hosted)
-                            else NativePersonAlbumRoute(people, grant, request, summary, library,
+                            else if (!covered) NativePersonAlbumRoute(people, grant, request, summary, library,
                                 rememberLazyGridState(), grant.toLong(), onBack = {}, onOpen = { _, _ -> },
                                 onSearchWholeLibrary = {}, hostedSelection = hosted,
-                                keepWhileRefreshing = keep, gridEpoch = 1L,
+                                keepWhileRefreshing = keep, gridEpoch = 1L, search = search,
                                 sceneSearch = {
                                     val scope = rememberCoroutineScope()
                                     remember {
@@ -488,6 +492,28 @@ class PersonSceneSearchJvmTest {
         people.start("2", library.map(::faceMedia))
         shows("atlas-scene-results-line")
         shows(2, 5, 3, 4, 6, 1)
+    }
+
+    /** #2266: the app keeps the words; the scenes of their last Search key come back with them. */
+    @Test fun aPageThatComesBackLooksForItsScenesAgain() {
+        openAda()
+        search("beach")
+        shows(2, 5, 3, 4, 6, 1)
+        fun coverAndReturn() {
+            compose.runOnIdle { covered = true }
+            waitFor("the page is gone") { !exists(hasTestTag("atlas-person-name")) }
+            compose.runOnIdle { shown = null; covered = false }
+        }
+        coverAndReturn()
+        shows("atlas-scene-results-line")
+        shows(2, 5, 3, 4, 6, 1)
+        assertTrue("its words", exists(hasSetTextAction() and hasText("beach")))
+        // Letters typed after it were never searched for with the key: only the words find.
+        compose.onNodeWithTag("atlas-scoped-search-field").performTextInput(" 5")
+        shows(5)
+        coverAndReturn()
+        shows(5)
+        assertTrue(!exists(hasTestTag("atlas-scene-results-line")))
     }
 
     @Test fun newWordsDropTheOldScenesUntilTheSearchKey() {

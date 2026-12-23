@@ -242,13 +242,16 @@ class RotationRoutesTest {
         assertNull(RotationRoutes().restorableDetailsLayers(full, 7L, true) { true })
     }
 
-    @Test fun resultRoutesRequireTheSameGrantAndPublicationAfterRotation() {
+    /** KEEP-2 (#2266): a newer library no longer closes them; the results follow it. */
+    @Test fun resultRoutesRequireTheSameGrantAfterRotationAndNeverAnOlderLibrary() {
         val routes = RotationRoutes()
         routes.resultGate = RotationRoutes.DeclutterGate(full, 7L)
         assertTrue(routes.resultGateHolds(full, 7L, showable = true))
         assertFalse(routes.resultGateHolds(full.copy(images = false), 7L, showable = true))
-        assertFalse(routes.resultGateHolds(full, 8L, showable = true))
+        assertTrue("a newer library", routes.resultGateHolds(full, 8L, showable = true))
+        assertFalse("an older one", routes.resultGateHolds(full, 6L, showable = true))
         assertFalse(routes.resultGateHolds(full, 7L, showable = false))
+        assertFalse(routes.resultGateHolds(full, 8L, showable = false))
         routes.clearResults()
         assertFalse(routes.resultGateHolds(full, 7L, showable = true))
     }
@@ -265,7 +268,6 @@ class RotationRoutesTest {
         // A later frame never moves the pair by itself: that needs a recheck.
         routes.trackResults(open = true, full, 8L, showable = true)
         assertSame(opened, routes.resultGate)
-        assertFalse(routes.resultGateHolds(full, 8L, showable = true))
         routes.trackResults(open = false, full, 8L, showable = true)
         assertNull(routes.resultGate)
     }
@@ -277,10 +279,9 @@ class RotationRoutesTest {
         routes.trackResults(open = true, full, 7L, showable = true)
         assertEquals(RotationRoutes.ResultsFence.KEEP, routes.resultsFence(full, 7L, showable = true))
         assertEquals(RotationRoutes.ResultsFence.RECHECK, routes.resultsFence(full, 8L, showable = true))
-        // Until the recheck is done, a rotation still closes the step.
-        assertFalse(routes.resultGateHolds(full, 8L, showable = true))
         routes.resultsRechecked(full, 8L)
         assertTrue(routes.resultGateHolds(full, 8L, showable = true))
+        assertFalse("never back to the library before it", routes.resultGateHolds(full, 7L, showable = true))
         for (changed in listOf(full.copy(videos = false), full.copy(selected = true),
             GalleryMediaGrant(images = false, videos = false, selected = false)))
             assertEquals("$changed", RotationRoutes.ResultsFence.CLOSE,
@@ -290,6 +291,42 @@ class RotationRoutesTest {
         routes.trackResults(open = false, full, 8L, showable = true)
         routes.resultsRechecked(full, 9L)
         assertNull(routes.resultGate)
+    }
+
+    @Test fun aPersonPageKeepsItsSearchUntilThePhotoAccessChanges() {
+        val routes = RotationRoutes()
+        val search = routes.personSearch(1L, full)
+        search.queryState.value = "beach"
+        assertSame("behind a photo, a rotation or a newer library", search, routes.personSearch(1L, full))
+        assertEquals("another opening of the same person", "", routes.personSearch(2L, full).queryState.value)
+        val none = GalleryMediaGrant(images = false, videos = false, selected = false)
+        assertEquals("nothing is shown without access", "", routes.personSearch(1L, none).queryState.value)
+        val picked = full.copy(images = false, videos = false, selected = true)
+        assertEquals("another access", "", routes.personSearch(1L, picked).queryState.value)
+        assertEquals("nor does it come back", "", routes.personSearch(1L, full).queryState.value)
+        routes.personSearch(3L, full).queryState.value = "hills"
+        routes.forgetSearches()
+        assertEquals("", routes.personSearch(3L, full).queryState.value)
+    }
+
+    @Test fun manyPersonPagesNeverPileUp() {
+        val routes = RotationRoutes()
+        for (opening in 1L..40L) routes.personSearch(opening, full).queryState.value = "words $opening"
+        assertEquals("words 40", routes.personSearch(40L, full).queryState.value)
+        assertEquals("the oldest is forgotten", "", routes.personSearch(1L, full).queryState.value)
+    }
+
+    /** Only somebody who has the same id and the same name in the list right before is the same person. */
+    @Test fun aNewPeopleListKnowsWhoStayed() {
+        val routes = RotationRoutes()
+        fun list(vararg people: Pair<Long, String>) = people.map { (id, name) -> PersonEntry(id, name, emptySet()) }
+        val first = routes.peopleGeneration(list(1L to "Ada", 2L to "Bea", 3L to "Cy"))
+        val second = routes.peopleGeneration(list(1L to "Ada", 2L to "Bo", 4L to "Cy"))
+        assertEquals(setOf(1L), routes.samePeople(first, second))
+        val third = routes.peopleGeneration(list(1L to "Ada"))
+        assertEquals("not over a list in between", emptySet<Long>(), routes.samePeople(first, third))
+        assertEquals(emptySet<Long>(), routes.samePeople(null, third))
+        assertEquals(setOf(1L), routes.samePeople(second, third))
     }
 
     @Test fun aClosedSearchReturnsToItsOwnListAsTheLibraryHasItNow() {

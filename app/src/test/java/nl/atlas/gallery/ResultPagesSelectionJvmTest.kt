@@ -7,18 +7,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
-import nl.atlas.gallery.featuresearch.face.FaceSearchPort
-import nl.atlas.gallery.featuresearch.visual.FindSimilarPort
-import nl.atlas.gallery.featuresearch.visual.FindSimilarReference
 import nl.atlas.gallery.featuresearch.visual.FindSimilarSession
-import nl.atlas.gallery.featurevisual.search.VisualVectorSource
-import nl.atlas.gallery.featurevisual.store.VisualIndexedVector
-import nl.atlas.gallery.featurevisual.store.VisualMedia
-import nl.atlas.gallery.featurevisual.store.VisualVectorCursor
 import nl.atlas.gallery.testkit.AppDriver
 import nl.atlas.gallery.testkit.FakeMediaLibrary
 import nl.atlas.gallery.testkit.FakePeople
 import nl.atlas.gallery.testkit.FakePicture
+import nl.atlas.gallery.testkit.InventedVisualIndex
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -31,7 +25,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import kotlin.math.sqrt
 
 /**
  * SELECT-2 (#1187): search by face, Find similar and the page of an imported
@@ -308,38 +301,11 @@ class ResultPagesSelectionJvmTest {
             val photos = vm.publishedInventory.value.displayItems(
                 readGalleryMediaGrant(RuntimeEnvironment.getApplication()))
             vm.rotation.results = RetainedSearch(kept.host, kept.facePort, kept.face,
-                FindSimilarSession(InventedIndex(kept.facePort, photos),
+                FindSimilarSession(InventedVisualIndex(kept.facePort, photos, SIMILAR),
                     records = { uris -> photos.filter { it.uri in uris }.associateBy { it.uri } }))
         }
         app.recreate()
         app.waitFor("Pictures") { app.photos().size == 16 }
-    }
-
-    private class InventedIndex(private val faces: FaceSearchPort, private val photos: List<MediaRecord>) :
-        FindSimilarPort, VisualVectorSource {
-        override val modelVersion = "invented:1"
-        private fun media(id: Long) = VisualMedia("atlas-face-media-v1:%064x".format(id), "1")
-        private fun at(likeness: Float, axis: Int) = FloatArray(16).also {
-            it[0] = likeness
-            it[axis] = sqrt(1f - likeness * likeness)
-        }
-        private val rows = (listOf(1L to at(1f, 1)) + SIMILAR.mapIndexed { index, id -> id to at(0.92f - index * 0.03f, index + 2) })
-            .sortedBy { media(it.first).key }
-
-        override fun liveScope() = faces.liveEpoch()
-        override fun scopeCurrent(scope: String) = faces.scopeCurrent(scope)
-        override fun source(scope: String) = this
-        override fun media(scope: String, record: MediaRecord) = media(record.id)
-        override fun authorizedUri(scope: String, media: VisualMedia) =
-            photos.single { it.id == media.key.takeLast(16).toLong(16) }.uri
-        override fun embed(reference: FindSimilarReference) = lookup(media(reference.record.id))
-        override fun referencePose(reference: FindSimilarReference): FloatArray? = null
-        override fun candidatePose(media: VisualMedia, uri: String): FloatArray? = null
-        override fun page(after: VisualVectorCursor?, limit: Int) = rows
-            .filter { after == null || media(it.first).key > after.mediaKey }.take(limit)
-            .map { (id, vector) -> VisualIndexedVector(media(id), modelVersion, vector,
-                VisualVectorCursor("e1", modelVersion, media(id).key, null)) }
-        override fun lookup(media: VisualMedia) = rows.firstOrNull { media(it.first) == media }?.second
     }
 
     private companion object {

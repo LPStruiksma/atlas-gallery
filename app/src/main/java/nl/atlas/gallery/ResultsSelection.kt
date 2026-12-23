@@ -41,8 +41,6 @@ import nl.atlas.gallery.featureorganization.SamsungSelectionTopBar
 import nl.atlas.gallery.featureorganization.SelectionResultMessages
 import nl.atlas.gallery.featureorganization.SelectionResultSnackbarHost
 import nl.atlas.gallery.featureorganization.toggleAll
-import nl.atlas.gallery.featuresearch.scene.SceneTile
-import nl.atlas.gallery.featuresearch.scene.mergeSceneResults
 
 /*
  * SELECT-2 (#1187): long-press, drag and "All" on search results.
@@ -239,13 +237,5 @@ internal fun ResultsSelectionLayer(
         if (selecting) pill()
     }
 }
-
-/**
- * The Search tab's list with the photos found by their scene. Kept while both parts are the same:
- * a selection belongs to one list object, so a new one per frame would make it stale at once.
- */
-@Composable
-internal fun rememberMergedSceneResults(found: List<MediaRecord>, scenes: List<SceneTile>): List<MediaRecord> =
-    remember(CatalogSourceKey(found), CatalogSourceKey(scenes)) { mergeSceneResults(found, scenes) }
 
 private const val RESTING_CONTROLS_ALPHA = 0.38f

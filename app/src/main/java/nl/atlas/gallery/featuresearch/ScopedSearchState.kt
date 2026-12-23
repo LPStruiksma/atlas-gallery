@@ -66,8 +66,12 @@ open class ScopedSearchState(query: String = "", scope: AtlasSearchScope = Atlas
     /** The search was last open in the bar above the slab, not in the header. */
     internal var inBar = false
 
+    /** The words the Search key took last (FIND-1A #2098): a page that comes back finds their scenes again. */
+    internal var submitted: String? = null
+
     fun clear() {
         query = ""
+        submitted = null
         facets = LocalSearchFacets()
         personNames = emptyMap()
     }

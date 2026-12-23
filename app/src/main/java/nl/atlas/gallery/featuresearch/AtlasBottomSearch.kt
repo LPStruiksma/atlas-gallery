@@ -434,6 +434,9 @@ private fun AtlasBottomSearchContents(
             keyboard?.show()
         }
     }
+    // #2266: not above a suggestion with that very name; Whole library stays under the list.
+    val offered = remember { OfferedSuggestions() }
+    val noMatch = noMatchBesideSuggestions(noMatchText, offered)
     val short = atlasShortWindow(LocalConfiguration.current.screenHeightDp)
     val chips: @Composable () -> Unit = {
         for ((choice, label, tag) in listOf(
@@ -482,10 +485,10 @@ private fun AtlasBottomSearchContents(
                 .testTag("atlas-bottom-search-list"),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            if (noMatchText != null && (field.text.isNotBlank() || chipsActive)) {
+            if (noMatch != null && (field.text.isNotBlank() || chipsActive)) {
                 Column(Modifier.padding(horizontal = AtlasTokens.Spacing.Gutter).padding(top = 8.dp)
                     .testTag("atlas-bottom-search-no-results")) {
-                    Text(noMatchText, style = MaterialTheme.typography.bodyLarge)
+                    Text(noMatch, style = MaterialTheme.typography.bodyLarge)
                     TextButton(
                         onClick = { onScope(AtlasSearchScope.LIBRARY) },
                         // Its words start where the sentence above it starts.
@@ -512,7 +515,9 @@ private fun AtlasBottomSearchContents(
                 )
             }
             // Chips and suggestions start where the entries and scope chips under them start.
-            Box(Modifier.padding(horizontal = AtlasTokens.Spacing.Gutter)) { suggestions() }
+            Box(Modifier.padding(horizontal = AtlasTokens.Spacing.Gutter)) {
+                OfferingSuggestions(offered, suggestions)
+            }
             if (entriesScroll) entryActions()
         }
         if (state.isActive(entry) && !entriesScroll) entryActions()

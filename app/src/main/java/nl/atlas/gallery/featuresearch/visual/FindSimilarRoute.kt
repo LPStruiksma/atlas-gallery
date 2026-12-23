@@ -39,6 +39,8 @@ import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.PersonEntry
 import nl.atlas.gallery.ReportShownResults
 import nl.atlas.gallery.ResultsSelection
+import nl.atlas.gallery.featuresearch.currentResults
+import nl.atlas.gallery.featuresearch.rememberMatchesInPlace
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.ScopedMediaSearchSnapshot
 import nl.atlas.gallery.featuresearch.currentScopedMediaSearchOrNull
@@ -137,14 +139,14 @@ fun FindSimilarRoute(
                                 resultFacets)
                         }
                     }
-                    val filteredRecords = when {
+                    val filteredRecords = rememberMatchesInPlace(when {
                         results == null -> null
                         resultQuery.isBlank() && !facetsActive -> source
                         source == null -> null
                         else -> currentScopedMediaSearchOrNull(searchSnapshot, source, source,
                             facetPeople, results.scope, resultQuery, AtlasSearchScope.THIS_SCREEN,
                             resultFacets)
-                    }
+                    }, source, resultQuery, resultFacets)
                     ReportShownResults(selection, filteredRecords)
                     val recordOf = remember(results) {
                         results?.hits.orEmpty().associate { it.hit.media to it.record }::get
@@ -161,17 +163,15 @@ fun FindSimilarRoute(
                         poseEnabled = results?.poseEnabled == true,
                         onPoseToggle = { on -> workScope.launch { session.setPose(on) } },
                         onOpen = { media ->
-                            val shown = session.state.value as? FindSimilarState.Results
-                            val hit = shown?.hitFor(media) ?: return@VisualSearchResultsScreen
-                            val currentList = if (resultQuery.isBlank() && !resultFacets.hasScopedChips()) shown.records
-                                else filteredRecords?.takeIf { results === shown }
+                            val shown = filteredRecords ?: return@VisualSearchResultsScreen
                             scope.launch {
-                                // Revalidate the grant AND identity of the ranked result.
-                                if (withContext(Dispatchers.IO) { session.revalidate() } &&
-                                    session.state.value === shown && currentList != null &&
-                                    currentList.any { it.uri == hit.record.uri }) {
-                                    onOpen(currentList, hit.record, shown.startPositions)
-                                }
+                                // Re-check the grant and the library at tap time, not only the last frame.
+                                if (!withContext(Dispatchers.IO) { session.revalidate() }) return@launch
+                                val now = session.state.value as? FindSimilarState.Results ?: return@launch
+                                val hit = now.hitFor(media) ?: return@launch
+                                val list = currentResults(shown, now.records)
+                                if (list.any { it.uri == hit.record.uri })
+                                    onOpen(list, hit.record, now.startPositions)
                             }
                         },
                         onBack = onClose,

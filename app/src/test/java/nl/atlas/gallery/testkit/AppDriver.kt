@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.swipeUp
+import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
@@ -68,6 +69,9 @@ internal class AppDriver(private val compose: AndroidComposeTestRule<ActivitySce
 
     /** The ids of the photos in the grid on screen, in reading order. */
     fun photos(): List<Long> = tiles().map { it.first }
+    /** Where each photo of the grid is on screen, by its id. */
+    fun places(): Map<Long, Offset> = compose.onAllNodes(PHOTO, useUnmergedTree = true).fetchSemanticsNodes()
+        .associate { node -> idOf(node.config[SemanticsProperties.TestTag])!! to node.boundsInRoot.topLeft }
     /** Those with the check mark. */
     fun chosen(): Set<Long> = tiles().filter { it.second }.mapTo(HashSet()) { it.first }
 
@@ -127,6 +131,14 @@ internal class AppDriver(private val compose: AndroidComposeTestRule<ActivitySce
 
     fun back() {
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+    }
+
+    /** The user leaves the app, does [meanwhile] in Settings, and comes back. */
+    fun leaveAndReturn(meanwhile: () -> Unit) {
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        meanwhile()
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         compose.waitForIdle()
     }
 
