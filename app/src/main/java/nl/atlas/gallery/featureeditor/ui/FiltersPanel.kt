@@ -85,6 +85,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featuredesign.AtlasSelectionSphere
 import nl.atlas.gallery.featuredesign.AtlasTokens
+import nl.atlas.gallery.featuredesign.NameFieldFocus
 import nl.atlas.gallery.featuredesign.rememberNameFieldText
 import nl.atlas.gallery.featureeditor.engine.EditHistory
 import nl.atlas.gallery.featureeditor.engine.EditOperation
@@ -521,7 +522,6 @@ private fun NameFilterDialog(suggested: String, actions: FiltersPanelActions) {
     // #1647: the suggested name opens selected with the keyboard up, so typing replaces it.
     val field = rememberNameFieldText(name)
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     AlertDialog(
         onDismissRequest = actions::cancelName,
         title = { Text("Name filter") },
@@ -537,6 +537,7 @@ private fun NameFilterDialog(suggested: String, actions: FiltersPanelActions) {
                 }),
                 modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("atlas-filters-name-field"),
             )
+            NameFieldFocus(focus)
         },
         confirmButton = {
             TextButton(onClick = { actions.saveName(name.trim()) }, enabled = validFilterName(name),

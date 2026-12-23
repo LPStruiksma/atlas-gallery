@@ -1,12 +1,18 @@
 package nl.atlas.gallery.featuredesign
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import kotlinx.coroutines.flow.first
 
 /**
  * NAME-FIELD (#1647): what a name field shows while its screen keeps the name as a plain String.
@@ -44,4 +50,22 @@ fun rememberNameFieldText(text: String, selected: Boolean = true): NameFieldText
         mutableStateOf(TextFieldValue(text, TextRange(if (selected) 0 else text.length, text.length)))
     }
     return NameFieldText(held, text)
+}
+
+/**
+ * Puts the cursor in the name field that has [focus], and the keyboard under it, as soon as its
+ * window can have them. Call it next to the field, inside the dialog's own content: the screen
+ * behind a dialog runs its effects before the dialog's field exists, and Android ignores a
+ * keyboard request from a window that does not have the focus yet.
+ */
+@Composable
+fun NameFieldFocus(focus: FocusRequester) {
+    val window = LocalWindowInfo.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(focus, window) {
+        focus.requestFocus()
+        snapshotFlow { window.isWindowFocused }.first { it }
+        focus.requestFocus()
+        keyboard?.show()
+    }
 }

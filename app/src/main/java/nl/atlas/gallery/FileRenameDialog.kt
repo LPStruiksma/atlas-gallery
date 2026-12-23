@@ -10,13 +10,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
+import nl.atlas.gallery.featuredesign.NameFieldFocus
 import nl.atlas.gallery.featuredesign.rememberNameFieldText
 
 /**
@@ -38,7 +38,6 @@ internal fun FileRenameDialog(
     val unchanged = base.trim() == fileRenameStem(currentName)
     val field = rememberNameFieldText(base)
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("Rename file") },
@@ -59,6 +58,7 @@ internal fun FileRenameDialog(
                     modifier = Modifier.fillMaxWidth().focusRequester(focus)
                         .testTag("atlas-file-rename-input")
                 )
+                NameFieldFocus(focus)
                 // The name the dialog opened with is no mistake: nothing to warn about yet.
                 val problem = error ?: (draft as? FileNameRenameDecision.Refused)?.reason?.takeUnless { unchanged }
                 if (problem != null) Text(problem,

@@ -91,6 +91,7 @@ import nl.atlas.gallery.featuredesign.AtlasMotion
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.AtlasHeadline
 import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
+import nl.atlas.gallery.featuredesign.NameFieldFocus
 import nl.atlas.gallery.featuredesign.rememberNameFieldText
 import nl.atlas.gallery.featureorganization.SamsungSelectionTopBar
 import nl.atlas.gallery.featuregrid.AtlasRatioGallery
@@ -558,7 +559,6 @@ internal fun PersonNameDialog(
         if (original.isNotEmpty() && name.trim() == original) onDismiss() else send(name)
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val shown = suggestions(text).filterNot { sourcePreview == null && it.name == text.trim() }
     if (sourcePreview != null) {
         val expanded = expandedMatches
@@ -578,6 +578,7 @@ internal fun PersonNameDialog(
                             style = MaterialTheme.typography.titleMedium)
                         sourcePreview(compact)
                         if (valid) {
+                            NameFieldFocus(focus)
                             OutlinedTextField(value = field.value,
                                 onValueChange = { next ->
                                     field.edit(next) { if (it.length <= 80) { text = it; onQueryChange(it) } }
@@ -666,6 +667,7 @@ internal fun PersonNameDialog(
         title = { Text(if (initial.isEmpty()) "Add name" else "Edit name") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                NameFieldFocus(focus)
                 OutlinedTextField(
                     value = field.value,
                     onValueChange = { next -> field.edit(next) { if (it.length <= 80) text = it } },
