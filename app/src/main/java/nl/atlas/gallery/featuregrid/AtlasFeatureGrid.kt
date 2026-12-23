@@ -62,6 +62,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -189,8 +190,10 @@ fun AtlasFeatureGrid(
     // distinguishes equal-looking catalogs published under different grants.
     val sourceEpoch = GridCatalogIdentity(items, catalogueEpoch)
     // The logical density survives rotation; only the measured physical grid changes.
+    // #2303: what a tall header leaves of the height is no wider window: Search went from 4 to 6 columns.
+    val windowSidePx = LocalWindowInfo.current.containerSize.let { minOf(it.width, it.height) }
     fun columnsFor(level: GridDensity, widthPx: Int, heightPx: Int): Int = landscapeGridColumns(
-        widthPx.coerceAtLeast(1), heightPx.coerceAtLeast(1), level.columns, gapPx)
+        widthPx.coerceAtLeast(1), heightPx.coerceAtLeast(maxOf(windowSidePx, 1)), level.columns, gapPx)
 
     var pendingAnchor by remember { mutableStateOf<GridAnchorCommit?>(null) }
     val currentOpen by rememberUpdatedState(onOpen)

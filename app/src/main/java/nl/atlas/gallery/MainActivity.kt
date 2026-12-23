@@ -334,6 +334,7 @@ import nl.atlas.gallery.featuresearch.scene.SceneSearchEffects
 import nl.atlas.gallery.featuresearch.scene.SceneSearchState
 import nl.atlas.gallery.featuresearch.scene.mergeSceneResults
 import nl.atlas.gallery.featuresearch.scene.rememberSceneSearchHost
+import nl.atlas.gallery.featuresearch.scene.rememberSceneSubmits
 import nl.atlas.gallery.featuresearch.visual.AppFindSimilarPort
 import nl.atlas.gallery.featuresearch.visual.FindSimilarReference
 import nl.atlas.gallery.featuresearch.visual.FindSimilarRoute
@@ -2627,7 +2628,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // NLS-3C (#248): scene search in the Search tab, on the same visual index and scope.
     val sceneHost = rememberSceneSearchHost(context, facePort) { visualSearchSource(discoveryHost, it) }
     val sceneState by sceneHost.session.state.collectAsState()
-    var sceneSubmits by remember { mutableIntStateOf(0) }
+    var sceneSubmits by rememberSceneSubmits(sceneHost, vm.rotation)
     // Back from Find similar returns to the photo it started from, once the
     // browsing list is shown again (SearchOriginReturn).
     var searchReturn by remember {

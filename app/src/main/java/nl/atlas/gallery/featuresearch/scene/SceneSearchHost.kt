@@ -6,9 +6,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -26,6 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.PersonEntry
+import nl.atlas.gallery.RotationRoutes
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
 import nl.atlas.gallery.featuresearch.face.FaceSearchPort
 import nl.atlas.gallery.featuresearch.searchAuthorizedSnapshot
@@ -246,6 +249,17 @@ fun rememberSceneSearchHost(
     }
     DisposableEffect(host) { onDispose { host.clear() } }
     return host
+}
+
+/**
+ * #2303: the Search tab's count of Search keys, for [SceneSearchEffects]. A turned phone gets a new
+ * [host]: words that were sent and are still in the field are sent again, so their answer stays.
+ */
+@Composable
+internal fun rememberSceneSubmits(host: SceneSearchHost, kept: RotationRoutes): MutableIntState {
+    val submits = remember { mutableIntStateOf(if (kept.scenesAsked) 1 else 0) }
+    DisposableEffect(host) { onDispose { kept.scenesAsked = host.requested != null } }
+    return submits
 }
 
 /**

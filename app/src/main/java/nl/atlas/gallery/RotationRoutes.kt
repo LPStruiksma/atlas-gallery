@@ -112,6 +112,9 @@ internal class RotationRoutes {
     private var generationFor: Any? = null
     private var generation: String? = null
 
+    /** #2303: the words in the Search tab's field were sent: a new Activity asks for their scenes again. */
+    var scenesAsked = false
+
     /** Same People list object (by identity) keeps the same generation token across a recreation. */
     fun peopleGeneration(people: Any): String {
         val kept = generation
