@@ -205,6 +205,7 @@ class GridThumbnailFlingBenchmarkTest {
         ThumbnailPipeline.probe = probe
         SingletonImageLoader.get(context).memoryCache?.clear()
         MicroThumbnails.memory.clear()
+        MicroThumbnails.tiny.clear()
         val epoch = 1L
         lateinit var gridState: LazyGridState
         var metrics: android.util.DisplayMetrics? = null

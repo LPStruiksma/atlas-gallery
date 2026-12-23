@@ -21,6 +21,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.clearViewerMetadataCache
+import nl.atlas.gallery.featureperf.GridFramePath
 import nl.atlas.gallery.presentationCacheKeyOrNull
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -65,9 +66,14 @@ internal object MicroThumbnails {
      */
     val memory = MicroThumbnailMemory(MICRO_MEMORY_BYTES)
 
-    /** Benchmark-only actual decoder samples; no identifiers or pixels. */
-    @Volatile var decodeStartProbe: ((MicroDecodeKind, startNanos: Long) -> Unit)? = null
-    @Volatile var decodeProbe: ((MicroDecodeKind, startNanos: Long, elapsedNanos: Long) -> Unit)? = null
+    /**
+     * #1913: the same photos at [TINY_PIXELS], for the year's cells of about 30 px.
+     * One year screen is ~1,700 photos; at micro size (~44 KB) that is more than
+     * [memory] holds, so warming it pushed out its own first photos and the screen
+     * the user was on. At ~3 KB each several year screens fit. Read from the micro
+     * copy on disk, never stored themselves.
+     */
+    val tiny = MicroThumbnailMemory(TINY_MEMORY_BYTES)
 
     fun install(context: Context) {
         if (store != null) return
@@ -98,7 +104,10 @@ internal object MicroThumbnails {
         val first = !grantKnown
         allowed = now
         grantKnown = true
-        if (!now) memory.clear()
+        if (!now) {
+            memory.clear()
+            tiny.clear()
+        }
         if (!now && (wasAllowed || first)) {
             val current = store ?: return
             Thread({ current.clear() }, "atlas-micro-clear").start()
@@ -107,35 +116,51 @@ internal object MicroThumbnails {
 
     val active: Boolean get() = ThumbnailPipeline.enabled && allowed && store != null
 
-    /** The decoded micro thumbnail if it is already in memory (main-thread safe). */
-    fun cached(memoryKey: String): Bitmap? = memory.get(memoryKey)
+    /** The largest copy already in memory: micro, else tiny (main-thread safe). */
+    fun cached(memoryKey: String): Bitmap? = memory.get(memoryKey) ?: tiny.get(memoryKey)
+
+    /** Is [copy] what a tile asking for [requestPixels] waits with, or only better than nothing? */
+    fun fits(copy: Bitmap?, requestPixels: Int): Boolean = copy != null && !copy.isRecycled &&
+        (requestPixels <= TINY_REQUEST_PIXELS || min(copy.width, copy.height) > TINY_PIXELS * 5 / 4)
+
+    /**
+     * How many more photos may be warmed for tiles asking for [requestPixels]
+     * before the first ones, or what is on screen, would be pushed out again.
+     */
+    fun warmRoom(requestPixels: Int): Int =
+        if (requestPixels <= TINY_REQUEST_PIXELS) warmRoom(TINY_MEMORY_BYTES, TINY_PIXELS)
+        else warmRoom(MICRO_MEMORY_BYTES, ThumbnailPipeline.MICRO_PIXELS)
+
+    /** The copy that suits a tile asking for [requestPixels]: tiny for the year's cells, else micro. */
+    suspend fun loadFor(media: MediaRecord, epoch: Long, requestPixels: Int, generate: Boolean = true): Bitmap? =
+        load(media, epoch, generate, small = requestPixels <= TINY_REQUEST_PIXELS)
 
     /**
      * Memory, then disk ([readDispatcher]), then made from the photo
      * ([generateDispatcher]) and stored. Null when the tier is off, the
      * revision is unknown or the photo cannot be read. Cancellable.
+     * [small]: the [tiny] copy instead of the micro one.
      */
     suspend fun load(
-        media: MediaRecord, epoch: Long, generate: Boolean = true,
-        preserveWarmHeadroom: Boolean = false
+        media: MediaRecord, epoch: Long, generate: Boolean = true, small: Boolean = false
     ): Bitmap? {
         if (!active) return null
         val memoryKey = microThumbnailMemoryKey(media, epoch) ?: return null
+        val memory = if (small) tiny else this.memory
         memory.get(memoryKey)?.let { return it }
-        if (preserveWarmHeadroom && !memory.hasWarmRoom()) return null
-        fun publish(bitmap: Bitmap): Bitmap? =
-            if (preserveWarmHeadroom) memory.putIfWarmRoom(memoryKey, bitmap)
-            else bitmap.also { memory.put(memoryKey, it) }
         val diskKey = microThumbnailDiskKey(media) ?: return null
         val currentStore = store ?: return null
         val stats = ThumbnailPipeline.stats
         try {
             val started = System.nanoTime()
-            val cached = withContext(readDispatcher) { readCached(currentStore, diskKey) }
+            val cached = withContext(readDispatcher) {
+                GridFramePath.measure(GridFramePath.MICRO_READ) { readCached(currentStore, diskKey, small) }
+            }
             if (cached != null) {
                 stats.diskHits.incrementAndGet()
                 stats.diskHitNanos.addAndGet(System.nanoTime() - started)
-                return publish(cached)
+                memory.put(memoryKey, cached)
+                return cached
             }
             if (!generate) return null
             val currentResolver = resolver ?: return null
@@ -147,7 +172,10 @@ internal object MicroThumbnails {
                 val signal = CancellationSignal()
                 val handle = coroutineContext[Job]?.invokeOnCompletion { if (it != null) signal.cancel() }
                 try {
-                    makeAndStore(currentResolver, currentStore, MicroThumbnailData(media, diskKey), signal)
+                    GridFramePath.measure(GridFramePath.MICRO_MAKE) {
+                        makeAndStore(currentResolver, currentStore, MicroThumbnailData(media, diskKey), signal)
+                            ?.let { if (small) scaleToMicro(it, TINY_PIXELS) else it }
+                    }
                 } finally {
                     handle?.dispose()
                 }
@@ -158,22 +186,36 @@ internal object MicroThumbnails {
             }
             stats.generated.incrementAndGet()
             stats.generateNanos.addAndGet(System.nanoTime() - generatedAt)
-            return publish(made)
+            memory.put(memoryKey, made)
+            return made
         } catch (e: CancellationException) {
             stats.cancels.incrementAndGet()
             throw e
         }
     }
 
-    private fun readCached(store: MicroThumbnailStore, diskKey: String): Bitmap? {
+    private fun readCached(store: MicroThumbnailStore, diskKey: String, small: Boolean): Bitmap? {
         val bytes = store.read(diskKey) ?: return null
-        val bitmap = sampleMicroDecode(MicroDecodeKind.DISK_BITMAP) { decodeMicro(bytes) }
+        val bitmap = decodeMicro(bytes, if (small) TINY_PIXELS else null)
         if (bitmap == null) store.remove(diskKey) // corrupt: make it again
         return bitmap
     }
 
     /** ~1,000 micro thumbnails of ~44 KB (RGB_565): a few screens of a fast fling. */
     private const val MICRO_MEMORY_BYTES = 48 * 1024 * 1024
+
+    /** Shortest side of a [tiny] copy: a quarter of a micro one. */
+    const val TINY_PIXELS = 32
+
+    /** Tiles asking for this much or less (cells up to 64 px: the year) take the [tiny] copy. */
+    const val TINY_REQUEST_PIXELS = 96
+
+    /** Over 4,700 tiny copies of ~3 KB: a year screen above and one below the photo under the fingers. */
+    private const val TINY_MEMORY_BYTES = 16 * 1024 * 1024
+
+    /** Three quarters of a memory, in 4:3 photos of [shortestSide] pixels (RGB_565). */
+    private fun warmRoom(memoryBytes: Int, shortestSide: Int): Int =
+        memoryBytes / 4 * 3 / (shortestSide * (shortestSide * 4 / 3) * 2)
 }
 
 /** Byte-bounded LRU of decoded micro thumbnails. */
@@ -182,36 +224,10 @@ internal class MicroThumbnailMemory(maxBytes: Int) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
     fun get(key: String): Bitmap? = lru.get(key)
-    @Synchronized fun put(key: String, bitmap: Bitmap) { lru.put(key, bitmap) }
-    @Synchronized fun clear() = lru.evictAll()
-
-    /** Read-only evidence snapshot; unlike get(), does not change LRU order. */
-    @Synchronized fun evidenceKeys(): Set<String> = lru.snapshot().keys
-
-    @Synchronized fun hasWarmRoom(): Boolean = microWarmFits(lru.size(), lru.maxSize(), 1)
-
-    @Synchronized fun warmSlots(estimatedBytes: Int): Int =
-        microWarmSlots(lru.size(), lru.maxSize(), estimatedBytes)
-
-    /** Check actual allocation under the same lock as normal writes. Warming
-     * never uses LRU eviction as admission, even with concurrent completions. */
-    @Synchronized fun putIfWarmRoom(key: String, bitmap: Bitmap): Bitmap? {
-        lru.get(key)?.let { return it }
-        if (!microWarmFits(lru.size(), lru.maxSize(), bitmap.allocationByteCount)) return null
-        lru.put(key, bitmap)
-        return bitmap
-    }
-}
-
-/** Speculative work keeps at least one quarter of the micro cache available. */
-internal fun microWarmFits(usedBytes: Int, maxBytes: Int, allocationBytes: Int): Boolean =
-    allocationBytes > 0 && usedBytes >= 0 && maxBytes > 0 &&
-        usedBytes.toLong() + allocationBytes <= maxBytes.toLong() * 3 / 4
-
-/** Estimation bounds scheduled jobs; actual allocations still decide insertion. */
-internal fun microWarmSlots(usedBytes: Int, maxBytes: Int, estimatedBytes: Int): Int {
-    if (usedBytes < 0 || maxBytes <= 0 || estimatedBytes <= 0) return 0
-    return ((maxBytes.toLong() * 3 / 4 - usedBytes).coerceAtLeast(0L) / estimatedBytes).toInt()
+    fun put(key: String, bitmap: Bitmap) { lru.put(key, bitmap) }
+    fun clear() = lru.evictAll()
+    /** Bytes held now (SPEED-TEST-4 heap peak breakdown). */
+    fun sizeBytes(): Long = lru.size().toLong()
 }
 
 /**
@@ -230,19 +246,18 @@ internal fun microThumbnailMemoryKey(media: MediaRecord, epoch: Long): String? =
 /** One micro thumbnail to make: the photo and its durable key. */
 internal data class MicroThumbnailData(val media: MediaRecord, val diskKey: String)
 
-internal enum class MicroDecodeKind { DISK_BITMAP, SOURCE_BITMAP }
-
-private inline fun <T> sampleMicroDecode(kind: MicroDecodeKind, read: () -> T): T {
-    val begin = MicroThumbnails.decodeStartProbe
-    val record = MicroThumbnails.decodeProbe
-    if (begin == null && record == null) return read()
-    val start = System.nanoTime()
-    begin?.invoke(kind, start)
-    return try { read() } finally { record?.invoke(kind, start, System.nanoTime() - start) }
+/** [shortest]: about this many pixels on the short side, which JPEG decodes to directly; null keeps all. */
+private fun decodeMicro(bytes: ByteArray, shortest: Int?): Bitmap? {
+    val options = BitmapFactory.Options()
+    if (shortest != null) {
+        options.inJustDecodeBounds = true
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        options.inSampleSize = microSampleSize(options.outWidth, options.outHeight, shortest)
+        options.inJustDecodeBounds = false
+    }
+    options.inPreferredConfig = Bitmap.Config.RGB_565
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
 }
-
-private fun decodeMicro(bytes: ByteArray): Bitmap? = BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
-    BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 })
 
 /**
  * Makes one micro thumbnail and stores it while the budget allows. Shared by
@@ -254,9 +269,7 @@ internal fun makeAndStore(
     signal: CancellationSignal? = null
 ): Bitmap? {
     val bitmap = try {
-        sampleMicroDecode(MicroDecodeKind.SOURCE_BITMAP) {
-            makeMicroThumbnail(resolver, data.media, signal)
-        }
+        makeMicroThumbnail(resolver, data.media, signal)
     } catch (e: OperationCanceledException) {
         throw CancellationException("micro thumbnail cancelled")
     } catch (e: Exception) {

@@ -33,21 +33,6 @@ internal object ThumbnailPrefetchPlan {
     const val MAX_SLOTS_PER_SIDE = 512
 
     /**
-     * Visible loads belong to their tiles, which know whether a sharp request
-     * has already started. Speculation must not also generate their micros.
-     * A handle drag disables the speculative queue, even between layout frames.
-     */
-    fun microSlots(firstVisible: Int, lastVisible: Int, slotCount: Int,
-                   neighbours: IntArray, scrubbing: Boolean = false): IntArray {
-        if (slotCount <= 0 || scrubbing) return IntArray(0)
-        val shown = firstVisible >= 0 && firstVisible < slotCount && lastVisible >= firstVisible
-        val last = min(lastVisible, slotCount - 1)
-        return neighbours.asSequence()
-            .filter { it in 0 until slotCount && !(shown && it in firstVisible..last) }
-            .distinct().toList().toIntArray()
-    }
-
-    /**
      * Rows to warm ahead for a scroll speed in rows per second (sign ignored).
      * Non-finite speeds are treated as idle rather than as "infinitely fast".
      */

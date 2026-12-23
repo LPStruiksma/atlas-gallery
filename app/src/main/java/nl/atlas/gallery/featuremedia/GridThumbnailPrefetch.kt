@@ -10,14 +10,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import coil3.SingletonImageLoader
 import coil3.memory.MemoryCache
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import nl.atlas.gallery.LocalGalleryPublicationEpoch
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.mediaPreviewRequest
+import nl.atlas.gallery.featureperf.GridFramePath
 import nl.atlas.gallery.presentationCacheKeyOrNull
 
 /**
@@ -66,9 +65,13 @@ internal fun GridThumbnailPrefetch(
         val jobs = HashMap<Long, Job>()
         coroutineScope {
             var wanted: List<Long> = emptyList()
-            // An unreadable slot is tried once per window membership, not
-            // requeued by its own completion while the same window is still shown.
-            val attempted = HashSet<Long>()
+            // PERF-FLING-3 (#2158): every wanted entry is looked at once per window.
+            // [next] is the first one not looked at yet, and [settled] holds those that
+            // are in memory or were tried. Finishing one load used to look at the whole
+            // window again (up to 12 rows, a cache key each, on the main thread), and an
+            // unreadable photo was tried again for as long as it stayed in the window.
+            var next = 0
+            val settled = HashSet<Long>()
             var lastSignature: Signature? = null
 
             /** The work to warm one slot, or null if it is already in memory. */
@@ -82,36 +85,24 @@ internal fun GridThumbnailPrefetch(
                 } else {
                     // Micro thumbnails load off the main thread into their own cache.
                     val key = microThumbnailMemoryKey(media, epoch) ?: return null
-                    if (MicroThumbnails.cached(key) != null) return null
-                    { MicroThumbnails.load(media, epoch) }
+                    if (MicroThumbnails.fits(MicroThumbnails.cached(key), pixels)) return null
+                    { MicroThumbnails.loadFor(media, epoch, pixels) }
                 }
             }
 
-            fun isVisible(slot: Int): Boolean {
-                val visible = gridState.layoutInfo.visibleItemsInfo
-                return visible.isNotEmpty() && slot in visible.first().index..visible.last().index
-            }
-
             fun pump() {
-                if (!isActive || scrubbingNow) return
-                for (packed in wanted) {
-                    val sharp = sharpOf(packed)
-                    if (jobs.size >= MAX_IN_FLIGHT) return
-                    if (jobs.containsKey(packed) || packed in attempted) continue
-                    val slot = slotOf(packed)
-                    if (isVisible(slot)) continue
-                    val work = workFor(slot, sharp) ?: continue
-                    attempted.add(packed)
-                    val job = launch(start = CoroutineStart.LAZY) {
-                        try {
-                            if (!scrubbingNow && !isVisible(slot)) work()
-                        } finally {
+                while (next < wanted.size && jobs.size < MAX_IN_FLIGHT) {
+                    val packed = wanted[next++]
+                    if (packed in settled || jobs.containsKey(packed)) continue
+                    settled += packed
+                    val work = workFor(slotOf(packed), sharpOf(packed)) ?: continue
+                    jobs[packed] = launch {
+                        try { work() } finally {
+                            // A cancelled load must not drop the newer one for the same slot.
                             if (jobs[packed] === coroutineContext[Job]) jobs.remove(packed)
-                            pump()
+                            GridFramePath.measure(GridFramePath.PREFETCH) { pump() }
                         }
                     }
-                    jobs[packed] = job
-                    job.start()
                 }
             }
 
@@ -124,53 +115,41 @@ internal fun GridThumbnailPrefetch(
                     val position = gridState.firstVisibleItemIndex +
                         columns * gridState.firstVisibleItemScrollOffset.toFloat() / rowPx
                     Window(firstCell.index, visible.last().index, info.totalItemsCount,
-                        position, gridState.isScrollInProgress, scrubbingNow)
+                        position, gridState.isScrollInProgress)
                 }
             }.collect { window ->
-                if (window == null) {
-                    wanted = emptyList()
-                    lastSignature = null
-                    attempted.clear()
-                    val noLongerWanted = jobs.values.toList()
-                    jobs.clear()
-                    noLongerWanted.forEach { it.cancel() }
-                    ThumbnailPipeline.gridScrolling = false
-                    ThumbnailPipeline.fastScroll.value = false
-                    return@collect
-                }
+                if (window == null) return@collect
                 ThumbnailPipeline.gridScrolling = window.scrolling
                 tracker.sample(window.position, System.nanoTime())
                 val direction = if (window.scrolling) tracker.direction else 0
                 val rowsPerSecond = if (window.scrolling) tracker.slotsPerSecond / columns else 0f
                 val fast = nextFastScroll(ThumbnailPipeline.fastScroll.value, rowsPerSecond, window.scrolling)
                 if (fast != ThumbnailPipeline.fastScroll.value) ThumbnailPipeline.fastScroll.value = fast
-                val scrub = window.handleScrubbing || fast
+                val scrub = scrubbingNow || fast
                 val signature = Signature(window.first, window.last, window.count, direction,
-                    ThumbnailPrefetchPlan.rowsAhead(rowsPerSecond), scrub, window.handleScrubbing)
+                    ThumbnailPrefetchPlan.rowsAhead(rowsPerSecond), scrub)
                 if (signature == lastSignature) return@collect
                 lastSignature = signature
+                GridFramePath.measure(GridFramePath.PREFETCH) {
                 // A fast-scroll handle drag jumps far each frame, so the rows
                 // next to the current screen are never shown: warming them
                 // would only take the read threads from the visible tiles.
-                // Visible tiles own their reads during the drag. Resume only
-                // off-screen speculation once the handle is released.
-                val slots = if (window.handleScrubbing) IntArray(0) else ThumbnailPrefetchPlan.slots(
+                val slots = if (scrubbingNow) IntArray(0) else ThumbnailPrefetchPlan.slots(
                     window.first, window.last, window.count, columns, direction, rowsPerSecond)
                 val sharpLimit = if (scrub) 0 else ThumbnailPrefetchPlan.IDLE_ROWS_AHEAD * columns
                 val micro = MicroThumbnails.active
-                val microSlots = if (micro) ThumbnailPrefetchPlan.microSlots(
-                    window.first, window.last, window.count, slots, scrubbing = window.handleScrubbing
-                ) else IntArray(0)
-                val next = ArrayList<Long>(microSlots.size + sharpLimit)
-                // The tile and neighbour warmer own visible-read and cached-
-                // gesture policy. This queue only prepares off-screen slots.
-                microSlots.forEach { next.add(pack(it, sharp = false)) }
-                for (rank in 0 until minOf(sharpLimit, slots.size)) next.add(pack(slots[rank], sharp = true))
-                wanted = next
-                val keep = next.toHashSet()
-                attempted.retainAll(keep)
+                val ahead = ArrayList<Long>(slots.size + sharpLimit)
+                // Micro first for the whole window (cheap), then sharp for the nearest rows.
+                if (micro) slots.forEach { ahead.add(pack(it, sharp = false)) }
+                for (rank in 0 until minOf(sharpLimit, slots.size)) ahead.add(pack(slots[rank], sharp = true))
+                wanted = ahead
+                next = 0
+                val keep = ahead.toHashSet()
                 jobs.keys.filter { it !in keep }.forEach { jobs.remove(it)?.cancel() }
+                // A slot that comes back is looked at again: its copy may be gone by then.
+                settled.retainAll(keep)
                 pump()
+                }
             }
         }
     }
@@ -178,12 +157,12 @@ internal fun GridThumbnailPrefetch(
 
 private data class Window(
     val first: Int, val last: Int, val count: Int,
-    val position: Float, val scrolling: Boolean, val handleScrubbing: Boolean
+    val position: Float, val scrolling: Boolean
 )
 
 private data class Signature(
     val first: Int, val last: Int, val count: Int, val direction: Int,
-    val rowsAhead: Int, val scrubbing: Boolean, val handleScrubbing: Boolean
+    val rowsAhead: Int, val scrubbing: Boolean
 )
 
 // Micro loads cost no main-thread time (only their completion hops back).

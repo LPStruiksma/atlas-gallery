@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="524" height="484" viewBox="0 0 524 484" font-family="Inter, Arial, sans-serif">
+<title>Ring-only filmstrip selection on dark content at actual scale</title>
+<rect width="524" height="484" fill="#15161A"/>
+<text x="12" y="18" font-size="12" font-weight="700" fill="#E6E7EC">Ring-only selection on dark content: 1 dp = 1 px (top), 4× crop (below)</text>
+<g transform="translate(12,30) scale(1)">
+<rect x="0" y="0" width="324.26" height="64.0" fill="#000000"/>
+<g transform="translate(-29.87,-660.0)">
+<rect x="170.0" y="664.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
+<rect x="167.5" y="661.5" width="49.0" height="61.0" rx="10.5" fill="none" stroke="#000" stroke-width="1.0"/>
+<rect x="169.0" y="663.0" width="46.0" height="58.0" rx="9.0" fill="none" stroke="#FFF" stroke-width="2.0"/>
+<rect x="218.0" y="664.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
+<rect x="266.0" y="664.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
+<rect x="122.0" y="664.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
+<rect x="74.0" y="664.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
+</g>
+</g>
+<g transform="translate(-476.52,114.0) scale(4)">
+<clipPath id="kdark"><rect x="122.13" y="0" width="80" height="64.0"/></clipPath><g clip-path="url(#kdark)">
+<rect x="0" y="0" width="324.26" height="64.0" fill="#000000"/>
+<g transform="translate(-29.87,-660.0)">
+<rect x="170.0" y="664.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
+<rect x="167.5" y="661.5" width="49.0" height="61.0" rx="10.5" fill="none" stroke="#000" stroke-width="1.0"/>
+<rect x="169.0" y="663.0" width="46.0" height="58.0" rx="9.0" fill="none" stroke="#FFF" stroke-width="2.0"/>
+<rect x="218.0" y="664.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
+<rect x="266.0" y="664.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
+<rect x="122.0" y="664.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
+<rect x="74.0" y="664.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
+</g>
+</g>
+</g>
+<text x="12" y="392.0" font-size="11" fill="#E6E7EC">Selected 170.0,664.0 → 214.0,720.0 (44.0×56.0): 2 dp white ring + 1 dp black keyline.</text>
+<text x="12" y="407.0" font-size="11" fill="#E6E7EC">Neighbours alternate white/black; the selected tile follows the photo tone.</text>
+<text x="12" y="422.0" font-size="11" fill="#E6E7EC">Ring or keyline vs this background: 21.00:1 (COMPUTED; white ring alone 21.00:1).</text>
+<text x="12" y="437.0" font-size="10" fill="#E6E7EC">Black neighbours vanish on black content by design: worst case.</text>
+<text x="12" y="452.0" font-size="10" fill="#E6E7EC">PROPOSED geometry from generate_target.py; not a runtime capture.</text></svg>

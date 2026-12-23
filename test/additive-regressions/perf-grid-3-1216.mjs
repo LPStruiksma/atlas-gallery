@@ -39,7 +39,7 @@ test("timeline LazyVerticalGrid separates header and media reuse pools via conte
 });
 
 test("grid tiles build Open/Select accessibility labels lazily inside semantics, not eagerly in clickable (#1216)", () => {
-  const timelineMedia = sliceBetween(timeline, "is TimelineSlot.Media -> {", "// Current authorized timeline's remembered-item scope.");
+  const timelineMedia = sliceBetween(timeline, "is TimelineSlot.Media -> nl.atlas.gallery.featureperf.GridFramePath.measureComposition(", "// Current authorized timeline's remembered-item scope.");
   const featureMedia = sliceBetween(featureGrid, "itemsIndexed(items, key = { index, _ -> gridLazySaveablePositionKey(index) })", "// End source/grant/layout keyed Compose subtree.");
   const ratioMedia = sliceBetween(ratioGrid, "for (inRow in 0 until row.mediaCount) {", "// Scoped to this authorized ratio layout.");
 
@@ -54,7 +54,7 @@ test("grid tiles build Open/Select accessibility labels lazily inside semantics,
 });
 
 test("grid tiles read media.uri at most once per tile composition (#1216)", () => {
-  const timelineMedia = sliceBetween(timeline, "is TimelineSlot.Media -> {", "// Current authorized timeline's remembered-item scope.");
+  const timelineMedia = sliceBetween(timeline, "is TimelineSlot.Media -> nl.atlas.gallery.featureperf.GridFramePath.measureComposition(", "// Current authorized timeline's remembered-item scope.");
   const featureMedia = sliceBetween(featureGrid, "itemsIndexed(items, key = { index, _ -> gridLazySaveablePositionKey(index) })", "// End source/grant/layout keyed Compose subtree.");
   const ratioMedia = sliceBetween(ratioGrid, "for (inRow in 0 until row.mediaCount) {", "// Scoped to this authorized ratio layout.");
 
@@ -97,7 +97,7 @@ test("cold grid requests and timeline fallback share one URI-derived presentatio
   assert.match(preview, /cacheKeyPrefix = cacheKeyPrefix/);
   assert.match(request, /data\(mediaUri\)/);
   assert.match(request, /cacheKeyPrefix\?\.let \{ it \+ pixels \}/);
-  assert.match(tile, /cachedGridTileBitmap\(context, cacheKeyPrefix,/);
+  assert.match(tile, /cachedSharpTileBitmap\(context, cacheKeyPrefix,/);
   assert.match(tile, /gridTileMicroMemoryKey\(cacheKeyPrefix\)/);
   assert.doesNotMatch(tile, /presentationCacheKeyPrefixOrNull\(|microThumbnailMemoryKey\(media/);
   assert.match(metadata, /listOf\(mediaUri, volumeName,/);
