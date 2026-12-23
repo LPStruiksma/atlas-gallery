@@ -950,7 +950,8 @@ internal fun HiddenPeopleScreen(
         }
         if (visiblePeople.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                if (searchText.isBlank() || !atlasBarSaysNoMatch()) Text(
+                // Without hidden people the bar has nothing to say about a word.
+                if (searchText.isBlank() || people.isEmpty() || !atlasBarSaysNoMatch()) Text(
                     if (searchText.isBlank()) "No hidden people" else "No matching people",
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
