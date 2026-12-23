@@ -1,6 +1,9 @@
 package nl.atlas.gallery.featureeditor.auto
 
 import nl.atlas.gallery.featureeditor.engine.AdjustParam
+import nl.atlas.gallery.featureeditor.render.AdjustValues
+import nl.atlas.gallery.featureeditor.render.ColourOps
+import nl.atlas.gallery.featureeditor.render.ColourScience
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -13,6 +16,26 @@ class AutoAdjustTest {
         assertTrue(dark.getValue(AdjustParam.HIGHLIGHTS) > 0.1)
         assertTrue(bright.getValue(AdjustParam.EXPOSURE) < -0.15)
         assertTrue(bright.getValue(AdjustParam.SHADOWS) < -0.1)
+    }
+
+    @Test fun renderedGradientsMoveCloserToMiddleGrey() {
+        for (range in listOf(0..100, 155..255)) {
+            val controls = AdjustValues()
+            for (op in AutoAdjust.suggest(gradient(range.first, range.last))) {
+                controls.values[op.param.ordinal] = op.value.toFloat()
+            }
+            val corrected = range.map { level ->
+                val pixel = FloatArray(3) { ColourScience.decode(level / 255f) }
+                ColourOps.apply(controls, pixel, nx = 0.5f, ny = 0.5f)
+                ColourScience.encode(pixel[0]).coerceIn(0f, 1f)
+            }.average()
+            val original = range.average() / 255.0
+            assertTrue("$original to $corrected", kotlin.math.abs(corrected - 0.5) < kotlin.math.abs(original - 0.5))
+        }
+    }
+
+    @Test fun solidMiddleGreyNeedsNoCorrection() {
+        AutoAdjust.suggest(channelStats(128, 128, 128)).forEach { assertEquals(0.0, it.value, 0.025) }
     }
 
     @Test fun neutralFullGradientNeedsAlmostNoCorrection() {

@@ -80,32 +80,50 @@ object AutoStraighten {
             }
         }
         val diagonal = hypot(width.toDouble(), height.toDouble()).roundToInt()
+        // Shift into positive bins so truncation rounds to the nearest pixel in the hot loop.
         val accumulator = IntArray(diagonal * 2 + 3)
-        val scores = DoubleArray(ANGLE_STEPS)
-        for (step in 0 until ANGLE_STEPS) {
+        fun score(degrees: Double, offset: Double = diagonal + 0.5): Double {
             accumulator.fill(0)
-            val angle = (-MAX_EVIDENCE_ANGLE + step * ANGLE_STEP) * Math.PI / 180.0
+            val angle = degrees * Math.PI / 180.0
             val nx = if (isHorizontal) -sin(angle) else cos(angle)
             val ny = if (isHorizontal) cos(angle) else sin(angle)
             for (i in 0 until sampledCount) {
-                val projection = (sampledX[i] * nx + sampledY[i] * ny).roundToInt() + diagonal
+                val projection = (sampledX[i] * nx + sampledY[i] * ny + offset).toInt()
                 accumulator[projection]++
             }
-            scores[step] = accumulator.sumOf { it.toDouble() * it }
+            return accumulator.sumOf { it.toDouble() * it }
         }
+        // Near a diagonal, tied Sobel components can put vertical edges in the horizontal family.
+        // Search past 45 degrees and fold the winning line back to its nearest axis.
+        val scores = DoubleArray(2 * MAX_EVIDENCE_ANGLE + 1) { score((it - MAX_EVIDENCE_ANGLE).toDouble()) }
         val best = scores.indices.maxByOrNull(scores::get) ?: return null
-        val runner = scores.indices.filter { abs(it - best) > 4 }.maxOfOrNull(scores::get) ?: 0.0
+        val runner = scores.indices.filter { abs(it - best) > 1 }.maxOfOrNull(scores::get) ?: 0.0
+        // Refine only the winning neighbourhood to keep the full-range vote inexpensive.
+        val coarse = (best - MAX_EVIDENCE_ANGLE).toDouble()
+        var lineAngle = coarse
+        // Average two bin origins so pixel rounding cannot favour a nearby tilted grid.
+        var peak = 0.0
+        for (step in -3..3) {
+            val candidate = coarse + step * 0.25
+            val votes = (score(candidate) + score(candidate, diagonal.toDouble())) / 2.0
+            if (votes > peak) {
+                peak = votes
+                lineAngle = candidate
+            }
+        }
         val baseline = sampledCount.toDouble() * sampledCount / accumulator.size + sampledCount
-        val concentration = ((scores[best] - baseline) / (sampledCount.toDouble() * sampledCount) * 12.0).coerceIn(0.0, 1.0)
-        val dominance = ((scores[best] - runner) / scores[best]).coerceIn(0.0, 1.0)
+        val concentration = ((peak - baseline) / (sampledCount.toDouble() * sampledCount) * 12.0).coerceIn(0.0, 1.0)
+        val dominance = ((peak - runner) / peak).coerceIn(0.0, 1.0)
         // Parallel dense lines dilute absolute concentration even when one angle has a sharp,
         // dominant peak. Reward that dominance instead of rejecting an otherwise clear tilt.
         // Diffuse random texture retains a near-zero confidence via its weak dominance.
         val confidence = (concentration * (1.0 + dominance) * (dominance * 4.0).coerceAtMost(1.0)).coerceIn(0.0, 1.0)
         if (dominance < 0.015 || confidence < 0.08) return null
-        val lineAngle = -MAX_EVIDENCE_ANGLE + best * ANGLE_STEP
-        // A clockwise source tilt needs the opposite (counter-clockwise) recipe correction.
-        val correction = (-lineAngle).coerceIn(-45.0, 45.0)
+        val correction = when {
+            lineAngle > 45.0 -> 90.0 - lineAngle
+            lineAngle < -45.0 -> -90.0 - lineAngle
+            else -> -lineAngle
+        }
         return StraightenSuggestion(correction, confidence)
     }
 
@@ -113,9 +131,7 @@ object AutoStraighten {
     internal fun voteSampleStride(edgeCount: Int): Int =
         ((edgeCount + MAX_POINTS - 1) / MAX_POINTS).coerceAtLeast(1)
 
-    private const val MAX_EVIDENCE_ANGLE = 20.0
-    private const val ANGLE_STEP = 0.25
-    private const val ANGLE_STEPS = 161
+    private const val MAX_EVIDENCE_ANGLE = 60
     private const val MAX_POINTS = 8_000
     private const val MIN_GRADIENT_SQUARED = 80 * 80
 }

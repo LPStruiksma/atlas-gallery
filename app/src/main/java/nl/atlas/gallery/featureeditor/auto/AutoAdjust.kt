@@ -55,9 +55,11 @@ object AutoAdjust {
         val blueMean = mean(stats.blueBins)
 
         val exposure = ((0.5 - mean) * 1.6).deadZone(0.015)
-        val contrast = ((0.90 - (high - low)) * 0.9).deadZone(0.02)
-        val shadows = ((0.05 - low) * 1.25).deadZone(0.025)
-        val highlights = ((0.95 - high) * 1.25).deadZone(0.025)
+        // Without tonal spread, stretching the endpoints amplifies noise in flat fields.
+        val spreadWeight = ((high - low) / 0.1).coerceIn(0.0, 1.0)
+        val contrast = ((0.90 - (high - low)) * 0.9 * spreadWeight).deadZone(0.02)
+        val shadows = ((0.05 - low) * 1.25 * spreadWeight).deadZone(0.025)
+        val highlights = ((0.95 - high) * 1.25 * spreadWeight).deadZone(0.025)
         val temperature = ((blueMean - redMean) * 1.5).deadZone(0.012)
         // Renderer tint attenuates green for positive values; a green cast needs positive correction.
         val tint = ((greenMean - (redMean + blueMean) / 2.0) * 1.5).deadZone(0.012)
