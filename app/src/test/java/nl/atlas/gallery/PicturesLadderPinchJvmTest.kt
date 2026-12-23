@@ -82,7 +82,7 @@ class PicturesLadderPinchJvmTest {
     @Test fun rowsToSquaresAndBackWithReducedMotion() = roundTrip(null)
 
     private fun roundTrip(name: String?) {
-        waitFor("the day rows, with the squares behind them planned") { stop("Medium rows, real shape") }
+        waitFor("the day rows, with the squares behind them planned") { stop("Medium rows, real shape") && planned() }
         compose.onNodeWithTag(ROWS).performScrollToIndex(20)
         frames(20)
         waitFor("the stops beside the rows") { planned() }
