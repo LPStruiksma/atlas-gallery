@@ -13,9 +13,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -26,21 +28,30 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import nl.atlas.gallery.GridSortState
 import nl.atlas.gallery.KeyboardLeavesForSelection
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.PhotosOrderLine
 import nl.atlas.gallery.ResultsSelection
 import nl.atlas.gallery.ResultsSelectionTopBar
+import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
+import nl.atlas.gallery.featuredesign.AtlasSpace
 import nl.atlas.gallery.featuregrid.gridSelection
 import nl.atlas.gallery.featureorganization.SelectionCheckCircle
 import nl.atlas.gallery.featurevisual.store.VisualMedia
@@ -61,6 +72,9 @@ import nl.atlas.gallery.selectionPillRoom
  * the [state]. [poseEnabled] is the switch; while it is on and the shown result
  * is still the semantic one, the host is re-ranking. [thumbnail] loads a
  * grant-checked preview, or null.
+ *
+ * SORT-1R (#177): with a [sort] the results have the shared order line. The host orders the
+ * [hits] (a [VisualHit] carries no name, date or size); null means that order isn't ready yet.
  */
 @Composable
 fun VisualSearchResultsScreen(
@@ -80,6 +94,9 @@ fun VisualSearchResultsScreen(
     searchSuggestionsTool: (@Composable () -> Unit)? = null,
     onSearchClosed: () -> Unit = {},
     facetsActive: Boolean = false,
+    sort: GridSortState? = null,
+    hits: List<VisualHit>? = (state as? VisualSearchUiState.Results)?.result?.hits,
+    gridState: LazyGridState = rememberLazyGridState(),
     /** SELECT-2 (#1187): the app's selection on these results; null turns selecting off. */
     selection: ResultsSelection? = null,
     /** The gallery's own row of a hit, which is what a selection holds. */
@@ -103,6 +120,7 @@ fun VisualSearchResultsScreen(
                         if (next == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                     },
                     onClosed = onSearchClosed,
+                    chipsActive = facetsActive,
                     suggestionsTool = searchSuggestionsTool)
             }
         }
@@ -124,11 +142,10 @@ fun VisualSearchResultsScreen(
                     CircularProgressIndicator(Modifier.testTag("atlas-visual-scoped-searching"))
                 } else {
                     // The route has already filtered this authorized, ranked hit set.
-                    val result = if (searchQuery.isBlank() && !facetsActive) state.result
-                        else state.result.copy(hits = state.result.hits.filter {
-                            it.media in visibleMedia.orEmpty()
-                        })
-                    Results(result, poseEnabled, onPoseToggle, onOpen, thumbnail, selection, recordOf)
+                    val shown = if (searchQuery.isBlank() && !facetsActive) hits
+                        else hits?.filter { it.media in visibleMedia.orEmpty() }
+                    Results(state.result, shown, sort, gridState, poseEnabled, onPoseToggle, onOpen, thumbnail,
+                        selection, recordOf)
                 }
             }
         }
@@ -143,6 +160,9 @@ private fun Message(tag: String, text: String) {
 @Composable
 private fun Results(
     result: VisualQueryResult,
+    hits: List<VisualHit>?,
+    sort: GridSortState?,
+    gridState: LazyGridState,
     poseEnabled: Boolean,
     onPoseToggle: (Boolean) -> Unit,
     onOpen: (VisualMedia) -> Unit,
@@ -150,13 +170,19 @@ private fun Results(
     selection: ResultsSelection?,
     recordOf: (VisualMedia) -> MediaRecord?
 ) {
-    Row(Modifier.fillMaxWidth().restsWhileSelecting(selection?.selecting == true, "Emphasise pose"),
+    val selecting = selection?.selecting == true
+    // The line brings its own page margin; this page already has one.
+    if (sort != null && hits?.isEmpty() != true) PhotosOrderLine(sort,
+        Modifier.offset(x = -AtlasSpace.Gutter).restsWhileSelecting(selecting, "Order"))
+    // Pose emphasis re-ranks by likeness, so it has nothing to do in another order.
+    val ranked = sort?.mediaSort == null
+    if (ranked) Row(Modifier.fillMaxWidth().restsWhileSelecting(selecting, "Emphasise pose"),
         verticalAlignment = Alignment.CenterVertically) {
         Text("Emphasise pose", Modifier.weight(1f))
         Switch(checked = poseEnabled, onCheckedChange = onPoseToggle,
             modifier = Modifier.testTag("atlas-visual-search-pose-toggle"))
     }
-    if (poseEnabled) when (result.pose) {
+    if (ranked && poseEnabled) when (result.pose) {
         VisualPoseState.OFF -> Text("Matching body poses…",
             Modifier.testTag("atlas-visual-search-pose-running"))
         VisualPoseState.NO_BODY -> Text("No body found in this photo, so the order is unchanged.",
@@ -172,27 +198,35 @@ private fun Results(
             style = MaterialTheme.typography.bodySmall)
     }
     Spacer(Modifier.height(8.dp))
-    if (result.hits.isEmpty()) {
+    if (hits == null) {
+        AtlasGalleryLoading("Sorting your results…", bottomInset = 0.dp)
+        return
+    }
+    if (hits.isEmpty()) {
         Message("atlas-visual-search-empty", "No similar photos found.")
         return
     }
-    val gridState = rememberLazyGridState()
+    // With large text the tiles grow too, so "Very similar" stays on one line and
+    // leaves the photo visible (three columns become two at 200%).
+    val tileMin = 104.dp * LocalDensity.current.fontScale.coerceIn(1f, MAX_TILE_TEXT_SCALE)
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(104.dp),
+        columns = GridCells.Adaptive(tileMin),
         state = gridState,
         modifier = Modifier.fillMaxSize()
             .gridSelection(gridState, selection?.uris, selection?.let { it::select }) { slot ->
-                result.hits.getOrNull(slot)?.let { recordOf(it.media)?.uri }
+                hits.getOrNull(slot)?.let { recordOf(it.media)?.uri }
             }.testTag("atlas-visual-search-grid"),
         contentPadding = PaddingValues(bottom = selectionPillRoom(selection)),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        itemsIndexed(result.hits, key = { _, hit -> hit.media.key + "#" + (hit.media.frameMs ?: -1L) }) { index, hit ->
+        itemsIndexed(hits, key = { _, hit -> hit.media.key + "#" + (hit.media.frameMs ?: -1L) }) { index, hit ->
             HitTile(index, hit, onOpen, thumbnail, selection, recordOf(hit.media))
         }
     }
 }
+
+private const val MAX_TILE_TEXT_SCALE = 1.5f
 
 @Composable
 private fun HitTile(
@@ -220,26 +254,34 @@ private fun HitTile(
         }
         if (selection?.selecting == true) SelectionCheckCircle(record?.uri in selection.uris.orEmpty(),
             Modifier.align(Alignment.TopStart).padding(5.dp))
-        // VS-V2: a video hit shows its best moment's time; opening passes
-        // hit.media (with frame_ms) so the viewer can seek there (VS-S2b).
-        if (moment != null) {
-            val more = if (hit.secondary.isEmpty()) "" else " · +${hit.secondary.size}"
-            Text("▶ $moment$more",
-                Modifier.align(Alignment.TopEnd).padding(4.dp)
-                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.7f),
-                        RoundedCornerShape(4.dp))
+        // The labels lie on the photo, so they grow to 150% at most, like the ones in Trash.
+        val density = LocalDensity.current
+        CompositionLocalProvider(LocalDensity provides
+            Density(density.density, density.fontScale.coerceAtMost(MAX_TILE_TEXT_SCALE))) {
+            // VS-V2: a video hit shows its best moment's time; opening passes
+            // hit.media (with frame_ms) so the viewer can seek there (VS-S2b).
+            if (moment != null) {
+                val more = if (hit.secondary.isEmpty()) "" else " · +${hit.secondary.size}"
+                Text("▶ $moment$more",
+                    Modifier.align(Alignment.TopEnd).padding(4.dp)
+                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.7f),
+                            RoundedCornerShape(4.dp))
+                        .padding(horizontal = 4.dp)
+                        .testTag("atlas-visual-hit-$index-video"),
+                    // White in both themes: the backing is dark in both.
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall)
+            }
+            Text(label,
+                Modifier.align(Alignment.BottomStart).padding(4.dp)
+                    .background(bandColor(hit.band), RoundedCornerShape(4.dp))
                     .padding(horizontal = 4.dp)
-                    .testTag("atlas-visual-hit-$index-video"),
-                color = MaterialTheme.colorScheme.inverseOnSurface,
+                    .testTag("atlas-visual-hit-$index-${hit.band.name.lowercase()}"),
+                color = MaterialTheme.colorScheme.onPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.labelSmall)
         }
-        Text(label,
-            Modifier.align(Alignment.BottomStart).padding(4.dp)
-                .background(bandColor(hit.band), RoundedCornerShape(4.dp))
-                .padding(horizontal = 4.dp)
-                .testTag("atlas-visual-hit-$index-${hit.band.name.lowercase()}"),
-            color = MaterialTheme.colorScheme.onPrimary,
-            style = MaterialTheme.typography.labelSmall)
     }
 }
 

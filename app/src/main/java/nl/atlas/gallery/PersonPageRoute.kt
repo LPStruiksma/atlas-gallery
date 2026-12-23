@@ -15,7 +15,9 @@ import nl.atlas.gallery.featureorganization.SelectionResultMessages
 import nl.atlas.gallery.featureorganization.SelectionResultSnackbarHost
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -68,10 +70,10 @@ import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.ScopedMediaSearchSnapshot
+import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featuresearch.currentScopedMediaSearchOrNull
 import nl.atlas.gallery.featuresearch.scopedMediaMatches
 import nl.atlas.gallery.featuresearch.ScopedFacetPanel
-import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featurecollections.LivingRulePerson
 import nl.atlas.gallery.featuresearch.describedSearch
 import nl.atlas.gallery.featuresearch.hasScopedChips
@@ -519,10 +521,11 @@ internal fun NativePersonAlbumRoute(
     // only then, so the search waits instead of saying that Visual search is off.
     val peopleFollows = remember(host, version, galleryGrant) { host.publishedAvatarEpoch(galleryGrant) != null }
     val scenes = rememberPageScenes(search, media?.items, orderedWords, facetPeople, galleryGrant.orEmpty(),
-        nativePersonUris = emptyMap(), sceneSearch = sceneSearch,
-        order = PageOrder(personSort, sortSeed), waiting = !peopleFollows)
+        nativePersonUris = emptyMap(), sceneSearch = sceneSearch, waiting = !peopleFollows,
+        toTop = { gridState.requestScrollToItem(0) })
     val sceneState = scenes?.state ?: SceneSearchState.Idle
-    val orderedMedia = scenes?.items ?: orderedWords
+    val awaitsScenes = scenes?.awaited == true
+    val orderedMedia = if (awaitsScenes) null else scenes?.items ?: orderedWords
     // Once the page has shown its sorted photos, new words or a cleared search only
     // empty the grid while the worker sorts again: the header, and the search bar
     // open in it, stay.
@@ -638,10 +641,6 @@ internal fun NativePersonAlbumRoute(
                 SelectionResultDuration.LONG)
         } else ViewModelProvider(pages)[GalleryViewModel::class.java].editNav { it.copy(settingsOpen = true) }
     }
-    val chooseSort = { chosen: MediaSort ->
-        personSort = chosen
-        sortPrefs.writeMediaSort(sortPrefix, chosen)
-    }
     val asked = question
     val samePersonCard: (@Composable () -> Unit)? =
         if (asked == null) null
@@ -671,7 +670,7 @@ internal fun NativePersonAlbumRoute(
             name = facts?.name ?: (request.target as? PersonPageTarget.Named)?.let { request.name },
             // Keep the timeline/header composition stable while the worker
             // narrows this person's already-authorized list.
-            items = if (media == null || personSort != MediaSort.default && !laidOut) orderedMedia
+            items = if (media == null || !laidOut && (awaitsScenes || personSort != MediaSort.default)) orderedMedia
                 else orderedMedia.orEmpty(),
             hidden = facts?.hidden == true,
             mayHide = request.target is PersonPageTarget.Named
@@ -680,14 +679,15 @@ internal fun NativePersonAlbumRoute(
         catalogueEpoch = gridEpoch,
         searching = media != null && orderedMedia == null,
         narrowed = searchText.isNotBlank() || facetsActive,
+        place = listOf(request.opening, search, searchText, searchFacets, personSort, sortSeed, scenes?.sorting),
         scene = if (scenes == null || sceneState == SceneSearchState.Idle) null else PersonPageScene(
             panel = { scenes.Panel(host, galleryGrant, catalogueEpoch, openLibraryStatus) },
-            ranked = scenes.ranked,
+            ranked = scenes.sortOf(personSort) == null,
+            order = scenes.order,
             marked = scenes.marked,
             onMark = { scenes.mark(it) },
             noResultsFor = scenes.nothingFor.takeIf { orderedMedia?.isEmpty() == true }
         ),
-        orderLine = { PageOrderLine(search, scenes, personSort, chooseSort, { sortSeed++ }) },
         opening = request.opening,
         portrait = { portrait(
             personPagePortraitFace(faces, chosenCover, displayCover, summaryCover)) },
@@ -697,8 +697,11 @@ internal fun NativePersonAlbumRoute(
             orderedMedia?.takeIf { shown -> shown.any { it.uri == record.uri } }
                 ?.let { onOpen(it, record) }
         },
-        sort = personSort,
-        onSort = chooseSort,
+        sort = scenes?.sortOf(personSort) ?: personSort,
+        onSort = { chosen ->
+            personSort = chosen
+            sortPrefs.writeMediaSort(sortPrefix, chosen)
+        },
         onShuffle = { sortSeed++ },
         // VIEW-R1: restore only against the projection of the current publication.
         returnTarget = returnTarget?.takeIf {
@@ -778,7 +781,7 @@ internal fun NativePersonAlbumRoute(
             AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                 historyScope = SearchHistoryScope.PERSON,
                 // After the Search key the page itself says what the scene search found.
-                barNoMatchText = if (visibleMedia?.isEmpty() == true && sceneState == SceneSearchState.Idle)
+                barNoMatchText = if (visibleMedia?.isEmpty() == true && sceneState == SceneSearchState.Idle && !awaitsScenes)
                     "No pictures match ${describedSearch(searchText)}" else null,
                 kept = search,
                 onScopeChange = { next ->
@@ -943,7 +946,10 @@ internal fun HiddenPeopleRoute(
     onBack: () -> Unit,
     onOpen: (NativePersonAlbumRequest) -> Unit,
     onSearchWholeLibrary: (() -> Unit)? = null,
-    onOpenNeedsSplitting: (() -> Unit)? = null
+    onOpenNeedsSplitting: (() -> Unit)? = null,
+    /** #1646: the scroll place and the search, kept by the host while a person page covers this list. */
+    listState: LazyListState = rememberLazyListState(),
+    search: ScopedSearchState? = null
 ) {
     val version by host.changes.collectAsState()
     val state = rememberReviewState(host, version, people)
@@ -963,6 +969,8 @@ internal fun HiddenPeopleRoute(
     }
     HiddenPeopleScreen(
         people = hidden,
+        listState = listState,
+        search = search,
         portrait = { album ->
             PersonFaceImage(host, authorized?.permissionEpoch,
                 hiddenPortraitFace(album.observations, hiddenCovers[album.person]))

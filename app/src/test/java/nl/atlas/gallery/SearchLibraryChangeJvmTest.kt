@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -364,6 +365,31 @@ class SearchLibraryChangeJvmTest {
         followsTheLibrary(HIT) { viewModel().rotation.results!!.similar.revalidate() }
     }
 
+    /** The same with another order than their own (#177): it stays, and every photo has its place in it. */
+    @Test fun sortedFaceResultsFollowTheLibrary() {
+        searchByFace()
+        largestFirst(FACE)
+        followsTheLibrary(FACE) { viewModel().rotation.results!!.face.revalidate() }
+    }
+
+    @Test fun sortedSimilarResultsFollowTheLibrary() {
+        findSimilar()
+        largestFirst(HIT)
+        followsTheLibrary(HIT) { viewModel().rotation.results!!.similar.revalidate() }
+    }
+
+    /** The invented photos grow with their number. */
+    private fun largestFirst(tile: String) {
+        val found = shownBy(tile)
+        assertTrue("another order than their own", found != found.sortedDescending())
+        app.tap("atlas-photos-sort")
+        app.tap("atlas-media-sort-size")
+        order = "Sort: Size, largest first"
+        app.waitFor(order) { app.exists(hasContentDescription(order)) && shownBy(tile) == found.sortedDescending() }
+    }
+
+    private var order = "Sort: Relevance"
+
     /** Open results through the user's own actions and somebody else's, until the photo access changes. */
     private fun followsTheLibrary(tile: String, holds: () -> Boolean) {
         // Best first; which of two equally good ones is first is the search's own business.
@@ -378,6 +404,7 @@ class SearchLibraryChangeJvmTest {
             app.waitFor("$what: ${left.size} results") { check(); app.tiles(tile).size == left.size }
             repeat(20) { app.frames(1); check() }
             assertEquals(what, left, shownBy(tile))
+            assertTrue("$what: $order", app.exists(hasContentDescription(order)))
         }
         app.hold(app.node("${tile}1"))
         app.awaitSelection("1 selected")
@@ -406,6 +433,8 @@ class SearchLibraryChangeJvmTest {
         app.waitFor("no selection") { app.selectionTitle() == null }
         app.node("${tile}0").performClick()
         app.waitFor("a result opens") { app.exists("atlas-viewer") }
+        assertEquals("in the order they stood", found - found[2] - found[0],
+            viewModel().rotation.viewer?.items?.map { it.id })
         app.back()
         app.waitFor("the results") { shownBy(tile) == found - found[2] - found[0] }
         app.recreate()
@@ -416,14 +445,23 @@ class SearchLibraryChangeJvmTest {
         assertEquals("no result of the old access", emptyMap<Int, Boolean>(), app.tiles(tile))
     }
 
-    /** The ids of the photos behind the tiles of a result page, in their order. */
+    /**
+     * The ids of the photos behind the tiles of a result page, in their order. A face tile says the name
+     * of its photo; a similar one does not, so its place comes from the session and the chosen [order].
+     */
     private fun shownBy(tile: String): List<Long> {
         val results = viewModel().rotation.results!!
-        val records = if (tile == FACE)
-            (results.face.state.value as FaceSearchState.Results).records
-        else (results.similar.state.value as FindSimilarState.Results).records
         val tiles = app.tiles(tile).keys
-        return records.map { it.id }.takeIf { it.indices.toSet() == tiles }.orEmpty()
+        val found = if (tile == FACE) {
+            val byName = (results.face.state.value as FaceSearchState.Results).records.associate { it.name to it.id }
+            tiles.sorted().map { index ->
+                val said = app.node("$tile$index").fetchSemanticsNode()
+                    .config[SemanticsProperties.ContentDescription].first()
+                byName.entries.singleOrNull { said.endsWith(": " + it.key) }?.value ?: return emptyList()
+            }.takeIf { it.size == byName.size }.orEmpty()
+        } else (results.similar.state.value as FindSimilarState.Results).records.map { it.id }
+            .let { if (order == "Sort: Relevance") it else it.sortedDescending() }
+        return found.takeIf { it.indices.toSet() == tiles }.orEmpty()
     }
 
     private fun openSearchTab() {

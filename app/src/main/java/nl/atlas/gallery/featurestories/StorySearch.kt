@@ -11,9 +11,6 @@ import nl.atlas.gallery.CatalogSourceKey
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.PageScenes
 import nl.atlas.gallery.PeopleDiscoveryHost
-import nl.atlas.gallery.featuredesign.AtlasOrderDirection
-import nl.atlas.gallery.featuredesign.AtlasOrderKey
-import nl.atlas.gallery.featuredesign.AtlasOrderLine
 import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featuresearch.scene.SceneSearchHost
 import nl.atlas.gallery.featuresearch.scene.SceneTile
@@ -78,19 +75,9 @@ internal fun rememberStoryScenes(
             storyPhotos(deck, library) { worker.ensureActive() }
         }
     }
-    return rememberPageScenes(search, photos, NO_PHOTOS, emptyList(), galleryGrant, emptyMap(), sceneSearch)
+    return rememberPageScenes(search, photos, NO_PHOTOS, emptyList(), galleryGrant, emptyMap(), sceneSearch,
+        sorts = storySearchSort)
 }
 
 /** Stories are found by their names; no photo of theirs is a word match by itself. */
 private val NO_PHOTOS = emptyList<MediaRecord>()
-
-private val storyOrders = listOf(
-    AtlasOrderKey("best_match", "Best matches", AtlasOrderDirection.FIXED, "atlas-stories-sort-best_match"),
-    AtlasOrderKey("stories", "Stories order", AtlasOrderDirection.FIXED, "atlas-stories-sort-stories"))
-
-/** The one choice of order Stories has: while scenes are among them. */
-@Composable
-internal fun StoriesOrderLine(search: ScopedSearchState) = AtlasOrderLine(
-    keys = storyOrders, selectedId = storyOrders[if (search.bestFirst) 0 else 1].id, descending = true,
-    onSelectKey = { search.bestFirst = it == storyOrders[0].id }, onDirection = {},
-    keyTag = "atlas-stories-sort", menuTag = "atlas-stories-sort-menu")

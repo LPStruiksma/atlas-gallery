@@ -243,7 +243,10 @@ fun AtlasSearch(
      * the header or in the bar above the slab, wherever it was open.
      */
     kept: ScopedSearchState? = null,
-    /** Chips narrow the page, also without words: its field and its "no matches" stay in sight. */
+    /**
+     * Chips narrow the page, also without words: its field and its "no matches" stay in sight,
+     * and a folded search says on its icon that a filter is on (#177).
+     */
     chipsActive: Boolean = kept?.facets?.hasScopedChips() == true,
     /** #1920: the fixed chip naming the page the search stays in; null shows none. */
     scopeChip: AtlasSearchScopeChip? = null,
@@ -543,14 +546,15 @@ fun AtlasSearch(
                 modifier = Modifier.testTag("atlas-search-expand")
             ) { Icon(Icons.Filled.Search, "Search") }
         } else {
-            val active = query.isNotBlank()
+            val active = query.isNotBlank() || chipsActive
             IconButton(
                 onClick = expand,
                 modifier = Modifier.testTag("atlas-search-expand")
             ) {
                 Icon(
                     Icons.Filled.Search,
-                    if (active) "Search this screen, showing results for $query" else "Search this screen",
+                    "Search this screen" + (if (active) ", showing ${if (chipsActive) "filtered " else ""}results" else "") +
+                        if (query.isNotBlank()) " for $query" else "",
                     tint = if (active) MaterialTheme.colorScheme.primary else LocalContentColor.current
                 )
             }

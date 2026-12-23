@@ -116,11 +116,12 @@ internal class PageSearch(
     private val words: List<MediaRecord>?,
     private val scenes: PageScenes?
 ) {
-    /** What the page shows. The words' own matches stay until the scenes are there. */
-    val shown: List<MediaRecord> = if (!active) base else scenes?.items ?: words.orEmpty()
+    /** Words or chips changed and their photos are not known yet, or the page came back and waits for its scenes. */
+    val pending: Boolean = active && (words == null || scenes?.awaited == true)
 
-    /** Words or chips changed and their photos are not known yet. */
-    val pending: Boolean get() = active && words == null
+    /** What the page shows. The words' own matches stay until the scenes are there. */
+    val shown: List<MediaRecord> = if (!active) base else if (pending) emptyList()
+        else scenes?.items ?: words.orEmpty()
 
     /** The Search key took these words: the scene line or card tells how it goes. */
     private val asked: Boolean get() = active && scenes?.answers == true
@@ -135,19 +136,29 @@ internal class PageSearch(
     /** An empty grid is no answer yet: photos are looked for, or the card above says what is needed first. */
     val searching: Boolean get() = pending || asked && shown.isEmpty() && emptyTitle == null
 
-    /** Best first: no date order. */
-    val ranked: Boolean get() = active && scenes?.ranked == true
+    /** What [shown] is sorted by: [page]'s own sort, or with scenes among the photos theirs. Null: Relevance, no date order. */
+    fun sortOf(page: MediaSort): MediaSort? = if (active && scenes != null) scenes.sortOf(page) else page
 
-    /** Scenes are among the photos, so the order line offers "Best matches". */
-    val reorders: Boolean get() = active && scenes?.added == true
+    /** The order of the scenes among the photos, in place of the page's; null without them. */
+    val order: GridSortState? get() = if (active) scenes?.order else null
 
     /** "Not right?": the marked photos, or null while a tap opens them. */
     val marked: Set<String>? get() = if (active) scenes?.marked else null
     fun mark(record: MediaRecord): Boolean = active && scenes?.mark(record) == true
 
-    /** Where the videos of [opened] start, when that is the list this page shows. */
-    fun startPositions(opened: List<MediaRecord>): Map<String, Long> =
-        if (active && opened === shown) scenes?.startPositions.orEmpty() else emptyMap()
+    /**
+     * What a grid keeps its photos on screen for, in a changed library (GridPlaces, #2241): Pictures' access
+     * and order. A search on any page (#2266), or a [visit] to Favourites (#1189), has its own place: one
+     * visit has its own [search], and other words, chips or order are another place. An [album] has none.
+     */
+    fun placeIn(grants: GalleryMediaGrant, sort: MediaSort, seed: Long, album: Boolean, visit: Boolean): Any? = when {
+        active || visit -> listOf(grants, sort, seed, search, search.query, search.facets, scenes?.sorting)
+        album -> null
+        else -> Triple(grants, sort, seed)
+    }
+
+    /** Where the videos of [shown] start: their best matching moment; null when no scene was looked for. */
+    val startPositions: Map<String, Long>? get() = if (active) scenes?.startPositions?.takeIf { it.isNotEmpty() } else null
 
     /** The bar's sentence for words or chips that found nothing. After the Search key the page answers. */
     @Composable
@@ -155,9 +166,12 @@ internal class PageSearch(
         if (active && !pending && !asked && shown.isEmpty()) "No pictures match ${search.described}" else null,
         pending = pending, page = search)
 
+    /** The order line: the scenes' own while they are among the photos, else the [page]'s. */
     @Composable
-    fun OrderLine(sort: MediaSort, onSort: (MediaSort) -> Unit, onShuffle: () -> Unit) =
-        PageOrderLine(search, scenes.takeIf { active }, sort, onSort, onShuffle)
+    fun OrderLine(page: @Composable () -> Unit) {
+        val own = order
+        if (own != null) PhotosOrderLine(own) else page()
+    }
 
     /** The page's [header] with the scene line or card under it; [shown] is false while another screen has it. */
     @Composable
@@ -181,14 +195,16 @@ internal fun rememberPageSearch(
     named: ScopedNamedPeople,
     roster: Any?,
     host: PeopleDiscoveryHost,
-    sceneSearch: @Composable () -> SceneSearchHost = { rememberPersonSceneSearch(host, galleryGrant) }
+    sceneSearch: @Composable () -> SceneSearchHost = { rememberPersonSceneSearch(host, galleryGrant) },
+    /** Another order is drawn: the page's grids go to their top. */
+    toTop: () -> Unit
 ): PageSearch {
     val nativeUris = rememberNamedPersonPhotos(named,
         if (active) search.facets.nativePersonKeys else emptySet(), roster)
     val words = rememberOverviewMatches(search, active, base, library, people, epoch, galleryGrant,
         named, roster, nativeUris)
     val scenes = if (!active || galleryGrant == null) null else rememberPageScenes(search, base, words, people,
-        epoch.toString(), nativeUris, sceneSearch)
+        epoch.toString(), nativeUris, sceneSearch, toTop = toTop)
     return PageSearch(search, active, base, words, scenes)
 }
 

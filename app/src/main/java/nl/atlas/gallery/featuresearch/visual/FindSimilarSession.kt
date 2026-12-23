@@ -1,5 +1,7 @@
 package nl.atlas.gallery.featuresearch.visual
 
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import java.util.UUID
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineDispatcher
@@ -8,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featuresearch.ResultsFilter
 import nl.atlas.gallery.featuresearch.SCOPE_RESTARTS
 import nl.atlas.gallery.featuresearch.awaitLiveScope
 import nl.atlas.gallery.featuresearch.sameContentAs
@@ -132,7 +135,7 @@ sealed interface FindSimilarState {
 
         private fun VisualQueryResult.only(media: Set<VisualMedia>) = copy(hits = hits.filter { it.media in media })
 
-        /** The viewer's list: exactly the shown tiles, in shown order. */
+        /** The viewer's list while the results stand as they were ranked: exactly the shown tiles. */
         val records: List<MediaRecord> = hits.map { it.record }
 
         /** Where each video hit starts playing: its best matching moment. */
@@ -141,6 +144,11 @@ sealed interface FindSimilarState {
 
         fun hitFor(media: VisualMedia): SimilarHit? =
             hits.firstOrNull { it.hit.media == media }
+
+        private val uris: Set<String> = records.mapTo(HashSet()) { it.uri }
+
+        /** Whether [items] are all results, as in a sorted or narrowed viewer list. One lookup per item. */
+        fun holds(items: List<MediaRecord>) = items.isNotEmpty() && items.all { it.uri in uris }
     }
 
     /** The stateless VisualSearchResultsScreen's state, or null for a typed problem. */
@@ -181,8 +189,32 @@ class FindSimilarSession(
     private val mutableState = MutableStateFlow<FindSimilarState>(FindSimilarState.Idle)
     val state: StateFlow<FindSimilarState> get() = mutableState
 
+    /** Scroll place of the results grid, kept while a photo covers it (as for face results, #1884). */
+    var resultsGrid = LazyGridState()
+        private set
+
+    /** What narrows these results; it goes with them. */
+    var filter = ResultsFilter()
+        private set
+
+    /** A new Activity draws the results: the same place, without the old Activity's layout objects. */
+    fun rehostResultsGrid() {
+        resultsGrid = LazyGridState(resultsGrid.firstVisibleItemIndex, resultsGrid.firstVisibleItemScrollOffset)
+    }
+
+    /**
+     * The search these results belong to (SORT-1R #177): another reference is another search, and
+     * its results open on Relevance. The pose switch re-ranks the same search. Unique across
+     * processes, because the chosen order is kept on disk.
+     */
+    var searchId = UUID.randomUUID().toString()
+        private set
+
     suspend fun search(reference: FindSimilarReference, limit: Int = VisualQuery.DEFAULT_LIMIT) {
         val request = generation.incrementAndGet()
+        resultsGrid = LazyGridState()
+        filter = ResultsFilter()
+        searchId = UUID.randomUUID().toString()
         mutableState.value = FindSimilarState.Searching
         val outcome = guarded(request) { inAnyScope(reference, limit) }
         if (generation.get() != request) return
@@ -258,6 +290,8 @@ class FindSimilarSession(
     /** Closed route or revoke: forget results and free the models; a late search cannot publish. */
     fun clear() {
         generation.incrementAndGet()
+        resultsGrid = LazyGridState()
+        filter = ResultsFilter()
         mutableState.value = FindSimilarState.Idle
         try { port.release() } catch (_: RuntimeException) { }
     }

@@ -17,7 +17,13 @@ const scene = read('featuresearch/scene/SceneSearchSession.kt');
 test('KEEP-2 the Search tab is scoped to the photo access, not to one library', () => {
   assert.match(main, /rememberSearchTabSession\(vm\.rotation, selectionGrantBits\.takeIf \{ access \}, peopleGeneration\)/);
   assert.doesNotMatch(main, /GrantScopedSearchSession\(/, 'a session in AtlasApp would be cleared by its own rules');
-  assert.match(main, /rememberSearchTabResults\(searchActive, searchFacets to searchTab\.access, sorted,/);
+  assert.match(main, /rememberSearchTabResults\(searchActive, searchFacets to searchTab\.access,/);
+  assert.match(main, /\.orderSearch\([\s\S]{0,200}?library = sorted\)/, 'scenes are the rows of the library as it is now');
+});
+
+test('KEEP-2 a search on a page keeps its place too', () => {
+  assert.match(main, /val keepPlaceFor = pageSearch\.placeIn\(grants, sort,/);
+  assert.match(read('OverviewSearchHost.kt'), /active \|\| visit -> listOf\(grants, sort, seed, search,/);
 });
 
 test('KEEP-2 results end with their photo access and with nothing else', () => {

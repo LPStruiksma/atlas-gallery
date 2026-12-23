@@ -2,6 +2,7 @@ package nl.atlas.gallery.featuresearch.scene
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -62,10 +63,10 @@ fun SceneSearchPanel(
     indexProgress: Pair<Int, Int>? = null,
     /** "Not now" was tapped for this Search visit: no setup card, lexical only. */
     setupDeclined: Boolean = false,
+    /** The results stand in the order the search ranked them in, not in another one the user chose (#177). */
+    ranked: Boolean = true,
     /** Null: the arc climbs on its own. A still frame (JVM renders) passes a fixed point. */
     searchingProgress: Float? = null,
-    /** FIND-1 (#180): false when the page shows the scenes in its own order. */
-    bestFirst: Boolean = true,
     /** The results line for this many scenes, on a page that does not show photos. */
     found: ((Int) -> String)? = null
 ) {
@@ -130,7 +131,7 @@ fun SceneSearchPanel(
                 if (state.tiles.isEmpty()) "No scenes match \u201c${state.query}\u201d"
                 else found?.invoke(state.tiles.size)
                     ?: ("${count(state.tiles.size)} scene ${if (state.tiles.size == 1) "match" else "matches"}" +
-                        if (bestFirst) ", best first" else ""),
+                        if (ranked) ", best first" else ""),
                 // Wraps at 200 % font rather than cutting the count off (preflight review).
                 Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.bodyMedium,
@@ -199,14 +200,14 @@ private fun SceneCard(
                     modifier = Modifier.fillMaxWidth())
             }
             if (primary != null || secondary != null) {
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically) {
+                // With large text the two do not fit side by side: then under each other, never cut mid-word.
+                FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    itemVerticalAlignment = Alignment.CenterVertically) {
                     secondary?.let { (label, onClick) ->
                         TextButton(onClick, Modifier.heightIn(min = AtlasSpace.MinimumTarget)) { Text(label) }
                     }
                     primary?.let { (label, onClick) ->
-                        Spacer(Modifier.width(8.dp))
                         Button(onClick, Modifier.heightIn(min = AtlasSpace.MinimumTarget)) { Text(label) }
                     }
                 }

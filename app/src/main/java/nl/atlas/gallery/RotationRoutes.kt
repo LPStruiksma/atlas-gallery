@@ -1,9 +1,12 @@
 package nl.atlas.gallery
 
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.runtime.setValue
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.GrantScopedSearchSession
@@ -29,7 +32,9 @@ internal class RotationRoutes {
         val focusedUri: String,
         val hidden: Boolean,
         val grants: GalleryMediaGrant,
-        val epoch: Long
+        val epoch: Long,
+        /** Where each video of a Find similar list starts: its best moment. Null for any other list. */
+        val startPositions: Map<String, Long>? = null
     )
 
     /** One overview page's search (words, scope, chips), valid only for its route string and photo access. */
@@ -41,6 +46,9 @@ internal class RotationRoutes {
     ) : ScopedSearchState(query, scope)
 
     var viewer: ViewerRoute? = null
+
+    /** Hidden's grid while Hidden is open, its viewer included; null from the moment it closes. */
+    var hiddenGrid: LazyStaggeredGridState? = null
 
     /** #1920: the searches of the pages on the back stack, by the depth each was opened at. */
     private var searches: List<Pair<Int, SearchRoute>> = emptyList()
@@ -90,6 +98,9 @@ internal class RotationRoutes {
 
     /** BRAND-L7 (#660): the search bar was open above the slab, so the kept text stays visible. */
     var bottomSearchOpen = false
+
+    /** #177: the search or person each grid last stood at the top for ([TopOfEachPlace]). */
+    val gridPlaces = HashMap<String, Any>()
 
     /**
      * Activity-only Details overlays are children of one exact viewer route.
@@ -354,3 +365,19 @@ private const val MAX_PERSON_SEARCHES = 8
 @Composable
 internal fun RotationRoutes.rememberPersonSearch(opening: Long, grants: GalleryMediaGrant): ScopedSearchState =
     remember(this, opening, grants) { personSearch(opening, grants) }
+
+/**
+ * The scroll place of Hidden (#177). It outlives the viewer and a rotation in memory only, and is
+ * dropped once Hidden closes: the grid's layout holds the addresses of the photos it drew.
+ */
+@Composable
+internal fun rememberHiddenGrid(rotation: RotationRoutes, open: Boolean): LazyStaggeredGridState {
+    val grid = remember(rotation, open) {
+        // A new Activity takes over the place, not the layout objects of the one that is gone.
+        rotation.hiddenGrid?.takeIf { open }?.let { kept ->
+            with(LazyStaggeredGridState.Saver) { SaverScope { true }.save(kept)?.let(::restore) }
+        } ?: LazyStaggeredGridState()
+    }
+    SideEffect { rotation.hiddenGrid = grid.takeIf { open } }
+    return grid
+}

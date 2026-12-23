@@ -149,6 +149,17 @@ class FindSimilarSessionTest {
         assertTrue(filtered.startPositions.isEmpty())
     }
 
+    /** SORT-1R (#177): the host opens a sorted or narrowed list only while all of it is results. */
+    @Test fun aViewerListOfResultsInAnyOrderIsRecognised() {
+        val port = FakePort({ FakeSource(model, (1..3).map { media(it) to at(0.90f - it * 0.02f, it) }) })
+        val state = session(port).searchNow(photoRef()) as FindSimilarState.Results
+        assertEquals(3, state.records.size)
+        assertTrue(state.holds(state.records.reversed()))
+        assertTrue(state.holds(state.records.drop(1)))
+        assertFalse("one photo from elsewhere", state.holds(state.records + record(9)))
+        assertFalse("nothing open", state.holds(emptyList()))
+    }
+
     @Test fun aVideoFrameReferenceEmbedsTheFrameOnScreen() {
         val source = FakeSource(model, listOf(media(1) to at(0.9f, 1), media(30, 0L) to at(0.99f, 2),
             media(30, 9000L) to at(0.85f, 3)))

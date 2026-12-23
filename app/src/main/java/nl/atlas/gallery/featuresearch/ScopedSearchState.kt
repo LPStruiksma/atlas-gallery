@@ -8,6 +8,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import java.util.UUID
+import nl.atlas.gallery.GridSortState
 
 /**
  * FIND-COMBO-3 (#1920): one page's own search: its words, scope and chips.
@@ -67,22 +69,24 @@ open class ScopedSearchState(query: String = "", scope: AtlasSearchScope = Atlas
     /** The search was last open in the bar above the slab, not in the header. */
     internal var inBar = false
 
-    /** The words the Search key took last (FIND-1A #2098): a page that comes back finds their scenes again. */
-    private var submitted: String? by mutableStateOf(null)
+    /**
+     * FIND-1A (#2098): what the Search key last asked for here. While those words are still typed,
+     * a page that comes back asks for the same scenes again (#2266), in the order they stood in (#177).
+     */
+    internal var submitted: SubmittedSearch? by mutableStateOf(null)
+        private set
 
     /** How often the Search key was pressed on this page; 0 until its first scene search. */
     internal var submits: Int by mutableIntStateOf(0)
         private set
 
     /** [submits] while the words are the ones the Search key took, 0 once others are being typed. */
-    internal val asked: Int get() = if (query.isNotBlank() && query.trim() == submitted) submits else 0
+    internal val asked: Int get() = if (query.isNotBlank() && query.trim() == submitted?.words) submits else 0
 
-    /** FIND-1 (#180): scenes stand best first; false once the page's own order was chosen for them. */
-    internal var bestFirst: Boolean by mutableStateOf(true)
-
-    /** The Search key: the described scenes are looked for as well. */
+    /** The Search key: the described scenes are looked for as well. The same words again are the same search. */
     internal fun submit() {
-        submitted = query.trim()
+        val words = query.trim()
+        if (submitted?.words != words) submitted = SubmittedSearch(words)
         submits++
     }
 
@@ -90,10 +94,17 @@ open class ScopedSearchState(query: String = "", scope: AtlasSearchScope = Atlas
         query = ""
         submitted = null
         submits = 0
-        bestFirst = true
         facets = LocalSearchFacets()
         personNames = emptyMap()
     }
+}
+
+/** One committed search. Its [id] names it where its words may not go: the sort file. */
+internal class SubmittedSearch(val words: String) {
+    val id: String = UUID.randomUUID().toString()
+
+    /** The order chosen for its results (#177). It lives as long as the search, also behind another page's. */
+    var order: GridSortState? = null
 }
 
 /** How a "no results" sentence names a search: its words, or else its chips. */

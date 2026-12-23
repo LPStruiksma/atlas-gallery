@@ -576,7 +576,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             navBase.value = navBase.value.mapEntries {
                 it.withoutComposeOnly(keepDeclutter = true, keepSearch = keepSearch)
             }
-            if (keepSearch) rotation.results?.face?.rehostResultsGrid() else rotation.clearResults()
+            if (keepSearch) rotation.results?.rehostGrids() else rotation.clearResults()
         }
         navHost = host
         navRestoreChecked = true

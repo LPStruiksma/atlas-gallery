@@ -36,7 +36,7 @@ assert.match(main, /selectedScope = overviewSearch\.scope,/);
 assert.match(main, /onSearchWholeLibrary = \{ vm\.jumpNav\(\); tab = 3 \}/);
 // #1920: words or chips make the page's own search active.
 assert.match(main, /val scopedActive = overviewSearch\.active &&\s*\(tab == 0 \|\| personFilter != null\)/);
-assert.match(main, /var overviewQuery by overviewSearch\.queryState/);
+assert.match(main, /query = overviewSearch\.query,/);
 assert.match(main, /if \(searchActive\) key\(CatalogSourceKey\(visible\)\)/);
 assert.match(albums, /AtlasSearch\(/); // Albums list
 assert.match(albums, /scope == AtlasSearchScope\.LIBRARY\) onSearchWholeLibrary\?\.invoke\(\)/);

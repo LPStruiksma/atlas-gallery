@@ -12,7 +12,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featureorganization.SelectionResultMessages
 import nl.atlas.gallery.featurepersistence.HiddenMedia
@@ -21,9 +20,6 @@ import nl.atlas.gallery.featuresearch.GrantScopedSearchSession
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
 import nl.atlas.gallery.featuresearch.awaitLiveScope
 import nl.atlas.gallery.featuresearch.currentResults
-import nl.atlas.gallery.featuresearch.scene.SceneTile
-import nl.atlas.gallery.featuresearch.scene.currentScenes
-import nl.atlas.gallery.featuresearch.scene.mergeSceneResults
 
 /*
  * KEEP-2 (#2266): the Search tab stays as it is while the library changes under it. Its words and
@@ -41,6 +37,9 @@ internal class SearchTabSession(
     private val live: State<Pair<String?, String>>
 ) {
     val facets: LocalSearchFacets get() = shown.facets
+
+    /** Names this search and with it the order chosen for it; words may not go into the sort file (#177). */
+    val searchId: String get() = shown.searchId
     val recent: EphemeralSearchHistory get() = shown.recent
 
     fun change(incoming: LocalSearchFacets) = event { access, people ->
@@ -98,8 +97,8 @@ internal fun SearchEndedMessage(rotation: RotationRoutes, messages: SelectionRes
 /** What the Search tab lists, and whether the library as it is now is still being searched. */
 internal class SearchTabResults(
     val list: List<MediaRecord>,
-    /** The words or filters themselves found something, apart from scenes. */
-    val found: Boolean,
+    /** The key and shuffle that [list] is drawn in; null is Relevance. */
+    val order: Any?,
     val pending: Boolean
 ) {
     /** The list that a tap on [record] opens; null when it has just left the [library]. */
@@ -108,8 +107,8 @@ internal class SearchTabResults(
 }
 
 /**
- * The results of one search: what the words [found], then the scenes. While a changed library is
- * sorted and searched again ([found] is null) the last list stays, without what was hidden since;
+ * The results of one search, as its order line sorts them ([orderSearch]). While a changed library is
+ * sorted and searched again ([ordered] is null) the last list stays, without what was hidden since;
  * the grid keeps its place by itself (GridPlaces). Another search ([asked]) starts with nothing.
  */
 @Composable
@@ -117,20 +116,19 @@ internal fun rememberSearchTabResults(
     active: Boolean,
     /** The words, filters and photo access: whatever makes this another search. */
     asked: Any,
-    /** The current library, which [found] was found in. */
-    library: List<MediaRecord>,
-    found: List<MediaRecord>?,
-    scenes: List<SceneTile>,
+    ordered: PageOrder?,
     hidden: Set<String>?
 ): SearchTabResults {
     var held by remember(asked, active) { mutableStateOf<HeldResults?>(null, referentialEqualityPolicy()) }
     val last = held
-    // The first answer of a search is there at once; only following a change needs a worker.
-    val first = if (active && last == null && found != null && scenes.isEmpty())
-        remember(CatalogSourceKey(found), CatalogSourceKey(scenes)) { HeldResults(found, found, scenes, hidden) } else null
-    if (first != null) SideEffect { if (held == null) held = first }
-    val now = first ?: last
-    val settled = !active || now != null && now.found === found && now.scenes === scenes
+    // The first answer of a search and another order are there at once: the grid goes to its top in the
+    // same frame. Only following a changed library needs a worker.
+    val now = if (active && ordered != null && (last == null || last.order != ordered.asked))
+        remember(CatalogSourceKey(ordered.photos), ordered.asked) {
+            HeldResults(ordered.photos, ordered.photos, ordered.asked, hidden)
+        }.also { next -> SideEffect { held = next } }
+    else last
+    val settled = !active || now != null && ordered != null && now.photos === ordered.photos
     // Hidden counts at once, also in a list that waits for its library.
     val shown = remember(now?.let(::CatalogSourceKey), settled, hidden?.let(::CatalogSourceKey)) {
         when {
@@ -139,20 +137,18 @@ internal fun rememberSearchTabResults(
             else -> HiddenMedia.visible(now.list, hidden)
         }
     }
-    LaunchedEffect(active, asked, found?.let(::CatalogSourceKey), CatalogSourceKey(scenes)) {
-        if (!active || found == null) return@LaunchedEffect
+    LaunchedEffect(active, asked, ordered?.photos?.let(::CatalogSourceKey)) {
         val before = held
-        if (before != null && before.found === found && before.scenes === scenes) return@LaunchedEffect
-        val next = withContext(Dispatchers.Default) {
-            mergeSceneResults(found, currentScenes(scenes, library) { ensureActive() }).sameOr(before?.list)
-        }
-        held = HeldResults(next, found, scenes, hidden)
+        if (!active || ordered == null || before == null || before.photos === ordered.photos) return@LaunchedEffect
+        val next = withContext(Dispatchers.Default) { ordered.photos.sameOr(before.list) }
+        held = HeldResults(next, ordered.photos, ordered.asked, hidden)
     }
-    return SearchTabResults(if (active) shown else emptyList(), now?.found?.isNotEmpty() == true, !settled)
+    return SearchTabResults(if (active) shown else emptyList(), now?.order, !settled)
 }
 
+/** [list] is what is on screen for [photos]: the same object as before when it holds the same records. */
 private class HeldResults(
-    val list: List<MediaRecord>, val found: List<MediaRecord>, val scenes: List<SceneTile>, val hidden: Set<String>?
+    val list: List<MediaRecord>, val photos: List<MediaRecord>, val order: Any?, val hidden: Set<String>?
 )
 
 /**

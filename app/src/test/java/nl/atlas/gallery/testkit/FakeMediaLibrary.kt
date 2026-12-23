@@ -36,7 +36,9 @@ import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.shadows.StorageVolumeBuilder
 
 /** One synthetic picture of a [FakeMediaLibrary]. */
-data class FakePicture(val name: String, val folder: String, val takenAtMillis: Long, val color: Int = 0xFF2F7F86.toInt())
+data class FakePicture(val name: String, val folder: String, val takenAtMillis: Long, val color: Int = 0xFF2F7F86.toInt(),
+    /** Has Android's own heart. */
+    val favourite: Boolean = false)
 
 /** What the app asked Android to do in Android's own dialog: MediaStore's method and exactly which photos. */
 data class FakeChangeRequest(val method: String, val ids: List<Long>)
@@ -71,6 +73,9 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
         library.change(request.ids) { it.with(values ?: return@change it) }
     }
 
+    /** Android's own hearts on the pictures with these [ids] go on or off, as after its question or by another app. */
+    fun setFavourite(ids: Set<Long>, on: Boolean) = library.change(ids.toList()) { it.copy(favourite = on) }
+
     /** Another app took these photos out of the trash again, or put them in it. */
     fun trash(vararg ids: Long, trashed: Boolean = true) = library.change(ids.toList()) { it.copy(trashed = trashed) }
 
@@ -91,7 +96,7 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
     private data class Row(
         val id: Long, val picture: FakePicture, val added: Long, val modified: Long = added,
         val folder: String = picture.folder, val name: String = picture.name,
-        val favourite: Boolean = false, val trashed: Boolean = false, val edits: Int = 0
+        val favourite: Boolean = picture.favourite, val trashed: Boolean = false, val edits: Int = 0
     ) {
         fun with(values: ContentValues): Row = copy(
             folder = values.getAsString(MediaStore.MediaColumns.RELATIVE_PATH) ?: folder,

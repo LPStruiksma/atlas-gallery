@@ -272,9 +272,8 @@ fun SceneSearchHost.Panel(
     indexProgress: Pair<Int, Int>?,
     onOpenLibraryStatus: () -> Unit,
     modifier: Modifier = Modifier,
-    /** FIND-1 (#180): false when a page shows the scenes in its own order. */
-    bestFirst: Boolean = true,
-    /** What the line says instead of the number of scenes, for a page that shows no photos (Stories). */
+    ranked: Boolean = true,
+    /** FIND-1 (#180): what the line says instead of the number of scenes, for a page that shows no photos (Stories). */
     found: ((Int) -> String)? = null
 ) {
     val state by session.state.collectAsState()
@@ -298,7 +297,7 @@ fun SceneSearchHost.Panel(
                 onRetry = host::retry,
                 onFeedback = { host.openFeedback(granted, epoch) }
             ),
-            indexProgress = indexProgress, setupDeclined = declined, bestFirst = bestFirst, found = found)
+            indexProgress = indexProgress, setupDeclined = declined, ranked = ranked, found = found)
         SceneFeedbackPanel(feedback, SceneFeedbackActions(
             onAgree = { host.agree(granted, epoch) },
             onClose = host::closeFeedback,

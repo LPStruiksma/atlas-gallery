@@ -807,11 +807,10 @@ fun AtlasGalleryHeader(
      */
     orderLine: (@Composable () -> Unit)? = null,
     /**
-     * FIND-1 (#180): the open search field takes the headline block's place, and
-     * the [orderLine]'s. This one stands under the field, for results that can be
-     * put in another order; null while there is nothing to order.
+     * SORT-1S (#177): the open search field takes the headline block's place, and the
+     * [orderLine]'s. This one stands under the field, for a page whose results stand in it.
      */
-    orderLineUnderSearch: (@Composable () -> Unit)? = null,
+    searchOrderLine: (@Composable () -> Unit)? = null,
     headline: AtlasHeadline = AtlasHeadline.Slim,
     /** EDITORIAL.md §1: the year or count set on the headline's baseline, e.g. "2026". */
     secondary: String? = null,
@@ -895,7 +894,7 @@ fun AtlasGalleryHeader(
     if (searchBar == null && hasBlock && !collapsed && !slim) AtlasHeadlineRule()
     }
     searchBar?.invoke()
-    if (searchBar != null && orderLineUnderSearch != null) HeaderOrderLine(!scrolled, orderLineUnderSearch)
+    if (searchBar != null && searchOrderLine != null) HeaderOrderLine(!scrolled, searchOrderLine)
     }
 }
 

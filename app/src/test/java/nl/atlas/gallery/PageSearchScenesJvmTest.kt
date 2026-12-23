@@ -7,7 +7,9 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
@@ -15,6 +17,7 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.lifecycle.ViewModelProvider
 import nl.atlas.gallery.testkit.AppDriver
 import nl.atlas.gallery.testkit.FakeMediaLibrary
 import nl.atlas.gallery.testkit.FakePeople
@@ -94,13 +97,13 @@ class PageSearchScenesJvmTest {
         assertFalse(says("scene match"))
     }
 
-    @Test fun thePagesOwnOrderIsOneTapAway() {
+    @Test fun anotherOrderIsOneTapAway() {
         openHarbour()
         describe()
         app.awaitPhotos("best first", HARBOUR_BEST)
-        app.waitFor("the order line under the field") { app.exists(hasContentDescription("Sort: Best matches")) }
+        app.waitFor("the order line under the field") { app.exists(hasContentDescription("Sort: Relevance")) }
         app.tap("atlas-photos-sort")
-        app.waitFor("the choice") { app.exists("atlas-media-sort-best_match") }
+        app.waitFor("the choice") { app.exists("atlas-media-sort-relevance") }
         app.frame("find1-180-order-menu-light")
         app.tap("atlas-media-sort-date_created")
         app.awaitPhotos("the same photos, newest first", HARBOUR_BEST.sorted())
@@ -108,12 +111,12 @@ class PageSearchScenesJvmTest {
         assertTrue(says("${HARBOUR_BEST.size} scene matches") && !says("best first"))
         app.frame("find1-180-album-date-light")
         app.tap("atlas-photos-sort-direction")
-        app.awaitPhotos("oldest first, as the page itself now", HARBOUR_BEST.sortedDescending())
-        chooseOrder("best_match")
+        app.awaitPhotos("oldest first", HARBOUR_BEST.sortedDescending())
+        chooseOrder("relevance")
         app.awaitPhotos("best first again", HARBOUR_BEST)
         assertEquals("the order is no new search", 1, scenes.asked.toSet().size)
         app.node(FIELD).performTextClearance()
-        app.awaitPhotos("the album in its own order", HARBOUR_IDS.reversed())
+        app.awaitPhotos("the album in its own order, which a search never changes", HARBOUR_IDS)
     }
 
     @Test fun theWordsOwnMatchesComeFirst() {
@@ -166,6 +169,37 @@ class PageSearchScenesJvmTest {
         repeat(40) { app.frames(1); assertEquals(HARBOUR_BEST, app.photos()) }
     }
 
+    /** The order picked for these scenes (#177) stays through all that, and the viewer pages in it. */
+    @Test fun aPhotoARotationAndAChangedLibraryKeepThePickedOrder() {
+        openHarbour()
+        describe()
+        app.awaitPhotos("best first", HARBOUR_BEST)
+        chooseOrder("size")
+        val largest = HARBOUR_BEST.sortedDescending()
+        app.awaitPhotos("largest first", largest)
+        app.tapPhoto(largest[1])
+        app.waitFor("the photo opens") { app.exists("atlas-viewer") }
+        assertEquals("the viewer's order", largest, viewer())
+        app.back()
+        app.awaitPhotos("back on the scenes", largest)
+        app.recreate()
+        app.awaitPhotos("after a rotation", largest)
+        library.trash(largest[0])
+        app.waitFor("the trashed photo leaves, the others stay") {
+            assertTrue("the scenes never leave the screen", app.photos().containsAll(largest.drop(1)))
+            app.photos() == largest.drop(1)
+        }
+        app.waitFor("People follows it") { people.ready }
+        repeat(40) { app.frames(1); assertEquals(largest.drop(1), app.photos()) }
+        assertTrue(app.exists(hasContentDescription("Sort: Size, largest first")))
+    }
+
+    private fun viewer(): List<Long>? {
+        lateinit var vm: GalleryViewModel
+        compose.runOnUiThread { vm = ViewModelProvider(compose.activity)[GalleryViewModel::class.java] }
+        return vm.rotation.viewer?.items?.map { it.id }
+    }
+
     @Test fun anotherPhotoAccessTakesTheScenesAway() {
         openHarbour()
         describe()
@@ -211,8 +245,11 @@ class PageSearchScenesJvmTest {
 
     /** A swipe up on the card brings its buttons above the floating bar, where a thumb can reach them. */
     private fun assertTheButtonsClearTheBar(where: String) {
-        compose.onNodeWithTag("atlas-scene-language-file").performTouchInput { swipeUp(startY = centerY, endY = 0f) }
-        compose.waitForIdle()
+        // From above the bar, more than once: the card can be taller than the window.
+        repeat(3) {
+            compose.onAllNodes(isRoot()).onFirst().performTouchInput { swipeUp(startY = height * 0.5f, endY = 0f) }
+            compose.waitForIdle()
+        }
         val bar = compose.onNodeWithTag("atlas-nav-pill", useUnmergedTree = true).getUnclippedBoundsInRoot()
         val button = compose.onNode(hasText("Not now")).getUnclippedBoundsInRoot()
         assertTrue("$where: the button ends at ${button.bottom}, the bar starts at ${bar.top}",

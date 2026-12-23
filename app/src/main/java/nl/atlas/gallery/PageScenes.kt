@@ -8,18 +8,21 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featuredesign.AtlasMotion
-import nl.atlas.gallery.featuredesign.AtlasOrderDirection
 import nl.atlas.gallery.featuredesign.LocalAtlasHeaderCollapsed
 import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featuresearch.scene.Panel
@@ -29,7 +32,6 @@ import nl.atlas.gallery.featuresearch.scene.SceneSearchHost
 import nl.atlas.gallery.featuresearch.scene.SceneSearchProblem
 import nl.atlas.gallery.featuresearch.scene.SceneSearchState
 import nl.atlas.gallery.featuresearch.scene.SceneTile
-import nl.atlas.gallery.featuresearch.scene.mergeSceneResults
 
 /**
  * FIND-1 (#180): what the Search key found on one page (Pictures, an album, a
@@ -43,16 +45,30 @@ internal class PageScenes(
     private val search: ScopedSearchState,
     private val host: SceneSearchHost,
     val state: SceneSearchState,
-    private val merge: PageSceneMerge?
+    private val merge: PageSceneMerge?,
+    /** Relevance at first; another key sorts the words' matches and the scenes together (#177). */
+    private val chosen: GridSortState,
+    /**
+     * The page came back (Back, a rotation) and its scenes are being asked for again, or its photos
+     * changed and the scenes are put among them again. It waits for that: its place is a place in
+     * that list, and the shorter one without scenes would lose it.
+     */
+    val awaited: Boolean
 ) {
     /** Words and scenes together, or null while either is unknown. */
     val items: List<MediaRecord>? get() = merge?.items
 
-    /** Scenes added photos the words did not find, so there is an order to choose. */
-    val added: Boolean get() = merge?.added == true
+    /** Scenes added photos the words did not find. */
+    private val added: Boolean get() = merge?.added == true
 
-    /** The photos are in best-first order, which is no date order. */
-    val ranked: Boolean get() = merge != null && merge.added && merge.bestFirst
+    /** The order of a list with scenes in it, which the page's line then shows and sets; else null. */
+    val order: GridSortState? get() = chosen.takeIf { added }
+
+    /** The order chosen for this search, also while its scenes are looked for again in a changed library. */
+    val sorting: Any get() = chosen.selection to chosen.seed
+
+    /** What [items] are sorted by: null is Relevance, which is no date order; [page] without scenes. */
+    fun sortOf(page: MediaSort): MediaSort? = if (added) merge?.sort else page
 
     /** The scenes found, best first, as the page's photos are now; null while unknown. */
     val tiles: List<SceneTile>? get() = merge?.results?.tiles
@@ -96,7 +112,9 @@ internal class PageScenes(
             exit = fadeOut(AtlasMotion.rigid(200)) + shrinkVertically(AtlasMotion.rigid(200))
         ) {
             host.Panel(granted = galleryGrant != null, epoch = epoch, indexProgress = progress,
-                onOpenLibraryStatus = onOpenLibraryStatus, bestFirst = search.bestFirst || !added, found = found)
+                onOpenLibraryStatus = onOpenLibraryStatus,
+                // Without scenes of its own the list is still the page's.
+                ranked = chosen.mediaSort == null && (merge == null || added), found = found)
         }
     }
 }
@@ -124,19 +142,19 @@ internal class PageSceneMerge(
     val words: List<MediaRecord>,
     val photos: List<MediaRecord>,
     val results: SceneSearchState.Results,
-    val bestFirst: Boolean,
+    /** The key [items] are sorted by and its shuffle; null is Relevance: the words' matches, then the best scenes. */
+    val sort: MediaSort?,
+    val seed: Long,
     val added: Boolean,
     /** [words] itself when no scene adds a photo. */
     val items: List<MediaRecord>
 )
 
-/** The page's own order, for a page that shows its photos in another one than it holds them. */
-internal data class PageOrder(val sort: MediaSort, val seed: Long)
-
 /**
  * The scenes of [search] on a page that holds [photos]; null until the first
  * Search key on that page. A page that comes back with the words of its last
- * Search key looks for them again (#2266).
+ * Search key looks for them again (#2266). [toTop] runs when another order is
+ * drawn; photos that come and go never move the grid.
  */
 @Composable
 internal fun rememberPageScenes(
@@ -150,11 +168,14 @@ internal fun rememberPageScenes(
     /** The chosen people's photos ([SceneSearchEffects]); null while they are being read. */
     nativePersonUris: Map<String, Set<String>>?,
     sceneSearch: @Composable () -> SceneSearchHost,
-    /** Null: [photos] are in the page's order already. */
-    order: PageOrder? = null,
     /** People still reads this library, so its scenes are asked in a moment. */
-    waiting: Boolean = false
+    waiting: Boolean = false,
+    /** What a list with scenes in it can be sorted by; it opens on Relevance. */
+    sorts: GridSort = pageSearchSort,
+    toTop: () -> Unit = {}
 ): PageScenes? {
+    // Words that were taken before this page came on screen: it came back.
+    var resuming by remember(search) { mutableStateOf(search.asked > 0) }
     if (search.submits == 0) return null
     val host = key(search) { sceneSearch() }
     val state by host.session.state.collectAsState()
@@ -162,62 +183,38 @@ internal fun rememberPageScenes(
         facets = search.facets.copy(text = search.query), media = photos.orEmpty(),
         people = people, epoch = epoch, nativePersonUris = nativePersonUris)
     val results = (state as? SceneSearchState.Results)?.takeIf { it.query == search.query.trim() }
-    val bestFirst = search.bestFirst
-    val merge by produceState<PageSceneMerge?>(null, search, results, bestFirst, order,
+    val order = rememberSearchOrder(search, sorts)
+    val sort = order.mediaSort
+    val seed = order.seed
+    val merge by produceState<PageSceneMerge?>(null, search, results, sort, seed,
         words?.let { CatalogSourceKey(it) }, photos?.let { CatalogSourceKey(it) }) {
         if (results == null || words == null || photos == null) return@produceState
         value = withContext(Dispatchers.Default) {
             val worker = currentCoroutineContext()
             val best = personSceneMatches(words, results.tiles, photos) { worker.ensureActive() }
-            PageSceneMerge(words, photos, results, bestFirst, added = best !== words,
-                items = if (bestFirst || best === words) best
-                    else inPageOrder(best, photos, order) { worker.ensureActive() })
+            val added = best !== words
+            PageSceneMerge(words, photos, results, sort, seed, added,
+                items = if (sort == null || !added) best
+                    else sortMedia(best, sort, seed, cancellationCheckpoint = { worker.ensureActive() }))
         }
     }
-    // Another order keeps the photos on screen until it is there.
-    val current = merge?.takeIf { it.words === words && it.photos === photos && it.results === results }
-    return PageScenes(search, host, state, current)
-}
-
-/** [matches] in the order [photos] have on their page. */
-internal fun inPageOrder(
-    matches: List<MediaRecord>, photos: List<MediaRecord>, order: PageOrder?, checkpoint: () -> Unit = {}
-): List<MediaRecord> {
-    val wanted = matches.mapTo(HashSet()) { it.uri }
-    val own = ArrayList<MediaRecord>(matches.size)
-    photos.forEachIndexed { index, record ->
-        if ((index and 511) == 0) checkpoint()
-        if (record.uri in wanted) own += record
+    // Another order, and the same scenes found again, keep the photos on screen until they are there.
+    val current = merge?.takeIf { it.words === words && it.photos === photos && it.results.query == results?.query }
+    val drawn = remember(search) { arrayOfNulls<PageSceneMerge>(1) }
+    val awaited = resuming && search.asked > 0 && (photos == null || !waiting) && when (state) {
+        SceneSearchState.Idle, is SceneSearchState.Searching -> true
+        is SceneSearchState.Results -> current == null
+        else -> false
+    } || results != null && current == null && drawn[0]?.results?.query == results.query
+    SideEffect {
+        if (!awaited) resuming = false
+        if (current == null) return@SideEffect
+        val before = drawn[0]
+        if (before != null && before.added && current.added && before.results.query == current.results.query &&
+            (before.sort != current.sort || before.seed != current.seed)) toTop()
+        drawn[0] = current
     }
-    return if (order == null) own else personPageOrder(own, order.sort, order.seed, checkpoint)
-}
-
-/** Best-first as a key of the page's own order line, next to the page's sorts (as Trash adds "Days left"). */
-private const val BEST_MATCH = "best_match"
-private val withBestMatch: List<MediaSortOption> =
-    listOf(MediaSortOption(BEST_MATCH, "Best matches", direction = AtlasOrderDirection.FIXED)) + standardMediaSortOptions
-
-/**
- * The page's order line. While scenes are among the photos it also offers "Best
- * matches", chosen at first; any other key is the page's own sort, for the
- * matches now and for the page after the search.
- */
-@Composable
-internal fun PageOrderLine(
-    search: ScopedSearchState, scenes: PageScenes?,
-    sort: MediaSort, onSort: (MediaSort) -> Unit, onShuffle: () -> Unit, modifier: Modifier = Modifier
-) {
-    if (scenes?.added != true) {
-        PhotosOrderLine(sort = sort, onSort = onSort, onShuffle = onShuffle, modifier = modifier)
-        return
-    }
-    PhotosOrderLine(
-        sort = if (search.bestFirst) MediaSortSelection(BEST_MATCH, sort.direction) else sort.asSelection(),
-        onSort = { chosen ->
-            search.bestFirst = chosen.key == BEST_MATCH
-            chosen.asStandardSort()?.takeIf { it != sort }?.let(onSort)
-        },
-        onShuffle = onShuffle, options = withBestMatch, modifier = modifier)
+    return PageScenes(search, host, state, current, order, awaited)
 }
 
 /** Done of total while the visual index is still being built, read only when the panel says so. */

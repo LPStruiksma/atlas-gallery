@@ -29,7 +29,7 @@ test('FIND-1 a page looks through its own photos', () => {
 
 test('FIND-1 only the Search key asks', () => {
   assert.match(page, /if \(search\.submits == 0\) return null/);
-  assert.match(state, /var submitted by mutableStateOf[^\n]*\n(?:[^\n]*\n)*?\s*private set|private var submitted/);
+  assert.match(state, /var submitted: SubmittedSearch\? by mutableStateOf\(null\)\n\s*private set/);
   for (const [name, source] of Object.entries({ main, person, storiesPage })) {
     const submit = source.match(/onSubmitted = \{[\s\S]{0,80}?\.submit\(\)/);
     assert.ok(submit, `${name} submits on the Search key`);
@@ -37,6 +37,7 @@ test('FIND-1 only the Search key asks', () => {
 });
 
 test('FIND-1 best first is no date order, so it has no date headers', () => {
-  assert.match(main, /sort = if \(pageSearch\.ranked\) TimelineSort\.RANDOM else sort\.timelineSort\(\)/);
-  assert.match(main, /mediaSort = sort\.takeUnless \{ pageSearch\.ranked \}/);
+  assert.match(main, /sort = pageSearch\.sortOf\(sort\)\?\.timelineSort\(\) \?: TimelineSort\.RANDOM/);
+  assert.match(main, /mediaSort = pageSearch\.sortOf\(sort\)/);
+  assert.match(main, /dateMillisOf = when \(pageSearch\.sortOf\(sort\)\?\.key\)/);
 });

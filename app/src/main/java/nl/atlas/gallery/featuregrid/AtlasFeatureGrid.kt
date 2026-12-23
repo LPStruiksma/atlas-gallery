@@ -5,6 +5,7 @@ import nl.atlas.gallery.featuredesign.LocalAtlasResultClearance
 import nl.atlas.gallery.featuredesign.aboveResultCards
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import android.content.Context
+import android.content.res.Configuration
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import androidx.compose.animation.core.animate
@@ -191,10 +192,13 @@ fun AtlasFeatureGrid(
     // The logical density survives rotation; only the measured physical grid changes.
     // #2266: it is the window that is wide, never the box a tall header leaves: under the Search tab's
     // fields and cards the photos got five or even 35 columns, and jumped whenever one came or left.
-    val wideWindow = LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
+    val wideWindow = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    // #177: a landscape tile takes its size from the height. What a page's controls leave over is
+    // sometimes one row high; the photos in it stay photos then, and never shrink to dots.
+    val leastHeightPx = with(LocalDensity.current) { 240.dp.roundToPx() }
     fun columnsFor(level: GridDensity, widthPx: Int, heightPx: Int): Int =
         if (!wideWindow) level.columns else landscapeGridColumns(
-            widthPx.coerceAtLeast(1), heightPx.coerceAtLeast(1), level.columns, gapPx)
+            widthPx.coerceAtLeast(1), heightPx.coerceAtLeast(leastHeightPx), level.columns, gapPx)
 
     var pendingAnchor by remember { mutableStateOf<GridAnchorCommit?>(null) }
     val currentOpen by rememberUpdatedState(onOpen)

@@ -41,6 +41,12 @@ internal class RetainedSearch(
         similar.revalidate()
     }
 
+    /** A new Activity draws the kept results at the place they had. */
+    fun rehostGrids() {
+        face.rehostResultsGrid()
+        similar.rehostResultsGrid()
+    }
+
     fun clear() {
         face.clear()
         similar.clear()

@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoStories
@@ -53,7 +54,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import nl.atlas.gallery.featuredesign.AtlasMotion
 import nl.atlas.gallery.featuredesign.AtlasTokens
 import androidx.compose.runtime.Composable
@@ -81,7 +81,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import nl.atlas.gallery.PhotosOrderLine
 import nl.atlas.gallery.PlaybackKeepScreenOn
+import nl.atlas.gallery.RELEVANCE
+import nl.atlas.gallery.order
+import nl.atlas.gallery.rememberGridSort
+import nl.atlas.gallery.rememberSearchOrder
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -356,12 +361,16 @@ internal fun AtlasStoriesScreen(
     var searchText by search.queryState
     val allCards = currentStoryCardsOrEmpty(deck, currentGrantEpoch, currentCatalogRevision)
     val titled = scopedNamedMatches(allCards, searchText) { it.title + " " + it.caption }
-    val tiles = scenes?.tiles.orEmpty()
-    val matches = if (searchText.isBlank()) titled.map { StoryMatch(it) }
-        else storyMatches(allCards, titled, tiles, search.bestFirst)
+    val tiles = if (searchText.isBlank()) emptyList() else scenes?.tiles.orEmpty()
+    // SORT-1R (#177): only the overview is sorted; a story plays its own moments in their order.
+    // With scenes among the stories (#180) the search has an order of its own, best moment first.
+    val sort = if (tiles.isEmpty()) rememberGridSort(storySort) else rememberSearchOrder(search, storySearchSort)
+    val bestFirst = tiles.isNotEmpty() && sort.selection.key == RELEVANCE
+    val matches = remember(allCards, titled, tiles, bestFirst) { storyMatches(allCards, titled, tiles, bestFirst) }
     val cards = matches.map { it.story }
     // Above the player's early return, so closing a story finds the page where it was.
     val gridState = rememberLazyGridState()
+    val order = sort.order(matches, toTop = { gridState.requestScrollToItem(0) }) { it.story.asSortRecord() }
     // A position restored after a recreate (#451) settles once a live deck arrives.
     LaunchedEffect(playback, playback.restored, deck, currentGrantEpoch, currentCatalogRevision) {
         playback.settleRestored(deck, currentGrantEpoch, currentCatalogRevision)
@@ -435,9 +444,7 @@ internal fun AtlasStoriesScreen(
         contentColor = MaterialTheme.colorScheme.onBackground
     ) {
       Column(Modifier.fillMaxSize()) {
-        val storiesOrder: (@Composable () -> Unit)? =
-            if (tiles.isNotEmpty() && searchText.isNotBlank()) ({ StoriesOrderLine(search) }) else null
-        sceneHeader({ storiesFound(cards.size, search.bestFirst) }) {
+        sceneHeader({ storiesFound(cards.size, bestFirst) }) {
         // EDITORIAL-0B (#2044): the shared header, Stories as a collection's
         // 52 sp headline (folded into the slim bar on a short window).
         AtlasGalleryHeader(
@@ -446,8 +453,8 @@ internal fun AtlasStoriesScreen(
             onBack = close,
             backDescription = "Back to gallery",
             backTag = "atlas-stories-back",
-            orderLine = storiesOrder,
-            orderLineUnderSearch = storiesOrder,
+            orderLine = if (cards.isNotEmpty()) ({ PhotosOrderLine(sort) }) else null,
+            searchOrderLine = if (tiles.isNotEmpty() && cards.isNotEmpty()) ({ PhotosOrderLine(sort) }) else null,
             actions = {
                 AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                     historyScope = SearchHistoryScope.STORIES,
@@ -471,9 +478,9 @@ internal fun AtlasStoriesScreen(
             }
         )
         }
-        if (cards.isEmpty() &&
+        if (scenes?.awaited == true || cards.isEmpty() &&
             playback.awaitingDeck(deck, currentGrantEpoch, currentCatalogRevision)) {
-            // #457: a restored slideshow waits for the re-planned deck.
+            // #457: a restored slideshow waits for the re-planned deck, and a search for its scenes.
             StoriesPlanningPlaceholder()
         } else if (cards.isEmpty() && searchText.isNotBlank()) {
             // A search that hides every story is not an empty Stories page.
@@ -487,16 +494,18 @@ internal fun AtlasStoriesScreen(
             AtlasEmptyState(title = "Your stories will appear here",
                 icon = Icons.Outlined.AutoStories,
                 modifier = Modifier.testTag("atlas-stories-empty"))
+        } else if (order == null) {
+            StoriesPlanningPlaceholder()
         } else {
             LazyVerticalGrid(
-                state = gridState,
                 columns = GridCells.Fixed(2),
+                state = gridState,
                 modifier = Modifier.fillMaxSize().testTag("atlas-stories-grid"),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                items(matches, key = { it.story.key }) { match ->
+                items(order.items, key = { it.story.key }) { match ->
                     val story = match.story
                     StoryTile(story, match.momentUri, onClick = {
                         if (currentGrantEpoch != null && currentCatalogRevision != null) {
@@ -526,8 +535,9 @@ internal fun storiesFound(stories: Int, bestFirst: Boolean): String =
     "$stories ${if (stories == 1) "story" else "stories"}" + if (bestFirst) ", best match first" else ""
 
 /**
- * Shown while a restored slideshow waits for its re-planned deck (#457). A
- * load like any other (DESIGN-6 #136 state 7): quiet for 300 ms, then one line.
+ * Shown while a restored slideshow waits for its re-planned deck (#457), and
+ * while the overview's kept order is worked out again (#177). A load like any
+ * other (DESIGN-6 #136 state 7): quiet for 300 ms, then one line.
  */
 @Composable
 private fun StoriesPlanningPlaceholder() {

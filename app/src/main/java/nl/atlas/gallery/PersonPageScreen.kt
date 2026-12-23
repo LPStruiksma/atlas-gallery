@@ -29,11 +29,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -59,6 +61,7 @@ import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featuregrid.TimelineDisplayedSlots
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -113,6 +116,7 @@ import nl.atlas.gallery.featurepeopleui.NativePersonAlbum
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
+import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featuresearch.scopedNamedMatches
 
 /**
@@ -148,7 +152,9 @@ internal class PersonPageScene(
     val marked: Set<String>? = null,
     val onMark: (MediaRecord) -> Unit = {},
     /** The words, once words and scenes are both done and found nothing; else null. */
-    val noResultsFor: String? = null
+    val noResultsFor: String? = null,
+    /** #177: the order of a list with scene matches in it. The page's line then shows and sets this one. */
+    val order: GridSortState? = null
 )
 
 /**
@@ -209,10 +215,11 @@ internal fun PersonPageScreen(
     narrowed: Boolean = false,
     /** FIND-1A (#2098): null while no scene search is shown. */
     scene: PersonPageScene? = null,
-    /** FIND-1 (#180): the line under the name; the page's sorts, and "Best matches" while scenes are shown. */
-    orderLine: @Composable () -> Unit = {
-        if (onSort != null) PhotosOrderLine(sort = sort, onSort = onSort, onShuffle = onShuffle)
-    }
+    /**
+     * KEEP-2 (#2266): the opening, search and order that [ui]'s photos belong to. As long as it is
+     * the same, a changed library leaves the photos on screen where they are.
+     */
+    place: Any? = null
 ) {
     val items = ui.items
     val selecting = selectedUris != null
@@ -279,7 +286,8 @@ internal fun PersonPageScreen(
                 // SORT-UI #1797: the same order line as Pictures, under the
                 // person's name and count (no separate sort popup).
                 if (!selecting && onSort != null && items != null && (items.isNotEmpty() || narrowed)) {
-                    orderLine()
+                    if (scene?.order != null) PhotosOrderLine(scene.order)
+                    else PhotosOrderLine(sort = sort, onSort = onSort, onShuffle = onShuffle)
                 }
                 if (!selecting && scene != null) {
                     // The line or card sits right above its matches; the "Same
@@ -360,6 +368,9 @@ internal fun PersonPageScreen(
                 onReturnApplied(target)
             }
             val ranked = scene?.ranked == true
+            val shownPlace = remember { arrayOfNulls<Any>(1) }
+            val samePlace = place != null && shownPlace[0] == place
+            SideEffect { if (!searching) shownPlace[0] = place }
             AtlasTimelineGallery(
                 items = items,
                 // Best first is no date order: no date headers, and the scrub
@@ -373,6 +384,8 @@ internal fun PersonPageScreen(
                 onDisplayedSlots = { displayed = it },
                 viewKey = "people",
                 catalogueEpoch = catalogueEpoch,
+                preserveScrollOnIncremental = samePlace && sort.key != MediaSortKey.RANDOM,
+                keepPlaceFor = place,
                 // #642: a person's photos are spread over many days; merge the
                 // sparse ones so they fill rows instead of one photo per header.
                 mergeSparseDays = true,
@@ -922,9 +935,15 @@ internal fun HiddenPeopleScreen(
     onOpen: (NativePersonAlbum) -> Unit,
     onSearchWholeLibrary: (() -> Unit)? = null,
     onOpenNeedsSplitting: (() -> Unit)? = null,
-    needsSplittingCount: Int = 0
+    needsSplittingCount: Int = 0,
+    /** #1646: the scroll place, held by the host while a person page covers the list. */
+    listState: LazyListState = rememberLazyListState(),
+    /** #1646: this list's own search when the host keeps it across Back and rotation, as on People. */
+    search: ScopedSearchState? = null
 ) {
-    var searchText by remember { mutableStateOf("") }
+    val ownSearch = remember { ScopedSearchState() }
+    val listSearch = search ?: ownSearch
+    var searchText by listSearch.queryState
     val visiblePeople = scopedNamedMatches(people, searchText) { it.name }
     // AtlasGalleryHeader already clears the status bar here (People's own inset).
     Column(Modifier.fillMaxSize().background(DeepBg).testTag("atlas-people-hidden")) {
@@ -934,6 +953,7 @@ internal fun HiddenPeopleScreen(
                 historyScope = SearchHistoryScope.PEOPLE,
                 barNoMatchText = if (visiblePeople.isEmpty() && people.isNotEmpty())
                     "No people match “${searchText.trim()}”" else null,
+                kept = search,
                 onScopeChange = { scope ->
                     if (scope == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                 })
@@ -953,7 +973,7 @@ internal fun HiddenPeopleScreen(
             }
             return@Column
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize().testTag("atlas-people-hidden-list"), state = listState) {
             items(visiblePeople, key = { it.person.value }) { person ->
                 Row(
                     Modifier.fillMaxWidth().clickable { onOpen(person) }

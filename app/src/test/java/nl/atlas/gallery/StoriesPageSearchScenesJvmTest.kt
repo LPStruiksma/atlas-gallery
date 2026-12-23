@@ -99,9 +99,9 @@ class StoriesPageSearchScenesJvmTest {
         app.node(FIELD).performTextInput(WORDS)
         app.node(FIELD).performImeAction()
         app.waitFor("best match first") { monthFirst() }
-        app.waitFor("the order line") { app.exists(hasContentDescription("Sort: Best matches")) }
-        app.tap("atlas-stories-sort")
-        app.tap("atlas-stories-sort-stories")
+        app.waitFor("the order line") { app.exists(hasContentDescription("Sort: Relevance")) }
+        app.tap("atlas-photos-sort")
+        app.tap("atlas-media-sort-suggested")
         app.waitFor("the page's own order") { app.exists(DAY) && !monthFirst() }
         assertTrue(says("2 stories") && !says("best match first"))
         assertEquals(listOf(WORDS), scenes.asked.toList())
