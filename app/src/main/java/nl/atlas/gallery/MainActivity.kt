@@ -3253,7 +3253,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val albumSelection = rememberAsyncRoutedAlbumSelection(sorted, albumRoute, openListAlbum?.memberKeys)
     // Legacy saved folder without a volume is intentionally not selected:
     // guessing a primary volume can expose a different removable volume.
-    val selectedAlbum = albumSelection?.selected
+    // #2303: while photos are imported the open folder keeps the ones it has until its new list is there,
+    // under the same access, hidden photos and order; never when only picked photos are allowed.
+    val selectedAlbum = rememberLastLoaded(listOf(albumRoute, grants, hiddenKeys, sort, randomSeed,
+        if (grants.selectionScoped) publishedGallery.epoch else null), albumSelection?.selected)
     val albumItems = if (albumRoute == null) photosShown.orEmpty() else selectedAlbum.orEmpty()
     val albumSelectionPending =
         (albumRoute != null && sorted.isNotEmpty() && selectedAlbum == null) ||
@@ -6945,8 +6948,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             // plans. Keep this composable mounted across deltas
                             // so it can preserve the visible media scroll anchor.
                             // #1920: an album's search narrows the same page, as on Pictures: its
-                            // header holds the field, so it must not be rebuilt per letter.
-                            key(if (albumRoute == null) "photos-timeline" else CatalogSourceKey(overviewBase)) {
+                            // header holds the field, so it must not be rebuilt per letter. #2303: nor per import.
+                            key(albumRoute ?: "photos-timeline") {
                                 val atlasEpoch = publishedGallery.epoch
                                 AtlasTimelineGallery(
                                     items = visible,

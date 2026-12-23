@@ -179,6 +179,9 @@ private class CrossGhost(
 
 private const val CROSS_MAX_LEVEL = 4 // GridDensity.YEAR.ordinal
 
+/** #2303: a list up to this long is laid out again within the frame that brings it. */
+internal const val PLAN_AT_ONCE_MAX = 2_000
+
 /**
  * #2209: request sizes of every timeline level except [ownPixels], the
  * neighbouring levels first, then further ones by distance (the lower level
@@ -574,31 +577,35 @@ fun AtlasTimelineGallery(
             }
             // One level's complete plan. Neighbouring levels (FLOW-1) are planned
             // the same way, without the incremental re-anchor target.
+            fun planNow(level: GridDensity, place: List<PlaceMark>?, check: () -> Unit): TimelinePlan {
+                // PERF-6 (#127): no TimelineMedia projection and no URI
+                // string per row. Slots read keys from `items` on demand.
+                val anchor = if (place == null) null else placeAnchorOrNull(place, items.size,
+                    { items[it].uriHashCodeWithoutAllocation() }, { items[it].uri }) { check() }
+                val byModified = mediaSort?.key == nl.atlas.gallery.MediaSortKey.DATE_MODIFIED
+                val index = buildGridTimelineIndex(items.size, { i ->
+                        val media = items[i]
+                        if (byModified && media.modifiedAtSeconds > 0L &&
+                            media.modifiedAtSeconds <= Long.MAX_VALUE / 1000L
+                        ) media.modifiedAtSeconds * 1000L else media.takenAtMillis
+                    },
+                    { items[it].uri }, sort, level, zone, locale,
+                    mergeSparseDaysBelow = if (mergeSparseDays) columnsFor(level) else 0) { check() }
+                val geometry = planTimelineVisualRows(index, columnsFor(level), bounds,
+                    headerHeightPx) { check() }
+                val scrollTarget = anchor?.let { geometry.placeMedia(it.mediaIndex, it.topPx) }
+                return TimelinePlan(items, sourceKey, sort, level, bounds, geometry, scrollTarget)
+            }
             suspend fun buildPlan(level: GridDensity, place: List<PlaceMark>?): TimelinePlan {
                 val parent = coroutineContext
-                return withContext(Dispatchers.Default) {
-                    // PERF-6 (#127): no TimelineMedia projection and no URI
-                    // string per row. Slots read keys from `items` on demand.
-                    val anchor = if (place == null) null else placeAnchorOrNull(place, items.size,
-                        { items[it].uriHashCodeWithoutAllocation() }, { items[it].uri }) {
-                        parent.ensureActive()
-                    }
-                    val byModified = mediaSort?.key == nl.atlas.gallery.MediaSortKey.DATE_MODIFIED
-                    val index = buildGridTimelineIndex(items.size, { i ->
-                            val media = items[i]
-                            if (byModified && media.modifiedAtSeconds > 0L &&
-                                media.modifiedAtSeconds <= Long.MAX_VALUE / 1000L
-                            ) media.modifiedAtSeconds * 1000L else media.takenAtMillis
-                        },
-                        { items[it].uri }, sort, level, zone, locale,
-                        mergeSparseDaysBelow = if (mergeSparseDays) columnsFor(level) else 0) {
-                        parent.ensureActive()
-                    }
-                    val geometry = planTimelineVisualRows(index, columnsFor(level), bounds,
-                        headerHeightPx) { parent.ensureActive() }
-                    val scrollTarget = anchor?.let { geometry.placeMedia(it.mediaIndex, it.topPx) }
-                    TimelinePlan(items, sourceKey, sort, level, bounds, geometry, scrollTarget)
-                }
+                return withContext(Dispatchers.Default) { planNow(level, place) { parent.ensureActive() } }
+            }
+            // #2303: photos that take over from others on an open page. A short list is laid out
+            // at once: the page is never empty for the frames a plan on another thread takes.
+            if (items.size <= PLAN_AT_ONCE_MAX && recentPlans.peek(density) == null &&
+                displayedPlan?.let { it.publication != sourceKey } == true) {
+                recentPlans.putCompleted(density,
+                    planNow(density, incrementalFocus ?: leftPlace[0]?.marksFor(items)) {})
             }
             LaunchedEffect(sourceKey, sort, mediaSort, density, bounds, headerHeightPx, locale, zone, currentDay, relativeDayRevision) {
                 draggingFraction = null
