@@ -1,0 +1,8 @@
+2 nl.atlas.gallery.testkit.FontScaleSettleTest
+2 nl.atlas.gallery.UnknownFacesKeyboardInsetsTest#keyboardOpenListEndsAtKeyboardTopAndNameFormStaysVisible
+3 nl.atlas.gallery.CreateCollageGifJourneyTest
+2 nl.atlas.gallery.ViewerDetailsFolderLightJourneyTest#openDayAndAlbumFromDetailsThenBackReturnsToThePhoto
+2 nl.atlas.gallery.ViewerDetailsFolderDarkJourneyTest#openDayAndAlbumFromDetailsThenBackReturnsToThePhoto
+2 nl.atlas.gallery.featureeditor.ui.FiltersPanelTest
+2 nl.atlas.gallery.QuietResultMessageLightLargeFontEvidenceTest
+1 nl.atlas.gallery.featureeditor.ui.panels.DecorateHostJourneyTest

@@ -459,7 +459,8 @@ class UnknownFacesKeyboardInsetsTest {
     private fun captureOpening(theme: String) {
         val jumps = mutableListOf<String>()
         while (true) {
-            val jump = openingWithoutMiddle(theme) ?: break
+            // PROBE ONLY: a good first opening counts as missed, so the redo always runs once.
+            val jump = openingWithoutMiddle(theme) ?: if (jumps.isEmpty()) "forced by the probe" else break
             jumps += jump
             Log.w(LOG_TAG, "$theme b-opening ${jumps.size} had no mid-way inset: $jump")
             check(jumps.size < OPENINGS) { "$theme intermediate opening inset not delivered; $jumps" }
