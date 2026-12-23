@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import nl.atlas.gallery.featuredesign.atlasImePadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -629,6 +632,10 @@ private fun UnknownIdentityGroupCard(
             .onSizeChanged { nameFormSize = it },
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Who is this?", style = MaterialTheme.typography.titleMedium)
+        val createPerson = {
+            onAction(PeopleReviewAction.NameCluster(
+                group.id, newPersonKey(reviewState, group.id), cleanedName))
+        }
         OutlinedTextField(
             value = name,
             onValueChange = {
@@ -638,6 +645,12 @@ private fun UnknownIdentityGroupCard(
             singleLine = true, label = { Text("Name this person") },
             isError = tooLong,
             supportingText = if (tooLong) { { Text("Use a shorter name.") } } else null,
+            // #1647: Done is Create person. Someone else's name asks first, with the buttons below.
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = {
+                if (enabled && cleanedName.isNotBlank() && duplicates.isEmpty()) createPerson()
+                else defaultKeyboardAction(ImeAction.Done)
+            }),
             modifier = Modifier.fillMaxWidth().testTag("atlas-group-name")
                 .onPlaced { nameFieldTop = it.positionInParent().y }
                 .onFocusChanged { nameFocused = it.isFocused }
@@ -667,19 +680,13 @@ private fun UnknownIdentityGroupCard(
             }
             Button(
                 enabled = enabled && cleanedName.isNotBlank(),
-                onClick = {
-                    onAction(PeopleReviewAction.NameCluster(
-                        group.id, newPersonKey(reviewState, group.id), cleanedName))
-                }
+                onClick = createPerson
             ) { Text("Create another ${cleanedName}") }
         } else {
             Button(
                 enabled = enabled && cleanedName.isNotBlank(),
                 modifier = Modifier.testTag("atlas-group-create-person"),
-                onClick = {
-                    onAction(PeopleReviewAction.NameCluster(
-                        group.id, newPersonKey(reviewState, group.id), cleanedName))
-                }
+                onClick = createPerson
             ) { Text("Create person") }
         }
 
