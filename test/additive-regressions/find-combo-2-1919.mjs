@@ -26,5 +26,7 @@ for (const f of ['PersonPageRoute.kt', 'featuresearch/face/FaceSearchResultsScre
   const [, words, narrowed] = text.match(/typed = (\w+), onTypedChange = \{ (?:\1 = it|(narrow\(query = it\))) \}/) ?? [];
   assert.ok(words, f);
   // #177: results narrow through one function, which also goes to the top of the shorter list.
-  if (narrowed) assert.match(text, new RegExp(`fun narrow\\(query: String = ${words},[^)]*\\) \\{[^}]*\\b${words} = query\\n`), f);
+  if (narrowed) assert.match(text, new RegExp(`fun narrow\\(query: String = ${words},[^)]*\\) \\{[^}]*\\b(?:${words}|filter\\.query) = query\\n`), f);
+  // The words may live with the search instead of in the screen; then the screen reads them from there.
+  if (narrowed && text.includes("filter.query = query")) assert.match(text, new RegExp(`val ${words} = filter\\.query\\n`), f);
 }
