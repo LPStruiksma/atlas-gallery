@@ -1637,10 +1637,10 @@ private fun GalleryViewerSnapshot(
         // Only while the slab is up and nothing covers the photo: the cue never sits over the image.
         // Landscape leaves no free band above the slab, so the cue waits for portrait, unspent.
         if (tipOverlay != null && chromeVisible && !detailsShown && scrubOverlayState.value == null &&
-            !landscapeChrome && motionSource.onScreen?.failure == null) {
-            // #583: above the button of a motion photo.
+            !landscapeChrome) {
+            // #583: above the button of a motion photo, and never with the words of a failed clip.
             val button = if (motionSource.onScreen?.playable == true) 28.dp else 0.dp
-            tipOverlay(Modifier.align(Alignment.BottomCenter).padding(bottom = bottomClearance + 24.dp + button))
+            if (motionSource.onScreen?.failure == null) tipOverlay(Modifier.align(Alignment.BottomCenter).padding(bottom = bottomClearance + 24.dp + button))
         }
         // #961 rev 4: how far the video's slot has widened into the seeker. Kept here, so
         // controls that come back after a hold find it as they left it.

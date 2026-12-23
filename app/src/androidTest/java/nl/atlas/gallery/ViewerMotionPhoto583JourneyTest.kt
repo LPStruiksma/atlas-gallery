@@ -220,10 +220,10 @@ class ViewerMotionPhoto583JourneyTest {
         }
 
         next(PLAIN)
-        // Its file has been read by now; the lookup of the one before took less.
-        compose.advanceVirtualTime(3_000)
-        SystemClock.sleep(1_000)
-        compose.waitForIdle()
+        // Far longer than any lookup before it took.
+        val since = SystemClock.elapsedRealtime()
+        compose.awaitThat("three seconds in which a button could come") {
+            there(BUTTON) || SystemClock.elapsedRealtime() - since > 3_000L }
         assertTrue("no button on an ordinary photo", !there(BUTTON))
         hold()
         assertTrue(!there(CLIP))
