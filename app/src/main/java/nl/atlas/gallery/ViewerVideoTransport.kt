@@ -19,6 +19,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,12 +29,14 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
@@ -66,13 +70,17 @@ private val STRIP_GAP = 12.dp
  */
 @Composable
 internal fun ViewerTransportColumn(
-    width: Dp, room: Dp, strip: (@Composable () -> Unit)?, stripHeight: Dp, transport: @Composable () -> Unit
+    width: Dp, room: Dp, strip: (@Composable () -> Unit)?, stripHeight: Dp,
+    /** Told whether the strip stands above it. */
+    transport: @Composable (Boolean) -> Unit
 ) {
+    val stripShown = remember { mutableStateOf(false) }
     SubcomposeLayout { _ ->
         val fixed = Constraints.fixedWidth(width.roundToPx())
-        val controls = subcompose("transport", transport).first().measure(fixed)
+        val controls = subcompose("transport") { transport(stripShown.value) }.first().measure(fixed)
         val frames = strip?.takeIf { (stripHeight + STRIP_GAP + controls.height.toDp()) <= room }
             ?.let { subcompose("strip", it).first().measure(fixed) }
+        stripShown.value = frames != null
         val top = if (frames == null) 0 else frames.height + STRIP_GAP.roundToPx()
         layout(controls.width, top + controls.height) {
             // The run of frames is wider than its place; it ends where the transport does.
@@ -83,7 +91,9 @@ internal fun ViewerTransportColumn(
 }
 
 @Composable
-internal fun ViewerVideoTransport(bridge: ViewerVideoScrubBridge, enabled: Boolean, modifier: Modifier = Modifier) {
+internal fun ViewerVideoTransport(bridge: ViewerVideoScrubBridge, enabled: Boolean, modifier: Modifier = Modifier,
+    /** #580: the video whose frames a held seek bar shows; null keeps the plain bar. */
+    media: MediaRecord? = null) {
     val style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp, color = Color.White,
         fontFeatureSettings = "tnum")
     val measurer = rememberTextMeasurer()
@@ -113,32 +123,35 @@ internal fun ViewerVideoTransport(bridge: ViewerVideoScrubBridge, enabled: Boole
             ViewerPlayPause(bridge.playing, enabled) { bridge.togglePlay() }
             if (beside) Row(verticalAlignment = Alignment.CenterVertically) {
                 Elapsed(Modifier.padding(end = LABEL_GAP).widthIn(min = labelWidth))
-                ViewerSeekBar(bridge, enabled, Modifier.weight(1f).height(TRANSPORT_ROW))
+                ViewerSeekSlot(bridge, enabled, media, Modifier.weight(1f).height(TRANSPORT_ROW))
                 Duration(Modifier.padding(start = LABEL_GAP))
-            } else Box(Modifier.fillMaxWidth().height(maxOf(TRANSPORT_ROW, stackedHeight(labelHeight)))) {
+            } else Box(Modifier.fillMaxWidth().height(maxOf(TRANSPORT_ROW, stackedHeight(labelHeight, bridge.framesOpen)))) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = SEEK_INSET, vertical = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween) {
                     Elapsed(Modifier)
                     // Without room for two times the duration stays in the bar's spoken state.
                     if (room - SEEK_INSET * 2 >= labelWidth * 2 + 12.dp) Duration(Modifier)
                 }
-                ViewerSeekBar(bridge, enabled, Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                ViewerSeekSlot(bridge, enabled, media, Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .height(TRANSPORT_ROW))
             }
         }
     }
 }
 
-/** Labels above the bar may cover the empty top of its 48 dp target, never the thumb. */
-private fun stackedHeight(label: Dp): Dp = 4.dp + label + TRANSPORT_ROW - 14.dp
+/** Labels above the bar may cover the empty top of its 48 dp target, never the thumb, and never the frames. */
+private fun stackedHeight(label: Dp, frames: Boolean): Dp = 4.dp + label + TRANSPORT_ROW + if (frames) 4.dp else (-14).dp
 
 /**
  * The accepted seek treatment (#2148): a 4 dp played and a 2 dp unplayed line on
  * an opaque 8 dp black backing, and a 16 dp thumb whose 2 dp black rim keeps its
  * light centre off both lines. A press seeks there; a drag follows the finger.
+ * Held still for 180 ms it calls [onHold] and the same finger moves through the frames (#580).
  */
 @Composable
-internal fun ViewerSeekBar(bridge: ViewerVideoScrubBridge, enabled: Boolean, modifier: Modifier = Modifier) {
+internal fun ViewerSeekBar(bridge: ViewerVideoScrubBridge, enabled: Boolean, modifier: Modifier = Modifier,
+    onHold: (() -> Unit)? = null) {
+    val latestHold by rememberUpdatedState(onHold)
     val usable = enabled && bridge.durationMs > 0L
     val latestDuration by rememberUpdatedState(bridge.durationMs)
     Box(modifier
@@ -148,6 +161,7 @@ internal fun ViewerSeekBar(bridge: ViewerVideoScrubBridge, enabled: Boolean, mod
             stateDescription = "${viewerVideoTimecode(bridge.positionMs)} of ${viewerVideoTimecode(bridge.durationMs)}"
             progressBarRangeInfo = ProgressBarRangeInfo(bridge.positionMs.toFloat(),
                 0f..bridge.durationMs.coerceAtLeast(1L).toFloat())
+            if (usable && onHold != null) customActions = listOf(viewerShowFramesAction(onHold))
             if (usable) setProgress { target ->
                 bridge.begin()
                 bridge.end(target.toLong().coerceIn(0L, latestDuration))
@@ -166,9 +180,20 @@ internal fun ViewerSeekBar(bridge: ViewerVideoScrubBridge, enabled: Boolean, mod
                 bridge.begin()
                 try {
                     bridge.scrubTo(last)
+                    var holdLeft = if (latestHold != null) VIDEO_SEEKER_PRESS_MS else 0L
                     while (true) {
-                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                        val event = if (holdLeft <= 0L) awaitPointerEvent()
+                            else withTimeoutOrNull(holdLeft) { awaitPointerEvent() }
+                        if (event == null) {
+                            latestHold?.invoke()
+                            viewerDragFrames(bridge, down.id, PointerEventPass.Main) { last = it }
+                            break
+                        }
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         change.consume()
+                        holdLeft = if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) 0L
+                            else if (holdLeft > 0L) (VIDEO_SEEKER_PRESS_MS - (change.uptimeMillis - down.uptimeMillis))
+                                .coerceAtLeast(1L) else 0L
                         last = at(change.position.x)
                         if (!change.pressed) break
                         bridge.scrubTo(last)

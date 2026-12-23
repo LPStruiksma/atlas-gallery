@@ -103,11 +103,13 @@ internal fun ViewerSheetHeader(
 
 /** The pinned grab bar: a tap hides the sheet, a drag on it ([modifier], from the viewer) moves the sheet. */
 @Composable
-internal fun ViewerSheetHandle(onHide: () -> Unit, modifier: Modifier = Modifier) {
+internal fun ViewerSheetHandle(onHide: () -> Unit, modifier: Modifier = Modifier,
+    /** #580: another sheet with the same bar names its own way out. */
+    label: String? = null) {
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Box(Modifier.size(96.dp, 48.dp).clip(RoundedCornerShape(24.dp))
             .clickable(role = Role.Button, onClick = onHide)
-            .semantics { contentDescription = "Hide details" }
+            .semantics { contentDescription = "Hide details"; label?.let { contentDescription = it } }
             .testTag("atlas-viewer-sheet-handle"), contentAlignment = Alignment.Center) {
             Box(Modifier.size(36.dp, 4.dp).clip(RoundedCornerShape(2.dp))
                 .background(MaterialTheme.colorScheme.onSurfaceVariant))
