@@ -954,15 +954,16 @@ private fun GalleryViewerSnapshot(
         return top + (next - top) * abs(offset)
     }
     // "Moved to Trash", Undo: over the photo, above the strip and slab (and a portrait video's
-    // play row), and above or beside the sheet.
+    // play row, or "Can't play this video"), and above or beside the sheet.
     if (messagePlace != null) DisposableEffect(messagePlace, density) {
         messagePlace.value = {
             val width = viewerWidthPx.intValue.toFloat()
             val height = viewerHeightPx.intValue.toFloat()
             val open = max(detailsProgress.floatValue, videoMore.progress.floatValue)
             val safe = sheetInsets.getBottom(density)
-            val playRow = if (width <= height && items[pagerState.currentPage.coerceIn(items.indices)].isVideo)
-                16.dp + VIEWER_TARGET else 0.dp
+            val row = maxOf(if (width <= height) VIEWER_TARGET else 0.dp, with(density) { videoControls.errorPanelPx.toDp() })
+            val playRow = if (row > 0.dp && items[pagerState.currentPage.coerceIn(items.indices)].isVideo)
+                16.dp + row else 0.dp
             val aboveSlab = safe + with(density) { (chromeHeight + playRow).toPx() }
             var right = sheetInsets.getRight(density, safeDirection).toFloat()
             val bottom = if (width > height) {
@@ -4289,11 +4290,13 @@ internal fun VideoPage(
                         WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
                     .padding(start = 14.dp, end = 14.dp, bottom = bottomClearance)
                     .fillMaxWidth()
+                    .onSizeChanged { controls?.errorPanelPx = it.height }
                     .clip(RoundedCornerShape(AtlasTokens.Radii.Slab))
                     .background(AtlasTokens.Colors.Viewer.MediaTrack)
                     .padding(vertical = 12.dp)
                     .semantics { liveRegion = LiveRegionMode.Polite }
                     .testTag("atlas-video-error-panel")
+                if (controls != null) DisposableEffect(controls) { onDispose { controls.errorPanelPx = 0 } }
                 if (retrying) {
                     AtlasGalleryLoading(
                         message = "Trying again…", modifier = panel, bottomInset = 0.dp,

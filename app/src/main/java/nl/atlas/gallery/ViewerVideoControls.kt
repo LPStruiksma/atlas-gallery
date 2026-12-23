@@ -38,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -124,6 +125,9 @@ internal class ViewerVideoControls(
     var covered by mutableStateOf(false)
         private set
     var zones = ViewerVideoZones(0f, 0f, 0f, 0f)
+        internal set
+    /** How tall "Can't play this video" is, 0 without it: a message goes above it, not over "Try again" (#2303). */
+    var errorPanelPx by mutableIntStateOf(0)
         internal set
 
     val playing: Boolean get() = port?.playing == true
