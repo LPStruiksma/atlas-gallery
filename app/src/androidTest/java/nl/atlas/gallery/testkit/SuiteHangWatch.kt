@@ -14,6 +14,8 @@ import android.view.WindowManager
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * #2223: no single test may hold its shard until the 55-minute job limit. [AtlasRunListener]
@@ -82,10 +84,14 @@ internal class SuiteHangWatch(
     /**
      * An interrupt ends the test's wait, but not the turn of Espresso's loop on the main thread
      * that the test waited for. Whoever uses Espresso or Compose before that turn is over gets
-     * "Already interrogating!".
+     * "Already interrogating!". The turn may even have to start still: it was posted before the
+     * message below, so once that message runs, the turn is over or on the main thread's stack.
      */
     private fun awaitEspressoDone() {
         val until = SystemClock.uptimeMillis() + ESPRESSO_DONE_MS
+        val started = CountDownLatch(1)
+        main.post { started.countDown() }
+        started.await(ESPRESSO_DONE_MS, TimeUnit.MILLISECONDS)
         while (SystemClock.uptimeMillis() < until && Looper.getMainLooper().thread.stackTrace
                 .any { it.className == "androidx.test.espresso.base.Interrogator" }) {
             Thread.sleep(20L)
