@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -233,7 +234,8 @@ internal class ViewerVideoZoom(
     private var viewport = IntSize.Zero
     private var catalogueSize = IntSize.Zero
     private var job: Job? = null
-    val zoomed: Boolean get() = pose.scale > 1.01f
+    /** Derived: who reads this in a composition is not drawn again for every step of a pinch. */
+    val zoomed: Boolean by derivedStateOf { pose.scale > 1.01f }
 
     /** What the player shows once it is known, else what the catalogue says. */
     val source: IntSize get() = playerSize().takeIf { it != IntSize.Zero } ?: catalogueSize
