@@ -6,6 +6,9 @@ import nl.atlas.gallery.featurepeople.cluster.FaceClusterState
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterer
 import nl.atlas.gallery.featurepeople.cluster.FaceEmbedding
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featurepeople.splitcommit.SplitCommit
+import nl.atlas.gallery.featurepeople.splitinput.SplitSubject
+import nl.atlas.gallery.featurepeople.splitplan.SplitAcceptanceGroup
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepeopleui.PersonNaming
@@ -186,6 +189,28 @@ class PersonPageFeedbackTest {
             personPageFacts(state, PersonPageTarget.Unnamed(group.id)), assign, "Bo")!!.done)
         assertFalse(PeopleUndoJournal.supported(
             PeopleReviewAction.SplitUnknownCluster(group.id, setOf(faceId(8)))))
+    }
+
+    /** SPLIT-2A (#233): the one merge with a proved inverse gives back what a split took out. */
+    @Test fun givingASplitGroupBackHasARealUndo() {
+        val state = people()
+        val subject = SplitSubject.Named(ada)
+        val split = requireNotNull(reviewPeopleCluster(state, PeopleReviewAction.AcceptSplit(subject,
+            SplitCommit.approval(state.clusters, state.sourceGeneration, subject,
+                listOf((1..4).map(::faceId), listOf(faceId(5))).mapIndexed { i, faces ->
+                    SplitAcceptanceGroup("group-$i", faces, faces.take(2)) }, emptyList(), true))))
+            .copy(undoHistory = emptyList())
+        val group = PersonPageTarget.Unnamed(requireNotNull(split.clusters.clusterOf(faceId(5))))
+        val facts = requireNotNull(personPageFacts(split, group))
+        val add = mergeAction(group, ada)!!
+        val line = personPageFeedback(accepted(), personPageChange(facts, add, "Ada")) as PersonPageFeedback.Done
+        assertEquals("Added to Ada", line.text)
+        val (after, undone) = commitThenUndo(split, add)
+        assertEquals(5, personPageFacts(after, PersonPageTarget.Named(ada))!!.faces.size)
+        assertEquals(facts, personPageFacts(undone, group))
+        assertEquals("No longer added to Ada",
+            (personUndoFeedback(accepted(null), line.undo!!) as PersonPageFeedback.Done).text)
+        assertEquals("No longer merged into Ada", PersonPageChange.Merged("Ada", group = false).undone)
     }
 
     @Test fun refusalSaysWhyKeepsTheRawReasonAndOffersNoUndo() {

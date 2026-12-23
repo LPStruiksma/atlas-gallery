@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -79,7 +78,6 @@ internal fun PinchCrossLayer(
     val surface = MaterialTheme.colorScheme.surfaceVariant
     val headerStyle = (headerStyleOverride ?: MaterialTheme.typography.titleSmall)
         .merge(color = LocalContentColor.current)
-    val markStyle = LocalTextStyle.current.merge(color = LocalContentColor.current)
     val measurer = rememberTextMeasurer(cacheSize = 32)
     val lookup = remember(mediaAt, epoch, candidatePixels) { { cell: CrossCell ->
         if (cell.header) null
@@ -108,7 +106,6 @@ internal fun PinchCrossLayer(
     }
     val cornerPx = with(density) { 3.dp.toPx() }
     val headerStartPx = with(density) { (if (selecting) 36.dp else headerInsetDp.dp).toPx() }
-    val markPadPx = with(density) { 6.dp.toPx() }
     Box(modifier.testTag("atlas-pinch-cross-layer")) {
         Canvas(Modifier.fillMaxSize()) { PinchCrossTiming.measure("draw") {
             val path = Path()
@@ -144,9 +141,8 @@ internal fun PinchCrossLayer(
                 }
                 val media = mediaAt(cell.slotIndex)
                 if (media?.isVideo == true) {
-                    val mark = measurer.measure("▶", markStyle, maxLines = 1)
-                    drawText(mark, topLeft = Offset(cell.left + cell.width - markPadPx - mark.size.width,
-                        cell.top + cell.height - markPadPx - mark.size.height))
+                    drawVideoMark(tileRight = (cell.left + cell.width).toFloat(),
+                        tileBottom = (cell.top + cell.height).toFloat())
                 }
             }
         } }
