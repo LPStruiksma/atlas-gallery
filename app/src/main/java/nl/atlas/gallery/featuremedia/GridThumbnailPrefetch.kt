@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 import nl.atlas.gallery.LocalGalleryPublicationEpoch
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.mediaPreviewRequest
+import nl.atlas.gallery.featureperf.GridFramePath
 import nl.atlas.gallery.presentationCacheKeyOrNull
 
 /**
@@ -64,6 +65,13 @@ internal fun GridThumbnailPrefetch(
         val jobs = HashMap<Long, Job>()
         coroutineScope {
             var wanted: List<Long> = emptyList()
+            // PERF-FLING-3 (#2158): every wanted entry is looked at once per window.
+            // [next] is the first one not looked at yet, and [settled] holds those that
+            // are in memory or were tried. Finishing one load used to look at the whole
+            // window again (up to 12 rows, a cache key each, on the main thread), and an
+            // unreadable photo was tried again for as long as it stayed in the window.
+            var next = 0
+            val settled = HashSet<Long>()
             var lastSignature: Signature? = null
 
             /** The work to warm one slot, or null if it is already in memory. */
@@ -83,15 +91,16 @@ internal fun GridThumbnailPrefetch(
             }
 
             fun pump() {
-                for (packed in wanted) {
-                    val sharp = sharpOf(packed)
-                    if (jobs.size >= MAX_IN_FLIGHT) return
-                    if (jobs.containsKey(packed)) continue
-                    val work = workFor(slotOf(packed), sharp) ?: continue
+                while (next < wanted.size && jobs.size < MAX_IN_FLIGHT) {
+                    val packed = wanted[next++]
+                    if (packed in settled || jobs.containsKey(packed)) continue
+                    settled += packed
+                    val work = workFor(slotOf(packed), sharpOf(packed)) ?: continue
                     jobs[packed] = launch {
                         try { work() } finally {
-                            jobs.remove(packed)
-                            pump()
+                            // A cancelled load must not drop the newer one for the same slot.
+                            if (jobs[packed] === coroutineContext[Job]) jobs.remove(packed)
+                            GridFramePath.measure(GridFramePath.PREFETCH) { pump() }
                         }
                     }
                 }
@@ -121,6 +130,7 @@ internal fun GridThumbnailPrefetch(
                     ThumbnailPrefetchPlan.rowsAhead(rowsPerSecond), scrub)
                 if (signature == lastSignature) return@collect
                 lastSignature = signature
+                GridFramePath.measure(GridFramePath.PREFETCH) {
                 // A fast-scroll handle drag jumps far each frame, so the rows
                 // next to the current screen are never shown: warming them
                 // would only take the read threads from the visible tiles.
@@ -128,14 +138,18 @@ internal fun GridThumbnailPrefetch(
                     window.first, window.last, window.count, columns, direction, rowsPerSecond)
                 val sharpLimit = if (scrub) 0 else ThumbnailPrefetchPlan.IDLE_ROWS_AHEAD * columns
                 val micro = MicroThumbnails.active
-                val next = ArrayList<Long>(slots.size + sharpLimit)
+                val ahead = ArrayList<Long>(slots.size + sharpLimit)
                 // Micro first for the whole window (cheap), then sharp for the nearest rows.
-                if (micro) slots.forEach { next.add(pack(it, sharp = false)) }
-                for (rank in 0 until minOf(sharpLimit, slots.size)) next.add(pack(slots[rank], sharp = true))
-                wanted = next
-                val keep = next.toHashSet()
+                if (micro) slots.forEach { ahead.add(pack(it, sharp = false)) }
+                for (rank in 0 until minOf(sharpLimit, slots.size)) ahead.add(pack(slots[rank], sharp = true))
+                wanted = ahead
+                next = 0
+                val keep = ahead.toHashSet()
                 jobs.keys.filter { it !in keep }.forEach { jobs.remove(it)?.cancel() }
+                // A slot that comes back is looked at again: its copy may be gone by then.
+                settled.retainAll(keep)
                 pump()
+                }
             }
         }
     }

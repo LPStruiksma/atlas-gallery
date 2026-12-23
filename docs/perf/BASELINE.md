@@ -22,6 +22,8 @@ The two library steps can each discard one scan if the provider changes. Atlas c
 
 Version 4 (#2156) adds, all as numbers or fixed words: each smoothness row ends with the display rate reported and the frame cadence actually delivered (median vsync gap), and the FrameMetrics stages (input, animation, layout, draw, sync, commands, swap, gpu, delay) that the janky frames spent their time in. Timed rows end with the People background work state at their start and end. "Conditions at start/end" give battery, charging, thermal status and power save. `scene_search_first` (text model released first) and `scene_search` run the real Search-tab scene session on the fixed query "a person standing outside"; their phase split is in the "Scene search: …" rows. "App library scans this session" lists the app's own scans, which `library_incremental_reload` (a full scan reusing objects) is not. A missing cold start row says how to record one.
 
+The rest of version 4 (#2156): `library_incremental_reload` is now labelled "Load with previous inventory (full scan)", and `library_refresh` times the app's own refresh, `GalleryRepository.loadIncremental` (the generation delta a change notification runs) from a checkpoint read before its rounds; when the provider refuses the delta the round times the full scan the app falls back to, and the row says how many rounds took which path (the first refusal's record is under Problems); below Android 11 it says the delta is unavailable. `find_similar` runs the viewer's Find similar session on the middle photo (round 1 also loads the image model); a missing index is a skip with its reason. `video_first_frame` opens the middle video with ExoPlayer, paused and muted, onto an offscreen surface, to its first rendered frame. Timed rows also say what ran beside each round: People work state with the shared worker's stage (faces, visual or quality backfill), thermal status and charging. After the original five, unchanged journeys come `people_tab_open`, `person_page_scroll` (the first person tile; skipped with a reason when there are no named people) and `stories_open`. Every journey row also gives the display mode and the three app sections (constant names: `atlas_grid_tile`, `atlas_grid_header`, the `atlas_video_*` sections) with the most time inside janky frames; Android trace sections cannot be read back in process, so only sections routed through `AppTraceSpans` count. "Heap peak during this run" names the step after the highest Java heap sample and, from that same moment, the native heap, the in-memory thumbnails (measured), the inventory (an estimate from row count and name lengths) and why People and the visual store have no number. A missing cold start row says to force stop Atlas, open it from the home screen and run the test again.
+
 Heap samples taken around the timed steps update the observed process high-water mark. Allocations between samples can still be missed. Sampling inside the speed test does not add A8 user actions.
 
 ## A1–A22 coverage
@@ -87,6 +89,8 @@ Scope: removes per-frame work from visible grid tiles in `AtlasTimelineGallery`,
 - Adds `contentType` to `AtlasTimelineGallery`'s `itemsIndexed` so date headers and photo tiles use separate Compose reuse pools.
 - Reads `MediaRecord.uri` once per tile composition; builds one canonical presentation prefix from that URI for the sharp request, timeline alternate-size fallback and in-memory micro key, and builds `"Open …"` / `"Select …"` / `"Deselect …"` labels lazily inside `Modifier.semantics`.
 
+> **Not valid as fling timings (found in #2158).** The four rows below, and every `PerfA2GridFlingFramesBenchmarkTest` number before schema 2, timed a still screen: under a Compose test rule the fling runs on the test clock, which stands still during a capture, and CI turns animations off. In [run 51050706226](https://github.com/LPStruiksma/atlas-gallery/actions/runs/51050706226) ten throws scrolled 16k to 56k px without one tile composed inside a capture. Use the PERF-FLING-3 section.
+
 ### Post-PERF-LOG-1 (`#1215`) emulator baseline on `main` (`PerfA2GridFlingFramesBenchmarkTest`, API 35 `sdk_phone64_x86_64`, 1080×2340@450, 60 Hz)
 
 | Run (post-`#1250` `main`) | Columns | Pooled samples | Frame p50 (ms) | Frame p95 (ms) | Over-budget (>25 ms) | Throw 1 (memory-cleared) |
@@ -106,3 +110,24 @@ Scope: removes per-frame work from visible grid tiles in `AtlasTimelineGallery`,
 
 Note: `GridThumbnailFlingBenchmarkTest` is the opt-in 20k-photo placeholder benchmark; 4- and 7-column fling frame timing (`fourColumnFling`, `sevenColumnFling`) lives in `PerfA2GridFlingFramesBenchmarkTest` and runs in every standard `emulator:run`. The legacy arm reproduces the old unconditional observation in the candidate build, not a full old-build frame benchmark. Paired legacy-vs-candidate fast-scroll recomposition counts are verified in JVM Compose (`PerfGrid3TileWorkTest`) and on the API 35 emulator (`PerfGrid3FlingRecompositionAndroidTest`, logging `ATLAS_SCALE: PERF-GRID-3`). Exact-head after-change emulator numbers are recorded from the PR's `emulator:run` rather than backfilled from JVM runs.
 
+## PERF-FLING-3 (#2158): where a long fling frame spends its time
+
+`PerfA2GridFlingFramesBenchmarkTest` (schema 2) opens the real MainActivity without a Compose test rule, with animations on, and throws the Pictures grid five times with real touches. It reads FrameMetrics per drawn frame, vsync intervals (the passive counter's view), main-thread CPU time, blocking GC, and the named parts `atlas_grid_tile`, `atlas_grid_header`, `atlas_grid_prefetch` (main thread) and `atlas_grid_micro_read` / `_make` (workers). A throw in which no tile was composed fails. Two extra throws, outside the numbers, sample the main thread's stack.
+
+**Emulator evidence, not the owner's phone.** API 35 `sdk_phone64_x86_64`, 1080x2340@450, 60 Hz, 1,000 synthetic photos, eight runs per arm on four emulators each. Same benchmark in both arms: [before](https://github.com/LPStruiksma/atlas-gallery/actions/runs/51070631266), [after](https://github.com/LPStruiksma/atlas-gallery/actions/runs/51070635477). Medians of the eight pooled runs:
+
+| | 4 columns before | after | 7 columns before | after |
+|---|---:|---:|---:|---:|
+| Main-thread work per frame p50 (ms) | 13.7 | 6.1 | 17.6 | 6.9 |
+| p95 (ms) | 84.7 | 49.8 | 117.7 | 66.5 |
+| p99 (ms) | 123.7 | 77.8 | 214.4 | 98.5 |
+| Frames with over 33 ms of main-thread work | 30.0% | 12.4% | 34.3% | 17.6% |
+| Main-thread CPU, five throws (ms) | 1,408 | 856 | 2,168 | 1,338 |
+| Preparing photos ahead, main thread (ms) | 241 | 45 | 463 | 77 |
+| Composing tiles, main thread (ms) | 193 | 139 | 341 | 280 |
+
+**Measured cause.** Choosing which photos to prepare ahead cost the main thread more than composing the tiles. Each finished load looked at the whole window again, one cache key per photo, and an unreadable photo was loaded again for as long as it stayed in the window (`GridThumbnailPrefetchWorkTest`). Each photo ahead is now looked at once per window. Choosing the photos a pinch would show, which starts as a scroll stops, moved to a worker thread.
+
+**Read with care.** The two arms ran on different hosts: composing a tile, which did not change, also came out 18 to 34% cheaper after, so part of every gain is a faster host. Against that yardstick, preparing photos went from 1.2 to 0.4 times the tile cost at 4 columns and from 1.4 to 0.4 at 7. Total frame time and the FrameMetrics janky share (92 to 100% in both arms) are set by software rendering; more than half of the stack samples in long frames wait for it. Blocking GC was zero in 14 of 16 runs in each arm. Texture upload (FrameMetrics sync) had a p95 of 1.98 to 5.09 ms per run. The fixture shows almost no date headers (64 composed in all 32 runs), so their cost is not judged here.
+
+**Not explained here:** which part filled the owner's 117 ms p99 frame. The speed test now also lists "Grid scroll: preparing photos ahead per scroll", so the next run on the phone can say. Targets there stay at most 5% janky and p99 at most 33 ms.

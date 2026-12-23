@@ -2803,8 +2803,12 @@ internal class PeopleDiscoveryHost(
                 PeopleReviewOutcome.Refused("COMMIT_STALE",
                     "Store rejected changed People epoch, model, publication or review generation")
             } else {
+                // #2193: a restage may start before anything reads the review again. Its
+                // kept snapshot must already hold this change, or a person named a moment
+                // ago reads as gone and their page closes.
                 liveReview = LiveReview(
                     next.copy(sourceGeneration = epoch + "|" + generation), generation)
+                    .also { servedReview = it }
                 liveHome = null
                 PeopleReviewOutcome.Accepted(generation,
                     pending?.let { PeopleUndoToken(epoch, generation, it.id) })
@@ -2875,6 +2879,7 @@ internal class PeopleDiscoveryHost(
             } else {
                 liveReview = LiveReview(restored.copy(
                     sourceGeneration = token.epoch + "|" + generation), generation)
+                    .also { servedReview = it }
                 liveHome = null
                 PeopleReviewOutcome.Accepted(generation, undo = null)
             }
@@ -3084,46 +3089,71 @@ internal class PeopleDiscoveryHost(
     }
 
     /**
+     * #2193: one store read for the live scope of [galleryGrant]. A staged-behind
+     * restage commits its epoch in the store before the host swaps to it; in between
+     * the store no longer serves the scope's epoch, and [read] (null when its epoch is
+     * not served) must not pass for "nothing there". The committed catalogue was built
+     * from the same inventory as the scope's directory, so it answers instead
+     * ([committedBehind]). A swap during the read starts over on the new scope. Null
+     * when People cannot answer yet or the scope is gone; [changes] moves when it can.
+     */
+    private inline fun <T : Any> readServed(
+        galleryGrant: String?, read: (scope: Scope, storeEpoch: String) -> T?
+    ): T? {
+        repeat(3) {
+            val s = synchronized(lock) {
+                scope?.takeIf { optedIn && it.galleryGrant == galleryGrant }
+            } ?: return null
+            if (!scopeCurrent(s.epoch)) return null
+            read(s, s.epoch)?.let { return it }
+            stagingEpoch?.takeIf(::committedBehind)?.let { staged ->
+                read(s, staged)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    /**
      * URIs of [person]'s photos under the current grant: confirmed faces and
      * the ones grouping added on its own (#580, stored with membership, so no
      * review snapshot is needed), each resolved through the scope's
      * authorized directory (a photo outside the grant or at another revision
-     * is left out). Null while the scope is gone. Blocking; IO only.
+     * is left out). Null while the scope is gone or not readable yet ([readServed]).
+     * Blocking; IO only.
      */
-    fun personAlbumUris(galleryGrant: String?, person: PersonKey): Set<String>? {
-        val s = synchronized(lock) {
-            scope?.takeIf { optedIn && it.galleryGrant == galleryGrant }
-        } ?: return null
-        if (!scopeCurrent(s.epoch)) return null
-        val media = store.personMedia(s.epoch, person)
-        // #2157: one grant window for the whole album, not two checks per photo.
-        val uris = try { s.directory.authorizedUris(media.map { FaceMediaKey(it.key, it.revision) }) }
-            catch (_: SecurityException) { return null }
-        return uris.filterNotNullTo(HashSet())
-    }
+    fun personAlbumUris(galleryGrant: String?, person: PersonKey): Set<String>? =
+        readServed(galleryGrant) { s, storeEpoch ->
+            store.servedPersonMedia(storeEpoch, person)?.let { media ->
+                // #2157: one grant window for the whole album, not two checks per photo.
+                try { s.directory.authorizedUris(media.map { FaceMediaKey(it.key, it.revision) }) }
+                catch (_: SecurityException) { null }
+            }?.filterNotNullTo(HashSet())
+        }
 
     /**
      * #551 person page: the URIs, under the current grant, of the photos and
      * videos that hold [faces] (a person's confirmed faces or one unknown
      * group), each with the faces it holds, so "Remove from this person" can
      * turn selected photos into exact faces. A medium outside the grant or at
-     * another revision is left out. Null while the scope is gone. Blocking; IO only.
+     * another revision is left out. Null while the scope is gone or not readable
+     * yet ([readServed]). Blocking; IO only.
      */
     fun personPageFaces(
         galleryGrant: String?, faces: Collection<NativeFaceObservationId>
     ): Map<String, Set<NativeFaceObservationId>>? {
-        val s = synchronized(lock) {
-            scope?.takeIf { optedIn && it.galleryGrant == galleryGrant }
-        } ?: return null
-        if (!scopeCurrent(s.epoch)) return null
-        val media = store.faceMedia(s.epoch, faces.map { it.localHex })
-        // #2157: resolve each medium once, under one grant window.
-        val distinct = media.values.distinct()
-        val resolved = try { s.directory.authorizedUris(distinct.map { FaceMediaKey(it.key, it.revision) }) }
-            catch (_: SecurityException) { return null }
-        val byMedia = HashMap<IndexedMedia, String?>(distinct.size * 2)
-        for ((i, m) in distinct.withIndex()) byMedia[m] = resolved[i]
-        return facesByAuthorizedUri(media) { byMedia[it] }
+        val uids = faces.map { it.localHex }
+        return readServed(galleryGrant) { s, storeEpoch ->
+            store.servedFaceMedia(storeEpoch, uids)?.let { media ->
+                // #2157: resolve each medium once, under one grant window.
+                val distinct = media.values.distinct()
+                try { s.directory.authorizedUris(distinct.map { FaceMediaKey(it.key, it.revision) }) }
+                catch (_: SecurityException) { null }?.let { resolved ->
+                    val byMedia = HashMap<IndexedMedia, String?>(distinct.size * 2)
+                    for ((i, m) in distinct.withIndex()) byMedia[m] = resolved[i]
+                    facesByAuthorizedUri(media) { byMedia[it] }
+                }
+            }
+        }
     }
 
     /**
@@ -3134,17 +3164,16 @@ internal class PeopleDiscoveryHost(
      * at the same revision, else nothing is shown. Null while the scope is
      * gone. Blocking; IO only.
      */
-    fun photoPeople(galleryGrant: String?, photo: MediaRecord): List<PhotoPerson>? {
-        val s = synchronized(lock) {
-            scope?.takeIf { optedIn && it.galleryGrant == galleryGrant }
-        } ?: return null
-        if (!scopeCurrent(s.epoch)) return null
+    fun photoPeople(galleryGrant: String?, photo: MediaRecord): List<PhotoPerson>? =
+        readServed(galleryGrant) { s, storeEpoch -> photoPeople(s, storeEpoch, photo) }
+
+    private fun photoPeople(s: Scope, storeEpoch: String, photo: MediaRecord): List<PhotoPerson>? {
         // #1802: videos too. Their faces are stored per keyframe; the store
         // folds them into one circle per person or group.
         val key = detailsFaceKey(s, photo) ?: return emptyList()
         val faces = try {
-            store.photoFaces(s.epoch, key.canonicalMediaKey, key.sourceRevision,
-                includeVideoFrames = photo.isVideo)
+            store.servedPhotoFaces(storeEpoch, key.canonicalMediaKey, key.sourceRevision,
+                includeVideoFrames = photo.isVideo) ?: return null
         } catch (failure: SQLException) {
             Log.w(PEOPLE_DETAILS_TAG, "Details People read failed for one medium", failure)
             return emptyList()

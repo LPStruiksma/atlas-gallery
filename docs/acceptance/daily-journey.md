@@ -38,3 +38,21 @@ The test writes `acceptance-daily-journey.jsonl` into the emulator evidence fold
 The journey is part of the normal emulator suite (label `emulator:run`); it needs the KVM emulator job ([EMULATOR_KVM_GATE.md](../EMULATOR_KVM_GATE.md)) and adds about one class to a shard. The two renders are declared in `scripts/ui-evidence.d/acceptance-daily-journey.txt`.
 
 Reading a run: open the shard artifact's `acceptance-daily-journey.jsonl`, or the job log group of the same name. Steps that fail are product gaps, listed on goal #97.
+
+## M1: Trash, safe sharing and keep your place
+
+The second test in `AcceptanceDailyJourneyTest` runs these nine steps on the real app with synthetic media. It records every result, including missing fixtures and unavailable actions, and continues after failures. Steps 2 and 3 set up their own trashed photo when an earlier step left none or left another one, so a step fails only for its own reason.
+
+| # | What the person does | Observable success |
+|---|---|---|
+| 1 | Move a photo to Trash, then open Trash in Collections | The photo appears in Trash. |
+| 2 | Restore that photo and return to Pictures | The restored photo is back in Pictures. |
+| 3 | Open another trashed photo and choose Delete forever | The photo is gone from both Trash and MediaStore. |
+| 4 | Open a folder and choose Delete folder from More | Both photos from the folder are in Trash. |
+| 5 | Share a JPEG with Remove location on | Only the original retains its GPS coordinates. |
+| 6 | Share a HEIC with Remove location on | Only the original retains its GPS coordinates. |
+| 7 | Scroll down in Pictures and tap Pictures again | The newest photo is on screen. |
+| 8 | Open a photo partway down the grid, add a photo to the library, then press Back | The photo that was first on screen is still on screen at the same height. (It may sit one column further, because the new photo moves every later one a place along.) |
+| 9 | Favourite a photo on a person page | The person's photo count stays the same. |
+
+The emulator writes `acceptance-m1-journey.jsonl` in the same format as the daily report. Look for the nine lines and `journey: atlas-m1 passed N/9` in the shard's `ATLAS_DIAG` log. The screenshot pull script collects only the daily JSONL by name. M1 adds no required renders or pass threshold.

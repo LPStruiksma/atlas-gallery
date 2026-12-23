@@ -37,15 +37,17 @@ import kotlinx.coroutines.delay
  */
 @Stable
 class HiddenUndoMessages {
-    class Message(val text: String, val undo: (() -> Unit)?, val generation: Long)
+    class Message(val text: String, val undo: (() -> Unit)?, val generation: Long,
+        /** #2198: leaves when a page that lists the Hidden row opens. */
+        val hidItems: Boolean = false)
 
     var current: Message? by mutableStateOf(null)
         private set
     private var lastGeneration = 0L
 
-    fun show(text: String, undo: () -> Unit) {
+    fun show(text: String, hidItems: Boolean = false, undo: () -> Unit) {
         require(text.isNotBlank())
-        current = Message(text, undo, ++lastGeneration)
+        current = Message(text, undo, ++lastGeneration, hidItems)
     }
 
     /** A failure or refusal: same replace-only slot, no Undo button. */

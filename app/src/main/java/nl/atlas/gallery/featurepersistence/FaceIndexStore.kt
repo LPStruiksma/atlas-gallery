@@ -2729,32 +2729,32 @@ class FaceIndexStore(
             }
             // #579: unnamed groups. Published membership never holds a
             // confirmed face, so each row here is an unknown face.
-            val unnamed = ArrayList<StoredUnnamedGroup>()
-            meteredStatements++
-            db.rawQuery("""SELECT anchor_uid,COUNT(*) AS n FROM cluster_members
-                GROUP BY anchor_uid HAVING n>=$PEOPLE_HOME_MIN_GROUP
-                ORDER BY n DESC, anchor_uid LIMIT $PEOPLE_HOME_MAX_GROUPS""", null).use { c ->
-                while (c.moveToNext()) unnamed += StoredUnnamedGroup(c.getString(0), c.getInt(1))
-            }
             if (hiddenMediaKeys.isEmpty()) {
-                StoredPeopleHome(PeopleReviewRecords.generation(revision), people, unnamed)
+                StoredPeopleHome(PeopleReviewRecords.generation(revision), people,
+                    unnamedHome(db, PEOPLE_HOME_MAX_GROUPS))
             } else {
                 val (visiblePeople, visibleUnnamed) =
-                    withoutHiddenMedia(db, version, people, unnamed, hiddenMediaKeys)
+                    withoutHiddenMedia(db, version, people, hiddenMediaKeys)
                 StoredPeopleHome(PeopleReviewRecords.generation(revision), visiblePeople,
                     visibleUnnamed)
             }
         }
 
-    /**
-     * HIDE-1 (#585): drop hidden media from a People home read. Only people and
-     * groups that actually own a hidden face are re-counted (one query each),
-     * so the common case costs a few chunked lookups over the hidden keys.
-     */
+    private fun unnamedHome(db: SQLiteDatabase, limit: Int): List<StoredUnnamedGroup> {
+        val unnamed = ArrayList<StoredUnnamedGroup>()
+        meteredStatements++
+        db.rawQuery("""SELECT anchor_uid,COUNT(*) AS n FROM cluster_members
+            GROUP BY anchor_uid HAVING n>=$PEOPLE_HOME_MIN_GROUP
+            ORDER BY n DESC, anchor_uid LIMIT $limit""", null).use { c ->
+            while (c.moveToNext()) unnamed += StoredUnnamedGroup(c.getString(0), c.getInt(1))
+        }
+        return unnamed
+    }
+
+    /** Recount only affected people, batching both media and person keys. */
     private fun withoutHiddenMedia(
         db: SQLiteDatabase, version: String,
         people: LinkedHashMap<PersonKey, StoredPersonSummary>,
-        unnamed: List<StoredUnnamedGroup>,
         hidden: Set<String>
     ): Pair<LinkedHashMap<PersonKey, StoredPersonSummary>, List<StoredUnnamedGroup>> {
         val impacted = HashSet<String>()
@@ -2784,21 +2784,37 @@ class FaceIndexStore(
                 while (c.moveToNext()) hiddenAnchors += c.getString(0)
             }
         }
-        val out = LinkedHashMap<PersonKey, StoredPersonSummary>()
-        for ((person, summary) in people) {
-            if (person.value !in impacted) { out[person] = summary; continue }
-            val faces = ArrayList<PeopleHomeHidden.PersonFace>()
+        for (chunk in impacted.chunked(HIDDEN_KEY_CHUNK)) {
+            val marks = chunk.indices.joinToString(",") { "?${it + 2}" }
             meteredStatements++
-            db.rawQuery("""SELECT face_uid,media_key,taken_ms,is_video,confirmed
-                FROM ($PERSON_FACE_ROWS) WHERE person_key=?2""",
-                arrayOf(version, person.value)).use { c ->
-                while (c.moveToNext()) faces += PeopleHomeHidden.PersonFace(
-                    c.getString(0), c.getString(1), c.getLong(2), c.getInt(3) == 1,
-                    c.getInt(4) == 1)
+            db.rawQuery("""SELECT person_key,face_uid,media_key,taken_ms,is_video,confirmed
+                FROM ($PERSON_FACE_ROWS) WHERE person_key IN ($marks) ORDER BY person_key""",
+                arrayOf(version, *chunk.toTypedArray())).use { c ->
+                val faces = ArrayList<PeopleHomeHidden.PersonFace>()
+                var hasRow = c.moveToFirst()
+                while (hasRow) {
+                    val person = PersonKey(c.getString(0))
+                    do {
+                        faces += PeopleHomeHidden.PersonFace(c.getString(1), c.getString(2),
+                            c.getLong(3), c.getInt(4) == 1, c.getInt(5) == 1)
+                        hasRow = c.moveToNext()
+                    } while (hasRow && c.getString(0) == person.value)
+                    val summary = people[person]
+                    if (summary != null) {
+                        val visible = PeopleHomeHidden.summarize(summary, faces, hidden)
+                        if (visible == null) people.remove(person) else people[person] = visible
+                    }
+                    faces.clear()
+                }
             }
-            PeopleHomeHidden.summarize(summary, faces, hidden)?.let { out[person] = it }
         }
-        return out to PeopleHomeHidden.unnamed(unnamed, hiddenMembers, hiddenAnchors)
+        // Only affected groups can drop in rank. Fetch enough replacements
+        // before applying the home limit to the visible counts.
+        val unnamed = unnamedHome(db, PEOPLE_HOME_MAX_GROUPS + hiddenMembers.size)
+        val visible = PeopleHomeHidden.unnamed(unnamed, hiddenMembers, hiddenAnchors)
+            .sortedWith(compareByDescending<StoredUnnamedGroup> { it.faceCount }.thenBy { it.anchorUid })
+            .take(PEOPLE_HOME_MAX_GROUPS)
+        return people to visible
     }
 
     /**
@@ -3127,9 +3143,14 @@ class FaceIndexStore(
      * Empty while revoked or superseded.
      */
     fun personMedia(epoch: String, person: PersonKey,
-                    limit: Int = 50_000): List<IndexedMedia> {
+                    limit: Int = 50_000): List<IndexedMedia> =
+        servedPersonMedia(epoch, person, limit).orEmpty()
+
+    /** [personMedia], but null while [epoch] is not the served one: "not readable" is not "no photos". */
+    internal fun servedPersonMedia(epoch: String, person: PersonKey,
+                                   limit: Int = 50_000): List<IndexedMedia>? {
         require(limit in 1..200_000) { "Person album limit must be 1..200000" }
-        return authorizedEmbeddingRead(epoch, emptyList()) { db, version ->
+        return authorizedEmbeddingRead<List<IndexedMedia>?>(epoch, null) { db, version ->
             meteredStatements++
             db.rawQuery("""SELECT media_key,revision FROM (
                     SELECT c.media_key,c.revision FROM people_confirmed p
@@ -3249,10 +3270,14 @@ class FaceIndexStore(
      * revision is left out. Keys only: the host resolves each one against its
      * current grant before anything is shown. Empty while revoked or superseded.
      */
-    fun faceMedia(epoch: String, faces: Collection<String>): Map<String, IndexedMedia> {
+    fun faceMedia(epoch: String, faces: Collection<String>): Map<String, IndexedMedia> =
+        servedFaceMedia(epoch, faces).orEmpty()
+
+    /** [faceMedia], but null while [epoch] is not the served one: "not readable" is not "no photos". */
+    internal fun servedFaceMedia(epoch: String, faces: Collection<String>): Map<String, IndexedMedia>? {
         require(faces.size <= 400_000) { "Too many faces for one person page" }
         if (faces.isEmpty()) return emptyMap()
-        return authorizedEmbeddingRead(epoch, emptyMap()) { db, version ->
+        return authorizedEmbeddingRead<Map<String, IndexedMedia>?>(epoch, null) { db, version ->
             val out = HashMap<String, IndexedMedia>(faces.size * 2)
             for (chunk in faces.distinct().chunked(FACE_MEDIA_CHUNK)) {
                 meteredStatements++
@@ -3722,8 +3747,13 @@ class FaceIndexStore(
         epoch: String, key: String, revision: String,
         /** #1802: a video's faces are stored per keyframe (frame_ms set). */
         includeVideoFrames: Boolean = false
-    ): List<IndexedPhotoFace> =
-        authorizedEmbeddingRead(epoch, emptyList()) { db, version ->
+    ): List<IndexedPhotoFace> = servedPhotoFaces(epoch, key, revision, includeVideoFrames).orEmpty()
+
+    /** [photoFaces], but null while [epoch] is not the served one: "not readable" is not "no faces". */
+    internal fun servedPhotoFaces(
+        epoch: String, key: String, revision: String, includeVideoFrames: Boolean = false
+    ): List<IndexedPhotoFace>? =
+        authorizedEmbeddingRead<List<IndexedPhotoFace>?>(epoch, null) { db, version ->
             val published = clusterGenerationClean(db)
             db.rawQuery("""SELECT f.face_uid,f.l,f.t,f.r,f.b,m.anchor_uid,p.person_key,n.name,
                     pm.person_key,mn.name

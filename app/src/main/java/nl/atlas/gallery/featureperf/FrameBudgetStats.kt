@@ -123,11 +123,15 @@ internal object FrameAttribution {
      * e.g. `display 120 Hz reported, frames every 16.7 ms (60 Hz) · janky frames: layout 54 %, draw 21 %, gpu 12 %`.
      * Null when there is nothing to say.
      */
-    fun describe(samples: List<FrameSample>, reportedHz: Float?): String? {
+    fun describe(samples: List<FrameSample>, reportedHz: Float?, mode: String? = null): String? {
         val parts = ArrayList<String>()
         val cadence = cadenceMs(samples)
         val shown = buildString {
             if (reportedHz != null && reportedHz > 1f) append("display ").append(reportedHz.toInt()).append(" Hz reported")
+            if (mode != null) {
+                if (isNotEmpty()) append(", ")
+                append("mode ").append(mode)
+            }
             if (cadence != null) {
                 if (isNotEmpty()) append(", ")
                 append("frames every ").append(String.format(Locale.US, "%.1f", cadence)).append(" ms (")

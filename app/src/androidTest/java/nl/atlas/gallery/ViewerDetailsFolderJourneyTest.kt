@@ -144,6 +144,8 @@ abstract class ViewerDetailsFolderJourney(private val dark: Boolean, private val
         val a = fixtures.folderIds
         val b = fixtures.otherIds
         shown("Photos", hasTestTag("atlas-nav-photos"))
+        // The tabs are there before the library is read, the grid is not (#2116, #2225).
+        shown("last fixture", hasTestTag("atlas-timeline-media-${a.last()}"))
         compose.onNodeWithTag("atlas-timeline-grid")
             .performScrollToNode(hasTestTag("atlas-timeline-media-${a[0]}"))
         compose.onNodeWithTag("atlas-timeline-media-${a[0]}").performClick()
