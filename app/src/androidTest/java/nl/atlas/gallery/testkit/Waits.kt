@@ -20,18 +20,38 @@ import nl.atlas.gallery.screenDump
  * shard can be read without a diagnostic branch.
  *
  * Each poll advances the Compose (virtual) clock by one frame and lets about
- * 10 ms of real time pass, so both product timers and real work move on.
+ * 10 ms of real time pass, so both product timers and real work move on. A
+ * timeout inside [condition] itself is one failed poll, not the end of the wait.
  */
 fun ComposeTestRule.awaitThat(
     label: String, timeoutMs: Long = 15_000L, condition: () -> Boolean
 ) {
+    // Compose's own captureToImage() throws the same exception when the window
+    // draws no frame within 2 s, and an AssertionError when Android does not
+    // hand over the drawn pixels within 1 s. Inside a poll both are "not yet" (#2259).
+    var slowPoll: Throwable? = null
+    var slowPolls = 0
     try {
-        waitUntil(timeoutMs) { condition() }
+        waitUntil(timeoutMs) {
+            try {
+                condition()
+            } catch (inner: Throwable) {
+                if (!inner.isSlowCapture()) throw inner
+                slowPoll = inner
+                slowPolls++
+                false
+            }
+        }
     } catch (timeout: ComposeTimeoutException) {
+        slowPoll?.let(timeout::addSuppressed)
+        val polls = if (slowPolls == 0) "" else " ($slowPolls polls timed out themselves, the last one is below)"
         throw AssertionError("timed out (${timeoutMs / 1000} s) at ${testLine()} waiting for: " +
-            "$label; on screen: ${screenDump(label)}; device: ${describeDevice()}", timeout)
+            "$label$polls; on screen: ${screenDump(label)}; device: ${describeDevice()}", timeout)
     }
 }
+
+private fun Throwable.isSlowCapture(): Boolean = this is ComposeTimeoutException ||
+    this is AssertionError && message.orEmpty().startsWith("Failed waiting for PixelCopy")
 
 /** Whether a node matching [matcher] is in the tree right now. For use inside [awaitThat]. */
 fun ComposeTestRule.exists(matcher: SemanticsMatcher, useUnmergedTree: Boolean = false): Boolean =
@@ -77,6 +97,6 @@ internal fun ComposeTestRule.rootViews(): List<View> =
 internal fun testLine(): String = Throwable().stackTrace
     .firstOrNull {
         it.fileName?.endsWith("Test.kt") == true && !it.className.contains(".testkit.") ||
-            it.fileName == "TestKitSelfTest.kt"
+            it.fileName == "TestKitSelfTest.kt" || it.fileName == "RealUseSelfTest.kt"
     }
     ?.let { "${it.fileName}:${it.lineNumber}" } ?: "unknown step"

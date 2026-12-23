@@ -144,6 +144,8 @@ abstract class ViewerDetailsFolderJourney(private val dark: Boolean, private val
         val a = fixtures.folderIds
         val b = fixtures.otherIds
         shown("Photos", hasTestTag("atlas-nav-photos"))
+        // The tabs are there before the library is read, the grid is not (#2116, #2225).
+        shown("last fixture", hasTestTag("atlas-timeline-media-${a.last()}"))
         compose.onNodeWithTag("atlas-timeline-grid")
             .performScrollToNode(hasTestTag("atlas-timeline-media-${a[0]}"))
         compose.onNodeWithTag("atlas-timeline-media-${a[0]}").performClick()
@@ -263,7 +265,9 @@ internal class DetailsFolderFixtures : TestRule {
         repeat(5) { i ->
             val inFolder = i < 3
             val taken = noon - i * 60_000L
-            val name = "IMG_details1653_$i.png"
+            // The scanner can drop DATE_TAKEN on a PNG; a camera-style name keeps the day and order.
+            val name = "IMG_" + java.time.Instant.ofEpochMilli(taken).atZone(java.time.ZoneId.systemDefault())
+                .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")) + ".png"
             val uri = requireNotNull(context.contentResolver.insert(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, name)
