@@ -50,6 +50,8 @@ internal class SuiteHangWatch(
     private var dog: Thread? = null
     private var interrupted = false
 
+    var probeOldWait = false
+
     /** How often this watch gave a closed window its moment. */
     @Volatile var freed = 0
         private set
@@ -91,7 +93,7 @@ internal class SuiteHangWatch(
         val until = SystemClock.uptimeMillis() + ESPRESSO_DONE_MS
         val started = CountDownLatch(1)
         main.post { started.countDown() }
-        started.await(ESPRESSO_DONE_MS, TimeUnit.MILLISECONDS)
+        if (!probeOldWait) started.await(ESPRESSO_DONE_MS, TimeUnit.MILLISECONDS)
         while (SystemClock.uptimeMillis() < until && Looper.getMainLooper().thread.stackTrace
                 .any { it.className == "androidx.test.espresso.base.Interrogator" }) {
             Thread.sleep(20L)

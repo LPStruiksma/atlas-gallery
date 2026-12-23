@@ -1,3 +1,2 @@
-10 nl.atlas.gallery.testkit.SuiteHangWatchTest
-4 nl.atlas.gallery.GestureTipsDarkJourneyTest#largeTextReducedMotionAndLandscape
-4 nl.atlas.gallery.testkit.RealUseSelfTest#recreateByRotationGivesANewMainActivityAndPutsRotationBack
+4 nl.atlas.gallery.testkit.SuiteHangWatchTest#probeManyInterrupts
+6 nl.atlas.gallery.testkit.SuiteHangWatchTest#aWaitTheWatchCannotFreeEndsAtItsLimitAndTheNextTestRuns

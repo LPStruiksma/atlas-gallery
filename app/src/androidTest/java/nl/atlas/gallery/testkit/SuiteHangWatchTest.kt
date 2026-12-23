@@ -40,6 +40,37 @@ class SuiteHangWatchTest {
         composeStillWorks()
     }
 
+    /** PROBE: many interrupts in a row; how often does the next wait fail? */
+    @Test fun probeManyInterrupts() {
+        var line = ""
+        for (old in listOf(true, false)) {
+            var failed = 0
+            var rounds = 0
+            val errors = HashSet<String>()
+            repeat(40) { round ->
+                val watch = SuiteHangWatch(limitMs = 300L + round * 7L, lookMs = 20L).apply { probeOldWait = old }
+                val root = openWindow()
+                compose.onNodeWithText(LABEL).assertExists()
+                watch.testStarted("probe $round")
+                runCatching { waitWhileTheWindowCloses(root) {} }
+                watch.close()
+                rounds++
+                compose.runOnUiThread {
+                    if (root.isAttachedToWindow) compose.activity.windowManager.removeViewImmediate(root)
+                }
+                val next = runCatching { composeStillWorks() }.exceptionOrNull()
+                if (next != null) {
+                    failed++; errors += next.toString().take(160)
+                    SystemClock.sleep(3_000L)
+                    runCatching { composeStillWorks() }
+                }
+            }
+            line += "old=$old failed=$failed of $rounds $errors; "
+        }
+        android.util.Log.i(TEST_KIT_LOG_TAG, "PROBE2223 $line")
+        assertTrue(line, line.contains("old=false failed=0 of 40"))
+    }
+
     /** The same hang when nobody tells the watch of the window: the limit ends it. */
     @Test fun aWaitTheWatchCannotFreeEndsAtItsLimitAndTheNextTestRuns() {
         val watch = SuiteHangWatch(limitMs = 3_000L, lookMs = 100L)
