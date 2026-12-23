@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featurepeopleui
 
+import android.util.Log
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -136,7 +137,9 @@ fun UnknownFacesReviewScreen(
      * PEOPLE-OPEN-1 (#1805): the host is reading a newer page. The page on
      * screen (same grant, read-only while refreshing) stays.
      */
-    refreshing: Boolean = false
+    refreshing: Boolean = false,
+    /** #447: a tap was refused here and logged; the host says why and loads the page again. */
+    onRefused: (PeopleReviewRefusal) -> Unit = {}
 ) {
     // Suppress a whole stale page; never briefly render old private previews.
     val display = LocalReviewDisplay.current
@@ -176,22 +179,34 @@ fun UnknownFacesReviewScreen(
     var showSmallGroups by rememberSaveable { mutableStateOf(false) }
     val canEditPeople = reviewBackendReady && liveClusterReviewAtAction != null &&
         onClusterReviewCommand != null
+    fun refused(action: String, why: PeopleReviewRefusal) {
+        Log.w(REVIEW_LOG_TAG, reviewRefusedLine(action, why.reason, "screen"))
+        onRefused(why)
+    }
+
+    /** Read on a tap only: Add to, Merge and Move stop here when the page is no longer the live one. */
     fun resolveDestination(
         candidates: List<NativePersonAlbum>, selectedPosition: Int?, excluded: PersonKey?
-    ): PersonKey? = currentSelectedReviewedPersonOrNull(
-        visiblePeople, candidates, selectedPosition, excluded,
-        currentPermissionEpoch, currentSourceGeneration,
-        liveClusterReviewAtAction?.invoke()
-    )
+    ): PersonKey? {
+        val live = liveClusterReviewAtAction?.invoke()
+        return currentSelectedReviewedPersonOrNull(
+            visiblePeople, candidates, selectedPosition, excluded,
+            currentPermissionEpoch, currentSourceGeneration, live
+        ) ?: null.also {
+            refused("ChooseDestination", peopleReviewRefusal(visiblePeople, currentPermissionEpoch,
+                currentSourceGeneration, live) ?: PeopleReviewRefusal.STALE_SNAPSHOT)
+        }
+    }
 
     fun sendPeopleDecision(action: PeopleReviewAction) {
-        val rendered = visiblePeople ?: return
+        val rendered = visiblePeople
         val live = liveClusterReviewAtAction?.invoke()
-        currentPeopleReviewActionOrNull(
-            rendered, action, currentPermissionEpoch, currentSourceGeneration, live
-        )?.let { permitted ->
+        val permitted = currentPeopleReviewActionOrNull(
+            rendered, action, currentPermissionEpoch, currentSourceGeneration, live)
+        if (rendered != null && permitted != null) {
             onClusterReviewCommand?.invoke(PeopleClusterReviewCommand(rendered, permitted))
-        }
+        } else refused(action.javaClass.simpleName, peopleReviewRefusal(rendered,
+            currentPermissionEpoch, currentSourceGeneration, live) ?: PeopleReviewRefusal.STALE_SNAPSHOT)
     }
 
     // #448: with the keyboard open on a short viewport or when suggestion
@@ -366,11 +381,14 @@ fun UnknownFacesReviewScreen(
                             currentPermissionEpoch = currentPermissionEpoch,
                             onDecide = { attempted ->
                                 // Revalidate against *this* visible review page.
-                                currentNativeReviewCommandWithLiveScopeOrNull(
+                                val live = liveReviewStateAtAction()
+                                val command = currentNativeReviewCommandWithLiveScopeOrNull(
                                     current, candidate.key, attempted.decision,
-                                    currentPermissionEpoch, currentSourceGeneration,
-                                    liveReviewStateAtAction()
-                                )?.let(onDecide)
+                                    currentPermissionEpoch, currentSourceGeneration, live
+                                )
+                                if (command != null) onDecide(command)
+                                else refused(attempted.decision.name, nativeReviewRefusal(current,
+                                    currentPermissionEpoch, currentSourceGeneration, live))
                             },
                             sourcePreview = { sourcePreview(candidate) },
                             modifier = Modifier.fillMaxWidth()
@@ -392,10 +410,13 @@ fun UnknownFacesReviewScreen(
                     item {
                         if (onNextPage != null) {
                             TextButton(onClick = {
+                                val live = liveReviewStateAtAction()
                                 if (nativeReviewNextPageAllowed(
                                         current, currentPermissionEpoch,
-                                        currentSourceGeneration, liveReviewStateAtAction()
+                                        currentSourceGeneration, live
                                     )) onNextPage()
+                                else refused("NextPage", nativeReviewRefusal(current,
+                                    currentPermissionEpoch, currentSourceGeneration, live))
                             }) { Text("More unknown faces") }
                         } else {
                             Text(

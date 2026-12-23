@@ -234,6 +234,41 @@ fun currentPeopleReviewActionOrNull(
     ) action else null
 
 /**
+ * #447: why a review tap was refused before anything was written. [reason] is the word in the
+ * log line, [code] the host's own code for the same refusal, which words the message.
+ */
+enum class PeopleReviewRefusal(val reason: String, val code: String) {
+    /** No snapshot to compare with: the page or the host is between two of them. */
+    NO_LIVE("no-live", "STALE_SNAPSHOT"),
+    EPOCH("epoch", "SCOPE_REPLACED"),
+    GENERATION("generation", "STALE_SNAPSHOT"),
+    /** Same grant and same generation, but another object. */
+    STALE_SNAPSHOT("stale-snapshot", "STALE_SNAPSHOT")
+}
+
+/** The reason [currentPeopleReviewActionOrNull] refuses with the same arguments; null when it allows. */
+fun peopleReviewRefusal(
+    rendered: PeopleClusterReviewState?,
+    currentPermissionEpoch: String?,
+    currentSourceGeneration: String?,
+    liveAtAction: PeopleClusterReviewState?
+): PeopleReviewRefusal? = when {
+    rendered == null || liveAtAction == null -> PeopleReviewRefusal.NO_LIVE
+    currentPermissionEpoch.isNullOrBlank() || rendered.permissionEpoch != currentPermissionEpoch ||
+        liveAtAction.permissionEpoch != rendered.permissionEpoch -> PeopleReviewRefusal.EPOCH
+    currentSourceGeneration.isNullOrBlank() || rendered.sourceGeneration != currentSourceGeneration ||
+        liveAtAction.sourceGeneration != rendered.sourceGeneration -> PeopleReviewRefusal.GENERATION
+    liveAtAction !== rendered -> PeopleReviewRefusal.STALE_SNAPSHOT
+    else -> null
+}
+
+/** #447: search a log for "ATLAS_REVIEW refused" when a People tap seems lost. No names, no IDs. */
+fun reviewRefusedLine(action: String, reason: String, where: String): String =
+    "ATLAS_REVIEW refused action=$action reason=$reason where=$where"
+
+const val REVIEW_LOG_TAG = "ATLAS_REVIEW"
+
+/**
  * Command envelope for a storage owner: source equality MUST be rechecked
  * when the transaction starts, not just when the Compose button was tapped.
  */
