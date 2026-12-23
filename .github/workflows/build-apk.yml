@@ -294,13 +294,14 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      # The baseline is checked out independently; avoids git-fetch credentials
-      # and makes a real older-APK -> new-APK emulator upgrade test possible.
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && 2 || 1 }}
+      - name: Use the dispatched commit's first parent as the upgrade baseline
+        if: github.event_name == 'workflow_dispatch'
+        run: git worktree add --detach upgrade-baseline HEAD^
       - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
         with:
-          # workflow_dispatch has no pull_request.base.sha; use main as
-          # independently checked-out baseline for manual RC acceptance.
-          ref: ${{ github.event.pull_request.base.sha || 'main' }}
+          ref: ${{ github.event.pull_request.base.sha }}
           path: upgrade-baseline
           persist-credentials: false
       - name: Refuse falsely identical baseline and candidate APK sources
