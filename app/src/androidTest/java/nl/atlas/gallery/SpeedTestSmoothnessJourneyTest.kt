@@ -73,8 +73,10 @@ class SpeedTestSmoothnessJourneyTest {
 
     private val video = SyntheticVideo()
 
+    // The clip is made before the photos, so it is the oldest item. As the newest it was the first tile
+    // whenever the filmstrip scrub ended on it, and a video opens without the details one journey needs.
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(freshPicturesPrefs)
-        .around(fixtures).around(video).around(compose)
+        .around(video).around(fixtures).around(compose)
 
     @Test fun speedTestReportsFiveSmoothnessRows() = withAnimatorScale("1") {
         compose.runOnIdle { SpeedTestSession.resetForTest() }

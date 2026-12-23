@@ -265,6 +265,7 @@ import nl.atlas.gallery.featurecollections.rememberLivingRuleCount
 import nl.atlas.gallery.featurecollections.COLLECTION_ROUTE_PREFIX
 import nl.atlas.gallery.featurecollections.COLLECTION_ROUTE_VOLUME
 import nl.atlas.gallery.featurecollections.MediaKey
+import nl.atlas.gallery.featurecollections.heldFor
 import nl.atlas.gallery.featurecollections.albumCountWords
 import nl.atlas.gallery.featurecollections.albumEntries
 import nl.atlas.gallery.featurecollections.albumNotHereLine
@@ -917,7 +918,8 @@ class MainActivity : ComponentActivity() {
                     // including full-screen ones drawn outside the Scaffold
                     // (viewer, cover chooser, Declutter, loading text).
                     Surface(Modifier.fillMaxSize().testTagsAsResourceIdWhenDebuggable(this@MainActivity), color = DeepBg,
-                        contentColor = MaterialTheme.colorScheme.onBackground) {
+                        contentColor = MaterialTheme.colorScheme.onBackground) { CompositionLocalProvider(
+                        LocalListsAhead provides galleryVm.listsAhead) {
                         if (entry is ExternalEntry.Pick) {
                             // GET_CONTENT / PICK: the grid in pick mode, nothing else
                             // of the library; the result is answered exactly once.
@@ -928,7 +930,7 @@ class MainActivity : ComponentActivity() {
                         } else {
                             AtlasApp(galleryVm)
                         }
-                    }
+                    } }
                 }
             }
         }
@@ -1071,18 +1073,28 @@ internal fun rememberAsyncSortedCatalog(
 internal fun rememberAsyncSortedCatalog(
     media: List<MediaRecord>, sort: MediaSort, seed: Long
 ): MediaSortSnapshot? {
+    val ahead = rememberListAhead()
+    val ready = (ahead.ready() as? MediaSortSnapshot)
+        ?.takeIf { currentSortedCatalogOrNull(it, media, sort, seed) != null }
     val result by produceState<MediaSortSnapshot?>(
         initialValue = null, key1 = CatalogSourceKey(media), key2 = sort, key3 = seed
     ) {
-        value = null
-        value = withContext(Dispatchers.Default) {
+        value = ready
+        if (ready == null) value = withContext(Dispatchers.Default) {
             val worker = currentCoroutineContext()
             MediaSortSnapshot(media, sort, seed,
                 sortMedia(media, sort, seed,
                     cancellationCheckpoint = { worker.ensureActive() }))
         }
     }
-    return result
+    val shown = ready ?: result
+    ahead.KeepAhead(shown?.sorted) {
+        nextOf(media)?.let { next ->
+            val sorted = sortMedia(next, sort, seed, cancellationCheckpoint = checkActive)
+            ListsAhead.Outcome(MediaSortSnapshot(next, sort, seed, sorted), sorted)
+        }
+    }
+    return shown
 }
 
 /** Logcat tag for #568 Copy/Move: stages and exception class names, never paths. */
@@ -1160,17 +1172,26 @@ internal fun rememberAsyncHiddenAlbumProjection(
     if (hidden.isEmpty()) return remember(CatalogSourceKey(source)) {
         HiddenAlbumFilterSnapshot(source, hidden, source)
     }
+    val ahead = rememberListAhead()
+    val ready = (ahead.ready() as? HiddenAlbumFilterSnapshot)?.takeIf { it.matches(source, hidden) }
     val result by produceState<HiddenAlbumFilterSnapshot?>(
         initialValue = null, key1 = CatalogSourceKey(source), key2 = hidden
     ) {
-        value = null
-        value = withContext(Dispatchers.Default) {
+        value = ready
+        if (ready == null) value = withContext(Dispatchers.Default) {
             val worker = currentCoroutineContext()
             val filtered = HiddenAlbums.filterPhotos(source, hidden) { worker.ensureActive() }
             HiddenAlbumFilterSnapshot(source, hidden, filtered) { worker.ensureActive() }
         }
     }
-    return result?.takeIf { it.matches(source, hidden) }
+    val shown = ready ?: result?.takeIf { it.matches(source, hidden) }
+    ahead.KeepAhead(shown) {
+        nextOf(source)?.let { next ->
+            ListsAhead.Outcome(HiddenAlbumFilterSnapshot(next, hidden,
+                HiddenAlbums.filterPhotos(next, hidden, checkActive), checkActive))
+        }
+    }
+    return shown
 }
 
 private class OrderedVisiblePhotosSnapshot(
@@ -1185,17 +1206,29 @@ private fun rememberAsyncOrderedVisiblePhotos(
 ): List<MediaRecord>? {
     if (projection == null || sorted == null) return null
     if (projection.unfiltered) return sorted
+    val ahead = rememberListAhead()
+    val ready = (ahead.ready() as? OrderedVisiblePhotosSnapshot)
+        ?.takeIf { it.projection === projection && it.sorted === sorted }
     val result by produceState<OrderedVisiblePhotosSnapshot?>(
         initialValue = null, key1 = projection, key2 = CatalogSourceKey(sorted)
     ) {
-        value = null
-        value = withContext(Dispatchers.Default) {
+        value = ready
+        if (ready == null) value = withContext(Dispatchers.Default) {
             val worker = currentCoroutineContext()
             OrderedVisiblePhotosSnapshot(projection, sorted,
                 projection.orderedPhotos(sorted) { worker.ensureActive() })
         }
     }
-    return result?.takeIf { it.projection === projection && it.sorted === sorted }?.photos
+    val shown = (ready ?: result?.takeIf { it.projection === projection && it.sorted === sorted })?.photos
+    ahead.KeepAhead(shown) {
+        val nextProjection = nextOf(projection)
+        val next = nextOf(sorted)
+        if (nextProjection == null || next == null) null
+        else nextProjection.orderedPhotos(next, checkActive).let {
+            ListsAhead.Outcome(OrderedVisiblePhotosSnapshot(nextProjection, next, it), it)
+        }
+    }
+    return shown
 }
 
 /**
@@ -1636,8 +1669,25 @@ private class InsightsHolder(val source: List<MediaRecord>, val insights: Librar
 
 /** Explicit scope prevents a same-named folder on another volume from leaking into Albums. */
 private class RoutedAlbumSnapshot(
-    val source: List<MediaRecord>, val route: AlbumRoute, val selected: List<MediaRecord>
+    val source: List<MediaRecord>, val route: AlbumRoute, val selected: List<MediaRecord>,
+    val listMembers: Set<MediaKey>?
 )
+
+/** The items of [route] in the order of [source]; null while a list album's members are not known. */
+private fun routedAlbum(
+    source: List<MediaRecord>, route: AlbumRoute, listMembers: Set<MediaKey>?, checkActive: () -> Unit
+): RoutedAlbumSnapshot? {
+    val isList = route.volumeName == COLLECTION_ROUTE_VOLUME
+    if (isList && listMembers == null) return null
+    val selected = source.filterIndexed { index, item ->
+        if ((index and 511) == 0) checkActive()
+        if (isList) MediaKey(item.volumeName, item.id) in listMembers!! &&
+            route.mediaFilter.accepts(item)
+        else matchesAlbumRoute(item, route)
+    }
+    checkActive()
+    return RoutedAlbumSnapshot(source, route, selected, listMembers)
+}
 
 @Composable
 private fun rememberAsyncRoutedAlbumSelection(
@@ -1648,24 +1698,27 @@ private fun rememberAsyncRoutedAlbumSelection(
     var completed by remember {
         mutableStateOf<RoutedAlbumSnapshot?>(null, referentialEqualityPolicy())
     }
+    val ahead = rememberListAhead()
+    val ready = (ahead.ready() as? RoutedAlbumSnapshot)
+        ?.takeIf { it.source === source && it.route == route && it.listMembers == listMembers }
     LaunchedEffect(CatalogSourceKey(source), route, listMembers) {
-        completed = null
-        val isList = route?.volumeName == COLLECTION_ROUTE_VOLUME
-        if (route != null && (!isList || listMembers != null)) {
+        // Only the members of an open list album changed: its photos stay until the new ones are known.
+        completed = ready ?: completed?.takeIf { it.source === source && it.route == route }
+        if (ready == null) {
             val job = currentCoroutineContext()
-            val selected = withContext(Dispatchers.Default) {
-                source.filterIndexed { index, item ->
-                    if ((index and 511) == 0) job.ensureActive()
-                    if (isList) MediaKey(item.volumeName, item.id) in listMembers!! &&
-                        route.mediaFilter.accepts(item)
-                    else matchesAlbumRoute(item, route)
-                }.also { job.ensureActive() }
+            val made = withContext(Dispatchers.Default) {
+                route?.let { routedAlbum(source, it, listMembers) { job.ensureActive() } }
             }
             job.ensureActive()
-            completed = RoutedAlbumSnapshot(source, route, selected)
+            completed = made
         }
     }
-    return completed?.takeIf { it.source === source && it.route == route }
+    val shown = ready ?: completed?.takeIf { it.source === source && it.route == route }
+    ahead.KeepAhead(shown?.selected) {
+        nextOf(source)?.let { next -> route?.let { routedAlbum(next, it, listMembers, checkActive) } }
+            ?.let { ListsAhead.Outcome(it, it.selected) }
+    }
+    return shown
 }
 
 /** A small, completed Search display derived from exact authorized Album summaries. */
@@ -1722,6 +1775,19 @@ private fun rememberAsyncAlbumCards(
     var completed by remember {
         mutableStateOf<AlbumProjectionSnapshot?>(null, referentialEqualityPolicy())
     }
+    val ahead = rememberListAhead()
+    // Made from the very list that is published now, so it belongs to this publication.
+    val made = (ahead.ready() as? AlbumProjectionSnapshot)
+    val ready = remember(made, CatalogSourceKey(source), sort, mediaFilter, coverRevision, accessEpoch,
+        customOrderRevision) {
+        made?.let {
+            AlbumProjectionSnapshot(it.source, it.sort, it.mediaFilter, it.coverRevision, it.albums,
+                accessEpoch, it.customOrderRevision)
+        }?.takeIf {
+            currentAlbumProjectionOrNull(it, source, sort, mediaFilter, coverRevision, accessEpoch,
+                customOrderRevision) != null
+        }
+    }
     LaunchedEffect(CatalogSourceKey(source), sort, mediaFilter,
         accessEpoch, enabled, retryEpoch, coverRevision, customOrderRevision) {
         failureState?.value = false
@@ -1729,7 +1795,7 @@ private fun rememberAsyncAlbumCards(
             currentAlbumProjectionOrNull(it, source, sort, mediaFilter,
                 coverRevision = coverRevision, accessEpoch = accessEpoch,
                 customOrderRevision = customOrderRevision) != null
-        }
+        } ?: ready?.also { completed = it }
         if (!enabled) {
             // Back from a selected album can reuse its exact, unchanged source;
             // revocation changes accessEpoch and discards the old projection.
@@ -1762,11 +1828,21 @@ private fun rememberAsyncAlbumCards(
             failureState?.value = true
         }
     }
-    return completed?.takeIf { enabled &&
+    val current = (ready ?: completed)?.takeIf {
         currentAlbumProjectionOrNull(it, source, sort, mediaFilter,
             coverRevision = coverRevision, accessEpoch = accessEpoch,
             customOrderRevision = customOrderRevision) != null
     }
+    // A cover the user chose lasts as long as the publication it was chosen in, so the next has none.
+    ahead.KeepAhead(current?.albums, if (!enabled) null else ({
+        nextOf(source)?.let { next ->
+            val cards = buildAlbumSummaries(next, sort, checkActive = checkActive,
+                mediaFilter = mediaFilter, volumeOf = { it.volumeName }, customOrder = customOrder)
+            ListsAhead.Outcome(AlbumProjectionSnapshot(next, sort, mediaFilter, coverRevision = 0L,
+                albums = cards, customOrderRevision = customOrderRevision), cards)
+        }
+    }))
+    return current?.takeIf { enabled }
 }
 
 /**
@@ -2014,10 +2090,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // albums, all search, People covers, Stories, Photo DNA, Declutter), so the
     // one shared filter is applied exactly here. Identity is preserved when
     // nothing is hidden (callers compare catalogue references).
-    val media = remember(CatalogSourceKey(allMedia), hiddenKeys, prefetchedHidden) {
+    val ahead = rememberListAhead()
+    val library = CatalogSourceKey(allMedia)
+    val media = remember(library, hiddenKeys, prefetchedHidden) {
         val hidden = hiddenKeys ?: prefetchedHidden
-        if (hidden == null) emptyList() else HiddenMedia.visible(allMedia, hidden)
+        if (hidden == null) emptyList()
+        else ahead.visibleOrNull(library, hidden) ?: HiddenMedia.visible(allMedia, hidden)
     }
+    ahead.KeepVisibleAhead(hiddenKeys ?: prefetchedHidden, media)
     if (perfA1Probe != null) {
         // Hidden readiness can arrive after the fresh inventory publication. Recheck
         // when visible rows appear without a new inventory epoch or grant.
@@ -2905,7 +2985,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val listAlbums = living.albums
     val livingNameOf = living.nameOf
     val currentListAlbums = remember(listAlbums, collectionsSnapshot, publishedGallery) {
-        if (collectionsSnapshot?.takeIfFor(publishedGallery) != null) listAlbums else emptyList()
+        if (collectionsSnapshot?.takeIfFor(publishedGallery) != null ||
+            collectionsSnapshot.heldFor(publishedGallery)) listAlbums else emptyList()
     }
     // "new:" + typed name, or "edit:" + album uid. Saved, so rotation keeps the sheet.
     var livingRuleSheet by rememberSaveable { mutableStateOf<String?>(null) }
@@ -7498,7 +7579,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         tab = 0
                                     },
                                     onNewAlbum = { newAlbumOpen = true },
-                                    // Covers only from the snapshot fenced to this publication.
+                                    // Covers only from the snapshot fenced to this publication, or from the
+                                    // one before it under the same full access until this one's is there.
                                     coverRenderer = { record, modifier ->
                                         if (currentListAlbums.isNotEmpty()) MediaPreview(record, modifier, ContentScale.Crop, 512)
                                     }
