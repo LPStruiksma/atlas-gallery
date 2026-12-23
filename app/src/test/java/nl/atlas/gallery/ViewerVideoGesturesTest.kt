@@ -28,8 +28,8 @@ class ViewerVideoGesturesTest {
         const val Y = 900f
     }
 
-    private var now = ViewerVideoMoment(item = "a", settled = true, enabled = true, playing = true, seekable = true, marked = false)
-    private val touch = ViewerVideoGestures(PAIR, BOUNCE, HOLD_MS, SLOP, 250f, { ZONES }, { now })
+    private var now = ViewerVideoMoment(item = "a", settled = true, enabled = true, holdable = true, seekable = true, marked = false)
+    private val touch = ViewerVideoGestures(PAIR, BOUNCE, HOLD_MS, SLOP, 250f, { ZONES }) { now }
 
     private fun tap(at: Long, x: Float, y: Float = Y): ViewerVideoTouch {
         val first = touch.down(at, x, y)
@@ -100,7 +100,7 @@ class ViewerVideoGesturesTest {
     }
 
     @Test fun holdingAPausedVideoDoesNothingAtAll() {
-        now = now.copy(playing = false)
+        now = now.copy(holdable = false)
         touch.down(0, MIDDLE, Y)
         assertEquals(NONE, touch.passed(HOLD_MS))
         assertNull(touch.deadline())
@@ -238,8 +238,8 @@ class ViewerVideoGesturesTest {
     @Test fun whatEverEndsAHoldTheFingerDoesNothingMore() {
         // Item change, a sheet, the end of the video, a pause, the app leaving: all call interrupt().
         for (then in listOf<(ViewerVideoMoment) -> ViewerVideoMoment>(
-            { it.copy(item = "b") }, { it.copy(enabled = false) }, { it.copy(playing = false) })) {
-            now = now.copy(item = "a", enabled = true, playing = true)
+            { it.copy(item = "b") }, { it.copy(enabled = false) }, { it.copy(holdable = false) })) {
+            now = now.copy(item = "a", enabled = true, holdable = true)
             touch.down(0, LEFT, Y)
             assertEquals(HOLD, touch.passed(HOLD_MS))
             now = then(now)
@@ -281,5 +281,55 @@ class ViewerVideoGesturesTest {
         now = now.copy(marked = false)
         assertEquals("the mark has gone meanwhile; still nothing", NONE, touch.passed(1_150))
         assertEquals("the edge too while a mark shows", NONE, run { now = now.copy(marked = true); tap(3_000, 60f) })
+    }
+
+    // ---- on a photo (#583) -----------------------------------------------------------
+
+    private var still = ViewerVideoMoment(item = "p", settled = true, enabled = true, holdable = true, seekable = false, marked = false)
+    private val photo = ViewerVideoGestures(PAIR, BOUNCE, HOLD_MS, SLOP, Float.POSITIVE_INFINITY,
+        { ViewerVideoZones(0f, 0f, 1_200f, 2_000f, sides = 0f) }, slowTaps = true) { still }
+
+    @Test fun aPhotoZoomsWhereverItIsTappedTwice() {
+        var at = 0L
+        for (x in listOf(0f, LEFT, MIDDLE, RIGHT, 1_200f)) {
+            assertEquals(NONE, photo.down(at, x, Y)); assertEquals(NONE, photo.up(at + 50))
+            assertEquals(NONE, photo.down(at + 200, 1_200f - x, 10f))
+            assertEquals("at $x", ZOOM, photo.up(at + 250))
+            at += 2_000
+        }
+    }
+
+    @Test fun aHoldOnAMotionPhotoIsNoTapAndEndsOnce() {
+        photo.down(0, LEFT, Y)
+        assertEquals(HOLD_MS, photo.deadline())
+        assertEquals(HOLD, photo.passed(HOLD_MS))
+        assertEquals("the finger may wander", NONE, photo.move(RIGHT, Y))
+        assertEquals(RELEASE, photo.up(3_000))
+        assertNull("no tap left over", photo.deadline())
+        photo.lifted()
+        photo.down(3_100, LEFT, Y)
+        assertEquals("a second hold right after", HOLD, photo.passed(3_100 + HOLD_MS))
+    }
+
+    @Test fun aLongPressOnAPhotoWithoutAClipIsTheTapItAlwaysWas() {
+        still = still.copy(holdable = false)
+        photo.down(0, LEFT, Y)
+        assertEquals(NONE, photo.passed(HOLD_MS))
+        assertEquals("waits for a second tap like any other", NONE, photo.up(1_500))
+        assertEquals(TAP, photo.passed(1_500 + PAIR))
+        photo.down(3_000, LEFT, Y); photo.up(3_050)
+        photo.down(3_200, LEFT, Y)
+        assertEquals("slow second tap", ZOOM, photo.up(4_500))
+    }
+
+    @Test fun aSwipeOrASecondFingerOnAPhotoIsNoHold() {
+        photo.down(0, LEFT, Y)
+        assertEquals(NONE, photo.move(LEFT, Y + SLOP + 1f))
+        assertNull(photo.deadline())
+        assertEquals(NONE, photo.up(900)); photo.lifted()
+        photo.down(2_000, LEFT, Y)
+        assertEquals(NONE, photo.secondFinger())
+        assertNull(photo.deadline())
+        assertEquals(NONE, photo.up(2_900))
     }
 }

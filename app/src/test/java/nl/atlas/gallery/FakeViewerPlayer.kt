@@ -1,19 +1,25 @@
 package nl.atlas.gallery
 
 import android.os.Looper
+import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.TrackGroup
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.MediaSource
 import java.lang.reflect.Proxy
 
 /**
  * An [ExoPlayer] a JVM test can steer: it plays nothing and has no clock of its
  * own, but it keeps the play state, position, speed and listeners the viewer
- * uses, and [log] holds every change in order. It never reports a first frame,
- * so the poster stays and a render shows a picture where a phone shows the video.
+ * uses, and [log] holds every change in order. It reports a first frame only when
+ * [picture] says so, so the poster stays and a render shows a picture where a phone
+ * shows the video.
  */
 internal class FakeViewerPlayer(var durationMs: Long, private val size: VideoSize = VideoSize.UNKNOWN) {
     private val listeners = LinkedHashSet<Player.Listener>()
@@ -40,6 +46,21 @@ internal class FakeViewerPlayer(var durationMs: Long, private val size: VideoSiz
         suppressed = if (lost) Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS
             else Player.PLAYBACK_SUPPRESSION_REASON_NONE
         tell { onPlaybackSuppressionReasonChanged(suppressed) }
+    }
+    /** The first frame of [width] x [height] is on the surface. */
+    fun picture(width: Int, height: Int) {
+        tell { onVideoSizeChanged(VideoSize(width, height)) }
+        tell { onRenderedFirstFrame() }
+    }
+    /** What the file holds, and whether the phone can decode it. */
+    fun tracks(vararg kinds: Pair<String, Boolean>) = tell { onTracksChanged(Tracks(kinds.map { (mime, can) ->
+        Tracks.Group(TrackGroup(Format.Builder().setSampleMimeType(mime).build()), false,
+            intArrayOf(if (can) C.FORMAT_HANDLED else C.FORMAT_UNSUPPORTED_SUBTYPE), booleanArrayOf(can)) })) }
+    /** The player gives up. */
+    fun fail(code: Int, cause: Throwable) {
+        val error = ExoPlaybackException.createForSource(cause as? java.io.IOException ?: java.io.IOException(cause), code)
+        enter(Player.STATE_IDLE)
+        tell { onPlayerError(error) }
     }
     private fun enter(next: Int) {
         if (state == next) return
@@ -76,6 +97,14 @@ internal class FakeViewerPlayer(var durationMs: Long, private val size: VideoSiz
                 log += "load $uri at ${speed.speed}x"
                 null
             }
+            "setMediaSource" -> {
+                val item = (args[0] as MediaSource).mediaItem.localConfiguration
+                uri = item?.uri?.toString()
+                position = 0L
+                log += "clip ${item?.tag} of $uri at ${speed.speed}x"
+                null
+            }
+            "setVideoTextureView" -> { log += "surface"; null }
             "prepare" -> { enter(Player.STATE_READY); null }
             "stop" -> { enter(Player.STATE_IDLE); null }
             "getPlaybackParameters" -> speed

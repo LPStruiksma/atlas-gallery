@@ -5,7 +5,9 @@ import kotlin.math.sqrt
 /*
  * VIDEO-1 (#580): which touch on a video does what. Pure (no Android, no
  * Compose), so every rule of docs/design/video-580-target/behavior.md has a JVM
- * test in ViewerVideoGesturesTest. ViewerVideoControls.kt feeds it real fingers.
+ * test in ViewerVideoGesturesTest. A photo has the same press handler (MOTION-1,
+ * #583): there a hold plays the clip inside the picture. ViewerPresses.kt feeds it
+ * real fingers.
  */
 
 /** Share of the width, inside the phone's own edges, that seeks on each side; the middle zooms. */
@@ -17,15 +19,19 @@ internal const val VIEWER_VIDEO_SEEK_STEP_MS = 10_000L
 internal enum class ViewerVideoZone { BACK, MIDDLE, FORWARD }
 
 /** Where a double-tap counts, in viewport px: clear of the phone's own gesture edges and the controls. */
-internal data class ViewerVideoZones(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+internal data class ViewerVideoZones(
+    val left: Float, val top: Float, val right: Float, val bottom: Float,
+    /** Share of the width that seeks on each side; 0 on a photo, which zooms wherever it is tapped. */
+    val sides: Float = VIEWER_VIDEO_SIDE_SHARE
+) {
     /** Null outside: a touch there is only ever a single tap. */
     fun at(x: Float, y: Float): ViewerVideoZone? {
         if (!(right > left) || !(bottom > top)) return null
         if (!(x >= left && x <= right && y >= top && y <= bottom)) return null
         val share = (x - left) / (right - left)
         return when {
-            share < VIEWER_VIDEO_SIDE_SHARE -> ViewerVideoZone.BACK
-            share > 1f - VIEWER_VIDEO_SIDE_SHARE -> ViewerVideoZone.FORWARD
+            share < sides -> ViewerVideoZone.BACK
+            share > 1f - sides -> ViewerVideoZone.FORWARD
             else -> ViewerVideoZone.MIDDLE
         }
     }
@@ -47,7 +53,8 @@ internal data class ViewerVideoMoment(
     val settled: Boolean,
     /** No sheet over it, and the touches are ours (not TalkBack's). */
     val enabled: Boolean,
-    val playing: Boolean,
+    /** A hold has something to do: the video plays, or the photo has a clip. */
+    val holdable: Boolean,
     /** The player knows how long the video is. */
     val seekable: Boolean,
     /** A 10-second mark is on screen: a single tap does nothing. */
@@ -58,7 +65,7 @@ internal data class ViewerVideoMoment(
 internal enum class ViewerVideoTouch { NONE, TAP, BACK, FORWARD, ZOOM, HOLD, RELEASE }
 
 /**
- * One finger on a video: hold, double-tap or single tap, in that order of
+ * One finger on a video or a photo: hold, double-tap or single tap, in that order of
  * precedence after everything that takes the finger first (a control, a second
  * finger, a swipe). Times are pointer uptimes in ms, places are viewport px.
  *
@@ -73,6 +80,8 @@ internal class ViewerVideoGestures(
     private val slopPx: Float,
     private val pairSlopPx: Float,
     private val zones: () -> ViewerVideoZones,
+    /** A photo: a long press that held nothing is a tap, as it was before there were clips to hold. */
+    private val slowTaps: Boolean = false,
     private val now: () -> ViewerVideoMoment
 ) {
     private enum class Phase { IDLE, FIRST, SECOND, HOLDING, IGNORED }
@@ -84,7 +93,7 @@ internal class ViewerVideoGestures(
     private var downMs = 0L
     private var downX = 0f
     private var downY = 0f
-    /** The hold time passed and nothing could be held (a paused video). */
+    /** The hold time passed and nothing could be held (a paused video, a photo without a clip). */
     private var holdPassed = false
     /** A first tap waiting to hear whether a second one follows. */
     private var waiting: Tap? = null
@@ -155,8 +164,8 @@ internal class ViewerVideoGestures(
         phase = Phase.IDLE
         paired = null
         if (was == Phase.HOLDING) return ViewerVideoTouch.RELEASE
-        // A long press that held nothing is nothing, also not a tap.
-        if (was != Phase.FIRST && was != Phase.SECOND || atMs - downMs >= holdMs) return ViewerVideoTouch.NONE
+        // On a video a long press that held nothing is nothing, also not a tap.
+        if (was != Phase.FIRST && was != Phase.SECOND || !slowTaps && atMs - downMs >= holdMs) return ViewerVideoTouch.NONE
         val at = now()
         if (at.item != item) return ViewerVideoTouch.NONE
         val tap = Tap(item, atMs, downX, downY, silent = at.marked)
@@ -185,7 +194,7 @@ internal class ViewerVideoGestures(
         if (phase == Phase.FIRST && !holdPassed && atMs >= downMs + holdMs) {
             holdPassed = true
             val at = now()
-            if (at.item == item && at.settled && at.enabled && at.playing) {
+            if (at.item == item && at.settled && at.enabled && at.holdable) {
                 phase = Phase.HOLDING
                 return ViewerVideoTouch.HOLD
             }

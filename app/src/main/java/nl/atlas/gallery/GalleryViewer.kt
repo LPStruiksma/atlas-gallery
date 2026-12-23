@@ -434,8 +434,10 @@ private fun GalleryViewerSnapshot(
 
     }
     val videoPlayerFactory = LocalViewerExoPlayerFactory.current
+    // #583: the clip inside a motion photo plays in the same one player.
+    val motionSource = remember { ViewerMotionSource() }
     val videoPlayerHost = remember(CatalogSourceKey(items)) {
-        createAndroidViewerVideoPlayerHost(context.applicationContext, videoTimingProbe, videoPlayerFactory)
+        createAndroidViewerVideoPlayerHost(context.applicationContext, videoTimingProbe, videoPlayerFactory, motionSource)
     }
     DisposableEffect(videoPlayerHost, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
@@ -1307,6 +1309,10 @@ private fun GalleryViewerSnapshot(
                 ) }
             } else {
                 PhotoPage(media, page, items.size, focused, focused && !rapidlyChanging,
+                    motion = rememberViewerMotionPhoto(media,
+                        if (editorReturn.mustReload(media.uri)) editorReturn.revision else 0L, focused,
+                        ready = focused && !rapidlyChanging && atlasEditorUri == null,
+                        host = videoPlayerHost, source = motionSource),
                     chromeVisible = chromeVisible,
                     observePreviewLoads = timingProbe != null,
                     motionProbe = motionProbe,
@@ -1367,7 +1373,8 @@ private fun GalleryViewerSnapshot(
                     },
                     sheetPose = pagePose,
                     sheetSlot = if (detailsOpen) sheetFrame(page, viewerWidthPx.intValue.toFloat(),
-                        viewerHeightPx.intValue.toFloat()).photo else null)
+                        viewerHeightPx.intValue.toFloat()).photo else null,
+                    sheetProgress = { detailsProgress.floatValue })
             }
         }
         }
@@ -2421,6 +2428,7 @@ private fun Modifier.sheetLayer(pose: (Size) -> ViewerPinchExitPose) = graphicsL
 private fun PhotoPage(
     media: MediaRecord, pageIndex: Int, itemCount: Int,
     focused: Boolean, fullResolution: Boolean,
+    motion: ViewerMotionPhoto,
     chromeVisible: Boolean,
     observePreviewLoads: Boolean,
     motionProbe: ViewerFilmstripMotionProbe?,
@@ -2439,7 +2447,7 @@ private fun PhotoPage(
     openingPage: Boolean = false,
     onGainmapDecoded: (revision: Long, hasGainmap: Boolean) -> Unit = { _, _ -> },
     /** #142: how the details sheet poses the photo, and the photo's own place while it is open. */
-    sheetPose: (Size) -> ViewerPinchExitPose, sheetSlot: Rect?
+    sheetPose: (Size) -> ViewerPinchExitPose, sheetSlot: Rect?, sheetProgress: () -> Float
 ) {
     val context = LocalContext.current
     SideEffect { motionProbe?.pageComposed(pageIndex) }
@@ -2513,7 +2521,7 @@ private fun PhotoPage(
             }
         }
     }
-    LaunchedEffect(zoomedIn) { if (zoomedIn) zoomedOnce = true }
+    LaunchedEffect(zoomedIn) { if (zoomedIn) { zoomedOnce = true; motion.stop() } }
     /** Accessibility zoom about the centre, inside the same limits as pinch. */
     fun zoomAroundCentre(factor: Float): Boolean {
         doubleTapZoom[0]?.cancel()
@@ -2730,7 +2738,11 @@ private fun PhotoPage(
                     // The animation is a child of this scope, so a page or
                     // focus change (which restarts this block) also ends it.
                     coroutineScope {
-                        detectTapGestures(
+                        // #583: with a hold, which plays the clip of a whole, still photo.
+                        viewerPhotoPresses(motion,
+                            mayHold = { zoomPose.scale <= 1.01f && pinchPose == ViewerPinchExitPose() &&
+                                !quickScale.pending && !quickScale.active },
+                            onClaimed = { quickScale.claims++ },
                             // ZOOM-1 (#588): Compose reports a cancelled second tap
                             // as the first tap. A quick zoom cancels it by claiming
                             // the drag (Initial pass, same event), so no toggle then.
@@ -2782,6 +2794,7 @@ private fun PhotoPage(
                         viewConfiguration.doubleTapMinTimeMillis, viewConfiguration.touchSlop)
                     val pxPerDp = density
                     awaitEachGesture {
+                        val claimsBefore = quickScale.claims
                         val down = awaitFirstDown(requireUnconsumed = false,
                             pass = PointerEventPass.Initial)
                         try {
@@ -2832,7 +2845,8 @@ private fun PhotoPage(
                                 }
                             } while (event.changes.fastAny { it.pressed })
                         } finally {
-                            if (quick.pending || quick.scaling) quick.cancel()
+                            // #583: after a hold the next touch is a first one again.
+                            if (quick.pending || quick.scaling || quickScale.claims != claimsBefore) quick.cancel()
                             quickScale.pending = false
                             quickScale.active = false
                         }
@@ -2859,7 +2873,7 @@ private fun PhotoPage(
                             true
                         }
                         // ZOOM-1 (#588): a non-gesture route to the same zoom.
-                        customActions = listOfNotNull(detailsAction,
+                        customActions = listOfNotNull(motion.action(), detailsAction,
                             CustomAccessibilityAction("Zoom in") { zoomAroundCentre(2f) },
                             CustomAccessibilityAction("Zoom out") { zoomAroundCentre(.5f) })
                     }
@@ -2946,6 +2960,7 @@ private fun PhotoPage(
                 if (animationCandidate && focused && fullResolution) {
                     AnimatedViewerImage(media, animatedState, Modifier.fillMaxSize())
                 }
+                if (focused) ViewerMotionClip(motion, viewerOrientedSize(media, decodedSize))
                 // Inside the zoom layer, so the box follows pinch and pan.
                 if (faceBoxes.isNotEmpty()) FaceHighlightOverlay(faceBoxes,
                     viewerOrientedSize(media, decodedSize))
@@ -2963,6 +2978,8 @@ private fun PhotoPage(
                         WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
                         .padding(bottom = bottomClearance)))
             }
+            if (focused) ViewerMotionControls(motion, chromeVisible && !zoomedIn,
+                viewerOrientedSize(media, decodedSize), bottomClearance - 16.dp, sheetProgress, sheetPose)
         }
     }
 }
@@ -3393,7 +3410,8 @@ internal class ViewerVideoPlayerHost<P>(
 private fun createAndroidViewerVideoPlayerHost(
     appContext: android.content.Context,
     timingProbe: ViewerVideoTimingProbe? = null,
-    buildPlayer: ((android.content.Context) -> ExoPlayer)? = null
+    buildPlayer: ((android.content.Context) -> ExoPlayer)? = null,
+    motionSource: ViewerMotionSource? = null
 ): ViewerVideoPlayerHost<ExoPlayer> = ViewerVideoPlayerHost(
     createPlayer = {
         try {
@@ -3412,7 +3430,9 @@ private fun createAndroidViewerVideoPlayerHost(
             player.playWhenReady = false
             // #580: no speed of the last video, and never its held 2x, reaches the next one.
             player.playbackParameters = androidx.media3.common.PlaybackParameters.DEFAULT
-            player.setMediaItem(MediaItem.fromUri(Uri.parse(uri)), startPositionMs.coerceAtLeast(0L))
+            val clip = motionSource?.take(appContext, uri)
+            if (clip != null) player.setMediaSource(clip)
+            else player.setMediaItem(MediaItem.fromUri(Uri.parse(uri)), startPositionMs.coerceAtLeast(0L))
             player.prepare()
         }
     },

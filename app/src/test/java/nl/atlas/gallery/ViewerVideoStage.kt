@@ -46,6 +46,8 @@ import java.util.Calendar
 import java.util.Locale
 import nl.atlas.gallery.featuredesign.AtlasDarkRoute
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
+import nl.atlas.gallery.featuremedia.MotionPhotoDetectionResult
+import nl.atlas.gallery.featuremedia.MotionPhotoLookup
 import nl.atlas.gallery.featuremedia.video.VideoScrubMath
 import org.junit.After
 import org.junit.Assert.assertTrue
@@ -70,6 +72,11 @@ internal abstract class ViewerVideoStage {
     protected var fontScale by mutableStateOf(1f)
     protected var phoneDark by mutableStateOf(false)
     protected var closed = 0
+    /** #583: which photo has a clip in it, and every file that was read to know. */
+    protected var clips: (String) -> MotionPhotoDetectionResult = { MotionPhotoDetectionResult.NotFound }
+    protected val reads = java.util.concurrent.CopyOnWriteArrayList<String>()
+    private val motionLookup = MotionPhotoLookup { uri -> reads += uri; clips(uri) }
+    protected var animationsOff by mutableStateOf(false)
     protected val asked = mutableListOf<String>()
     private val oldLocale = Locale.getDefault()
 
@@ -129,7 +136,9 @@ internal abstract class ViewerVideoStage {
     }
 
     protected fun show(start: Int = 2, playing: Boolean = true, at: Long = 30_000L,
-        access: ViewerAccess = ViewerAccess.LIBRARY, restoration: StateRestorationTester? = null) {
+        access: ViewerAccess = ViewerAccess.LIBRARY, restoration: StateRestorationTester? = null,
+        /** A photo opens with its details under it, as on a phone. */
+        sheetFirst: Boolean = true) {
         insets()
         val items = library()
         val content: @Composable () -> Unit = {
@@ -137,6 +146,8 @@ internal abstract class ViewerVideoStage {
                 val density = LocalDensity.current
                 CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale),
                     LocalViewerExoPlayerFactory provides { fake.player },
+                    LocalViewerMotionLookup provides motionLookup,
+                    LocalViewerAnimationsDisabled provides { animationsOff || sharedPhotoAnimationDisabled(it) },
                     LocalViewerDimensionsReader provides ViewerDimensionsReader { _, _ -> null },
                     LocalAiEditDetailsReader provides AiEditDetailsReader { _, _ -> null },
                     LocalViewerMetadataReader provides ViewerMetadataReader { _, _ -> null }) {
@@ -147,7 +158,7 @@ internal abstract class ViewerVideoStage {
                                 albums = ViewerAlbums({ emptyList() }, { asked += "album ${it.id}" }, {}),
                                 // Only photos print, so only a photo's More has this row.
                                 onPrint = { asked += "print" },
-                                sheetFirst = true, onBack = { closed++ })
+                                sheetFirst = sheetFirst, onBack = { closed++ })
                         }
                     }
                 }
@@ -235,9 +246,9 @@ internal abstract class ViewerVideoStage {
     protected fun more() { rule.onNodeWithTag("atlas-viewer-more").performClick(); after(600) }
     protected val dp get() = rule.activity.resources.displayMetrics.density
 
-    protected fun shot(name: String) {
+    protected fun shot(name: String, unit: String = "video-580") {
         rule.waitForIdle()
-        val file = File(JVM_SCREENSHOT_DIR, "video-580-$name.png")
+        val file = File(JVM_SCREENSHOT_DIR, "$unit-$name.png")
         rule.onNode(isRoot()).captureRoboImage(file.path,
             roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
         assertTrue(file.path, file.length() > 0)

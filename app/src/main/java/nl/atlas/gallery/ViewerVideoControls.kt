@@ -49,9 +49,6 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEvent
-import androidx.compose.ui.input.pointer.PointerId
-import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
-import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.layout
@@ -325,10 +322,37 @@ internal fun Modifier.viewerVideoGestures(
                 viewConfiguration.touchSlop, PAIR_SLOP.toPx(), { controls.zones }) {
                 ViewerVideoMoment(item = uri.takeIf { latestOnScreen }, settled = latestSettled,
                     enabled = !controls.covered && talkBack?.isTouchExplorationEnabled != true,
-                    playing = controls.playing, seekable = controls.seekable, marked = controls.mark != null)
+                    holdable = controls.playing, seekable = controls.seekable, marked = controls.mark != null)
             }
-            var place = Offset.Zero
-            fun act(touch: ViewerVideoTouch) {
+            // A second finger pinches; past the touch slop a zoomed video pans.
+            val pan = object : ViewerPressPan {
+                private var atDown = ViewerZoomPosition()
+                private var pull = 0f
+                override val takesDrag get() = controls.zoom.zoomed
+                override fun down(place: Offset) {
+                    controls.gestures = gestures
+                    controls.zoom.measured(size, catalogueSize)
+                    controls.zoom.hold()
+                    atDown = controls.zoom.pose
+                    pull = 0f
+                }
+                override fun pinched() = latestClaimed()
+                override fun move(event: PointerEvent, pinched: Boolean) {
+                    if (event.changes.any { it.pressed }) {
+                        val before = controls.zoom.pose
+                        val by = event.calculatePan()
+                        if (!pinched) {
+                            val way = viewerEdgeSwipeDirection(atDown, before, by.x, by.y, size.width,
+                                size.height, controls.zoom.source.width, controls.zoom.source.height)
+                            pull = if (way == 0) 0f else (if (pull * by.x < 0f) 0f else pull) + by.x
+                        }
+                        controls.zoom.step(event.calculateZoom(), by, event.calculateCentroid(useCurrent = false))
+                    }
+                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                }
+                override fun lifted(pinched: Boolean) { if (!pinched && pull != 0f) latestPull(pull, size.width) }
+            }
+            fun act(touch: ViewerVideoTouch, place: Offset) {
                 when (touch) {
                     ViewerVideoTouch.NONE -> Unit
                     ViewerVideoTouch.TAP -> latestTap()
@@ -340,89 +364,10 @@ internal fun Modifier.viewerVideoGestures(
                 }
             }
             try {
-                awaitPointerEventScope {
-                    var last = 0L
-                    var finger = PointerId(-1L)
-                    var mine = false
-                    // Taken until every finger is off: by a hold, or by a pinch or pan.
-                    var heldNow = false
-                    var moving = false
-                    var pinched = false
-                    var atDown = ViewerZoomPosition()
-                    var pull = 0f
-                    while (true) {
-                        val until = gestures.deadline()
-                        val event: PointerEvent = if (until == null) awaitPointerEvent() else {
-                            withTimeoutOrNull((until - last).coerceAtLeast(1L)) { awaitPointerEvent() } ?: run {
-                                last = until
-                                val touch = gestures.passed(until)
-                                if (touch == ViewerVideoTouch.HOLD) heldNow = true
-                                act(touch)
-                                null
-                            } ?: continue
-                        }
-                        last = event.changes.maxOf { it.uptimeMillis }
-                        val down = event.changes.count { it.pressed }
-                        val fresh = event.changes.firstOrNull { it.changedToDownIgnoreConsumed() }
-                        if (fresh != null && event.changes.none { it.id != fresh.id && (it.pressed || it.previousPressed) }) {
-                            controls.gestures = gestures
-                            controls.zoom.measured(size, catalogueSize)
-                            controls.zoom.hold()
-                            finger = fresh.id
-                            place = fresh.position
-                            heldNow = false; moving = false; pinched = false; pull = 0f
-                            atDown = controls.zoom.pose
-                            act(gestures.down(fresh.uptimeMillis, place.x, place.y))
-                            // A button, a bar or a strip under the finger owns this touch.
-                            mine = !fresh.isConsumed
-                            if (!mine) act(gestures.cancel())
-                            continue
-                        }
-                        val change = event.changes.firstOrNull { it.id == finger }
-                        if (mine && down > 1 && !pinched) {
-                            pinched = true; moving = true; heldNow = false
-                            act(gestures.secondFinger())
-                            latestClaimed()
-                        }
-                        when {
-                            !mine -> Unit
-                            moving -> {
-                                if (down > 0) {
-                                    val before = controls.zoom.pose
-                                    val pan = event.calculatePan()
-                                    if (!pinched) {
-                                        val way = viewerEdgeSwipeDirection(atDown, before, pan.x, pan.y, size.width,
-                                            size.height, controls.zoom.source.width, controls.zoom.source.height)
-                                        pull = if (way == 0) 0f else (if (pull * pan.x < 0f) 0f else pull) + pan.x
-                                    }
-                                    controls.zoom.step(event.calculateZoom(), pan, event.calculateCentroid(useCurrent = false))
-                                }
-                                event.changes.forEach { if (it.positionChanged()) it.consume() }
-                            }
-                            change == null -> Unit
-                            change.changedToUpIgnoreConsumed() -> {
-                                val taken = change.isConsumed
-                                if (heldNow) change.consume()
-                                act(if (taken) gestures.cancel() else gestures.up(change.uptimeMillis))
-                            }
-                            // Moving during a hold neither ends it nor swipes, also not after it was ended.
-                            heldNow -> event.changes.forEach { it.consume() }
-                            else -> {
-                                act(gestures.move(change.position.x, change.position.y))
-                                // Past the touch slop a zoomed video pans.
-                                if (!gestures.undecided && controls.zoom.zoomed && !change.isConsumed) moving = true
-                            }
-                        }
-                        if (down == 0) {
-                            if (moving && !pinched && pull != 0f) latestPull(pull, size.width)
-                            gestures.lifted()
-                            heldNow = false; moving = false
-                        }
-                    }
-                }
+                viewerPresses(gestures, pan, ::act)
             } finally {
                 // The page went away under the finger.
-                act(gestures.interrupt())
+                act(gestures.interrupt(), Offset.Zero)
                 if (controls.gestures === gestures) controls.gestures = null
             }
         }

@@ -56,7 +56,7 @@ internal class ViewerQuickScaleOwner {
     @JvmField var pending: Boolean = false
     /** True while a quick zoom is scaling. */
     @JvmField var active: Boolean = false
-    /** Increments once per claimed quick zoom; never reset. */
+    /** Increments once per touch taken by a quick zoom, a hold or a page's own drag; never reset. */
     @JvmField var claims: Int = 0
 
     fun claim() {
