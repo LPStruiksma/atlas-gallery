@@ -252,15 +252,26 @@ internal fun GalleryNavigation.mapEntries(change: (NavPageState) -> NavPageState
     return GalleryNavigation(mapped).collapsed()
 }
 
-/** What a new Activity cannot keep (it lived in that Activity's `remember`). */
-internal fun NavPageState.withoutComposeOnly(keepDeclutter: Boolean = false): NavPageState =
-    if (keepDeclutter) copy(
-        personFilter = null, faceStep = null, faceOrigin = null, similarStep = null, similarOrigin = null)
-    else copy(
-    personFilter = null, faceStep = null, faceOrigin = null, similarStep = null, similarOrigin = null,
-    declutterFolder = null, declutterSource = null, declutterItems = null, declutterSourceKind = null,
-    declutterSourceId = null, declutterSourceFilter = "", declutterSourceSort = "source-order",
-    declutterPersistentScope = null)
+/** True while this entry shows search by face or Find similar. */
+internal val NavPageState.holdsSearch: Boolean get() = faceStep != null || similarStep != null
+
+/** This entry without its search by face or Find similar step and their origins. */
+internal fun NavPageState.withoutSearch(): NavPageState =
+    copy(faceStep = null, faceOrigin = null, similarStep = null, similarOrigin = null)
+
+/**
+ * What a new Activity cannot keep (it lived in that Activity's `remember`). [keepSearch]:
+ * the photo grant and publication the open search was checked on still hold (ROT-1b #1944).
+ */
+internal fun NavPageState.withoutComposeOnly(
+    keepDeclutter: Boolean = false, keepSearch: Boolean = false
+): NavPageState {
+    val kept = (if (keepSearch) this else withoutSearch()).copy(personFilter = null)
+    return if (keepDeclutter) kept else kept.copy(
+        declutterFolder = null, declutterSource = null, declutterItems = null, declutterSourceKind = null,
+        declutterSourceId = null, declutterSourceFilter = "", declutterSourceSort = "source-order",
+        declutterPersistentScope = null)
+}
 
 /**
  * One page flag as a view of the shown entry: `var album by vm.navField(...)`.
