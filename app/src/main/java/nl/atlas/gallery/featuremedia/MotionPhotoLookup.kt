@@ -47,8 +47,9 @@ internal class MotionPhotoLookup(
         }
     })
 
-    /** One file is read at a time; a kept answer does not wait for it. */
-    private val reading = Mutex()
+    /** A file is read by one lookup at a time. Another file does not wait: a cloud provider can be slow to open one. */
+    private class Turn { val lock = Mutex(); var users = 0 }
+    private val reading = HashMap<String, Turn>()
     private val cache = LinkedHashMap<Pair<String, Long>, MotionPhotoDetectionResult>(16, 0.75f, true)
 
     suspend fun lookup(uri: Uri, mediaKey: String?, modifiedMillis: Long): MotionPhotoDetectionResult =
@@ -57,7 +58,7 @@ internal class MotionPhotoLookup(
     suspend fun lookup(uri: String, mediaKey: String?, modifiedMillis: Long): MotionPhotoDetectionResult =
         withContext(Dispatchers.IO) {
             val key = mediaKey?.let { it to modifiedMillis }
-            kept(key) ?: reading.withLock {
+            kept(key) ?: inTurn(uri) {
                 // The lookup this one waited for may have been for the same photo.
                 kept(key) ?: try {
                     read(uri).also { keep(key, it) }
@@ -68,6 +69,15 @@ internal class MotionPhotoLookup(
                 }
             }
         }
+
+    private suspend fun <T> inTurn(uri: String, block: () -> T): T {
+        val turn = synchronized(reading) { reading.getOrPut(uri) { Turn() }.also { it.users++ } }
+        try {
+            return turn.lock.withLock { block() }
+        } finally {
+            synchronized(reading) { if (--turn.users == 0) reading.remove(uri) }
+        }
+    }
 
     private fun kept(key: Pair<String, Long>?) = key?.let { synchronized(cache) { cache[it] } }
 

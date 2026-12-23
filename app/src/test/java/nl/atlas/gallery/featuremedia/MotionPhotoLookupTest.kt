@@ -119,6 +119,35 @@ class MotionPhotoLookupTest {
         assertEquals(MotionPhotoDetectionResult.NotFound, slow.await())
     }
 
+    @Test fun aFileThatDoesNotOpenHoldsUpNoOtherAndIsReadOnce() = runBlocking {
+        val clip = MotionPhotoDetectionResult.Found(MotionVideoRange(100, 50))
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val opened = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val lookup = MotionPhotoLookup {
+            opened += it
+            if (it == "cloud") {
+                started.countDown()
+                check(release.await(30, TimeUnit.SECONDS)) { "the slow read was never released" }
+            }
+            clip
+        }
+        val slow = async { lookup.lookup("cloud", "a", 1) }
+        try {
+            while (started.count > 0) delay(1)
+            // Swiped away and back: it waits for the read that is under way.
+            val again = async { lookup.lookup("cloud", "a", 1) }
+            assertEquals("another photo", clip, withTimeout(10_000) { lookup.lookup(uri, "b", 1) })
+            assertTrue(slow.isActive && again.isActive)
+            release.countDown()
+            assertEquals(clip, slow.await())
+            assertSame(clip, again.await())
+        } finally {
+            release.countDown()
+        }
+        assertEquals(listOf("cloud", uri), opened)
+    }
+
     /** An app that rewrites a photo keeps the XMP and drops the clip: there is nothing to play. */
     @Test fun xmpOfAClipThatIsGoneIsNoClipAndSaysWhatIsThere() {
         for ((name, xmp) in listOf("container" to containerXmp(3_000_000), "MicroVideo" to microVideoXmp(3_000_000))) {
