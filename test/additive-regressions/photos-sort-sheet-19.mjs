@@ -24,5 +24,5 @@ test("all five keys and the deterministic Random reshuffle remain reachable", ()
   }
   assert.match(header, /MediaSort\.standardOptions/);
   assert.match(header, /"atlas-media-sort-" \+ it\.key/);
-  assert.match(header, /if \(sort\.key == MediaSortKey\.RANDOM\) onShuffle\(\)/);
+  assert.match(header, /if \(sort\.asStandardSort\(\)\?\.key == MediaSortKey\.RANDOM\) onShuffle\(\)/);
 });
