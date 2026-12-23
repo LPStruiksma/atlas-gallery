@@ -455,19 +455,21 @@ class Hub3QueueNamingJourneyTest {
         compose.awaitScreenStill("hub3-queue-named-light")
         saveUiEvidence("hub3-queue-named-light.png")
         compose.tap(hasTestTag("atlas-same-queue-subject-name"))
-        // Saving an unchanged name is refused by the real naming reducer.
+        // An unchanged name closes locally without reaching the naming reducer.
         enabled("atlas-person-name-save")
-        val generationBeforeRefusal = host.liveReview(epoch)!!.sourceGeneration
+        val generationBeforeUnchanged = host.liveReview(epoch)!!.sourceGeneration
         compose.tap(hasTestTag("atlas-person-name-save"))
-        compose.waitForNode(hasText("Couldn’t save name. Try again."), WAIT_MS)
-        assertEquals(generationBeforeRefusal, host.liveReview(epoch)!!.sourceGeneration)
+        compose.awaitThat("unchanged name closes without writing", WAIT_MS) {
+            !compose.exists(hasTestTag("atlas-person-name-dialog"), useUnmergedTree = true)
+        }
+        assertEquals(generationBeforeUnchanged, host.liveReview(epoch)!!.sourceGeneration)
         assertEquals(listOf(longName), host.liveReview(epoch)!!.names.values.toList())
-        compose.awaitScreenStill("hub3-host-refused")
-        saveUiEvidence("hub3-host-refused.png")
+        compose.tap(hasTestTag("atlas-same-queue-subject-name"))
+        compose.waitForNode(hasTestTag("atlas-person-name-field"), WAIT_MS, useUnmergedTree = true)
         compose.onNodeWithTag("atlas-person-name-field").performTextClearance()
         compose.typeText(hasTestTag("atlas-person-name-field"), "Synthetic Renamed", KeyboardAfter.Shown)
-        compose.tap(hasText("Retry"))
-        compose.awaitThat("retry committed renamed group", WAIT_MS) {
+        compose.tap(hasTestTag("atlas-person-name-save"))
+        compose.awaitThat("edited name committed", WAIT_MS) {
             host.liveReview(epoch)?.names?.values?.contains("Synthetic Renamed") == true &&
                 !compose.exists(hasTestTag("atlas-person-name-dialog"), useUnmergedTree = true)
         }
@@ -849,7 +851,19 @@ class Hub3QueueNamingJourneyTest {
         compose.awaitScreenStill("hub3-host-confirm-ready-$mode")
         saveUiEvidence("hub3-host-confirm-ready-$mode.png")
         compose.tap(hasText("Cancel"))
+        // #1647: Cancel brings back what was typed with the caret behind it, so typing goes on.
+        // Done on another person's whole name asks the same question; Cancel keeps that text too.
+        compose.waitForNode(hasTestTag("atlas-person-name-field") and hasText("Synthetic separate"),
+            WAIT_MS, useUnmergedTree = true)
+        compose.typeText(hasTestTag("atlas-person-name-field"), " candidate", KeyboardAfter.Shown)
         enabled("atlas-person-name-save")
+        compose.onNodeWithTag("atlas-person-name-field").performImeAction()
+        enabled("atlas-person-merge-confirm")
+        compose.tap(hasText("Cancel"))
+        compose.waitForNode(hasTestTag("atlas-person-name-field") and hasText(name),
+            WAIT_MS, useUnmergedTree = true)
+        enabled("atlas-person-name-save")
+        assertEquals(named.names, checkNotNull(store.peopleReview(epoch)).names)
         assertEquals(named.clusters.reviews, checkNotNull(store.peopleReview(epoch)).clusters.reviews)
         compose.hideKeyboard()
     }
@@ -878,7 +892,7 @@ class Hub3QueueNamingJourneyTest {
                 CompositionLocalProvider(LocalDensity provides Density(density.density, 1.3f)) {
                     val picked = candidate
                     if (picked == null) {
-                        PersonNameDialog(initial = query,
+                        PersonNameDialog(initial = query, originalName = "",
                             suggestions = { typed -> people.filter {
                                 typed.isNotBlank() && it.name.contains(typed, ignoreCase = true)
                             } },

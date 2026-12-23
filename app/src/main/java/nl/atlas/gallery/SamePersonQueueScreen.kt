@@ -442,6 +442,7 @@ internal fun SamePersonQueueRoute(
                     }
                 }
                 PersonNameDialog(initial = nameDraft,
+                    originalName = request.facts.name.orEmpty(),
                     suggestions = { typed ->
                         if (current) request.suggestions(state, skipScope, typed) else emptyList()
                     },
