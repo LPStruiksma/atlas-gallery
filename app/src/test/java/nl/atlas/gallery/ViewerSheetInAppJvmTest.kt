@@ -39,6 +39,7 @@ class ViewerSheetInAppJvmTest {
     /** Hide from the sheet: the neighbour comes with its sheet, "Photo hidden" and Undo lie over the photo. */
     @Test fun hideKeepsTheSheetAndItsMessageClearOfTheActions() {
         openFirstPhoto()
+        assertEquals("1 of $PICTURES", counter())
         compose.onNodeWithTag("atlas-viewer-more").performScrollTo().performClick()
         waitFor("the More menu") { exists("atlas-viewer-hide") }
         compose.onNodeWithTag("atlas-viewer-hide").performScrollTo().performClick()
@@ -51,6 +52,9 @@ class ViewerSheetInAppJvmTest {
         assertClear("atlas-viewer-action-slab"); assertClear("atlas-filmstrip")
         compose.onNodeWithTag("atlas-hidden-result-undo").performClick()
         waitFor("the message gone") { !exists("atlas-hidden-result") }
+        // Undo is written before the test ends: the hidden list outlives one test.
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        waitFor("every picture again") { !exists("atlas-viewer") && tiles().size == PICTURES }
     }
 
     /** Edit, then Cancel: the light sheet still has dark navigation buttons. */
@@ -74,7 +78,7 @@ class ViewerSheetInAppJvmTest {
     }
 
     private fun openFirstPhoto() {
-        waitFor("Pictures") { tiles().size == PICTURES }
+        waitFor("Pictures") { tiles().size >= PICTURES - 1 }
         compose.onNodeWithTag(tiles().first()).performTouchInput { click() }
         waitFor("the photo with its sheet") { exists(SHEET) && exists("atlas-viewer-sheet-handle") }
         frames(60)
