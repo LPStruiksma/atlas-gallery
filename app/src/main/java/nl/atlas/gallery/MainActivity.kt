@@ -5728,8 +5728,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             ),
             faceHighlights = faceResults?.takeIf { result ->
                 contextItems === result.records ||
-                    (faceStep == FaceSearchStep.Results && contextItems.isNotEmpty() &&
-                        contextItems.all { row -> result.records.any { it.uri == row.uri } })
+                    (faceStep == FaceSearchStep.Results && result.holds(contextItems))
             }?.boxesByUri.orEmpty(),
             // "Find similar" from gallery browsing (any photo or video frame),
             // not from inside another search's results.

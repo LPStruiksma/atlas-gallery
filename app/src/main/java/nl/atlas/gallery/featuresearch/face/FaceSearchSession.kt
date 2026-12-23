@@ -93,6 +93,12 @@ sealed interface FaceSearchState {
         val possible: List<FaceSearchHit> get() = hits.filter { it.tier == FaceMatchTier.PROBABLE }
         /** Face boxes per result URI, for the viewer's highlight. */
         val boxesByUri: Map<String, List<IndexedFaceBox>> = hits.associate { it.record.uri to it.boxes }
+
+        /**
+         * Whether [items] are all results, as in a sorted or narrowed viewer list. One lookup per
+         * item: the host asks this while composing, and there can be thousands of results.
+         */
+        fun holds(items: List<MediaRecord>) = items.isNotEmpty() && items.all { it.uri in boxesByUri }
     }
 }
 

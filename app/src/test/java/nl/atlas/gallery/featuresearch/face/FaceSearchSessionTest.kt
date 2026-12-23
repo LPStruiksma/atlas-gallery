@@ -135,6 +135,30 @@ class FaceSearchSessionTest {
         assertFalse(state.truncated)
     }
 
+    /** SORT-1R (#177): the viewer marks the face in a sorted or narrowed list of results too. */
+    @Test fun aViewerListOfResultsInAnyOrderIsRecognised() {
+        val state = session(FakePort(corpus(listOf(Row(1, 1, at(query, 0.80f)), Row(2, 2, at(query, 0.62f)),
+            Row(3, 3, at(query, 0.42f)))))).searchNow() as FaceSearchState.Results
+        assertTrue(state.holds(state.records.reversed()))
+        assertTrue(state.holds(state.records.drop(1)))
+        assertFalse("one photo from elsewhere", state.holds(state.records + record(9)))
+        assertFalse("nothing open", state.holds(emptyList()))
+    }
+
+    /** The host asks while composing. Comparing every pair took about a second for 5,000 results. */
+    @Test fun recognisingFiveThousandSortedResultsFitsInAFrame() {
+        val hits = (1..5_000).map { FaceSearchHit(record(it), FaceMatchTier.SAME_PERSON, 0.9f, listOf(box(1))) }
+        val state = FaceSearchState.Results("epoch-1", hits, null, null, truncated = false)
+        val sorted = state.records.reversed()
+        val best = (1..5).minOf {
+            val start = System.nanoTime()
+            assertTrue(state.holds(sorted))
+            (System.nanoTime() - start) / 1_000_000.0
+        }
+        println("SORT177 holds(5000) best of 5: %.2f ms".format(best))
+        assertTrue("$best ms for 5,000 results", best < 50.0)
+    }
+
     /** HIDE-1 (#585): MainActivity resolves hits through the filtered catalogue. */
     @Test fun hiddenMediaIsNeverAFaceSearchHit() {
         val port = FakePort(corpus(listOf(Row(1, 1, at(query, 0.8f)), Row(2, 2, at(query, 0.7f)),
