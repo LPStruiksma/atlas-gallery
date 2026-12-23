@@ -90,6 +90,15 @@ private fun LazyGridState.hitSlot(x: Float, y: Float): Int? {
 }
 
 /**
+ * What of a grid is out of sight though it is not scrolled away, in px: under a bar that lies over its top,
+ * or below the end of the window. A drag scrolls at the edges that can be seen.
+ */
+interface GridCover {
+    val coveredTop: Float
+    val coveredBottom: Float
+}
+
+/**
  * What the shown grid tells a long press: which photo lies where, and what to do
  * with it. Built again with every composition of the grid and handed over with
  * [DragSelectHold.Bind]. [hitSlot] must read live layout geometry on every call.
@@ -106,7 +115,8 @@ internal class DragSelectGrid(
     /** Returns false to refuse the selection. */
     val onStart: (mediaIndex: Int) -> Boolean,
     val onExtend: (mediaIndex: Int) -> Unit,
-    val onEnd: () -> Unit
+    val onEnd: () -> Unit,
+    val cover: GridCover? = null
 ) {
     fun mediaUnder(x: Float, y: Float): Int? = hitSlot(x, y)?.let(mediaAt)?.takeIf { it in items.indices }
 }
@@ -119,10 +129,11 @@ internal fun gridDragSelect(
     mediaAt: (slotIndex: Int) -> Int?,
     onStart: (mediaIndex: Int) -> Boolean,
     onExtend: (mediaIndex: Int) -> Unit,
-    onEnd: () -> Unit
+    onEnd: () -> Unit,
+    cover: GridCover? = null
 ) = DragSelectGrid(layout, items, hitSlot = { x, y -> gridState.hitSlot(x, y) }, mediaAt = mediaAt,
-    visibleTop = { gridState.layoutInfo.beforeContentPadding.toFloat() },
-    scrollBy = { gridState.scrollBy(it) }, onStart = onStart, onExtend = onExtend, onEnd = onEnd)
+    visibleTop = { gridState.layoutInfo.beforeContentPadding + (cover?.coveredTop ?: 0f) },
+    scrollBy = { gridState.scrollBy(it) }, onStart = onStart, onExtend = onExtend, onEnd = onEnd, cover = cover)
 
 /** A finger that went down on the grid itself, in the grid's own coordinates. */
 internal class DragSelectPress(val pointer: PointerId, val at: Offset, val gridHeight: Float, val photo: String?)
@@ -301,7 +312,8 @@ internal fun Modifier.dragSelectHold(hold: DragSelectHold, frameScope: Coroutine
             }
         }
         fun scrollStep(): Float = grid()?.let {
-            dragAutoScrollStep(finger.y, press.gridHeight, edge, maxStep, top = it.visibleTop())
+            dragAutoScrollStep(finger.y, press.gridHeight - (it.cover?.coveredBottom ?: 0f), edge, maxStep,
+                top = it.visibleTop())
         } ?: 0f
         var scrollJob: Job? = null
         try {

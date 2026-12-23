@@ -19,6 +19,7 @@ const hiddenAlbums = source('app/src/main/java/nl/atlas/gallery/featurealbums/Hi
 const faceResults = source('app/src/main/java/nl/atlas/gallery/featuresearch/face/FaceSearchResultsScreen.kt');
 const visualResults = source('app/src/main/java/nl/atlas/gallery/featurevisual/search/VisualSearchResultsScreen.kt');
 const findSimilar = source('app/src/main/java/nl/atlas/gallery/featuresearch/visual/FindSimilarRoute.kt');
+const searchTab = source('app/src/main/java/nl/atlas/gallery/SearchTabLayout.kt');
 assert.match(search, /fun AtlasSearch\(/);
 assert.match(search, /AtlasSearchScope\.THIS_SCREEN/);
 assert.match(search, /AtlasSearchScope\.LIBRARY/);
@@ -37,7 +38,8 @@ assert.match(main, /onSearchWholeLibrary = \{ vm\.jumpNav\(\); tab = 3 \}/);
 // #1920: words or chips make the page's own search active.
 assert.match(main, /val scopedActive = overviewSearch\.active &&\s*\(tab == 0 \|\| personFilter != null\)/);
 assert.match(main, /query = overviewSearch\.query,/);
-assert.match(main, /if \(searchActive\) key\(CatalogSourceKey\(visible\)\)/);
+assert.match(main, /photoCount = if \(searchActive\) visible\.size else null,[\s\S]*?key\(CatalogSourceKey\(visible\)\)/);
+assert.equal(searchTab.match(/if \(photoCount != null\) (?:photos\(\)|\{\s*orderLine\(panel, selection\)\s*photos\(\))/g)?.length, 2);
 assert.match(albums, /AtlasSearch\(/); // Albums list
 assert.match(albums, /scope == AtlasSearchScope\.LIBRARY\) onSearchWholeLibrary\?\.invoke\(\)/);
 assert.match(people, /AtlasSearch\(/); // People tab
@@ -69,6 +71,10 @@ assert.match(overview, /scopedMediaMatches\(base, library, people, query, AtlasS
 assert.match(search, /persistentInline: Boolean = false/);
 assert.match(search, /if \(persistentInline\) \{\s*contents\(\)/);
 // #1187: while results are being selected the search rests, readable, in the same place.
-assert.match(main, /tab == 3 -> \{\s*val selection = resultsSelection\(ResultsPlace\.SEARCH\)\s*KeyboardLeavesForSelection\(selection\.selecting\)\s*(?:\/\/[^\n]*\s*)*Column\(Modifier\.restsWhileSelecting\(selection\.selecting\)\) \{\s*AtlasSearch\([\s\S]*?persistentInline = true,[\s\S]*?textTool = \{\s*LocalSearchControls\(/);
+assert.match(main, /tab == 3 -> \{\s*val selection = resultsSelection\(ResultsPlace\.SEARCH\)[\s\S]{0,400}?SearchTabLayout\([\s\S]{0,300}?selection = selection,[\s\S]{0,120}?controls = \{\s*AtlasSearch\([\s\S]*?persistentInline = true,[\s\S]*?textTool = \{\s*LocalSearchControls\(/);
+assert.match(searchTab, /KeyboardLeavesForSelection\(selecting\)/);
+// Upright, and in a short window, where they also scroll away with the photos.
+assert.match(searchTab, /Column\(Modifier\.restsWhileSelecting\(selecting\)\) \{ controls\(\) \}/);
+assert.match(searchTab, /Column\(Modifier\.fillMaxWidth\(\)\.restsWhileSelecting\(selecting\)\) \{\s*controls\(\)/);
 
 console.log('FIND-0 shared-scoped-search contract passed');

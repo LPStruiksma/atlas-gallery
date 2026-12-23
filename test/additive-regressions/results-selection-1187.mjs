@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 const read = (path) => readFileSync('app/src/main/java/nl/atlas/gallery/' + path, 'utf8');
 const activity = read('MainActivity.kt');
 const shared = read('ResultsSelection.kt');
+const searchTab = read('SearchTabLayout.kt');
 const drag = read('featuregrid/GridDragSelect.kt');
 const grid = read('featuregrid/AtlasFeatureGrid.kt');
 const face = read('featuresearch/face/FaceSearchResultsScreen.kt');
@@ -59,7 +60,8 @@ test('face and similar results, also inside a page (#181), take the scaffold\'s 
 });
 
 test('the search is still while selecting and the keyboard leaves', () => {
-  assert.match(activity, /KeyboardLeavesForSelection\(/);
+  assert.match(activity, /tab == 3 -> \{\s*val selection = resultsSelection\(ResultsPlace\.SEARCH\)[\s\S]{0,400}?SearchTabLayout\([\s\S]{0,300}?selection = selection,/);
+  assert.match(searchTab, /val selecting = selection\.selecting\s*KeyboardLeavesForSelection\(selecting\)/);
   assert.match(shared, /clearAndSetSemantics \{ contentDescription = name; disabled\(\) \}/);
   assert.match(shared, /if \(selecting\) \{\s*focus\.clearFocus\(\)\s*keyboard\?\.hide\(\)/);
 });

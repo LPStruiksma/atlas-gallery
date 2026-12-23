@@ -5,6 +5,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
@@ -20,6 +21,9 @@ import nl.atlas.gallery.featuresearch.GrantScopedSearchSession
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
 import nl.atlas.gallery.featuresearch.awaitLiveScope
 import nl.atlas.gallery.featuresearch.currentResults
+import nl.atlas.gallery.featuresearch.scene.SceneSearchEffects
+import nl.atlas.gallery.featuresearch.scene.SceneSearchHost
+import nl.atlas.gallery.featuresearch.scene.SceneSearchState
 
 /*
  * KEEP-2 (#2266): the Search tab stays as it is while the library changes under it. Its words and
@@ -41,6 +45,9 @@ internal class SearchTabSession(
     /** Names this search and with it the order chosen for it; words may not go into the sort file (#177). */
     val searchId: String get() = shown.searchId
     val recent: EphemeralSearchHistory get() = shown.recent
+
+    /** Another number for each Search key while its words are still the typed ones, else 0. */
+    val asked: Int get() = shown.asked
 
     fun change(incoming: LocalSearchFacets) = event { access, people ->
         changeFacets(incoming, shown.photoScopeEpoch, shown.peopleGeneration, access, people)
@@ -83,7 +90,7 @@ internal fun rememberSearchTabSession(
     return remember(now, access) { SearchTabSession(access, now, session, live) }
 }
 
-/** Says why a search is empty now: another photo access ends the Search tab's, face and Find similar searches. */
+/** Says why a search is empty now: another photo access ends the searches of the Search tab and of the pages. */
 @Composable
 internal fun SearchEndedMessage(rotation: RotationRoutes, messages: SelectionResultMessages) {
     val ended = rotation.searchEnded
@@ -92,6 +99,37 @@ internal fun SearchEndedMessage(rotation: RotationRoutes, messages: SelectionRes
         messages.show("Photo access changed, so your search was cleared.")
         rotation.searchEnded = false
     }
+}
+
+/** The scenes the Search key's words describe, and whether a tab that came back still waits for them. */
+internal class SearchTabScenes(val results: SceneSearchState.Results?, val awaited: Boolean)
+
+/**
+ * Looks for the scenes of the words the Search key took. A tab that comes back with those words, on a
+ * phone that was turned or from another page, looks again, and they are [SearchTabScenes.awaited] until
+ * they are there: "No results" would not be true, and a selection among them would have no photos.
+ */
+@Composable
+internal fun rememberSearchTabScenes(
+    host: SceneSearchHost,
+    session: SearchTabSession,
+    /** The Search tab is the page on screen, or the one under an open photo. */
+    active: Boolean,
+    /** What is searched; null while that is being read or sorted, and the scenes on screen stay. */
+    library: List<MediaRecord>?,
+    people: List<PersonEntry>,
+    epoch: String,
+    nativePersonUris: Map<String, Set<String>>?
+): SearchTabScenes {
+    var resuming by remember(host, active) { mutableStateOf(active && session.asked > 0) }
+    val state by host.session.state.collectAsState()
+    SceneSearchEffects(host, session.asked, active, session.facets, library.orEmpty(), people, epoch,
+        nativePersonUris.takeIf { library != null }, waiting = library == null)
+    val awaited = resuming && session.asked > 0 &&
+        (library == null || state == SceneSearchState.Idle || state is SceneSearchState.Searching)
+    SideEffect { if (!awaited) resuming = false }
+    return SearchTabScenes((state as? SceneSearchState.Results)
+        ?.takeIf { active && it.query == session.facets.text.trim() }, awaited)
 }
 
 /** What the Search tab lists, and whether the library as it is now is still being searched. */

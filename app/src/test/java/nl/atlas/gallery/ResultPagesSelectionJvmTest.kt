@@ -3,10 +3,12 @@ package nl.atlas.gallery
 import android.app.Activity
 import android.content.ContentUris
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
 import nl.atlas.gallery.featuresearch.visual.FindSimilarSession
@@ -174,19 +176,71 @@ class ResultPagesSelectionJvmTest {
         assertEquals(BEA, app.photos())
     }
 
-    /** Her page closes when the phone turns (NavPageState, as before): the search under it starts with nothing chosen. */
+    /** #2266: her page turns with the phone as every other page does; before, it closed. */
+    @Test fun anImportedPersonsPageTurnsWithItsWordsAndItsSelection() {
+        openBea()
+        app.tap("atlas-search-expand")
+        app.waitFor("its field") { app.exists("atlas-scoped-search-field") }
+        app.node("atlas-scoped-search-field").performTextInput("Hills")
+        app.awaitPhotos("hers in Hills", listOf(2L, 8L))
+        app.recreate()
+        app.awaitPhotos("the same", listOf(2L, 8L))
+        app.node("atlas-scoped-search-field").assertTextContains("Hills")
+        app.node("atlas-scoped-search-field").performTextClearance()
+        app.awaitPhotos("Bea's photos", BEA)
+        app.holdPhoto(5)
+        app.tapPhoto(8)
+        app.awaitSelection("2 selected")
+        app.recreate()
+        app.awaitPhotos("Bea's photos", BEA)
+        app.awaitSelection("2 selected")
+        assertEquals(setOf(5L, 8L), app.chosen())
+        assertTrue("her page", app.exists("atlas-person-album-back"))
+    }
+
+    /** What is chosen on her page belongs to it: the search under it starts with nothing chosen. */
     @Test fun aSelectionOnAnImportedPersonNeverMovesToTheSearchUnderIt() {
         openBea()
         app.holdPhoto(5)
         app.awaitSelection("1 selected")
         app.recreate()
+        app.awaitSelection("1 selected")
+        app.back()
+        app.awaitSelection(null)
+        assertTrue("still her page", app.exists("atlas-person-album-back"))
+        app.back()
+        app.waitFor("her page is closed") { !app.exists("atlas-person-album-back") }
         app.awaitPhotos("the search for Bea", BEA)
-        assertFalse("her page is closed", app.exists("atlas-person-album-back"))
         app.awaitSelection(null)
-        app.tap("atlas-search-person-7")
-        app.waitFor("her page") { app.exists("atlas-person-album-back") }
+        app.recreate()
+        app.awaitPhotos("the search for Bea", BEA)
+        assertFalse("a closed page stays closed", app.exists("atlas-person-album-back"))
+        app.awaitSelection(null)
+    }
+
+    /** #181: a search by face inside her page turns with it, and leads back to it. */
+    @Test fun aSearchInsideAnImportedPersonsPageTurnsWithThePhone() {
+        app.waitFor("Pictures") { app.photos().size == 16 }
+        app.waitFor("People follows the library") { people.ready }
+        people.name("Ada", ADA.mapTo(HashSet()) { it.toInt() - 1 })
+        people.readyForFaceSearch()
+        openBea()
+        app.tap("atlas-search-expand")
+        app.tap("atlas-bottom-search-faces")
+        app.waitFor("the choice, inside her page") { app.exists(hasText("Bea\u2019s photos, ${BEA.size} photos")) }
+        app.recreate()
+        app.waitFor("the choice, turned") { app.exists(hasText("Bea\u2019s photos, ${BEA.size} photos")) }
+        app.tap("atlas-search-inside-person-0")
+        app.tap("atlas-search-inside-find")
+        val both = BEA.filter { it in ADA }.size
+        app.waitFor("the photos of both") { app.tiles(INSIDE).size == both }
+        app.recreate()
+        app.waitFor("the photos of both, turned") { app.tiles(INSIDE).size == both }
+        app.back()
+        app.waitFor("the choice") { app.exists("atlas-search-inside-find") }
+        app.back()
         app.awaitPhotos("Bea's photos", BEA)
-        app.awaitSelection(null)
+        assertTrue("her page", app.exists("atlas-person-album-back"))
     }
 
     // TalkBack
@@ -242,17 +296,12 @@ class ResultPagesSelectionJvmTest {
 
     @Test fun personFrames() {
         openBea()
-        app.back()
-        // Her page closes when the look changes, so it is opened and selected on in each of them.
-        for (look in AppDriver.Look.entries) {
-            app.recreate(look::apply)
-            app.tap("atlas-search-person-7")
+        app.holdPhoto(5)
+        app.tapPhoto(8)
+        app.awaitSelection("2 selected")
+        app.framesInEveryLook("select-1187-imported-person-two") {
             app.awaitPhotos("Bea's photos", BEA)
-            app.holdPhoto(5)
-            app.tapPhoto(8)
             app.awaitSelection("2 selected")
-            app.frame("select-1187-imported-person-two-${look.label}")
-            app.back()
         }
     }
 
@@ -332,6 +381,7 @@ class ResultPagesSelectionJvmTest {
         val SIMILAR = listOf(3L, 5L, 8L, 9L)
         const val FACE = "atlas-face-result-"
         const val HIT = "atlas-visual-hit-"
+        const val INSIDE = "atlas-search-inside-result-"
         val COLORS = listOf(0xFF2F7F86, 0xFFB5533C, 0xFFE0A84B, 0xFF4F6D3A, 0xFF6B5B95, 0xFF88B0C9, 0xFF9C6B4E)
             .map { it.toInt() }
     }

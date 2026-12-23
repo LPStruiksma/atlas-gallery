@@ -166,7 +166,9 @@ fun AtlasFeatureGrid(
     /** A tap while selecting toggles the tile instead of opening it. */
     onMediaToggle: ((MediaRecord) -> Unit)? = null,
     /** VIEW-R2 (#2241): as on the timeline; the grid opens on the photos that were on screen. */
-    keepPlaceFor: Any? = null
+    keepPlaceFor: Any? = null,
+    /** #1187: what of this grid is out of sight on a page that lets it slide under its bar or its end. */
+    cover: GridCover? = null
 ) {
     val context = LocalContext.current
     val prefs = remember(context) {
@@ -607,7 +609,8 @@ fun AtlasFeatureGrid(
                     val range = dragHolder[0]
                     if (range != null) selectionChangeCurrent?.invoke(range.extendTo(mediaIndex))
                 },
-                onEnd = { dragHolder[0] = null }
+                onEnd = { dragHolder[0] = null },
+                cover = cover
             ))
             key(sourceEpoch, density, actualColumns, viewKey) {
             LazyVerticalGrid(

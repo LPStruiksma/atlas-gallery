@@ -266,15 +266,16 @@ internal fun NavPageState.withoutSearch(): NavPageState =
     copy(faceStep = null, faceOrigin = null, similarStep = null, similarOrigin = null, searchInside = null)
 
 /**
- * What a new Activity cannot keep (it lived in that Activity's `remember`). [keepSearch]:
- * the photo grant and publication the open search was checked on still hold (ROT-1b #1944).
+ * What a new Activity cannot keep. [keepSearch]: the photo grant and publication the open search
+ * was checked on still hold (ROT-1b #1944). [keepPerson]: the imported People list is still the one
+ * that the page of an imported person was opened from (#2266).
  */
 internal fun NavPageState.withoutComposeOnly(
-    keepDeclutter: Boolean = false, keepSearch: Boolean = false
+    keepDeclutter: Boolean = false, keepSearch: Boolean = false, keepPerson: Boolean = false
 ): NavPageState {
     // A search inside an imported person's page goes with that page: it may not become a wider one (#181).
-    val keep = keepSearch && (personFilter == null || searchInside?.route == null)
-    val kept = (if (keep) this else withoutSearch()).copy(personFilter = null)
+    val keep = keepSearch && (keepPerson || personFilter == null || searchInside?.route == null)
+    val kept = (if (keep) this else withoutSearch()).copy(personFilter = personFilter.takeIf { keepPerson })
     return if (keepDeclutter) kept else kept.copy(
         declutterFolder = null, declutterSource = null, declutterItems = null, declutterSourceKind = null,
         declutterSourceId = null, declutterSourceFilter = "", declutterSourceSort = "source-order",

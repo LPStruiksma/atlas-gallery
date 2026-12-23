@@ -309,6 +309,55 @@ class RotationRoutesTest {
         assertEquals("", routes.personSearch(3L, full).queryState.value)
     }
 
+    /** #2266: words that go with another photo access are not lost in silence, on any page. */
+    @Test fun aSearchThatAnotherAccessEndsIsSaidOnce() {
+        val picked = full.copy(images = false, videos = false, selected = true)
+        fun afterAnotherAccess(now: GalleryMediaGrant = picked, search: RotationRoutes.() -> Unit) = RotationRoutes().run {
+            search()
+            searchAt(1, "album", now, AtlasSearchScope.THIS_SCREEN)
+            searchEnded.also { searchEnded = false; searchAt(1, "album", now, AtlasSearchScope.THIS_SCREEN) }
+                .also { assertFalse("said again", searchEnded) }
+        }
+        fun RotationRoutes.words(depth: Int, route: String) {
+            searchAt(depth, route, full, AtlasSearchScope.THIS_SCREEN).queryState.value = "beach"
+        }
+        assertTrue("the page's own", afterAnotherAccess { words(1, "album") })
+        assertTrue("that of the page Back leads to", afterAnotherAccess { words(0, "pictures") })
+        assertFalse("a page that is closed already", afterAnotherAccess { words(2, "photo") })
+        assertFalse("nothing was typed", afterAnotherAccess { searchAt(1, "album", full, AtlasSearchScope.THIS_SCREEN) })
+        assertFalse("the same access", afterAnotherAccess(full) { words(1, "album") })
+    }
+
+    @Test fun aPersonPageSaysThatItsOwnSearchEnded() {
+        val routes = RotationRoutes()
+        val picked = full.copy(images = false, videos = false, selected = true)
+        for (opening in 1L..3L) routes.personSearch(opening, full).queryState.value = if (opening == 2L) "" else "beach"
+        routes.personSearch(2L, picked)
+        assertFalse("not the search of a page that is not on screen", routes.searchEnded)
+        routes.personSearch(3L, picked)
+        assertTrue("the page that Back leads to", routes.searchEnded)
+        routes.searchEnded = false
+        routes.personSearch(3L, picked)
+        assertFalse("once", routes.searchEnded)
+        routes.forgetSearches()
+        routes.personSearch(1L, picked)
+        assertFalse("forgotten with every page", routes.searchEnded)
+    }
+
+    /** #2266: the page of an imported person stays through a rotation while its People list does. */
+    @Test fun aPeopleListIsShownUntilAnotherOneIs() {
+        val routes = RotationRoutes()
+        val first = listOf(PersonEntry(1L, "Ada", emptySet()))
+        val second = listOf(PersonEntry(1L, "Bea", emptySet()))
+        assertFalse(routes.shows(first))
+        routes.peopleGeneration(first)
+        assertTrue(routes.shows(first))
+        assertFalse("the same id is somebody else here", routes.shows(second))
+        routes.peopleGeneration(second)
+        assertTrue(routes.shows(second))
+        assertFalse(routes.shows(first))
+    }
+
     /** A few person pages is the usual case: none is forgotten, and asking for one never fails. */
     @Test fun fewerThanEightPersonPagesKeepTheirSearches() {
         for (pages in 1L..8L) {

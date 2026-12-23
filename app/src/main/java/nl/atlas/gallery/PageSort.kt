@@ -260,24 +260,22 @@ internal fun rememberWhileSettled(settled: Boolean, value: Boolean): Boolean {
  * stands beside the line, so the line takes no height from the photos.
  *
  * SELECT-2 (#1187): while photos of these results are selected, the bar takes the button's row and
- * the rest stays in place, greyed: the photos under the finger do not move.
+ * the rest stays in place, greyed: the photos under the finger do not move. In a short window the
+ * bar lies over the photos' top instead ([SearchTabLayout]).
  */
 @Composable
 internal fun PhotosOrderLine(
     sort: GridSortState, panel: @Composable () -> Unit, declutter: (@Composable (Modifier) -> Unit)?,
     selection: ResultsSelection? = null
 ) {
-    val selecting = selection?.selecting == true
     if (atlasShortWindow(LocalConfiguration.current.screenHeightDp)) {
-        SelectionBarInPlace(selection) {
-            Row(Modifier.fillMaxWidth().padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                PhotosOrderLine(sort, Modifier.weight(1f))
-                declutter?.invoke(Modifier)
-            }
+        Row(Modifier.fillMaxWidth().padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            PhotosOrderLine(sort, Modifier.weight(1f))
+            declutter?.invoke(Modifier)
         }
-        Column(Modifier.restsWhileSelecting(selecting, "Scenes")) { panel() }
+        panel()
     } else {
-        Column(Modifier.restsWhileSelecting(selecting, "Order")) {
+        Column(Modifier.restsWhileSelecting(selection?.selecting == true, "Order")) {
             PhotosOrderLine(sort)
             panel()
         }

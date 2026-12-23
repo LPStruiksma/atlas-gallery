@@ -138,6 +138,25 @@ class SearchSelectionJvmTest {
         app.waitFor("Pictures") { app.photos() == (1L..18L).toList() }
     }
 
+    /** Upright the bar takes the row above the photos, which with large text is as high as the bar. */
+    @Test fun noPhotoMovesUnderTheFingerThatSelectsIt() {
+        search()
+        for (font in listOf(1f, 2f)) {
+            app.recreate { RuntimeEnvironment.setFontScale(font) }
+            app.waitFor("the results") { app.photos().isNotEmpty() }
+            app.awaitStill("atlas-feature-grid")
+            val before = app.places()
+            app.holdPhoto(4)
+            assertChosen(4)
+            app.frames(30)
+            assertEquals("at $font", before, app.places())
+            app.back()
+            app.awaitSelection(null)
+            app.frames(30)
+            assertEquals("at $font, afterwards", before, app.places())
+        }
+    }
+
     @Test fun aRotationKeepsTheSelection() {
         search()
         app.holdPhoto(4)

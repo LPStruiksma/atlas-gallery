@@ -1,6 +1,7 @@
 package nl.atlas.gallery.featuresearch.scene
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
@@ -287,6 +288,14 @@ fun SceneSearchHost.Panel(
     val waitsForFile = (state as? SceneSearchState.Unavailable)?.problem == SceneSearchProblem.NEEDS_LANGUAGE_FILE
     LaunchedEffect(host, waitsForFile, file == TokenizerSetupState.Ready) {
         if (waitsForFile && file == TokenizerSetupState.Ready) host.retry()
+    }
+    // Back while photos are marked ends the marking as Done does, and nothing else: the search stays.
+    // It is there for that time only, so it comes before the Back of the page.
+    (feedback as? SceneFeedbackUi.Marking)?.let { marking ->
+        BackHandler {
+            if (marking.marked.isEmpty()) host.closeFeedback()
+            else host.finishMarking(state as? SceneSearchState.Results, granted, epoch)
+        }
     }
     Column(modifier) {
         if (feedback !is SceneFeedbackUi.Marking) SceneSearchPanel(state,

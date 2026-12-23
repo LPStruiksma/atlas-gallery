@@ -64,7 +64,9 @@ internal class RotationRoutes {
      */
     fun searchAt(depth: Int, route: String, grants: GalleryMediaGrant, scope: AtlasSearchScope): SearchRoute {
         if (!grants.hasAny) return SearchRoute(route, "", scope, grants)
-        val open = searches.filter { (at, search) -> at <= depth && search.grants == grants }
+        val (open, ended) = searches.filter { (at, _) -> at <= depth }.partition { (_, search) -> search.grants == grants }
+        // Of this page or of one Back leads to.
+        if (ended.any { (_, search) -> search.active }) searchEnded = true
         open.lastOrNull()?.second?.takeIf { it.route == route }?.let { return it.also { searches = open } }
         val fresh = SearchRoute(route, "", scope, grants)
         searches = open.filter { (at, _) -> at < depth } + (depth to fresh)
@@ -73,16 +75,23 @@ internal class RotationRoutes {
 
     /** #2266: the searches of the person pages opened last, the oldest first, by their opening (#584). */
     private val personSearches = LinkedHashMap<Long, SearchRoute>(8, 0.75f, true)
+    /** Openings that lost their search to another photo access and have not said so yet. */
+    private val endedPersonSearches = HashSet<Long>()
 
     /**
      * #2266: a person page has one search from its [opening] on: through a photo opened from it and
      * back, a rotation, a new name and a newer library. As in [searchAt], photo access decides: on
-     * another one the search is gone, and without any the page only shows an empty one.
+     * another one the search is gone, and without any the page only shows an empty one. A page that is
+     * closed is never asked for again, so only the page on screen says that its search is gone.
      */
     fun personSearch(opening: Long, grants: GalleryMediaGrant): SearchRoute {
         fun fresh() = SearchRoute("person:$opening", "", AtlasSearchScope.THIS_SCREEN, grants)
         if (!grants.hasAny) return fresh()
-        personSearches.values.removeAll { it.grants != grants }
+        personSearches.filterValues { it.grants != grants }.forEach { (of, search) ->
+            personSearches.remove(of)
+            if (search.active) endedPersonSearches += of
+        }
+        if (endedPersonSearches.remove(opening)) searchEnded = true
         val search = personSearches.getOrPut(opening, ::fresh)
         // Pages on top of each other: a person from a photo's Details, and so on.
         val tooMany = (personSearches.size - MAX_PERSON_SEARCHES).coerceAtLeast(0)
@@ -94,6 +103,7 @@ internal class RotationRoutes {
     fun forgetSearches() {
         searches = emptyList()
         personSearches.clear()
+        endedPersonSearches.clear()
     }
 
     /** BRAND-L7 (#660): the search bar was open above the slab, so the kept text stays visible. */
@@ -146,12 +156,24 @@ internal class RotationRoutes {
     /** The Search tab's own state (text, facets, recents), scoped to a grant and a People generation. */
     var searchSession: GrantScopedSearchSession? = null
 
+    /** How far the Search tab's controls are scrolled away on a phone on its side. */
+    val searchFold = SearchFold()
+
     /** Another photo access ended a search; the page says so once ([SearchEndedMessage]). */
     var searchEnded by mutableStateOf(false)
     private var generationFor: Any? = null
     private var generation: String? = null
     private var generationBefore: String? = null
     private var stillThere: Set<Long> = emptySet()
+
+    /** True while [people] is the People list the last frame was drawn from. */
+    fun shows(people: Any): Boolean = generationFor === people
+
+    /** The [peopleGeneration] that the open pages of imported people belong to. */
+    var personPagesOf: String? = null
+
+    /** An imported person's page shows only what its black-and-white folder holds. */
+    val personBwFolderOnly = mutableStateOf(false)
 
     /** Same People list object (by identity) keeps the same generation token across a recreation. */
     fun peopleGeneration(people: Any): String {

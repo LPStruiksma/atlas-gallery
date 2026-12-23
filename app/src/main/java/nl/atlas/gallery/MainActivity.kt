@@ -336,8 +336,6 @@ import nl.atlas.gallery.featuresearch.face.FaceSearchState
 import nl.atlas.gallery.featuresearch.face.FaceSearchStep
 import nl.atlas.gallery.featuresearch.scene.Panel
 import nl.atlas.gallery.featuresearch.scene.SceneFeedbackUi
-import nl.atlas.gallery.featuresearch.scene.SceneSearchEffects
-import nl.atlas.gallery.featuresearch.scene.SceneSearchState
 import nl.atlas.gallery.featuresearch.scene.rememberSceneSearchHost
 import nl.atlas.gallery.featuresearch.visual.AppFindSimilarPort
 import nl.atlas.gallery.featuresearch.visual.FindSimilarReference
@@ -1854,14 +1852,15 @@ private fun NavStackHost(vm: GalleryViewModel) {
 
 /** A new People roster clears every entry's person filter, not just the shown one. */
 @Composable
-private fun NavRosterReset(vm: GalleryViewModel, peopleGeneration: Any?) {
-    val seen = remember { arrayOfNulls<Any>(1) }
+private fun NavRosterReset(vm: GalleryViewModel, peopleGeneration: String) {
     LaunchedEffect(peopleGeneration) {
-        if (seen[0] != null && seen[0] != peopleGeneration) {
+        val seen = vm.rotation.personPagesOf
+        if (seen != null && seen != peopleGeneration) {
             vm.settleNav()
             vm.navBase.value = vm.navBase.value.mapEntries { it.copy(personFilter = null) }
+            vm.rotation.personBwFolderOnly.value = false
         }
-        seen[0] = peopleGeneration
+        vm.rotation.personPagesOf = peopleGeneration
     }
 }
 
@@ -2654,8 +2653,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     NavSessionRelease(navigation, faceSession::clear, similarSession::clear)
     // NLS-3C (#248): scene search in the Search tab, on the same visual index and scope.
     val sceneHost = rememberSceneSearchHost(context, facePort) { visualSearchSource(discoveryHost, it) }
-    val sceneState by sceneHost.session.state.collectAsState()
-    var sceneSubmits by remember { mutableIntStateOf(0) }
     // Back from Find similar returns to the photo it started from, once the
     // browsing list is shown again (SearchOriginReturn).
     var searchReturn by remember {
@@ -2667,7 +2664,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var personFilter by navFlags.personFilter
     NavRosterReset(vm, peopleGeneration)
     var personEntryStartNs by remember { mutableLongStateOf(0L) }
-    var personBwFolderOnly by remember(peopleGeneration) { mutableStateOf(false) }
+    var personBwFolderOnly by vm.rotation.personBwFolderOnly
     // These are immutable gallery generations, NOT value-equal collections.
     // A newly refreshed but equal-content list must replace its predecessor
     // without 150k-item List.equals work on Compose's UI thread.
@@ -3349,13 +3346,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         permissionEpoch = publishedGallery.epoch.toString(), active = searchActive && searchSource != null,
         nativePersonUris = nativeSearchUris,
         largestFileFloorBytes = searchQuickSummary?.largestFileFloorBytes)
-    val sceneResults = (sceneState as? SceneSearchState.Results)
-        ?.takeIf { tab == 3 && it.query == searchFacets.text.trim() }
-    SceneSearchEffects(sceneHost, sceneSubmits, tab == 3 && personFilter == null, searchFacets,
-        searchSource.orEmpty(), people, publishedGallery.epoch.toString(),
-        nativeSearchUris.takeIf { searchSource != null })
+    val searchScenes = rememberSearchTabScenes(sceneHost, searchTab, tab == 3 && personFilter == null,
+        searchSource.takeUnless { sortPending }, people, publishedGallery.epoch.toString(), nativeSearchUris)
+    val sceneResults = searchScenes.results
     val searchResults = rememberSearchTabResults(searchActive, searchFacets to searchTab.access,
-        pageSorts.search(searchTab.searchId).orderSearch(searchSnapshot?.results.takeUnless { sortPending },
+        pageSorts.search(searchTab.searchId).orderSearch(
+            searchSnapshot?.results.takeUnless { sortPending || searchScenes.awaited },
             sceneResults?.tiles.orEmpty(), pageSorts.pictures, library = sorted) { searchGridState.requestScrollToItem(0) },
         hiddenKeys)
     val searchPending = searchResults.pending
@@ -3837,6 +3833,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             ) {
                 outcome = if (destination.isItemOnScreen(index)) "on_screen" else "scrolled"
                 if (outcome == "scrolled") destination.scrollToItem(index)
+                if (route == 1) vm.rotation.searchFold.show(destination, index)
             } else if (ready) outcome = "not_admitted"
         }
         end(outcome)
@@ -7722,9 +7719,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     }
                     tab == 3 -> {
                         val selection = resultsSelection(ResultsPlace.SEARCH)
-                        KeyboardLeavesForSelection(selection.selecting)
-                        // SELECT-2 (#1187): the query stays readable, and at rest, while selecting.
-                        Column(Modifier.restsWhileSelecting(selection.selecting)) {
+                        // SORT-1S (#177): the order line is there as long as a search is, so the page never
+                        // jumps while typing.
+                        val searchSettled = !busy && !searchPending && !pageSearch.pending
+                        SearchTabLayout(vm.rotation.searchFold, searchGridState, search = searchFacets,
+                            photoCount = if (searchActive) visible.size else null, selection = selection,
+                            marking = sceneHost.feedback is SceneFeedbackUi.Marking, controls = {
                         AtlasSearch(
                             query = overviewSearch.query,
                             onQueryChange = { overviewSearch.query = it },
@@ -7771,10 +7771,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 }
                                 searchTab.change(incoming)
                             },
-                            onSubmittedQuery = { term ->
-                                sceneSubmits++
-                                searchTab.submit(term)
-                            },
+                            onSubmittedQuery = searchTab::submit,
                             onClearHistory = {
                                 searchTab.clearRecents()
                                 searchHistory.clear(SearchHistoryScope.GLOBAL)
@@ -7819,12 +7816,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             personEntryStartNs = android.os.SystemClock.elapsedRealtimeNanos()
                             personFilter = selectedPerson
                         }
-                        }
-                        // SORT-1S (#177): there as long as a search is, so the page never jumps while typing.
-                        val searchSettled = !busy && !searchPending && !pageSearch.pending
-                        if (searchActive) PhotosOrderLine(
-                            sort = pageSorts.search(searchTab.searchId),
-                            panel = {
+                        }, panel = {
                                 sceneHost.Panel(
                                     granted = searchGrant != null, epoch = publishedGallery.epoch,
                                     indexProgress = discovery.status?.visual?.let { v ->
@@ -7834,7 +7826,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     onOpenLibraryStatus = { settingsOpen = true },
                                     ranked = pageSorts.search(searchTab.searchId).mediaSort == null,
                                     matches = visible.isNotEmpty())
-                            },
+                        }, orderLine = { panel, bar -> PhotosOrderLine(
+                            sort = pageSorts.search(searchTab.searchId),
+                            panel = panel,
                             declutter = if (rememberWhileSettled(searchSettled, visible.isNotEmpty())) ({ modifier ->
                                 OutlinedButton(
                                     enabled = searchSettled,
@@ -7851,11 +7845,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     modifier = modifier.testTag("atlas-search-declutter")
                                 ) { Text("Review these results with Declutter") }
                             }) else null,
-                            selection = selection)
+                            selection = bar) }) {
                         // #644: at rest Search shows only the field, recents and
                         // suggestions; results appear once there is a query.
                         // Key by identity, not Compose's structural List.equals over 150k rows.
-                        if (searchActive) key(CatalogSourceKey(visible)) {
+                        key(CatalogSourceKey(visible)) {
                         AtlasFeatureGrid(
                             items = visible,
                             state = searchGridState,
@@ -7879,8 +7873,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             // #134: name what found nothing, plus one neutral line.
                             emptyText = personSearchLabel(namedSearchPeople, searchFacets)
                                 .let { if (it.isEmpty()) "No results" else "No results for \u201C$it\u201D" },
-                            emptyDetail = "Try another word or name."
+                            emptyDetail = "Try another word or name.",
+                            cover = vm.rotation.searchFold
                         )
+                        }
                         }
                     }
                     tab == 2 -> {

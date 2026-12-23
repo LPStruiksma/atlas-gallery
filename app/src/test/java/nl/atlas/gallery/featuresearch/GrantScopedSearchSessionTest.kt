@@ -79,6 +79,28 @@ class GrantScopedSearchSessionTest {
             s.enterScope("grant-B", "reviewed-people-2", samePeople = setOf(3L, 9L)).facets)
     }
 
+    /** #2266: a tab that comes back asks for the scenes of these words again, and of no others. */
+    @Test fun theWordsTheSearchKeyTookAreAskedUntilOthersAreTyped() {
+        fun GrantScopedSearchSession.type(text: String) = changeFacets(facets.copy(text = text),
+            "grant-A", "reviewed-people-1", "grant-A", "reviewed-people-1")
+        fun GrantScopedSearchSession.key(grant: String = "grant-A") = submit(facets.text,
+            grant, "reviewed-people-1", "grant-A", "reviewed-people-1")
+        val typed = active().type("beach at sunset")
+        assertEquals("only typed", 0, typed.asked)
+        val asked = typed.key()
+        assertEquals(1, asked.asked)
+        assertEquals("the key again looks again", 2, asked.key().asked)
+        assertEquals("a chip only narrows it", 1, asked.changeFacets(asked.facets.copy(confirmedPersonIds = setOf(3L)),
+            "grant-A", "reviewed-people-1", "grant-A", "reviewed-people-1").asked)
+        assertEquals("a space is no other word", 1, asked.type("beach at sunset ").asked)
+        assertEquals("other words", 0, asked.type("beach").asked)
+        assertEquals("typed again, not asked again", 0, asked.type("beach").type("beach at sunset").asked)
+        assertEquals("another People list says nothing of the words", 1, asked.enterScope("grant-A", "reviewed-people-2").asked)
+        assertEquals("another grant", 0, asked.enterScope("grant-B", "reviewed-people-1").asked)
+        assertEquals("a key of an old grant", 0, typed.key(grant = "grant-0").asked)
+        assertEquals("the key without words", 0, active().key().asked)
+    }
+
     @Test fun oldImeAndFilterCallbacksCannotWriteIntoNewGrant() {
         val stale = active()
         val newGrant = stale.changeFacets(typed, "grant-A", "reviewed-people-1",

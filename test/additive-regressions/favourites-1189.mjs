@@ -7,6 +7,7 @@ const collection = read('featurealbums/FavouritesCollection.kt');
 const search = read('featuresearch/LocalFacetedSearch.kt');
 const main = read('MainActivity.kt');
 const overview = read('OverviewSearchHost.kt');
+const searchTab = read('SearchTab.kt');
 
 // A typed route no MediaStore path can equal, so a folder called "Favourites" stays its own album.
 assert.match(albums, /object FavouritesRoute \{\n    const val PATH = "\\u0000favourites"\n    const val VOLUME = "\\u0000favourites"/);
@@ -53,6 +54,7 @@ assert.match(main, /searchFacets\.quickFacet != null \|\| searchFacets\.favourit
 assert.match(main, /val searchSource = searchFacets\.searchedLibrary\(sorted, photosShown\)/);
 assert.match(main, /rememberAsyncFacetedSearch\(searchSource\.orEmpty\(\), people, searchFacets,/);
 assert.match(main, /active = searchActive && searchSource != null,/);
-assert.match(main, /searchSource\.orEmpty\(\), people, publishedGallery\.epoch\.toString\(\),\s+nativeSearchUris\.takeIf \{ searchSource != null \}\)/);
+assert.match(main, /rememberSearchTabScenes\([\s\S]{0,120}?searchSource\.takeUnless \{ sortPending \}, people, publishedGallery\.epoch\.toString\(\), nativeSearchUris\)/);
+assert.match(searchTab, /library\.orEmpty\(\), people, epoch,\s*nativePersonUris\.takeIf \{ library != null \}, waiting = library == null\)/);
 assert.match(main, /rememberSearchStartSummary\(\s+media, curationSource,/);
 console.log('FAV-1 favourites contract passed');

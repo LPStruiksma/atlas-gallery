@@ -40,7 +40,7 @@ test('KEEP-2 results end with their photo access and with nothing else', () => {
 
 test('KEEP-2 both person pages keep their search in the ViewModel', () => {
   assert.equal(main.match(/search = vm\.rotation\.rememberPersonSearch\(/g)?.length, 2);
-  assert.match(rotation, /personSearches\.values\.removeAll \{ it\.grants != grants \}/);
+  assert.match(rotation, /personSearches\.filterValues \{ it\.grants != grants \}\.forEach \{ \(of, search\) ->\s*personSearches\.remove\(of\)/);
 });
 
 test('KEEP-2 nothing about a search is saved', () => {
