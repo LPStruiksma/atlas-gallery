@@ -7,7 +7,7 @@ import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
@@ -26,40 +26,36 @@ import java.util.concurrent.atomic.AtomicBoolean
 class SuiteHangWatchTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    /**
-     * Closes the only Compose window in the frame `waitForIdle()` waits for, before Compose's own
-     * callback in that frame runs. Without [SuiteHangWatch] this test never ends.
-     */
     @Test fun aWaitForAWindowThatClosedGoesOn() {
         val watch = SuiteHangWatch(lookMs = 100L)
-        val testThread = Thread.currentThread()
         val root = openWindow()
         compose.onNodeWithText(LABEL).assertExists()
-        val closed = AtomicBoolean(false)
         watch.testStarted("SuiteHangWatchTest")
         try {
-            val close = object : Runnable {
-                override fun run() {
-                    // Posted one frame ago, so it runs before what Compose posted since.
-                    if (testThread.waitsForAFrame()) {
-                        compose.activity.windowManager.removeViewImmediate(root)
-                        watch.windowClosed(root)
-                        closed.set(true)
-                    } else root.postOnAnimation(this)
-                }
-            }
-            compose.runOnUiThread { root.postOnAnimation(close) }
-            // One wait is enough, unless the frame finds the test thread between two looks.
-            var waits = 0
-            while (!closed.get() && waits++ < 100) compose.waitForIdle()
-            assertTrue("the window closed during one of $waits waits", closed.get())
+            waitWhileTheWindowCloses(root) { watch.windowClosed(root) }
             assertTrue("the watch freed the wait", watch.freed > 0)
         } finally {
             watch.close()
         }
-        val second = openWindow()
+        composeStillWorks()
+    }
+
+    /** The same hang when nobody tells the watch of the window: the limit ends it. */
+    @Test fun aWaitTheWatchCannotFreeEndsAtItsLimitAndTheNextTestRuns() {
+        val watch = SuiteHangWatch(limitMs = 3_000L, lookMs = 100L)
+        val root = openWindow()
         compose.onNodeWithText(LABEL).assertExists()
-        compose.runOnUiThread { compose.activity.windowManager.removeViewImmediate(second) }
+        val began = SystemClock.uptimeMillis()
+        watch.testStarted("SuiteHangWatchTest cannot be freed")
+        try {
+            val stopped = runCatching { waitWhileTheWindowCloses(root) {} }.exceptionOrNull()
+            assertTrue("the wait was interrupted, not ended: $stopped",
+                generateSequence(stopped) { it.cause }.any { it is InterruptedException })
+            assertTrue(SystemClock.uptimeMillis() - began >= 3_000L)
+        } finally {
+            watch.close()
+        }
+        composeStillWorks()
     }
 
     @Test fun aTestPastItsLimitIsInterruptedAndTheNextOneIsNot() {
@@ -79,6 +75,36 @@ class SuiteHangWatchTest {
         watch.close()
         SystemClock.sleep(600L)
         assertFalse("a finished test is not interrupted", Thread.currentThread().isInterrupted)
+    }
+
+    /**
+     * Closes [root], the only Compose window, in the frame `waitForIdle()` waits for, before
+     * Compose's own callback in that frame runs. Without [SuiteHangWatch] this never returns.
+     */
+    private fun waitWhileTheWindowCloses(root: FrameLayout, onClosed: () -> Unit) {
+        val testThread = Thread.currentThread()
+        val closed = AtomicBoolean(false)
+        val close = object : Runnable {
+            override fun run() {
+                // Posted one frame ago, so it runs before what Compose posted since.
+                if (testThread.waitsForAFrame()) {
+                    compose.activity.windowManager.removeViewImmediate(root)
+                    onClosed()
+                    closed.set(true)
+                } else root.postOnAnimation(this)
+            }
+        }
+        compose.runOnUiThread { root.postOnAnimation(close) }
+        // One wait is enough, unless the frame finds the test thread between two looks.
+        var waits = 0
+        while (!closed.get() && waits++ < 100) compose.waitForIdle()
+        assertTrue("the window closed during one of $waits waits", closed.get())
+    }
+
+    private fun composeStillWorks() {
+        val second = openWindow()
+        compose.onNodeWithText(LABEL).assertExists()
+        compose.runOnUiThread { compose.activity.windowManager.removeViewImmediate(second) }
     }
 
     private fun openWindow(): FrameLayout = compose.runOnUiThread {
