@@ -23,6 +23,9 @@ EXPECTED_JOBS = {
 }
 SPLIT_JOBS = EXPECTED_JOBS | {"emulator-upgrade", "emulator-ui shard 2", "emulator-ui shard 3"}
 SCOPED_JOBS = SPLIT_JOBS | {"emulator-scope"}
+# Plan of a carry run (U6b, #2166) and the test apps compiled once (#2278); no emulator in either.
+HELPER_JOBS = {"emulator-carry", "emulator-build"}
+CURRENT_JOBS = SCOPED_JOBS | HELPER_JOBS
 KVM_MESSAGES = (
     "KVM unavailable; /dev/kvm does not exist on this runner, "
     "refusing multi-minute software-emulation fallback",
@@ -115,10 +118,11 @@ def assess(event, current, workflow, jobs, logs):
     if (not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha)
             or current.get("head_sha") != sha):
         return False, "head mismatch"
-    if not isinstance(jobs, list) or len(jobs) not in (4, 7, 8):
+    if not isinstance(jobs, list) or len(jobs) not in (4, 7, 8, 10):
         return False, "unknown or incomplete job set"
 
-    expected = {4: EXPECTED_JOBS, 7: SPLIT_JOBS, 8: SCOPED_JOBS}[len(jobs)]
+    expected = {4: EXPECTED_JOBS, 7: SPLIT_JOBS, 8: SCOPED_JOBS,
+                10: CURRENT_JOBS}[len(jobs)]
     if expected == SPLIT_JOBS and run.get("event") != "workflow_dispatch":
         return False, "split job set requires dispatch"
     by_name = {}
@@ -133,6 +137,8 @@ def assess(event, current, workflow, jobs, logs):
         conclusions = ("success", "failure")
         if name == "emulator-scope":
             conclusions = ("skipped",) if run.get("event") == "workflow_dispatch" else ("success",)
+        elif name in HELPER_JOBS:
+            conclusions = ("success",)
         if (job.get("run_id") != run_id or
                 job.get("run_attempt") != attempt or
                 job.get("status") != "completed" or
@@ -160,7 +166,7 @@ def assess(event, current, workflow, jobs, logs):
         return False, "aggregate lacks exact shard-failure diagnostic"
 
     kvm_failed = 0
-    emulator_jobs = sorted(expected - {"build", "emulator-ui", "emulator-scope"})
+    emulator_jobs = sorted(expected - {"build", "emulator-ui", "emulator-scope"} - HELPER_JOBS)
     for name in emulator_jobs:
         job = by_name[name]
         if job["conclusion"] == "success":
