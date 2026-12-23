@@ -26,7 +26,9 @@ import kotlinx.coroutines.withContext
 internal class GridSort(
     private val prefix: String,
     val options: List<MediaSortOption>,
-    val default: MediaSortSelection
+    val default: MediaSortSelection,
+    /** The shuffle a screen starts on; its list comes in this one when [default] is Random. */
+    val defaultSeed: Long = 12345L
 ) {
     /** An unknown or missing stored key falls back to [default]. */
     fun decode(key: String?, direction: String?): MediaSortSelection {
@@ -50,7 +52,7 @@ internal class GridSort(
     }
 
     /** Kept too: these screens leave the screen under the viewer, and Back must find the same shuffle. */
-    fun readSeed(prefs: SharedPreferences): Long = prefs.getLong("$prefix.seed", 12345L)
+    fun readSeed(prefs: SharedPreferences): Long = prefs.getLong("$prefix.seed", defaultSeed)
 
     fun writeSeed(prefs: SharedPreferences, seed: Long) = prefs.edit().putLong("$prefix.seed", seed).apply()
 }
@@ -77,16 +79,22 @@ class GridSortState internal constructor(
 
     /** The media key to sort by; null while the screen shows its own order. */
     internal val mediaSort: MediaSort?
-        get() = selection.takeIf { it != sort.default }?.asStandardSort()
+        get() = selection.asStandardSort()?.takeIf { chosen ->
+            selection != sort.default || chosen.key == MediaSortKey.RANDOM && seed != sort.defaultSeed
+        }
 
     internal fun choose(chosen: MediaSortSelection) {
         selection = chosen
         sort.write(prefs, chosen, search)
+        // The shuffle picked here stays, also when the one this page started on moves (PageSort.kt).
+        if (chosen.asStandardSort()?.key == MediaSortKey.RANDOM) sort.writeSeed(prefs, seed)
     }
 
+    /** Also a choice: a page that followed Pictures' shuffle (PageSort.kt) keeps this one from now on. */
     internal fun shuffle() {
         seed++
         sort.writeSeed(prefs, seed)
+        sort.write(prefs, selection, search)
     }
 }
 

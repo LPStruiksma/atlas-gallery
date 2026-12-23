@@ -1,5 +1,7 @@
 package nl.atlas.gallery.featuresearch
 
+import java.util.UUID
+
 /**
  * Volatile search state bound to TWO independent authorization inputs:
  * the current photo grant publication and the confirmed People generation.
@@ -13,7 +15,12 @@ data class GrantScopedSearchSession(
     val photoScopeEpoch: String? = null,
     val peopleGeneration: String? = null,
     val facets: LocalSearchFacets = LocalSearchFacets(),
-    val recent: EphemeralSearchHistory = EphemeralSearchHistory()
+    val recent: EphemeralSearchHistory = EphemeralSearchHistory(),
+    /**
+     * SORT-1S (#177): names the search on screen, so that its chosen order counts for this one only.
+     * Other words are another search; a chip only narrows the one that is there.
+     */
+    val searchId: String = ""
 ) {
     /**
      * Atomic fail-closed reset: an absent source is NOT an empty authorized
@@ -51,7 +58,8 @@ data class GrantScopedSearchSession(
             eventPhotoScopeEpoch != currentPhotoScopeEpoch ||
             eventPeopleGeneration != currentPeopleGeneration
         ) return current
-        return copy(facets = incoming)
+        val same = facets != LocalSearchFacets() && incoming.text.trim() == facets.text.trim()
+        return copy(facets = incoming, searchId = if (same) searchId else UUID.randomUUID().toString())
     }
 
     /** Ignore old-grant IME submissions and avoid saving private typed names. */

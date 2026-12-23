@@ -319,7 +319,6 @@ import nl.atlas.gallery.featuresearch.scene.Panel
 import nl.atlas.gallery.featuresearch.scene.SceneFeedbackUi
 import nl.atlas.gallery.featuresearch.scene.SceneSearchEffects
 import nl.atlas.gallery.featuresearch.scene.SceneSearchState
-import nl.atlas.gallery.featuresearch.scene.mergeSceneResults
 import nl.atlas.gallery.featuresearch.scene.rememberSceneSearchHost
 import nl.atlas.gallery.featuresearch.visual.AppFindSimilarPort
 import nl.atlas.gallery.featuresearch.visual.FindSimilarReference
@@ -2210,27 +2209,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         // the unfiltered source identity, then hand back the filtered [media].
         return media.takeIf { publishedNow.displayItems(actual) === allMedia }
     }
-    val mediaSortPrefs = remember(context) {
-        context.applicationContext.getSharedPreferences("atlas_media_sort", android.content.Context.MODE_PRIVATE)
-    }
-    var sort by remember {
-        mutableStateOf(
-            MediaSort(
-                MediaSortKey.entries.firstOrNull {
-                    it.name == mediaSortPrefs.getString("pictures.key", null)
-                } ?: MediaSortKey.DATE_CREATED,
-                SortDirection.entries.firstOrNull {
-                    it.name == mediaSortPrefs.getString("pictures.direction", null)
-                } ?: SortDirection.DESCENDING
-            )
-        )
-    }
-    fun updatePicturesSort(chosen: MediaSort) {
-        sort = chosen
-        mediaSortPrefs.edit().putString("pictures.key", chosen.key.name)
-            .putString("pictures.direction", chosen.direction.name).apply()
-    }
-    var randomSeed by rememberSaveable { mutableLongStateOf(12345L) }
+    // Pictures' order and the order of every page that shows a part of the library (PageSort.kt).
+    val pageSorts = rememberPageSorts()
     var originalProportions by rememberSaveable { mutableStateOf(false) }
     val albumFailed = remember { mutableStateOf(false) }
     var albumRetryEpoch by remember { mutableIntStateOf(0) }
@@ -2316,8 +2296,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         publishedGallery.showable(grants) &&
         publishedGallery.epoch >= 0L
     ) publishedGallery.epoch.toString() else null
-    val catalogSort = rememberAsyncSortedCatalog(media, sort, randomSeed)
-    val matchingSort = currentSortedCatalogOrNull(catalogSort, media, sort, randomSeed)
+    val catalogSort = rememberAsyncSortedCatalog(media, pageSorts.pictures, pageSorts.seed)
+    val matchingSort = currentSortedCatalogOrNull(catalogSort, media, pageSorts.pictures, pageSorts.seed)
     val sortPending = media.isNotEmpty() && matchingSort == null
     val sorted = matchingSort.orEmpty()
     // #1186: membership is keyed only by publication source and hidden set.
@@ -3235,7 +3215,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val albumSelection = rememberAsyncRoutedAlbumSelection(sorted, albumRoute, openListAlbum?.memberKeys)
     // Legacy saved folder without a volume is intentionally not selected:
     // guessing a primary volume can expose a different removable volume.
-    val selectedAlbum = albumSelection?.selected
+    // SORT-1S (#177): an album or folder keeps an order of its own once it has one (PageSort.kt).
+    val albumOrder = pageSorts.album(albumRoute, insightsReturn)
+    /** The order of the grid on screen: the open album's, or Pictures'. */
+    val sort = albumOrder?.shownSort ?: pageSorts.pictures
+    val selectedAlbum = if (albumOrder == null) albumSelection?.selected else albumOrder.orderAlbum(albumSelection?.selected)
     val albumItems = if (albumRoute == null) photosShown.orEmpty() else selectedAlbum.orEmpty()
     val albumSelectionPending =
         (albumRoute != null && sorted.isNotEmpty() && selectedAlbum == null) ||
@@ -3304,11 +3288,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         ?.takeIf { tab == 3 && it.query == searchFacets.text.trim() }
     SceneSearchEffects(sceneHost, sceneSubmits, tab == 3 && personFilter == null, searchFacets,
         sorted, people, publishedGallery.epoch.toString(), nativeSearchUris)
-    val searchPending = searchActive && (sortPending || searched == null)
+    val searchResults = pageSorts.search(searchSession.searchId).orderSearch(
+        searched, sceneResults?.tiles.orEmpty(), pageSorts.pictures) { searchGridState.requestScrollToItem(0) }
+    val searchPending = searchActive && (sortPending || searchResults == null)
     val personAlbumSnapshot = rememberAsyncPersonAlbum(
         sorted, people, personFilter, personBwFolderOnly)
-    val selectedPersonPhotos = currentPersonAlbumOrNull(
-        personAlbumSnapshot, sorted, people, personFilter, personBwFolderOnly)
+    val selectedPersonPhotos = pageSorts.importedPerson(personFilter).orderPage(currentPersonAlbumOrNull(
+        personAlbumSnapshot, sorted, people, personFilter, personBwFolderOnly)) { personGridState.requestScrollToItem(0) }
     val personAlbumPending = personFilter != null && sorted.isNotEmpty() &&
         selectedPersonPhotos == null
     // Selecting an already-built list is O(1). Do not use List-valued
@@ -3334,8 +3320,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val overviewBase = when {
         personFilter != null -> selectedPersonPhotos.orEmpty()
         personPageOpening != null -> personPageShown.orEmpty()
-        tab == 3 -> if (!searchActive) sorted else mergeSceneResults(searched.orEmpty(),
-            sceneResults?.tiles.orEmpty())
+        tab == 3 -> if (!searchActive) sorted else searchResults.orEmpty()
         else -> albumItems
     }
     val scopedActive = overviewSearch.active &&
@@ -3772,10 +3757,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var timelineOrderKey by rememberSaveable { mutableStateOf("") }
     var timelineAlbumKey by rememberSaveable { mutableStateOf("") }
     val latestVisible by rememberUpdatedState(visible)
-    LaunchedEffect(albumRoute, sort, randomSeed) {
+    LaunchedEffect(albumRoute, sort, albumOrder?.seed, pageSorts.pictures, pageSorts.seed) {
         photosGridState.scrollToItem(0)
-        val orderKey = "$sort|$randomSeed"
-        val albumKey = albumRoute?.toString().orEmpty()
+        val orderKey = "${pageSorts.pictures}|${pageSorts.seed}"
+        // #177: another order of the open album starts that album at the top, and leaves Pictures.
+        val albumKey = albumRoute?.let { "$it|$sort|${albumOrder?.seed}" }.orEmpty()
         val orderChanged = timelineOrderKey.isNotEmpty() && timelineOrderKey != orderKey
         val albumOpened = albumRoute != null && timelineAlbumKey != albumKey
         timelineOrderKey = orderKey
@@ -3802,8 +3788,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             reset.forEach { it.scrollToItem(0) }
         }
     }
-    LaunchedEffect(searchFacets) { searchGridState.scrollToItem(0) }
-    LaunchedEffect(personFilter, personBwFolderOnly) { personGridState.scrollToItem(0) }
+    vm.rotation.TopOfEachPlace("search", searchGridState, searchFacets)
+    vm.rotation.TopOfEachPlace("person", personGridState, personFilter to personBwFolderOnly)
 
     fun openViewer(items: List<MediaRecord>, uri: String, hiddenMode: Boolean = false,
         startPositions: Map<String, Long>? = null) {
@@ -4731,8 +4717,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         // NAV-1: a row's grid replaces Settings → Insights on screen, but it is
         // a page on top of them: Back returns to Insights.
         vm.jumpNav()
-        if (insightsSortBefore == null) insightsSortBefore = "${sort.key.name}|${sort.direction.name}"
-        sort = MediaSort(MediaSortKey.SIZE, SortDirection.DESCENDING)
+        if (insightsSortBefore == null) insightsSortBefore = "${pageSorts.pictures.key.name}|${pageSorts.pictures.direction.name}"
+        pageSorts.pictures = MediaSort(MediaSortKey.SIZE, SortDirection.DESCENDING)
         when (val scope = row.scope) {
             is InsightsScope.Folder -> {
                 album = scope.relativePath
@@ -4759,7 +4745,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 val parts = saved.split('|')
                 val key = MediaSortKey.entries.firstOrNull { it.name == parts.getOrNull(0) }
                 val direction = SortDirection.entries.firstOrNull { it.name == parts.getOrNull(1) }
-                if (key != null && direction != null) sort = MediaSort(key, direction)
+                if (key != null && direction != null) pageSorts.pictures = MediaSort(key, direction)
                 insightsSortBefore = null
             }
         }
@@ -5423,9 +5409,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         }
                     }
                 }
-                val items = dayItems.orEmpty()
                 val parts = remember(day) { detailsDayParts(day) }
                 val rows = rememberLazyListState()
+                val daySort = pageSorts.of(DAY_PAGE)
+                val ordered = rememberSteadyPageItems(hiddenKeys to day,
+                    daySort.orderPage(dayItems) { rows.requestScrollToItem(0) })
+                val items = ordered.orEmpty()
                 AtlasPhoneThemeLayer(phoneDark, darkBars = barsDark) {
                     Column(Modifier.fillMaxSize().background(DeepBg)
                         .windowInsetsPadding(WindowInsets.safeDrawing)
@@ -5435,9 +5424,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             onBack = { popDetailsLayerNow() },
                             backDescription = "Back")
                         AtlasDayLede(parts.number, parts.weekday,
-                            if (dayItems == null) "Loading…" else detailsDayCountLine(items),
+                            if (ordered == null) "Loading…" else detailsDayCountLine(items),
                             Modifier.testTag("atlas-details-day-lede"))
-                        if (dayItems != null) {
+                        PhotosOrderLine(daySort)
+                        if (ordered != null) {
                             AtlasRatioGallery(
                                 items = items,
                                 aspectRatioOf = { it.displayAspectRatioOrNull() },
@@ -5456,8 +5446,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 } else {
                     val entry = rememberLastLoaded(hiddenKeys,
                         currentListAlbums.firstOrNull { it.uid == layer.uid })
-                    val items = rememberSteadyPageItems(hiddenKeys, entry?.shown).orEmpty()
                     val gridState = rememberLazyGridState()
+                    // As on the album's own page: its photos in the page's order, not as they were added.
+                    val route = AlbumRoute(collectionRoutePath(layer.uid), AlbumMediaFilter.ALL, COLLECTION_ROUTE_VOLUME)
+                    val listSort = pageSorts.of(albumPage(route.volumeName, route.relativePath))
+                    val members = rememberAsyncRoutedAlbumSelection(detailsSorted, route, entry?.memberKeys)
+                    val loaded = rememberSteadyPageItems(hiddenKeys, listSort.orderPage(members?.selected) {
+                        gridState.requestScrollToItem(0) })
+                    val items = loaded.orEmpty()
                     AtlasPhoneThemeLayer(phoneDark, darkBars = barsDark) {
                         Column(Modifier.fillMaxSize().background(DeepBg)
                             .windowInsetsPadding(WindowInsets.safeDrawing)
@@ -5466,11 +5462,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 title = entry?.title ?: listAlbums.first { it.uid == layer.uid }.title,
                                 subtitle = if (entry == null) "Loading…"
                                     else albumCountWords(entry.photoCount, entry.videoCount),
+                                orderLine = { PhotosOrderLine(listSort) },
                                 headline = AtlasHeadline.Page,
                                 onBack = { popDetailsLayerNow() },
                                 backDescription = "Back")
                             AtlasFeatureGrid(
-                                items = items, state = gridState, busy = entry == null,
+                                items = items, state = gridState, busy = loaded == null,
                                 onOpen = { item -> openPhoto(items, item) },
                                 viewKey = "photos", catalogueEpoch = viewerAccessEpoch)
                         }
@@ -5480,9 +5477,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             is DetailsLayer.Folder -> {
                 val folder = layer.route
                 val folderSelection = rememberAsyncRoutedAlbumSelection(detailsSorted, folder)
-                val loaded = rememberSteadyPageItems(hiddenKeys, folderSelection?.selected)
-                val items = loaded.orEmpty()
                 val gridState = rememberLazyGridState()
+                val folderSort = pageSorts.of(albumPage(folder.volumeName, folder.relativePath))
+                val loaded = rememberSteadyPageItems(hiddenKeys, folderSort.orderPage(folderSelection?.selected) {
+                    gridState.requestScrollToItem(0) })
+                val items = loaded.orEmpty()
                 // An album page follows the phone's theme, not the viewer's dark.
                 AtlasPhoneThemeLayer(phoneDark, darkBars = barsDark) {
                     Column(Modifier.fillMaxSize().background(DeepBg)
@@ -5493,6 +5492,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             subtitle = if (loaded == null) "Loading…" else
                                 NumberFormat.getIntegerInstance().format(items.size) +
                                     (if (items.size == 1) " item" else " items"),
+                            orderLine = { PhotosOrderLine(folderSort) },
                             headline = AtlasHeadline.Page,
                             onBack = { popDetailsLayerNow() },
                             backDescription = "Back")
@@ -6641,10 +6641,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             LivingAlbumRuleBlock(livingAlbum, livingNameOf,
                                 onEditRules = { livingRuleSheet = "edit:" + livingAlbum.uid },
                                 onRetry = living.retry)
-                            PhotosOrderLine(
-                                sort = sort, onSort = { updatePicturesSort(it) }, onShuffle = { randomSeed++ })
-                        } else PhotosOrderLine(
-                            sort = sort, onSort = { updatePicturesSort(it) }, onShuffle = { randomSeed++ })
+                            PhotosOrderLine(pageSorts, albumRoute, insightsReturn)
+                        } else PhotosOrderLine(pageSorts, albumRoute, insightsReturn)
+                    }) else null,
+                    searchOrderLine = if (photosControls && !settingsOpen) ({
+                        PhotosOrderLine(pageSorts, albumRoute, insightsReturn)
                     }) else null
                 )
             }
@@ -6897,6 +6898,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     personFilter != null -> {
                         PeopleAlbumContent(
                             visible = visible,
+                            sort = pageSorts.importedPerson(personFilter),
                             gridState = personGridState,
                             busy = busy || sortPending || personAlbumPending || scopedPending,
                             catalogueEpoch = publishedGallery.epoch,
@@ -7643,7 +7645,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             onlyTheseFacesAvailable = false,
                             suggestionSources = searchChoices?.choices.orEmpty(),
                             currentPermissionEpoch = searchGrant,
-                            hasResults = searchActive && !searched.isNullOrEmpty(),
+                            hasResults = searchActive,
                             onOpenLibraryStatus = { settingsOpen = true },
                             onSaveAsLivingAlbum = livingSaveAction(searchFacets) { livingRuleSheet = it },
                             onFiltersChange = filters@{ incoming ->
@@ -7728,6 +7730,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             personEntryStartNs = android.os.SystemClock.elapsedRealtimeNanos()
                             personFilter = selectedPerson
                         }
+                        // SORT-1S (#177): there as long as a search is, so the page never jumps while typing.
+                        if (searchActive) PhotosOrderLine(pageSorts.search(searchSession.searchId))
                         if (searchActive) sceneHost.Panel(
                             granted = searchGrant != null, epoch = publishedGallery.epoch,
                             indexProgress = discovery.status?.visual?.let { v ->
@@ -7735,9 +7739,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 if (done != null && total != null && done < total) done to total else null
                             },
                             onOpenLibraryStatus = { settingsOpen = true })
-                        if (searchActive && visible.isNotEmpty() && !busy &&
-                            !searchPending && !scopedPending) {
+                        val searchSettled = !busy && !searchPending && !scopedPending
+                        if (searchActive && rememberWhileSettled(searchSettled, visible.isNotEmpty())) {
                             OutlinedButton(
+                                enabled = searchSettled,
                                 onClick = {
                                     openDeclutter(
                                         label = "Search results",
@@ -7745,7 +7750,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         kind = "search",
                                         id = "${overviewScope.name}:${overviewQuery}:${searchFacets}",
                                         filter = "library-search",
-                                        sourceSort = "${sort.key.name}:${sort.direction.name}"
+                                        sourceSort = pageSorts.search(searchSession.searchId).sourceSort
                                     )
                                 },
                                 modifier = Modifier.fillMaxWidth()
@@ -8108,6 +8113,8 @@ private fun AlbumStrip(
 @Composable
 internal fun PeopleAlbumContent(
     visible: List<MediaRecord>,
+    /** The page's order; [visible] already stands in it, as the viewer pages through it too. */
+    sort: GridSortState,
     gridState: LazyGridState,
     busy: Boolean,
     blackAndWhiteFolderOnly: Boolean,
@@ -8121,6 +8128,7 @@ internal fun PeopleAlbumContent(
     // enclosing screen's Column; in an isolated route its filter, count and
     // grid could overlap and misroute a tap to an image beneath the filter.
     Column(Modifier.fillMaxSize()) {
+        PhotosOrderLine(sort)
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,

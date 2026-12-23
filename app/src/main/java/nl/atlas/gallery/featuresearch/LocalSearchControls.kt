@@ -99,8 +99,9 @@ fun LocalSearchControls(
         Icon(Icons.Filled.Person, null, Modifier.fillMaxSize().padding(6.dp))
     },
     /**
-     * #644: the current query has results. The All · Photos · Videos filter
-     * shows only then (or while a type is picked, so it can be undone).
+     * #644: a search is on, and the All · Photos · Videos filter shows only then (or while a
+     * type is picked, so it can be undone). #177: also when it finds nothing, or the row above
+     * the results jumps in and out while typing.
      */
     hasResults: Boolean = false,
     /** #644: Search has no title bar, so its one ⋮ also opens Library status. */

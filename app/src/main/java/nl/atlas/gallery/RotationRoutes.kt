@@ -76,6 +76,9 @@ internal class RotationRoutes {
     /** BRAND-L7 (#660): the search bar was open above the slab, so the kept text stays visible. */
     var bottomSearchOpen = false
 
+    /** #177: the search or person each grid last stood at the top for ([TopOfEachPlace]). */
+    val gridPlaces = HashMap<String, Any>()
+
     /**
      * Activity-only Details overlays are children of one exact viewer route.
      * The parent list is compared by identity, not by walking media records.
