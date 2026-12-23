@@ -15,6 +15,10 @@ const report = read('app/src/main/java/nl/atlas/gallery/LastCrashRecorder.kt');
 assert.match(repo, /failGalleryScanOnHeapExhaustion \{/);
 assert.match(repo, /target\.add\(reuse\.canonical\(MediaRecord\(/);
 assert.match(repo, /reuse\.shared\(cursor\.stringOr\(idxPath, ""\)\)/);
+// #1547: a whole collection is read by ascending _ID, never through one sorted cursor whose
+// every 2 MB window makes the provider sort the library again.
+assert.match(repo, /pages\.forEach\(::appendRows\)/);
+assert.match(repo, /QUERY_ARG_SQL_LIMIT, rows\.toString\(\)/);
 // Full scans now return their provider checkpoint along with the reused rows;
 // both the ViewModel and the old load() API still go through the same bounded scan.
 // #676 adds the named allowTrailingChanges argument; the shown rows are still shared.
