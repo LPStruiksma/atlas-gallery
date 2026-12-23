@@ -5,7 +5,6 @@ import android.app.Application
 import android.graphics.Insets
 import android.os.Build
 import android.os.Bundle
-import android.os.Looper
 import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
@@ -17,10 +16,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.rules.TestRule
 import org.junit.runner.Description
 import org.junit.runners.model.Statement
-import java.util.IdentityHashMap
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.ScheduledThreadPoolExecutor
-import java.util.concurrent.TimeUnit
 
 /**
  * Renders at the owner's Galaxy S24+ size (1080×2340, density 450) for the
@@ -103,10 +99,8 @@ internal class S24DisplayRule(private val landscape: Boolean = false) : TestRule
                         "activity=${activity?.javaClass?.name ?: "none"} lifecycle=$lifecycle " +
                         "finishing=$finishing windowFocus=$focus imeVisible=$ime windows=$windows"
                 }
-                val observer = FinishingPauseObserver.forTest(testId, history, diagnosticErrors)
                 fun record(event: String, activity: Activity) {
                     if (activity is LifecycleOwner) {
-                        observer?.transition(event, activity) { activity.isFinishing }
                         val line = snapshot(event, activity)
                         history += line
                         Log.i(TAG, line)
@@ -175,7 +169,6 @@ internal class S24DisplayRule(private val landscape: Boolean = false) : TestRule
                         },
                     )
                 } finally {
-                    observer?.close()
                     try {
                         application.unregisterActivityLifecycleCallbacks(callbacks)
                     } finally {
@@ -390,7 +383,8 @@ internal fun wrapTeardownFailure(
     val recordedHistory = history.toList()
     val recordedErrors = diagnosticErrors.toList()
     val detail = buildString {
-        // Gradle may print only the header and the first detail line (run 50578704134).
+        // The Gradle console prints the header and the first line below it, nothing more and
+        // no cause chain: that line is the test's own failure, so the job log always names it.
         append("Original failure: ").append(failure.toString())
         append("\n").append(failureSnapshot)
         append("\nWake-lock held=$wakeLockHeld")
@@ -417,155 +411,3 @@ internal fun wrapTeardownFailure(
     return wrapped
 }
 
-/**
- * Refs #1368 and Refs #1369. A sample is an observation only. Confirm a close
- * timeout from the nested ActivityScenario.close cause in the method XML.
- * Match wallMs and pid to EmptyActivity display and launcher/watchdog logcat.
- */
-internal class FinishingPauseObserver private constructor(
-    private val testId: String,
-    private val history: MutableList<String>,
-    private val errors: MutableList<DiagnosticReadFailure>,
-    private val schedule: (Long, Runnable) -> (() -> Unit),
-    private val shutdown: () -> Unit,
-    private val timestamp: () -> String,
-    private val stack: (Thread) -> Array<StackTraceElement>,
-    private val log: (String) -> Unit,
-) {
-    private val evaluation = Thread.currentThread()
-    private val chronology = mutableListOf<String>()
-    private val publication = Any()
-    private class Pause(var cancel: () -> Unit = {})
-    private val pending = IdentityHashMap<Any, Pause>()
-    private var closed = false
-
-    // Arm before the ordinary snapshot (including its accessibility binder call).
-    @Synchronized fun transition(event: String, activity: Any, finishing: () -> Boolean) {
-        if (closed) return
-        val id = "${activity.javaClass.name}@${System.identityHashCode(activity).toString(16)}"
-        chronology += "event=$event activity=$id ${timestamp()}"
-        when (event) {
-            "resumed", "stopped", "destroyed" -> pending.remove(activity)?.let {
-                guard("cancel activity=$id", it.cancel)
-            }
-            "paused" -> if (!pending.containsKey(activity)) {
-                guard("arm activity=$id") {
-                    if (!finishing()) return@guard
-                    val pause = Pause()
-                    pause.cancel = schedule(5_000L, Runnable { sample(activity, id, pause) })
-                    pending[activity] = pause
-                }
-            }
-        }
-    }
-
-    private fun sample(activity: Any, id: String, pause: Pause) {
-        val events = synchronized(this) {
-            if (pending[activity] !== pause) return
-            chronology.toList()
-        }
-        // Never hold the callback lock while inspecting another thread.
-        val failures = mutableListOf<DiagnosticReadFailure>()
-        fun thread(role: String, target: () -> Thread) = readDiagnosticField(
-            "finishing-paused", role,
-            { failures += DiagnosticReadFailure("finishing-paused", role, it) },
-        ) {
-            val t = target()
-            val state = "name=${t.name} id=${t.id} state=${t.state}"
-            val frames = readDiagnosticField(
-                "finishing-paused", "$role.stack",
-                { failures += DiagnosticReadFailure("finishing-paused", "$role.stack", it) },
-            ) { stack(t).joinToString("") { "\n    at $it" } }
-            "$state $frames"
-        }
-        val capture = buildString {
-            appendLine("event=finishing-paused test=$testId activity=$id pid=${Process.myPid()} ${timestamp()}")
-            events.forEach { appendLine(it) }
-            appendLine("main=" + thread("main") { Looper.getMainLooper().thread })
-            synchronized(this@FinishingPauseObserver) {
-                if (pending[activity] !== pause) return
-            }
-            append("evaluation=" + thread("evaluation") { evaluation })
-        }
-        // Exit can invalidate a read in flight. Once committed, finish logging
-        // inside this method's logcat window, without blocking lifecycle callbacks.
-        synchronized(publication) {
-            synchronized(this) {
-                if (pending[activity] !== pause) return
-                pending.remove(activity)
-                errors.addAll(failures)
-                history += capture
-            }
-            emit(capture)
-        }
-    }
-
-    private fun guard(field: String, action: () -> Unit) = try {
-        action()
-    } catch (error: Throwable) {
-        errors += DiagnosticReadFailure("finishing-paused", field, error)
-        val detail = "test=$testId $field\n${error.stackTraceToString()}"
-        history += detail
-        emit(detail)
-    }
-
-    private fun emit(detail: String) {
-        // Logcat bounds individual entries. Keep every line, including long exceptions.
-        val parts = detail.lines().flatMap { if (it.isEmpty()) listOf("") else it.chunked(1000) }
-        parts.forEachIndexed { index, part ->
-            val line = "pause[$testId ${index + 1}/${parts.size}] $part"
-            try {
-                log(line)
-            } catch (error: Throwable) {
-                errors += DiagnosticReadFailure("finishing-paused", "log", error)
-                Log.e("ATLAS_S24_DISPLAY", line, error)
-            }
-        }
-    }
-
-    fun close() = synchronized(publication) {
-        synchronized(this) {
-            closed = true
-            pending.values.forEach { guard("cancel", it.cancel) }
-            pending.clear()
-            guard("shutdown", shutdown)
-        }
-    }
-
-    companion object {
-        fun forTest(
-            testId: String,
-            history: MutableList<String>,
-            errors: MutableList<DiagnosticReadFailure>,
-            schedule: ((Long, Runnable) -> (() -> Unit))? = null,
-            timestamp: () -> String = {
-                "wallMs=${System.currentTimeMillis()} elapsedMs=${SystemClock.elapsedRealtime()}"
-            },
-            stack: (Thread) -> Array<StackTraceElement> = { it.stackTrace },
-            log: (String) -> Unit = { Log.i("ATLAS_S24_DISPLAY", it) },
-        ): FinishingPauseObserver? {
-            if (testId != "nl.atlas.gallery.AiEditServiceJourneyTest#generateSaveCancelAndRestoreAgainstAFakeService" &&
-                testId != "nl.atlas.gallery.AiEditProvenanceJourneyTest#originalAndTwoSavedEditsRenderSeparatelyAndOpenTheirOwnDetails"
-            ) return null
-            // Allocate only on the first finishing pause, inside the guarded arm.
-            val executor = lazy {
-                ScheduledThreadPoolExecutor(1).apply {
-                    removeOnCancelPolicy = true
-                    setExecuteExistingDelayedTasksAfterShutdownPolicy(false)
-                }
-            }
-            return FinishingPauseObserver(
-                testId, history, errors,
-                schedule = schedule ?: { delay, task ->
-                    val future = executor.value.schedule(task, delay, TimeUnit.MILLISECONDS)
-                    val cancel: () -> Unit = { future.cancel(false) }
-                    cancel
-                },
-                shutdown = { if (executor.isInitialized()) executor.value.shutdown() },
-                timestamp = timestamp,
-                stack = stack,
-                log = log,
-            )
-        }
-    }
-}
