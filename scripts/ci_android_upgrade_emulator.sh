@@ -1274,6 +1274,11 @@ if [[ "$connected_status" != "0" ]]; then
       echo "::warning::ATLAS_RETRY first failure $retry_method; one retry follows"
     done
     retry_capture="$RUNNER_TEMP/atlas-connected-retry-shard-${SHARD_INDEX}.txt"
+    # The replay needs the display the suite had. On the emulator's own 1080x2400 every
+    # test that photographs without S24DisplayRule failed again, on the size of the picture.
+    # Set before the installs, so the navigation bar is back before the test starts.
+    s24_display_968 set
+    wm_cutout_1635
     retry_install=0
     # connectedDebugAndroidTest uninstalled both APKs, so this is a fresh
     # install: -g grants the runtime permissions the first run had (AGP
@@ -1298,6 +1303,7 @@ if [[ "$connected_status" != "0" ]]; then
     else
       echo "ATLAS_RETRY reinstall failed (exit $retry_install)" | tee -a "$retry_summary"
     fi
+    s24_display_968 reset
     for retry_method in "${retry_methods[@]}"; do
       if [[ "$replay_pass" == "1" ]]; then
         printf 'ATLAS_RETRY first-failure method=%s replay=pass\n' "$retry_method" | tee -a "$retry_summary"
