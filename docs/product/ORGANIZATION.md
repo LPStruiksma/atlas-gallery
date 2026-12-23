@@ -113,29 +113,32 @@ For both types, default queries by name/ID returned no row while trashed, while 
 
 
 
-A reference attaches to a photo only with one of these proofs, strongest and cheapest first:
+The [#1566 probe](https://github.com/LPStruiksma/atlas-gallery/pull/1573) above found that rename, move, overwrite and trash kept the ID. Delete and recreation at the same path reused it under the same provider version. Atlas uses the ID to locate a candidate. It checks identity before publishing any album member.
 
 | Proof | Meaning | Reads a file? |
 |---|---|---|
-| Row | Same volume and row id, same known provider version | No |
-| Row, confirmed | Same row id under a changed or unknown version, and folder, name and signature all agree | No |
-| Path and signature | Same folder and name, agreeing size, capture time, pixel size, duration | No |
-| Fingerprint | Same sampled bytes: first, middle and last 64 KiB plus the size (`atlas-fp-v1`) | At most 192 KiB per candidate, at most 16 candidates |
-| Name and signature | Exactly one file with that name, the same size, and the same camera-written capture time on both sides (a date read from the file name or the file's modified time does not count) | No |
+| Fingerprint | Whenever a sample is stored, the same algorithm, byte view, size and digest must match. A mismatch vetoes that candidate. An unreadable or incompatible sample leaves it unproven. | First, middle and last 64 KiB, at most 16 candidates per reference |
+| Local row without a fingerprint | Same installation, volume, ID, known provider version, positive row generation, modification time, media kind and unchanged signature | No |
+| Capture without a fingerprint | Matching name, size and camera-written capture time on both sides, with compatible dimensions and duration. Filename and fallback dates do not count. | No |
 
-Anything less is reported, never attached: several look-alikes, a weak match on size alone, a different file now at the old path, too many same-size candidates. Storage that is not mounted and limited photo access are "inaccessible", not "missing".
+Schema 3 upgrades populated v1 and v2 ledgers in place. Albums, reference UIDs, memberships, timestamps and living album data survive. Legacy rows start unbound. Atlas stores the installation ID outside Android backup and checks it against the ledger. Local bindings stay out of v1 exports. Every newly imported reference starts unbound even if the row and provider version coincide. Independent proof can establish a new local binding.
 
 | Event | Result |
 |---|---|
-| Renamed or moved, same row | Live; stored folder and name updated |
-| Edited in place, same row | Live; fingerprint dropped and recomputed later |
-| Provider reset or new phone, same folders | Relinked by path and signature |
+| Renamed or moved, same row | Update the hints after proof |
+| Edited or replaced in place | Keep the membership and original evidence when the check fails |
+| Provider reset or new phone | Require matching bytes or discriminating capture evidence. Path, name and size alone leave a choice |
 | Moved to a new row, renamed | Relinked by fingerprint |
 | Original deleted, byte-identical copy remains | Relinked to the copy: the same photo |
-| Same name, size and date, different bytes | Refused by fingerprint; missing |
-| Two candidates, no fingerprint | Needs a choice |
-| Trashed | Missing; live again on restore |
-| SD card out, or "selected photos" access | Inaccessible |
+| Same name, size and date, different bytes | Refused by fingerprint |
+| Two lookalikes without proof | Needs a choice |
+| Trashed | Missing until proven again |
+| Original volume unmounted | Inaccessible even if a copy is visible |
+| Selected photos only | Inaccessible unless a visible copy passes the byte check with the original volume mounted |
+
+Without proof, `VOLUME_NOT_MOUNTED` takes precedence over `ACCESS_LIMITED`. With full access, lookalikes and replacements remain ambiguous. Otherwise a conflicting row gives `ROW_NOW_DIFFERENT` and an absent row gives `NO_CANDIDATE`. Neither outcome drops membership or fingerprints a suspected replacement as the original.
+
+The synthetic reset test renumbers 1,000 members. Of 700 without camera dates and 300 with dates, half of each group have fingerprints. The expected result is 650 relinked, 350 ambiguous, zero live, missing or inaccessible, and 500 sample reads.
 
 Limits stated plainly. The fingerprint samples the file, so it tells photos apart but is not proof against a crafted file, and it never authorizes Trash: Photo DNA's full SHA-256 keeps that job. The ORG-P1 no-permission GPS probe observed same-length but unequal bytes (not proven blanking). Each fingerprint therefore records the byte view observed, and fingerprints from different byte views are never compared without proof of equivalence. An unchanged provider version also cannot by itself rule out a delete/recreate replacement that reuses the row ID. A cloud app that removes a local file and later restores a recompressed one yields a different file; Atlas reports it for a choice.
 

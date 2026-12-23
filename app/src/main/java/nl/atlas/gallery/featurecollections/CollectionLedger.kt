@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
 import nl.atlas.gallery.MediaRecord
+import java.io.File
 import java.util.UUID
 
 /** A group a person made. It holds references; it never holds, copies or moves a file. */
@@ -111,6 +112,30 @@ data class LedgerCounts(val collections: Int, val refs: Int, val memberships: In
 class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
     SQLiteOpenHelper(context, name, null, SCHEMA_VERSION) {
 
+    // Restoring the database on another installation must not restore its row authority.
+    private val installation by lazy {
+        synchronized(CollectionLedger::class.java) {
+            val file = File(context.noBackupFilesDir, "collections-installation")
+            if (!file.exists()) {
+                val temporary = File.createTempFile("installation", ".tmp", context.noBackupFilesDir)
+                try {
+                    temporary.writeText(newUid())
+                    check(temporary.renameTo(file)) { "Cannot persist collections installation in $file" }
+                } finally {
+                    temporary.delete()
+                }
+            }
+            UUID.fromString(file.readText()).toString()
+        }
+    }
+
+    override fun onOpen(db: SQLiteDatabase) {
+        super.onOpen(db)
+        db.execSQL("UPDATE refs SET installation=NULL, bound_generation=NULL, bound_modified=NULL, " +
+            "state='MISSING', reason='NO_CANDIDATE' WHERE installation IS NOT NULL AND installation<>?",
+            arrayOf(installation))
+    }
+
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
     }
@@ -156,6 +181,13 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
             PRIMARY KEY(collection_id, ref_id)) WITHOUT ROWID""")
         db.execSQL("CREATE INDEX members_by_ref ON members(ref_id, collection_id)")
         createLivingTables(db)
+        addBindingColumns(db)
+    }
+
+    private fun addBindingColumns(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE refs ADD COLUMN installation TEXT")
+        db.execSQL("ALTER TABLE refs ADD COLUMN bound_generation INTEGER")
+        db.execSQL("ALTER TABLE refs ADD COLUMN bound_modified INTEGER")
     }
 
     /** Schema 2 (ORG-LIVE #1788) only adds tables: every version-1 row keeps its meaning. */
@@ -183,7 +215,13 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion == 1 && newVersion == 2) { createLivingTables(db); return }
+        if (oldVersion in 1..2 && newVersion == 3) {
+            if (oldVersion == 1) createLivingTables(db)
+            addBindingColumns(db)
+            // Free the partial unique index until each legacy row is independently proven.
+            db.execSQL("UPDATE refs SET state='MISSING', reason='NO_CANDIDATE' WHERE state='LIVE'")
+            return
+        }
         throw SQLiteException("Unsupported collections schema $oldVersion -> $newVersion; saved albums are kept, not reset")
     }
 
@@ -523,6 +561,7 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
                 if (before.state != resolution.state || before.reason != resolution.reason || before.id in demoted) {
                     db.update("refs", ContentValues().apply {
                         put("state", resolution.state.name); put("reason", resolution.reason?.name)
+                        clearBinding()
                     }, "id=?", arrayOf(before.id.toString()))
                     changed++
                 }
@@ -545,6 +584,7 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
                 // the next one) puts it where it belongs, or merges it here.
                 db.update("refs", ContentValues().apply {
                     put("state", MediaRefState.MISSING.name); put("reason", MediaRefReason.ROW_NOW_DIFFERENT.name)
+                    clearBinding()
                 }, "id=?", arrayOf(owner.toString()))
                 demoted.add(owner)
                 changed++
@@ -576,6 +616,7 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
             put("state", MediaRefState.AMBIGUOUS.name); put("reason", MediaRefReason.REPLACED_AT_PATH.name)
             // The row number no longer proves anything for this reference.
             putNull("provider_version")
+            clearBinding()
         }, "id=?", arrayOf(refId.toString())) == 1
 
     /** Drops references no collection uses any more. */
@@ -619,7 +660,7 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
             ManifestCollection(collection.uid, collection.kind, collection.title,
                 collection.createdAtMillis, collection.updatedAtMillis, items, living)
         }
-        return CollectionManifest(nowMillis, collections, refs.map { it.ref })
+        return CollectionManifest(nowMillis, collections, refs.map { it.ref.copy(binding = null) })
     }
 
     /**
@@ -627,9 +668,8 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
      * importing the same file twice changes nothing and importing a newer
      * export of the same album adds its new photos. Nothing is removed.
      * Imported references start as MISSING, with the exported row as a hint,
-     * until the resolver has proven where each photo is on this phone. On the
-     * phone that wrote the export the row is still exact; on another phone the
-     * provider version differs and the resolver asks for path or fingerprint proof.
+     * until the resolver has proven where each photo is on this phone.
+     * Even a matching provider version cannot establish a local binding.
      */
     fun importManifest(manifest: CollectionManifest): ManifestImportResult = transaction { db ->
         val refIdByUid = HashMap<String, Long>()
@@ -639,7 +679,7 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
                 .use { c -> if (c.moveToFirst()) c.getLong(0) else null }
             val id = existing ?: run {
                 newRefs++
-                insertRef(db, ref, MediaRefState.MISSING, MediaRefReason.NO_CANDIDATE)
+                insertRef(db, ref.copy(binding = null), MediaRefState.MISSING, MediaRefReason.NO_CANDIDATE)
             }
             refIdByUid[ref.uid] = id
         }
@@ -682,10 +722,22 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
     private fun insertRef(db: SQLiteDatabase, ref: MediaRef, state: MediaRefState, reason: MediaRefReason?): Long =
         db.insertOrThrow("refs", null, refValues(ref, state, reason).apply { put("uid", ref.uid) })
 
+    private fun ContentValues.clearBinding() {
+        putNull("installation")
+        putNull("bound_generation")
+        putNull("bound_modified")
+    }
+
     private fun refValues(ref: MediaRef, state: MediaRefState, reason: MediaRefReason?) = ContentValues().apply {
         put("is_video", if (ref.isVideo) 1 else 0)
         put("volume", ref.row.volumeName); put("media_id", ref.row.mediaId)
         put("provider_version", ref.row.providerVersion)
+        val binding = ref.binding
+        if (binding == null) clearBinding() else {
+            put("installation", installation)
+            put("bound_generation", binding.generationModified)
+            put("bound_modified", binding.modifiedAtSeconds)
+        }
         put("relative_path", ref.path.relativePath); put("display_name", ref.path.displayName)
         put("size_bytes", ref.signature.sizeBytes); put("taken_at", ref.signature.takenAtMillis)
         put("taken_is_capture", if (ref.signature.takenIsCaptureEvidence) 1 else 0)
@@ -727,7 +779,9 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
             path = MediaPathHint(c.getString(6), c.getString(7)),
             signature = MediaSignature(c.getLong(8), c.getLong(9), c.getInt(10) != 0,
                 c.getInt(11), c.getInt(12), c.getLong(17)),
-            fingerprint = fingerprint
+            fingerprint = fingerprint,
+            binding = if (c.isNull(20) || c.getString(20) != installation) null
+                else LocalRowBinding(c.getLong(21), c.getLong(22))
         )
         val reason = if (c.isNull(19)) null else runCatching { MediaRefReason.valueOf(c.getString(19)) }.getOrNull()
         return StoredMediaRef(c.getLong(0), ref, MediaRefState.valueOf(c.getString(18)), reason)
@@ -755,14 +809,15 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
 
     companion object {
         const val DATABASE_NAME = "atlas_collections.db"
-        const val SCHEMA_VERSION = 2
+        const val SCHEMA_VERSION = 3
         /** "Added this week": a rolling seven days. */
         const val ADDED_WINDOW_MILLIS = 7L * 24 * 60 * 60 * 1000
         const val MAX_TITLE_CHARS = 100
-        private const val REF_COLUMN_COUNT = 20
+        private const val REF_COLUMN_COUNT = 23
         private const val REF_COLUMNS = "r.id, r.uid, r.is_video, r.volume, r.media_id, r.provider_version, " +
             "r.relative_path, r.display_name, r.size_bytes, r.taken_at, r.taken_is_capture, r.width, r.height, " +
-            "r.fp_algorithm, r.fp_view, r.fp_size, r.fp_sha256, r.duration, r.state, r.reason"
+            "r.fp_algorithm, r.fp_view, r.fp_size, r.fp_sha256, r.duration, r.state, r.reason, " +
+            "r.installation, r.bound_generation, r.bound_modified"
 
         fun newUid(): String = UUID.randomUUID().toString()
     }

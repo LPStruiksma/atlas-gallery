@@ -127,10 +127,10 @@ class CollectionsRuntimeTest {
         assertEquals(6, runtime.diagnostics().fingerprintsTaken)
         assertEquals(0, runtime.diagnostics().withoutFingerprint)
 
-        // Unchanged catalogue: no file is read again.
+        // Stored samples must be checked before publishing even on unchanged rows.
         environment.reads.clear()
         refresh(catalogue(library))
-        assertTrue(environment.reads.isEmpty())
+        assertEquals((1L..6L).toList(), environment.reads.sorted())
     }
 
     @Test
@@ -169,11 +169,13 @@ class CollectionsRuntimeTest {
         // Provider rebuilt: row 5 now holds a different file with the same folder, name, size and date.
         val impostor = photo(5, size = original.sizeBytes, taken = original.takenAtMillis, version = VERSION_B)
         environment.bytes[5L] = 99L
-        refresh(catalogue(listOf(impostor)))
+        environment.mayRead = false
+        runBlocking { runtime.refresh(catalogue(listOf(impostor))) }
         val view = runtime.snapshot.value!!.views.getValue(album.id)
         assertTrue(view.records.isEmpty())
         assertEquals(1, view.needsChoice)
-        assertEquals(1, runtime.diagnostics().replacedFound)
+        assertEquals(listOf(5L), environment.reads)
+        environment.mayRead = true
         assertEquals(MediaRefReason.REPLACED_AT_PATH, ledger.ref(refId)!!.reason)
 
         // Next publication: still not shown, the impostor's row and path are byte-checked.
@@ -187,6 +189,34 @@ class CollectionsRuntimeTest {
         refresh(catalogue(listOf(impostor, real)))
         assertEquals(listOf(40L), runtime.snapshot.value!!.views.getValue(album.id).records.map { it.id })
         assertEquals(MediaRefState.LIVE, ledger.ref(refId)!!.state)
+    }
+
+    @Test
+    fun weakResetAndGrantChangesAreVisibleAtFirstPublicationAndAfterBackground() = runBlocking {
+        val ledger = environment.ledger
+        val album = ledger.createList("Trip", 1)
+        val original = photo(5, source = nl.atlas.gallery.MediaDateSource.MODIFIED)
+        ledger.add(album.id, listOf(original), 2)
+        val replacement = original.copy(providerVersion = VERSION_B)
+        environment.bytes[5L] = 99L
+        val limited = FULL.copy(fullAccess = false)
+        for ((access, reason) in listOf(
+            limited.copy(mountedVolumes = emptySet()) to MediaRefReason.VOLUME_NOT_MOUNTED,
+            limited to MediaRefReason.ACCESS_LIMITED,
+            FULL to MediaRefReason.REPLACED_AT_PATH
+        )) {
+            runtime.refresh(catalogue(listOf(replacement), access))
+            val view = runtime.snapshot.value!!.views.getValue(album.id)
+            assertTrue(view.records.isEmpty())
+            assertEquals(1, view.total)
+            assertEquals(if (access.fullAccess) 0 else 1, view.inaccessible)
+            val stored = ledger.refs().single()
+            assertEquals(reason, stored.reason)
+            assertEquals(mapOf("${stored.state}/$reason" to 1), runtime.diagnostics().unresolved)
+            runtime.awaitBackground()
+            assertEquals(view, runtime.snapshot.value!!.views.getValue(album.id))
+            assertTrue(environment.reads.isEmpty())
+        }
     }
 
     @Test
