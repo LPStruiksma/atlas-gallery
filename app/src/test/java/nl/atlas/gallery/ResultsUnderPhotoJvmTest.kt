@@ -90,7 +90,7 @@ class ResultsUnderPhotoJvmTest {
         waitFor("Collections") { exists(hasTestTag("atlas-collections-landing")) }
         assertNull("nothing about Hidden stays in memory", model.rotation.hiddenGrid)
         openHidden()
-        assertEquals("a new visit starts at the top", 0, hiddenPlace())
+        assertEquals("a new visit starts at the top", 0f, hiddenPlace())
         assertEquals(top, hiddenTiles())
     }
 
@@ -111,7 +111,9 @@ class ResultsUnderPhotoJvmTest {
     /** A hidden tile says no name: only where it is. */
     private fun hiddenTiles() = compose.onAllNodes(HIDDEN_TILE).fetchSemanticsNodes().map { it.boundsInRoot }
 
-    private fun hiddenPlace() = checkNotNull(model.rotation.hiddenGrid).firstVisibleItemIndex
+    /** Where the drawn grid is, as TalkBack hears it. */
+    private fun hiddenPlace() = compose.onNodeWithTag("atlas-hidden-grid").fetchSemanticsNode()
+        .config[SemanticsProperties.VerticalScrollAxisRange].value()
 
     // ---------------------------------------------------------------- Find similar
 
