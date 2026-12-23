@@ -7283,6 +7283,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 vm.jumpNav()
                                 storiesOpen = false
                                 overviewQuery = ""
+                                // Blank also after an earlier search in that tab (#804).
+                                searchSession = searchSession.copy(facets = LocalSearchFacets())
                                 searchTabStartNs = android.os.SystemClock.elapsedRealtimeNanos()
                                 tab = 3
                             },
