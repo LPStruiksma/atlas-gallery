@@ -148,6 +148,8 @@ test('PERF-A1A: the retry is bounded, recorded in full, and never a latency', ()
 });
 
 test('album proportions: only a tile that is whole on screen is pixel-checked', () => {
+  // #1839: a row the list only prefetched is in the tree at the list's top-left, not on screen.
+  assert.match(album, /val fixtureTile = SemanticsMatcher\([^\n]+\{ node ->\n\s+node\.layoutInfo\.isPlaced &&/);
   assert.match(album, /isFullyInside\(galleryBounds\) && it\.isWholeOnScreen\(\)/);
   assert.match(album, /boundsInRoot\.width - size\.width\) <= 1f && abs\(boundsInRoot\.height - size\.height\) <= 1f/);
   assert.match(album, /throw AssertionError\("IMG_HEADER_FIXTURE_\$step is not one colour after 30 s: \$detail", timeout\)/);
