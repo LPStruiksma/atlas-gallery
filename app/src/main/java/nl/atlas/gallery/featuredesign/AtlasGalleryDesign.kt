@@ -791,7 +791,7 @@ enum class AtlasHeadline {
  * - under it the headline block: the title in Funnel Display 700 at 52 sp
  *   ([AtlasHeadline.Page]) or 32 sp ([AtlasHeadline.Sub]) in ink, an
  *   optional [secondary] (the year or a count) on the same baseline in
- *   Funnel Display 500, 22 sp, ink-secondary, the one-line [subtitle] count,
+ *   Funnel Display 500, 22 sp, ink-secondary, the [subtitle] count in full,
  *   the [orderLine], then a 1 dp `rule` that closes the block.
  *
  * While the grid under an [AtlasScrollAwayHeader] is scrolled away from its
@@ -1103,13 +1103,13 @@ private fun AtlasHeadlineBlock(
                 }
             }
         }
+        // #1779: never cut. A count is one line at the normal text size and takes the
+        // lines it needs at a large one, or when an album adds a note to it.
         if (!subtitle.isNullOrBlank()) Text(
             subtitle,
             modifier = Modifier.testTag("atlas-header-subtitle"),
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
