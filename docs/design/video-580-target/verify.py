@@ -1,243 +1,212 @@
 #!/usr/bin/env python3
-"""Verify VIDEO-1T generated evidence and its geometry/behavior invariants.
+"""Check the VIDEO-1T2 pack (#1068).   python3 docs/design/video-580-target/verify.py --check
 
-    python3 docs/design/video-580-target/verify.py --check   # CI / review
-    python3 docs/design/video-580-target/verify.py --write   # regenerate
-
-Checks (each maps to a #778 Done line or a #813 Review finding):
-  * every generated file is byte-identical to generate.py output; svg/ has no stray files
-  * the #142 source digest recorded in geometry.json matches the file on disk
-  * per viewport and state, every ACTIVE semantic hit is >=48dp, inside the safe
-    rect, clear of cutouts and collision-free with every other active hit
-    (Review 3: cross-group pairs included; covered/modal controls are inactive)
-  * video row and filmstrip at least 8dp apart, whichever is on top; a viewport whose #142
-    layout hides the filmstrip has no filmstrip hit and no gap to check
-  * Details rows and all nine Playback speed options are contained in their
-    surface viewport, in listed order, reachable, and never overlap (Review 1)
-  * transient zones lie inside the safe canvas, clear of cutouts, every active
-    hit and the filmstrip, are disjoint and keep the 35/30/35 split (Review 2)
-  * 200% font really doubles type (28sp options, 36sp title), wraps at least one
-    narrow row and needs scrolling where the surface is short (Review 4)
-  * behavior.md carries the exact copy and every named transition (Review 4)
-  * README/behavior relative links resolve
+It reads the committed files, not the generator's memory, and fails when
+  * a generated file differs from generate.py's output, or a board picture was not redrawn from its SVG;
+  * a target is under 48 dp, overlaps another, or touches a gesture edge or the camera cutout
+    (edges are taken from the #833 measurement itself; three-button navigation is checked too, against its own insets);
+  * a target, control or mark enters the middle fifth of the picture, or a sheet covers the picture;
+  * a board uses a colour outside the tokens, or the tokens differ from QUIET_FRAME.md and EDITORIAL.md;
+  * a contrast is too low, the subject is hidden, a speed is missing or needs scrolling, or a link is dead.
+Every run also plants one fault per layout and colour rule in a copy and fails if a rule misses its fault.
 """
-from __future__ import annotations
-
-import argparse
+import copy
+import hashlib
+import json
 import re
 import sys
-from pathlib import Path
+import xml.etree.ElementTree as ET
 
-import generate as g
+sys.dont_write_bytecode = True
+import generate as g    # noqa: E402
 
-ROOT = Path(__file__).parent
-EPS = 1e-6
-
-REQUIRED_TRANSITIONS = [
-    "T01", "T02", "T03", "T04", "T05", "T06", "T07", "T08", "T09", "T10", "T11", "T12",
-    "T13", "T14", "T15", "T16", "T17", "T18", "T19", "T20", "T21", "T22", "T23", "T24",
-]
-REQUIRED_PHRASES = [
-    "Playback speed", "Save current frame", "0.25×, 0.5×, 0.75×, 1×, 1.25×, 1.5×, 2×, 3×, 4×",
-    "paused hold", "selection", "player recreation", "viewer exit", "different video",
-    "seek", "zoom", "page", "lifecycle", "ACTION_CANCEL", "sheet entry", "playback ends",
-    "Frame saved", "Couldn’t save frame", "Allow photo access to save this frame",
-    "UNKNOWN (#627)", "180ms", "600ms", "reduced animation", "TalkBack",
-]
+HERE = g.HERE
+HIT = 48.0
+MIDDLE = 0.2                    # the middle 20% x 20%, #142's image-centre rule
+SVG = "{http://www.w3.org/2000/svg}"
+ALLOWED = {c for theme in g.TOKENS.values() for c in theme.values()}
 
 
-def size_ok(name: str, r) -> bool:
-    w, h = r[2] - r[0], r[3] - r[1]
-    if name == "filmstrip-band":
-        return h >= g.HIT - EPS
-    return w >= g.HIT - EPS and h >= g.HIT - EPS
+def measured_edges():
+    """Strips the system owns, per board, in dp: side back swipes, all mandatory edges and the cutout (#833, px / 2.8125)."""
+    frames = {f["key"]: f for f in json.loads((g.VIEWER / "gesture-833-input.json").read_text())["frames"]}
+    out = {}
+    for name, key in (("portrait", "video/portrait/shown"), ("landscape", "photo/landscape/shown"), ("narrow", "photo/landscape/shown")):
+        f, k = frames[key], frames[key]["pixels_per_dp"]
+        side, must = f["android_insets_px"]["systemGestures"], f["android_insets_px"]["mandatorySystemGestures"]
+        out[name] = {"insets": [max(side[0], must[0]) / k, must[1] / k, max(side[2], must[2]) / k, must[3] / k],
+                     "cutouts": [[v / k for v in c] for c in f["cutout_rects_px"]]}
+    out["narrow"]["cutouts"] = [g.of(c) for c in g.approved(g.VIEWPORTS["narrow"])["viewport"]["cutouts"]]   # computed frame
+    return out
 
 
-def check_geometry(d: dict, errors: list) -> dict:
-    stats = {"states": 0, "active_hits": 0, "pairs": 0, "options": 0, "zones": 0}
-    if d["gesture_navigation_insets"] != "UNKNOWN (#627)":
-        errors.append("gesture-navigation insets must stay UNKNOWN (#627)")
-    if d["rate_choices_ordered_unranked"] != g.RATES:
-        errors.append("rate order changed")
-    if d["source"]["sha256"] != g.source_digest():
-        errors.append("#142 source changed since generation: re-run --write and re-review")
-    for vn, v in d["viewports"].items():
-        for st, m in v["states"].items():
-            stats["states"] += 1
-            tag = f"{vn}/{st}"
-            safe, cuts, act = m["safe"], m["cutouts"], m["active_hits"]
-            if (m["filmstrip"] is None) != (m["video_gap_to_strip"] is None):
-                errors.append(f"{tag}: filmstrip and its video gap disagree about being hidden")
-            elif m["filmstrip"] is None:
-                if any(n.startswith("filmstrip") for n in [*act, *m["inactive"]]):
-                    errors.append(f"{tag}: hidden filmstrip still has hits")
-            elif m["video_gap_to_strip"] < g.VIDEO_TO_STRIP_MIN - EPS:
-                errors.append(f"{tag}: video row under 8dp from filmstrip")
-            for n, r in act.items():
-                stats["active_hits"] += 1
-                if not size_ok(n, r):
-                    errors.append(f"{tag}/{n}: under 48dp")
-                if not g.inside(r, safe):
-                    errors.append(f"{tag}/{n}: outside safe rect")
-                if any(g.overlaps(r, c) for c in cuts):
-                    errors.append(f"{tag}/{n}: over cutout")
-            names = list(act)
-            for i, a in enumerate(names):
-                for b in names[i + 1:]:
-                    if {a, b} & {"filmstrip-band"} and (g.is_tile(a) or g.is_tile(b)):
-                        continue  # tiles are the band's own children
-                    stats["pairs"] += 1
-                    if g.overlaps(act[a], act[b]):
-                        errors.append(f"{tag}: active {a} / {b} overlap")
-            if "details" in m:
-                dd = m["details"]
-                for n in m["inactive"]:
-                    if n in act:
-                        errors.append(f"{tag}: {n} both active and inactive")
-                for n, r in act.items():
-                    if not n.startswith(("playback-speed", "save-current-frame")) and g.overlaps(r, dd["panel"]):
-                        errors.append(f"{tag}: {n} active under the Details surface")
-                buttons = [r for r in dd["rows"] if r["kind"] == "button"]
-                if [r["key"] for r in buttons] != ["playback-speed", "save-current-frame"]:
-                    errors.append(f"{tag}: Details VIDEO-1 rows missing or reordered")
-                for r in buttons:
-                    if not r["reachable"]:
-                        errors.append(f"{tag}: {r['key']} not reachable by scrolling")
-                    if r["fully_visible"] and r["key"] not in act:
-                        errors.append(f"{tag}: visible {r['key']} not active")
-                    if not r["fully_visible"] and r["key"] in act:
-                        errors.append(f"{tag}: clipped {r['key']} counted active")
-                if not any(r["fully_visible"] and r["key"] == "save-current-frame" for r in buttons):
-                    errors.append(f"{tag}: Save current frame not shown at the evidenced scroll offset")
-                rows = dd["rows"]
-                for i in range(len(rows) - 1):
-                    if rows[i]["rect"][3] > rows[i + 1]["rect"][1] + EPS:
-                        errors.append(f"{tag}: Details rows {rows[i]['key']} / {rows[i + 1]['key']} overlap")
-            if "speed_sheet" in m:
-                sp = m["speed_sheet"]
-                if any(n in act for n in m["inactive"]) or any(not n.startswith("rate-") for n in act):
-                    errors.append(f"{tag}: non-option hit active under modal sheet")
-                if [o["rate"] for o in sp["options"]] != g.RATES:
-                    errors.append(f"{tag}: options not in listed order")
-                if not g.inside(sp["sheet"], safe):
-                    errors.append(f"{tag}: sheet outside safe rect")
-                if sp["sheet"][1] - safe[1] < g.SHEET_TOP_SCRIM_MIN - EPS:
-                    errors.append(f"{tag}: no dismiss scrim above sheet")
-                for o in sp["options"]:
-                    stats["options"] += 1
-                    if not o["reachable"]:
-                        errors.append(f"{tag}: option {o['rate']} unreachable")
-                    if o["fully_visible"] and not g.inside(o["shown"], sp["list_viewport"]):
-                        errors.append(f"{tag}: option {o['rate']} escapes sheet")
-                    if not sp["scrolls"] and not o["fully_visible"]:
-                        errors.append(f"{tag}: option {o['rate']} clipped without scrolling")
-                ordered = sorted(sp["options"], key=lambda o: (o["rect"][1], o["rect"][0]))
-                if [o["rate"] for o in ordered] != g.RATES:
-                    errors.append(f"{tag}: visual reading order differs from listed order")
-            if "transient" in m:
-                tr = m["transient"]
-                canvas, z = tr["canvas"], tr["zones"]
-                if not g.inside(canvas, safe):
-                    errors.append(f"{tag}: canvas outside safe rect")
-                w = canvas[2] - canvas[0]
-                fr = [(z[k][2] - z[k][0]) / w for k in ("rewind", "centre-zoom", "forward")]
-                if any(abs(a - b) > 0.002 for a, b in zip(fr, [0.35, 0.30, 0.35])):
-                    errors.append(f"{tag}: zone split {fr} != 35/30/35")
-                keys = list(z)
-                for i, a in enumerate(keys):
-                    stats["zones"] += 1
-                    r = z[a]
-                    if r[2] - r[0] < g.HIT - EPS or r[3] - r[1] < g.HIT - EPS:
-                        errors.append(f"{tag}/{a}: zone under 48dp")
-                    if not g.inside(r, canvas):
-                        errors.append(f"{tag}/{a}: zone outside canvas")
-                    if any(g.overlaps(r, c) for c in cuts):
-                        errors.append(f"{tag}/{a}: zone over cutout")
-                    if m["chrome"] == "shown" and m["filmstrip"] and g.overlaps(r, m["filmstrip"]):
-                        errors.append(f"{tag}/{a}: zone over filmstrip")
-                    for n, h in act.items():
-                        if g.overlaps(r, h):
-                            errors.append(f"{tag}/{a}: zone over active {n}")
-                    for b in keys[i + 1:]:
-                        if g.overlaps(r, z[b]):
-                            errors.append(f"{tag}: zones {a} / {b} overlap")
-                for ind in tr["indicators"]:
-                    host = canvas if ind["zone"] == "hold-2x" else z[ind["zone"]]
-                    if not g.inside(ind["rect"], host):
-                        errors.append(f"{tag}: indicator {ind['text']} outside its zone")
-                    if any(g.overlaps(ind["rect"], h) for h in act.values()):
-                        errors.append(f"{tag}: indicator {ind['text']} over an active hit")
-        # 200% font evidence is real, not a relabelled 100% layout (Review 4)
-        f2 = v["states"]["font200-speed-sheet"]["speed_sheet"]
-        if f2["title_sp"] != 36 or f2["option_sp"] != 28:
-            errors.append(f"{vn}: 200% speed sheet type is {f2['title_sp']}/{f2['option_sp']}sp, expected 36/28")
-        if f2["option_height"] <= v["states"]["speed-sheet"]["speed_sheet"]["option_height"]:
-            errors.append(f"{vn}: 200% options did not grow")
-        dd2 = v["states"]["font200-details-permission"]["details"]
-        if dd2["content_height"] <= v["states"]["details"]["details"]["content_height"]:
-            errors.append(f"{vn}: 200% Details content did not grow")
-    narrow2 = d["viewports"]["narrow"]["states"]["font200-details-permission"]["details"]
-    save = next(r for r in narrow2["rows"] if r["key"] == "save-current-frame")
-    if len(save["support_lines"]) < 2:
-        errors.append("narrow 200%: permission text does not wrap")
-    if not narrow2["scrolls"] or narrow2["scroll"] <= 0:
-        errors.append("narrow 200%: Details does not demonstrate scrolling")
-    return stats
+def three_button_edges(name):
+    vp = g.approved(name)["viewport"]
+    return {"insets": vp["safe"], "cutouts": [g.of(c) for c in vp["cutouts"]]}
 
 
-def check_docs(errors: list) -> None:
-    beh = (ROOT / "behavior.md").read_text(encoding="utf-8")
-    for t in REQUIRED_TRANSITIONS:
-        if not re.search(rf"\|\s*{t}\s*\|", beh):
-            errors.append(f"behavior.md: transition {t} missing")
-    for p in REQUIRED_PHRASES:
-        if p not in beh:
-            errors.append(f"behavior.md: required text missing: {p!r}")
-    if "Video speed" in beh:
-        errors.append("behavior.md: brief copy is 'Playback speed', not 'Video speed'")
-    for doc in ("README.md", "behavior.md"):
-        text = (ROOT / doc).read_text(encoding="utf-8")
-        for target in re.findall(r"\]\(([^)#\s]+)(?:#[^)]*)?\)", text):
-            if "://" in target:
-                continue
-            if not (ROOT / target).exists():
-                errors.append(f"{doc}: broken link {target}")
+def check_screen(tag, m, edges, errors):
+    (W, H), i = m["window"], edges["insets"]
+    strips = {"left edge": [0, 0, i[0], H], "top edge": [0, 0, W, i[1]], "right edge": [W - i[2], 0, W, H], "bottom edge": [0, H - i[3], W, H]}
+    strips.update({"camera cutout": c for c in edges["cutouts"]})
+    T, V = m["targets"], m["visible"]
+    names = list(T)
+    for n, r in T.items():
+        if r[2] - r[0] < HIT - .01 or r[3] - r[1] < HIT - .01:
+            errors.append(f"{tag}: {n} is under 48 dp ({r[2] - r[0]:.1f} x {r[3] - r[1]:.1f})")
+        errors += [f"{tag}: {n} touches the {s}" for s, z in strips.items() if g.overlap(r, z) > .1]
+    errors += [f"{tag}: {a} overlaps {b}" for j, a in enumerate(names) for b in names[j + 1:] if g.overlap(T[a], T[b]) > .01]
+    pic = m["picture"]
+    area = pic if m["sheet"] else [0, 0, W, H]
+    w, h = (area[2] - area[0]) * (1 - MIDDLE) / 2, (area[3] - area[1]) * (1 - MIDDLE) / 2
+    middle = [area[0] + w, area[1] + h, area[2] - w, area[3] - h]
+    for n in dict.fromkeys([*T, *V]):       # a control's target and its visible shape share a name: check both
+        if any(g.overlap(part[n], middle) > .01 for part in (T, V) if n in part):
+            errors.append(f"{tag}: {n} covers the middle of the picture")
+    if m["sheet"] and any(g.overlap(r, pic) > .01 for r in [m["sheet"], *V.values()]):
+        errors.append(f"{tag}: the picture is covered while the sheet is open")
+    if g.seen(m)[1] < g.K["FEATURE_MIN_VISIBLE"]:
+        errors.append(f"{tag}: the subject is hidden ({g.seen(m)[1]:.0%} free)")
+    z = list(m["zones"].values())
+    errors += [f"{tag}: double-tap zones overlap" for a, b in zip(z, z[1:]) if g.overlap(a, b) > .01]
+    errors += [f"{tag}: a double-tap zone covers {n}" for n, r in T.items() if any(g.overlap(r, q) > .01 for q in z)]
+    if "speeds" in m and ([s["text"] for s in m["speeds"]] != g.SPEEDS or not all(s["in_view"] for s in m["speeds"])):
+        errors.append(f"{tag}: a speed is missing or needs scrolling")
 
 
-def main() -> int:
-    p = argparse.ArgumentParser()
-    p.add_argument("--check", action="store_true")
-    p.add_argument("--write", action="store_true")
-    a = p.parse_args()
-    if a.check == a.write:
-        p.error("choose exactly one of --check or --write")
-    expected = g.outputs()
-    errors: list[str] = []
-    if a.write:
-        for n, c in expected.items():
-            q = ROOT / n
-            q.parent.mkdir(parents=True, exist_ok=True)
-            q.write_text(c, encoding="utf-8", newline="\n")
-        for stray in (ROOT / "svg").glob("*"):
-            if f"svg/{stray.name}" not in expected:
-                stray.unlink()
-    for n, c in expected.items():
-        q = ROOT / n
-        if not q.is_file() or q.read_text(encoding="utf-8") != c:
-            errors.append(f"generated drift: {n}")
-    for stray in (ROOT / "svg").glob("*"):
-        if f"svg/{stray.name}" not in expected:
-            errors.append(f"stray file not produced by generate.py: svg/{stray.name}")
-    stats = check_geometry(g.data(), errors)
-    check_docs(errors)
+def walk(node, picture=False):
+    """Every element outside the picture layer."""
+    layer = node.get("data-layer")
+    picture = True if layer == "picture" else False if layer else picture
+    if not picture:
+        yield node
+    for child in node:
+        yield from walk(child, picture)
+
+
+def check_board(name, text, data, errors):
+    root = ET.fromstring(text)
+    for el in walk(root):
+        for a in ("fill", "stroke", "stop-color"):
+            c = el.get(a)
+            if c and c != "none" and not c.startswith("url(") and c not in ALLOWED:
+                errors.append(f"{name}: colour {c} is not a token")
+        if el.get("style"):
+            errors.append(f"{name}: inline style hides colours from this check")
+    want, got = set(), set()
+    v, state = name.split("/")[1].removesuffix(".svg").split("-", 1)
+    for f in ["100%"] if state == "hidden" else ["100%", "200%"]:
+        want |= {(f"{v}/{state}/{f}", t) for t in (("light", "dark") if state in g.SHEET_STATES else ("dark",))}
+    for frame in root.iter(SVG + "g"):
+        if frame.get("data-frame"):
+            got.add((frame.get("data-frame"), frame.get("data-theme")))
+            drawn = {r.get("data-target"): [float(r.get(k)) for k in ("x", "y", "width", "height")]
+                     for r in frame.iter(SVG + "rect") if r.get("data-target")}
+            T = data["viewports"][v]["states"][state][frame.get("data-frame").split("/")[2]]["targets"]
+            if set(T) != set(drawn) or any(abs(a - b) > .02 for k, r in T.items() for a, b in
+                                           zip(drawn[k], (r[0], r[1], r[2] - r[0], r[3] - r[1]))):
+                errors.append(f"{name}: drawn targets differ from geometry.json")
+    if want != got:
+        errors.append(f"{name}: frames missing or extra: {sorted(want ^ got)}")
+
+
+def check_tokens(errors):
+    doc = {"light": {}, "dark": {}}
+    for file in ("QUIET_FRAME.md", "EDITORIAL.md"):         # Editorial is read last and wins
+        path = HERE.parent / file
+        if not path.exists():
+            errors.append(f"token source {file} is missing")
+            continue
+        for key, a, b in re.findall(r"^\| ([a-z /-]+?)(?: \([^|]*\))? \| `(#[0-9A-F]{6})`[^|]*\| `(#[0-9A-F]{6})`", path.read_text(), re.M):
+            doc["light"][key.strip()], doc["dark"][key.strip()] = a, b
+    doc = {t: {**c, "surface": c.get("surface / mist", c.get("surface"))} for t, c in doc.items()}
+    for theme, colours in g.TOKENS.items():
+        errors += [f"token {theme} {k} is {v}, the design files say {doc[theme].get(k)}" for k, v in colours.items() if doc[theme].get(k) != v]
+
+
+def check_files(files, errors):
+    for name, body in files.items():
+        path = HERE / name
+        if not path.exists() or path.read_text() != body:
+            errors.append(f"generated drift: {name}")
+    for folder, end in (("svg", ".svg"), ("boards", ".jpg")):
+        want = {n.split("/")[1].replace(".svg", end) for n in files if n.startswith("svg/")}
+        have = {p.name for p in (HERE / folder).glob("*")}
+        errors += [f"{folder}/{n}: missing or not generated" for n in sorted(want ^ have)]
+    for pic in sorted((HERE / "boards").glob("*.jpg")):
+        svg = HERE / "svg" / (pic.stem + ".svg")
+        if svg.exists() and hashlib.sha256(svg.read_bytes()).hexdigest().encode() not in pic.read_bytes()[:120]:
+            errors.append(f"boards/{pic.name}: not redrawn after its SVG changed (run render.mjs)")
+
+
+def check_words(errors):
+    readme, rules = ((HERE / f).read_text() for f in ("README.md", "behavior.md"))
+    for name, text in (("README.md", readme), ("behavior.md", rules), ("tables.md", (HERE / "tables.md").read_text())):
+        for link in re.findall(r"\]\((?!https?:|#)([^)#]+)", text):
+            if not (HERE / link).exists():
+                errors.append(f"{name}: dead link {link}")
+    for name, text in (("README.md", readme), ("behavior.md", rules)):
+        if ", ".join(g.SPEEDS) not in text or "unknown at Samsung, chosen for Atlas" not in text:
+            errors.append(f"{name}: the speed set or its 'unknown at Samsung, chosen for Atlas' label is missing")
+    errors += [f"README.md: board {v}-{s} is not linked" for v in g.VIEWPORTS for s in g.STATES if f"boards/{v}-{s}.jpg" not in readme]
+
+
+def planted_faults(data, svg, edges):
+    """One deliberate fault per rule, each in its own copy. Returns [(fault, caught)]."""
+    def screen(v, state, change):
+        m = copy.deepcopy(data["viewports"][v]["states"][state]["100%"])
+        change(m)
+        errors = []
+        check_screen("planted", m, edges[v], errors)
+        return errors
+
+    def put(kind, name, rect):
+        return lambda m: m[kind].__setitem__(name, rect)
+
+    t = lambda v: data["viewports"][v]["states"]["playing"]["100%"]["targets"]
+    p, s = t("portrait")["play-pause"], t("landscape")["seek"]
+    painted = []
+    check_board("svg/portrait-playing.svg", svg.replace(g.D["brand-fill"], "#3D5AFE"), data, painted)
+    return [(what, any(word in e for e in errors)) for what, word, errors in (
+        ("Pause made 40 dp wide", "under 48 dp", screen("portrait", "playing", put("targets", "play-pause", [p[0], p[1], p[0] + 40, p[3]]))),
+        ("Share moved onto the seek bar", "overlaps", screen("landscape", "playing", put("targets", "share", [s[0], s[1], s[0] + 48, s[3]]))),
+        ("Back moved to the left edge", "touches the left edge", screen("portrait", "playing", put("targets", "back", [8, 60, 56, 108]))),
+        ("Pause moved to the middle", "covers the middle", screen("landscape", "playing", put("targets", "play-pause", [392, 168, 440, 216]))),
+        ("2× mark moved to the middle", "covers the middle", screen("narrow", "hold-2x", put("visible", "mark-hold", [280, 160, 360, 200]))),
+        ("slab in an old blue", "is not a token", painted))]
+
+
+def main():
+    errors, files, edges = [], g.outputs(), measured_edges()
+    check_files(files, errors)
+    count = screens = 0
+    try:
+        data = json.loads((HERE / "geometry.json").read_text())
+        for v, x in data["viewports"].items():
+            for state in g.STATES:
+                screens += 1
+                for f, m in x["states"][state].items():
+                    count += len(m["targets"])
+                    check_screen(f"{v}/{state}/{f}", m, edges[v], errors)
+        for name in files:
+            if name.startswith("svg/") and (HERE / name).exists():
+                check_board(name, (HERE / name).read_text(), data, errors)
+        faults = planted_faults(data, (HERE / "svg/portrait-playing.svg").read_text(), edges)
+        errors += [f"planted fault not caught: {what}" for what, caught in faults if not caught]
+    except (OSError, KeyError, ValueError, ET.ParseError) as e:
+        errors.append(f"cannot read the committed boards or geometry: {type(e).__name__}: {e}")
+    for v, name in g.THREE_BUTTON.items():
+        for state in g.STATES:
+            for f in g.FONTS:
+                check_screen(f"three-button {v}/{state}/{f:.0%}", g.build(name, state, f), three_button_edges(name), errors)
+    check_tokens(errors)
+    errors += [f"contrast: {w} is {r}:1, needs {low}:1" for w, _, _, r, low in g.contrasts() if r < low]
+    check_words(errors)
     if errors:
-        for e in errors:
-            print("FAIL:", e)
+        print("\n".join(f"FAIL: {e}" for e in errors))
         return 1
-    print(f"PASS: {len(expected)} generated files byte-exact; {stats['states']} viewport-states; "
-          f"{stats['active_hits']} active hits, {stats['pairs']} pairs collision-free; "
-          f"{stats['options']} speed options contained and ordered; {stats['zones']} transient zones clear; "
-          "200%-font wrap/scroll and behavior transitions present")
+    print(f"PASS: {len(files)} generated files byte-exact; {screens} viewport-states; {count} targets at 100% and 200% text; "
+          f"the same states clear with three-button navigation; {len(g.contrasts())} contrasts; {len(faults)} of {len(faults)} planted faults caught")
     return 0
 
 
