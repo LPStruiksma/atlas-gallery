@@ -1,0 +1,2 @@
+# PEOPLE-OPEN-1 (#1805): People after returning to it from Collections while a busy library publishes and scans (PeopleVisualResumeRetentionTest#busyLibraryKeepsPeopleAndPreviews).
+people-busy-return

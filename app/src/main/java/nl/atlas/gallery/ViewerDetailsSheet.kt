@@ -145,9 +145,13 @@ internal fun ViewerDetailsContent(
     fullScreen: Boolean = false,
     /** #1653 rev 2: the date headline opens that day; null keeps it plain text. */
     onOpenDay: ((MediaRecord) -> Unit)? = null,
+    onRename: ((MediaRecord) -> Unit)? = null,
     /** SAME-SPOT (#1774): earlier visits known when Details opened; null shows nothing. */
     sameSpot: nl.atlas.gallery.featureplaces.SameSpotResult? = null,
-    onOpenSameSpotVisit: ((nl.atlas.gallery.featureplaces.SameSpotResult, MediaRecord) -> Unit)? = null
+    onOpenSameSpotVisit: ((nl.atlas.gallery.featureplaces.SameSpotResult, MediaRecord) -> Unit)? = null,
+    /** ORG-2 (#1568): the albums (lists) this item is in; empty hides "In albums". */
+    inAlbums: List<ViewerAlbumLink> = emptyList(),
+    onOpenAlbum: ((ViewerAlbumLink) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val dimensionsReader = LocalViewerDimensionsReader.current
@@ -251,7 +255,9 @@ internal fun ViewerDetailsContent(
                 SameSpotDetailsSection(sameSpot, { visit -> onOpenSameSpotVisit(sameSpot, visit) },
                     enabled = actionsEnabled)
             }
-            ViewerDetailRow("Name", facts.filename, actionsEnabled, ::copyValue)
+            ViewerDetailRow("Name", facts.filename, actionsEnabled, ::copyValue,
+                onOpen = if (actionsEnabled && onRename != null) { { onRename(media) } } else null,
+                openLabel = "Rename file", openTag = "atlas-details-rename-file")
             if (aiEdit?.editedWithAi == true) ViewerAiEditedRow()
             aiEdit?.group?.let { group ->
                 if (group.originalUri == media.uri) {
@@ -305,13 +311,15 @@ internal fun ViewerDetailsContent(
             Spacer(Modifier.height(12.dp))
             ViewerDetailRow("Type", facts.kind, actionsEnabled, ::copyValue)
             // #1653 rev 2: on Android an album is its folder (bucket), so it
-            // opens the same album page as Path. ORG-2 list albums (#1568)
-            // add their own "In albums" rows once they exist.
+            // opens the same album page as Path.
             ViewerDetailRow("Album", facts.album, actionsEnabled, ::copyValue,
                 onOpen = if (actionsEnabled && onOpenFolder != null &&
                     facts.relativeFolder != null && facts.album.isNotBlank()) {
                     { onOpenFolder(media) }
                 } else null, openLabel = "Open album", openTag = "atlas-details-open-album")
+            // ORG-2 (#1568): one row, absent when the item is in no album.
+            if (inAlbums.isNotEmpty()) ViewerInAlbumsRow(inAlbums,
+                onOpen = if (actionsEnabled) onOpenAlbum else null)
             facts.modifiedAtMillis?.let {
                 ViewerDetailRow("Date modified", remember(it) {
                     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
@@ -341,8 +349,11 @@ internal fun ViewerDetailsSurface(
     onOpenFolder: ((MediaRecord) -> Unit)? = null,
     fullScreen: Boolean = false,
     onOpenDay: ((MediaRecord) -> Unit)? = null,
+    onRename: ((MediaRecord) -> Unit)? = null,
     sameSpot: nl.atlas.gallery.featureplaces.SameSpotResult? = null,
-    onOpenSameSpotVisit: ((nl.atlas.gallery.featureplaces.SameSpotResult, MediaRecord) -> Unit)? = null
+    onOpenSameSpotVisit: ((nl.atlas.gallery.featureplaces.SameSpotResult, MediaRecord) -> Unit)? = null,
+    inAlbums: List<ViewerAlbumLink> = emptyList(),
+    onOpenAlbum: ((ViewerAlbumLink) -> Unit)? = null
 ) {
     MaterialTheme(colorScheme = darkGalleryColors, typography = MaterialTheme.typography,
         shapes = MaterialTheme.shapes) {
@@ -353,8 +364,9 @@ internal fun ViewerDetailsSurface(
                     modifier = Modifier.graphicsLayer { alpha = contentAlpha() }
                         .testTag("atlas-details-content"),
                     actionsEnabled = actionsEnabled, onOpenFolder = onOpenFolder,
-                    fullScreen = fullScreen, onOpenDay = onOpenDay,
-                    sameSpot = sameSpot, onOpenSameSpotVisit = onOpenSameSpotVisit)
+                    fullScreen = fullScreen, onOpenDay = onOpenDay, onRename = onRename,
+                    sameSpot = sameSpot, onOpenSameSpotVisit = onOpenSameSpotVisit,
+                    inAlbums = inAlbums, onOpenAlbum = onOpenAlbum)
             }
         }
     }
@@ -422,6 +434,35 @@ private fun ViewerDetailRow(
                     .copyOnLongPress(copy, value, onCopy, onTap = onOpen)
                     .testTag("atlas-details-value-$label"))
             if (onOpen != null) DetailsOpenChevron(openLabel, openTag, onOpen)
+        }
+    }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+/**
+ * ORG-2 (#1568): "In albums", one label over each album's name. Every name is
+ * tappable text in the Details look (ink text and a quiet 48 dp chevron, no
+ * link blue) and opens that album above the viewer.
+ */
+@Composable
+private fun ViewerInAlbumsRow(albums: List<ViewerAlbumLink>, onOpen: ((ViewerAlbumLink) -> Unit)?) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 9.dp).testTag("atlas-details-in-albums")) {
+        Text("In albums", style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(3.dp))
+        albums.forEach { album ->
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.heightIn(min = if (onOpen != null) 48.dp else 0.dp)) {
+                Text(album.title, style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f, fill = false)
+                        .then(if (onOpen != null) Modifier.pointerInput(album) {
+                            detectTapGestures(onTap = { onOpen(album) })
+                        } else Modifier)
+                        .testTag("atlas-details-in-album-name"))
+                if (onOpen != null) DetailsOpenChevron("Open ${album.title}",
+                    "atlas-details-open-in-album") { onOpen(album) }
+            }
         }
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

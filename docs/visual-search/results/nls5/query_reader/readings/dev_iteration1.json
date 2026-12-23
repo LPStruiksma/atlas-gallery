@@ -1,0 +1,257 @@
+{
+ "stage": "dev",
+ "model_file": "qwen3-1.7b-q8_0.gguf",
+ "prompt_sha256": "345dda7ebc84a91bd255938740394870f39860ea4b9a6c048fbbf460a3d50850",
+ "decoding": "temperature 0, seed 0, grammar-constrained JSON (reader.SCHEMA)",
+ "host": "x86_64, 2 threads, llama-cpp-python 0.3.38",
+ "rows": [
+  {
+   "id": "d1",
+   "lang": "en",
+   "text": "Children playing in a park, no dogs",
+   "raw": "{\"scene\": \"children playing in a park\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": \"dogs\", \"negation_span\": \"no dogs\", \"clothing\": [], \"place\": \"park\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "children playing in a park",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": "dogs",
+    "negation_span": "no dogs",
+    "clothing": [],
+    "place": "park",
+    "action": null
+   },
+   "seconds": 20.307,
+   "prompt_tokens": 813,
+   "completion_tokens": 57,
+   "fidelity": {
+    "valid": true,
+    "count": false,
+    "negation_presence": true,
+    "negation_phrase": true,
+    "clothing_exact": true,
+    "clothing_hits": 0,
+    "clothing_pred": 0,
+    "clothing_gold": 0
+   }
+  },
+  {
+   "id": "d1",
+   "lang": "nl",
+   "text": "Kinderen spelen in een park, geen honden",
+   "raw": "{\"scene\": \"children playing in a park\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": \"dogs\", \"negation_span\": \"geen honden\", \"clothing\": [], \"place\": \"park\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "children playing in a park",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": "dogs",
+    "negation_span": "geen honden",
+    "clothing": [],
+    "place": "park",
+    "action": null
+   },
+   "seconds": 8.652,
+   "prompt_tokens": 816,
+   "completion_tokens": 59,
+   "fidelity": {
+    "valid": true,
+    "count": false,
+    "negation_presence": true,
+    "negation_phrase": true,
+    "clothing_exact": true,
+    "clothing_hits": 0,
+    "clothing_pred": 0,
+    "clothing_gold": 0
+   }
+  },
+  {
+   "id": "d2",
+   "lang": "en",
+   "text": "A crowd at a concert",
+   "raw": "{\"scene\": \"a crowd at a concert\", \"count_kind\": \"crowd\", \"count_value\": 0, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"concert\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a crowd at a concert",
+    "count_kind": "crowd",
+    "count_value": 0,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "concert",
+    "action": null
+   },
+   "seconds": 8.059,
+   "prompt_tokens": 810,
+   "completion_tokens": 55,
+   "fidelity": {
+    "valid": true,
+    "count": true,
+    "negation_presence": true,
+    "negation_phrase": null,
+    "clothing_exact": true,
+    "clothing_hits": 0,
+    "clothing_pred": 0,
+    "clothing_gold": 0
+   }
+  },
+  {
+   "id": "d2",
+   "lang": "nl",
+   "text": "Een menigte bij een concert",
+   "raw": "{\"scene\": \"a crowd at a concert\", \"count_kind\": \"crowd\", \"count_value\": 0, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"concert\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a crowd at a concert",
+    "count_kind": "crowd",
+    "count_value": 0,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "concert",
+    "action": null
+   },
+   "seconds": 8.019,
+   "prompt_tokens": 811,
+   "completion_tokens": 55,
+   "fidelity": {
+    "valid": true,
+    "count": true,
+    "negation_presence": true,
+    "negation_phrase": null,
+    "clothing_exact": true,
+    "clothing_hits": 0,
+    "clothing_pred": 0,
+    "clothing_gold": 0
+   }
+  },
+  {
+   "id": "d3",
+   "lang": "en",
+   "text": "A woman in a red jacket riding a bicycle",
+   "raw": "{\"scene\": \"a woman in a red jacket riding a bicycle\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"jacket\"], \"place\": null, \"action\": \"riding a bicycle\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "a woman in a red jacket riding a bicycle",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "jacket"
+    ],
+    "place": null,
+    "action": "riding a bicycle"
+   },
+   "seconds": 9.961,
+   "prompt_tokens": 814,
+   "completion_tokens": 63,
+   "fidelity": {
+    "valid": true,
+    "count": true,
+    "negation_presence": true,
+    "negation_phrase": null,
+    "clothing_exact": true,
+    "clothing_hits": 1,
+    "clothing_pred": 1,
+    "clothing_gold": 1
+   }
+  },
+  {
+   "id": "d3",
+   "lang": "nl",
+   "text": "Een vrouw in een rode jas op een fiets",
+   "raw": "{\"scene\": \"a woman in a red jacket\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"jacket\"], \"place\": \"bike\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a woman in a red jacket",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "jacket"
+    ],
+    "place": "bike",
+    "action": null
+   },
+   "seconds": 9.654,
+   "prompt_tokens": 816,
+   "completion_tokens": 58,
+   "fidelity": {
+    "valid": true,
+    "count": true,
+    "negation_presence": true,
+    "negation_phrase": null,
+    "clothing_exact": true,
+    "clothing_hits": 1,
+    "clothing_pred": 1,
+    "clothing_gold": 1
+   }
+  },
+  {
+   "id": "d4",
+   "lang": "en",
+   "text": "Three people wearing helmets",
+   "raw": "{\"scene\": \"three people wearing helmets\", \"count_kind\": \"exact\", \"count_value\": 3, \"negated\": null, \"negation_span\": null, \"clothing\": [\"helmet\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "three people wearing helmets",
+    "count_kind": "exact",
+    "count_value": 3,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "helmet"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 9.197,
+   "prompt_tokens": 809,
+   "completion_tokens": 55,
+   "fidelity": {
+    "valid": true,
+    "count": true,
+    "negation_presence": true,
+    "negation_phrase": null,
+    "clothing_exact": true,
+    "clothing_hits": 1,
+    "clothing_pred": 1,
+    "clothing_gold": 1
+   }
+  },
+  {
+   "id": "d4",
+   "lang": "nl",
+   "text": "Drie mensen met een helm",
+   "raw": "{\"scene\": \"three people wearing helmets\", \"count_kind\": \"exact\", \"count_value\": 3, \"negated\": null, \"negation_span\": null, \"clothing\": [\"helmet\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "three people wearing helmets",
+    "count_kind": "exact",
+    "count_value": 3,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "helmet"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 9.891,
+   "prompt_tokens": 811,
+   "completion_tokens": 55,
+   "fidelity": {
+    "valid": true,
+    "count": true,
+    "negation_presence": true,
+    "negation_phrase": null,
+    "clothing_exact": true,
+    "clothing_hits": 1,
+    "clothing_pred": 1,
+    "clothing_gold": 1
+   }
+  }
+ ]
+}

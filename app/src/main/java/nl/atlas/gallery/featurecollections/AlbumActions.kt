@@ -30,9 +30,14 @@ class AlbumActions(
         val result = runtime.edit { ledger -> records()?.let { ledger.add(collectionId, it, now()) } }
         if (result == null) { stale(); return@run }
         onDone()
-        show(addedMessage(result.added, entry.title), if (result.newMembers.isEmpty()) null else undo {
-            runtime.edit { it.remove(collectionId, result.newMembers, now()) }
-        })
+        show(addedMessage(result.added, entry.title),
+            if (result.newMembers.isEmpty() && result.clearedExclusions.isEmpty()) null else undo {
+                runtime.edit {
+                    it.remove(collectionId, result.newMembers, now())
+                    // ORG-LIVE: a hand add that cancelled a removal puts the removal back.
+                    it.reexclude(collectionId, result.clearedExclusions)
+                }
+            })
     }
 
     /** B4: makes the album and adds [records] in one step. Undo deletes the new album. */
@@ -50,8 +55,29 @@ class AlbumActions(
         show(text, undo { runtime.edit { it.deleteCollection(collection.id) } })
     }
 
+    /**
+     * ORG-LIVE (#1788): makes a living album from [rule]. Nothing is copied;
+     * the album fills itself from the rule. Undo deletes the new album.
+     */
+    fun createLiving(title: String, rule: LivingRule, onDone: (AtlasCollection) -> Unit = {}) = run("create living") {
+        val collection = runtime.edit { it.createLiving(title, rule, now()) } ?: return@run
+        onDone(collection)
+        show("Made ${collection.title}", undo { runtime.edit { it.deleteCollection(collection.id) } })
+    }
+
+    /** ORG-LIVE: saves edited rules. Hand-added and removed photos stay as they are. Undo restores the old rule. */
+    fun saveRule(entry: AlbumEntry, rule: LivingRule) = run("save rule") {
+        val collectionId = entry.collection.id
+        val previous = runtime.edit { it.setRule(collectionId, rule, now()) } ?: return@run
+        show("Rules saved", undo {
+            val old = LivingRuleCodec.decodeText(previous)
+            runtime.edit { it.setRule(collectionId, old, now()) }
+        })
+    }
+
     /** C3/C8: removes memberships only; the photos stay. Undo puts them back with their times. */
     fun remove(entry: AlbumEntry, uris: Set<String>, onDone: () -> Unit = {}) = run("remove") {
+        if (entry.isLiving) { removeFromLiving(entry, uris, onDone); return@run }
         val collectionId = entry.collection.id
         val refIds = entry.refIdsOf(uris)
         if (refIds.isEmpty()) { onDone(); return@run }
@@ -63,6 +89,22 @@ class AlbumActions(
         onDone()
         show(removedMessage(removed.size, entry.title), undo {
             runtime.edit { it.readd(collectionId, removed, now()) }
+        })
+    }
+
+    /**
+     * ORG-LIVE: Remove from a living album records a removal, so the photo stays
+     * out after every rescan even though it matches; a hand-added photo stops
+     * being one. The photo stays on the phone. Undo puts back exactly that.
+     */
+    private suspend fun removeFromLiving(entry: AlbumEntry, uris: Set<String>, onDone: () -> Unit) {
+        val collectionId = entry.collection.id
+        val records = entry.shown.filter { it.uri in uris }
+        if (records.isEmpty()) { onDone(); return }
+        val result = runtime.edit { it.exclude(collectionId, records, now()) } ?: return
+        onDone()
+        show(removedMessage(records.size, entry.title), undo {
+            runtime.edit { it.undoExclude(collectionId, result, now()) }
         })
     }
 

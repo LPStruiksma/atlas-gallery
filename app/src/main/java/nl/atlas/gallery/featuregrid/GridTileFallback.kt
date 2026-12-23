@@ -8,7 +8,7 @@ import coil3.SingletonImageLoader
 import coil3.memory.MemoryCache
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuremedia.MicroThumbnails
-import nl.atlas.gallery.featuremedia.microThumbnailMemoryKey
+import nl.atlas.gallery.gridTileMicroMemoryKey
 import nl.atlas.gallery.presentationCacheKeyPrefixOrNull
 
 /**
@@ -37,12 +37,17 @@ internal fun gridLevelPreviewPixels(bounds: GridViewportGeometry, preferredPixel
  */
 internal fun cachedGridTileBitmap(
     context: Context, media: MediaRecord, publicationEpoch: Long, candidatePixels: IntArray
+): Bitmap? = cachedGridTileBitmap(context, media.presentationCacheKeyPrefixOrNull(publicationEpoch), candidatePixels)
+
+/** Reuse the already resolved presentation prefix on the tile composition path. */
+internal fun cachedGridTileBitmap(
+    context: Context, cacheKeyPrefix: String?, candidatePixels: IntArray
 ): Bitmap? {
     val cache = SingletonImageLoader.get(context).memoryCache
     if (cache != null && candidatePixels.isNotEmpty()) {
         // One item part for every candidate size (same keys as
         // presentationCacheKeyOrNull, without rebuilding it per size).
-        val prefix = media.presentationCacheKeyPrefixOrNull(publicationEpoch) ?: return null
+        val prefix = cacheKeyPrefix ?: return null
         for (pixels in candidatePixels) {
             if (pixels !in 1..8192) return null
             val bitmap = (cache[MemoryCache.Key(prefix + pixels)]?.image as? BitmapImage)?.bitmap
@@ -50,6 +55,6 @@ internal fun cachedGridTileBitmap(
         }
     }
     if (!MicroThumbnails.active) return null
-    return microThumbnailMemoryKey(media, publicationEpoch)?.let { MicroThumbnails.cached(it) }
+    return gridTileMicroMemoryKey(cacheKeyPrefix)?.let { MicroThumbnails.cached(it) }
         ?.takeIf { !it.isRecycled }
 }
