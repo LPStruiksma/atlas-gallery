@@ -2,6 +2,26 @@ package nl.atlas.gallery.featurepeopleui
 
 import android.util.Log
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import nl.atlas.gallery.featuredesign.AtlasSelectionSphere
+import nl.atlas.gallery.featuredesign.AtlasSpace
+import nl.atlas.gallery.featuredesign.AtlasTaskPage
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -9,7 +29,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.WindowInsets
@@ -34,7 +53,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -69,8 +87,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -564,25 +580,90 @@ private fun UnknownGroupHeader(
         }
     }
     if (showAll) {
-        AlertDialog(
-            onDismissRequest = { showAll = false },
-            title = { Text("All faces in this group") },
-            text = {
-                LazyColumn(Modifier.heightIn(max = 420.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(group.members) { index, face ->
-                        Row(verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Box(Modifier.size(56.dp)) { preview(face) }
-                            Text("Face ${index + 1} of ${group.members.size}")
-                        }
+        UnknownGroupAllFacesPage(group, preview, onBack = { showAll = false })
+    }
+}
+
+/**
+ * ONE-14A (#1898): "See all faces" as an Editorial task page instead of a dialog. The
+ * chosen face is the hero, every member is a tile (held sphere on the one shown), and the
+ * existing "Who is this?" naming step stays the one action. Back and "Who is this?" both
+ * return to this exact group; nothing is named or changed here.
+ */
+@Composable
+private fun UnknownGroupAllFacesPage(
+    group: UnknownFaceCluster,
+    preview: @Composable (NativeFaceObservationId) -> Unit,
+    onBack: () -> Unit
+) {
+    Dialog(onDismissRequest = onBack, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        UnknownGroupFacesPage(group, preview, onBack)
+    }
+}
+
+/** The page itself, separate from its full-screen window so JVM renders can draw it. */
+@Composable
+internal fun UnknownGroupFacesPage(
+    group: UnknownFaceCluster,
+    preview: @Composable (NativeFaceObservationId) -> Unit,
+    onBack: () -> Unit
+) {
+    val c = MaterialTheme.colorScheme
+    var selected by remember(group) { mutableIntStateOf(0) }
+    val index = selected.coerceIn(0, group.members.lastIndex)
+    // At large font sizes the hero gives room to the text; the grid still scrolls.
+    val heroHeight = if (LocalDensity.current.fontScale >= 1.5f) 120.dp else 188.dp
+    AtlasTaskPage(
+        title = "Faces",
+        sub = if (group.members.size == 1) "1 face in this group"
+            else "${group.members.size} faces in this group",
+        onBack = onBack,
+        backTag = "atlas-all-faces-back",
+        modifier = Modifier.testTag("atlas-all-faces-page"),
+        bottomBar = {
+            Button(onClick = onBack, shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(c.primaryContainer, c.onPrimaryContainer),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    .testTag("atlas-all-faces-name")) {
+                Text("Who is this?")
+            }
+        }
+    ) {
+        LazyVerticalGrid(columns = GridCells.Adaptive(72.dp),
+            contentPadding = PaddingValues(horizontal = AtlasSpace.Gutter, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxSize().testTag("atlas-all-faces-grid")) {
+            // The hero and its caption scroll with the grid, so a short (landscape)
+            // viewport always leaves every face reachable.
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column {
+                    Box(Modifier.fillMaxWidth().height(heroHeight)
+                        .clip(RoundedCornerShape(8.dp)).testTag("atlas-all-faces-hero"),
+                        contentAlignment = Alignment.Center) {
+                        preview(group.members[index])
+                    }
+                    Text("Face ${index + 1} of ${group.members.size}", color = c.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 6.dp, bottom = 4.dp))
+                }
+            }
+            gridItemsIndexed(group.members) { i, face ->
+                val on = i == index
+                Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(6.dp))
+                    .then(if (on) Modifier.border(2.dp, c.primaryContainer, RoundedCornerShape(6.dp)) else Modifier)
+                    .clickable(role = Role.Button,
+                        onClickLabel = "Show face ${i + 1} of ${group.members.size}") { selected = i }
+                    .semantics { contentDescription = "Face ${i + 1} of ${group.members.size}" }
+                    .testTag("atlas-all-faces-tile-$i"),
+                    contentAlignment = Alignment.Center) {
+                    preview(face)
+                    if (on) Box(Modifier.align(Alignment.TopStart).padding(4.dp)) {
+                        AtlasSelectionSphere(size = 20.dp)
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showAll = false }) { Text("Done") }
             }
-        )
+        }
     }
 }
 
