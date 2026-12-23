@@ -92,6 +92,8 @@ class AtlasApplication : Application() {
                     // DerivedState" in recordInvalidation).
                     .interceptorCoroutineContext(Dispatchers.Main.immediate)
                     .build()
+                    // #1209: no decoded photo outlives the access it was read under.
+                    .also { loader -> decodedImageFence.emptyOnLoss { loader.memoryCache?.clear() } }
             }
         } finally {
             Trace.endSection()

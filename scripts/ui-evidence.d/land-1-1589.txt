@@ -4,10 +4,9 @@
 land-1-landscape-compact-actions
 land-1-landscape-compact-menu
 land-1-landscape-overflow-only
-land-1-landscape-top-overflow
-land-1-landscape-top-overflow-menu
+land-1-landscape-overflow-only-menu
 land-1-landscape-font200-full
 land-1-landscape-font200-compact
 land-1-landscape-video-compact
-land-1-landscape-video-top-overflow
-land-1-landscape-video-top-menu
+land-1-landscape-video-overflow-only
+land-1-landscape-video-overflow-only-menu
