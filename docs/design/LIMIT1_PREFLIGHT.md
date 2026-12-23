@@ -4,6 +4,8 @@ Status: **Measured on disposable AOSP emulators (API 30, 33, 35); no production 
 
 ## Current-main policy versus Android
 
+> Since #1196 the policy below is history: Trash, Favorite, Copy and Move have no total limit, and one MediaStore request holds at most 2,000 items (`BatchRoundCoordinator.kt`). Share keeps 500 items and 400,000 bytes (`BatchSharePayload.kt`); the share sheet itself is still not measured.
+
 Source: [GalleryBatchSelection.kt](../../app/src/main/java/nl/atlas/gallery/featureorganization/GalleryBatchSelection.kt), [BatchSelectionPolicy.kt](../../app/src/main/java/nl/atlas/gallery/featureorganization/BatchSelectionPolicy.kt), [BatchTransferGate.kt](../../app/src/main/java/nl/atlas/gallery/featureorganization/BatchTransferGate.kt), [MainActivity.kt](../../app/src/main/java/nl/atlas/gallery/MainActivity.kt).
 
 - Current-main selection policy (verified at runtime in `LargeSelectionCapabilityProbeTest.currentSelectionPolicyBoundaries` on API 35, [#1292](https://github.com/LPStruiksma/atlas-gallery/pull/1292#issuecomment-7273324644)): Trash enabled only through `200`; Share and Copy/Move transfer gate allowed through `500`; Favorite/Copy/Move presented enabled throughout.
