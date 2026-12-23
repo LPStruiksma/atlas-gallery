@@ -89,6 +89,7 @@ internal object MicroThumbnails {
      * are deleted (once per transition) and nothing new is kept or shown.
      */
     fun applyGrant(images: Boolean, videos: Boolean, selected: Boolean) {
+        decodedImageFence.observe(nl.atlas.gallery.GalleryMediaGrant(images, videos, selected))
         // Permission rechecks also invalidate process-only Details EXIF cached
         // across media-grant epochs; never display stale metadata after revoke.
         clearViewerMetadataCache()
@@ -104,7 +105,9 @@ internal object MicroThumbnails {
         }
     }
 
-    val active: Boolean get() = ThumbnailPipeline.enabled && allowed && store != null
+    /** #1209: a live read that shows less access counts at once, before the screen's [applyGrant] follows. */
+    val active: Boolean get() = ThumbnailPipeline.enabled && allowed && store != null &&
+        decodedImageFence.lastGrant?.let { microThumbnailsAllowed(it.images, it.videos, it.selected) } != false
 
     /** The decoded micro thumbnail if it is already in memory (main-thread safe). */
     fun cached(memoryKey: String): Bitmap? = memory.get(memoryKey)

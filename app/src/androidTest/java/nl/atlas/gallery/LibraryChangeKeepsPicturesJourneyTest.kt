@@ -88,7 +88,7 @@ class LibraryChangeKeepsPicturesJourneyTest {
         val unchanged = published().filter { before[it.uri] == it }.map { it.uri }.toSet()
         val again = reads.uris.filter { it in decoded && it in unchanged }
         Log.i("ATLAS_KEY1", "event=one_photo_added pictures_in_memory=${decoded.size} read_again=${again.size}")
-        InstrumentationRegistry.getInstrumentation().sendStatus(0, android.os.Bundle().apply {
+        InstrumentationRegistry.getInstrumentation().sendStatus(2, android.os.Bundle().apply {
             putString("atlas_key1", "pictures_in_memory=${decoded.size} read_again=${again.size}")
         })
         assertTrue("the new photo $added was read: ${reads.uris}", reads.uris.any { idOf(it) == added })

@@ -8,9 +8,10 @@ import kotlinx.coroutines.flow.asStateFlow
 /**
  * PERF-KEY-1 (#1209): which pictures decoded earlier may still be shown.
  *
- * Every grid tile, viewer page and micro thumbnail in memory is keyed on
- * [generation]. The number moves only when a photo may have left the app's
- * reach, and then the memory caches are emptied too:
+ * Grid tiles, viewer pages, covers and micro thumbnails of photos with a known
+ * provider revision are keyed on [generation]. The number moves only when a
+ * photo may have left the app's reach, and then the memory caches are emptied
+ * too, whatever key a picture has:
  * - a live read of the grant shows less access than the read before it;
  * - all access is lost;
  * - a catalogue is published while Android shares hand-picked photos. The user
@@ -25,13 +26,17 @@ import kotlinx.coroutines.flow.asStateFlow
  *
  * Emptying the caches is not enough by itself: a decode that started under the
  * old access can finish later and store its picture. It does so under the old
- * number, which nothing asks for again.
+ * number, which nothing asks for again. (Pictures under Coil's own key, of a
+ * photo without a known revision, a story or a just edited photo, lack that
+ * second lock, as before: the next catalogue no longer lists a lost photo.)
  */
 internal class DecodedImageFence {
     private val _generation = MutableStateFlow(0L)
     val generation: StateFlow<Long> = _generation.asStateFlow()
 
-    @Volatile private var lastGrant: GalleryMediaGrant? = null
+    /** The newest live read of the grant; null before the first one. */
+    @Volatile var lastGrant: GalleryMediaGrant? = null
+        private set
     private val caches = CopyOnWriteArrayList<() -> Unit>()
 
     /** Registers a memory cache of decoded photos; [clear] may run on any thread. */

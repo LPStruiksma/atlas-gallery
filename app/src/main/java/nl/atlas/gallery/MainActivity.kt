@@ -381,7 +381,7 @@ internal fun visualSearchSource(host: PeopleDiscoveryHost, faceEpoch: String): V
 
 /**
  * Scope version that travels with every grid, filmstrip, viewer and People
- * preview, and goes into the key of every decoded picture. It is the grant
+ * preview, and goes into the key of their decoded pictures. It is the grant
  * generation of [DecodedImageFence] (#1209), not the catalogue's own epoch: a
  * new photo must not throw away the pictures already decoded.
  */

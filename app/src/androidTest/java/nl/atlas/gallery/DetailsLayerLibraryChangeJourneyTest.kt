@@ -178,7 +178,14 @@ class DetailsLayerLibraryChangeJourneyTest {
         }.mapNotNull { it.presentationCacheKeyPrefixOrNull(scope) }
         fun kept() = coil3.SingletonImageLoader.get(target).memoryCache!!.keys
             .filter { key -> pictures.any { key.key.startsWith(it) } }
-        assertTrue("decoded pictures are in memory", kept().isNotEmpty())
+        // A decode still running would store its picture, out of reach, after the caches were emptied.
+        var seen = emptySet<Any>()
+        var since = android.os.SystemClock.uptimeMillis()
+        compose.awaitThat("the pictures of these pages are decoded", 30_000L) {
+            val now = kept().toSet<Any>()
+            if (now != seen) { seen = now; since = android.os.SystemClock.uptimeMillis() }
+            now.isNotEmpty() && android.os.SystemClock.uptimeMillis() - since > 1_500L
+        }
 
         withDeniedPermissions(denied) {
             leaveAndReturn()
