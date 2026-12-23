@@ -456,7 +456,8 @@ fun AtlasRatioGallery(
             val completePlan = ready.mediaCount == items.size
             // Observe only the active rows while pinching. The host checks the
             // request's permission epoch before entering the square timeline.
-            fun requestCompact(destination: GalleryZoomStop, focusX: Float, focusY: Float) {
+            fun requestCompact(destination: GalleryZoomStop, focusX: Float, focusY: Float,
+                fromPinch: Boolean = false) {
                 val visible = state.layoutInfo.visibleItemsInfo.map {
                     RatioVisibleRow(it.index, it.offset)
                 }
@@ -464,7 +465,7 @@ fun AtlasRatioGallery(
                     ready, visible, focusX, focusY + state.layoutInfo.viewportStartOffset
                 ) { index -> items.getOrNull(index)?.uri }
                 compactCurrent?.invoke(GalleryZoomRequest(
-                    anchor, focusY, publicationEpoch, destination = destination
+                    anchor, focusY, publicationEpoch, destination = destination, fromPinch = fromPinch
                 ))
             }
             fun springBack() {
@@ -579,7 +580,7 @@ fun AtlasRatioGallery(
                 }
                 compactCurrent?.invoke(GalleryZoomRequest(
                     GridFocalAnchor(c.anchorKey, c.anchorIndex, c.fractionX, c.fractionY), focusY,
-                    publicationEpoch, destination = stop, landed = ghost != null))
+                    publicationEpoch, destination = stop, landed = ghost != null, fromPinch = true))
             }
             fun finishDayCross(c: DayCrossPinch, target: Int) {
                 val stop = GalleryZoomStop.entries[target]
@@ -690,7 +691,7 @@ fun AtlasRatioGallery(
                         val drawn = if (c != null) dayAnchorNow(c, dayCrossPos.floatValue).height
                             else options.targetRowHeightPx.toFloat()
                         ZoomEntryHandoff.offer(false, publicationEpoch, drawn, focus)
-                        requestCompact(next, focus.x, focus.y)
+                        requestCompact(next, focus.x, focus.y, fromPinch = true)
                         pinchJob[0]?.cancel()
                         dayCross = null
                     }
@@ -712,7 +713,7 @@ fun AtlasRatioGallery(
                         // The square grid starts drawn at the size left here.
                         ZoomEntryHandoff.offer(false, publicationEpoch,
                             options.targetRowHeightPx * pinchZoom, focus)
-                        requestCompact(next, focus.x, focus.y)
+                        requestCompact(next, focus.x, focus.y, fromPinch = true)
                     }
                     // Back to rest if the host keeps original rows on screen.
                     springBack()

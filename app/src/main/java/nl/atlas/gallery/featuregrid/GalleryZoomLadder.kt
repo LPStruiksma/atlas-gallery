@@ -44,7 +44,12 @@ data class GalleryZoomRequest(
     /** Which discrete stop the gesture actually selected. */
     val destination: GalleryZoomStop? = null,
     /** #1912: the new screen opens on the scroll the pinch ended at (LadderHandoff); no other seek may follow. */
-    val landed: Boolean = false
+    val landed: Boolean = false,
+    /**
+     * #1912: one step of the ladder, whether or not the next stop was planned in time to land on.
+     * It keeps the selection; any other layout switch ends it.
+     */
+    val fromPinch: Boolean = landed
 )
 
 /**

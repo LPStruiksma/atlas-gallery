@@ -407,7 +407,7 @@ fun AtlasTimelineGallery(
      * index from header-inclusive LazyGrid positions.
      */
     fun requestOriginal(focusX: Float, focusY: Float, candidate: TimelinePlan?,
-        destination: GalleryZoomStop = GalleryZoomStop.ORIGINAL) {
+        destination: GalleryZoomStop = GalleryZoomStop.ORIGINAL, fromPinch: Boolean = false) {
         val info = gridState.layoutInfo
         val matching = candidate?.takeIf {
             it.source === items && it.publication == sourceKey &&
@@ -427,7 +427,7 @@ fun AtlasTimelineGallery(
         }.orEmpty()
         originalCurrent?.invoke(GalleryZoomRequest(
             focalGridAnchor(cells, focusX, focusY), focusY, catalogueEpoch,
-            destination = destination
+            destination = destination, fromPinch = fromPinch
         ))
     }
 
@@ -953,7 +953,7 @@ fun AtlasTimelineGallery(
                     }
                     originalCurrent?.invoke(GalleryZoomRequest(
                         GridFocalAnchor(c.anchorKey, c.anchorIndex, c.fractionX, c.fractionY), focusY,
-                        catalogueEpoch, destination = stop, landed = ghost != null))
+                        catalogueEpoch, destination = stop, landed = ghost != null, fromPinch = true))
                 }
                 fun finishCross(c: CrossPinch, target: Int) {
                     val focusY = c.commitFocusY ?: c.focus.y
@@ -1094,7 +1094,7 @@ fun AtlasTimelineGallery(
                                 crossShift.value = Offset.Zero
                                 // The existing ratio destination owns its own lazy state
                                 // and metadata. No 150k source rescan on the UI thread.
-                                requestOriginal(focusPoint.x, focusPoint.y, ready, next)
+                                requestOriginal(focusPoint.x, focusPoint.y, ready, next, fromPinch = true)
                             } else {
                                 val target = checkNotNull(next.squareDensityOrNull())
                                 // No photo to anchor on (empty grid): just change level.

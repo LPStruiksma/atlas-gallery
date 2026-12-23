@@ -7088,7 +7088,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             pendingRatioReturn = null
                                             // A pinch keeps the selection at every stop (#1912);
                                             // any other layout switch ends it.
-                                            if (!request.landed) {
+                                            if (!request.fromPinch) {
                                                 batchSelection = null
                                                 pendingSelectionRestore = null
                                             }
@@ -7198,7 +7198,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             dayStop != null && dayStop.isDayStop() &&
                                             request.isCurrentFor(publishedGallery.epoch,
                                                 visible.size) { visible.getOrNull(it)?.uri }) {
-                                            if (!request.landed) {
+                                            if (!request.fromPinch) {
                                                 batchSelection = null
                                                 pendingSelectionRestore = null
                                             }

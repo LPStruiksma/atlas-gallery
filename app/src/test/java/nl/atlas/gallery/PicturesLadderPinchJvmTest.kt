@@ -4,10 +4,12 @@ import android.content.Context
 import android.provider.Settings
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -140,6 +142,33 @@ class PicturesLadderPinchJvmTest {
         assertTrue(stop("Medium rows, real shape"))
         assertEquals("every photo is back in its place", before, tile(photo))
         assertEquals("MEDIUM", prefs.getString("photos.zoom.v1", null))
+    }
+
+    /** Pinched on before the next stop is planned: it opens a little later, with the same photos selected. */
+    @Test fun aPinchBeforeTheNextStopIsPlannedKeepsTheSelectionAnimated() {
+        waitFor("the day rows") { stop("Medium rows, real shape") }
+        for ((inwards, tag, stop) in listOf(Triple(true, SQUARES, "7 columns"),
+            Triple(false, ROWS, "Medium rows, real shape"))) {
+            val photo = tileNear(Offset(screen().width * .4f, screen().height * .6f))
+            if (inwards) {
+                val select = compose.onNodeWithTag("${PREFIX[ROWS]}$photo-photo", useUnmergedTree = true)
+                    .fetchSemanticsNode().config[SemanticsActions.OnLongClick].action!!
+                compose.runOnUiThread { select() }
+                frames(2)
+            }
+            assertTrue("one photo selected", exists(hasTestTag("atlas-selection-count") and hasText("1 selected")))
+            assertTrue("the next stop is not planned yet", !planned())
+            val at = tile(photo).center
+            val from = if (inwards) 560f else 380f
+            fingers(at, from, down = true)
+            for (step in 1..9) { fingers(at, from * STOP.pow(if (inwards) -step / 10f else step / 10f)); frames(1) }
+            assertTrue("still not planned when the fingers leave", !planned())
+            lift()
+            // Do not wait for its neighbours: the next pinch comes just as early.
+            waitFor(stop) { stop(stop) && exists(hasTestTag(tag)) }
+            assertTrue("still selected at $stop",
+                exists(hasTestTag("atlas-selection-count") and hasText("1 selected")))
+        }
     }
 
     /** A photo comes in while the fingers are on the screen (#1836). */
