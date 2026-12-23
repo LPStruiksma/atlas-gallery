@@ -292,6 +292,7 @@ fun AtlasSearch(
         noMatchText = barNoMatchText,
         history = history,
         historyScope = historyScope,
+        onSubmitted = onSubmitted,
         tools = {
             textTool?.invoke()
             faceTool?.invoke()
