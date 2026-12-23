@@ -2,6 +2,8 @@ package nl.atlas.gallery.featuresearch
 
 import android.util.Log
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featureface.durableFaceKeyOrNull
+import nl.atlas.gallery.featureface.toFaceVisibleMedia
 
 /**
  * FIND-2 (#181): the items of one screen by address, each with its place in the
@@ -15,6 +17,24 @@ internal fun screenPlaces(items: List<MediaRecord>, checkpoint: () -> Unit = {})
         places.putIfAbsent(item.uri, index)
     }
     return places
+}
+
+/** The key [this] photo or video has in Atlas's own indexes, whether or not it is in one; null without a stable identity. */
+internal fun MediaRecord.indexKeyOrNull(): String? =
+    try { toFaceVisibleMedia(editorRevision = 0L).durableFaceKeyOrNull()?.canonicalMediaKey }
+    catch (_: IllegalArgumentException) { null }
+    catch (_: IllegalStateException) { null }
+
+/** The keys of the items of one screen, to leave out everything else before it costs anything. Worker thread. */
+internal fun screenKeys(
+    items: List<MediaRecord>, checkpoint: () -> Unit = {}, keyOf: (MediaRecord) -> String?
+): Set<String> {
+    val keys = HashSet<String>(items.size * 2)
+    items.forEachIndexed { index, item ->
+        if ((index and 511) == 0) checkpoint()
+        keyOf(item)?.let(keys::add)
+    }
+    return keys
 }
 
 /** A picture that could not be opened, with the words of what stopped it. */

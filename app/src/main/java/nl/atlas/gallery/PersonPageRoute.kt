@@ -830,7 +830,7 @@ internal fun NativePersonAlbumRoute(
                 kept = search,
                 inside = {
                     searchInsidePerson(request.target, facts?.name ?: request.name.takeIf { request.person != null },
-                        searchText, searchFacets, personSort, sortSeed, orderedMedia, sorted,
+                        searchText, searchFacets, personSort, sortSeed, orderedMedia,
                         scenes = merged?.let { it.items.drop(it.words.size) }.orEmpty())
                 },
                 scopeChip = rememberOverviewScopeChip(pageName, media?.items?.firstOrNull()),

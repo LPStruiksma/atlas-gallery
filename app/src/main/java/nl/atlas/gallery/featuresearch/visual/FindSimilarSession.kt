@@ -10,9 +10,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
-import nl.atlas.gallery.featureface.durableFaceKeyOrNull
-import nl.atlas.gallery.featureface.toFaceVisibleMedia
 import nl.atlas.gallery.featuresearch.SearchFailure
+import nl.atlas.gallery.featuresearch.indexKeyOrNull
+import nl.atlas.gallery.featuresearch.screenKeys
 import nl.atlas.gallery.featuresearch.screenPlaces
 import nl.atlas.gallery.featurevisual.search.OnlyTheseMedia
 import nl.atlas.gallery.featurevisual.search.VisualHit
@@ -56,10 +56,7 @@ interface FindSimilarPort {
     fun media(scope: String, record: MediaRecord): VisualMedia?
 
     /** [record]'s key in the index, whether or not it is indexed; null without a stable identity. */
-    fun mediaKey(record: MediaRecord): String? =
-        try { record.toFaceVisibleMedia(editorRevision = 0L).durableFaceKeyOrNull()?.canonicalMediaKey }
-        catch (_: IllegalArgumentException) { null }
-        catch (_: IllegalStateException) { null }
+    fun mediaKey(record: MediaRecord): String? = record.indexKeyOrNull()
 
     /** The current-grant URI of [media] (key and revision; frame ignored), or null. */
     fun authorizedUri(scope: String, media: VisualMedia): String?
@@ -121,6 +118,9 @@ sealed interface FindSimilarState {
     ) : FindSimilarState {
         /** The viewer's list: exactly the shown tiles, in shown order. */
         val records: List<MediaRecord> = hits.map { it.record }
+
+        /** The same hits in the order of the screen they were looked for in (#181). */
+        val inPlaceOrder: List<SimilarHit> = if (hits.all { it.at < 0 }) hits else hits.sortedBy { it.at }
 
         /** Where each video hit starts playing: its best matching moment. */
         val startPositions: Map<String, Long> =
@@ -278,14 +278,7 @@ class FindSimilarSession(
         val own = port.media(scope, reference.record)
         val referenceMedia = own?.copy(frameMs = reference.frameMs)
         val worker = currentCoroutineContext()
-        val keys = inside?.let { items ->
-            HashSet<String>(items.size * 2).also { keys ->
-                items.forEachIndexed { index, item ->
-                    if ((index and 511) == 0) worker.ensureActive()
-                    port.mediaKey(item)?.let(keys::add)
-                }
-            }
-        }
+        val keys = inside?.let { screenKeys(it, { worker.ensureActive() }, port::mediaKey) }
         var attempts = 0
         while (true) {
             val index = port.source(scope) ?: return if (port.scopeCurrent(scope)) indexOff() else changed()

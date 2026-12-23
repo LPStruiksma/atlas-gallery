@@ -8,6 +8,7 @@ import nl.atlas.gallery.featurealbums.AlbumBucketKey
 import nl.atlas.gallery.featurealbums.AlbumMediaFilter
 import nl.atlas.gallery.featurealbums.AlbumSummary
 import nl.atlas.gallery.featurecollections.AlbumEntry
+import nl.atlas.gallery.featurecollections.CollectionsSnapshot
 import nl.atlas.gallery.featurecollections.MediaKey
 import nl.atlas.gallery.featurepeopleui.PersonPageTarget
 import nl.atlas.gallery.featurepeopleui.buildPeoplePhotoIndex
@@ -27,16 +28,21 @@ import nl.atlas.gallery.featuresearch.scopedNameMatches
 
 private const val PICTURES_ORDER = "Pictures order"
 
-private fun narrowedBy(words: String, facets: LocalSearchFacets): String? =
-    describedSearch(words).takeIf { words.isNotBlank() || facets.hasScopedChips() }
+private fun narrowedBy(words: String, chips: Boolean, filter: AlbumMediaFilter = AlbumMediaFilter.ALL): String? =
+    listOfNotNull(describedSearch(words).takeIf { words.isNotBlank() || chips }, when (filter) {
+        AlbumMediaFilter.ALL -> null
+        AlbumMediaFilter.PHOTOS -> "only photos"
+        AlbumMediaFilter.VIDEOS -> "only videos"
+    }).joinToString(" and ").ifEmpty { null }
 
 /** Pictures, an album or folder, or an imported person: the grid MainActivity itself draws. */
 internal fun searchInsideGrid(
-    title: String, album: Boolean, person: Boolean, route: String, search: ScopedSearchState
+    title: String, album: Boolean, person: Boolean, route: String, search: ScopedSearchState,
+    filter: AlbumMediaFilter = AlbumMediaFilter.ALL
 ): SearchInside = SearchInside(SearchInsidePlace(
     name = if (person) photosOf(title) else title,
     orderName = when { person -> "Page order"; album -> "Album order"; else -> PICTURES_ORDER },
-    narrowed = narrowedBy(search.query, search.facets)), route = route)
+    narrowed = narrowedBy(search.query, search.facets.hasScopedChips(), filter)), route = route)
 
 /** "Ada's photos"; the page of a group without a name says "these photos". */
 private fun photosOf(name: String?): String = if (name.isNullOrBlank()) "these photos" else "$name’s photos"
@@ -48,13 +54,14 @@ private fun photosOf(name: String?): String = if (name.isNullOrBlank()) "these p
  */
 internal fun searchInsidePerson(
     target: PersonPageTarget, name: String?, words: String, facets: LocalSearchFacets,
-    sort: MediaSort, seed: Long, shown: List<MediaRecord>?, library: List<MediaRecord>,
+    sort: MediaSort, seed: Long, shown: List<MediaRecord>?,
     scenes: List<MediaRecord> = emptyList()
 ): SearchInside = SearchInside(
-    SearchInsidePlace(photosOf(name), "Page order", narrowedBy(words, facets)),
-    shown = shown?.let { it to library },
+    SearchInsidePlace(photosOf(name), "Page order", narrowedBy(words, facets.hasScopedChips())),
+    atFirst = shown,
     again = { from ->
-        val found = from.host.readWhenPeopleFollows(keepWaiting = from.grant != null) {
+        val library = from.library
+        val found = if (library == null) null else from.host.readWhenPeopleFollows(keepWaiting = from.grant != null) {
             when (target) {
                 is PersonPageTarget.Named -> from.host.personAlbumUris(from.grant, target.person)
                 is PersonPageTarget.Unnamed -> from.host.publishedAvatarEpoch(from.grant)
@@ -64,9 +71,9 @@ internal fun searchInsidePerson(
                     ?.let { faces -> from.host.personPageFaces(from.grant, faces)?.keys }
             }
         }
-        if (found == null) null else withContext(Dispatchers.Default) {
+        if (library == null || found == null) null else withContext(Dispatchers.Default) {
             val worker = currentCoroutineContext()
-            val theirs = selectPersonPageMedia(from.library, found) { worker.ensureActive() }
+            val theirs = selectPersonPageMedia(library, found) { worker.ensureActive() }
             withScenes(personPageOrder(scopedMediaMatches(theirs, theirs, from.people, words, facets = facets,
                 cancellationCheckpoint = { worker.ensureActive() }), sort, seed) { worker.ensureActive() }, theirs, scenes)
         }
@@ -84,23 +91,25 @@ internal fun withScenes(page: List<MediaRecord>, theirs: List<MediaRecord>, scen
 /**
  * The People list: the photos of everybody whose row it shows, in Pictures' order.
  * Its chips narrow those photos as they narrow the rows. A group nobody has named
- * yet is not somebody in the list, so its photos are not either.
+ * yet is not somebody in the list, so its photos are not either, and neither are
+ * those in an album hidden from Pictures: the list does not count them.
  */
 internal fun searchInsidePeople(words: String, facets: LocalSearchFacets): SearchInside = SearchInside(
-    SearchInsidePlace("these people", PICTURES_ORDER, narrowedBy(words, facets)),
+    SearchInsidePlace("these people", PICTURES_ORDER, narrowedBy(words, facets.hasScopedChips())),
     again = { from ->
         val listed = { name: String -> words.isBlank() || name.isNotBlank() && scopedNameMatches(name, words) }
         // Names that cannot be read yet are not "nobody": the page waits for them.
-        val photos = if (from.named.roster == NamedRoster.PENDING) null else {
+        val pictures = from.pictures
+        val photos = if (pictures == null || from.named.roster == NamedRoster.PENDING) null else {
             val byPerson = HashMap<String, Set<String>>()
             for (person in from.named.named) if (listed(person.name))
                 from.named.awaitPhotoUris(person.key)?.let { byPerson[person.key] = it }
             byPerson
         }
-        if (photos == null) null else withContext(Dispatchers.Default) {
+        if (pictures == null || photos == null) null else withContext(Dispatchers.Default) {
             val worker = currentCoroutineContext()
             // The whole roster is needed to judge a photo path; the names only choose among it.
-            buildPeoplePhotoIndex(from.library, from.people, photos) { worker.ensureActive() }
+            buildPeoplePhotoIndex(pictures, from.people, photos) { worker.ensureActive() }
                 .photosOf(facets, from.people.filter { listed(it.name) }.mapTo(HashSet()) { it.id }, photos.keys) {
                     worker.ensureActive()
                 }
@@ -113,16 +122,26 @@ internal fun searchInsideAlbums(
 ): SearchInside {
     val shown = folders.mapTo(HashSet()) { AlbumBucketKey(it.volumeName, it.relativePath) }
     return SearchInside(
-        SearchInsidePlace("these albums", PICTURES_ORDER, describedSearch(words).takeIf { words.isNotBlank() }),
+        SearchInsidePlace("these albums", PICTURES_ORDER, narrowedBy(words, chips = false, filter)),
         again = { from ->
-            withContext(Dispatchers.Default) {
+            val library = from.library
+            val lists = from.listAlbums
+            if (library == null || lists == null) null else withContext(Dispatchers.Default) {
                 val worker = currentCoroutineContext()
-                albumsUnion(from.library, shown, from.listAlbums.filter {
+                albumsUnion(library, shown, lists.filter {
                     words.isBlank() || scopedNameMatches(it.title, words)
                 }, filter) { worker.ensureActive() }
             }
         })
 }
+
+/**
+ * The Atlas albums on screen, or null while the last reading of them is of an older
+ * library than [published]. Without a reading there are no Atlas albums to wait for.
+ */
+internal fun albumsOf(
+    snapshot: CollectionsSnapshot?, published: Any?, albums: List<AlbumEntry>
+): List<AlbumEntry>? = albums.takeIf { snapshot == null || snapshot.takeIfFor(published) != null }
 
 /**
  * What is in [folders] (exact volume and path, never a title) and in [albums], from

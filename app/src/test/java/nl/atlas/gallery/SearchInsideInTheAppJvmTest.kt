@@ -18,6 +18,8 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.printToString
 import androidx.lifecycle.Lifecycle
+import nl.atlas.gallery.featurealbums.AlbumBucketKey
+import nl.atlas.gallery.featurealbums.HiddenAlbums
 import nl.atlas.gallery.testkit.FakeMediaLibrary
 import nl.atlas.gallery.testkit.FakePeople
 import nl.atlas.gallery.testkit.FakePicture
@@ -175,6 +177,125 @@ class SearchInsideInTheAppJvmTest {
         }
     }
 
+    /** The People list counts no photos of an album hidden from Pictures, so a search inside it finds none. */
+    @Test fun thePeopleListLeavesOutHiddenAlbumsAsItsOwnSearchDoes() {
+        HiddenAlbums.write(HiddenAlbums.preferences(compose.activity),
+            setOf(AlbumBucketKey("external_primary", "Pictures/$HILLS/")))
+        compose.activityRule.scenario.recreate()
+        waitFor("Pictures without Hills") { tiles().size == 3 }
+        waitFor("People follows the library") { people.ready }
+        people.name("Ada", setOf(0, 1, 3))
+        open("people", hasTestTag("atlas-people-home"))
+        waitFor("Ada") { exists(hasTestTag("atlas-native-person-album")) }
+        compose.onNodeWithTag("atlas-search-expand").performClick()
+        startWithFaces()
+        waitFor("her photos outside Hills") { exists(hasText("These people, 2 photos")) }
+        findAda()
+        waitFor("not the one in Hills") { found() == setOf(0, 1) }
+    }
+
+    @Test fun aPhotoTakenOutOfAPersonLeavesTheSearchInTheirPhotos() {
+        nameAda()
+        openAda()
+        compose.onNodeWithTag("atlas-search-expand").performClick()
+        startWithFaces()
+        waitFor("her photos") { exists(hasText("Ada’s photos, 3 photos")) }
+        findAda()
+        waitFor("her three photos") { found() == setOf(0, 1, 3) }
+        val read = compose.onNodeWithTag("atlas-search-inside-result-0").fetchSemanticsNode()
+            .config[SemanticsProperties.ContentDescription]
+        assertEquals("a screen reader says the file name once: $read", 1, read.size)
+
+        people.takeOut(1)
+        waitFor("the results are dropped") { exists(hasTestTag("atlas-search-inside-changed")) }
+        assertEquals(emptySet<Int>(), found())
+        assertTrue("with what changed", exists(hasText("1 removed since the search")))
+        compose.onNodeWithTag("atlas-search-inside-act-refresh").performClick()
+        waitFor("only what is still hers") { found() == setOf(0, 3) }
+        back()
+        waitFor("nor is it offered to choose from") { exists(hasText("Ada’s photos, 2 photos")) }
+    }
+
+    /** Her page keeps its photos while People still follows a new one. That is not her new list. */
+    @Test fun aPhotoOfAPersonThatPeopleHadNotReadYetJoinsTheChoice() {
+        nameAda()
+        openAda()
+        val before = people.epoch
+        people.hold()
+        library.add(picture(9, HARBOUR))
+        waitFor("People begins on the new photo") { people.reached }
+        compose.onNodeWithTag("atlas-search-expand").performClick()
+        waitFor("the entries") { exists(hasTestTag("atlas-bottom-search-faces")) }
+        compose.onNodeWithTag("atlas-bottom-search-faces").performClick()
+        waitFor("the search in her photos") { searching() }
+        frames(20)
+        people.follow()
+        waitFor("People follows") { people.epoch != before && people.ready }
+        people.scan(setOf(0))
+        waitFor("and the new one") { exists(hasText("Ada’s photos, 4 photos")) }
+        findAda()
+        waitFor("which is found too") { found() == setOf(0, 1, 3, 9) }
+    }
+
+    @Test fun tryAgainInTheChoiceAsksPeopleAgain() {
+        nameAda()
+        openHarbour()
+        compose.onNodeWithTag("atlas-search-expand").performClick()
+        waitFor("the entries") { exists(hasTestTag("atlas-bottom-search-faces")) }
+        people.answers = false
+        compose.onNodeWithTag("atlas-bottom-search-faces").performClick()
+        val again = hasTestTag("atlas-search-inside-act-again")
+        waitFor("People does not answer") { exists(again) }
+        compose.onNode(again).performClick()
+        frames(20)
+        assertTrue("still no answer, and still the search", exists(again))
+        people.answers = true
+        compose.onNode(again).performClick()
+        waitFor("the choice") { exists(hasTestTag(FIND)) && exists(hasText("$HARBOUR, 3 photos")) }
+    }
+
+    /**
+     * The library is sorted again after a rotation. Five photos are sorted before a frame can show
+     * it, so that this is "not read yet" and not "no photos" is shown in [SearchInsideTest].
+     */
+    @Test fun aRotationOfTheAlbumsListKeepsItsPhotosAndTheWayBack() {
+        nameAda()
+        open("albums", hasTestTag("atlas-album-card"))
+        compose.onNodeWithTag("atlas-search-expand").performClick()
+        startWithFaces()
+        waitFor("the albums' photos") { exists(hasText("These albums, 5 photos")) }
+        compose.activityRule.scenario.recreate()
+        waitFor("the same photos") { exists(hasText("These albums, 5 photos")) }
+        findAda()
+        waitFor("her three photos") { found() == setOf(0, 1, 3) }
+        back()
+        waitFor("the choice") { exists(hasTestTag(FIND)) }
+        back()
+        waitFor("the Albums list") { !searching() && exists(hasTestTag("atlas-album-card")) }
+    }
+
+    @Test fun hidingAPhotoOpenedFromTheResultsLeavesOneAlbumBehind() {
+        nameAda()
+        openHarbour()
+        compose.onNodeWithTag("atlas-search-expand").performClick()
+        startWithFaces()
+        findAda()
+        waitFor("Ada's photos in Harbour") { found() == setOf(0, 1) }
+        compose.onNodeWithTag("atlas-search-inside-result-0").performClick()
+        waitFor("the photo") { exists(hasTestTag("atlas-viewer-more")) }
+        compose.onNodeWithTag("atlas-viewer-more").performClick()
+        waitFor("its menu") { exists(hasTestTag("atlas-viewer-hide")) }
+        compose.onNodeWithTag("atlas-viewer-hide").performClick()
+        waitFor("it is hidden") { exists(hasTestTag("atlas-hidden-result-undo")) }
+        if (exists(hasTestTag("atlas-viewer"))) back()
+        waitFor("the album without it") { !searching() && !exists(hasTestTag("atlas-viewer")) && tiles().size == 2 }
+        // Its search field may still be open: that is a step of its own.
+        if (exists(hasTestTag(FIELD)) || exists(hasTestTag(BAR))) back()
+        frames(5)
+        back()
+        waitFor("one Back further is the Albums list") { exists(hasTestTag("atlas-album-card")) && tiles().isEmpty() }
+    }
+
     @Test fun aNewPhotoDropsTheResultsAndRefreshSearchesTheNewLibrary() {
         nameAda()
         openHarbour()
@@ -188,8 +309,9 @@ class SearchInsideInTheAppJvmTest {
         assertEquals(emptySet<Int>(), found())
         assertTrue("with the reason", exists(hasTestTag("atlas-search-inside-reason")))
         waitFor("People follows the new photo") { people.epoch != before && people.ready }
+        people.scan(setOf(0))
         compose.onNodeWithTag("atlas-search-inside-act-refresh").performClick()
-        waitFor("the same question, answered again") { found() == setOf(0, 1) }
+        waitFor("the same question, with the new photo of her") { found() == setOf(0, 1, 9) }
     }
 
     @Test fun aRotationKeepsTheResultsAndTheWayBack() {
@@ -252,6 +374,8 @@ class SearchInsideInTheAppJvmTest {
     }
 
     private fun findAda() {
+        // After a rotation the names come a moment after the photos.
+        waitFor("Ada among the people") { exists(hasTestTag(ADA)) }
         compose.onNodeWithTag(ADA).performClick()
         compose.waitForIdle()
         compose.onNodeWithTag(FIND).performClick()
@@ -263,6 +387,16 @@ class SearchInsideInTheAppJvmTest {
         waitFor("the folder's card") { exists(folder) }
         compose.onNode(folder).performClick()
         waitFor("the folder") { tiles().size == 3 }
+    }
+
+    private fun openAda() {
+        open("people", hasTestTag("atlas-people-home"))
+        waitFor("Ada") { exists(hasTestTag("atlas-native-person-album")) }
+        compose.onNodeWithTag("atlas-native-person-album").performClick()
+        // Its header is replaced when the photos arrive, and a field opened just before goes with it.
+        waitFor("her page") {
+            exists(hasTestTag("atlas-search-expand")) && exists(hasTestTag("atlas-person-page")) && tiles().size == 3
+        }
     }
 
     private fun nameAda() {

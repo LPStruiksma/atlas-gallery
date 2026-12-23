@@ -1,6 +1,7 @@
 package nl.atlas.gallery
 
 import android.content.ActivityNotFoundException
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -8,7 +9,6 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -16,10 +16,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featureface.NativeFaceObservationId
@@ -70,29 +73,53 @@ internal fun SearchInsideHost(
     val pictureState by sessions.similar.state.collectAsState()
     val state: Any = if (forFace) faceState else pictureState
     val idle = state === FaceSearchState.Idle || state === FindSimilarState.Idle
-    val photos by rememberSearchInsidePhotos(inside, from, route, routePhotos)
+    val now = rememberSearchInsidePhotos(inside, from, route, routePhotos)
+    val photos = now.photos
     val scope = rememberCoroutineScope()
     val portrait: @Composable (NativeFaceObservationId?) -> Unit = { PersonFaceImage(from.host, faceEpoch, it) }
-    fun forget() { if (forFace) sessions.face.clear() else sessions.similar.clear() }
+    fun forget() {
+        inside.changed = null
+        if (forFace) sessions.face.clear() else sessions.similar.clear()
+    }
     fun choose() {
         forget()
         onResults(false)
     }
 
     // The one place a search starts: a question without an answer, and the photos to ask it of.
+    // Never those of the library before this one: it waits for the new ones.
     val here = photos as? SearchInsidePhotos.Here
-    LaunchedEffect(results, idle, here, inside.question) {
-        if (!results || !idle || here == null || here.items.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(results, idle, here, now.current, inside.question, inside.changed) {
+        if (!results || !idle || inside.changed != null) return@LaunchedEffect
+        if (here == null || !now.current || here.items.isEmpty()) return@LaunchedEffect
         val question = inside.question
         val source = question?.source
-        val gone = source != null && withContext(Dispatchers.Default) { from.library.none { it.hasSameUri(source) } }
+        val gone = source != null &&
+            withContext(Dispatchers.Default) { from.library.orEmpty().none { it.hasSameUri(source) } }
         if (question == null || gone) {
             inside.dropPhoto()
             onResults(false)
             return@LaunchedEffect
         }
+        inside.asked = here
         // Outlives a rotation; a newer search or a closed page wins over it.
         vm.viewModelScope.launch { sessions.ask(question, here.items) }
+    }
+    // A photo taken out of a person, a hidden person or a changed Atlas album leaves the library as
+    // it is, so only the screen's own photos tell that these results are not of this screen any more.
+    LaunchedEffect(state, here, now.current) {
+        // Nothing left to compare: the library of before the change is let go.
+        if (state === FaceSearchState.Revoked || state === FindSimilarState.Revoked) inside.asked = null
+        val asked = inside.asked
+        if (!state.isOfItsPhotos() || here == null || !now.current || asked == null || asked === here)
+            return@LaunchedEffect
+        val why = withContext(Dispatchers.Default) { changedSince(asked.items, here.items) }
+        if (inside.asked !== asked) return@LaunchedEffect
+        inside.asked = here
+        if (why == null) return@LaunchedEffect
+        Log.i("ATLAS_SEARCH", "results inside a screen dropped: $why")
+        forget()
+        inside.changed = why
     }
 
     if (results) {
@@ -105,7 +132,7 @@ internal fun SearchInsideHost(
         val similar = state as? FindSimilarState.Results
         SearchInsideResults(
             forFace, inside.place, inside.question, shown,
-            answer = screenAnswer(photos, inside.place).takeIf { idle }
+            answer = inside.changed?.let(::changed) ?: screenAnswer(photos, inside.place).takeIf { idle }
                 ?: if (forFace) faceAnswer(faceState, sessions.face.failure, inside.place)
                 else pictureAnswer(pictureState, sessions.similar.failure, inside.place),
             grid = grid,
@@ -148,7 +175,8 @@ internal fun SearchInsideHost(
     }
 
     PageBack { onClose() }
-    val epoch by produceState<String?>(null, sessions, portVersion) {
+    var epochAsked by remember { mutableIntStateOf(0) }
+    val epoch by produceState<String?>(null, sessions, portVersion, epochAsked) {
         value = withContext(Dispatchers.IO) { sessions.facePort.liveEpoch() } ?: NO_EPOCH
     }
     val grid = remember(inside) { LazyGridState(inside.chooserAt.first, inside.chooserAt.second) }
@@ -158,19 +186,26 @@ internal fun SearchInsideHost(
             .takeIf { forFace && epoch == NO_EPOCH }
     if (answer != null || here == null) {
         SearchInsideResults(forFace, inside.place, null, null, answer, grid, null, emptyList(), {}, {}, {},
-            onAct = { act -> if (act == SearchInsideAct.PEOPLE) onPeople() else onClose() },
+            onAct = { act ->
+                when (act) {
+                    SearchInsideAct.PEOPLE -> onPeople()
+                    SearchInsideAct.AGAIN -> epochAsked++
+                    else -> onClose()
+                }
+            },
             onBack = onClose, portrait = portrait)
         return
     }
     // The picked photo as the library has it now: gone, changed (its faces are read again) or the same.
-    LaunchedEffect(here) {
+    LaunchedEffect(here, from.library?.let(::CatalogSourceKey)) {
+        val library = from.library ?: return@LaunchedEffect
         val photo = inside.photo?.takeUnless { it.fromPhonePicker } ?: return@LaunchedEffect
-        val now = withContext(Dispatchers.Default) { from.library.firstOrNull { it.hasSameUri(photo) } }
+        val live = withContext(Dispatchers.Default) { library.firstOrNull { it.hasSameUri(photo) } }
         when {
-            now == null -> inside.dropPhoto()
-            now.modifiedAtSeconds != photo.modifiedAtSeconds || now.generationModified != photo.generationModified ->
-                inside.pick(now)
-            else -> inside.photo = now
+            live == null -> inside.dropPhoto()
+            live.modifiedAtSeconds != photo.modifiedAtSeconds || live.generationModified != photo.generationModified ->
+                inside.pick(live)
+            else -> inside.photo = live
         }
     }
     val reader = rememberFacesOn(inside.photo.takeIf { forFace }, sessions.facePort, epoch.takeIf { it != NO_EPOCH })
@@ -256,37 +291,76 @@ internal fun searchInsideNotes(state: Any): List<String> = when (state) {
         },
         "Showing the best ${state.hits.size} matches.".takeIf { state.semantic.truncated })
     is FaceSearchState.Results -> listOfNotNull(
-        "Your library has more matches than one search can rank. The weakest are left out.".takeIf { state.truncated })
+        "Showing the best ${state.hits.size} matches.".takeIf { state.truncated })
     else -> emptyList()
 }
 
-/** The photos of the screen as the app has them now; read again after every change of the library. */
+/** Running or answered: these states say something about the photos the search was asked of. */
+private fun Any.isOfItsPhotos(): Boolean = when (this) {
+    FaceSearchState.Searching, is FaceSearchState.Results, is FaceSearchState.Empty,
+    FindSimilarState.Searching, is FindSimilarState.Results -> true
+    else -> false
+}
+
+/** What came and went between two readings of a screen's photos, or null when it holds the same ones. Worker thread. */
+internal fun changedSince(before: List<MediaRecord>, now: List<MediaRecord>): String? {
+    val gone = before.mapTo(HashSet(before.size * 2)) { it.uri }
+    val added = now.count { !gone.remove(it.uri) }
+    return listOfNotNull("$added added".takeIf { added > 0 }, "${gone.size} removed".takeIf { gone.isNotEmpty() })
+        .joinToString(" and ").ifEmpty { null }?.let { "$it since the search" }
+}
+
+/** The photos of a screen as the page shows them; [current] once they are of the library the app has now. */
+internal class SearchInsideNow(val photos: SearchInsidePhotos, val current: Boolean)
+
+/** Everything one reading of a screen's photos depends on. By identity: these lists can hold 150,000 records each. */
+private class SearchInsideLook(
+    val from: SearchInsideSources, val route: String, val routePhotos: List<MediaRecord>?
+) {
+    override fun equals(other: Any?): Boolean = other is SearchInsideLook && from.sameAs(other.from) &&
+        route == other.route && routePhotos === other.routePhotos
+    override fun hashCode(): Int = System.identityHashCode(from.library)
+}
+
+/**
+ * The photos of the screen as the app has them now, read again after every change of the
+ * library, of who is on which photo and of the albums. The last ones stay until then.
+ */
 @Composable
 internal fun rememberSearchInsidePhotos(
     inside: SearchInside, from: SearchInsideSources, route: String, routePhotos: List<MediaRecord>?
-): State<SearchInsidePhotos> {
-    // By identity: these lists can hold 150,000 records each.
-    val now = remember { arrayOf(from) }
-    if (!now[0].sameAs(from)) now[0] = from
-    return produceState<SearchInsidePhotos>(SearchInsidePhotos.Reading, inside, now[0], route,
-        routePhotos?.let(::CatalogSourceKey)) {
-        val known = inside.known?.takeIf { it.second === from.library }?.first
-        val items = when {
-            inside.again == null -> if (inside.route == route) routePhotos else {
-                value = SearchInsidePhotos.Gone
-                return@produceState
-            }
-            known != null -> known
-            else -> {
-                // Never the photos of the library before this one.
-                value = SearchInsidePhotos.Reading
-                inside.again.invoke(from)?.also { inside.known = it to from.library }
-            }
+): SearchInsideNow {
+    val latest by rememberUpdatedState(SearchInsideLook(from, route, routePhotos))
+    var read by remember(inside) {
+        mutableStateOf<Pair<SearchInsidePhotos, SearchInsideLook?>>((inside.known ?: SearchInsidePhotos.Reading) to null)
+    }
+    // Only another library ends a reading that is under way: its answer would be of no use. A change
+    // of People or an album waits for it, so a scan that changes them all the time cannot starve it.
+    LaunchedEffect(inside, from.library?.let(::CatalogSourceKey), from.grant, route) {
+        inside.atFirst?.let {
+            inside.atFirst = null
+            read = inside.know(it) to null
         }
-        value = if (items == null) SearchInsidePhotos.Reading else withContext(Dispatchers.Default) {
-            SearchInsidePhotos.Here(items, items.filter { !it.isVideo })
+        while (true) {
+            val look = latest
+            val again = inside.again
+            if (again == null && inside.route != route) read = SearchInsidePhotos.Gone to look
+            else (if (again == null) look.routePhotos else again(look.from))?.let { read = inside.know(it) to look }
+            snapshotFlow { latest }.first { it != look }
         }
     }
+    val current = from.library != null && read.second?.from?.sameLibrary(from) == true
+    // An older answer without photos is not a reason to say there are none.
+    val photos = read.first.takeIf { current || it !is SearchInsidePhotos.Here || it.items.isNotEmpty() }
+    return SearchInsideNow(photos ?: SearchInsidePhotos.Reading, current)
+}
+
+/** [items] as this search knows them: the same object as before while they are the same photos. */
+private suspend fun SearchInside.know(items: List<MediaRecord>): SearchInsidePhotos.Here {
+    val before = known
+    return withContext(Dispatchers.Default) {
+        before?.takeIf { it.items == items } ?: SearchInsidePhotos.Here(items, items.filter { !it.isVideo })
+    }.also { known = it }
 }
 
 /** The faces on the picked photo, read by People's own detector. */

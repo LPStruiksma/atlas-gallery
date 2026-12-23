@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -95,7 +96,7 @@ internal class SearchInsideAnswer(
 private fun finding() =
     SearchInsideAnswer("finding", "Finding matches", acts = listOf(SearchInsideAct.CANCEL), busy = true)
 
-private fun changed(why: String?) = SearchInsideAnswer("changed", "Photos changed", why,
+internal fun changed(why: String?) = SearchInsideAnswer("changed", "Photos changed", why,
     listOf(SearchInsideAct.REFRESH), showsQuestion = false)
 
 private fun noMatches(place: SearchInsidePlace, another: SearchInsideAct) = SearchInsideAnswer("no-matches",
@@ -354,7 +355,8 @@ private fun Tile(
                 (if (moment == null) "photo" else "video at $moment") + ", ${tile.record.name}"
         }
         .testTag("atlas-search-inside-result-$index")) {
-        preview(tile.record, Modifier.fillMaxSize(), 256)
+        // The tile says it all in one go; the picture would read its file name out once more.
+        preview(tile.record, Modifier.fillMaxSize().clearAndSetSemantics {}, 256)
         if (moment != null) Badge("▶ $moment", Modifier.align(Alignment.BottomEnd))
         if (unsure && !tile.sure) Badge("Possible", Modifier.align(Alignment.TopStart))
     }

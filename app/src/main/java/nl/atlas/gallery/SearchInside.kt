@@ -30,19 +30,30 @@ internal data class SearchInsidePlace(
     val phrase: String get() = if (narrowed == null) name else "$name with $narrowed"
 }
 
-/** What the app has now, for working out again which photos a screen holds. */
+/**
+ * What the app has now, for working out again which photos a screen holds. A list
+ * that is still being read is null, so it is never taken for an empty one.
+ */
 internal class SearchInsideSources(
-    val library: List<MediaRecord>,
+    /** Every photo and video the app may show, in Pictures' order. */
+    val library: List<MediaRecord>?,
+    /** The same without the albums hidden from Pictures: what Pictures and the People list show. */
+    val pictures: List<MediaRecord>?,
     val people: List<PersonEntry>,
     val named: ScopedNamedPeople,
+    /** People's own version of who is on which photo. The names alone stay the same when a photo leaves a person. */
+    val roster: String?,
     /** The gallery publication People is asked under; null without a readable library. */
     val grant: String?,
     val host: PeopleDiscoveryHost,
-    val listAlbums: List<AlbumEntry>
+    val listAlbums: List<AlbumEntry>?
 ) {
     /** By identity: the library alone can hold 150,000 records. */
-    fun sameAs(other: SearchInsideSources): Boolean = library === other.library && people === other.people &&
-        named === other.named && grant == other.grant && listAlbums === other.listAlbums
+    fun sameAs(other: SearchInsideSources): Boolean = sameLibrary(other) && pictures === other.pictures &&
+        people === other.people && named === other.named && roster == other.roster && listAlbums === other.listAlbums
+
+    /** False once photos worked out from [other] can be of another library than this one. */
+    fun sameLibrary(other: SearchInsideSources): Boolean = library === other.library && grant == other.grant
 }
 
 /** The order the results are shown in; both hold exactly the same items. */
@@ -100,14 +111,18 @@ internal val MediaRecord.fromPhonePicker: Boolean get() = id == PHONE_PICTURE
 class SearchInside internal constructor(
     internal val place: SearchInsidePlace,
     internal val route: String? = null,
-    /** The screen's photos when it was left, and the library they were read from. */
-    shown: Pair<List<MediaRecord>, List<MediaRecord>>? = null,
+    /** What the screen itself showed when it was left: only something to look at until [again] has answered. */
+    internal var atFirst: List<MediaRecord>? = null,
     internal val again: (suspend (SearchInsideSources) -> List<MediaRecord>?)? = null
 ) {
     init { require((route == null) != (again == null)) { "A search inside a screen needs one way to its photos" } }
 
-    /** The photos last worked out by [again], with the library they are from. */
-    internal var known: Pair<List<MediaRecord>, List<MediaRecord>>? = shown
+    /** The screen's photos as last read. The same object as long as they are the same photos. */
+    internal var known: SearchInsidePhotos.Here? = null
+    /** The photos the open results were looked for in. */
+    internal var asked: SearchInsidePhotos.Here? = null
+    /** What changed in the screen's photos after the search, once its results are dropped for it. */
+    internal var changed: String? by mutableStateOf(null)
 
     /** The photo the search starts from: one of the screen's, or for a picture also one from the phone. */
     internal var photo: MediaRecord? by mutableStateOf(null)
@@ -143,6 +158,7 @@ class SearchInside internal constructor(
     /** A new question starts at its best matches, at the top. */
     internal fun ask(question: SearchInsideQuestion) {
         this.question = question
+        changed = null
         order = SearchInsideOrder.BEST
         resultsAt = 0 to 0
     }
@@ -156,13 +172,13 @@ class SearchInside internal constructor(
     internal fun shown(state: Any?): SearchInsideShown? {
         val order = order
         arranged?.let { if (it.of === state && it.order == order) return it }
-        // Each hit carries its place in the screen's own order from the search itself.
+        // The search itself has put its hits in both orders, on its own thread.
         val tiles = when (state) {
             is FaceSearchState.Results ->
-                (if (order == SearchInsideOrder.BEST) state.hits else state.hits.sortedBy { it.at })
+                (if (order == SearchInsideOrder.BEST) state.hits else state.inPlaceOrder)
                     .map { SearchInsideTile(it.record, it.tier == FaceMatchTier.SAME_PERSON, it.frameMs) }
             is FindSimilarState.Results ->
-                (if (order == SearchInsideOrder.BEST) state.hits else state.hits.sortedBy { it.at })
+                (if (order == SearchInsideOrder.BEST) state.hits else state.inPlaceOrder)
                     .map { SearchInsideTile(it.record, it.hit.band == VisualMatchBand.STRONG, it.frameMs) }
             else -> return null
         }

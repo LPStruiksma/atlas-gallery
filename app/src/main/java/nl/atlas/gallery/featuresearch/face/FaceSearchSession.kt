@@ -21,6 +21,8 @@ import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.featurepersistence.IndexedMedia
 import nl.atlas.gallery.featuresearch.SearchFailure
+import nl.atlas.gallery.featuresearch.indexKeyOrNull
+import nl.atlas.gallery.featuresearch.screenKeys
 import nl.atlas.gallery.featuresearch.screenPlaces
 
 /**
@@ -41,6 +43,9 @@ interface FaceSearchPort {
 
     /** [media]'s URI under the current grant at that exact revision, else null. */
     fun authorizedUri(epoch: String, media: IndexedMedia): String?
+
+    /** [record]'s key in the index, whether or not it is indexed; null without a stable identity. */
+    fun mediaKey(record: MediaRecord): String? = record.indexKeyOrNull()
 
     /** The reviewed name of [person] in [epoch]'s snapshot, or null. */
     fun personName(epoch: String, person: PersonKey): String?
@@ -109,6 +114,8 @@ sealed interface FaceSearchState {
     ) : FaceSearchState {
         /** The viewer's list: exactly the ranked results, in result order. */
         val records: List<MediaRecord> = hits.map { it.record }
+        /** The same hits in the order of the screen they were looked for in (#181). */
+        val inPlaceOrder: List<FaceSearchHit> = if (hits.all { it.at < 0 }) hits else hits.sortedBy { it.at }
         val sure: List<FaceSearchHit> get() = hits.filter { it.tier == FaceMatchTier.SAME_PERSON }
         val possible: List<FaceSearchHit> get() = hits.filter { it.tier == FaceMatchTier.PROBABLE }
         /** Face boxes per result URI, for the viewer's highlight. */
@@ -161,8 +168,8 @@ class FaceSearchSession(
     /**
      * Searches the whole library, or only [inside]: the photos and videos of one
      * screen, in that screen's order (#181). The engine and its ranking are the
-     * same; hits outside [inside] are left out, and no limit cuts the ranking
-     * before that, so a screen's own matches are never lost to better ones elsewhere.
+     * same; hits outside [inside] are left out before anything is cut, so a screen's
+     * own matches are never lost to better ones elsewhere. Then [mediaLimit] counts them.
      */
     suspend fun search(
         reference: FaceReference, inside: List<MediaRecord>? = null, mediaLimit: Int = MEDIA_LIMIT
@@ -240,6 +247,7 @@ class FaceSearchSession(
             return FaceSearchState.NotIndexed.also { why.because("People has not found a face yet") }
         val worker = currentCoroutineContext()
         val places = inside?.let { screenPlaces(it) { worker.ensureActive() } }
+        val keys = inside?.let { screenKeys(it, { worker.ensureActive() }, port::mediaKey) }
         // The whole library's grid shows photos only: videos get no share, so a library full of
         // matching video moments can never crowd photos out of the limit. Inside a screen
         // nothing is cut before the screen's own items are picked out.
@@ -269,9 +277,17 @@ class FaceSearchSession(
         if (!port.scopeCurrent(epoch)) return changedMeanwhile(why)
         // Only media that still resolve through the live grant at their exact
         // indexed revision; an edited, deleted or unpermitted photo is left out.
+        // Asking the grant is the slow part, so only what can be shown is asked about: inside a
+        // screen its own items, best first, up to the limit.
         val uris = LinkedHashMap<String, String>()
+        var cut = result.truncated
         for (hit in result.hits) {
             if (hit.tier == FaceMatchTier.LOOKALIKE_EXCLUDED) continue
+            if (keys != null && hit.media.key !in keys) continue
+            if (keys != null && uris.size >= mediaLimit) {
+                cut = true
+                break
+            }
             val uri = port.authorizedUri(epoch, hit.media) ?: continue
             if (places != null && uri !in places) continue
             uris[hit.media.key] = uri
@@ -292,18 +308,21 @@ class FaceSearchSession(
         if (!port.scopeCurrent(epoch)) return changedMeanwhile(why)
         if (hits.isEmpty()) return FaceSearchState.Empty(epoch)
         return FaceSearchState.Results(epoch, hits,
-            result.resolvedPerson.takeIf { name != null }, name, result.truncated)
+            result.resolvedPerson.takeIf { name != null }, name, cut)
     }
 
     private fun changedMeanwhile(why: SearchFailure): FaceSearchState =
         FaceSearchState.Revoked.also { why.because("The library or photo access changed during the search") }
 
-    /** Up to the engine's own number of faces confirmed as [reference], its cover first. */
+    /**
+     * Up to the engine's own number of faces confirmed as [reference], its cover first. A cover
+     * that has been given to somebody else since it was drawn is not theirs, and brings nobody.
+     */
     private fun seedFaces(corpus: FaceSearchCorpus, reference: FaceReference.Person): Set<NativeFaceObservationId> {
         val seeds = LinkedHashSet<NativeFaceObservationId>()
-        reference.cover?.takeIf { it.localHex in corpus.rowByFace }?.let(seeds::add)
-        corpus.confirmedFaces[reference.person].orEmpty().map { corpus.faceIds[it] }.sorted()
-            .forEach { if (seeds.size < FaceQuery.MAX_QUERY_FACES) seeds += NativeFaceObservationId(it) }
+        val theirs = corpus.confirmedFaces[reference.person].orEmpty().map { corpus.faceIds[it] }.sorted()
+        reference.cover?.takeIf { it.localHex in theirs }?.let(seeds::add)
+        theirs.forEach { if (seeds.size < FaceQuery.MAX_QUERY_FACES) seeds += NativeFaceObservationId(it) }
         return seeds
     }
 

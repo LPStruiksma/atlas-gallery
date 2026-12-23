@@ -6,6 +6,8 @@ import nl.atlas.gallery.featurealbums.AlbumSummary
 import nl.atlas.gallery.featurecollections.AlbumEntry
 import nl.atlas.gallery.featurecollections.AtlasCollection
 import nl.atlas.gallery.featurecollections.CollectionKind
+import nl.atlas.gallery.featurecollections.CollectionsSnapshot
+import nl.atlas.gallery.featurecollections.LedgerCounts
 import nl.atlas.gallery.featureface.search.FaceMatchTier
 import nl.atlas.gallery.featurepeopleui.PersonPageTarget
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
@@ -28,7 +30,6 @@ import nl.atlas.gallery.featurevisual.search.VisualQueryStatus
 import nl.atlas.gallery.featurevisual.store.VisualMedia
 import nl.atlas.gallery.testkit.FakePeople
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -56,10 +57,12 @@ internal class SearchInsideTest {
     private val adas = setOf(harbour[0].uri, hills[1].uri)
 
     private fun sources(
-        photos: List<MediaRecord> = library,
+        photos: List<MediaRecord>? = library,
+        /** What Pictures shows of them. */
+        pictures: List<MediaRecord>? = photos,
         named: ScopedNamedPeople = ScopedNamedPeople(listOf(SearchPerson("ada", "Ada")), { adas }),
-        albums: List<AlbumEntry> = emptyList()
-    ) = SearchInsideSources(photos, listOf(mila), named, "1", people.host, albums)
+        albums: List<AlbumEntry>? = emptyList()
+    ) = SearchInsideSources(photos, pictures, listOf(mila), named, "epoch|1", "1", people.host, albums)
 
     private fun SearchInside.photos(from: SearchInsideSources = sources()): List<Long>? =
         runBlocking { checkNotNull(again)(from) }?.map { it.id }
@@ -90,12 +93,34 @@ internal class SearchInsideTest {
         val inHarbour = LocalSearchFacets(albumLocations = setOf(SearchAlbumLocation("external", HARBOUR)))
         assertEquals("a chip narrows the photos too", listOf(1L), searchInsidePeople("ada", inHarbour).photos())
         assertEquals("nobody", emptyList<Long>(), searchInsidePeople("zzz", LocalSearchFacets()).photos())
+        assertEquals("not the ones in an album hidden from Pictures, as in the list itself", listOf(1L, 3L),
+            searchInsidePeople("", LocalSearchFacets()).photos(sources(pictures = harbour)))
     }
 
     /** #1920: every library change takes the names away for a moment. That is no answer yet. */
     @Test fun namesThatCannotBeReadYetAreNotNobody() {
         val pending = sources(named = ScopedNamedPeople(emptyList(), { null }, roster = NamedRoster.PENDING))
         assertNull(searchInsidePeople("", LocalSearchFacets()).photos(pending))
+    }
+
+    /** After a rotation or a library change the app sorts first. That is no answer either. */
+    @Test fun aLibraryOrAlbumThatIsStillBeingReadIsNotAnEmptyOne() {
+        val albums = searchInsideAlbums(listOf(folder(HILLS, "Hills")), "", AlbumMediaFilter.ALL)
+        assertNull("the library is being sorted", albums.photos(sources(photos = null)))
+        assertNull("its Atlas albums are of the library before", albums.photos(sources(albums = null)))
+        assertNull(searchInsidePeople("", LocalSearchFacets()).photos(sources(pictures = null)))
+        val hers = searchInsidePerson(PersonPageTarget.Named(PersonKey("ada")), "Ada", "", LocalSearchFacets(),
+            MediaSort.default, 0L, harbour)
+        assertNull("her page", hers.photos(sources(photos = null)))
+        assertEquals("a library without photos is an answer", emptyList<Long>(), albums.photos(sources(emptyList())))
+
+        val published = Any()
+        val lists = listOf(album("Boats", harbour[2]))
+        fun read(of: Any) = CollectionsSnapshot(of, 1L, emptyList(), emptyMap(),
+            LedgerCounts(0, 0, 0, 0), 1L, 6)
+        assertSame(lists, albumsOf(read(published), published, lists))
+        assertNull(albumsOf(read(Any()), published, lists))
+        assertSame("nobody ever made an album", lists, albumsOf(null, published, lists))
     }
 
     @Test fun thePlaceSaysWhatNarrowsIt() {
@@ -107,8 +132,12 @@ internal class SearchInsideTest {
         assertEquals("Album order", album.place.orderName)
         assertEquals("Mila’s photos", searchInsideGrid("Mila", false, true, "route", ScopedSearchState()).place.phrase)
         val nameless = searchInsidePerson(PersonPageTarget.Named(PersonKey("x")), null, "", LocalSearchFacets(),
-            MediaSort.default, 0L, null, library)
+            MediaSort.default, 0L, null)
         assertEquals("these photos", nameless.place.phrase)
+        assertEquals("the page's own Photos or Videos filter too", "Harbour with “beach” and only videos",
+            searchInsideGrid("Harbour", true, false, "route", search, AlbumMediaFilter.VIDEOS).place.phrase)
+        assertEquals("these albums with only photos",
+            searchInsideAlbums(emptyList(), "", AlbumMediaFilter.PHOTOS).place.phrase)
     }
 
     /** #2098: a person's page can also show scenes. They stay in the place after a change of the library. */
@@ -220,8 +249,16 @@ internal class SearchInsideTest {
         assertEquals(listOf("3 copies of this picture are left out.", "Showing the best 1 matches."),
             searchInsideNotes(similar(3, true)))
         val a = results()
-        assertNotSame(a, a.copy(truncated = true))
-        assertEquals(1, searchInsideNotes(a.copy(truncated = true)).size)
+        assertEquals(emptyList<String>(), searchInsideNotes(a))
+        assertEquals(listOf("Showing the best 3 matches."), searchInsideNotes(a.copy(truncated = true)))
+    }
+
+    /** The reason under "Photos changed" when the library itself is the same. */
+    @Test fun whatChangedInAScreensPhotosIsCounted() {
+        assertNull("the same photos, also in another order", changedSince(harbour, harbour.reversed()))
+        assertEquals("1 removed since the search", changedSince(harbour, harbour.drop(1)))
+        assertEquals("2 added since the search", changedSince(harbour, harbour + hills))
+        assertEquals("2 added and 3 removed since the search", changedSince(harbour, hills))
     }
 
     @Test fun aPictureFromThePhoneIsNeverOneOfAScreensPhotos() {

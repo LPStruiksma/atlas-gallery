@@ -84,7 +84,11 @@ class FaceSearchSessionTest {
             onCorpus()
             return corpus.takeIf { scopeCurrent(epoch) }
         }
+        /** How often the grant was asked about a photo. */
+        var asked = 0
+        override fun mediaKey(record: MediaRecord): String? = key(record.id.toInt())
         override fun authorizedUri(epoch: String, media: IndexedMedia): String? {
+            asked++
             if (!scopeCurrent(epoch)) return null
             val n = media.revision.removePrefix("rev").toInt()
             return if (n in unauthorized || media != media(n)) null else uri(n)
@@ -349,6 +353,31 @@ class FaceSearchSessionTest {
         val state = session(port).searchInside(listOf(gallery.getValue(uri(6))), limit = 3) as FaceSearchState.Results
         assertEquals(listOf(uri(6)), state.records.map { it.uri })
         assertFalse(state.truncated)
+        assertEquals("the grant is not asked about the better matches elsewhere", 1, port.asked)
+    }
+
+    /** Then the limit counts the screen's own matches, and the page says that there were more. */
+    @Test fun theLimitCountsTheScreensOwnMatches() {
+        val port = FakePort(corpus((1..6).map { Row(it, it, at(query, 0.9f - it * 0.01f)) }))
+        val screen = listOf(6, 5, 4, 2).map { gallery.getValue(uri(it)) }
+        val state = session(port).searchInside(screen, limit = 3) as FaceSearchState.Results
+        assertEquals("the best three of the four", listOf(uri(2), uri(4), uri(5)), state.records.map { it.uri })
+        assertTrue(state.truncated)
+        assertEquals("the same three in the screen's order", listOf(uri(5), uri(4), uri(2)),
+            state.inPlaceOrder.map { it.record.uri })
+        val all = session(port).searchInside(screen, limit = 4) as FaceSearchState.Results
+        assertFalse("nothing is left out", all.truncated)
+    }
+
+    /** The cover People drew for her may have been given to somebody else since. */
+    @Test fun aCoverConfirmedAsSomebodyElseBringsNoneOfTheirPhotos() {
+        val adas = random()
+        val bos = random()
+        val bo = PersonKey("native-bo")
+        val port = FakePort(corpus(listOf(Row(1, 1, adas), Row(2, 2, at(adas, 0.9f)), Row(3, 3, bos),
+            Row(4, 4, at(bos, 0.9f))), ClusterReviewFacts(confirmed = mapOf(id(1) to ada, id(3) to bo))))
+        val state = session(port).searchInside(gallery.values.toList(), FaceReference.Person(ada, cover = id(3)))
+        assertEquals(setOf(uri(1), uri(2)), (state as FaceSearchState.Results).records.mapTo(HashSet()) { it.uri })
     }
 
     @Test fun aPersonIsSearchedForByTheirConfirmedFaces() {
