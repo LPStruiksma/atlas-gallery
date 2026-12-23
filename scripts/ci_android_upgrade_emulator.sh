@@ -1456,6 +1456,7 @@ run_perf_a1_cached_frame() (
   # because then the witness itself is suspect. Five exact-match samples stay
   # required.
   local unreported_frames=0 max_unreported_frames=2 reseed=0
+  local cold_by_commit=0 warm_by_commit=0
   while (( ${#times[@]} < 5 )); do
     i=$(( ${#times[@]} + 1 ))
     if (( i > 1 )) || [[ "$reseed" == "1" ]]; then
@@ -1544,7 +1545,13 @@ run_perf_a1_cached_frame() (
       echo "::error::PERF-A1A cached draw belonged to a different process"; exit 1;
     }
     times+=("$ms")
-    echo "ATLAS_PERF_A1 sample mode=cold index=$i pid=$pid ms=$ms n=1 frame=completed cached=1 emulator=$model api=$api head=$head"
+    # #1742: which signal proved this frame. "commit" is an upper bound (it holds the trip
+    # to the main thread); the app falls back to it only when FrameMetrics stayed silent.
+    local proved_by=metrics
+    if grep -q "^event=metrics_lost pid=$pid mode=cold " <<<"$capture"; then
+      proved_by=commit; cold_by_commit=$(( cold_by_commit + 1 ))
+    fi
+    echo "ATLAS_PERF_A1 sample mode=cold index=$i pid=$pid ms=$ms n=1 frame=completed cached=1 completed_by=$proved_by emulator=$model api=$api head=$head"
 
     # A real stopped Activity must return in the same process.
     adb shell input keyevent KEYCODE_HOME
@@ -1581,25 +1588,28 @@ run_perf_a1_cached_frame() (
       echo "::error::Warm frame process disappeared"; exit 1;
     }
     warm_times+=("$warm_ms")
+    if grep -q "^event=metrics_lost pid=$pid mode=warm " <<<"$capture"; then
+      warm_by_commit=$(( warm_by_commit + 1 ))
+    fi
     a1_phase verify verifyFreshPicturesAndCacheAfterColdFrame
   done
   [[ "${#times[@]}" == "5" && "${#warm_times[@]}" == "5" && "${#pids[@]}" == "$(( 5 + invalid_attempts + unreported_frames ))" ]] || {
     echo "::error::PERF-A1A fewer than five independent process-cold samples"; exit 1;
   }
   printf '%s\n' "${times[@]}" | sort -n | awk \
-    -v model="$model" -v api="$api" -v head="$head" -v inv="$invalid_attempts" -v unrep="$unreported_frames" '{
+    -v model="$model" -v api="$api" -v head="$head" -v inv="$invalid_attempts" -v unrep="$unreported_frames" -v commit="$cold_by_commit" '{
       v[NR]=$1
     } END {
       p50=v[int((NR*50+99)/100)]
       p90=v[int((NR*90+99)/100)]
       p95=v[int((NR*95+99)/100)]
-      printf "ATLAS_PERF_A1 aggregate mode=cold n=%d p50_ms=%.3f p90_ms=%.3f p95_ms=%.3f frame=completed emulator=%s api=%s head=%s invalid_attempts=%d unmeasured_attempts=%d\n", NR, p50, p90, p95, model, api, head, inv, unrep
+      printf "ATLAS_PERF_A1 aggregate mode=cold n=%d p50_ms=%.3f p90_ms=%.3f p95_ms=%.3f frame=completed emulator=%s api=%s head=%s invalid_attempts=%d unmeasured_attempts=%d completed_by_commit=%d\n", NR, p50, p90, p95, model, api, head, inv, unrep, commit
     }'
   printf '%s\n' "${warm_times[@]}" | sort -n | awk \
-    -v model="$model" -v api="$api" -v head="$head" '{
+    -v model="$model" -v api="$api" -v head="$head" -v commit="$warm_by_commit" '{
       v[NR]=$1
     } END {
-      printf "ATLAS_PERF_A1 aggregate mode=warm n=%d p50_ms=%.3f p90_ms=%.3f p95_ms=%.3f frame=completed emulator=%s api=%s head=%s\n", NR, v[int((NR*50+99)/100)], v[int((NR*90+99)/100)], v[int((NR*95+99)/100)], model, api, head
+      printf "ATLAS_PERF_A1 aggregate mode=warm n=%d p50_ms=%.3f p90_ms=%.3f p95_ms=%.3f frame=completed emulator=%s api=%s head=%s completed_by_commit=%d\n", NR, v[int((NR*50+99)/100)], v[int((NR*90+99)/100)], v[int((NR*95+99)/100)], model, api, head, commit
     }'
 )
 
