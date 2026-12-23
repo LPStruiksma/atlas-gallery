@@ -33,7 +33,13 @@ import org.robolectric.shadows.StorageVolumeBuilder
 /** One synthetic picture of a [FakeMediaLibrary]. */
 data class FakePicture(val name: String, val folder: String, val takenAtMillis: Long, val color: Int = 0xFF2F7F86.toInt(),
     /** Has Android's own heart. */
-    val favourite: Boolean = false)
+    val favourite: Boolean = false,
+    /** When it came onto this phone. */
+    val addedAtMillis: Long = takenAtMillis,
+    /** What MediaStore says the file takes; by default another size for each picture. */
+    val sizeBytes: Long? = null,
+    /** The file itself ([CameraFile]); by default a PNG in [color]. */
+    val file: (() -> ByteArray)? = null)
 
 /**
  * The real MainActivity in a JVM test: a MediaStore with synthetic pictures and full photo
@@ -160,8 +166,9 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
             MediaStore.MediaColumns._ID -> id
             MediaStore.MediaColumns.DISPLAY_NAME -> picture.name
             MediaStore.MediaColumns.RELATIVE_PATH -> picture.folder
-            MediaStore.MediaColumns.SIZE -> 1_000L + id
-            MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns.DATE_ADDED -> picture.takenAtMillis / 1000L
+            MediaStore.MediaColumns.SIZE -> picture.sizeBytes ?: (1_000L + id)
+            MediaStore.MediaColumns.DATE_MODIFIED -> picture.takenAtMillis / 1000L
+            MediaStore.MediaColumns.DATE_ADDED -> picture.addedAtMillis / 1000L
             "datetaken" -> picture.takenAtMillis
             MediaStore.MediaColumns.VOLUME_NAME -> MediaStore.VOLUME_EXTERNAL_PRIMARY
             MediaStore.MediaColumns.WIDTH -> WIDTH
@@ -177,9 +184,11 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
         override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
             val id = ContentUris.parseId(uri)
             val file = File(app.cacheDir, "fake-media-$id.png")
+            val picture = library.rows[(id - 1).toInt()].first
             synchronized(this) {
-                if (!file.exists()) Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888).run {
-                    eraseColor(library.rows[(id - 1).toInt()].first.color)
+                if (picture.file != null) file.writeBytes(picture.file.invoke())
+                else if (!file.exists()) Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888).run {
+                    eraseColor(picture.color)
                     file.outputStream().use { compress(Bitmap.CompressFormat.PNG, 100, it) }
                 }
             }

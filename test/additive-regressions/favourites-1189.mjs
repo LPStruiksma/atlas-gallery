@@ -4,6 +4,7 @@ const base = 'app/src/main/java/nl/atlas/gallery/';
 const read = (path) => readFileSync(base + path, 'utf8');
 const albums = read('featurealbums/AlbumCatalog.kt');
 const collection = read('featurealbums/FavouritesCollection.kt');
+const types = read('featurealbums/MediaTypeCollections.kt');
 const search = read('featuresearch/LocalFacetedSearch.kt');
 const main = read('MainActivity.kt');
 
@@ -15,28 +16,32 @@ assert.match(albums, /it\.source === source && it\.accessEpoch == accessEpoch/);
 assert.match(collection, /withContext\(Dispatchers\.Default\)/);
 assert.match(collection, /LaunchedEffect\(key, accessEpoch, retryEpoch, enabled\)/);
 // Row and page both read what Pictures shows, so hidden albums follow one rule.
-assert.match(main, /rememberFavouritesCollection\(curationSource, publishedGallery\.epoch,/);
-assert.match(main, /val source = if \(favourites\) picturesShown\.orEmpty\(\) else library/);
+// #576: the types share the row's host, page and rules; one object holds both (FilledCollections).
+assert.match(main, /val filled = rememberFilledCollections\(curationSource, publishedGallery\.epoch,/);
+assert.match(types, /favourites = rememberFavouritesCollection\(source, accessEpoch, retryEpoch, enabled, scope\)/);
+assert.match(main, /val filled = filledPageTitle\(openRoute\) != null\s+val source = if \(filled\) picturesShown\.orEmpty\(\) else library/);
+assert.match(types, /if \(route == FavouritesRoute\.album\) "Favourites" else mediaTypeOf\(route\)\?\.label/);
 assert.match(main, /if \(route\.volumeName == FavouritesRoute\.VOLUME\) return record\.isKnownFavourite\(\)/);
 // The last row stays while the next library is counted only under the same grant and hidden sets,
 // and goes with the access.
-assert.match(main, /enabled = collectionProjectionActive, scope = favouritesScope\(grants, hiddenKeys, hiddenAlbums\)\)/);
-assert.match(main, /settled = media\.isNotEmpty\(\) \|\| !busy, favourites\.scope\)/);
+assert.match(main, /enabled = collectionProjectionActive, typesEnabled = collectionProjectionActive \|\|\s+mediaTypeOf\(albumRoute\) != null && collectionsGrant != null,\s+scope = favouritesScope\(grants, hiddenKeys, hiddenAlbums\)\)/);
+assert.match(main, /settled = media\.isNotEmpty\(\) \|\| !busy, filled\.scope\)/);
 assert.match(collection, /scope != null && counted\.scope == scope/);
 assert.match(collection, /if \(!enabled\) completed = null/);
 // The page stays mounted and keeps its place when photos leave it, except in Shuffle.
 // A folder's timeline is keyed on the page before its search, so its header field outlives a letter (#1920).
-assert.match(main, /key\(if \(albumRoute == null\) "photos-timeline" else if \(favouritesOpen\) grants\s+else CatalogSourceKey\(overviewBase\)\)/);
-assert.match(main, /preserveScrollOnIncremental = if \(favouritesOpen\) sort\.key != MediaSortKey\.RANDOM\s+else publishedGallery\.incremental && albumRoute == null,/);
+assert.match(main, /key\(if \(albumRoute == null\) "photos-timeline" else if \(filledPage != null\) grants\s+else CatalogSourceKey\(overviewBase\)\)/);
+assert.match(main, /preserveScrollOnIncremental = if \(filledPage != null\) pageSorts\.album\(albumRoute\)\?\.shuffled == false\s+else publishedGallery\.incremental && albumRoute == null,/);
 // In every layout, within one visit, one search and one order of its own (#177).
-assert.match(main, /val keepPlaceFor = if \(favouritesOpen\) \{\s+val order = pageSorts\.album\(albumRoute\)\s+listOf\(grants, order\?\.shownSort, order\?\.seed,\s+overviewSearch, overviewSearch\.query, overviewSearch\.facets\)\s+\} else pictures\.takeIf \{ albumRoute == null && !scopedActive \}/);
+assert.match(main, /val keepPlaceFor = if \(filledPage != null\) \{\s+val order = pageSorts\.album\(albumRoute\)\s+listOf\(grants, order\?\.shownSort, order\?\.seed,\s+overviewSearch, overviewSearch\.query, overviewSearch\.facets\)\s+\} else pictures\.takeIf \{ albumRoute == null && !scopedActive \}/);
 assert.equal(main.split('keepPlaceFor = keepPlaceFor,').length - 1, 3);
 // An opened album starts at its top: a scroll of a grid that was never shown would wait forever before that.
 assert.match(main, /LaunchedEffect\(albumRoute, sort, albumOrder\?\.seed, pageSorts\.pictures, pageSorts\.seed\) \{\n(?:\s+\/\/.*\n)+\s+photosGridState\.requestScrollToItem\(0\)/);
 assert.match(main, /if \(albumOpened\) ratioListState\.requestScrollToItem\(0\)/);
 assert.match(main, /reset\.forEach \{ it\.requestScrollToItem\(0\) \}/);
 // The row opens the page only while the grant and hidden albums it was drawn for still hold.
-assert.match(main, /favouritesLandingMember\(favourites\.projection, ::dateLabel\) \{\s+if \(actionCurrent\(\)\) \{/);
+assert.match(main, /fun openFilled\(page: AlbumRoute\) \{\s+if \(actionCurrent\(\)\) \{/);
+assert.match(main, /favouritesLandingMember\(filled\.favourites\.projection, ::dateLabel\) \{\s+openFilled\(FavouritesRoute\.album\)/);
 // One Favourites entry: only the landing draws it, never the Albums grid too.
 assert.equal(main.split('favouritesLandingMember(').length - 1, 1);
 // Search: a filter of its own that combines with the others and makes a search active by itself.
