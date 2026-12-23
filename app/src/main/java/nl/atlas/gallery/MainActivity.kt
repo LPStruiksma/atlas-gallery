@@ -179,8 +179,12 @@ import nl.atlas.gallery.featuredesign.CollectionAccess
 import nl.atlas.gallery.featuredesign.CollectionLoad
 import nl.atlas.gallery.featuredesign.recentCollectionMembers
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
+import nl.atlas.gallery.featuredesign.LocalAtlasResultClearance
 import nl.atlas.gallery.featuredesign.LocalAtlasScaffoldBottomPadding
 import nl.atlas.gallery.featuredesign.atlasImePadding
+import nl.atlas.gallery.featuredesign.holdsResultRoom
+import nl.atlas.gallery.featuredesign.rememberAtlasResultClearance
+import nl.atlas.gallery.featuredesign.reportsResultCards
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -6127,6 +6131,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         Modifier.clearAndSetSemantics {} else Modifier)) {
     CompositionLocalProvider(LocalSearchHistory provides searchHistory) {
     Box(Modifier.fillMaxSize()) {
+    // #2200: the last row of a page scrolls clear of the result cards above the bar.
+    val resultClearance = rememberAtlasResultClearance()
     Scaffold(
         containerColor = DeepBg,
         // DeepBg is not a colorScheme colour, so contentColorFor(DeepBg) fell
@@ -6138,7 +6144,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         // result follows whichever pill is visible (selection or nav) and stays
         // above the system navigation bar when neither is shown.
         snackbarHost = {
-            Column {
+            Column(Modifier.reportsResultCards(resultClearance)) {
                 GestureTipHost(
                     tipSession,
                     candidates = { scaffoldTipCandidates() }, blocked = { scaffoldTipBlocked() },
@@ -6351,9 +6357,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         val appliedBottom = if (drawUnderBar) 0.dp else insets.calculateBottomPadding()
         CompositionLocalProvider(LocalAtlasBottomChrome provides
             (if (drawUnderBar) insets.calculateBottomPadding() else 0.dp),
-            LocalAtlasScaffoldBottomPadding provides appliedBottom) {
+            LocalAtlasScaffoldBottomPadding provides appliedBottom,
+            LocalAtlasResultClearance provides resultClearance) {
         // BRAND-L4: the lapis slab is opaque, so no backdrop is captured or blurred.
-        val contentModifier = Modifier.fillMaxSize().pageLayer(pageMotion)
+        val contentModifier = Modifier.fillMaxSize().holdsResultRoom(resultClearance).pageLayer(pageMotion)
         Column(contentModifier.padding(
             start = insets.calculateStartPadding(layoutDirection),
             top = insets.calculateTopPadding(),

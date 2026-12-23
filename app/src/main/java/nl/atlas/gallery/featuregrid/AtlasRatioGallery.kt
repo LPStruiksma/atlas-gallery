@@ -1,6 +1,7 @@
 package nl.atlas.gallery.featuregrid
 
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
+import nl.atlas.gallery.featuredesign.aboveResultCards
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -681,7 +682,7 @@ fun AtlasRatioGallery(
                     }),
                 state = state,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    bottom = LocalAtlasBottomChrome.current),
+                    bottom = LocalAtlasBottomChrome.current).aboveResultCards(),
                 verticalArrangement = Arrangement.spacedBy(gapDp)
             ) {
                 itemsIndexed(ready.rows, key = { index, _ -> gridLazySaveablePositionKey(index) }) { rowIndex, row ->

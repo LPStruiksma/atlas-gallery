@@ -1,6 +1,8 @@
 package nl.atlas.gallery.featuregrid
 
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
+import nl.atlas.gallery.featuredesign.LocalAtlasResultClearance
+import nl.atlas.gallery.featuredesign.aboveResultCards
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import android.content.Context
 import kotlinx.coroutines.launch
@@ -320,6 +322,7 @@ fun AtlasFeatureGrid(
             val startPadPx = with(localDensity) { 3.dp.roundToPx() }
             val tileGapPx = with(localDensity) { AtlasTokens.Spacing.GridGap.roundToPx() }
             val bottomPadPx = with(localDensity) { LocalAtlasBottomChrome.current.roundToPx() }
+            val resultRoom = LocalAtlasResultClearance.current
             val contentWidthPx = (viewportWidthPx - 2 * startPadPx).coerceAtLeast(0)
             fun levelPixels(level: Int): Int {
                 val side = GridViewportGeometry(viewportWidthPx.coerceAtLeast(1), 1, gapPx, gapPx, 0)
@@ -329,7 +332,7 @@ fun AtlasFeatureGrid(
             fun levelGeometry(level: Int) = UniformGridLevel(items.size,
                 composeGridColumnSlots(contentWidthPx, tileGapPx,
                     columnsFor(GridDensity.entries[level.coerceIn(0, PLAIN_CROSS_MAX_LEVEL)], viewportWidthPx, heightPx)),
-                tileGapPx, startPadPx, heightPx, bottomPadPx)
+                tileGapPx, startPadPx, heightPx, bottomPadPx + resultRoom.heightPxNow())
             // A tile whose own size is still decoding shows the copy a
             // neighbouring level already decoded: no grey blink at a commit.
             val tileFallback = remember(viewportWidthPx, density) {
@@ -528,7 +531,7 @@ fun AtlasFeatureGrid(
             columns = GridCells.Fixed(actualColumns),
             state = state,
             contentPadding = PaddingValues(start = 3.dp, end = 3.dp,
-                bottom = LocalAtlasBottomChrome.current),
+                bottom = LocalAtlasBottomChrome.current).aboveResultCards(),
             horizontalArrangement = Arrangement.spacedBy(AtlasTokens.Spacing.GridGap),
             verticalArrangement = Arrangement.spacedBy(AtlasTokens.Spacing.GridGap),
             modifier = Modifier.zIndex(if (liveOnTop) 1f else 0f).fillMaxSize()
