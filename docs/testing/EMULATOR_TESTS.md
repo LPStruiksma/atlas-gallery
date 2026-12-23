@@ -2,7 +2,7 @@
 
 One pattern for every instrumented test in `app/src/androidTest`. It comes from the 2026-11-18 audit of the whole emulator suite (#437). The kit lives in `app/src/androidTest/java/nl/atlas/gallery/testkit/`; `TestKitSelfTest` proves each helper and each fact below on the emulator, and `test/additive-regressions/ui-test-reliability.mjs` stops the old patterns from growing.
 
-## The nine rules
+## The ten rules
 
 **1. Wait for an outcome, never for a time.** Every wait is `awaitThat("label") { condition }` (or `waitForNode(matcher)` for "this node exists"). On timeout it reports the label, the test line, the screen and the device. No `Thread.sleep`, no bare `waitUntil`.
 
@@ -47,6 +47,20 @@ compose.tap(hasTestTag("atlas-photos-sort-date"))
 
 Exception for **failure-only forensics**: `node.captureTimeoutViewport()` (testkit) intentionally records the current clipped viewport *without scrolling*. Use it only after an assertion timeout when the cut-off or moving state itself is evidence, never for passing assertions or acceptance screenshots. Compare it with the node's geometry in the same failure log.
 
+**10. Use the app the way the owner does** (REAL-USE-1, [#1925](https://github.com/LPStruiksma/atlas-gallery/issues/1925)). Five owner-found incidents in one week passed every journey because the journeys ran with animations off, on a still library, never left a screen and pressed Back one page at a time. So, in the journey that already covers the screen (`testkit/RealUse.kt`, proven in `TestKitSelfTest` and `RealUseSelfTest`):
+- a screen that loads, saves or runs work for more than a second also runs its **busy-library** variant (`busyLibrary { busy -> … }`) and its **leave-and-return** variant (`leaveAndReturn()`, and `recreateMidTask()` on the real `MainActivity`: the debug test host declares `configChanges`, so rotation never recreates it);
+- a jump from one place to another gets a **Back chain** (`backChain(BackStop(…), …)`) of real Back keys back to where it started;
+- a claim about motion runs under **`withRealMotion { … }`** (window, transition and animator scale 1). CI keeps `disable-animations: true`; the test turns motion on for its own block.
+
+A variant that is red on `main` only because its product fix has not landed is handed to that fix's unit with the raw failure and the ready test; it is never merged red and never skipped.
+
+For People scan continuity, MediaStore churn alone is not scan evidence. The
+`busyLibrary` work history can record a worker that ran briefly or already
+finished. To count the People interruption variant as proven, record a real
+scan progressing over the interruption on the existing large synthetic fixture,
+alongside the preview assertions. The still-library preview journey and
+synthetic catalogue-churn test are separate evidence and cannot substitute.
+
 ## Which helper do I use
 
 | I want to | Use | Not |
@@ -61,6 +75,10 @@ Exception for **failure-only forensics**: `node.captureTimeoutViewport()` (testk
 | change the animator scale | `withAnimatorScale(scale) { … }` | a private `settings put` |
 | let a product timer pass | `advanceVirtualTime(ms)` | sleeping |
 | choose the keyboard | `KeyboardRule()` (none), `KeyboardRule(TestKeyboard.Fixed)` | the emulator's own |
+| show the owner's motion (all three scales at 1) | `withRealMotion { … }` | `withAnimatorScale("1")` alone, which leaves window and transition at 0 |
+| load a screen while the library is busy | `busyLibrary { busy -> … }`, `awaitThat(busy, label) { … }` | a still fixture library only |
+| leave mid-task and come back, or recreate the real activity | `leaveAndReturn()`, `recreateMidTask(Recreate.ROTATION)` / `Recreate.DONT_KEEP_ACTIVITIES` | `scenario.moveToState`, a rotation on the `configChanges` test host |
+| check Back across places | `backChain(BackStop(label, page, firstItem), …)` | `onBackPressedDispatcher.onBackPressed()` one page at a time |
 | describe the device in a failure | `describeDevice()` | a private `shell("dumpsys …")` |
 
 ## Why
@@ -163,7 +181,9 @@ Every normal suite shard checks the keyboard after unfiltered class discovery an
    ATLAS_BASELINE drift keyboard shown, top app nl.atlas.gallery (baseline com.google.android.apps.nexuslauncher) left by nl.atlas.gallery.SomeTest#someMethod
    ```
 
-   A system "isn't responding" dialog (Quickstep on the CI emulator) is answered with Wait first and logged as `drift system 'isn't responding' dialog`. Then the keyboard goes (Back), then Back for a non-ATLAS app on top, then animator scale, night mode and display size and density are restored. `restore incomplete: …` names what could not be put back (a rotation, for one). At the end, `summary <class> left drift <n> time(s)` lists the classes that broke rule 7. Fix the test named after `left by`, not the one that failed next.
+   Read that cost first when a shard runs slower than its weights predict: 15,000 to 30,000 ms for a whole shard is normal. In #2187 shard 0 spent 837,000 to 908,000 ms there, about 3.2 s before each of 250 tests, waiting for a Settings page the #1460 probe had left open and that had since crashed; it looked like a slow disk because short database tests lost the most in proportion.
+
+   A system "isn't responding" dialog (Quickstep on the CI emulator) is answered with Wait first and logged as `drift system 'isn't responding' dialog`. Then the keyboard goes (Back), then Back for a non-ATLAS app on top, then animator scale, night mode and display size and density are restored. `restore incomplete: …` names what could not be put back (a rotation, for one). When the app that was on top at the start is gone and the home screen shows instead, one `baseline top app <package> is gone; from here the baseline is the home screen <package>` line follows the drift line and the listener stops waiting for it. At the end, `summary <class> left drift <n> time(s)` lists the classes that broke rule 7. Fix the test named after `left by`, not the one that failed next.
 3. **Failure state.** Every failing test gets one `ATLAS_DIAG <Class#method> <describeDevice()>` line: keyboard, display, animator scale, night mode, focused window and top activity at the moment of failure, without a diagnostic branch.
 
 After the main and isolated suite passes the script prints the `ATLAS_BASELINE` and `ATLAS_DIAG` lines in one group, next to `ATLAS_PERF10`. So for a red shard: read the failing test's own message, then its `ATLAS_DIAG` line, then any drift line just before it.
@@ -210,3 +230,46 @@ The single `emulator-ui` join requires the applicable scope decision, build, upg
 When a sharded `connectedDebugAndroidTest` exits red, the shard reads the original `app/build/outputs/androidTest-results/connected/**/TEST-*.xml` reports. If they contain one to five distinct failed `Class#method` identities whose declaring androidTest files match the base checkout (`upgrade-baseline` in the legacy all-phase job; in the U4 suite shards a sparse `retry-baseline` checkout of the base's `app/src/androidTest`), the runner reinstalls the same built app/test APKs and invokes AndroidJUnitRunner exactly once with `-e class Class#method,...`. More than five failures, missing or unparseable XML, a new, changed or unlocatable test class, and a failed reinstall make the attempt ineligible. Upgrade, restore and separate process phases are never retried. The first-run XML and logs remain intact.
 
 **Any first-run connected-suite failure leaves the shard red, even when the method replay passes.** Replay is diagnostic evidence for R-MERGE-11, not a way to turn an unlisted or touched test green. Each eligible failed method emits `ATLAS_RETRY first-failure method=Class#method`, a GitHub `::warning::`, and `ATLAS_RETRY first-failure method=Class#method replay=pass|fail` after the one runner invocation. The shard writes `ui-evidence/retry-summary.txt` alongside screenshot evidence. Review or the existing merge policy determines whether an initial failure qualifies as a tracked flake; a successful replay does not itself waive the red CI result.
+
+## Carry-forward: rerun only what a test-only head changed (CI speed U6, #991)
+
+Owner words (Lukas, 2026-11-22 16:49Z): "maybe we can do the testing in such a way that its output can still be used, even though it might have failed. So the next testing round we don't have to redo some tests."
+
+**When.** Automatically (U6b, #2166): every emulator run, a non-draft pull request run or a dispatch with `run_ui_tests=true`, first looks for an earlier full run it can reuse. `scripts/ci_emulator_carry_plan.sh` (the `emulator-carry` job) lists the newest completed runs of this workflow on the same branch, skips runs of the same head, and tries up to five, newest first, until one is eligible. A seat therefore does nothing: pushing a fix to a red test makes the next PR run carry. Turn it off for one dispatch with `carry_from_run=off`, or for a PR with the label `emulator:full-suite`; `carry_from_run=<run id>` uses exactly that run. A refused candidate is cheap: the path check runs before any artifact download, and every candidate's reason is kept. Anything that is not eligible runs the full suite as usual, so a wrong guess costs nothing but time.
+
+**Eligible** (`scripts/ci_emulator_carry_forward.py plan`, run by the `emulator-carry` job): the earlier run is this workflow, on the same repository and branch, completed, on the same emulator API level (each shard records it in `ui-evidence/emulator-api.txt`; a `pull_request` run without that file is API 35), and itself a full run (not a carry run). Its four shard artifacts still exist (7-day retention), with identical unfiltered discovery and the full-suite selectors. Git proves its head is an ancestor of the new head, and every changed path is under `app/src/androidTest/`, `scripts/ui-evidence.d/`, `docs/` or `changelog.d/`. Android test changes are added or modified `.kt`/`.java` files only (no deletion, type change, asset or manifest), and a modified file declares at top level only test classes the earlier run discovered, plus file-private helpers. A change to a shared helper (`object Fixtures`, a top-level function other tests import) runs the full suite, because unchanged classes use it. At most 25 classes may need a rerun; past that the four full shards are faster. The decision and its reasons are the job's log line `ATLAS_CARRY ...` and the `ATLAS-emulator-carry-plan` artifact (`decision.txt`, plus each candidate's API answer and plan output under `run-<id>/`); a refusal is a notice, never a failure.
+
+**What runs.** One suite shard (`emulator-ui shard 0`) discovers the new head's full inventory, then reruns every discovered class whose source changed and every class with a test that did not pass in the earlier run (failed, errored, or never reported, for example after a crash). This is by whole class, so parameterised methods need no special handling. A rerun #1040 isolated class runs in its own fresh process as on shard 3. The selection is in `ui-evidence/carry-selector.txt`; with nothing to rerun in the main suite, Gradle is not started (an empty class filter would run everything). `emulator-upgrade` and the build always run in full.
+
+**What the `emulator-ui` check proves.** `ci_emulator_carry_forward.py verify` downloads the earlier run's shard artifacts again and checks that the shard's selection equals the plan's, that every rerun test passed and the rerun XML has exactly the identities of the rerun classes, and that every other discovered test of the new head passed in the earlier run. Screenshots merge earlier run first, then this run (`ci_ui_evidence.sh merge`, newer file wins), and the usual declared-set check runs on the union. The log and the `ATLAS-android-UI-evidence` artifact carry `CARRIED from run <id> head <sha>: <n> tests carried, <m> rerun in <k> classes` and the rerun class list.
+
+**Review.** A receipt for a carried head names both runs: the earlier full run and its head, and the carry run on the exact head. A red earlier run is fine as the base: its failed tests are exactly what reruns. Rule 5 and the known-flake policy apply to the carry run like any other.
+
+## Reliability audit follow-up (#437)
+
+Of the cases below, only the four-column fling remains in the [known-flake register](https://github.com/LPStruiksma/autodev/blob/main/docs/agents/known-flakes.json) at this review. The historical cases help distinguish failures that look alike in a shard summary. This review uses the linked issue reports and their original runs.
+
+| Case and evidence | What the failure establishes | What to check first |
+|---|---|---|
+| Design6QuietStates and ViewerLightSystemBars ([#1623](https://github.com/LPStruiksma/atlas-gallery/issues/1623), [first job](https://github.com/LPStruiksma/atlas-gallery/actions/runs/47967488630/job/147148786476), [another branch](https://github.com/LPStruiksma/atlas-gallery/actions/runs/47973650675/job/147169255597)) | ADB reported the device offline before four cases in one process reported `activity=none` during teardown. That ordering alone cannot establish what caused the failures. | Match the first failing assertion and screenshot to the device timeline. A missing activity after close cannot establish a blank frame or wrong bar colour. |
+| AI Edit lifecycle ([#1368](https://github.com/LPStruiksma/atlas-gallery/issues/1368), [job](https://github.com/LPStruiksma/atlas-gallery/actions/runs/46570456121/job/142382770814)) | ActivityScenario waited for DESTROYED and last saw PAUSED. | Separate the journey assertion from close. Record the last lifecycle transition and focused window before restoring display settings. |
+| AI Edit Save ([#1039](https://github.com/LPStruiksma/atlas-gallery/issues/1039), [job](https://github.com/LPStruiksma/atlas-gallery/actions/runs/45526958305/job/138913588168)) | Settings remained visible when the wait for `aie-services` expired. A visible Save node cannot prove delivery. | Compare IME height, focus and Save bounds at DOWN and UP with the first observed destination or validation response. |
+| Four-column fling ([#1013](https://github.com/LPStruiksma/atlas-gallery/issues/1013), [zero movement](https://github.com/LPStruiksma/atlas-gallery/actions/runs/45205919850), [passing comparison](https://github.com/LPStruiksma/atlas-gallery/actions/runs/45194687492)) | The first throw left scroll at 0.0. Frame callbacks alone cannot prove the grid consumed input. | Verify focus, stable screen coordinates and available scroll range before starting the sampler. Correlate injected event times with the first offset change. Keep all five measured throws. |
+
+Two gaps recur. Compose can be idle while Android is still changing focus, insets or layout. Later diagnostics can also outlive the activity that owned the failing screen. Neither gap establishes a single device fault across these runs.
+
+**Proposed pattern for follow-up work** — establish readiness, act once, then observe the named effect. After a window change use `awaitWindowSettled()`. Type with `typeText` and its hidden keyboard default, or request `KeyboardAfter.Shown` and check clearance when the IME is part of the claim. Use the kit's real `tap(matcher) { effect }` for delivery checks. For Save, require the services screen. For a fling, keep synchronization outside the timed gesture and require actual directional movement afterward.
+
+On failure preserve the original assertion, device state and input trace before teardown, then retain close and observer errors separately. Keep the [#1430](https://github.com/LPStruiksma/atlas-gallery/issues/1430) two-failure stop. [Observer exit 127](https://github.com/LPStruiksma/atlas-gallery/actions/runs/47072869472/job/144136479388) concerns log collection and cannot explain a missed tap by itself.
+
+### R-MERGE-11 disposition for [#1965](https://github.com/LPStruiksma/atlas-gallery/issues/1965)
+
+Track only `UnknownFacesKeyboardInsetsTest#keyboardOpenListEndsAtKeyboardTopAndNameFormStaysVisible` failing in `captureOpening` with `java.lang.IllegalStateException: dark intermediate opening inset not delivered; peak=918` as an intermittent capture failure. The [first shard report and device logs](https://github.com/LPStruiksma/atlas-gallery/actions/runs/49009476329/artifacts/16633492373) show no inset in the 229–688 px capture range within 15 s. At 18:42:41.343 cleanup still saw activity focus and a 918 px IME. ATLAS was focused at pause, then the activity was destroyed at 18:42:42.204 before the outer rule sampled Home. Neither Home nor a ColorBuffer error identifies this failure or establishes a shared cause with [#1938](https://github.com/LPStruiksma/atlas-gallery/issues/1938).
+
+On `5fb8ae161c445493d486d7a6dd334a7fb0a04f7a` the [method replay](https://github.com/LPStruiksma/atlas-gallery/actions/runs/49009476329/job/150744993959) passed. The [full shard rerun](https://github.com/LPStruiksma/atlas-gallery/actions/runs/49009476329/job/150758375891) also passed with [dark capture bracketed at 246 and 440 px](https://github.com/LPStruiksma/atlas-gallery/actions/runs/49009476329/artifacts/16634643219). No waiver was needed. For a future red, require the exact cause in both full attempts, an untouched test file, an open matching issue or valid listing, and no other unexplained reds. Link the issue in the merge record. Layout assertions remain separate failures.
+
+Isolation on current main remains pending. Use the [stress lane](#stress-a-test) on API 35 with this single line in the throwaway branch's stress file.
+
+```text
+8 nl.atlas.gallery.UnknownFacesKeyboardInsetsTest#keyboardOpenListEndsAtKeyboardTopAndNameFormStaysVisible
+```

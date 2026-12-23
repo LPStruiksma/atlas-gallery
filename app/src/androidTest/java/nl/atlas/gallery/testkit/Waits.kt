@@ -77,6 +77,6 @@ internal fun ComposeTestRule.rootViews(): List<View> =
 internal fun testLine(): String = Throwable().stackTrace
     .firstOrNull {
         it.fileName?.endsWith("Test.kt") == true && !it.className.contains(".testkit.") ||
-            it.fileName == "TestKitSelfTest.kt"
+            it.fileName == "TestKitSelfTest.kt" || it.fileName == "RealUseSelfTest.kt"
     }
     ?.let { "${it.fileName}:${it.lineNumber}" } ?: "unknown step"

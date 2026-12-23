@@ -16,3 +16,9 @@ find-combo-1919-either-200
 find-combo-1919-no-matches
 find-combo-1919-global-date-suggestion
 find-combo-1919-global-either
+# FIND-COMBO-4 (#1931): recent Either pill + replay, date chip on screen after long names (FindCombo2EvidenceTest).
+find-combo-1931-recent-either-pill
+find-combo-1931-replayed-either
+find-combo-1931-date-chip-long-names
+find-combo-1931-date-chip-long-names-light
+find-combo-1931-date-chip-long-names-200

@@ -69,6 +69,13 @@ class AtlasRunListenerSelfTest {
         val baseline = DeviceBaseline.baseline()
         assertTrue(baseline.compare(baseline.copy(keyboard = unknown)).none { it.kind == DriftKind.Keyboard })
         assertTrue(baseline.compare(baseline.copy(keyboard = ImeState.SHOWN)).any { it.kind == DriftKind.Keyboard })
+        // #2187: a crashed baseline app gives way to the home screen, any other app does not.
+        assertTrue("home package must be known", baseline.homePackage != null)
+        val onSettings = baseline.copy(topPackage = "com.android.settings", homePackage = "home.app")
+        fun after(top: String) = onSettings.withHomeIfTopAppIsGone(onSettings.compare(onSettings.copy(topPackage = top)))
+        assertEquals("home.app", after("home.app").topPackage)
+        assertEquals(onSettings, after("other.app"))
+        assertEquals(onSettings, after("com.android.settings"))
     }
 
     private fun independentIme(): ImeState {

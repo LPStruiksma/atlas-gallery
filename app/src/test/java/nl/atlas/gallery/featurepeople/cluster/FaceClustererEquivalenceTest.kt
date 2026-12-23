@@ -70,6 +70,23 @@ class FaceClustererEquivalenceTest {
         ClusterPolicy(0.35f, 0f, 0.35f, 0.3f, 0f)
     )
 
+    @Test fun restoredSingletonsAndNewFacesAgreeAcrossCentroidPageBoundaries() {
+        val rng = Random(197)
+        val policy = ClusterPolicy.SFACE_CONSERVATIVE
+        val original = List(513) { FaceEmbedding(id(), model, unit(rng, 128)) }
+        val groups = original.map { listOf(it.observation) }
+        val seed = FaceClusterer.restore(model, policy, original, groups, ClusterReviewFacts.NONE)
+        val reference = ReferenceFaceClusterer.restore(model, policy, original, groups, ClusterReviewFacts.NONE)
+        assertSame(seed, reference, "unchanged restore")
+        val added = listOf(0, 255, 256, 511, 512).map { FaceEmbedding(id(), model, original[it].unit) }
+        assertSame(FaceClusterer.update(seed, add = added),
+            ReferenceFaceClusterer.update(reference, add = added), "matches across three pages")
+        val all = original + added
+        assertSame(FaceClusterer.restore(model, policy, all, groups, ClusterReviewFacts.NONE),
+            ReferenceFaceClusterer.restore(model, policy, all, groups, ClusterReviewFacts.NONE),
+            "restore with unplaced faces")
+    }
+
     private fun scenario(seed: Int, dim: Int, policy: ClusterPolicy) {
         val rng = Random(seed)
         val all = faces(rng, dim, identities = 8 + rng.nextInt(25), strangers = rng.nextInt(40))

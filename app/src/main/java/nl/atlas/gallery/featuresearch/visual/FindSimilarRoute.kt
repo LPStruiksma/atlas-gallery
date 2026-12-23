@@ -1,6 +1,6 @@
 package nl.atlas.gallery.featuresearch.visual
 
-import androidx.activity.compose.BackHandler
+import nl.atlas.gallery.PageBack
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -76,9 +77,12 @@ fun FindSimilarRoute(
     onClose: () -> Unit,
     facetPeople: List<PersonEntry> = emptyList(),
     onSearchWholeLibrary: (() -> Unit)? = null,
+    /** Runs a search and its pose re-rank; the app gives one that outlives a rotation (#1944). */
+    searchScope: CoroutineScope? = null,
     thumbnail: suspend (MediaRecord) -> ImageBitmap?
 ) {
     val scope = rememberCoroutineScope()
+    val workScope = searchScope ?: scope
     var resultQuery by remember(step) { mutableStateOf("") }
     var resultFacets by remember(step) { mutableStateOf(LocalSearchFacets()) }
     val close by rememberUpdatedState(onClose)
@@ -90,18 +94,18 @@ fun FindSimilarRoute(
         .testTag("atlas-find-similar")) {
         when (step) {
             FindSimilarStep.ChooseReference -> {
-                BackHandler { close() }
+                PageBack { close() }
                 FaceReferenceChooser(photos,
                     onChoose = { photo ->
                         onStep(FindSimilarStep.Results)
-                        scope.launch { session.search(FindSimilarReference(photo)) }
+                        workScope.launch { session.search(FindSimilarReference(photo)) }
                     },
                     onBack = onClose,
                     title = "Find similar",
                     description = "Choose a photo to find others like it")
             }
             FindSimilarStep.Results -> {
-                BackHandler { close() }
+                PageBack { close() }
                 val state by session.state.collectAsState()
                 val ui = state.ui()
                 if (ui == null) {
@@ -144,7 +148,7 @@ fun FindSimilarRoute(
                     VisualSearchResultsScreen(
                         state = ui,
                         poseEnabled = results?.poseEnabled == true,
-                        onPoseToggle = { on -> scope.launch { session.setPose(on) } },
+                        onPoseToggle = { on -> workScope.launch { session.setPose(on) } },
                         onOpen = { media ->
                             val shown = session.state.value as? FindSimilarState.Results
                             val hit = shown?.hitFor(media) ?: return@VisualSearchResultsScreen
