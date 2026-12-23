@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -20,7 +21,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
-import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipe
 import androidx.lifecycle.ViewModelProvider
 import nl.atlas.gallery.featuregrid.ORIGINAL_PROPORTIONS_ACTION
 import nl.atlas.gallery.featuregrid.SQUARE_GRID_ACTION
@@ -210,7 +211,10 @@ class FavouritesInTheAppJvmTest {
         compose.onNode(tile(1L, SQUARE)).performSemanticsAction(SemanticsActions.OnClick)
         compose.mainClock.autoAdvance = true
         waitFor("photo 1") { counter() == "1 of 160" }
-        compose.onNodeWithTag("atlas-main-pager").performTouchInput { swipeLeft() }
+        // Over the photo: its details stand below it (#142) and scroll by themselves.
+        compose.onNodeWithTag("atlas-main-pager").performTouchInput {
+            swipe(Offset(right - 1f, height * .25f), Offset(left + 1f, height * .25f))
+        }
         waitFor("photo 2") { counter() == "2 of 160" }
         systemBack()
         waitFor("photo 2 in the grid") { !exists(hasTestTag("atlas-viewer")) && 2L in tops(SQUARE) }
