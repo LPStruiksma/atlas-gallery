@@ -66,7 +66,7 @@ test('viewer tips are mounted above the viewer and only while its slab shows; th
 test('the tip lives in the one shared result slot, never a second overlay', () => {
   assert.equal(host.match(/GestureTipInSelectionSlot\(/g).length, 1);
   assert.equal(main.match(/GestureTipInSelectionSlot\(/g), null);
-  assert.match(main, /snackbarHost = \{\s*Column \{\s*GestureTipHost\(/);
+  assert.match(main, /snackbarHost = \{\s*Column\(Modifier\.reportsResultCards\(resultClearance\)\) \{\s*GestureTipHost\(/);
   assert.match(slot, /if \(messages\.current != null\) \{\s*SelectionResultSnackbarHost\(/);
   // Same Quiet Frame v3 surface as every other result in that slot.
   const tip = slot.slice(slot.indexOf('fun GestureTipInSelectionSlot'));
@@ -123,7 +123,7 @@ test('day-select completion comes only from the day-header action', () => {
 });
 
 test('range-select completion needs an extended drag the host accepted', () => {
-  assert.match(timeline, /slot\.mediaIndex != range\.anchor\) rangeDragExtended\[0\] = true/);
+  assert.match(timeline, /mediaIndex != range\.anchor\) rangeDragExtended\[0\] = true/);
   assert.match(timeline, /onEnd = \{\s*if \(rangeDragExtended\[0\]\)/);
   assert.match(main, /onRangeDragSelection = \{ dragUris ->[\s\S]*?accepted\.uris == dragUris[\s\S]*?completeGesture\(GestureTips\.Kind\.RANGE_SELECT\)/);
 });

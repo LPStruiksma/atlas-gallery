@@ -1147,14 +1147,8 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                             observedGrantAtStart, grantAtPublication,
                             versionAtStart, changeVersionAtPublication,
                             changesFollowAsDelta = followsUp)) {
-                        _publishedInventory.value = GalleryPublishedInventory(
-                            ticket, inventory, observedGrantAtStart,
-                            catalogueEpoch = if (inventory === previousPublication.items &&
-                                observedGrantAtStart == previousPublication.observedGrant &&
-                                observedGrantAtStart.hasAny &&
-                                _publishedInventory.value === previousPublication)
-                                previousPublication.catalogueEpoch else ticket
-                        )
+                        _publishedInventory.value = _publishedInventory.value
+                            .refreshedWith(ticket, inventory, observedGrantAtStart)
                         publishedCheckpoint = scan.checkpoint
                         // #676: a change during the scan (observed, or seen as
                         // moved generations) follows as the delta from the

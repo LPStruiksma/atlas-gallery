@@ -116,7 +116,8 @@ fun planDayRows(
 ): RatioLayout = planDayRowsInternal(items, options, null, cancellationCheckpoint)
 
 /**
- * Exact prefix of the full plan, ending at a complete row after the viewport.
+ * Exact prefix of the full plan: the first [STARTUP_SCREENS] screens, ending at a complete
+ * row, so a flick before the full plan is there does not end at the first screen's bottom.
  * Supply a lazy indexed projection to avoid constructing the entire catalogue.
  * The result covers only its own mediaCount, not the full catalogue: callers
  * must not use it as the complete fast-scroll or whole-day selection index.
@@ -126,7 +127,15 @@ internal fun planDayRowsFirstViewport(
     options: DayLayoutOptions,
     cancellationCheckpoint: (() -> Unit)? = null
 ): RatioLayout = planDayRowsInternal(items, options,
-    options.viewportHeightPx.toLong(), cancellationCheckpoint)
+    options.viewportHeightPx * STARTUP_SCREENS, cancellationCheckpoint)
+
+/** Screens of rows planned before the whole library's rows are there. */
+internal const val STARTUP_SCREENS = 4L
+
+/** True when [full] starts with exactly these rows, which are not all of its photos yet. */
+internal fun RatioLayout.beginsLike(full: RatioLayout): Boolean =
+    options == full.options && mediaCount < full.mediaCount && rows.size <= full.rows.size &&
+        rows.indices.all { rows[it] == full.rows[it] }
 
 private fun planDayRowsInternal(
     items: List<DayMedia>,
