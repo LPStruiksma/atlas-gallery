@@ -18,6 +18,7 @@ import android.os.UserHandle
 import android.os.storage.StorageManager
 import android.provider.MediaStore
 import android.provider.Settings
+import androidx.lifecycle.ViewModelProvider
 import java.io.File
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicInteger
@@ -84,6 +85,10 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
 
     override fun before() {
         val app = RuntimeEnvironment.getApplication()
+        // AndroidX keeps the first Application of the process for every view model. Without this the
+        // app starts from the library and the lists that an earlier test class left in its files.
+        ViewModelProvider.AndroidViewModelFactory::class.java.getDeclaredField("_instance")
+            .apply { isAccessible = true }.set(null, null)
         // Robolectric's native buffers must be set up from the test thread: first used from one of
         // the app's own threads, they abort the test process ("Class not found: java/nio/FloatBuffer").
         Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.ByteBuffer.allocate(4))

@@ -70,9 +70,9 @@ internal class FakePeople : ExternalResource() {
             val shown = listOfNotNull(identityOf(position++))
             check(store.completeEmbeddings(lease, shown.map { IndexedFaceBox(0.2f, 0.2f, 0.8f, 0.8f) },
                 shown.map { identity -> FloatArray(SFaceModel.DIMENSION) { axis -> if (axis == identity) 1f else 0f } },
-                SFaceModel.EMBEDDER_VERSION))
+                SFaceModel.EMBEDDER_VERSION)) { "photo ${position - 1} refused; ${following(epoch)}" }
         }
-        check(store.materializeClusters(epoch))
+        check(store.materializeClusters(epoch)) { "no groups; ${following(epoch)}" }
     }
 
     /** The groups nobody has named, as the review knows them. */
@@ -84,6 +84,9 @@ internal class FakePeople : ExternalResource() {
     /** An edit made on any other way than the page that is open. */
     fun edit(action: PeopleReviewAction) = check(host.review(
         PeopleClusterReviewCommand(checkNotNull(host.reviewState(checkNotNull(epoch))), action))) { "refused: $action" }
+
+    private fun following(scanned: String) = "scanned catalogue $scanned, People serves ${this.epoch}; its log:\n" +
+        ShadowLog.getLogsForTag("ATLAS_FACE").orEmpty().joinToString("\n") { it.msg }
 
     private val asked = AtomicInteger()
     @Volatile private var held: CountDownLatch? = null
