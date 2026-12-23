@@ -11,7 +11,10 @@ test('U6 #991 / U6b #2166: every emulator run plans a carry itself, one-shard ma
   // U6b: the carry job runs wherever the emulator suite runs, not only on an explicit dispatch input.
   const carryIf = wf.match(/emulator-carry:\n(?:.*\n)*?\s+if: (.*)\n/)[1];
   const shardIf = wf.match(/emulator-ui-shard:\n(?:.*\n)*?\s+if: (.*)\n/)[1];
-  assert.equal(carryIf, shardIf);
+  // U6c (#2271): the shards alone are also skipped for a clean merge of main into a tested, reviewed head.
+  const mainMerge = " && needs.emulator-scope.outputs.main_merge != 'true'";
+  assert.ok(shardIf.includes(mainMerge));
+  assert.equal(carryIf, shardIf.replace(mainMerge, ''));
   assert.match(wf, /emulator-carry:\n(?:.*\n)*?\s+run: bash scripts\/ci_emulator_carry_plan\.sh\n/);
   assert.match(wf, /PRIOR_RUN: \$\{\{ needs\.emulator-carry\.outputs\.prior_run \}\}/);
   assert.match(wf, /FULL_SUITE: \$\{\{ contains\(github\.event\.pull_request\.labels\.\*\.name, 'emulator:full-suite'\) \}\}/);
@@ -26,13 +29,25 @@ test('U6 #991 / U6b #2166: every emulator run plans a carry itself, one-shard ma
   assert.doesNotMatch(plan, /exit [1-9]/);
 });
 
+test('U6c #2271: a clean main merge skips only the suite and its aggregate, never build or the upgrade run', () => {
+  const wf = read('.github/workflows/build-apk.yml');
+  const job = name => wf.match(new RegExp(`\\n  ${name}:\\n(?:(?!  [a-z-]+:\\n).*\\n)+`))[0];
+  for (const name of ['emulator-ui-shard', 'emulator-ui']) assert.match(job(name), /outputs\.main_merge != 'true'/);
+  for (const name of ['build', 'emulator-upgrade', 'emulator-carry']) assert.doesNotMatch(job(name), /main_merge(?!\.py)/);
+  const scope = job('emulator-scope');
+  assert.match(scope, /main_merge: \$\{\{ steps\.main_merge\.outputs\.main_merge \}\}/);
+  assert.match(scope, /!contains\(github\.event\.pull_request\.labels\.\*\.name, 'emulator:full-suite'\)/);
+  // Read-only: the token may look at checks and comments, never write.
+  assert.doesNotMatch(scope, /: write/);
+});
+
 test('U6 #991: the carry shard never runs Gradle with an empty class filter', () => {
   const shell = read('scripts/ci_android_upgrade_emulator.sh');
   assert.match(shell, /if \[\[ -z "\$selector" \]\]; then\n\s+# An empty class filter would run every test(?:.*\n){2}\s+gradle\(\) \{\n\s+if \[\[ "\$\{1:-\}" == ":app:connectedDebugAndroidTest" \]\]; then\n\s+unset -f gradle/);
   assert.match(shell, /ci_emulator_carry_forward\.py rerun ui-evidence\/suite-discovery\.txt "\$ATLAS_CARRY_PLAN" > ui-evidence\/carry-selector\.txt/);
 });
 
-for (const file of ['test_ci_emulator_carry_forward.py', 'test_ci_emulator_carry_plan.py']) {
+for (const file of ['test_ci_emulator_carry_forward.py', 'test_ci_emulator_carry_plan.py', 'test_ci_emulator_main_merge.py']) {
   test(`U6 #991: host tests ${file} pass`, () => {
     const run = spawnSync('python3', ['-m', 'unittest', 'discover', '-s', 'scripts', '-p', file],
       { cwd: new URL('../../', import.meta.url), encoding: 'utf8' });
