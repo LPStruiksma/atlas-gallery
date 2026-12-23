@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import android.content.Context
 import android.net.Uri
 import android.provider.MediaStore
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -19,6 +20,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -49,6 +51,12 @@ class RandomViewerScrubJourneyTest {
 
     @get:Rule val chain: RuleChain =
         RuleChain.outerRule(S24DisplayRule()).around(fixtures).around(compose)
+
+    /** #1839: the Pictures order persists; the next test in this process must not meet Random. */
+    @After fun restoreDefaultOrder() {
+        InstrumentationRegistry.getInstrumentation().targetContext
+            .getSharedPreferences("atlas_media_sort", Context.MODE_PRIVATE).edit().clear().commit()
+    }
 
     @Test fun filmstripScrubAndReleaseNeverReshufflesRandomOrder() {
         val records = fixtureRecords()
