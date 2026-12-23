@@ -514,8 +514,10 @@ fun AtlasTimelineGallery(
     // a new publication is planned), so a pinch in flight is never dropped.
     // #494: Initial-pass parent detector; tiles can't swallow it.
     val pinch = rememberGalleryPinchLadder()
+    val dragSelect = rememberDragSelectHold(items, enabled = onSelectionChange != null)
     Box(modifier.then(if (header != null) Modifier.clipToBounds() else Modifier).then(atlasModifier)) {
-        BoxWithConstraints(Modifier.fillMaxSize().galleryPinchLadder(pinch)) {
+        BoxWithConstraints(Modifier.fillMaxSize().galleryPinchLadder(pinch)
+            .dragSelectHold(dragSelect, frameScope)) {
             val widthPx = with(localDensity) { maxWidth.roundToPx() }
             val heightPx = with(localDensity) { maxHeight.roundToPx() }
             fun columnsFor(level: GridDensity): Int = landscapeGridColumns(
@@ -1013,6 +1015,40 @@ fun AtlasTimelineGallery(
                                 squareResizeCurrent?.invoke()
                             }
                         })
+                // #556 Samsung long-press drag selection with edge auto-scroll.
+                // #2250: timed above the keyed grid too, so a new list never drops it.
+                val slots = ready.geometry.timeline.slots
+                dragSelect.Bind(if (onSelectionChange == null) null else gridDragSelect(
+                    layout = ready,
+                    items = items,
+                    gridState = gridState,
+                    mediaAt = { (slots.getOrNull(it) as? TimelineSlot.Media)?.mediaIndex },
+                    onStart = start@{ mediaIndex ->
+                        val sink = selectionChangeCurrent ?: return@start false
+                        val range = DragSelectRange.start(mediaIndex,
+                            selectionCurrent.orEmpty()) { items.getOrNull(it)?.uri }
+                            ?: return@start false
+                        dragHolder[0] = range
+                        rangeDragExtended[0] = false
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        sink(range.selection)
+                        true
+                    },
+                    onExtend = { mediaIndex ->
+                        val range = dragHolder[0]
+                        if (range != null) {
+                            if (mediaIndex != range.anchor) rangeDragExtended[0] = true
+                            selectionChangeCurrent?.invoke(range.extendTo(mediaIndex))
+                        }
+                    },
+                    onEnd = {
+                        if (rangeDragExtended[0]) {
+                            dragHolder[0]?.selection?.let { rangeDragSelectionCurrent?.invoke(it) }
+                        }
+                        dragHolder[0] = null
+                        rangeDragExtended[0] = false
+                    }
+                ))
                 key(sourceKey, sort, ready, columnsFor(ready.density)) {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(columnsFor(ready.density)),
@@ -1024,42 +1060,7 @@ fun AtlasTimelineGallery(
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                     modifier = Modifier.zIndex(if (liveOnTop) 1f else 0f)
                         .fillMaxSize().testTag("atlas-timeline-grid")
-                        // #556 Samsung long-press drag selection with edge auto-scroll.
-                        .gridDragSelect(
-                            enabled = onSelectionChange != null,
-                            gridState = gridState,
-                            frameScope = frameScope,
-                            isMediaSlot = { ready.geometry.timeline.slots.getOrNull(it) is TimelineSlot.Media },
-                            onStart = start@{ slotIndex ->
-                                val sink = selectionChangeCurrent ?: return@start false
-                                val slot = ready.geometry.timeline.slots.getOrNull(slotIndex)
-                                    as? TimelineSlot.Media ?: return@start false
-                                val range = DragSelectRange.start(slot.mediaIndex,
-                                    selectionCurrent.orEmpty()) { items.getOrNull(it)?.uri }
-                                    ?: return@start false
-                                dragHolder[0] = range
-                                rangeDragExtended[0] = false
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                sink(range.selection)
-                                true
-                            },
-                            onExtend = { slotIndex ->
-                                val range = dragHolder[0]
-                                val slot = ready.geometry.timeline.slots.getOrNull(slotIndex)
-                                    as? TimelineSlot.Media
-                                if (range != null && slot != null) {
-                                    if (slot.mediaIndex != range.anchor) rangeDragExtended[0] = true
-                                    selectionChangeCurrent?.invoke(range.extendTo(slot.mediaIndex))
-                                }
-                            },
-                            onEnd = {
-                                if (rangeDragExtended[0]) {
-                                    dragHolder[0]?.selection?.let { rangeDragSelectionCurrent?.invoke(it) }
-                                }
-                                dragHolder[0] = null
-                                rangeDragExtended[0] = false
-                            }
-                        )
+                        .dragSelectPress(dragSelect)
                         // Non-gesture route into original proportions for TalkBack
                         // (Lukas removed the visible button, #494).
                         .semantics {

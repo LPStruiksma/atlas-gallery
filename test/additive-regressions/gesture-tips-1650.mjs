@@ -123,7 +123,7 @@ test('day-select completion comes only from the day-header action', () => {
 });
 
 test('range-select completion needs an extended drag the host accepted', () => {
-  assert.match(timeline, /slot\.mediaIndex != range\.anchor\) rangeDragExtended\[0\] = true/);
+  assert.match(timeline, /mediaIndex != range\.anchor\) rangeDragExtended\[0\] = true/);
   assert.match(timeline, /onEnd = \{\s*if \(rangeDragExtended\[0\]\)/);
   assert.match(main, /onRangeDragSelection = \{ dragUris ->[\s\S]*?accepted\.uris == dragUris[\s\S]*?completeGesture\(GestureTips\.Kind\.RANGE_SELECT\)/);
 });
