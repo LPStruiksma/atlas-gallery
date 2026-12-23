@@ -15,10 +15,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -331,7 +334,8 @@ internal fun rememberViewerMotionPhoto(
 ): ViewerMotionPhoto {
     val context = LocalContext.current
     val lookup = LocalViewerMotionLookup.current ?: remember(context) { SharedMotionLookup.of(context) }
-    val motion = remember(media.uri, revision, focused, host) { ViewerMotionPhoto(media.uri, host, source) }
+    // Another app may change the file while it is on screen.
+    val motion = remember(media.uri, revision, media.generationModified, media.modifiedAtSeconds, focused, host) { ViewerMotionPhoto(media.uri, host, source) }
     DisposableEffect(motion) { onDispose { motion.leave() } }
     if (focused) SideEffect { source.onScreen = motion }
     LaunchedEffect(motion, ready, lookup) {
@@ -364,7 +368,8 @@ private val ViewerMotionPhoto.label get() = if (playing) "Stop motion photo" els
  * clip. A photo without a clip answers exactly as it did before there was a hold.
  */
 internal suspend fun PointerInputScope.viewerPhotoPresses(
-    motion: ViewerMotionPhoto,
+    /** Asked again at every touch: a library that changes brings another one, and this goes on. */
+    photo: () -> ViewerMotionPhoto,
     /** Whole, at rest and no quick zoom in the making. */
     mayHold: () -> Boolean,
     /** The viewer's own drag and the pager stand down for the rest of this touch. */
@@ -376,21 +381,21 @@ internal suspend fun PointerInputScope.viewerPhotoPresses(
         viewConfiguration.doubleTapMinTimeMillis, viewConfiguration.longPressTimeoutMillis,
         viewConfiguration.touchSlop, Float.POSITIVE_INFINITY,
         { ViewerVideoZones(0f, 0f, size.width.toFloat(), size.height.toFloat(), sides = 0f) }, slowTaps = true) {
-        ViewerVideoMoment(item = motion.uri, settled = true, enabled = true,
-            holdable = motion.playable && mayHold(), seekable = false, marked = false)
+        ViewerVideoMoment(item = photo().uri, settled = true, enabled = true,
+            holdable = photo().playable && mayHold(), seekable = false, marked = false)
     }
     // Pinch and zoomed pan have a loop of their own. Here a drag only ends a clip that
     // the button started: sideways the pager goes on with it, up or down that was all.
     val pan = object : ViewerPressPan {
         private var from = Offset.Zero
         private var taken = false
-        override val takesDrag get() = motion.playing
+        override val takesDrag get() = photo().playing
         override fun down(place: Offset) { from = place; taken = false }
-        override fun pinched() = motion.stop()
+        override fun pinched() = photo().stop()
         override fun move(event: PointerEvent, pinched: Boolean) {
             if (pinched) return
-            if (motion.playing) {
-                motion.stop()
+            if (photo().playing) {
+                photo().stop()
                 val by = event.changes.first().position - from
                 taken = abs(by.y) > abs(by.x)
                 if (taken) onClaimed()
@@ -403,14 +408,14 @@ internal suspend fun PointerInputScope.viewerPhotoPresses(
         viewerPresses(gestures, pan) { touch, place ->
             when (touch) {
                 ViewerVideoTouch.TAP -> onTap()
-                ViewerVideoTouch.ZOOM -> { motion.stop(); onDoubleTap(place) }
-                ViewerVideoTouch.HOLD -> { motion.play(); onClaimed() }
-                ViewerVideoTouch.RELEASE -> motion.stop()
+                ViewerVideoTouch.ZOOM -> { photo().stop(); onDoubleTap(place) }
+                ViewerVideoTouch.HOLD -> { photo().play(); onClaimed() }
+                ViewerVideoTouch.RELEASE -> photo().stop()
                 ViewerVideoTouch.NONE, ViewerVideoTouch.BACK, ViewerVideoTouch.FORWARD -> Unit
             }
         }
     } finally {
-        if (gestures.interrupt() == ViewerVideoTouch.RELEASE) motion.stop()
+        if (gestures.interrupt() == ViewerVideoTouch.RELEASE) photo().stop()
     }
 }
 
@@ -502,6 +507,12 @@ internal fun ViewerMotionButton(
     }, enter = fadeIn(AtlasMotion.orCut(AtlasMotion.quickIn(), cut)),
         exit = fadeOut(AtlasMotion.orCut(AtlasMotion.quickOut(), cut))) { MotionButton(motion) }
 }
+
+/** Where a gesture tip stands when the button is on screen. */
+@Composable
+internal fun Modifier.aboveMotionButton(bottomControls: Dp): Modifier =
+    windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+        .padding(bottom = bottomControls + BUTTON_EDGE + BUTTON + 8.dp)
 
 /**
  * The words when a clip could not be played, over everything else in the viewer. They

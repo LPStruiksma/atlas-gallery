@@ -309,6 +309,26 @@ internal class ViewerMotionPhotoJvmTest : ViewerVideoStage() {
         assertEquals("a video is not a motion photo", 2, reads.size)
     }
 
+    @Test fun aLibraryReadAgainChangesNothingAndAChangedFileIsReadAgain() {
+        open()
+        rule.runOnIdle { edition++ }
+        after(600)
+        rule.waitUntil(5_000) { there(BUTTON) }
+        assertEquals("the same file", 1, reads.size)
+        hold(); picture()
+        assertTrue("a hold still reaches the player", playing)
+        lift()
+        stillAlone("lifted")
+        // Another app cut the clip out of the file.
+        clips = { MotionPhotoDetectionResult.NotFound }
+        changedAt = 1_800_000_000L
+        rule.runOnIdle { edition++ }
+        after(600)
+        rule.waitUntil(5_000) { reads.size == 2 }; after(300)
+        assertFalse(there(BUTTON))
+        hold(); assertEquals(1, plays); lift()
+    }
+
     @Test fun aFileThatCannotBeReadHasNoButtonAndLogsWhy() {
         clips = { throw IOException("pread failed: EIO in $it") }
         show(MOTION, sheetFirst = false)

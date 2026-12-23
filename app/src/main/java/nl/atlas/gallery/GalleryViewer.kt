@@ -1639,8 +1639,10 @@ private fun GalleryViewerSnapshot(
         if (tipOverlay != null && chromeVisible && !detailsShown && scrubOverlayState.value == null &&
             !landscapeChrome) {
             // #583: above the button of a motion photo, and never with the words of a failed clip.
-            val button = if (motionSource.onScreen?.playable == true) 28.dp else 0.dp
-            if (motionSource.onScreen?.failure == null) tipOverlay(Modifier.align(Alignment.BottomCenter).padding(bottom = bottomClearance + 24.dp + button))
+            val motion = motionSource.onScreen
+            if (motion?.failure == null) tipOverlay(Modifier.align(Alignment.BottomCenter).then(
+                if (motion?.playable == true) Modifier.aboveMotionButton(chromeHeight)
+                else Modifier.padding(bottom = bottomClearance + 24.dp)))
         }
         // #961 rev 4: how far the video's slot has widened into the seeker. Kept here, so
         // controls that come back after a hold find it as they left it.
@@ -2460,6 +2462,7 @@ private fun PhotoPage(
     val latestZoomChanged by rememberUpdatedState(onZoomChanged)
     val latestZoomGesturePerformed by rememberUpdatedState(onZoomGesturePerformed)
     val latestToggleChrome by rememberUpdatedState(onToggleChrome)
+    val latestMotion by rememberUpdatedState(motion)
     val latestCanPinchDismiss by rememberUpdatedState(canPinchDismiss)
     val latestPinchDismiss by rememberUpdatedState(onPinchDismiss)
     val latestTakeDragExitPose by rememberUpdatedState(takeDragExitPose)
@@ -2742,7 +2745,7 @@ private fun PhotoPage(
                     // focus change (which restarts this block) also ends it.
                     coroutineScope {
                         // #583: with a hold, which plays the clip of a whole, still photo.
-                        viewerPhotoPresses(motion,
+                        viewerPhotoPresses({ latestMotion },
                             mayHold = { zoomPose.scale <= 1.01f && pinchPose == ViewerPinchExitPose() &&
                                 !quickScale.pending && !quickScale.active },
                             onClaimed = { quickScale.claims++ },

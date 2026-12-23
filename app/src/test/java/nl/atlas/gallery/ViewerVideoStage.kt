@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -77,6 +78,9 @@ internal abstract class ViewerVideoStage {
     protected val reads = java.util.concurrent.CopyOnWriteArrayList<String>()
     private val motionLookup = MotionPhotoLookup { uri -> reads += uri; clips(uri) }
     protected var animationsOff by mutableStateOf(false)
+    /** Another one is a library read again; [changedAt] is when its files were changed. */
+    protected var edition by mutableStateOf(0)
+    protected var changedAt = 0L
     protected val asked = mutableListOf<String>()
     private val oldLocale = Locale.getDefault()
 
@@ -119,7 +123,8 @@ internal abstract class ViewerVideoStage {
             if (video) "VID_2026112$i.mp4" else "IMG_2026112$i.jpg", "DCIM/ATLAS-SYNTHETIC/", 4_200_000L,
             Calendar.getInstance().apply { clear(); set(2026, Calendar.NOVEMBER, 20, 16, 50 - i * 6) }.timeInMillis,
             isVideo = video, durationMillis = if (video) fake.durationMs else 0L,
-            widthPixels = pictures[i % pictures.size].width * 2, heightPixels = pictures[i % pictures.size].height * 2)
+            widthPixels = pictures[i % pictures.size].width * 2, heightPixels = pictures[i % pictures.size].height * 2,
+            modifiedAtSeconds = changedAt)
     }
 
     /** Pictures for the frame strip, each a little further along the same scene. */
@@ -140,8 +145,8 @@ internal abstract class ViewerVideoStage {
         /** A photo opens with its details under it, as on a phone. */
         sheetFirst: Boolean = true, tip: (@Composable (Modifier) -> Unit)? = null) {
         insets()
-        val items = library()
         val content: @Composable () -> Unit = {
+            val items = remember(edition) { library() }
             AtlasGalleryTheme(dark = phoneDark) {
                 val density = LocalDensity.current
                 CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale),
