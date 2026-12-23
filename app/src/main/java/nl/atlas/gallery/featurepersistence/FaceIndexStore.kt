@@ -2555,6 +2555,12 @@ class FaceIndexStore(
      * counted and skipped. All writes share one SQLite transaction and epoch
      * check. A new identity fact forces a cluster publication from local
      * vectors; no media is ever read as part of import.
+     *
+     * "This is that person" beats "not that person" and "not the same person",
+     * whichever side holds it (#233): two such facts together would block every
+     * later split of the person and make faces leave their page. A restored
+     * confirmation is the owner's newest act and an import cannot ask, so
+     * unlike a review action it also ends such an answer given by hand.
      */
     fun importNativeNamesSnapshot(
         epoch: String, incoming: NativePeopleNamesSnapshot
@@ -2596,8 +2602,9 @@ class FaceIndexStore(
                     SQLiteDatabase.CONFLICT_REPLACE) != -1L)
                 applied++
             }
-            val oldConfirmed = reviewRows(db).confirmed
-            val mergedConfirmed = oldConfirmed.toMutableMap()
+            val old = reviewRows(db)
+            val mergedConfirmed = old.confirmed.toMutableMap()
+            val restored = HashMap<String, String>()
             for ((face, person) in incoming.confirmed) {
                 val current = mergedConfirmed[face]
                 if (face !in faces || person !in people ||
@@ -2611,9 +2618,28 @@ class FaceIndexStore(
                         }) != -1L)
                     db.delete("cluster_members", "face_uid=?", arrayOf(face))
                     mergedConfirmed[face] = person
+                    restored[face] = person
                     reGroup = true
                 }
                 applied++
+            }
+            // Confirmed for them, or left with them by a split (#233).
+            fun personOf(face: String): String? =
+                mergedConfirmed[face] ?: old.placed[face]?.takeIf { it.isNotBlank() }
+            /** "Not the same person" about a confirmed face of a person and another face of theirs. */
+            fun contradicts(first: String, second: String): Boolean =
+                (first in mergedConfirmed || second in mergedConfirmed) &&
+                    personOf(first) == personOf(second)
+            for ((face, person) in restored) {
+                if ((face to person) in old.rejected)
+                    db.delete("people_rejected", "face_uid=? AND person_key=?", arrayOf(face, person))
+                if (face in old.placed)
+                    db.delete("people_split_placed", "face_uid=?", arrayOf(face))
+            }
+            if (restored.isNotEmpty()) for ((first, second) in old.cannotLink) {
+                if (first !in restored && second !in restored || !contradicts(first, second)) continue
+                for (table in listOf("people_split_apart", "people_cannot_link"))
+                    db.delete(table, "face_a=? AND face_b=?", arrayOf(first, second))
             }
             fun addPairs(table: String, a: String, b: String,
                          incomingPairs: Set<Pair<String, String>>) {
@@ -2628,9 +2654,7 @@ class FaceIndexStore(
                             db.rawQuery("""SELECT 1 FROM people_same_unknown
                                 WHERE face_a=? AND face_b=?""",
                                 arrayOf(first, second)).use { it.moveToFirst() }) &&
-                        !(table == "people_cannot_link" &&
-                            mergedConfirmed[first] != null &&
-                            mergedConfirmed[first] == mergedConfirmed[second])
+                        !(table == "people_cannot_link" && contradicts(first, second))
                     if (!valid) { skipped++; continue }
                     val count = db.insertWithOnConflict(table, null,
                         ContentValues().apply { put(a, first); put(b, second) },
@@ -2642,7 +2666,7 @@ class FaceIndexStore(
             }
             addPairs("people_cannot_link", "face_a", "face_b", incoming.cannotLink)
             for ((face, person) in incoming.rejected) {
-                if (face !in faces || person !in people || mergedConfirmed[face] == person) {
+                if (face !in faces || person !in people || personOf(face) == person) {
                     skipped++; continue
                 }
                 check(db.insertWithOnConflict("people_rejected", null,

@@ -27,6 +27,7 @@ import nl.atlas.gallery.featurepeople.identity.ReviewTap
 import nl.atlas.gallery.featurepeople.identity.TapCount
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
+import nl.atlas.gallery.featurepersistence.NativePeopleNamesBackupCodec
 import nl.atlas.gallery.featurepersistence.PendingPeopleUndo
 import nl.atlas.gallery.featurepersistence.PeopleUndoMapDelta
 import nl.atlas.gallery.featurepersistence.PeopleUndoSetDelta
@@ -564,6 +565,105 @@ class SplitCommitHostTest {
         accepted(host.undoReview(token))
         assertEquals(setOf(grown, lone), groups())
         assertEquals(before, people())
+    }
+
+    private fun backup(grant: String = "gallery-2") = host.exportNamesBackup(grant)
+    private fun import(bytes: ByteArray, grant: String = "gallery-2") =
+        host.importNamesBackup(grant, bytes, NativePeopleNamesBackupCodec.checksum(bytes))
+
+    /** Ada has exactly [hers], nothing stored says otherwise, also after a restart, and she can be split. */
+    private fun assertAdaCanBeSplit(hers: Set<NativeFaceObservationId>) {
+        fun check() {
+            val state = review()
+            assertEquals(hers, facesOf(SplitSubject.Named(ada)).toSet())
+            val facts = state.clusters.reviews
+            assertTrue("\"not Ada\" about a face of hers",
+                facts.rejectedPeople.none { it.person == ada && it.observation in hers })
+            assertTrue("\"not the same person\" about two faces of hers",
+                facts.cannotLink.none { it.first in hers && it.second in hers })
+            assertTrue(facts.cannotLink.containsAll(facts.splitApart))
+            assertTrue("a confirmed face is also left somewhere by a split",
+                facts.placed.keys.none { it in facts.confirmed })
+        }
+        check()
+        restart()
+        check()
+        val (confirmed, added) = hers.sortedBy { it.localHex }
+            .partition { it in review().clusters.reviews.confirmed }
+        val token = requireNotNull(accepted(send(split(SplitSubject.Named(ada),
+            listOf(confirmed.drop(2) + added, confirmed.take(2))))).undo)
+        assertEquals(hers - confirmed.take(2).toSet(), facesOf(SplitSubject.Named(ada)).toSet())
+        accepted(host.undoReview(token))
+        check()
+    }
+
+    @Test fun aNamesBackupFromBeforeTheSplitGivesItsConfirmedFacesBackWhole() {
+        seed(named = true)
+        val beforeSplit = backup()
+        val confirmed = review().clusters.reviews.confirmed.keys.sortedBy { it.localHex }
+        val added = review().clusters.matched.keys.sortedBy { it.localHex }
+        // The split shows Ada by a face the app had added; the import must not push that face out.
+        accepted(send(split(SplitSubject.Named(ada), listOf(listOf(added[0]) + confirmed.take(5),
+            listOf(confirmed[5], added[1])))))
+        assertTrue(review().clusters.reviews.cannotLink.any { it.first == added[0] || it.second == added[0] })
+        import(beforeSplit)
+        assertEquals("Ada", review().names[ada])
+        assertEquals(confirmed.toSet(), review().clusters.reviews.confirmed.keys)
+        assertTrue("the backup says nothing about this face, so the split still holds",
+            review().clusters.reviews.rejectedPeople.any { it.observation == added[1] })
+        assertAdaCanBeSplit(confirmed.toSet() + added[0])
+    }
+
+    @Test fun aRestoredNameEndsAnOlderNotThisPersonGivenByHand() {
+        seed(named = true)
+        val old = backup()
+        val confirmed = review().clusters.reviews.confirmed.keys.sortedBy { it.localHex }
+        val everyone = facesOf(SplitSubject.Named(ada)).toSet()
+        accepted(send(PeopleReviewAction.SplitPerson(ada, setOf(confirmed[0], confirmed[1]))))
+        assertEquals(everyone - confirmed.take(2).toSet(), facesOf(SplitSubject.Named(ada)).toSet())
+        import(old)
+        assertAdaCanBeSplit(everyone)
+    }
+
+    @Test fun aBackupOfTheSplitDoesNotUndoTheAnswerThatTheyAreOnePerson() {
+        seed(named = true)
+        val confirmed = review().clusters.reviews.confirmed.keys.sortedBy { it.localHex }
+        val added = review().clusters.matched.keys.sortedBy { it.localHex }
+        val everyone = (confirmed + added).toSet()
+        val left = listOf(confirmed[5], added[1])
+        accepted(send(split(SplitSubject.Named(ada), listOf(listOf(added[0]) + confirmed.take(5), left))))
+        val apart = backup()
+        accepted(send(PeopleReviewAction.AssignCluster(
+            requireNotNull(review().clusters.clusterOf(left[0])), ada)))
+        import(apart)
+        assertAdaCanBeSplit(everyone)
+
+        // A face that a later split left with her counts the same as a confirmed one.
+        val again = requireNotNull(accepted(send(split(SplitSubject.Named(ada),
+            listOf(confirmed + added[1], listOf(added[0]))))).undo)
+        val without = backup("gallery-after-restart")
+        accepted(host.undoReview(again))
+        accepted(send(split(SplitSubject.Named(ada),
+            listOf(listOf(added[0]) + confirmed.take(5), left))))
+        import(without, "gallery-after-restart")
+        assertAdaCanBeSplit(everyone)
+    }
+
+    @Test fun anImportThatFailsHalfwayChangesNothing() {
+        seed(named = true)
+        val beforeSplit = backup()
+        accepted(send(namedSplit()))
+        val split = people() + everythingElse()
+        for (step in listOf("people_confirmed", "people_rejected", "people_split_placed",
+            "people_split_apart", "people_cannot_link")) {
+            val change = if (step == "people_confirmed") "INSERT" else "DELETE"
+            store.writableDatabase.execSQL("CREATE TEMP TRIGGER import_fail BEFORE $change ON $step " +
+                "BEGIN SELECT RAISE(ABORT, 'synthetic failure at $step'); END")
+            val error = runCatching { import(beforeSplit) }.exceptionOrNull()
+            store.writableDatabase.execSQL("DROP TRIGGER import_fail")
+            assertTrue("$step: $error", "$error".contains("synthetic failure at $step"))
+            assertEquals(step, split, people() + everythingElse())
+        }
     }
 
     @Test fun anUndoLargerThanOneCursorRowIsReadBack() {
