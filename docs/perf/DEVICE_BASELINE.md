@@ -2,86 +2,103 @@
 
 Every Atlas seat reads this page before performance work. It holds the latest numbers from Lukas's own phone. They are aggregate numbers only: no photo, name, place, file name or search text. A newer owner speed test replaces the "Current" section and moves the old one to "History".
 
-Source: Lukas, AutoDev Claude project thread, 2026-12-21 16:00Z (message `cmsg_019fpwdUqfs3YPXgjhfPFHReTi3bGVvcPdG2iFTChphVs2`). Units filed from it: #2155 scene search, #2156 speed test v4, #2157 People reads, #2158 fling stalls; pinch stays #1912/#1913, full scan #1547. Goal: [#119](https://github.com/LPStruiksma/atlas-gallery/issues/119).
+Source: Lukas, AutoDev Claude project, 2026-12-23 18:37Z (message `cmsg_019fpwdUqfs3YPXgjhfPFHRe89xU4BhWApRXRndSGz6M3z`), speed test v4. Units filed from it: #2322 scene search and Find similar, #2323 fling at 120 Hz, #2324 ANR traces; numbers added to #2155, #1912, #1805 and #1547. Previous baseline: 0.37.10 (2026-12-21), summarised under History. Goal: [#119](https://github.com/LPStruiksma/atlas-gallery/issues/119).
 
-## Current: Atlas 0.37.10, build 261221093 (2026-12-21)
+## Current: Atlas 0.40.1, build 261223167 (2026-12-23)
 
-Device and conditions: Samsung S24+ (SM-S926B), Android 17 (API 37), heap class 256 MiB, heap limit 512 MiB. 265,121 photos and 6,859 videos (271,980 items, 411 folders, one volume, full photo access). Published inventory equals MediaStore (difference 0). Battery 53%, charging, thermal status 1, power save off, battery optimisation exempt. People background work was RUNNING during the run. Visual index 102,598 of 271,951 done. Speed test v3, 5 rounds, total 348.3 s.
+Device and conditions: Samsung S24+ (SM-S926B), Android 17 (API 37), heap class 256 MiB, heap limit 512 MiB. 265,159 photos and 6,862 videos (272,021 items, 412 folders, one volume, full photo access). Published inventory equals MediaStore (difference 0). Battery 98% to 95%, **not charging**, thermal 0 at start and 1 at the end, power save off, battery optimisation exempt. People work was **idle** (ENQUEUED, phase WAITING_FOR_CHARGER, 272,019 of 272,021 processed). Visual index 109,898 of 272,021 done. Speed test v4, 5 rounds, total 387.2 s.
+
+**Not like for like with 0.37.10:** that run was charging with the People worker RUNNING; this one ran on battery with it idle. The People and library gains below are real code gains (#2157, #1929) but part of each may be the quieter phone. Only a run with the worker running shows the contention case.
 
 ### Smoothness (FrameMetrics, hands-off scripted gestures)
 
-| Step | Frames | Janky | Deadline | p50 | p90 | p99 | vs 5% budget |
-|---|---:|---:|---:|---:|---:|---:|---|
-| `feel_grid_fling` grid fling | 256 | 11.7% (30) | 16.6 ms | 5.6 ms | 22.0 ms | 116.9 ms | over |
-| `feel_grid_pinch` grid pinch out and back | 488 | **85.5% (417)** | 41.7 ms | 47.9 ms | 68.5 ms | 129.5 ms | over |
-| `feel_viewer_swipe` 10 viewer swipes | 765 | 4.7% (36) | 16.5 ms | 3.5 ms | 7.5 ms | 15.2 ms | within |
-| `feel_details` details open/close | 84 | 3.6% (3) | 8.3 ms | 3.1 ms | 5.5 ms | 21.0 ms | within |
-| `feel_filmstrip` filmstrip scrub | 218 | 4.6% (10) | 16.6 ms | 4.1 ms | 7.6 ms | 22.4 ms | within |
+| Step | Frames | Janky | Deadline | p50 | p90 | p99 | Display | 0.37.10 |
+|---|---:|---:|---:|---:|---:|---:|---|---|
+| `feel_grid_fling` grid fling | 1,091 | **16.9% (184)** | 16.7 ms | 10.7 ms | 22.9 ms | 39.7 ms | 120 Hz, frames every 8.3 ms | 11.7%, p99 116.9 ms |
+| `feel_grid_pinch` pinch out and back | 360 | **76.1% (274)** | 33.4 ms | 45.8 ms | 60.1 ms | **251.8 ms** | 120 Hz mode, frames every 25 ms (40 Hz) | 85.5% at 41.7 ms, p50 47.9, p99 129.5 |
+| `feel_viewer_swipe` 10 swipes | 438 | 2.1% | 16.7 ms | 4.1 ms | 9.9 ms | 19.6 ms | 60 Hz | 4.7% |
+| `feel_details` open and close | 44 | 2.3% | 16.7 ms | 3.9 ms | 7.2 ms | 19.3 ms | 60 Hz | 3.6% |
+| `feel_filmstrip` scrub | 130 | 0.8% | 16.7 ms | 4.6 ms | 8.3 ms | 10.7 ms | 60 Hz | 4.6% |
+| `feel_viewer_sheet` swipe with details (new) | 241 | 4.1% | 16.7 ms | 4.0 ms | 9.6 ms | 24.3 ms | 60 Hz | not measured |
+| `stories_open` (new) | 22 | 0.0% | 16.7 ms | 4.4 ms | 6.7 ms | 13.6 ms | 60 Hz; stories after 319 ms | not measured |
+| `people_tab_open`, `person_page_scroll` (new) | skipped: "People did not open (no atlas-people-home)" | | | | | | | |
+
+Janky-frame causes (share of janky frames): fling delay 40%, animation 28%, commands 17%; pinch commands 53%, delay 18%, GPU 11%. App sections that ran during janky frames: fling `atlas_grid_decode` 5,410 ms, `atlas_grid_micro_make` 5,125 ms, `atlas_grid_micro_read` 1,043 ms; pinch 4,871 / 3,944 / 2,056 ms. These sections are counted on every thread, so they say what ran while frames were late, not that the main thread ran them.
 
 ### Timed steps
 
-| Step | Median | Min | Max | Rounds | Items |
-|---|---:|---:|---:|---:|---:|
-| `library_read` cold full scan | 38.1 s | 32.8 s | 68.0 s | 3 | 271,980 |
-| `library_incremental_reload` load with previous inventory | 32.6 s | 31.0 s | 32.6 s | 3 | 271,980 |
-| `search_year` year search over all photos | 664 ms | 537 ms | 736 ms | 5 | 144,060 |
-| `thumbnails` 30 thumbnails | 137 ms | 123 ms | 1,221 ms | 5 | 30 |
-| `full_photo` 3 full-size photos | 66 ms | 64 ms | 70 ms | 5 | 3 |
-| `people_ready` | 0.4 ms | | | 1 | |
-| `people_status` | **5,648 ms** | 1,672 ms | 7,131 ms | 5 | |
-| `people_membership` published counts | 230 ms | 210 ms | 335 ms | 5 | 82,289 |
-| `person_open` biggest person | 984 ms | 866 ms | **5,367 ms** | 5 | 11,455 |
-| `photo_people` who is in 20 photos | 9.2 ms | 5.3 ms | 44 ms | 5 | 12 |
-| `swap_person_photos` find a person's photos | **5,041 ms** | 610 ms | 5,566 ms | 5 | 200 |
-| `face_find` faces in 3 photos | 200 ms | 171 ms | 211 ms | 5 | 5 |
+| Step | Median | Min | Max | Rounds | Items | 0.37.10 median |
+|---|---:|---:|---:|---:|---:|---:|
+| `library_read` cold full scan | 3,759 ms | 3,528 ms | 12.4 s | 3 | 272,021 | 38.1 s |
+| `library_incremental_reload` full scan with previous inventory | 3,550 ms | 3,359 ms | 3,606 ms | 3 | 272,021 | 32.6 s |
+| `library_refresh` the app's generation delta (new) | 347 ms | 340 ms | 353 ms | 3 | 272,021 | not measured |
+| `search_year` | 331 ms | 331 ms | 366 ms | 5 | 144,101 | 664 ms |
+| `thumbnails` 30 | 117 ms | 113 ms | 821 ms | 5 | 30 | 137 ms |
+| `full_photo` 3 | 55 ms | 49 ms | 64 ms | 5 | 3 | 66 ms |
+| `people_ready` | 0.1 ms | | | 1 | | 0.4 ms |
+| `people_status` | 472 ms | 468 ms | 477 ms | 5 | | 5,648 ms |
+| `people_membership` | 40 ms | 40 ms | 41 ms | 5 | 82,289 | 230 ms |
+| `person_open` biggest person | 385 ms | 378 ms | 391 ms | 5 | 11,455 | 984 ms (max 5,367) |
+| `photo_people` 20 photos | 4.1 ms | 1.9 ms | 27 ms | 5 | 16 | 9.2 ms |
+| `swap_person_photos` | 186 ms | 180 ms | 247 ms | 5 | 200 | 5,041 ms |
+| `face_find` 3 photos | 133 ms | 131 ms | 258 ms | 5 | 5 | 200 ms |
+| `scene_search_first` (new) | **27.6 s** | | | 1 | 60 | not measured |
+| `scene_search` next queries (new) | **31.0 s** | 27.9 s | 35.8 s | 5 | 60 | not measured |
+| `find_similar` (new) | **13.7 s** | 12.5 s | 14.2 s | 5 | 500 | not measured |
+| `video_first_frame` (new) | 91 ms | 90 ms | 346 ms | 3 | 1 | not measured |
 
-### Recorded while using the app (passive PERF-0 store)
+### Recorded while using the app (passive store)
 
-| Metric | Value |
-|---|---|
-| Cold start to cached photos | no samples |
-| Grid frame time | p50/p90/p95 17 ms, 256 samples, **100% over frame budget** |
-| Face scanning | p50 890, p90 1,088 photos/min (4 samples) |
-| Visual indexing | p50 144, p90 252, p95 290 photos/min (33 samples) |
-| Java heap peak | 73% of maximum (13 samples) |
-| Open a photo | p50 2.7, p90 19 ms (4) |
-| Viewer swipe | p50 0.5, p90 6.5, p95 40 ms (12) |
-| New photo appears | 18 ms (1) |
-| Return from viewer | p50 21, p90 32 ms (4) |
-| Open Search | 118 ms (1) |
-| Swap person phases (`swap_people_ms` … `swap_version_ms`) | no samples |
+| Metric | Value | 0.37.10 |
+|---|---|---|
+| Cold start to cached photos | p50 830, p90 864 ms (2 samples) | no samples |
+| Grid frame time | p50 8.3, p90 17 ms, 256 samples, 19.1% over the 8.3 ms (120 Hz) budget | "100% over" (counter bug, fixed by #2158) |
+| Grid scroll, per scroll | tile composition p50 28, p90 38 ms; preparing photos ahead p50 13 ms; blocking GC 0 ms | not measured |
+| Scene search, whole query | p50 29.0 s, p90 35.8 s (6) | |
+| … photos allowed by the chips | p50 4.9 s, p90 5.8 s | |
+| … compare with indexed photos | **p50 24.2 s, p90 29.8 s** | |
+| … language file, model check, model start, read the words | p50 9.8, 0.1, 0.0, 46 ms (first query: 481 and 547 ms) | |
+| Open a photo / viewer swipe / return from viewer | p50 0.7 / 0.5 / 33 ms | 2.7 / 0.5 / 21 ms |
+| Open People | p50 14, p90 24 ms (2) | |
+| New photo appears | 4.1 ms (1) | 18 ms |
+| App library scan | 884 ms, all 272,021 rows reused | 8.5 to 17 s |
+| Heap peak during the run | 51% of maximum (259 MB of 512 MB) after `scene_search_first`; native 480 MB; thumbnails in memory 176 MB (pixels in native memory); inventory about 53 MB (estimate) | 73% |
+| Face scanning, visual indexing | no data this session | |
 
 ### Diagnostics v1 (aggregates)
 
-People: phase REVIEW_AVAILABLE, 271,951 eligible and processed, 338,619 faces, 35,800 clusters, not dirty. Last publication 87,473 ms; last step `restage` DONE in 44,109 ms. Databases: face 727 MB, visual 259 MB, People 32 KB, curation 20 KB. Thumbnail cache 805 MB, inventory cache 34 MB. Free storage 9.3 GB. Heap used at capture 334 MB of 512 MB (65%).
+People: 338,622 faces, 35,802 clusters, not dirty, 0 pending; last step `restage` DONE in 48,495 ms. People reads this session: home served 106 times, **rebuilt once in 12,633 ms**; visual counts 13 reads, max 3,321 ms, total 19,480 ms. Databases: face 737 MB, visual 349 MB, People 32 KB, curation 20 KB. Thumbnail cache 805 MB, inventory cache 34 MB. Free storage 7.2 GB. Heap at capture 241 MB of 512 MB. Background visual work: unavailable.
 
-Real app scans in the log: `elapsed_ms=17260 reused=271951` and `elapsed_ms=8531 reused=271980`, both SUCCESS. Last crash: `java.lang.OutOfMemoryError` on 0.9.2 (2026-11-22), none since. Five recent process exits all have reason 16 (`ApplicationExitInfo.REASON_PACKAGE_UPDATED`, i.e. app updates, not kills), with RSS up to 789 MB at exit.
+Recent process exits: **two with reason 6 (`ApplicationExitInfo.REASON_ANR`, RSS 407 and 425 MB)** and three with reason 16 (app updates). The last crash is still the 0.9.2 OutOfMemoryError of 2026-11-22. Usage upload is on, with no upload yet.
 
 ## How to read it
 
-- **Pinch is the worst path.** Even on a relaxed 41.7 ms deadline, the median frame (47.9 ms) misses it, so nearly every pinch frame does too much work, not a few spikes.
-- **Fling is fine on average but has long stalls.** p50 5.6 ms, p99 117 ms: about 1 frame in 9 drops, and the worst ones take 7 frames.
-- **The passive grid counter disagrees with FrameMetrics.** It saw 17 ms intervals on every frame while FrameMetrics work was 5.6 ms. So the display delivered 60 Hz during scroll, or the counter's refresh rate is wrong. Treat "100% over budget" as unexplained until a seat records the display mode during the scroll.
-- **People reads are slow and vary 4x.** `people_status` 1.7 to 7.1 s and `swap_person_photos` 0.6 to 5.6 s, both while the background People worker was RUNNING. Lock or I/O contention with the worker is the leading suspect; the speed test does not record it yet.
-  - Cause found (#2157, code reading plus `PeopleReadLatencyTest`): all three steps read the People home summary (`people_status` directly, `person_open` and `swap_person_photos` through the biggest person), and the face-quality backfill the worker runs on a fully scanned library threw that summary away after every photo it scored. So nearly every read rebuilt the whole-library summary (all named faces joined, 35,800 groups counted). On top, the visual-index counts in `people_status` queued behind the indexer's own lock, and `person_open` checked the photo grant twice per photo. Fixed by #2157's PR; Export diagnostics now has a "People reads this session" line (home served vs rebuilt, rebuild and visual-count times). The owner's next speed test confirms the numbers.
-- **`library_incremental_reload` is not the app's refresh.** It calls `GalleryRepository.load(previous = …)`, a full MediaStore scan that only reuses objects. The app's real refresh logged 8.5 s. Seats must not read 32.6 s as the incremental refresh cost.
-- **Heap is close.** 73% peak is over the 60% target with a 512 MB limit; RSS was up to 789 MB at an update exit.
-- **Not measured at all:** cold start, scene search ("man standing" felt slow to Lukas), Find similar, Stories, video start, Collections and albums, Trash, sharing, the People tab first frame, and per-model visual indexing.
+- **Scene search is now the slowest thing in Atlas.** About 30 s per query, warm or cold: 24 s comparing the query with the indexed vectors and 5 s working out which photos the chips allow. Model load and tokenizer (#2155) now cost almost nothing. It is a scan of 110k vectors (1/2.5 of the library), so a fully indexed library would take about 70 s unless the scan changes. Find similar (13.7 s) uses the same vector store. Unit [#2322](https://github.com/LPStruiksma/atlas-gallery/issues/2322).
+- **Pinch is still the worst gesture.** The median frame (45.8 ms) misses the deadline, as in 0.37.10, and the worst frames got longer (p99 252 ms). The two deadlines differ (33.4 vs 41.7 ms) because the frame cadence differs, so compare the medians, not the janky shares. Draw commands lead (53%). #1912.
+- **Fling has shorter stalls but more of them, at 120 Hz.** p99 fell from 117 to 40 ms; janky frames rose from 11.7% to 16.9% at the same 16.7 ms deadline, and the median frame (10.7 ms) misses the 120 Hz frame time of 8.3 ms. Thumbnail decode and micro-thumbnail work run in almost every janky frame. Unit [#2323](https://github.com/LPStruiksma/atlas-gallery/issues/2323).
+- **People's first open takes over 10 s.** The People steps were skipped because the page showed "Restoring people" for more than the test's 10 s wait. This is the app, not the test: diagnostics record one People home rebuild of 12.6 s. Once built, reads are fast (`people_status` 472 ms, `swap_person_photos` 186 ms, `person_open` max 391 ms). #1805.
+- **The library scan is fixed.** `library_read` 38.1 s to 3.8 s, the app's own scan 884 ms, and the real refresh path 347 ms (#1547, #1929).
+- **Two ANRs since the last update.** Diagnostics keep the exit reason but not the ANR trace, so nobody can tell yet which screen froze. Unit [#2324](https://github.com/LPStruiksma/atlas-gallery/issues/2324).
+- **The viewer runs at 60 Hz, the grid at 120 Hz.** Every viewer journey reported display mode 10 (60 Hz). Not a bug in itself, but worth knowing when comparing frame times.
+- **Still not measured:** face scanning and visual indexing rate (no work ran), Collections and albums, Trash, sharing.
 
-## Targets for the units filed from this run
+## Targets
 
-| Metric | Now | Target |
-|---|---:|---:|
-| `feel_grid_pinch` janky | 85.5% | ≤ 5% at the same deadline |
-| `feel_grid_fling` janky / p99 | 11.7% / 117 ms | ≤ 5% / ≤ 33 ms |
-| `people_status` median | 5.6 s | ≤ 300 ms, max ≤ 1 s |
-| `swap_person_photos` median | 5.0 s | ≤ 500 ms |
-| `person_open` max | 5.4 s | ≤ 1.5 s |
-| Scene search, warm query | not measured | ≤ 500 ms at 100k vectors |
-| Cold start to cached photos | not measured | p50 ≤ 500 ms |
-| Java heap peak | 73% | < 60% |
+| Metric | 0.37.10 | 0.40.1 | Target |
+|---|---:|---:|---:|
+| Scene search, warm query | not measured | 31.0 s | ≤ 500 ms at 110k vectors, ≤ 1 s at 272k |
+| Find similar | not measured | 13.7 s | ≤ 1 s |
+| `feel_grid_pinch` median frame | 47.9 ms | 45.8 ms | ≤ the deadline; janky ≤ 5% |
+| `feel_grid_fling` janky / p99 | 11.7% / 117 ms | 16.9% / 40 ms | ≤ 5% / ≤ 33 ms |
+| People first open (cold summary) | not measured | > 10 s (rebuild 12.6 s) | ≤ 1 s to first rows |
+| `people_status` median, worker running | 5.6 s | 472 ms (worker idle) | ≤ 300 ms, max ≤ 1 s, also with the worker running |
+| Cold start to cached photos | not measured | p50 830 ms | p50 ≤ 500 ms |
+| Java heap peak | 73% | 51% | < 60% |
+| ANR exits | not recorded | 2 | 0, and every one keeps its trace |
+| `library_read` | 38.1 s | 3.8 s | met (≤ 5 s) |
 
 ## History
 
+- 0.37.10 (2026-12-21, speed test v3, charging, People worker RUNNING; source `cmsg_019fpwdUqfs3YPXgjhfPFHReTi3bGVvcPdG2iFTChphVs2`): pinch 85.5% janky (p50 47.9 ms at a 41.7 ms deadline), fling 11.7% janky with p99 117 ms, `library_read` 38.1 s, `people_status` 5.6 s, `swap_person_photos` 5.0 s, `person_open` max 5.4 s, heap peak 73%. Units filed: #2155 scene search, #2156 speed test v4, #2157 People reads, #2158 fling stalls. The full tables are in git history of this file (PR #2159).
 - 0.19.3 (2026-12-10): People steps skipped (grant captured at tap; fixed by #1838). `library_read` 36.6 s median under power save, thermal 2.
 - 0.15.0 (2026-12-07): `library_read` median 35.3 s; cold start to cached photos 746 ms (one sample). See #1547.
