@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.os.Build
 import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
+import nl.atlas.gallery.featureface.CatalogueDeltaResult
 import java.util.UUID
 import nl.atlas.gallery.featurevisual.VisualScanIndexPort
 
@@ -343,14 +344,19 @@ class VisualIndexStore(context: Context) :
         val accepted = write { db ->
             require(stageEpoch(db) == epoch) { "Stale staging epoch" }
             var consistent = valid
-            if (consistent) {
+            var count = db.rawQuery("SELECT staged_count FROM control WHERE singleton=1", null).use {
+                check(it.moveToFirst()); it.getInt(0)
+            }
+            // #1211: one compiled statement and a running count, as in FaceIndexStore;
+            // counting the whole stage after every batch grew with the library squared.
+            if (consistent) db.compileStatement(
+                "INSERT OR IGNORE INTO stage(media_key,frame_ms,revision) VALUES(?,?,?)"
+            ).use { insert ->
                 for (media in rows) {
-                    val values = ContentValues().apply {
-                        put("media_key", media.key)
-                        put("frame_ms", frame(media))
-                        put("revision", media.revision)
-                    }
-                    db.insertWithOnConflict("stage", null, values, SQLiteDatabase.CONFLICT_IGNORE)
+                    insert.bindString(1, media.key)
+                    insert.bindLong(2, frame(media))
+                    insert.bindString(3, media.revision)
+                    if (insert.executeInsert() != -1L) { count++; continue }
                     val revision = db.rawQuery("""SELECT revision FROM stage
                         WHERE media_key=? AND frame_ms=?""",
                         arrayOf(media.key, frame(media).toString())).use {
@@ -359,9 +365,6 @@ class VisualIndexStore(context: Context) :
                     if (revision != media.revision) { consistent = false; break }
                 }
             }
-            val count = if (consistent) db.rawQuery("SELECT COUNT(*) FROM stage", null).use {
-                check(it.moveToFirst()); it.getInt(0)
-            } else 0
             if (!consistent || count > MAX_MEDIA) {
                 clearScope(db)
                 false
@@ -372,6 +375,85 @@ class VisualIndexStore(context: Context) :
             }
         }
         require(accepted) { "Invalid or inconsistent visual inventory; new epoch required" }
+    }
+
+    /** Rolls [commitChanges] back; the message is the raw condition that did not hold. */
+    private class ChangesRefused(reason: String) : RuntimeException(reason)
+
+    /**
+     * #1211: publishes [epoch] by writing only what differs from the catalogue
+     * [previousEpoch] holds: [changed] media (new, or at another revision) and
+     * [goneKeys]. Same result as staging and committing the whole inventory.
+     * Refuses, and writes nothing, unless [previousEpoch] is the readable
+     * catalogue of this same model and ends up with [catalogueRows] rows.
+     */
+    @Synchronized internal fun commitChanges(
+        previousEpoch: String, epoch: String, modelVersion: String, dimension: Int,
+        changed: List<VisualMedia>, goneKeys: List<String>, catalogueRows: Int
+    ): CatalogueDeltaResult {
+        validToken(previousEpoch); validToken(epoch); validToken(modelVersion)
+        require(dimension in 1..4096)
+        return try {
+            write { db ->
+                changeRefusal(db, previousEpoch, epoch, modelVersion, dimension, changed, catalogueRows)
+                    ?.let { throw ChangesRefused(it) }
+                fun delete(key: String): Int = db.delete("catalog", "media_key=? AND frame_ms=?",
+                    arrayOf(key, IMAGE_FRAME.toString()))
+                for (key in goneKeys)
+                    if (delete(key) != 1) throw ChangesRefused("a removed row was not in the catalogue")
+                db.compileStatement("""INSERT INTO catalog(media_key,frame_ms,revision,state)
+                    VALUES(?,?,?,'queued')""").use { insert ->
+                    for (media in changed) {
+                        // Another capture time alone changes nothing here.
+                        val same = db.rawQuery("""SELECT 1 FROM catalog WHERE media_key=? AND frame_ms=?
+                            AND revision=?""", arrayOf(media.key, IMAGE_FRAME.toString(), media.revision))
+                            .use { it.moveToFirst() }
+                        if (same) continue
+                        delete(media.key) // cascades the vector, moments, skip and failures
+                        insert.bindString(1, media.key)
+                        insert.bindLong(2, IMAGE_FRAME)
+                        insert.bindString(3, media.revision)
+                        if (insert.executeInsert() == -1L) throw ChangesRefused("a new row was not inserted")
+                    }
+                }
+                db.execSQL("""UPDATE catalog SET state='queued', lease_token=NULL,
+                    lease_epoch=NULL WHERE state='running'""")
+                val rows = db.compileStatement("SELECT COUNT(*) FROM catalog").use { it.simpleQueryForLong() }
+                if (rows != catalogueRows.toLong())
+                    throw ChangesRefused("the catalogue holds $rows rows, not $catalogueRows")
+                db.insertOrThrow("epoch_history", null, ContentValues().apply { put("epoch", epoch) })
+                db.execSQL("""UPDATE control SET active_epoch=?, dormant_epoch=NULL
+                    WHERE singleton=1""", arrayOf(epoch))
+                check(activeModel(db, epoch) != null) { "Changed visual catalogue was not published" }
+            }
+            CatalogueDeltaResult.Committed
+        } catch (refused: ChangesRefused) {
+            CatalogueDeltaResult.Refused(refused.message.orEmpty())
+        }
+    }
+
+    /** Why [commitChanges] may not build on what the store holds; null when it may. */
+    private fun changeRefusal(
+        db: SQLiteDatabase, previousEpoch: String, epoch: String, modelVersion: String,
+        dimension: Int, changed: List<VisualMedia>, catalogueRows: Int
+    ): String? {
+        val control = db.rawQuery("""SELECT active_epoch,staging_epoch,model_version,dimension
+            FROM control WHERE singleton=1""", null).use { c ->
+            check(c.moveToFirst()); List(4) { c.getString(it) }
+        }
+        val used = db.rawQuery("SELECT 1 FROM epoch_history WHERE epoch=?", arrayOf(epoch))
+            .use { it.moveToFirst() }
+        return when {
+            control[0] != previousEpoch -> "the readable epoch is ${control[0]}, not $previousEpoch"
+            control[1] != null -> "epoch ${control[1]} is staging"
+            control[2] != modelVersion || control[3] != dimension.toString() ->
+                "the catalogue was made for ${control[2]}/${control[3]}, not $modelVersion/$dimension"
+            used -> "epoch $epoch was used before"
+            catalogueRows > MAX_MEDIA -> "$catalogueRows rows is above the limit of $MAX_MEDIA"
+            changed.any { it.frameMs != null } -> "a changed row names one frame"
+            else -> try { changed.forEach(::validMedia); null }
+                catch (invalid: IllegalArgumentException) { "a changed row is not valid: ${invalid.message}" }
+        }
     }
 
     /**

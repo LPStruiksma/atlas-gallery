@@ -148,6 +148,71 @@ class FaceAuthorizedMediaDirectory<T> private constructor(
             )
         }
 
+        /**
+         * #1211: the directory [build] would make of [delta]'s new inventory,
+         * from [previous] and the changed rows only. Null when [previous] was
+         * not built from [delta]'s old inventory, or when two rows name one
+         * media item; the caller then builds it in full. The same scope checks
+         * as [build], and the same per-lookup checks afterwards.
+         */
+        internal fun update(
+            previous: FaceAuthorizedMediaDirectory<FaceVisibleMedia>,
+            delta: FaceInventoryDelta,
+            permissionEpoch: String,
+            activeEpoch: () -> String?,
+            providerSnapshotCurrent: () -> Boolean
+        ): FaceAuthorizedMediaDirectory<FaceVisibleMedia>? {
+            val after = delta.after as? MediaRecordFaceView ?: return null
+            if (previous.sources !== delta.before || previous.sourceOffsets != null ||
+                previous.repeatedRows != 0 || after.size > MAX_OFFSET + 1) return null
+            require(permissionEpoch.isNotBlank())
+            fun validate() = check(activeEpoch() == permissionEpoch && providerSnapshotCurrent()) {
+                "Expired or changed media permission inventory"
+            }
+            validate()
+            if (delta.unchanged) return FaceAuthorizedMediaDirectory(permissionEpoch, after,
+                previous.projection, previous.packedIndex, null, activeEpoch, providerSnapshotCurrent)
+            val fresh = LongArray(delta.addedKeys.count { it != null })
+            var filled = 0
+            delta.addedKeys.forEachIndexed { i, key ->
+                if (key != null) fresh[filled++] =
+                    (fingerprint(key.canonicalMediaKey) shl OFFSET_BITS) or delta.added[i].toLong()
+            }
+            Arrays.sort(fresh)
+            val old = previous.packedIndex
+            val merged = LongArray(old.size + fresh.size)
+            var size = 0
+            var next = 0
+            for (entry in old) {
+                val offset = delta.positionAfter((entry and OFFSET_MASK).toInt())
+                if (offset == FaceInventoryDelta.GONE) continue
+                // Signed, as Arrays.sort ordered both: a prefix may set the top bit.
+                val prefix = entry shr OFFSET_BITS
+                while (next < fresh.size && fresh[next] shr OFFSET_BITS < prefix) merged[size++] = fresh[next++]
+                merged[size++] = (prefix shl OFFSET_BITS) or offset.toLong()
+            }
+            while (next < fresh.size) merged[size++] = fresh[next++]
+            // Rows that share a search prefix keep their position order. The
+            // same media item twice is the full build's decision, not this one's.
+            var start = 0
+            while (start < size) {
+                var end = start + 1
+                while (end < size && merged[end] ushr OFFSET_BITS == merged[start] ushr OFFSET_BITS) end++
+                if (end - start > 1) {
+                    Arrays.sort(merged, start, end)
+                    val keys = (start until end).map {
+                        after[(merged[it] and OFFSET_MASK).toInt()].toDurableFaceKey().canonicalMediaKey
+                    }
+                    if (keys.toSet().size != keys.size) return null
+                }
+                start = end
+            }
+            validate()
+            return FaceAuthorizedMediaDirectory(permissionEpoch, after, previous.projection,
+                if (size == merged.size) merged else merged.copyOf(size), null,
+                activeEpoch, providerSnapshotCurrent)
+        }
+
         private fun fingerprint(canonicalKey: String): Long {
             require(canonicalKey.startsWith(PREFIX) && canonicalKey.length == PREFIX.length + 64)
             // Twelve exact hex chars = 48 bits; drop the low four => 44 bits,
@@ -156,6 +221,22 @@ class FaceAuthorizedMediaDirectory<T> private constructor(
             require(prefix.all { it in '0'..'9' || it in 'a'..'f' })
             return prefix.toLong(16) ushr 4
         }
+    }
+
+    /**
+     * #1211: this same index for the epoch that takes over the same inventory,
+     * instead of building it a second time. Every lookup then follows
+     * [permissionEpoch] and the new checks, as after [build].
+     */
+    internal fun forEpoch(
+        permissionEpoch: String, activeEpoch: () -> String?, providerSnapshotCurrent: () -> Boolean
+    ): FaceAuthorizedMediaDirectory<T> {
+        require(permissionEpoch.isNotBlank())
+        check(activeEpoch() == permissionEpoch && providerSnapshotCurrent()) {
+            "Expired or changed media permission inventory"
+        }
+        return FaceAuthorizedMediaDirectory(permissionEpoch, sources, projection, packedIndex,
+            sourceOffsets, activeEpoch, providerSnapshotCurrent, repeatedRows)
     }
 
     /** Resolvable photos and videos (admitted rows only, each source once). */
