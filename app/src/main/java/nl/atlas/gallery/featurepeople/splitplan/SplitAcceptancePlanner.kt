@@ -4,6 +4,7 @@ import java.util.Collections
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeople.cluster.ClusterReviewFacts
 import nl.atlas.gallery.featurepeople.cluster.FacePair
+import nl.atlas.gallery.featurepeople.cluster.MixedGroup
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeople.cluster.RejectedPerson
 import nl.atlas.gallery.featurepeople.split.SplitProposer
@@ -28,7 +29,8 @@ data class SplitFactCounts(
     val confirmed: Long,
     val cannotLink: Long,
     val rejectedPeople: Long,
-    val sameUnknown: Long
+    val sameUnknown: Long,
+    val mixedGroups: Long = 0
 )
 
 data class SplitAcceptanceSnapshot(
@@ -42,7 +44,12 @@ data class SplitAcceptanceSnapshot(
     val existingRejectedPeople: Set<RejectedPerson>,
     val factCounts: SplitFactCounts,
     /** Set only for the explicit Accept event, never on preview or Cancel. */
-    val explicitlyApproved: Boolean
+    val explicitlyApproved: Boolean,
+    /**
+     * "Not one person" marks (#210) about exactly this source: all its faces,
+     * or the confirmed faces of [sourcePerson]. #233 retires them on accept.
+     */
+    val existingMixedGroups: Set<MixedGroup> = emptySet()
 )
 
 enum class SplitPlanRejection {
@@ -129,6 +136,10 @@ data class SplitAcceptancePlan(
  */
 object SplitAcceptancePlanner {
     const val MAX_GROUPS = 32
+    /**
+     * How many faces of a group carry its "not the same person" facts. Known
+     * limit: once those are all deleted, nothing but a name keeps it apart.
+     */
     const val MAX_EXEMPLARS_PER_SIDE = 2
     private const val MAX_GROUP_KEY_LENGTH = 128
 
@@ -150,13 +161,15 @@ object SplitAcceptancePlanner {
 
         val counts = input.factCounts
         val max = ClusterReviewFacts.MAX_FACTS.toLong()
-        if (listOf(counts.confirmed, counts.cannotLink, counts.rejectedPeople, counts.sameUnknown)
+        if (listOf(counts.confirmed, counts.cannotLink, counts.rejectedPeople,
+                counts.sameUnknown, counts.mixedGroups)
                 .any { it < 0L || it > max }
         ) return reject(SplitPlanRejection.INVALID_FACT_COUNTS)
         if (counts.confirmed < input.confirmed.size ||
             counts.cannotLink < input.existingCannotLink.size ||
             counts.sameUnknown < input.existingSameUnknown.size ||
-            counts.rejectedPeople < input.existingRejectedPeople.size
+            counts.rejectedPeople < input.existingRejectedPeople.size ||
+            counts.mixedGroups < input.existingMixedGroups.size
         ) return reject(SplitPlanRejection.INVALID_FACT_COUNTS)
 
         val inputFaceCount = input.groups.sumOf { it.members.size.toLong() } + input.unsure.size
@@ -187,7 +200,9 @@ object SplitAcceptancePlanner {
         if (!selected.containsAll(input.confirmed.keys) ||
             input.existingRejectedPeople.any { it.observation !in selected } ||
             input.existingCannotLink.any { it.first !in selected || it.second !in selected } ||
-            input.existingSameUnknown.any { it.first !in selected || it.second !in selected }
+            input.existingSameUnknown.any { it.first !in selected || it.second !in selected } ||
+            input.existingMixedGroups.any { !it.matches(selected) &&
+                !it.matches(input.confirmed.filterValues { owner -> owner == input.sourcePerson }.keys) }
         ) return reject(SplitPlanRejection.FOREIGN_REVIEW_FACT)
         if (input.existingRejectedPeople.any { input.confirmed[it.observation] == it.person }) {
             return reject(SplitPlanRejection.CONTRADICTORY_REVIEW_FACTS)

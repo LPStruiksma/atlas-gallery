@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import nl.atlas.gallery.featuregrid.RatioLayout
+import nl.atlas.gallery.featuregrid.TimelineDisplayedSlots
 
 /**
  * True when the grid item at [index] is already on screen, so returning from
@@ -63,6 +64,32 @@ internal suspend fun LazyListState.showsMediaOnceLaidOut(
         val row = ready.rowIndexOf(mediaIndex)
         showsRow(row, ready.rows[row].headerPx, opened)
     } ?: false
+
+/**
+ * Waits until the grid of the current list can be scrolled: true once [matches]. While it is
+ * not [shown] it is still being laid out, so the user sees no photos and cannot have scrolled:
+ * that takes as long as it takes (#2301, a slow phone or a large library used to lose the
+ * place after five seconds). Once shown, a grid that still does not match within [limitMs]
+ * is left alone rather than moved under the user's hands later.
+ */
+internal suspend fun awaitReturnGrid(
+    limitMs: Long = 5_000L, shown: () -> Boolean, matches: () -> Boolean
+): Boolean {
+    snapshotFlow { shown() || matches() }.first { it }
+    return withTimeoutOrNull(limitMs) { snapshotFlow(matches).first { it } } != null
+}
+
+/** One line per return from the viewer or a layout switch: how it ended. Counts and epochs only. */
+internal fun logViewerReturn(
+    outcome: String, request: PendingViewerReturn, route: Int, scope: String, live: Boolean,
+    current: List<MediaRecord>, epoch: Long, displayed: TimelineDisplayedSlots?, mounted: Int
+) {
+    android.util.Log.i("ATLAS_RETURN", "outcome=$outcome route=${request.route}/$route " +
+        "same_scope=${request.scope == scope} live=$live epoch=${request.accessEpoch}/$epoch " +
+        "same_list=${request.source === current} items=${request.source.size}/${current.size} " +
+        "displayed=${displayed?.let { "${it.catalogueEpoch}:${it.source === current}:${it.timeline.slots.size}" }} " +
+        "mounted=$mounted")
+}
 
 internal fun viewerReturnOverlapsViewport(
     itemTop: Int, itemHeight: Int, viewportStart: Int, viewportEnd: Int
