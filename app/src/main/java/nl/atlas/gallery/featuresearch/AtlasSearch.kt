@@ -331,6 +331,7 @@ fun AtlasSearch(
         noMatchText = barNoMatchText,
         history = history,
         historyScope = historyScope,
+        onSubmitted = onSubmitted,
         tools = {
             textTool?.invoke()
             faceTool?.invoke()
@@ -340,8 +341,7 @@ fun AtlasSearch(
         },
         suggestions = { suggestionsTool?.invoke() },
         scopeChip = scopeChip,
-        chipsActive = chipsActive,
-        onSubmitted = onSubmitted
+        chipsActive = chipsActive
     )
     // #1318: measure the host window here (the DropdownMenu popup below is
     // a separate window whose own inset does not describe the host). The
