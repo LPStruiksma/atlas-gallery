@@ -3,6 +3,7 @@
   androidTest APK only (package nl.atlas.gallery.test); nothing here ships in ATLAS.
   Two input methods for emulator tests, chosen per test by KeyboardRule:
   a fixed-height keyboard panel and a keyboard that never appears.
+  And the home screen the suite runs with (QuietHome).
   See docs/testing/EMULATOR_TESTS.md.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -52,5 +53,18 @@
                 android:name="android.view.im"
                 android:resource="@xml/atlas_test_keyboard" />
         </service>
+        <activity
+            android:name="nl.atlas.gallery.testkit.QuietHomeActivity"
+            android:configChanges="colorMode|density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|mcc|mnc|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen|uiMode"
+            android:exported="true"
+            android:label="ATLAS test home"
+            android:launchMode="singleTask"
+            android:theme="@android:style/Theme.Black.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>

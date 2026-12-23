@@ -29,7 +29,9 @@ const val DIAG_LOG_TAG = "ATLAS_DIAG"
  * whole suite with the runner argument
  * `listener=nl.atlas.gallery.testkit.AtlasRunListener`; no Gradle change.
  *
- * - At the start of the run it records the baseline: keyboard hidden, display
+ * - At the start of the run it takes the launcher's place with an empty home screen ([QuietHome],
+ *   #1368), and gives it back at the end.
+ * - Then it records the baseline: keyboard hidden, display
  *   size and density, animator scale, night mode and the app on top.
  * - Before each test it compares the device with that baseline. Anything
  *   different is logged as one `ATLAS_BASELINE drift <what> left by <previous test>`
@@ -60,6 +62,7 @@ class AtlasRunListener : RunListener() {
     private val hangWatch = SuiteHangWatch()
 
     override fun testRunStarted(description: Description?) = guarded("testRunStarted") {
+        guarded("home screen") { QuietHome.start() }
         DeviceBaseline.resetImeCounters()
         baseline = DeviceBaseline.baseline()
         Log.i(BASELINE_LOG_TAG, "baseline ${baseline?.describe()}")
@@ -124,6 +127,7 @@ class AtlasRunListener : RunListener() {
 
     override fun testRunFinished(result: Result?) = guarded("testRunFinished") {
         hangWatch.close()
+        guarded("home screen") { QuietHome.stop() }
         Log.i(BASELINE_LOG_TAG, "checked $checkedTests test(s) in $checkMillis ms")
         Log.i(BASELINE_LOG_TAG, "IME fallback reads=${DeviceBaseline.fallbackReads}, unknown reads=${DeviceBaseline.unknownReads}")
         if (driftByClass.isEmpty()) {
