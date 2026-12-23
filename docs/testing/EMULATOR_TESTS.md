@@ -73,6 +73,7 @@ synthetic catalogue-churn test are separate evidence and cannot substitute.
 | read pixels of a node | `node.captureWhole()` | `captureToImage()` |
 | screenshot real content (thumbnails, face crops) | `awaitScreenStill(label)` before `saveUiEvidence` | sleeping a second |
 | change the animator scale | `withAnimatorScale(scale) { … }` | a private `settings put` |
+| read the result of an activity | `awaitThat("…") { scenario.state == DESTROYED }`, then `scenario.result` | `scenario.result` straight after the tap |
 | let a product timer pass | `advanceVirtualTime(ms)` | sleeping |
 | choose the keyboard | `KeyboardRule()` (none), `KeyboardRule(TestKeyboard.Fixed)` | the emulator's own |
 | show the owner's motion (all three scales at 1) | `withRealMotion { … }` | `withAnimatorScale("1")` alone, which leaves window and transition at 0 |
@@ -95,6 +96,8 @@ synthetic catalogue-churn test are separate evidence and cannot substitute.
 ### Two clocks
 
 Everything inside Compose runs on the test's **virtual** clock: `delay()` in a `LaunchedEffect`, animations, snackbar timeouts. It moves only when the test advances it. `waitForIdle()` does not run a pending `delay()`, and sleeping moves nothing. `awaitThat` advances it one 16 ms frame per poll of about 10 ms real time.
+
+A coroutine of the composition (`rememberCoroutineScope`, `LaunchedEffect`) also goes on only while the test thread is in a Compose wait, even when what it waited for came back from `Dispatchers.IO` long ago (`ComposeTestThreadTest`). So never block the test thread on what a tap started: `scenario.result`, `latch.await()` or `runBlocking` straight after the tap can wait forever for a coroutine that nothing resumes. Wait for the outcome with `awaitThat`, then read it. The picker tests kept failing on this ([#1933](https://github.com/LPStruiksma/atlas-gallery/issues/1933)): `scenario.result` gave up after 45 s whenever MediaStore answered later than the tap's own wait.
 
 Everything outside Compose runs on **real** time: the keyboard, window insets, image decodes, SQLite, MediaStore, system dialogs, `Dispatchers.IO`.
 
