@@ -821,8 +821,9 @@ internal fun NativePersonAlbumRoute(
             val pageName = facts?.name ?: request.name.takeIf { request.person != null } ?: "This person"
             AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                 historyScope = SearchHistoryScope.PERSON,
-                // Scenes the Search key found are matches too.
-                barNoMatchText = if (visibleMedia?.isEmpty() == true && orderedMedia.isNullOrEmpty()) "No pictures match ${describedSearch(searchText)}" else null,
+                // After the Search key the page itself says what the scene search found.
+                barNoMatchText = if (visibleMedia?.isEmpty() == true && sceneState == SceneSearchState.Idle && !awaitsScenes)
+                    "No pictures match ${describedSearch(searchText)}" else null,
                 kept = keptSearch,
                 chipsActive = searchFacets.hasScopedChips(),
                 onScopeChange = { next ->

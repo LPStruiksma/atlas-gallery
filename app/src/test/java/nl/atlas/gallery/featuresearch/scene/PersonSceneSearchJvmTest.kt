@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.SemanticsMatcher
@@ -89,6 +90,9 @@ import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepeopleui.PersonPageTarget
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
+import nl.atlas.gallery.featuresearch.AtlasBottomSearchPanel
+import nl.atlas.gallery.featuresearch.AtlasBottomSearchState
+import nl.atlas.gallery.featuresearch.LocalAtlasBottomSearch
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
 import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featurevisual.nls.OfflineSceneTextEncoder
@@ -348,7 +352,7 @@ class PersonSceneSearchJvmTest {
 
     /** [production]: the page's own scene host instead of the synthetic port. */
     private fun openAda(with: Set<Long> = (1L..6L).toSet(), sort: MediaSort? = null, production: Boolean = false,
-                        keep: Boolean = false, search: ScopedSearchState? = null) {
+                        keep: Boolean = false, search: ScopedSearchState? = null, bar: AtlasBottomSearchState? = null) {
         val person = seedAda(with)
         val target = PersonPageTarget.Named(person)
         if (sort != null) app.getSharedPreferences(MEDIA_SORT_PREFS, 0)
@@ -359,7 +363,8 @@ class PersonSceneSearchJvmTest {
         val hosted = PersonPageHostedSelection(null, {}, { shown = it; if (it != null) lists += it.map { photo -> photo.id } }, {})
         compose.setContent {
             val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale),
+                LocalAtlasBottomSearch provides bar) {
                 AtlasGalleryTheme(dark = dark) {
                     Scaffold(containerColor = MaterialTheme.colorScheme.background, bottomBar = {
                         AtlasGalleryNavigation(AtlasDestination.ALBUMS, onSelect = {})
@@ -381,6 +386,9 @@ class PersonSceneSearchJvmTest {
                                             SceneFeedbackLedger(Memory()))
                                     }
                                 })
+                            if (bar != null) Box(Modifier.align(Alignment.BottomCenter)) {
+                                AtlasBottomSearchPanel(bar)
+                            }
                         }
                     }
                 }
@@ -436,6 +444,21 @@ class PersonSceneSearchJvmTest {
         compose.onNodeWithTag("atlas-search-clear").performClick()
         shows(1, 2, 3, 4, 5, 6)
         waitFor("no scene line") { !exists(hasTestTag("atlas-scene-results-line")) }
+    }
+
+    /** #660: the bar above the slab is the same search, so its Search key looks for scenes too. */
+    @Test fun theBarAboveTheSlabSearchesScenesToo() {
+        val bar = AtlasBottomSearchState()
+        openAda(bar = bar)
+        compose.runOnIdle { assertTrue(bar.requestOpen()) }
+        shows("atlas-bottom-search")
+        compose.onNodeWithTag("atlas-scoped-search-field").performTextInput("child on the beach")
+        // No photo has these words: the bar says so until the Search key.
+        shows("atlas-bottom-search-no-results")
+        compose.onNodeWithTag("atlas-scoped-search-field").performImeAction()
+        shows("atlas-scene-results-line")
+        shows(3, 2, 4, 6, 1, 5)
+        waitFor("no line that nothing matches") { !exists(hasTestTag("atlas-bottom-search-no-results")) }
     }
 
     @Test fun aChosenSortKeepsItsPlaceBeforeDuringAndAfterTheSearch() {
