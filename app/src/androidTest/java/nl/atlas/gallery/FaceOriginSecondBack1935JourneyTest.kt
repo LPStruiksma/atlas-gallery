@@ -137,7 +137,13 @@ abstract class FaceOriginSecondBack1935Journey(private val dark: Boolean, privat
         }
     }
 
-    private val compose = createAndroidComposeRule<MainActivity>()
+    protected val compose = createAndroidComposeRule<MainActivity>()
+
+    /** ROT-1b (#1944) turns the phone here; the plain journeys go straight on. */
+    protected open fun atFaceResults() = Unit
+
+    /** Only the plain journeys publish the declared screenshots (scripts/ui-evidence.d). */
+    protected open val savesEvidence: Boolean get() = true
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
         .around(DisplayPrefsRule(dark, fontScale)).around(fixtures).around(isolatedHost).around(compose)
@@ -154,6 +160,7 @@ abstract class FaceOriginSecondBack1935Journey(private val dark: Boolean, privat
         compose.onNodeWithTag("atlas-viewer-find-person").performClick()
         confirmOriginalFace()
         shown("face results", hasTestTag("atlas-face-results-grid"))
+        atFaceResults()
         shown("matching person's album action", hasTestTag("atlas-face-results-album"))
         compose.onNodeWithTag("atlas-face-results-album").performClick()
         shown("person album", hasTestTag("atlas-person-album-count"))
@@ -163,7 +170,7 @@ abstract class FaceOriginSecondBack1935Journey(private val dark: Boolean, privat
         shown("first Back returns to face results", hasTestTag("atlas-face-results-grid"))
         gone("person album after first Back", hasTestTag("atlas-person-album-count"))
         compose.waitForIdle()
-        saveUiEvidence("face-origin-back-1935-$suffix-face-results-after-first-back.png")
+        if (savesEvidence) saveUiEvidence("face-origin-back-1935-$suffix-face-results-after-first-back.png")
 
         pressHardwareBack()
         shown("second Back reopens the photo viewer, not Pictures", hasTestTag("atlas-viewer"))
@@ -183,7 +190,7 @@ abstract class FaceOriginSecondBack1935Journey(private val dark: Boolean, privat
                     .fetchSemanticsNodes().isEmpty())
         }
         compose.waitForIdle()
-        saveUiEvidence("face-origin-back-1935-$suffix-original-details-after-second-back.png")
+        if (savesEvidence) saveUiEvidence("face-origin-back-1935-$suffix-original-details-after-second-back.png")
     }
 
     // The established face picker may return Busy while the shared test
@@ -279,7 +286,7 @@ abstract class FaceOriginSecondBack1935Journey(private val dark: Boolean, privat
         }
     }
 
-    private fun shown(what: String, matcher: SemanticsMatcher) {
+    protected fun shown(what: String, matcher: SemanticsMatcher) {
         compose.awaitThat(what, 60_000L) {
             compose.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }
