@@ -291,8 +291,6 @@ class TestKitSelfTest {
         compose.awaitWindowSettled()
     }
 
-    // Two clocks: delay() in composition runs on the Compose test clock. Real
-    // time passing does not run it; advancing the test clock does.
     /** #2259: a screen capture that finds no frame within its own 2 s ended the whole wait. */
     @Test fun awaitThatGoesOnWhenOnePollTimesOutItself() {
         compose.setContent { Text("Synthetic screen", Modifier.testTag("screen")) }
@@ -318,6 +316,8 @@ class TestKitSelfTest {
         assertEquals("any other failure still ends the wait at once", 1, other)
     }
 
+    // Two clocks: delay() in composition runs on the Compose test clock. Real
+    // time passing does not run it; advancing the test clock does.
     @Test fun productDelaysRunOnTheVirtualClockNotOnRealTime() {
         var fired by mutableStateOf(false)
         compose.setContent {
