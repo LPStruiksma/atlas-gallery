@@ -71,15 +71,16 @@ class LibraryChangeKeepsPicturesJourneyTest {
         awaitNoMoreReads("the first screen and the rows around it")
         val before = published().associateBy { it.uri }
         val decoded = reads.uris.toSet()
-        val fixtureUris = fixtures.uris.map(Uri::toString).toSet()
-        val shown = decoded.count { it in fixtureUris }
-        assertTrue("a screen of tiles was read: $shown", shown >= 8)
+        // By id: the fixtures are inserted under "external", Atlas reads them under "external_primary".
+        val fixtureIds = fixtures.ids.toSet()
+        val shown = decoded.count { idOf(it) in fixtureIds }
+        assertTrue("a screen of tiles was read: $shown of ${decoded.size}, such as ${decoded.take(2)}", shown >= 8)
         reads.uris.clear()
 
         val added = insertNewest()
         compose.awaitThat("the new photo is on Pictures", 60_000L) {
-            published().any { it.uri == added } && compose.exists(
-                hasTestTag("atlas-timeline-media-${ContentUris.parseId(Uri.parse(added))}"), useUnmergedTree = true)
+            published().any { it.id == added } &&
+                compose.exists(hasTestTag("atlas-timeline-media-$added"), useUnmergedTree = true)
         }
         awaitNoMoreReads("the change")
 
@@ -90,13 +91,15 @@ class LibraryChangeKeepsPicturesJourneyTest {
         InstrumentationRegistry.getInstrumentation().sendStatus(0, android.os.Bundle().apply {
             putString("atlas_key1", "pictures_in_memory=${decoded.size} read_again=${again.size}")
         })
-        assertTrue("the new photo was read", added in reads.uris)
+        assertTrue("the new photo $added was read: ${reads.uris}", reads.uris.any { idOf(it) == added })
         assertEquals("pictures of unchanged photos read again (of ${decoded.size}): $again", 0, again.size)
     }
 
     private fun published(): List<MediaRecord> = onMainThread {
         ViewModelProvider(compose.activity)[GalleryViewModel::class.java].publishedInventory.value.items
     }
+
+    private fun idOf(uri: String): Long? = runCatching { ContentUris.parseId(Uri.parse(uri)) }.getOrNull()
 
     private fun awaitNoMoreReads(what: String) {
         reads.lastAt.set(SystemClock.uptimeMillis())
@@ -107,7 +110,7 @@ class LibraryChangeKeepsPicturesJourneyTest {
     }
 
     /** One drawn photo a minute newer than the fixtures, in their folder, so their rule deletes it. */
-    private fun insertNewest(): String {
+    private fun insertNewest(): Long {
         val resolver = fixtures.context.contentResolver
         val taken = java.time.LocalDate.now().plusDays(3).atTime(12, 1)
             .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -130,6 +133,6 @@ class LibraryChangeKeepsPicturesJourneyTest {
             put(MediaStore.MediaColumns.IS_PENDING, 0)
             put(MediaStore.Images.Media.DATE_TAKEN, taken)
         }, null, null)
-        return uri.toString()
+        return ContentUris.parseId(uri)
     }
 }
