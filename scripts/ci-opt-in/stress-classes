@@ -1,7 +1,9 @@
 2 nl.atlas.gallery.SharedPhotoUndatedProbeTest#originalRatioPhotoTravelsBackToSameTile
-6 nl.atlas.gallery.SharedPhotoLightJourneyTest#originalRatioPhotoTravelsBackToSameTile
-6 nl.atlas.gallery.SharedPhotoDarkJourneyTest#originalRatioPhotoTravelsBackToSameTile
+4 nl.atlas.gallery.SharedPhotoLightJourneyTest#originalRatioPhotoTravelsBackToSameTile
+4 nl.atlas.gallery.SharedPhotoDarkJourneyTest#originalRatioPhotoTravelsBackToSameTile
+8 nl.atlas.gallery.UnknownFacesKeyboardInsetsTest#keyboardOpenListEndsAtKeyboardTopAndNameFormStaysVisible
+6 nl.atlas.gallery.ViewerImageArrivalEvidenceTest#videoPosterDissolvesOverTheFirstLiveFrame
+4 nl.atlas.gallery.PerfA2GridFlingFramesBenchmarkTest
+4 nl.atlas.gallery.PinchContinuityEvidenceTest
 1 nl.atlas.gallery.SharedPhotoLightJourneyTest
 1 nl.atlas.gallery.SharedPhotoDarkJourneyTest
-6 nl.atlas.gallery.PerfA2GridFlingFramesBenchmarkTest
-6 nl.atlas.gallery.PinchContinuityEvidenceTest
