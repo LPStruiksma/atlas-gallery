@@ -115,7 +115,8 @@ internal abstract class SortedPagesDriver {
     }
 
     protected fun openFromDetails(link: String, page: String, opened: Boolean = false) {
-        if (!opened) compose.onNodeWithTag("atlas-viewer-details-open").performClick()
+        // A photo opens above its details (#142); the button is there only for a photo that fills the screen.
+        if (!opened && !exists(hasTestTag(link))) compose.onNodeWithTag("atlas-viewer-details-open").performClick()
         waitFor("Details with $link") { exists(hasTestTag(link)) }
         compose.onNodeWithTag(link).performScrollTo().performClick()
         waitFor(page) { exists(hasTestTag(page)) }
