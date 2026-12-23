@@ -47,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.Alignment
@@ -136,8 +137,15 @@ internal class ViewerVideoScrubBridge(
     var seekerOnScreen by mutableStateOf(false)
         internal set
 
+    /** VIDEO-1 (#580): landscape, the video whose held seek bar made room for the frames. */
+    private var framesUri by mutableStateOf<String?>(null)
+    val framesOpen: Boolean get() = uri != null && framesUri == uri
+    fun openFrames() { if (durationMs > 0L) framesUri = uri }
+    fun closeFrames() { framesUri = null }
+
     fun foldSeeker(): Boolean {
         val u = uri ?: return false
+        if (framesOpen) { closeFrames(); return true }
         if (!seekerOnScreen || foldedUri == u) return false
         foldedUri = u
         return true
@@ -153,7 +161,7 @@ internal class ViewerVideoScrubBridge(
     var pendingNeighbour by mutableStateOf<Int?>(null)
 
     fun attach(uri: String, controller: Controller): Long {
-        if (uri != this.uri) { foldedUri = null; pendingNeighbour = null }
+        if (uri != this.uri) { foldedUri = null; pendingNeighbour = null; framesUri = null }
         this.uri = uri
         this.controller = controller
         scrubbing = false
@@ -286,7 +294,9 @@ internal fun ViewerVideoFrameStrip(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     thumbnailPixels: Int = 144,
-    foldable: Boolean = true
+    foldable: Boolean = true,
+    /** #580: in the landscape seek bar's place, opened by holding that bar. */
+    inBar: Boolean = false
 ) {
     val media = items[currentIndex]
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -304,7 +314,7 @@ internal fun ViewerVideoFrameStrip(
     var lastTile by remember(media.uri) { mutableStateOf(-1) }
     val latestBridge by rememberUpdatedState(bridge)
     val latestSelect by rememberUpdatedState(onSelect)
-    val open = !foldable || bridge.seekerOpen
+    val open = if (inBar) bridge.framesOpen else !foldable || bridge.seekerOpen
     val latestRunWidth by rememberUpdatedState(runWidthPx)
     val latestDuration by rememberUpdatedState(duration)
     val latestCount by rememberUpdatedState(count)
@@ -352,6 +362,13 @@ internal fun ViewerVideoFrameStrip(
                 offset.snapTo(VideoScrubMath.offsetForTime(shown, runWidthPx, duration))
             }
             delay(if (latestBridge.playing) 32L else 180L)
+        }
+    }
+
+    // #580: the finger that opened the strip by holding still moves through it at once.
+    LaunchedEffect(media.uri, runWidthPx, duration) {
+        snapshotFlow { if (latestBridge.scrubbing && !dragging) latestBridge.positionMs else -1L }.collect { at ->
+            if (at >= 0L && duration > 0L) offset.snapTo(VideoScrubMath.offsetForTime(at, runWidthPx, duration))
         }
     }
 
@@ -501,7 +518,7 @@ internal fun ViewerVideoFrameStrip(
         val centrePx = constraints.maxWidth / 2f
         val itemPx = with(density) { VIDEO_STRIP_ITEM_WIDTH.toPx() }
         val gapPx = itemPx - tileWidthPx
-        val liftPx = with(density) { VIDEO_SEEKER_LIFT.toPx() }
+        val liftPx = if (inBar) 0f else with(density) { VIDEO_SEEKER_LIFT.toPx() }
         val neighboursEachSide = VideoScrubMath.neighboursToDraw(constraints.maxWidth.toFloat(), itemPx)
         fun runLeft() = VideoScrubMath.seekerRunLeft(centrePx, tileWidthPx, offset.value, expand.value)
         fun runWidth() = VideoScrubMath.seekerRunWidth(tileWidthPx, runWidthPx, expand.value)
@@ -599,7 +616,7 @@ internal fun ViewerVideoFrameStrip(
         Box(Modifier.align(Alignment.BottomCenter)
             .graphicsLayer { alpha = expand.value }
             .width(VIDEO_PLAYHEAD_WIDTH)
-            .height(VIDEO_STRIP_TILE_HEIGHT + 8.dp)
+            .height(VIDEO_STRIP_TILE_HEIGHT + if (inBar) 4.dp else 8.dp)
             .clip(RoundedCornerShape(1.dp))
             .background(Color.White)
             .testTag("atlas-video-playhead"))
