@@ -1,28 +1,35 @@
 package nl.atlas.gallery.featureorganization
 
+import android.app.Activity
 import android.app.Application
 import android.app.PendingIntent
 import android.content.Intent
+import android.content.IntentSender
+import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
+import androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -32,6 +39,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityOptionsCompat
@@ -41,6 +50,7 @@ import nl.atlas.gallery.GalleryMediaGrant
 import nl.atlas.gallery.JVM_SCREENSHOT_QUALIFIERS
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
+import nl.atlas.gallery.featuredesign.AtlasTabPillHeight
 import nl.atlas.gallery.jvmScreenshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -161,13 +171,29 @@ class BatchOperationHostJvmTest {
         GalleryBatchSelection.of(photos, 1L, photos.map { it.uri }.toSet()), referentialEqualityPolicy())
     private val results = SelectionResultMessages()
     private var undo: List<String>? = null
+    private var undoAfterRestart: List<String>? = null
+    /** What the screen has to show, and the copy of the selection MainActivity keeps for a rebuilt activity. */
+    private var list by mutableStateOf<List<MediaRecord>?>(photos)
+    private var listReady by mutableStateOf(true)
+    private var savedSelection: Set<String>? = null
+    /** Runs between the end of the old activity and the first composition of the new one. */
+    private var betweenActivities: () -> Unit = {}
+    private val grant = GalleryMediaGrant(true, true, false)
 
     /** Android's side of the launcher: remembers what was opened and answers on request. */
     private val launches = ArrayList<Int>()
+    /** Set: Android cannot open the confirmation, and androidx.activity answers "canceled" with this inside. */
+    private var cannotOpen: Exception? = null
     private val registry = object : ActivityResultRegistryOwner {
         override val activityResultRegistry = object : ActivityResultRegistry() {
             override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I,
-                                         options: ActivityOptionsCompat?) { launches += requestCode }
+                                         options: ActivityOptionsCompat?) {
+                launches += requestCode
+                val failure = cannotOpen ?: return
+                Handler(Looper.getMainLooper()).post { dispatchResult(requestCode, Activity.RESULT_CANCELED,
+                    Intent(StartIntentSenderForResult.ACTION_INTENT_SENDER_REQUEST)
+                        .putExtra(StartIntentSenderForResult.EXTRA_SEND_INTENT_EXCEPTION, failure)) }
+            }
         }
     }
 
@@ -187,11 +213,14 @@ class BatchOperationHostJvmTest {
     }
 
     @Composable private fun Content() {
+        // Before the host, so it is disposed after it.
+        DisposableEffect(Unit) { onDispose { betweenActivities() } }
         CompositionLocalProvider(LocalActivityResultRegistryOwner provides registry) {
-            BatchOperationHost(operations, BatchScreen(results, { selection }, { selection = it },
-                shown = { photos to 1L }, reselect = { selection = it },
+            BatchOperationHost(operations, BatchScreen(results, { selection },
+                select = { selection = it; if (it == null) savedSelection = null },
+                shown = { list?.let { it to 1L } }, listReady = { listReady }, reselect = { selection = it },
                 onTransferred = { _, _, _ -> error("not a transfer") }, onLibraryChanged = {},
-                onUndo = { undo = it }, onOpenTrash = {}))
+                onUndo = { undo = it }, onTrashedBeforeRestart = { undoAfterRestart = it }, onOpenTrash = {}))
         }
     }
 
@@ -228,6 +257,156 @@ class BatchOperationHostJvmTest {
             photos.drop(2_000).map { it.uri }.toSet(), selection!!.uris)
         compose.runOnIdle { results.current!!.action!!.onClick() }
         assertEquals("Undo names exactly the confirmed items", photos.take(2_000).map { it.uri }, undo)
+    }
+
+    /** Starts Trash of the selection and waits until Android asks about the first round. */
+    private fun trashUntilAsked(rounds: MutableList<BatchRound>): StateRestorationTester {
+        operations.stores = library(rounds)
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { Content() }
+        compose.runOnIdle { operations.start(BatchRoundAction.TRASH, selection!!, grant) }
+        eventually { launches.size == 1 }
+        return restoration
+    }
+
+    private fun select(items: List<MediaRecord>) {
+        selection = GalleryBatchSelection.of(photos, 1L, items.map { it.uri }.toSet())
+    }
+
+    private fun finished() = eventually { results.current != null && !operations.running }
+
+    @Test fun cancelWhileAndroidAsksWaitsForAllowAndKeepsUndo() {
+        val rounds = ArrayList<BatchRound>()
+        trashUntilAsked(rounds)
+        compose.runOnIdle { operations.cancelRemaining() }
+        compose.waitForIdle()
+        assertTrue("Android's question is still open, so nothing is decided", operations.running)
+        assertNull(results.current)
+
+        trashed += rounds[0].identities
+        answer(Activity.RESULT_OK)
+        finished()
+        assertEquals("Stopped. 2,000 moved, 500 left unchanged.", results.current!!.text)
+        compose.runOnIdle { results.current!!.action!!.onClick() }
+        assertEquals(photos.take(2_000).map { it.uri }, undo)
+        assertEquals(photos.drop(2_000).map { it.uri }.toSet(), selection!!.uris)
+        assertEquals("no second question after Cancel remaining", 1, launches.size)
+    }
+
+    @Test fun cancelWhileAndroidAsksWaitsForDenyAndChangesNothing() {
+        trashUntilAsked(ArrayList())
+        compose.runOnIdle { operations.cancelRemaining() }
+        compose.waitForIdle()
+        assertTrue(operations.running)
+        answer(Activity.RESULT_CANCELED)
+        finished()
+        assertEquals("Trash canceled · your photos are unchanged", results.current!!.text)
+        assertNull(results.current!!.action)
+        assertEquals(photos.map { it.uri }.toSet(), selection!!.uris)
+        assertEquals(1, launches.size)
+    }
+
+    @Test fun aConfirmationAndroidCannotOpenIsAskedForInSmallerRounds() {
+        val rounds = ArrayList<BatchRound>()
+        cannotOpen = IntentSender.SendIntentException("synthetic: transaction too large")
+        operations.stores = library(rounds)
+        compose.setContent { Content() }
+        compose.runOnIdle { operations.start(BatchRoundAction.TRASH, selection!!, grant) }
+        finished()
+        assertEquals(listOf(2_000, 1_000, 500, 250), rounds.map { it.identities.size })
+        assertEquals("each smaller round was really opened", 4, launches.size)
+        assertTrue(results.current!!.text, results.current!!.text.endsWith("Reason: " +
+            "android.content.IntentSender\$SendIntentException: synthetic: transaction too large."))
+        assertEquals("nothing changed, all of it is still selected", 2_500, selection!!.count)
+    }
+
+    @Test fun theRestIsSelectedAgainOnceARebuiltScreenHasItsList() {
+        val rounds = ArrayList<BatchRound>()
+        val restoration = trashUntilAsked(rounds)
+        trashed += rounds[0].identities
+        answer(Activity.RESULT_OK)
+        eventually { launches.size == 2 }
+        savedSelection = photos.map { it.uri }.toSet()
+        // The selection goes with its activity; the new one has not read or sorted anything yet.
+        betweenActivities = { selection = null; list = emptyList(); listReady = false }
+        restoration.emulateSavedInstanceStateRestore()
+        answer(Activity.RESULT_CANCELED)
+        eventually { operations.settled != null }
+        compose.waitForIdle()
+        assertNull("the old selection, finished items included, cannot come back", savedSelection)
+        assertNull(selection)
+        compose.runOnIdle { list = photos.drop(2_000); listReady = true }
+        finished()
+        assertEquals("Stopped. 2,000 moved, 500 left unchanged.", results.current!!.text)
+        assertEquals(photos.drop(2_000).map { it.uri }.toSet(), selection?.uris)
+    }
+
+    @Test fun aFinishedJobForgetsTheSavedSelection() = nothingComesBackAfter(Activity.RESULT_OK)
+
+    @Test fun aRestThatCannotBeShownForgetsTheSavedSelectionToo() = nothingComesBackAfter(Activity.RESULT_CANCELED)
+
+    /** The second round gets [last] after the activity was rebuilt with another page open. */
+    private fun nothingComesBackAfter(last: Int) {
+        val rounds = ArrayList<BatchRound>()
+        val restoration = trashUntilAsked(rounds)
+        trashed += rounds[0].identities
+        answer(Activity.RESULT_OK)
+        eventually { launches.size == 2 }
+        savedSelection = photos.map { it.uri }.toSet()
+        betweenActivities = { selection = null; list = null }
+        restoration.emulateSavedInstanceStateRestore()
+        if (last == Activity.RESULT_OK) trashed += rounds[1].identities
+        answer(last)
+        finished()
+        assertNull("a second Copy of it would make duplicates", savedSelection)
+        assertNull(selection)
+    }
+
+    @Test fun aBatchThatChangedNothingGivesTheLostSelectionBack() {
+        val restoration = trashUntilAsked(ArrayList())
+        betweenActivities = { selection = null }
+        restoration.emulateSavedInstanceStateRestore()
+        answer(Activity.RESULT_CANCELED)
+        finished()
+        assertEquals("Trash canceled · your photos are unchanged", results.current!!.text)
+        assertEquals(photos.map { it.uri }.toSet(), selection?.uris)
+    }
+
+    @Test fun itemsThatFailedGoLastInTheNextBatch() {
+        val rounds = ArrayList<BatchRound>()
+        select(photos.take(10))
+        trashUntilAsked(rounds)
+        // Android says OK, but the first three are still there.
+        trashed += photos.subList(3, 10).map { it.uri }
+        answer(Activity.RESULT_OK)
+        finished()
+        assertEquals(photos.take(3).map { it.uri }.toSet(), selection!!.uris)
+        compose.runOnIdle {
+            select(photos.take(3) + photos.subList(10, 20))
+            operations.start(BatchRoundAction.TRASH, selection!!, grant)
+        }
+        eventually { launches.size == 2 }
+        assertEquals((photos.subList(10, 20) + photos.take(3)).map { it.uri }, rounds[1].identities)
+        answer(Activity.RESULT_CANCELED)
+        eventually { !operations.running }
+    }
+
+    @Test fun undoSurvivesWhenAndroidEndsAtlasBehindItsQuestion() {
+        val rounds = ArrayList<BatchRound>()
+        select(photos.take(40))
+        val restoration = trashUntilAsked(rounds)
+        // A new process: only saved state is left, and the answer waits for the new screen.
+        betweenActivities = {
+            operations = BatchOperations(app)
+            selection = null
+            assertTrue(registry.activityResultRegistry.dispatchResult(launches.last(), Activity.RESULT_OK, null))
+        }
+        restoration.emulateSavedInstanceStateRestore()
+        eventually { undoAfterRestart != null }
+        assertEquals(photos.take(40).map { it.uri }, undoAfterRestart)
+        compose.waitForIdle()
+        assertNull("no vaguer message over the result", results.current)
+        assertEquals("nothing is asked again by itself", 1, launches.size)
     }
 
     @Test fun aResultFromBeforeARestartChangesNoNewSelection() {
@@ -325,6 +504,24 @@ class BatchPanelJvmTest {
                 show("Stopped. 2,000 moved, 3,400 left unchanged.",
                     action = SelectionResultAction("Undo", "atlas-trash-undo") {})
             }) } }
+    }
+
+    @Test fun thePillKeepsTheTabBarsHeightAndGrowsOnlyForLargeText() {
+        var scale by mutableStateOf(1f)
+        compose.setContent { AtlasGalleryTheme(dark = false) {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, scale)) { Pill(3, enabled = true) }
+        } }
+        compose.onNodeWithTag("atlas-selection-pill").assertHeightIsEqualTo(AtlasTabPillHeight)
+        compose.runOnIdle { scale = 2f }
+        compose.waitForIdle()
+        for (label in listOf("Share", "Delete", "Copy", "More")) {
+            val layouts = ArrayList<TextLayoutResult>()
+            compose.onNodeWithText(label, useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertFalse("$label is cut off below", layouts.single().didOverflowHeight)
+            assertFalse("$label is shortened", layouts.single().isLineEllipsized(0))
+        }
     }
 
     @Test fun onlyShareIsOffOverItsLimitAndItSaysWhyBeforeATap() {

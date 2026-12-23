@@ -33,4 +33,6 @@ const store = readFileSync(root + "MediaStoreBatchRounds.kt", "utf8");
 assert.match(store, /val uris = round\.identities\.map\(Uri::parse\)/);
 // A confirmation is matched to its own round, and never replayed into another one.
 assert.match(store, /now == null \|\| now\.token != token \|\| !now\.launched/);
+// A finished batch decides what stays selected, so the copy kept for a rebuilt activity goes with the selection.
+assert.match(main, /select = \{[^}]*if \(it == null\) pendingSelectionRestore = null[^}]*\}/);
 console.log("PASS: LIMIT-1 old total-selection cap paths are absent");

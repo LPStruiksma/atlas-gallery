@@ -4627,6 +4627,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             if (tab == 0 && personFilter == null && personPageOpening == null)
                 visible to publishedGallery.epoch else null
         },
+        listReady = {
+            tab != 0 || !(sortPending || albumSelectionPending || scopedPending ||
+                (visible.isEmpty() && (busy || hiddenKeys == null)))
+        },
         reselect = {
             selectionAlbumRoute = albumRoute
             selectionPersonOpening = null
@@ -4636,6 +4640,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         onTransferred = ::finishAlbumTransfer,
         onLibraryChanged = vm::refresh,
         onUndo = { uris -> undoTrash(uris, inViewer = false) },
+        onTrashedBeforeRestart = { showTrashedWithUndo(it, inViewer = false, text = "Moved selected items to Trash") },
         onOpenTrash = ::openTrashPage))
     // #1854 Delete folder: Android's Trash dialog, then what the provider confirms.
     val deleteFolder = rememberFolderTrash(selectionResults, hiddenKeys,

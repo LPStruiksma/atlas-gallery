@@ -29,6 +29,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -38,15 +39,22 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import nl.atlas.gallery.featurealbums.HiddenAlbums
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.featureorganization.BatchCounts
+import nl.atlas.gallery.featureorganization.BatchDeviceStore
+import nl.atlas.gallery.featureorganization.BatchItemResult
 import nl.atlas.gallery.featureorganization.BatchOperationPanel
+import nl.atlas.gallery.featureorganization.BatchOperations
 import nl.atlas.gallery.featureorganization.BatchOutcome
 import nl.atlas.gallery.featureorganization.BatchPhase
 import nl.atlas.gallery.featureorganization.BatchProgress
@@ -102,7 +110,8 @@ class LargeSelectionTrashJourneyTest {
         saveUiEvidence("limit1-over-old-limit.png")
 
         compose.tap(hasTestTag("atlas-selection-trash"))
-        steps.answerConsent(allow = true, shot = "limit1-trash-consent.png") { steps.resultSays("450 moved to Trash.") }
+        steps.answerConsent(allow = true, shot = "limit1-trash-consent.png")
+        steps.awaitResult("450 moved to Trash.")
         compose.awaitWindowSettled()
         assertTrue("Undo of one round", compose.exists(hasTestTag("atlas-trash-undo")))
         saveUiEvidence("limit1-trash-done.png")
@@ -137,13 +146,12 @@ class LargeSelectionRoundsJourneyTest {
         saveUiEvidence("limit1-share-over-limit.png")
 
         compose.tap(hasTestTag("atlas-selection-trash"))
-        // Android's first question is gone once Atlas asks the second one.
-        steps.answerConsent(allow = true) {
+        steps.answerConsent(allow = true)
+        compose.awaitThat("2,000 in Trash and a question about the other 50", 120_000L) {
             library.active(BIG).size == 50 && steps.batchLog("consent requested steps=50 round=2")
         }
-        steps.answerConsent(allow = false, shot = "limit1-second-round-consent.png") {
-            steps.resultSays("Stopped. 2,000 moved, 50 left unchanged.")
-        }
+        steps.answerConsent(allow = false, shot = "limit1-second-round-consent.png")
+        steps.awaitResult("Stopped. 2,000 moved, 50 left unchanged.")
         compose.awaitWindowSettled()
         steps.shown(hasTestTag("atlas-selection-count") and hasText("50 selected"))
         saveUiEvidence("limit1-round-cancelled.png")
@@ -154,7 +162,8 @@ class LargeSelectionRoundsJourneyTest {
         // The retry asks about those 50 only.
         compose.awaitThat("Delete is available again", 60_000L) { steps.enabled("atlas-selection-trash") }
         compose.tap(hasTestTag("atlas-selection-trash"))
-        steps.answerConsent(allow = true) { steps.resultSays("50 moved to Trash.") }
+        steps.answerConsent(allow = true)
+        steps.awaitResult("50 moved to Trash.")
         compose.awaitWindowSettled()
         assertEquals("still in the folder", emptySet<Long>(), library.active(BIG))
         assertEquals("in Trash", 2_050, library.trashed(BIG))
@@ -165,7 +174,8 @@ class LargeSelectionRoundsJourneyTest {
 /**
  * Favourite, Copy and Move of 1,200 items, over the old limit of 500. The
  * first copy is stopped halfway, the second copies only the rest while the
- * phone is turned: each photo ends up in the folder exactly once.
+ * phone is turned: each photo ends up in the folder exactly once. "Halfway" is
+ * a held copy ([HeldCopies]), so it is the same on a slow and a fast emulator.
  */
 @RunWith(AndroidJUnit4::class)
 class LargeSelectionFavouriteCopyMoveJourneyTest {
@@ -186,31 +196,39 @@ class LargeSelectionFavouriteCopyMoveJourneyTest {
         compose.tap(hasTestTag("atlas-selection-more"))
         steps.shown(hasTestTag("atlas-selection-more-favourite"))
         compose.tap(hasTestTag("atlas-selection-more-favourite"))
-        steps.answerConsent(allow = true) { steps.resultSays("1,200 added to Favourites.") }
+        steps.answerConsent(allow = true, unasked = { steps.resultSays("1,200 added to Favourites.") })
+        steps.awaitResult("1,200 added to Favourites.")
         compose.awaitWindowSettled()
         assertEquals("favourites", TOTAL, library.favourites(BIG))
         assertEquals("favourites elsewhere", 0, library.favourites(BYSTANDER))
 
-        // Copy, stopped halfway.
+        // Copy, stopped halfway: 300 are done, the next ones have not begun.
+        val held = HeldCopies(compose, limit = 300)
         steps.selectWholeFolder("1,200 selected")
         steps.pickFolder("atlas-selection-copy-to-album", COPIES)
-        compose.awaitThat("the copy panel", 60_000L) { compose.exists(hasTestTag("atlas-batch-cancel")) }
+        compose.awaitThat("300 copies and the panel", 120_000L) {
+            library.names(COPIES).size == 301 && compose.exists(hasTestTag("atlas-batch-cancel"))
+        }
         compose.tap(hasTestTag("atlas-batch-cancel"))
-        compose.awaitThat("the stopped copy", 60_000L) { steps.resultSays("Stopped. ") }
+        steps.awaitResult("Stopped. 300 copied, 900 not copied.")
         compose.waitForIdle()
         saveUiEvidence("limit1-copy-stopped-dark.png")
         val copied = library.names(COPIES) - library.first(COPIES)
-        val left = TOTAL - copied.size
-        assertTrue("the copy was stopped halfway, not at ${copied.size}", copied.size in 1 until TOTAL)
-        steps.shown(hasTestTag("atlas-selection-count") and hasText("${"%,d".format(left)} selected"))
+        assertEquals("copied before Cancel remaining", 300, copied.size)
+        steps.shown(hasTestTag("atlas-selection-count") and hasText("900 selected"))
         assertTrue("only photos of the selection", originals.containsAll(copied))
 
-        // The retry copies the rest, and turning the phone neither stops nor repeats it.
+        // The retry copies the rest, and turning the phone in the middle neither stops nor repeats it.
+        held.limit = 200
         compose.awaitThat("Copy is available again", 60_000L) { steps.enabled("atlas-selection-more") }
         steps.pickFolder("atlas-selection-copy-to-album", COPIES)
-        compose.awaitThat("the copy panel again", 60_000L) { compose.exists(hasTestTag("atlas-batch-panel")) }
-        assertTrue("turned while copying", library.names(COPIES).size < TOTAL + 1)
+        compose.awaitThat("200 more copies and the panel", 120_000L) {
+            library.names(COPIES).size == 501 && compose.exists(hasTestTag("atlas-batch-panel"))
+        }
         compose.recreateMidTask(Recreate.ROTATION)
+        steps.shown(hasTestTag("atlas-batch-panel"))
+        assertEquals("the same copy still waits", 501, library.names(COPIES).size)
+        held.limit = Int.MAX_VALUE
         compose.awaitThat("every photo copied", 120_000L) { library.names(COPIES).size >= TOTAL + 1 }
         compose.awaitThat("the copy panel closed", 60_000L) { !compose.exists(hasTestTag("atlas-batch-panel")) }
         assertEquals("each photo once", originals + library.first(COPIES), library.names(COPIES))
@@ -221,7 +239,8 @@ class LargeSelectionFavouriteCopyMoveJourneyTest {
         steps.openFolder(BIG)
         steps.selectWholeFolder("1,200 selected")
         steps.pickFolder("atlas-selection-move-to-album", MOVED)
-        steps.answerConsent(allow = true) { steps.resultSays("Moved 1,200 items to $MOVED") }
+        steps.answerConsent(allow = true)
+        steps.awaitResult("Moved 1,200 items to $MOVED")
         compose.awaitWindowSettled()
         saveUiEvidence("limit1-move-done-dark.png")
         assertEquals("left behind", emptySet<Long>(), library.active(BIG))
@@ -336,6 +355,8 @@ private class LargeSelectionSteps(private val compose: ComposeTestRule) {
     fun resultSays(part: String) =
         compose.exists(hasTestTag("atlas-selection-result-text") and hasText(part, substring = true))
 
+    fun awaitResult(part: String) = compose.awaitThat("the result \"$part\"", 120_000L) { resultSays(part) }
+
     /** Atlas's own line for the round it is asking about, from the running batch. */
     fun batchLog(line: String) = testShell("logcat -d -s ATLAS_BATCH:I").contains(line)
 
@@ -378,37 +399,46 @@ private class LargeSelectionSteps(private val compose: ComposeTestRule) {
     }
 
     /**
-     * Taps MediaProvider's own Allow or Deny, never another app's button, until
-     * [done]. While that window is in front, only exists() may look at Atlas.
+     * Presses Allow or Deny once, in MediaProvider's own window and never in
+     * another app's, then waits until exactly that window is gone. A second
+     * question is a second call. [unasked]: this Android approved without a
+     * question. While its window is in front, only exists() may look at Atlas.
      */
-    fun answerConsent(allow: Boolean, shot: String? = null, done: () -> Boolean) {
+    fun answerConsent(allow: Boolean, shot: String? = null, unasked: () -> Boolean = { false }) {
         val automation = interactiveUiAutomation()
-        var clicks = 0
         var pending = shot
-        try {
-            compose.awaitThat("Android's confirmation answered (allow=$allow)", timeoutMs = 120_000L) {
-                if (done()) return@awaitThat true
-                val roots = automation.windows.mapNotNull { it.root } + listOfNotNull(automation.rootInActiveWindow)
-                roots.firstOrNull { it.findAccessibilityNodeInfosByText("isn't responding").isNotEmpty() }
-                    ?.let { anr -> button(anr) { it.equals("Wait", true) }
-                        ?.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
-                val answer = roots.filter {
-                    it.packageName?.toString()?.startsWith("com.android.providers.media") == true
-                }.firstNotNullOfOrNull { root ->
-                    button(root) { label ->
-                        if (allow) label.equals("Allow", true) || label.startsWith("Allow ", true)
-                        else label.equals("Deny", true) || label.equals("Cancel", true) ||
-                            label.equals("Don't allow", true)
-                    }
+        var pressed: Int? = null
+        fun windows() = automation.windows.mapNotNull { it.root } + listOfNotNull(automation.rootInActiveWindow)
+        fun keepWaiting(roots: List<AccessibilityNodeInfo>) {
+            roots.firstOrNull { it.findAccessibilityNodeInfosByText("isn't responding").isNotEmpty() }
+                ?.let { anr -> button(anr) { it.equals("Wait", true) }
+                    ?.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
+        }
+        compose.awaitThat("Android's question answered (allow=$allow)", timeoutMs = 120_000L) {
+            if (unasked()) return@awaitThat true
+            val roots = windows()
+            keepWaiting(roots)
+            val answer = roots.filter {
+                it.packageName?.toString()?.startsWith("com.android.providers.media") == true
+            }.firstNotNullOfOrNull { root ->
+                button(root) { label ->
+                    if (allow) label.equals("Allow", true) || label.startsWith("Allow ", true)
+                    else label.equals("Deny", true) || label.equals("Cancel", true) ||
+                        label.equals("Don't allow", true)
                 }
-                if (answer != null) {
-                    pending?.let { saveUiEvidence(it); pending = null }
-                    if (answer.performAction(AccessibilityNodeInfo.ACTION_CLICK)) clicks++
-                }
-                false
             }
-        } finally {
-            Log.i(TAG, "consent allow=$allow clicks=$clicks")
+            if (answer != null) {
+                pending?.let { saveUiEvidence(it); pending = null }
+                val window = answer.windowId
+                if (answer.performAction(AccessibilityNodeInfo.ACTION_CLICK)) pressed = window
+            }
+            pressed != null
+        }
+        Log.i(TAG, "consent allow=$allow window=$pressed")
+        val answered = pressed ?: return
+        compose.awaitThat("the answered question is gone (allow=$allow)", timeoutMs = 120_000L) {
+            keepWaiting(windows())
+            automation.windows.none { it.id == answered }
         }
     }
 
@@ -424,6 +454,33 @@ private class LargeSelectionSteps(private val compose: ComposeTestRule) {
             return null
         }
         return walk(root, 0)
+    }
+}
+
+/**
+ * Atlas's real copies, but each batch waits before it begins item number
+ * [limit] + 1. The middle of a copy then lasts until the test goes on.
+ */
+private class HeldCopies(compose: AndroidComposeTestRule<*, MainActivity>, limit: Int) {
+    private val open = MutableStateFlow(limit)
+    var limit: Int by open::value
+
+    init {
+        compose.runOnUiThread {
+            val operations = ViewModelProvider(compose.activity)[BatchOperations::class.java]
+            val real = operations.stores
+            operations.stores = { intent, records, steps, grant, log ->
+                val store = real(intent, records, steps, grant, log)
+                val begun = AtomicInteger()
+                object : BatchDeviceStore by store {
+                    override suspend fun apply(identity: String): BatchItemResult {
+                        val number = begun.incrementAndGet()
+                        open.first { number <= it }
+                        return store.apply(identity)
+                    }
+                }
+            }
+        }
     }
 }
 

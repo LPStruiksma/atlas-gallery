@@ -5,6 +5,7 @@ import android.app.Application
 import android.app.PendingIntent
 import android.content.ContentResolver
 import android.content.Context
+import android.content.Intent
 import android.content.IntentSender
 import android.net.Uri
 import android.os.Build
@@ -25,6 +26,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.core.content.IntentCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -43,8 +46,10 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import nl.atlas.gallery.CurrentDeclutterMedia
 import nl.atlas.gallery.GalleryMediaGrant
 import nl.atlas.gallery.MediaRecord
@@ -224,8 +229,12 @@ internal class MediaStoreBatchStore(
     }
 }
 
-/** One Android confirmation waiting to be shown. [token] names the exact batch and round. */
-internal class BatchConsentRequest(val token: String, val sender: IntentSender)
+/**
+ * One Android confirmation waiting to be shown. [token] names the exact batch,
+ * round and attempt. [undoable] is the whole batch when it is one small move to
+ * Trash: the screen saves it, so Undo survives if Android ends Atlas meanwhile.
+ */
+internal class BatchConsentRequest(val token: String, val sender: IntentSender, val undoable: ArrayList<String>)
 
 /** A batch that ended. Shown once, then [BatchOperations.consumed]. */
 internal class BatchSettled(
@@ -272,6 +281,9 @@ class BatchOperations(application: Application) : AndroidViewModel(application) 
 
     private var runner: BatchRoundRunner? = null
     private var waiting: Waiting? = null
+    private var asked = 0
+    /** Items that failed in an earlier batch of this process: a retry reaches all the others first. */
+    private var failedBefore: Set<String> = emptySet()
     /** Batches of this process. A saved id that is not here was cut off by a restart. */
     private val known = HashSet<String>()
     var operation by mutableStateOf("")
@@ -335,7 +347,8 @@ class BatchOperations(application: Application) : AndroidViewModel(application) 
         val log: (String) -> Unit = { Log.i(tag(action), it) }
         val coordinator = BatchRoundCoordinator()
         val store = withContext(Dispatchers.Default) {
-            val intent = coordinator.start(action, records.map { it.uri }, favourite, plan?.target)
+            val inOrder = records.sortedBy { it.uri in failedBefore }
+            val intent = coordinator.start(action, inOrder.map { it.uri }, favourite, plan?.target)
             stores(intent, records, steps, grant, log)
         }
         val started = coordinator.progress()
@@ -343,11 +356,13 @@ class BatchOperations(application: Application) : AndroidViewModel(application) 
         operation = started.operationId.toString()
         known += operation
         latest.value = started
-        val now = BatchRoundRunner(coordinator, store, consent = { ask(it, store, log) },
+        val now = BatchRoundRunner(coordinator, store, consent = { ask(it, coordinator, store, log) },
             publish = { latest.value = it }, log = log)
         runner = now
         recheck = { again ->
             val outcome = withContext(Dispatchers.IO) { if (again) now.recheck() else now.run() }
+            failedBefore = withContext(Dispatchers.Default) {
+                failedBefore + outcome.failed - outcome.confirmed.toHashSet() }
             report(outcome, log)
             BatchSettled(action, outcome, plan, store.locationUnavailable)
         }
@@ -400,14 +415,14 @@ class BatchOperations(application: Application) : AndroidViewModel(application) 
 
     fun cancelRemaining() {
         runner?.cancelRemaining("The user tapped Cancel remaining")
-        val asked = waiting ?: return
-        // The button can only be reached while no confirmation covers Atlas.
-        asked.answer.complete(if (asked.launched)
-            BatchConsent.Lost("Cancel remaining was tapped before Android returned a result")
-        else BatchConsent.Declined("Cancel remaining was tapped before Android's confirmation opened"))
+        // A confirmation that is already with Android can still be allowed there, and then its items
+        // do change. Only its real answer, or consentMissing, ends that round.
+        waiting?.takeIf { !it.launched }?.answer?.complete(BatchConsent.Declined(CANCELLED_BEFORE_ASKING))
     }
 
-    private suspend fun ask(round: BatchRound, store: BatchDeviceStore, log: (String) -> Unit): BatchConsent {
+    private suspend fun ask(
+        round: BatchRound, coordinator: BatchRoundCoordinator, store: BatchDeviceStore, log: (String) -> Unit
+    ): BatchConsent {
         val pending = try {
             store.request(round)
         } catch (cancel: CancellationException) {
@@ -416,14 +431,19 @@ class BatchOperations(application: Application) : AndroidViewModel(application) 
             Log.w(BATCH_LOG, "Android refused a request for ${round.identities.size} items", failure)
             return BatchConsent.Refused(failure.toString())
         }
-        val now = Waiting("${round.operationId}:${round.index}", CompletableDeferred())
-        log("consent requested steps=${round.identities.size} round=${round.index + 1}")
         return withContext(Dispatchers.Main.immediate) {
+            // Tapped while the request was being built.
+            if (coordinator.stopped != null) return@withContext BatchConsent.Declined(CANCELLED_BEFORE_ASKING)
+            val now = Waiting("${round.operationId}:${round.index}:${++asked}", CompletableDeferred())
+            log("consent requested steps=${round.identities.size} round=${round.index + 1}")
+            val onlyRound = coordinator.progress().rounds <= 1
             // The time Android's one question stays open is no reason to show progress behind it.
-            val quiet = !panelShown && (latest.value?.rounds ?: 1) <= 1
+            val quiet = !panelShown && onlyRound
             if (quiet) panelTimer?.cancel()
             waiting = now
-            consent = BatchConsentRequest(now.token, pending.intentSender)
+            consent = BatchConsentRequest(now.token, pending.intentSender,
+                if (onlyRound && coordinator.progress().action == BatchRoundAction.TRASH &&
+                    round.identities.size <= MAX_SAVED_UNDO_ITEMS) ArrayList(round.identities) else ArrayList())
             try {
                 now.answer.await()
             } finally {
@@ -447,12 +467,19 @@ class BatchOperations(application: Application) : AndroidViewModel(application) 
         waiting?.takeIf { it.token == token }?.answer?.complete(BatchConsent.Refused(failure.toString()))
     }
 
-    /** False for a result of any other round, batch or process: it changes nothing here. */
-    internal fun consentResult(token: String, resultCode: Int): Boolean {
+    /**
+     * False for a result of any other round, batch or process: it changes nothing here.
+     * [notSent] is why Android could not open the confirmation: nobody was asked anything.
+     */
+    internal fun consentResult(token: String, resultCode: Int, notSent: Exception? = null): Boolean {
         val now = waiting
         if (now == null || now.token != token || !now.launched) {
             Log.w(BATCH_LOG, "late confirmation ignored token=$token code=$resultCode waiting=${now?.token}")
             return false
+        }
+        if (notSent != null) {
+            Log.w(BATCH_LOG, "Android could not open the confirmation token=$token", notSent)
+            return now.answer.complete(BatchConsent.Refused(notSent.toString()))
         }
         Log.i(BATCH_LOG, "confirmation token=$token code=$resultCode")
         return now.answer.complete(if (resultCode == Activity.RESULT_OK) BatchConsent.Accepted
@@ -479,6 +506,10 @@ class BatchOperations(application: Application) : AndroidViewModel(application) 
     private companion object {
         const val PANEL_AFTER_MILLIS = 600L
         const val MAX_LOGGED_REASONS = 200
+        /** About 50 KB of saved state; a longer list could cost the whole saved screen. */
+        const val MAX_SAVED_UNDO_ITEMS = 500
+        const val CANCELLED_BEFORE_ASKING =
+            "Cancel remaining was tapped before Android's confirmation opened"
     }
 }
 
@@ -504,15 +535,20 @@ fun rememberBatchBusy(operations: BatchOperations): MutableState<Boolean> =
 class BatchScreen(
     val results: SelectionResultMessages,
     val selection: () -> GalleryBatchSelection?,
+    /** Null also forgets the copy of the selection that was kept for a rebuilt activity. */
     val select: (GalleryBatchSelection?) -> Unit,
     /** The list a selection can be shown on now and its epoch, or null when another page is open. */
     val shown: () -> Pair<List<MediaRecord>, Long>?,
+    /** False while that list is still being read, sorted or filtered, as in an activity that was just rebuilt. */
+    val listReady: () -> Boolean,
     /** Starts selection again on [shown] after it was lost with its activity. */
     val reselect: (GalleryBatchSelection) -> Unit,
     /** A Copy or Move that ran to its end, or [stopped] with the text that says how far it came. */
     val onTransferred: (AlbumTransferPlan, AlbumTransferResult, stopped: String?) -> Unit,
     val onLibraryChanged: () -> Unit,
     val onUndo: (List<String>) -> Unit,
+    /** Android ended Atlas while its Trash question was open, and the answer was yes for exactly these. */
+    val onTrashedBeforeRestart: (List<String>) -> Unit,
     val onOpenTrash: () -> Unit
 )
 
@@ -526,14 +562,23 @@ fun BatchOperationHost(operations: BatchOperations, screen: BatchScreen) {
     val live by rememberUpdatedState(screen)
     // Saved, because Android can return a result to a recreated activity.
     var launchedToken by rememberSaveable { mutableStateOf("") }
+    var launchedTrash by rememberSaveable { mutableStateOf(ArrayList<String>()) }
     var openOperation by rememberSaveable { mutableStateOf("") }
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
         val token = launchedToken
+        val trash = launchedTrash
         launchedToken = ""
+        launchedTrash = ArrayList()
         // Whatever a late answer changed is read from the library, not guessed.
-        if (!operations.consentResult(token, result.resultCode)) live.onLibraryChanged()
+        if (!operations.consentResult(token, result.resultCode, notSentReason(result.data))) {
+            live.onLibraryChanged()
+            if (result.resultCode == Activity.RESULT_OK && trash.isNotEmpty() && !operations.running) {
+                openOperation = "" // This result says more than "Atlas restarted".
+                live.onTrashedBeforeRestart(trash)
+            }
+        }
     }
     LaunchedEffect(operations.operation) {
         val before = openOperation
@@ -552,6 +597,7 @@ fun BatchOperationHost(operations: BatchOperations, screen: BatchScreen) {
         owner.lifecycle.withResumed {
             if (!operations.claimLaunch(request.token)) return@withResumed
             launchedToken = request.token
+            launchedTrash = request.undoable
             try {
                 launcher.launch(IntentSenderRequest.Builder(request.sender).build())
             } catch (failure: Exception) {
@@ -582,7 +628,7 @@ fun BatchOperationHost(operations: BatchOperations, screen: BatchScreen) {
     // The user left selection mode while the batch ran: its rest is not selected again.
     val selecting = live.selection() != null
     var hadSelection by remember { mutableStateOf(false) }
-    var left by remember { mutableStateOf(false) }
+    var left by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(selecting, operations.running) {
         if (!operations.running) left = false
         else if (hadSelection && !selecting) left = true
@@ -592,14 +638,22 @@ fun BatchOperationHost(operations: BatchOperations, screen: BatchScreen) {
     LaunchedEffect(settled) {
         if (settled == null) return@LaunchedEffect
         val outcome = settled.outcome
-        val keep = outcome?.let(::selectionAfterBatch)
-        if (keep != null && live.selection() == null) {
+        val lost = live.selection() == null
+        val decided = outcome?.let(::selectionAfterBatch)
+        // Nothing changed, but the selection went with its activity: all of it is still to do.
+        val keep = decided ?: outcome?.remaining?.takeIf { lost && it.isNotEmpty() }
+        if (keep != null && lost) {
+            // The saved copy is the whole old selection, items that are done included.
+            if (decided != null) live.select(null)
+            if (!left && keep.isNotEmpty()) withTimeoutOrNull(LIST_WAIT_MILLIS) {
+                snapshotFlow { live.listReady() }.first { it }
+            }
             val on = if (left || keep.isEmpty()) null else live.shown()
             val again = on?.let { (list, epoch) -> withContext(Dispatchers.Default) {
                 GalleryBatchSelection.of(list, epoch, keep.toHashSet())?.rebasedOnto(list, epoch)
             } }
             if (again != null && again.count > 0 && live.selection() == null) live.reselect(again)
-        } else if (keep != null) {
+        } else if (keep != null && !left) {
             // The library may reload meanwhile and rebase the selection: narrow the one shown now.
             while (true) {
                 val current = live.selection() ?: break
@@ -615,6 +669,14 @@ fun BatchOperationHost(operations: BatchOperations, screen: BatchScreen) {
 
 private const val FIRST_RESULT_WAIT_MILLIS = 30_000L
 private const val RETURNED_RESULT_WAIT_MILLIS = 1_500L
+/** The result is shown after this at the latest, also when the list never gets ready. */
+private const val LIST_WAIT_MILLIS = 10_000L
+
+/** androidx.activity catches this exception itself and hands it over inside a "canceled" result. */
+private fun notSentReason(data: Intent?): Exception? = data?.let {
+    IntentCompat.getSerializableExtra(it,
+        ActivityResultContracts.StartIntentSenderForResult.EXTRA_SEND_INTENT_EXCEPTION, Exception::class.java)
+}
 
 private fun showBatchResult(done: BatchSettled, screen: BatchScreen) {
     val outcome = done.outcome

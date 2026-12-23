@@ -6,7 +6,9 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /** Most URIs in one Android MediaStore request (measured on API 30, 33 and 35, issue #1196). */
@@ -21,8 +23,15 @@ const val MAX_COPY_WORKERS = 4
 /** Copies whose access and identity are read again together, just before they start. */
 const val COPY_WINDOW_ITEMS = 100
 
-/** This many item failures in a row, with nothing succeeding between them, stop the rest. */
+/** This many failures in a row that every other item would meet too stop the rest. */
 const val MAX_CONSECUTIVE_ITEM_FAILURES = 8
+
+/** Raw texts of a full, read-only or gone library: the next item cannot do better. */
+private val EVERY_ITEM_FAILURES =
+    listOf("ENOSPC", "No space left on device", "EDQUOT", "EROFS", "DeadObjectException")
+
+/** A photo that cannot be read says nothing about the next one, however many of them lie together. */
+internal fun failsForEveryItem(reason: String): Boolean = EVERY_ITEM_FAILURES.any { it in reason }
 
 enum class BatchRoundAction { TRASH, FAVOURITE, COPY, MOVE }
 
@@ -105,7 +114,9 @@ data class BatchOutcome(
     /** Every distinct raw reason with its number of items, for the device log. */
     val reasons: Map<String, Int>,
     /** The user asked for the results to be read again. */
-    val rechecked: Boolean = false
+    val rechecked: Boolean = false,
+    /** Tried without success. A retry takes these last. */
+    val failed: Set<String> = emptySet()
 ) {
     val needsCheck: Boolean get() = counts.unknown > 0 || (!verified && remaining.isNotEmpty())
 }
@@ -318,12 +329,14 @@ class BatchRoundCoordinator(
         val now = checkNotNull(active) { "No active batch operation" }
         val confirmed = ArrayList<String>()
         val remaining = ArrayList<String>()
+        val failed = HashSet<String>()
         val reasons = LinkedHashMap<String, Int>()
         var failure: String? = null
         now.intent.identities.forEachIndexed { at, identity ->
             val state = now.state(at)
             if (state == BatchItemState.CONFIRMED) confirmed += identity
             if (state in OUTSTANDING) remaining += identity
+            if (state == BatchItemState.FAILED) failed += identity
             val reason = now.results[at]?.reason
             if (reason != null) {
                 reasons.merge("$state: $reason", 1, Int::plus)
@@ -332,7 +345,7 @@ class BatchRoundCoordinator(
         }
         return BatchOutcome(now.operationId, now.intent.action, now.intent.favourite,
             now.intent.destination, countsOf(now), confirmed, remaining, verified, now.stop,
-            failure, reasons, rechecked)
+            failure, reasons, rechecked, failed)
     }
 
     private fun countsOf(now: Active): BatchCounts {
@@ -416,6 +429,7 @@ class BatchRoundRunner(
     private val again = ArrayDeque<String>()
     private var roundLimit =
         if (action == BatchRoundAction.COPY) COPY_WINDOW_ITEMS else MAX_NATIVE_BATCH_ROUND_URIS
+    /** Only failures that [failsForEveryItem]; a success in between starts the count again. */
     private val failuresInARow = AtomicInteger()
     private val lastPublished = AtomicLong(Long.MIN_VALUE)
 
@@ -534,6 +548,8 @@ class BatchRoundRunner(
     private suspend fun moveRound(round: BatchRound) {
         publish(coordinator.progress(BatchPhase.WORKING))
         for (identity in round.identities) {
+            // Atlas was closed: the move before this one is finished and counted, the next never begins.
+            currentCoroutineContext().ensureActive()
             if (coordinator.stopped != null) break
             applyOne(identity)
         }
@@ -573,8 +589,13 @@ class BatchRoundRunner(
         }
         // No suspension point between the finished copy and this line: a real copy is never forgotten.
         coordinator.record(identity, result)
-        if (result.state != BatchItemState.FAILED) failuresInARow.set(0)
-        else if (failuresInARow.incrementAndGet() == MAX_CONSECUTIVE_ITEM_FAILURES) stop(result.reason!!)
+        if (result.state != BatchItemState.FAILED) failuresInARow.set(0) else {
+            val reason = checkNotNull(result.reason)
+            val lost = store.accessProblem()
+            if (lost != null) stop(lost)
+            else if (failsForEveryItem(reason) &&
+                failuresInARow.incrementAndGet() == MAX_CONSECUTIVE_ITEM_FAILURES) stop(reason)
+        }
         val now = System.nanoTime() / 1_000_000L
         val last = lastPublished.get()
         if ((last == Long.MIN_VALUE || now - last >= PUBLISH_EVERY_MILLIS) &&

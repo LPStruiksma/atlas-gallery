@@ -3,6 +3,7 @@ package nl.atlas.gallery.featureorganization
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
@@ -353,6 +354,50 @@ class BatchRoundCoordinatorTest {
         assertTrue(batchOutcomeText(outcome), batchOutcomeText(outcome).endsWith(
             "Reason: java.io.IOException: write failed: ENOSPC (No space left on device)."))
         assertEquals(300, outcome.remaining.size)
+    }
+
+    @Test fun aClusterOfUnreadableItemsNeverHidesTheRest() {
+        for (action in listOf(BatchRoundAction.COPY, BatchRoundAction.MOVE)) {
+            val library = Library(300)
+            val broken = library.items.take(10)
+            library.onApply = { if (it in broken) throw java.io.IOException("read failed: EIO (I/O error)")
+                else { library.done += it; BatchItemResult(BatchItemState.CONFIRMED) } }
+            val outcome = Batch(library, action).run()
+            assertEquals("$action", 290, outcome.counts.confirmed)
+            assertNull("$action", outcome.stop)
+            assertEquals("$action", broken, selectionAfterBatch(outcome))
+            assertEquals("$action", broken.toSet(), outcome.failed)
+            assertEquals("java.io.IOException: read failed: EIO (I/O error)", outcome.failure)
+        }
+    }
+
+    @Test fun lostAccessStopsACopyAtOnceWithItsOwnReason() {
+        val library = Library(300)
+        library.onApply = {
+            if (library.applied.size > 20) library.access = "Photo access changed: images=false"
+            if (library.access != null) throw SecurityException("no access to the source")
+            BatchItemResult(BatchItemState.CONFIRMED)
+        }
+        val outcome = Batch(library, BatchRoundAction.COPY).run()
+        assertTrue("stopped after ${library.applied.size}", library.applied.size <= 21 + MAX_COPY_WORKERS)
+        assertEquals("Photo access changed: images=false", outcome.stop!!.reason)
+        assertFalse(outcome.stop.byUser)
+    }
+
+    @Test fun closingAtlasEndsAMoveAfterTheItemInProgress() = runBlocking {
+        val library = Library(700)
+        val batch = Batch(library, BatchRoundAction.MOVE)
+        val job = launch(Dispatchers.Default, CoroutineStart.LAZY) { batch.runner.run() }
+        library.onApply = {
+            if (library.applied.size == 5) job.cancel()
+            library.done += it
+            BatchItemResult(BatchItemState.CONFIRMED)
+        }
+        job.start()
+        job.join()
+        assertEquals("the fifth move is finished, the sixth never begins", library.items.take(5).toSet(),
+            library.applied.toSet())
+        assertEquals("and the finished ones are counted", 5, batch.coordinator.progress().counts.confirmed)
     }
 
     @Test fun lateRepeatedAndForeignAnswersChangeNothing() {

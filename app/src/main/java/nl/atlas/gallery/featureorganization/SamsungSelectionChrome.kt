@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -238,8 +239,9 @@ fun SamsungSelectionBottomBar(
                     style = MaterialTheme.typography.bodySmall)
             }
             Surface(
-                modifier = Modifier.width(pillWidth).height(AtlasTabPillHeight)
-                    .testTag("atlas-selection-pill"),
+                // As high as the tab bar, and higher only when large text needs it.
+                modifier = Modifier.width(pillWidth).heightIn(min = AtlasTabPillHeight)
+                    .height(IntrinsicSize.Min).testTag("atlas-selection-pill"),
                 shape = CircleShape,
                 color = AtlasPillColor,
                 contentColor = MaterialTheme.colorScheme.onSurface,
@@ -320,7 +322,7 @@ private fun SelectionPillAction(
     Column(
         modifier.fillMaxHeight().clip(CircleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .testTag(tag),
+            .testTag(tag).padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -350,7 +352,7 @@ private fun SelectionPillFavourite(
             .toggleable(
                 value = selected, enabled = enabled, role = Role.Checkbox,
                 onValueChange = { onClick() })
-            .testTag("atlas-selection-favourite"),
+            .testTag("atlas-selection-favourite").padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
