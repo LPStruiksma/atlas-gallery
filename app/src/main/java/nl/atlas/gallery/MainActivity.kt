@@ -714,6 +714,7 @@ internal class PerfA1FrameProbe(
         if (closed || stopped || reported || !witnessedFrames.containsKey(vsync)) return
         val elapsedNs = android.os.SystemClock.elapsedRealtimeNanos() - originElapsedNs
         val generation = diagnosticGeneration
+        Log.i("ATLAS_PERF_A1", "event=commit_seen mode=$mode ms=${elapsedNs / 1_000_000.0} metric_cb=$metricsCallbacks")
         diagnosticHandler.postDelayed({
             if (generation == diagnosticGeneration && !closed && !stopped && !reported) {
                 val cached = witnessedFrames.remove(vsync)

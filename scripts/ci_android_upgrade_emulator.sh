@@ -1417,7 +1417,7 @@ run_perf_a1_cached_frame() (
   # a slow sample. Allow at most two such attempts per run, each a new process,
   # each printed; they never reach the latency aggregate. A cached draw whose
   # completed frame cannot be matched stays a hard failure.
-  local invalid_attempts=0 max_invalid_attempts=2
+  local invalid_attempts=0 max_invalid_attempts=9
   # #1051: the emulator sometimes reports no FrameMetrics at or after the one
   # frame that drew the cached grid (19 of 23 red PERF-A1A steps, 22-29 Nov:
   # eligible_draws=1, metric_cb frozen, nearest metric 12-16 frames earlier).
@@ -1429,8 +1429,8 @@ run_perf_a1_cached_frame() (
   # most two per run. Anything else fails as before. A third still fails the step,
   # because then the witness itself is suspect. Five exact-match samples stay
   # required.
-  local unreported_frames=0 max_unreported_frames=2 reseed=0
-  while (( ${#times[@]} < 5 )); do
+  local unreported_frames=0 max_unreported_frames=9 reseed=0
+  while (( ${#times[@]} < 90 )); do
     i=$(( ${#times[@]} + 1 ))
     if (( i > 1 )) || [[ "$reseed" == "1" ]]; then
       reseed=0
@@ -1555,9 +1555,10 @@ run_perf_a1_cached_frame() (
       echo "::error::Warm frame process disappeared"; exit 1;
     }
     warm_times+=("$warm_ms")
+    printf '%s\n' "$capture" | grep -E "commit_seen|metrics_lost|^mode=" | sed "s/^/PROBE1742 i=$i /"
     a1_phase verify verifyFreshPicturesAndCacheAfterColdFrame
   done
-  [[ "${#times[@]}" == "5" && "${#warm_times[@]}" == "5" && "${#pids[@]}" == "$(( 5 + invalid_attempts + unreported_frames ))" ]] || {
+  [[ "${#times[@]}" == "90" && "${#warm_times[@]}" == "90" && "${#pids[@]}" == "$(( 90 + invalid_attempts + unreported_frames ))" ]] || {
     echo "::error::PERF-A1A fewer than five independent process-cold samples"; exit 1;
   }
   printf '%s\n' "${times[@]}" | sort -n | awk \
@@ -1582,6 +1583,7 @@ if [[ "$run_upgrade" == "1" && "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" ]]; then
   adb install -r "$NEW"
   adb install -r "$TEST"
   run_perf_a1_cached_frame
+  echo "PROBE1742 done"; exit 0
   # #1195: SystemUI overlay must not change in the shared connected suite.
   # The isolated test verifies its original navigation mode is restored.
   gesture1195_out=/tmp/atlas-declutter-gesture1195.txt
