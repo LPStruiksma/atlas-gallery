@@ -23,6 +23,7 @@ class AtlasApplication : Application() {
 
     override fun onTerminate() {
         userEdits.close()
+        LastCrashRecorder.uninstall()
         super.onTerminate()
     }
 
