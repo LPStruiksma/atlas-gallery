@@ -1611,10 +1611,13 @@ private fun GalleryViewerSnapshot(
             val namedSlab = !landscapeChrome ||
                 !largeChromeText && bandWidth >= namedWidth + 8.dp + besideMin
             val iconRoom = bandWidth - 8.dp - (if (current.isVideo) VIEWER_TARGET + 8.dp else 0.dp)
-            val iconCount = generateSequence(fullBar.count) { it - 1 }
-                .first { it <= 1 || viewerSlabIconWidth(it) <= iconRoom }
-            val bar = if (namedSlab || iconCount >= fullBar.count) fullBar
-                else actionBar(inSheet = false, visibleLimit = iconCount - 1)
+            // Upright, every named cell keeps a full target too: a narrow window holds fewer.
+            val slabCount = if (!landscapeChrome) viewerSlabEqualCells(maxWidth - SLAB_MARGIN * 2)
+                else if (namedSlab) fullBar.count
+                else generateSequence(fullBar.count) { it - 1 }
+                    .first { it <= 1 || viewerSlabIconWidth(it) <= iconRoom }
+            val bar = if (slabCount >= fullBar.count) fullBar
+                else actionBar(inSheet = false, visibleLimit = slabCount - 1)
             val slabWidth = when {
                 bar.isEmpty -> 0.dp
                 namedSlab -> namedWidth + 8.dp
@@ -1781,7 +1784,7 @@ private fun GalleryViewerSnapshot(
             // The one #3448E0 slab (24 dp radius) with the named actions.
             if (!bar.isEmpty) ViewerActionSlab(bar, named = namedSlab, equalCells = !landscapeChrome,
                 modifier = if (landscapeChrome) Modifier
-                    else Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 10.dp))
+                    else Modifier.fillMaxWidth().padding(horizontal = SLAB_MARGIN).padding(bottom = 10.dp))
             else if (!landscapeChrome) Spacer(Modifier.height(10.dp))
             }
             }
@@ -1896,6 +1899,8 @@ private val VIEWER_SHEET_SIDE_MAX = 360.dp
 private const val VIEWER_CENTRE_BOTTOM = .6f
 /** Beside a named slab the landscape transport keeps at least this. */
 private val VIEWER_TRANSPORT_MIN = 300.dp
+/** Beside the upright slab. */
+private val SLAB_MARGIN = 12.dp
 /** Provider reads for the sheet start this long after its photo is on screen. */
 private const val VIEWER_SHEET_READ_DELAY_MS = 150L
 private val STRIP_HEIGHT = 64.dp

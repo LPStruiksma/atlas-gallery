@@ -3,6 +3,7 @@ package nl.atlas.gallery
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -75,13 +76,21 @@ private val SLAB_PADDING = 4.dp
 
 /**
  * The sheet's actions in ink on the page: five equal cells with the name under
- * the icon, or at large text one 56 dp row for each, so no name is cut.
+ * the icon, or one 56 dp row for each at large text and in a window too narrow
+ * for five cells, so no name is cut and every target stays full size.
  */
 @Composable
 internal fun ViewerSheetActions(bar: ViewerActionBar, modifier: Modifier = Modifier) {
     if (bar.isEmpty) return
-    val large = LocalDensity.current.fontScale > VIEWER_LARGE_TEXT
-    if (large) Column(modifier.fillMaxWidth().testTag("atlas-viewer-sheet-actions")) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        ViewerSheetActionCells(bar, rows = LocalDensity.current.fontScale > VIEWER_LARGE_TEXT ||
+            maxWidth < SLAB_CELL * bar.count)
+    }
+}
+
+@Composable
+private fun ViewerSheetActionCells(bar: ViewerActionBar, rows: Boolean) {
+    if (rows) Column(Modifier.fillMaxWidth().testTag("atlas-viewer-sheet-actions")) {
         bar.cells().forEachIndexed { index, cell ->
             if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(cell.modifier.fillMaxWidth().heightIn(min = ACTION_ROW).padding(vertical = 8.dp),
@@ -93,7 +102,7 @@ internal fun ViewerSheetActions(bar: ViewerActionBar, modifier: Modifier = Modif
                 cell.menu()
             }
         }
-    } else Row(modifier.fillMaxWidth().testTag("atlas-viewer-sheet-actions")) {
+    } else Row(Modifier.fillMaxWidth().testTag("atlas-viewer-sheet-actions")) {
         bar.cells().forEach { cell ->
             ViewerActionCell(cell, MaterialTheme.colorScheme.onSurface,
                 MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 17.sp),
@@ -175,3 +184,7 @@ internal fun viewerSlabNamedWidth(bar: ViewerActionBar): Dp {
 }
 
 internal fun viewerSlabIconWidth(count: Int): Dp = SLAB_PADDING * 2 + SLAB_ICON_CELL * count
+
+/** How many equal named cells an upright slab this wide holds; a small split-screen window has fewer than five. */
+internal fun viewerSlabEqualCells(slabWidth: Dp): Int =
+    ((slabWidth - SLAB_PADDING * 2) / SLAB_CELL).toInt().coerceAtLeast(1)

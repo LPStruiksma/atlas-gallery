@@ -340,6 +340,33 @@ class ViewerSheetJvmTest {
     @Test @Config(qualifiers = "w640dp-h360dp-land-450dpi") fun threeButtonNarrowLandscapeHidesTheVideoStrip() =
         landscapeBands("landscape-640-buttons", threeButtons = true)
 
+    /** A small split-screen window: fewer actions in the slab, each still a full target, the rest in More. */
+    private fun narrowWindow(name: String, inSlab: List<String>, inMore: List<String>) {
+        show(library(2), start = 1)
+        val all = inSlab + inMore
+        fun fullTargets(where: String, tags: List<String>) = tags.forEach { tag -> bounds(tag).let {
+            assertTrue("$where: $tag $it", it.width >= 48 * dp - 1 && it.height >= 48 * dp - 1) } }
+        shot("$name-sheet")
+        // The sheet lists them as rows here, some below its edge.
+        (all + "atlas-viewer-more").forEach { tag ->
+            rule.onNodeWithTag(tag).performScrollTo(); fullTargets("sheet", listOf(tag)) }
+        rule.onNodeWithTag("atlas-viewer-sheet-handle").performClick(); rule.waitForIdle()
+        fullTargets("full screen", inSlab + "atlas-viewer-more")
+        inMore.forEach { rule.onAllNodesWithTag(it).assertCountEquals(0) }
+        shot("$name-full")
+        rule.onNodeWithTag("atlas-viewer-more").performClick(); rule.waitForIdle()
+        inMore.forEach { rule.onNodeWithTag(it).performScrollTo().assertIsDisplayed() }
+        shot("$name-more")
+    }
+
+    @Test @Config(qualifiers = "w240dp-h480dp-port-450dpi") fun aNarrowWindowKeepsFullTargets() =
+        narrowWindow("narrow-240", listOf("atlas-share-media", "atlas-edit-photo"),
+            listOf("atlas-viewer-trash", "atlas-viewer-add-to-album"))
+
+    @Test @Config(qualifiers = "w140dp-h360dp-port-450dpi") fun theNarrowestWindowKeepsMore() =
+        narrowWindow("narrow-140", emptyList(), listOf("atlas-share-media", "atlas-edit-photo",
+            "atlas-viewer-trash", "atlas-viewer-add-to-album"))
+
     // ---- the two states ------------------------------------------------------------
 
     @Test fun dragUpHidesTheSheetAndEveryWayBackShowsIt() {
