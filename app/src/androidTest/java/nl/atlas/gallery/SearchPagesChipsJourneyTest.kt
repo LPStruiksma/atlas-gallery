@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nl.atlas.gallery.featureface.onnx.SyntheticFace
 import nl.atlas.gallery.testkit.BackStop
@@ -74,6 +75,8 @@ class SearchPagesChipsJourneyTest : SyntheticPersonDetailsJourney(dark = false, 
         shown("the person again", person)
 
         // Their page and Back: the tab's own search with its chip.
+        // The search panel under the thumb covers the foot of the list, so the card is scrolled above it first.
+        compose.onNode(person).performScrollTo()
         compose.tap(person) { compose.exists(hasTestTag("atlas-header-back")) }
         compose.backChain(BackStop("People with its album chip", chip("Album $HILLS"), person))
         compose.tap(hasTestTag("atlas-search-close")) { !compose.exists(hasTestTag("atlas-bottom-search")) }
