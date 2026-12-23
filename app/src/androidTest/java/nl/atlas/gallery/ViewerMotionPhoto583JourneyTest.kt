@@ -119,18 +119,38 @@ class ViewerMotionPhoto583JourneyTest {
         compose.exists(SemanticsMatcher.expectValue(ViewerMotionShownKey, 1f), useUnmergedTree = true) }
     private fun awaitStill(why: String) = compose.awaitThat("the still again: $why") { !there(CLIP) }
 
+    /** What [clipColour] last read, or why it read nothing: a clip that is not green says what it was. */
+    private var clipSeen = "nothing read yet"
     /** The colour in the middle of the frame the player put on the clip's own surface. */
     private fun clipColour(): Int? {
         var colour: Int? = null
         compose.activityRule.scenario.onActivity { activity ->
-            fun find(view: View): TextureView? = view as? TextureView
-                ?: (view as? ViewGroup)?.let { group -> (0 until group.childCount).firstNotNullOfOrNull { find(group.getChildAt(it)) } }
-            colour = find(activity.window.decorView)?.getBitmap(30, 40)?.let { it.getPixel(15, 5).also { _ -> it.recycle() } }
+            fun find(view: View): List<TextureView> = (view as? TextureView)?.let(::listOf)
+                ?: (view as? ViewGroup)?.let { group -> (0 until group.childCount).flatMap { find(group.getChildAt(it)) } }.orEmpty()
+            val views = find(activity.window.decorView)
+            colour = views.firstOrNull()?.getBitmap(30, 40)?.let { it.getPixel(15, 5).also { _ -> it.recycle() } }
+            clipSeen = "colour ${colour?.let(Integer::toHexString)} of " +
+                views.map { "${it.width}x${it.height} available=${it.isAvailable} alpha=${it.alpha}" }
         }
         return colour
     }
-    private fun awaitGreen(what: String) = compose.awaitThat("$what shows its own green frames") {
-        clipColour()?.let { Color.green(it) > Color.red(it) + 60 && Color.green(it) > Color.blue(it) + 60 } == true }
+    private fun awaitGreen(what: String) {
+        val since = SystemClock.elapsedRealtime()
+        val seen = linkedMapOf<String, Long>()
+        var pictured = false
+        try {
+            compose.awaitThat("$what shows its own green frames") {
+                val green = clipColour()?.let { Color.green(it) > Color.red(it) + 60 && Color.green(it) > Color.blue(it) + 60 } == true
+                val after = SystemClock.elapsedRealtime() - since
+                seen.getOrPut(clipSeen) { after }
+                // The clip is six seconds long: this is what the glass shows in the middle of it.
+                if (!green && !pictured && after > 2_000L) { pictured = true; saveUiEvidence("motion-583-not-green.png") }
+                green
+            }
+        } catch (late: AssertionError) {
+            throw AssertionError("$what was never green; read, with the first moment in ms: $seen", late)
+        } finally { Log.i("ATLAS_583", "$what: $seen") }
+    }
 
     private fun bounds(tag: String): Rect =
         compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInWindow
@@ -204,6 +224,7 @@ class ViewerMotionPhoto583JourneyTest {
         compose.tap(play)
         awaitClip("the Google clip")
         assertTrue(compose.exists(stop))
+        awaitGreen("the Google clip")
         saveUiEvidence("motion-583-playing.png")
         compose.awaitThat("it ends by itself", timeoutMs = 30_000L) { compose.exists(play) && !there(CLIP) }
 
