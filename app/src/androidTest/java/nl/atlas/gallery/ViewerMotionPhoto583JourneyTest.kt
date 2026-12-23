@@ -270,9 +270,9 @@ class ViewerMotionPhoto583JourneyTest {
     /** Five photos at the top of the timeline. */
     private class MotionPhotos : TestRule {
         private val run = java.util.UUID.randomUUID().toString().take(8)
-        private val uris = mutableListOf<Uri>()
+        private val uris = java.util.TreeMap<Int, Uri>()
         private lateinit var context: Context
-        val ids get() = uris.map(ContentUris::parseId)
+        val ids get() = uris.values.map(ContentUris::parseId)
         fun name(i: Int) = "ATLAS_583_${run}_$i.${if (i == HEIC) "heic" else "jpg"}"
 
         override fun apply(base: Statement, description: Description) = object : Statement() {
@@ -296,11 +296,15 @@ class ViewerMotionPhoto583JourneyTest {
                     listOf(google(mp4), still(1) + trailer(mp4),
                         // HEIC keeps the clip in the file and only its place in the trailer.
                         heic + mp4 + trailer("mpv2".toByteArray() + ByteBuffer.allocate(8).putInt(heic.size).putInt(mp4.size).array()),
-                        still(3), google(noise)).forEachIndexed { i, bytes -> insert(bytes, i, noon - i * 60_000L) }
+                        still(3), google(noise)).withIndex().reversed().forEach { (i, bytes) ->
+                        insert(bytes, i, noon - i * 60_000L)
+                        // MediaStore forgets a date the file itself does not hold; then the second of writing decides the order.
+                        if (i > 0) SystemClock.sleep(1_100L)
+                    }
                     base.evaluate()
                 } finally {
                     clip.delete()
-                    uris.forEach { runCatching { context.contentResolver.delete(it, null, null) } }
+                    uris.values.forEach { runCatching { context.contentResolver.delete(it, null, null) } }
                 }
             }
         }
@@ -313,7 +317,7 @@ class ViewerMotionPhoto583JourneyTest {
                 put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/ATLAS-SYNTHETIC-$run/")
                 put(MediaStore.Images.Media.DATE_TAKEN, taken)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
-            })) { "MediaStore refused ${name(i)}" }.also { uris += it }
+            })) { "MediaStore refused ${name(i)}" }.also { uris[i] = it }
             requireNotNull(resolver.openOutputStream(uri)).use { it.write(bytes) }
             check(resolver.update(uri, ContentValues().apply {
                 put(MediaStore.MediaColumns.IS_PENDING, 0)

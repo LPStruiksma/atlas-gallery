@@ -107,7 +107,8 @@ internal class FakeViewerPlayer(var durationMs: Long, private val size: VideoSiz
                 log += "clip ${item?.tag} of $uri at ${speed.speed}x"
                 null
             }
-            "setVideoTextureView" -> { log += "surface"; null }
+            "setVideoTextureView", "setVideoSurface" -> { log += "surface"; null }
+            "clearVideoSurface" -> { log += "no surface"; null }
             "setVolume" -> { volume = args[0] as Float; null }
             "getVolume" -> volume
             "setAudioAttributes" -> { takesFocus = args[1] as Boolean; null }

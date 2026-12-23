@@ -224,6 +224,20 @@ internal class ViewerMotionPhotoJvmTest : ViewerVideoStage() {
         assertTrue(controlsShown())
     }
 
+    /** On the emulator a decoder that got its surface after its first frames showed none of the clip. */
+    @Test fun theDecoderStartsOnTheSurfaceOnScreenAndLeavesItAtTheEnd() {
+        open()
+        fun steps() = fake.log.filter { "surface" in it || it.startsWith("clip") }.map { it.substringBefore(" $range") }
+        press(); picture()
+        assertEquals(listOf("surface", "clip"), steps())
+        press(); after(300)
+        assertEquals(listOf("surface", "clip", "no surface"), steps())
+        press(); picture()
+        assertEquals(listOf("surface", "clip", "no surface", "surface", "clip"), steps())
+        touch { swipe(at(.8f), at(.2f), 150) }; after(700)
+        assertEquals("the next photo lets go of it as well", "no surface", steps().last())
+    }
+
     @Test fun theFirstBackEndsTheClipAndTheNextLeaves() {
         open()
         press(); picture()

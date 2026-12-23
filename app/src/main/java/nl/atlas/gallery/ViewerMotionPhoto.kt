@@ -1,6 +1,7 @@
 package nl.atlas.gallery
 
 import android.content.Context
+import android.graphics.SurfaceTexture
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -8,6 +9,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.Surface
 import android.view.TextureView
 import android.view.View
 import androidx.activity.compose.BackHandler
@@ -246,6 +248,14 @@ internal class ViewerMotionPhoto(
     private var token = 0L
     private var listener: Player.Listener? = null
     private var view: TextureView? = null
+    /**
+     * Where the clip's frames go, made before the clip is loaded: the decoder then starts on it.
+     * Left to the view, the surface came after the decoder on a busy phone, and a decoder moved
+     * to it a few frames late showed nothing at all, the whole clip long (emulator, API 35).
+     */
+    private var surface: Surface? = null
+    /** The same place, until the view has it; from then on the view lets go of it. */
+    private var frames: SurfaceTexture? = null
 
     val playable: Boolean get() = ready && range != null
 
@@ -269,6 +279,7 @@ internal class ViewerMotionPhoto(
             pictured = false
             size = IntSize.Zero
             player = next
+            SurfaceTexture(false).let { frames = it; surface = Surface(it).also(next::setVideoSurface) }
             playing = true
             listener = Heard(next, own).also(next::addListener)
         }, onForceDetach = ::gone) ?: return false
@@ -309,20 +320,32 @@ internal class ViewerMotionPhoto(
     fun show(on: TextureView) {
         if (view === on) return
         view = on
-        player?.setVideoTextureView(on)
+        val waiting = frames
+        frames = null
+        // A second view within one play brings its own.
+        if (waiting != null) on.setSurfaceTexture(waiting) else player?.setVideoTextureView(on)
     }
 
     fun hide(off: TextureView) {
         if (view !== off) return
-        player?.clearVideoTextureView(off)
+        player?.let(::letGo)
         view = null
+    }
+
+    /** The decoder leaves the surface first, then the surface goes. */
+    private fun letGo(from: ExoPlayer) {
+        view?.let(from::clearVideoTextureView)
+        surface?.let { from.clearVideoSurface(it); it.release() }
+        surface = null
+        frames?.release()
+        frames = null
     }
 
     /** The player belongs to another page, or the app left. */
     private fun gone(from: ExoPlayer) {
         listener?.let(from::removeListener)
         listener = null
-        view?.let(from::clearVideoTextureView)
+        letGo(from)
         view = null
         sound.giveBack()
         token = 0L
