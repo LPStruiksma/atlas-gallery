@@ -41,6 +41,20 @@ test('a selection has one home, compared with the place on screen as one value',
   assert.doesNotMatch(activity, /selectionAlbumRoute|selectionPersonOpening|selectionResultsPlace/);
 });
 
+test('face and similar results take the scaffold\'s place with its pill and its one message line', () => {
+  // selection-result-snackbar-365 keeps the scaffold's own host the only one in MainActivity.
+  assert.match(shared, /SelectionResultSnackbarHost\(messages, onRetryLocation = onRetryLocation\)/);
+  assert.equal(shared.match(/SelectionResultSnackbarHost\(/g).length, 1);
+  assert.match(activity, /ResultsSelectionLayer\(selection\.selecting, selectionResults,/);
+  const scaffold = activity.indexOf('\n    Scaffold(');
+  const pages = [...activity.matchAll(/ResultsPage\(selection\) \{/g)].map((found) => found.index);
+  assert.equal(pages.length, 2);
+  for (const page of pages) {
+    const end = activity.indexOf('\n        return\n    }\n', page);
+    assert.ok(page < end && end < scaffold, 'the page returns before the scaffold');
+  }
+});
+
 test('the search is still while selecting and the keyboard leaves', () => {
   assert.match(activity, /KeyboardLeavesForSelection\(/);
   assert.match(shared, /clearAndSetSemantics \{ contentDescription = name; disabled\(\) \}/);

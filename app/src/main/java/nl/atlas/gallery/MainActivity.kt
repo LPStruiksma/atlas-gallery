@@ -5919,11 +5919,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             batchSelection = next
         }, onShown)
     @Composable fun ResultsPage(selection: ResultsSelection, page: @Composable () -> Unit) {
-        ResultsSelectionLayer(selecting = selection.selecting,
-            messages = {
-                SelectionResultSnackbarHost(selectionResults, onRetryLocation = { retryLocationChoice = true })
-                HiddenUndoSnackbarHost(hiddenResults)
-            },
+        ResultsSelectionLayer(selection.selecting, selectionResults, { retryLocationChoice = true },
+            undo = { HiddenUndoSnackbarHost(hiddenResults) },
             pill = { batchSelection?.let { SelectionActionsPill(it) } }, content = page)
     }
     // Special routes do not have a measurable grid destination. Preserve their

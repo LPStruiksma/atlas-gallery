@@ -38,6 +38,8 @@ import nl.atlas.gallery.featurealbums.AlbumRoute
 import nl.atlas.gallery.featuredesign.AtlasTabPillHeight
 import nl.atlas.gallery.featureorganization.GalleryBatchSelection
 import nl.atlas.gallery.featureorganization.SamsungSelectionTopBar
+import nl.atlas.gallery.featureorganization.SelectionResultMessages
+import nl.atlas.gallery.featureorganization.SelectionResultSnackbarHost
 import nl.atlas.gallery.featureorganization.toggleAll
 import nl.atlas.gallery.featuresearch.scene.SceneTile
 import nl.atlas.gallery.featuresearch.scene.mergeSceneResults
@@ -218,17 +220,22 @@ internal fun selectionPillRoom(selection: ResultsSelection?): Dp =
     if (selection?.selecting == true) AtlasTabPillHeight + 16.dp else 0.dp
 
 /**
- * Search by face and Find similar fill the screen themselves, outside the app's scaffold: this
- * puts the scaffold's own action pill and message line over them.
+ * Search by face and Find similar take the place of the app's scaffold: this puts the scaffold's
+ * action pill and its message line over them. The two are never on screen together, so a result
+ * still shows in one place only.
  */
 @Composable
 internal fun ResultsSelectionLayer(
-    selecting: Boolean, messages: @Composable () -> Unit, pill: @Composable () -> Unit, content: @Composable () -> Unit
+    selecting: Boolean, messages: SelectionResultMessages, onRetryLocation: () -> Unit,
+    undo: @Composable () -> Unit, pill: @Composable () -> Unit, content: @Composable () -> Unit
 ) = Box(Modifier.fillMaxSize()) {
     content()
     Column(Modifier.align(Alignment.BottomCenter)) {
         // Without the pill the line clears the page's own Back button.
-        Box(if (selecting) Modifier else Modifier.navigationBarsPadding().padding(bottom = 48.dp)) { messages() }
+        Column(if (selecting) Modifier else Modifier.navigationBarsPadding().padding(bottom = 48.dp)) {
+            SelectionResultSnackbarHost(messages, onRetryLocation = onRetryLocation)
+            undo()
+        }
         if (selecting) pill()
     }
 }

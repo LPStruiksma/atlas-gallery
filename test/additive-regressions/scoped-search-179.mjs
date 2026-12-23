@@ -66,6 +66,7 @@ assert.match(overview, /scopedMediaMatches\(base, library, people, query, AtlasS
 // Global Search remains inline even when expanded chrome is dismissed.
 assert.match(search, /persistentInline: Boolean = false/);
 assert.match(search, /if \(persistentInline\) \{\s*contents\(\)/);
-assert.match(main, /tab == 3 -> \{\s*AtlasSearch\([\s\S]*?persistentInline = true,[\s\S]*?textTool = \{\s*LocalSearchControls\(/);
+// #1187: while results are being selected the search rests, readable, in the same place.
+assert.match(main, /tab == 3 -> \{\s*val selection = resultsSelection\(ResultsPlace\.SEARCH\)\s*KeyboardLeavesForSelection\(selection\.selecting\)\s*(?:\/\/[^\n]*\s*)*Column\(Modifier\.restsWhileSelecting\(selection\.selecting\)\) \{\s*AtlasSearch\([\s\S]*?persistentInline = true,[\s\S]*?textTool = \{\s*LocalSearchControls\(/);
 
 console.log('FIND-0 shared-scoped-search contract passed');

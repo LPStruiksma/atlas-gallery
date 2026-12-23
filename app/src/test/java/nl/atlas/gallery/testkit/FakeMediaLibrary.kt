@@ -21,7 +21,9 @@ import android.os.UserHandle
 import android.os.storage.StorageManager
 import android.provider.MediaStore
 import android.provider.Settings
+import androidx.lifecycle.ViewModelProvider
 import java.io.File
+import java.lang.reflect.Modifier
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -82,6 +84,7 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
 
     override fun before() {
         val app = RuntimeEnvironment.getApplication()
+        forgetTheLastTestsApplication()
         // Robolectric's native buffers must be set up from the test thread: first used from one of
         // the app's own threads, they abort the test process ("Class not found: java/nio/FloatBuffer").
         Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.ByteBuffer.allocate(4))
@@ -112,6 +115,16 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
                 // The test has ended.
             }
         }
+    }
+
+    /**
+     * AndroidX makes view models with one factory per process, which keeps the application of the
+     * first test. Every later test's page would read that test's databases and settings.
+     */
+    private fun forgetTheLastTestsApplication() {
+        val factory = ViewModelProvider.AndroidViewModelFactory::class.java
+        factory.declaredFields.single { Modifier.isStatic(it.modifiers) && it.type == factory }
+            .apply { isAccessible = true }.set(null, null)
     }
 
     override fun after() {
