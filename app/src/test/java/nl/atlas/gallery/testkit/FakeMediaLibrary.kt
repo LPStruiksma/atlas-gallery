@@ -182,6 +182,29 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
         // The activity is closed by now. What its page still posted must run (DrainMainLooperRule),
         // or later screenshots in this process wait for a frame that never comes.
         shadowOf(Looper.getMainLooper()).idle()
+        awaitTheAppsWorkers()
+    }
+
+    /**
+     * Work of the closed app that still runs must end before Robolectric takes Android away from it.
+     * Otherwise it fails, and the app's own crash recorder then ends the whole test process ("finished
+     * with non-zero exit value 10") in the middle of whichever test comes next.
+     */
+    private fun awaitTheAppsWorkers() {
+        fun working() = Thread.getAllStackTraces().filter { (thread, stack) ->
+            thread.name.startsWith("DefaultDispatcher") && stack.any { it.className.startsWith("nl.atlas.gallery") } }
+        val until = System.nanoTime() + 5_000_000_000L
+        var quiet = 0
+        while (quiet < 3) {
+            val left = working()
+            quiet = if (left.isEmpty()) quiet + 1 else 0
+            if (System.nanoTime() > until) {
+                println("the app still works after 5 s: " + left.map { (thread, stack) -> thread.name + stack.joinToString("\n  ", "\n  ") })
+                return
+            }
+            Thread.sleep(5)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
     }
 
     private class Provider(private val app: Application, private val library: Library) : ContentProvider() {

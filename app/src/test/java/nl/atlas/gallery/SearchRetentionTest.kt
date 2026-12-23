@@ -156,8 +156,10 @@ class SearchRetentionTest {
             override fun access() = world.access
             override fun source(scope: String): VisualVectorSource? {
                 during()
-                return if (scopeCurrent(scope)) Index(OfflineSceneTextEncoder.IMAGE_MODEL_VERSION, 768) { scopeCurrent(scope) }
-                    else null
+                // Scenes have no "too unlike": every indexed photo is found. 3 and 5 are not indexed yet.
+                return if (scopeCurrent(scope)) Index(OfflineSceneTextEncoder.IMAGE_MODEL_VERSION, 768, RANKED.sorted()) {
+                    scopeCurrent(scope)
+                } else null
             }
             override fun mediaKey(record: MediaRecord) = "k${record.id}"
             override fun authorizedUri(scope: String, media: VisualMedia) =
@@ -353,9 +355,11 @@ class SearchRetentionTest {
     }
 
     /** Vectors of photos 2, 4, 6 and 1, as [RANKED]; 3 and 5 look like something else. */
-    private class Index(override val modelVersion: String, private val size: Int, private val current: () -> Boolean) :
-        VisualVectorSource {
-        private val rows = (1L..6L).map { id -> VisualMedia("k$id", "1", null) to like(id, size) }
+    private class Index(
+        override val modelVersion: String, private val size: Int, indexed: Iterable<Long> = 1L..6L,
+        private val current: () -> Boolean
+    ) : VisualVectorSource {
+        private val rows = indexed.map { id -> VisualMedia("k$id", "1", null) to like(id, size) }
         override fun isCurrent() = current()
         override fun page(after: VisualVectorCursor?, limit: Int) = rows
             .filter { after == null || it.first.key > after.mediaKey }.take(limit)
