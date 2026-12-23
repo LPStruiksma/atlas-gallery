@@ -1,0 +1,5 @@
+5 nl.atlas.gallery.testkit.SuiteHangWatchTest
+1 nl.atlas.gallery.testkit.NavigationBarGapProbeTest
+8 nl.atlas.gallery.testkit.RealUseSelfTest#recreateByRotationGivesANewMainActivityAndPutsRotationBack
+2 nl.atlas.gallery.PeopleVisualResumeRetentionTest#leaveAndRotateKeepsPeopleAndPreviews
+2 nl.atlas.gallery.GestureTipsDarkJourneyTest#largeTextReducedMotionAndLandscape

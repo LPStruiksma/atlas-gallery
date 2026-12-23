@@ -517,7 +517,7 @@ if [[ -f scripts/ci-opt-in/stress-classes && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !=
       adb logcat -c || true
       # </dev/null: adb shell would otherwise read the rest of the list.
       # #440: the listener self-test needs its opt-in flag and the listener itself.
-      stress_extra=()
+      stress_extra=(-e listener nl.atlas.gallery.testkit.AtlasRunListener)
       if [[ "$stress_target" == nl.atlas.gallery.testkit.AtlasRunListenerSelfTest* ]]; then
         stress_extra=(-e atlas_listener_selftest true -e listener nl.atlas.gallery.testkit.AtlasRunListener)
       fi
