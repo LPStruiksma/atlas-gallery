@@ -186,6 +186,19 @@ internal class MediaTypesInTheAppJvmTest : TypePagesDriver() {
         assertEquals("the video in that album is hidden too", "Videos, 3 videos, latest ${date(1)}", rowText(UtilityType.VIDEO))
     }
 
+    /** The full list waits for the count, or the place of a type's row is clamped to a shorter list. */
+    @Test fun thePlaceOfATypesRowIsThereAfterARotation() {
+        look(font = 2f)
+        openCollections()
+        compose.onNodeWithTag(LANDING).performScrollToNode(row(UtilityType.PANORAMA))
+        frames(20)
+        val before = top("atlas-collections-type-panorama")
+        rotate()
+        waitFor("the row") { exists(row(UtilityType.PANORAMA)) }
+        frames(20)
+        assertEquals(before, top("atlas-collections-type-panorama"), 1f)
+    }
+
     @Test fun thePlaceInCollectionsIsThereAfterAPage() {
         openCollections()
         compose.onNodeWithTag(LANDING).performScrollToNode(row(UtilityType.LARGE_FILE))

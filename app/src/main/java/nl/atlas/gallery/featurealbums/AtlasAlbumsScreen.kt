@@ -12,7 +12,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
@@ -53,7 +52,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -95,21 +97,44 @@ import nl.atlas.gallery.featuredesign.AtlasMotion
  * The populated Collections list has an independent saveable numeric anchor.
  * Loading, failed and permission-off screens contain fewer rows and must not
  * clamp that anchor during a grant refresh or Activity recreation.
+ *
+ * A full list at its top has no anchor to keep. It then takes over the list on screen, place and
+ * all, so nothing jumps when the first count comes in under someone who already scrolled.
  */
 internal class CollectionsScrollStates(
-    val ready: LazyListState,
-    private val placeholder: LazyListState
+    ready: LazyListState, placeholder: LazyListState, placeholderShown: Boolean
 ) {
-    fun forContent(populated: Boolean): LazyListState =
+    var ready by mutableStateOf(ready)
+        private set
+    private var placeholder by mutableStateOf(placeholder)
+    private var placeholderShown by mutableStateOf(placeholderShown)
+
+    /** Called while composing; the lists' own scrolling must not compose their page again. */
+    fun forContent(populated: Boolean): LazyListState = Snapshot.withoutReadObservation {
+        if (populated && placeholderShown) {
+            if (ready.firstVisibleItemIndex == 0 && ready.firstVisibleItemScrollOffset == 0) ready = placeholder
+            placeholder = LazyListState()
+        }
+        placeholderShown = !populated
         if (populated) ready else placeholder
+    }
+
+    companion object {
+        val Saver = listSaver<CollectionsScrollStates, Any>(
+            save = { with(it) {
+                listOf(ready.firstVisibleItemIndex, ready.firstVisibleItemScrollOffset,
+                    placeholder.firstVisibleItemIndex, placeholder.firstVisibleItemScrollOffset, placeholderShown)
+            } },
+            restore = { CollectionsScrollStates(LazyListState(it[0] as Int, it[1] as Int),
+                LazyListState(it[2] as Int, it[3] as Int), it[4] as Boolean) })
+    }
 }
 
 @Composable
-internal fun rememberCollectionsScrollStates(): CollectionsScrollStates {
-    val ready = rememberLazyListState()
-    val placeholder = rememberLazyListState()
-    return remember(ready, placeholder) { CollectionsScrollStates(ready, placeholder) }
-}
+internal fun rememberCollectionsScrollStates(): CollectionsScrollStates =
+    rememberSaveable(saver = CollectionsScrollStates.Saver) {
+        CollectionsScrollStates(LazyListState(), LazyListState(), placeholderShown = false)
+    }
 
 /**
  * Collections strips name and may reuse decoded covers, unlike the permissive
