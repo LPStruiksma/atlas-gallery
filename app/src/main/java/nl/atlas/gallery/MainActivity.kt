@@ -931,7 +931,7 @@ class MainActivity : ComponentActivity() {
                                 ExternalPickerHost(entry, session, galleryVm, onFinish = ::answerPick)
                             }
                         } else {
-                            AtlasApp(galleryVm)
+                            remember { AtlasAppState() }.AtlasApp(galleryVm)
                         }
                     }
                 }
@@ -1640,7 +1640,7 @@ internal fun matchesAlbumRoute(record: MediaRecord, route: AlbumRoute): Boolean 
 internal const val INSIGHTS_ROUTE_PREFIX = "\u0000insights:"
 internal const val INSIGHTS_ROUTE_VOLUME = "\u0000insights"
 
-private class InsightsHolder(val source: List<MediaRecord>, val insights: LibraryInsights)
+internal class InsightsHolder(val source: List<MediaRecord>, val insights: LibraryInsights)
 
 /** Explicit scope prevents a same-named folder on another volume from leaking into Albums. */
 private class RoutedAlbumSnapshot(
@@ -1955,7 +1955,7 @@ internal class PeopleDisplayModel : androidx.lifecycle.ViewModel() {
 }
 
 @Composable
-private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
+private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     val context = LocalContext.current
     // VIDEO-AUTO (#1652): read per activation, so a Settings change applies to the next video.
     val viewerVideoAutoplay = remember(context) { ViewerVideoAutoplay.fromPrefs(context) }
@@ -1978,7 +1978,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // Never equate "a query is pending" with "the query belongs to the
     // latest Android grant." A retained ViewModel may be scanning scope A
     // while an Activity recreated from Settings already has scope B.
-    var pendingScopedGrant by remember { mutableStateOf<GalleryMediaGrant?>(null) }
     fun requestScopedRefresh(grant: GalleryMediaGrant) {
         // Pair ticket and grant in one main-thread callback without suspend.
         val ticket = vm.refreshForAccessChange()
@@ -2093,9 +2092,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // Host-owned scroll state survives category and member detail navigation.
     var collectionsLandingOpen by navFlags.collectionsLandingOpen
     val collectionsScrollStates = rememberCollectionsScrollStates()
-    // Only monotonic start ticks are retained, never query text or identities.
-    var peopleTabStartNs by remember { mutableLongStateOf(0L) }
-    var searchTabStartNs by remember { mutableLongStateOf(0L) }
     var statusOpen by navFlags.statusOpen
     var settingsOpen by navFlags.settingsOpen
     var gesturesOpen by rememberSaveable { mutableStateOf(false) }
@@ -2121,7 +2117,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var photoDnaOpen by navFlags.photoDnaOpen
     // Keep the list position while the full-screen viewer temporarily replaces it.
     val photoDnaListState = key(photoDnaOpen) { rememberLazyListState() }
-    var photoDnaVerifying by remember { mutableStateOf(false) }
     // Exact local folder paths remain in app-private preferences; never put them
     // in a saved-instance Bundle (which Android can hand to other components).
     val albumOrderStore = remember(context) {
@@ -2145,7 +2140,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             it.volumeName + '\u0001' + it.relativePath
         }).apply()
     }
-    var albumOrderRevision by remember { mutableLongStateOf(0L) }
     // The chosen album sort survives restarts, as in Samsung Gallery.
     var albumSort by remember {
         mutableStateOf(albumOrderStore.getString("sort", null)
@@ -2184,7 +2178,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var hiddenOpen by navFlags.hiddenOpen
     // TRASH-1 (#1188): Android's Trash screen (API 30+ only).
     var trashOpen by rememberSaveable { mutableStateOf(false) }
-    var trashOwnBar by remember { mutableStateOf(false) }
     val trashSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
     // The viewer's result host is created later; Undo from the viewer reports there.
     val viewerAlbumResultsHolder = remember { mutableStateOf<SelectionResultMessages?>(null) }
@@ -2210,8 +2203,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         hiddenAlbums = HiddenAlbums.toggled(hiddenAlbums, album)
         HiddenAlbums.write(albumOrderStore, hiddenAlbums)
     }
-    // #568 selection More: which picker is open, and a move waiting for consent.
-    var albumPicker by remember { mutableStateOf<AlbumTransferMode?>(null) }
     // #1855 ALBUM-M1c: folders made in Atlas that hold no file yet. The real
     // folders come from the inventory off the main thread; once MediaStore
     // shows a folder (first copy or move), its empty entry is dropped.
@@ -2307,10 +2298,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // #1836: the mounted original-ratio rows have a layout to draw (reset when they leave).
     var ratioArrived by remember { mutableStateOf(false) }
     LaunchedEffect(originalProportions) { if (!originalProportions) ratioArrived = false }
-    var pendingRatioAnchor by remember { mutableStateOf<Pair<Int, String>?>(null) }
-    var pendingRatioReturn by remember {
-        mutableStateOf<PendingViewerReturn?>(null, referentialEqualityPolicy())
-    }
     // G zoom ladder: a pinch in from original rows enters the timeline at the
     // adjacent large stop once; it is cleared after the timeline adopted it so
     // a later remount restores the user's own remembered density instead.
@@ -2482,7 +2469,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         mutableStateOf<NativePeopleCollectionProjection?>(null,
             referentialEqualityPolicy())
     }
-    var nativeFailed by remember { mutableStateOf(false) }
     val nativeLoadOwner = remember { arrayOfNulls<Any>(1) }
     // COLL-LOAD-1 (#1798): key on the roster's review generation, not its object.
     // A home cache rebuilt for the same generation (quality backfill evicts it
@@ -2597,8 +2583,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var needsSplittingOpen by navFlags.needsSplittingOpen
     var hiddenNeedsSplittingOpen by navFlags.hiddenNeedsSplittingOpen
     // #643: People maintenance tools live in Settings.
-    var visualIndexOpen by remember { mutableStateOf(false) }
-    var provenanceDetailsOpen by remember { mutableStateOf(false) }
     var peopleNumbersOpen by navFlags.peopleNumbersOpen
     // A retained ViewModel owns the person route across Activity rotation.
     // Its key and name never enter saved instance state; process death drops it.
@@ -2682,7 +2666,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // In-memory per-roster state intentionally does not survive process death.
     var personFilter by navFlags.personFilter
     NavRosterReset(vm, peopleGeneration)
-    var personEntryStartNs by remember { mutableLongStateOf(0L) }
     var personBwFolderOnly by remember(peopleGeneration) { mutableStateOf(false) }
     // These are immutable gallery generations, NOT value-equal collections.
     // A newly refreshed but equal-content list must replace its predecessor
@@ -2754,7 +2737,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     // CREATE-1 (#1596): Create sheet over the live selection, then one Collage or GIF page.
     // The page keeps only the chosen kind and the picked photo keys (in pick order).
-    var createSheetUris by remember { mutableStateOf<List<String>?>(null) }
     var createKind by rememberSaveable { mutableStateOf<String?>(null) }
     var createUris by rememberSaveable { mutableStateOf<String?>(null) }
     // "Free up space" opens Storage over the page; Back from Settings returns to it.
@@ -2833,7 +2815,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // admits the viewer's Details layers; a library change alone never rejects them.
     // VIEW-R1 (#1840): with the semantic route scope, it also admits the viewer's return.
     var viewerGrantAtOpen by remember { mutableStateOf(restoredViewer?.grants) }
-    var viewerReturnScopeAtOpen by remember { mutableStateOf<String?>(null) }
     // VIEW-R2 (#2241): the photo that was tapped, unlike one swiped to, was on screen.
     val viewerOpenedUri = remember { arrayOfNulls<String>(1) }
     // ROT-1: keep the open viewer route in the Activity-retained ViewModel.
@@ -2864,16 +2845,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     // #23 ephemeral, grant-scoped visual handoff only. No thumbnail bitmap or URI
     // survives a route close, permission transition or Activity recreation.
-    var sharedPhotoOrigin by remember { mutableStateOf<SharedPhotoOrigin?>(null) }
-    var lastSettledViewerUri by remember { mutableStateOf<String?>(null) }
-    var viewerExitShared by remember { mutableStateOf(false) }
     var returnPreparation by remember(viewerUri) { mutableStateOf<MeasuredViewerReturn?>(null) }
     var returnCommitted by remember(viewerUri) { mutableStateOf(false) }
     var measuredReturnOrigin by remember(viewerUri) { mutableStateOf<SharedPhotoOrigin?>(null) }
     var committedGestureFrame by remember(viewerUri) { mutableStateOf<Pair<String, androidx.compose.ui.geometry.Rect?>?>(null) }
-    var pendingViewerReturn by remember {
-        mutableStateOf<PendingViewerReturn?>(null, referentialEqualityPolicy())
-    }
     // VIEW-R1 (review on #1840): a return into a native person album's own grid.
     var nativePersonReturn by remember { mutableStateOf<NativePersonViewerReturn?>(null) }
     val selectionResults = rememberSaveable(saver = SelectionResultMessages.Saver) { SelectionResultMessages() }
@@ -2882,10 +2857,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var peopleCsvReview by remember { mutableStateOf(PeopleCsvReviewState()) }
     // #62: no SAF URI, person names or review payload survives process death.
     val peopleNamesIO = remember(context) { PeopleSafBackupIO(context.contentResolver) }
-    var confirmNamesExport by remember { mutableStateOf(false) }
-    var pendingNamesImport by remember {
-        mutableStateOf<Pair<Uri, NativePeopleNamesPreview>?>(null)
-    }
 
     // Only a transient deck, never persisted as an unattended delete job.
     // NAV-1: the deck is part of its stack entry, so Back from a jump returns to it.
@@ -2897,7 +2868,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var declutterSourceFilter by navFlags.declutterSourceFilter
     var declutterSourceSort by navFlags.declutterSourceSort
     var declutterPersistentScope by navFlags.declutterPersistentScope
-    var trashPreflightPending by remember { mutableStateOf(false) }
     var declutterTrashError by remember { mutableStateOf<String?>(null) }
     // The owner deck and exact submitted rows survive until the OS result.
     // A forced exit never transfers that result to a new review.
@@ -3265,9 +3235,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // INSIGHT-1 (#587): one off-main-thread pass over the catalogue already in memory,
     // only while Insights (or a grid it opened) needs it. The last good result stays
     // on screen while a newer snapshot is read; a failure keeps it as "last known".
-    var insightsResult by remember { mutableStateOf<InsightsHolder?>(null, referentialEqualityPolicy()) }
-    var insightsFailed by remember { mutableStateOf(false) }
-    var insightsRetry by remember { mutableIntStateOf(0) }
     LaunchedEffect(CatalogSourceKey(media), insightsOpen, insightsReturn, insightsRetry) {
         if (!insightsOpen && !insightsReturn) {
             insightsResult = null
