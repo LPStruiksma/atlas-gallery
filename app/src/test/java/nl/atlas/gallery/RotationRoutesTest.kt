@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -189,4 +190,90 @@ class RotationRoutesTest {
         // A fresh Activity ViewModel starts with no mirror; there is no disk/Bundle path.
         assertNull(RotationRoutes().restorableDetailsLayers(full, 7L, true) { true })
     }
+
+    @Test fun resultRoutesRequireTheSameGrantAndPublicationAfterRotation() {
+        val routes = RotationRoutes()
+        routes.resultGate = RotationRoutes.DeclutterGate(full, 7L)
+        assertTrue(routes.resultGateHolds(full, 7L, showable = true))
+        assertFalse(routes.resultGateHolds(full.copy(images = false), 7L, showable = true))
+        assertFalse(routes.resultGateHolds(full, 8L, showable = true))
+        assertFalse(routes.resultGateHolds(full, 7L, showable = false))
+        routes.clearResults()
+        assertFalse(routes.resultGateHolds(full, 7L, showable = true))
+    }
+
+    @Test fun anOpenSearchRecordsItsPairOnceAndTheLastCloseForgetsIt() {
+        val routes = RotationRoutes()
+        routes.trackResults(open = false, full, 7L, showable = true)
+        assertNull(routes.resultGate)
+        routes.trackResults(open = true, full, 7L, showable = false)
+        assertNull("nothing showable admits no search", routes.resultGate)
+        routes.trackResults(open = true, full, 7L, showable = true)
+        val opened = routes.resultGate
+        assertTrue(routes.resultGateHolds(full, 7L, showable = true))
+        // A later frame never moves the pair by itself: that needs a recheck.
+        routes.trackResults(open = true, full, 8L, showable = true)
+        assertSame(opened, routes.resultGate)
+        assertFalse(routes.resultGateHolds(full, 8L, showable = true))
+        routes.trackResults(open = false, full, 8L, showable = true)
+        assertNull(routes.resultGate)
+    }
+
+    @Test fun aNewerLibraryRechecksAnOpenSearchAndAnotherGrantClosesIt() {
+        val routes = RotationRoutes()
+        assertEquals("no search open", RotationRoutes.ResultsFence.KEEP,
+            routes.resultsFence(full.copy(videos = false), 9L, showable = true))
+        routes.trackResults(open = true, full, 7L, showable = true)
+        assertEquals(RotationRoutes.ResultsFence.KEEP, routes.resultsFence(full, 7L, showable = true))
+        assertEquals(RotationRoutes.ResultsFence.RECHECK, routes.resultsFence(full, 8L, showable = true))
+        // Until the recheck is done, a rotation still closes the step.
+        assertFalse(routes.resultGateHolds(full, 8L, showable = true))
+        routes.resultsRechecked(full, 8L)
+        assertTrue(routes.resultGateHolds(full, 8L, showable = true))
+        for (changed in listOf(full.copy(videos = false), full.copy(selected = true),
+            GalleryMediaGrant(images = false, videos = false, selected = false)))
+            assertEquals("$changed", RotationRoutes.ResultsFence.CLOSE,
+                routes.resultsFence(changed, 8L, showable = true))
+        assertEquals(RotationRoutes.ResultsFence.CLOSE, routes.resultsFence(full, 8L, showable = false))
+        // A search closed while the recheck ran stays closed.
+        routes.trackResults(open = false, full, 8L, showable = true)
+        routes.resultsRechecked(full, 9L)
+        assertNull(routes.resultGate)
+    }
+
+    @Test fun aClosedSearchReturnsToItsOwnListAsTheLibraryHasItNow() {
+        val origin = items to items[2].uri
+        fun back(library: List<MediaRecord>?, hidden: Set<String>? = emptySet()) =
+            resolveSearchOriginReturn(origin, library, hidden)
+        // After a rotation: an equal but new library list, in an order of its own, with more in it.
+        assertEquals(items.map { it.uri }, back(items.reversed())?.first?.map { it.uri })
+        assertEquals(items[2].uri, back(items.toList())?.second)
+        // Another photo of the list was marked favourite: the list has its current record.
+        val liked = items.map { if (it.uri == items[0].uri) record(it, isFavorite = true) else it }
+        assertTrue(checkNotNull(back(liked)).first.first { it.uri == items[0].uri }.isFavorite)
+        // Another photo of the list is gone: the list goes on without it.
+        assertEquals(items.drop(1).map { it.uri }, back(items.drop(1))?.first?.map { it.uri })
+        // The photo itself is gone, changed or hidden, or it was never in the list.
+        assertNull(back(items.filterNot { it.uri == items[2].uri }))
+        assertNull(back(items.map { if (it.uri == items[2].uri) record(it, sizeBytes = it.sizeBytes + 1) else it }))
+        assertNull(back(items, setOf(nl.atlas.gallery.featurepersistence.HiddenMedia.keyOf(items[2]))))
+        assertNull(resolveSearchOriginReturn(items to "content://media/unknown", items, emptySet()))
+        // The grant, publication or Hidden set is not current.
+        assertNull(back(null))
+        assertNull(back(items, hidden = null))
+    }
+
+    @Test fun aSearchReturnStopsWhenTheUserMovesOn() {
+        val origin = items to items[2].uri
+        assertThrows(java.util.concurrent.CancellationException::class.java) {
+            resolveSearchOriginReturn(origin, items, emptySet()) {
+                throw java.util.concurrent.CancellationException("left")
+            }
+        }
+    }
+
+    private fun record(of: MediaRecord, isFavorite: Boolean = of.isFavorite, sizeBytes: Long = of.sizeBytes) =
+        MediaRecord(of.id, of.uri, of.name, of.relativePath, sizeBytes, of.takenAtMillis, of.isVideo,
+            of.durationMillis, of.modifiedAtSeconds, of.volumeName, of.providerVersion, of.generationModified,
+            of.widthPixels, of.heightPixels, of.orientationDegrees, isFavorite, of.favoriteKnown, of.dateSource)
 }
