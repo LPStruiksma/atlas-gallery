@@ -148,6 +148,18 @@ class RetryPolicyTests(unittest.TestCase):
                     case[3][-1]["conclusion"] = bad
                     self.check(case, False)
 
+    def test_carry_run_with_one_shard(self):
+        case = split_example("emulator-ui shard 0")
+        case[3][:] = [item for item in case[3]
+                      if item["name"] not in ("emulator-ui shard 1", "emulator-ui shard 2",
+                                              "emulator-ui shard 3")]
+        case[3].extend([job(7, "emulator-scope", "skipped"), job(20, "emulator-carry", "success"),
+                        job(21, "emulator-build", "success")])
+        self.assertEqual(len(case[3]), 7)
+        self.check(case, True)
+        case[3][-1]["conclusion"] = "failure"
+        self.check(case, False)
+
     def test_current_job_set_matches_the_workflow(self):
         workflow = (Path(__file__).parent.parent / ".github/workflows/build-apk.yml").read_text()
         jobs = set(re.findall(r"^  ([a-z-]+):$", workflow.split("\njobs:\n")[1], re.M))

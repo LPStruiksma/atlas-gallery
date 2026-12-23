@@ -26,6 +26,7 @@ SCOPED_JOBS = SPLIT_JOBS | {"emulator-scope"}
 # Plan of a carry run (U6b, #2166) and the test apps compiled once (#2278); no emulator in either.
 HELPER_JOBS = {"emulator-carry", "emulator-build"}
 CURRENT_JOBS = SCOPED_JOBS | HELPER_JOBS
+CARRY_JOBS = CURRENT_JOBS - {f"emulator-ui shard {shard}" for shard in (1, 2, 3)}
 KVM_MESSAGES = (
     "KVM unavailable; /dev/kvm does not exist on this runner, "
     "refusing multi-minute software-emulation fallback",
@@ -123,6 +124,8 @@ def assess(event, current, workflow, jobs, logs):
 
     expected = {4: EXPECTED_JOBS, 7: SPLIT_JOBS, 8: SCOPED_JOBS,
                 10: CURRENT_JOBS}[len(jobs)]
+    if any(isinstance(job, dict) and job.get("name") == "emulator-build" for job in jobs):
+        expected = CARRY_JOBS if len(jobs) == len(CARRY_JOBS) else CURRENT_JOBS
     if expected == SPLIT_JOBS and run.get("event") != "workflow_dispatch":
         return False, "split job set requires dispatch"
     by_name = {}

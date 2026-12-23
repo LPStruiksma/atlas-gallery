@@ -1061,8 +1061,10 @@ lapis_cold_start_splash_986() {
     adb shell input keyevent KEYCODE_HOME
     while (( SECONDS < deadline )); do
       # `dumpsys window windows` carries no focus lines on API 35; plain `dumpsys window` does
-      # (same source as SystemWindows.kt).
-      windows="$(adb shell dumpsys window | tr -d '\r' | sed 's/^[[:space:]]*//' || true)"
+      # (same source as SystemWindows.kt). It opens with the windows at the moment of the last
+      # ANR, which Android keeps for two hours: those are not on the screen now.
+      windows="$(adb shell dumpsys window | tr -d '\r' | sed 's/^[[:space:]]*//' |
+        awk '/^WINDOW MANAGER LAST ANR/ { old = 1 } /^WINDOW MANAGER POLICY STATE/ { old = 0 } !old' || true)"
       focus="$(grep -E '^(mCurrentFocus|mFocusedApp)=' <<<"$windows" | sort -u | head -2 || true)"
       left="$(grep -oE 'Splash Screen [^ }]+' <<<"$windows" | sort -u | head -3 || true)"
       if grep -Eqi "isn't responding|Application Not Responding|Application Error" <<<"$focus"; then
@@ -1291,7 +1293,8 @@ if [[ "$connected_status" != "0" ]]; then
     if [[ "$retry_install" == "0" ]]; then
       retry_csv="$(IFS=,; echo "${retry_methods[*]}")"
       retry_exit=0
-      adb shell am instrument -w -r -e class "$retry_csv" "$RUNNER" \
+      # The suite's listener, so the watch for standing tests (#2223) runs here too.
+      timeout 900 adb shell am instrument -w -r -e listener "$LISTENER" -e class "$retry_csv" "$RUNNER" \
         > "$retry_capture" 2>&1 || retry_exit=$?
       cat "$retry_capture"
       # Normalize adb CRLF and require the complete selected test count.

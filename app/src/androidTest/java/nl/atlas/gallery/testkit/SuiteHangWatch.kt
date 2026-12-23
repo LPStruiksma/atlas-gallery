@@ -161,7 +161,12 @@ internal class SuiteHangWatch(
             root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
                 override fun onViewAttachedToWindow(view: View) {
                     view.removeOnAttachStateChangeListener(this)
-                    main.post { host.windowManager.removeViewImmediate(view) }
+                    // [host] can be destroyed by now, which already took the window away.
+                    main.post {
+                        runCatching { host.windowManager.removeViewImmediate(view) }.onFailure {
+                            Log.w(HANG_LOG_TAG, "$name: $view was already gone", it)
+                        }
+                    }
                 }
                 override fun onViewDetachedFromWindow(view: View) = Unit
             })
