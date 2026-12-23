@@ -503,6 +503,8 @@ class PersonSceneSearchJvmTest {
             compose.runOnIdle { covered = true }
             waitFor("the page is gone") { !exists(hasTestTag("atlas-person-name")) }
             compose.runOnIdle { shown = null; covered = false }
+            // Waiting for [shown] alone never lets Compose hear of it.
+            compose.waitForIdle()
         }
         coverAndReturn()
         shows("atlas-scene-results-line")

@@ -7,7 +7,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import nl.atlas.gallery.testkit.AppDriver
@@ -80,8 +79,8 @@ class PersonSearchReturnJvmTest {
         openAda()
         app.tap("atlas-search-expand")
         app.waitFor("its field") { app.exists(FIELD) }
+        // Without the Search key: its card for the language file would cover her photos.
         app.node(FIELD).performTextInput(HARBOUR)
-        app.node(FIELD).performImeAction()
         app.awaitPhotos("Ada in Harbour", listOf(1, 5, 7))
         keepsItsSearch(listOf(1, 5, 7)) { app.node(FIELD).assertTextContains(HARBOUR) }
         // Her page opened anew starts empty.
@@ -142,7 +141,7 @@ class PersonSearchReturnJvmTest {
         app.waitFor("no line without words") { !app.exists(NO_MATCH) }
     }
 
-    /** The same in the search at the top of an album. */
+    /** The same in the bar over an album. (At the top of an album the search says nothing of the kind.) */
     @Test fun aNameThatIsOfferedInAnAlbumIsNotCalledNoMatch() {
         nameAda()
         app.openCollection("albums", "atlas-album-card")
@@ -151,13 +150,13 @@ class PersonSearchReturnJvmTest {
         app.waitFor("the folder") { app.exists(folder) }
         compose.onNode(folder).performClick()
         app.waitFor("its photos") { app.photos().size == 6 }
-        app.tap("atlas-search-expand")
-        app.waitFor("its field") { app.exists(FIELD) }
+        app.tap("atlas-nav-search")
+        app.waitFor("the bar") { app.exists(FIELD) }
         app.node(FIELD).performTextInput("Ada")
         app.waitFor("Ada is offered") { app.exists(hasContentDescription("Person Ada, add as filter")) }
-        repeat(20) { app.frames(1); assertFalse("beside Ada", app.exists("atlas-search-no-match")) }
+        repeat(20) { app.frames(1); assertFalse("beside Ada", app.exists(NO_MATCH)) }
         app.node(FIELD).performTextInput(" on the moon")
-        app.waitFor("now nothing matches") { app.exists("atlas-search-no-match") }
+        app.waitFor("now nothing matches") { app.exists(NO_MATCH) }
     }
 
     private companion object {

@@ -65,6 +65,9 @@ import nl.atlas.gallery.PersonEntry
 import nl.atlas.gallery.featuredesign.AtlasPageHeadline
 import nl.atlas.gallery.CatalogSourceKey
 
+/** Up to this many suggestion sources are matched while composing; more go to a worker. */
+private const val FEW_SUGGESTION_SOURCES = 40
+
 /**
  * No search engine inside Compose. Lane I drives an off-main-thread,
  * permission-generation-bound searchWithFacets call and uses results to
@@ -478,10 +481,20 @@ fun LocalSearchControls(
         }
         // The completed worker answer is fenced to both the query and the
         // publication/grant identity, including on the first recomposition.
-        val suggestions = if (suggestionState.first == publicationKey &&
-            suggestionState.second == typedSuggestions &&
-            indexedSuggestions != null && !currentPermissionEpoch.isNullOrBlank())
-            suggestionState.third else emptyList()
+        // #2266: a handful is matched at once, and the app never hands over more than ten. A page that comes
+        // back from the folder picker, or that reads a changed library, has its suggestions in the very same
+        // frame; the results under them jumped up and down with every favourite.
+        val few = remember(publicationKey, typedSuggestions) {
+            if (suggestionSources.size > FEW_SUGGESTION_SOURCES) null
+            else IndexedSearchSuggestions(suggestionSources).search(typedSuggestions)
+        }
+        val suggestions = when {
+            currentPermissionEpoch.isNullOrBlank() -> emptyList()
+            few != null -> few
+            suggestionState.first == publicationKey && suggestionState.second == typedSuggestions &&
+                indexedSuggestions != null -> suggestionState.third
+            else -> emptyList()
+        }
         // #644: at rest, Search by face and Find similar are Search suggestions
         // (Samsung's place for them), not a row of extra chrome above results.
         val atRest = filters == LocalSearchFacets() && personMatches.isEmpty()

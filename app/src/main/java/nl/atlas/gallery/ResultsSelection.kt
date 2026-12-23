@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -13,17 +12,14 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -163,12 +159,14 @@ internal fun ResultsSelectionTopBar(selection: ResultsSelection, modifier: Modif
  */
 @Composable
 internal fun SelectionBarInPlace(selection: ResultsSelection?, resting: @Composable () -> Unit) {
-    var restingPx by remember { mutableIntStateOf(0) }
-    val kept = with(LocalDensity.current) { restingPx.toDp() }
-    if (selection?.selecting == true) Box(
-        Modifier.fillMaxWidth().heightIn(min = kept), contentAlignment = Alignment.CenterStart
-    ) { ResultsSelectionTopBar(selection) }
-    else Box(Modifier.fillMaxWidth().onSizeChanged { restingPx = it.height }) { resting() }
+    val selecting = selection?.selecting == true
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+        // While selecting the row is measured, not placed: it cannot be seen, touched or read out, but its
+        // height is right also on a page that comes back from the folder picker or a rotation.
+        Box(if (!selecting) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().clearAndSetSemantics {}
+            .layout { row, limits -> row.measure(limits).let { layout(it.width, it.height) {} } }) { resting() }
+        if (selecting) ResultsSelectionTopBar(selection)
+    }
 }
 
 /**

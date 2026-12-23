@@ -53,6 +53,10 @@ internal class SuggestionsFor(
 ) : AbstractList<SearchSuggestion>() {
     override val size: Int get() = list.size
     override fun get(index: Int): SearchSuggestion = list[index]
+
+    /** The same suggestions for the next letter are a new answer: a panel that skips equal ones would wait for ever. */
+    override fun equals(other: Any?): Boolean = super.equals(other) && (other !is SuggestionsFor || other.typed == typed)
+    override fun hashCode(): Int = super.hashCode()
 }
 
 /** [text], or null beside a suggestion. While those are being read the last answer stays: nothing jumps per letter. */
