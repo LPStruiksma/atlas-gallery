@@ -28,10 +28,13 @@ class ConfigurationRule : TestRule {
         testShell("cmd uimode night " + if (dark) "yes" else "no")
     }
 
-    /** `settings put system font_scale <scale>`. */
+    /** `settings put system font_scale <scale>`, waiting until Android has applied it. */
     fun fontScale(scale: Float) {
-        rememberSetting("system", "font_scale")
-        testShell("settings put system font_scale $scale")
+        remember("system/font_scale") {
+            val before = testShell("settings get system font_scale").toFloatOrNull();
+            { setSystemFontScale(before) }
+        }
+        setSystemFontScale(scale)
     }
 
     /** `settings put global animator_duration_scale <scale>`, e.g. 10 to catch a frame mid-animation. */
