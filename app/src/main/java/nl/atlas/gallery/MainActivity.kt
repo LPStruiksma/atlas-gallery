@@ -362,6 +362,7 @@ import nl.atlas.gallery.featuresearch.planLocalSearchSuggestions
 import nl.atlas.gallery.featuresearch.SearchPerson
 import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
 import nl.atlas.gallery.featurepeopleui.PersonPageTarget
+import nl.atlas.gallery.featurepeopleui.rememberPeopleListPlaces
 import nl.atlas.gallery.featurepeopleui.needsSplittingLists
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeopleui.peopleHomeAlbumsForGrant
@@ -2561,6 +2562,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     BackHandler(enabled = tab == 2 && peopleReviewOpen) { peopleReviewOpen = false }
     // #584: People ⋮ → Hidden (Samsung). A person opened from it returns here.
     var hiddenPeopleOpen by navFlags.hiddenPeopleOpen
+    // PEOPLE-NAV (#1646): a page opened over these lists gives their place back. One object with the
+    // person page's own place: the app's Scaffold body takes nearly all the values one method can.
+    val peoplePlaces = rememberPeopleListPlaces()
     var needsSplittingOpen by navFlags.needsSplittingOpen
     var hiddenNeedsSplittingOpen by navFlags.hiddenNeedsSplittingOpen
     // #643: People maintenance tools live in Settings.
@@ -2570,7 +2574,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // A retained ViewModel owns the person route across Activity rotation.
     // Its key and name never enter saved instance state; process death drops it.
     var nativePersonAlbum by navFlags.nativePersonAlbum
-    val nativePersonGridState = rememberLazyGridState()
     // An old render must NEVER expose old Person IDs/terms while LaunchedEffect
     // is still adopting the new grant or People identity.
     val currentSearchSession = searchSession.currentOrNull(searchGrant, peopleGeneration)
@@ -3342,7 +3345,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // Selecting an already-built list is O(1). Do not use List-valued
     // Compose remember keys here: their structural equals() can compare
     // 150,000 MediaRecords on the UI thread after a catalogue refresh.
-    val overviewRoute = "$tab:$album:$albumVolume:$personFilter:$nativePersonAlbum:$storiesOpen:$photoDnaOpen"
+    val overviewRoute = "$tab:$album:$albumVolume:$personFilter:$nativePersonAlbum:$storiesOpen:$photoDnaOpen:$hiddenPeopleOpen"
     // #1920: each page on the back stack has its own search. Back and a rotation (ROT-1 #1192)
     // find it as it was; it lives in the ViewModel only, never in Android saved instance state.
     val overviewSearch = remember(vm, navigation.depth, overviewRoute, grants) {
@@ -7884,7 +7887,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 request = nativeAlbum,
                                 people = discovery.status?.people,
                                 sorted = sorted,
-                                gridState = nativePersonGridState,
+                                gridState = peoplePlaces.person,
                                 catalogueEpoch = publishedGallery.epoch,
                                 returnTarget = nativePersonReturn.takeIf { viewerUri == null },
                                 onReturnApplied = { if (nativePersonReturn === it) nativePersonReturn = null },
@@ -7950,6 +7953,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 host = discoveryHost,
                                 people = discovery.status?.people,
                                 hiddenOnly = hiddenOnly,
+                                listState = peoplePlaces.mixedUp(hiddenOnly),
                                 onBack = {
                                     needsSplittingOpen = false
                                     hiddenNeedsSplittingOpen = false
@@ -7981,6 +7985,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             HiddenPeopleRoute(
                                 host = discoveryHost,
                                 people = discovery.status?.people,
+                                listState = peoplePlaces.hidden,
+                                search = overviewSearch,
                                 onBack = { hiddenPeopleOpen = false },
                                 onOpen = { nativePersonAlbum = it },
                                 onSearchWholeLibrary = { vm.jumpNav(); hiddenPeopleOpen = false; tab = 3 },
@@ -8039,6 +8045,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 collectionCards?.projection, media, people,
                                 collectionsGrant, hiddenAlbums)
                             PeopleHomeScreen(
+                                gridState = peoplePlaces.home,
                                 tileDensity = nl.atlas.gallery.featurepeopleui.rememberPeopleTileDensity(),
                                 compactCover = { photo, coverModifier ->
                                     MediaPreview(photo, coverModifier, ContentScale.Crop, 400)
@@ -8082,6 +8089,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 onPauseDiscovery = discovery.onPause,
                                 onResumeDiscovery = discovery.onResume,
                                 onOpenReview = { peopleReviewOpen = true },
+                                onOpenUnnamedGroup = {
+                                    nativePersonAlbum = NativePersonAlbumRequest(
+                                        PersonPageTarget.Unnamed(it), "Unnamed group")
+                                },
                                 // Native reviewed people (#434): the host's snapshot of
                                 // names that still hold a confirmed face, opened as a
                                 // grant-resolved person album.

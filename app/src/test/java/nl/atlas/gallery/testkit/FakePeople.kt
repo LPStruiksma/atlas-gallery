@@ -15,8 +15,12 @@ import nl.atlas.gallery.featureface.FaceFrameReader
 import nl.atlas.gallery.featureface.OnDeviceFaceLocator
 import nl.atlas.gallery.featureface.onnx.SFaceModel
 import nl.atlas.gallery.featureface.work.PeopleScanWorkRuntime
+import nl.atlas.gallery.featurepeople.cluster.UnknownFaceCluster
+import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
+import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
+import nl.atlas.gallery.featurepersistence.StoredPeopleHome
 import org.junit.rules.ExternalResource
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.shadows.ShadowLog
@@ -49,21 +53,37 @@ internal class FakePeople : ExternalResource() {
 
     /** Scans everything: the photos at [positions] (0 is the newest) show [person], the others nobody. */
     fun name(person: String, positions: Set<Int>) {
-        val epoch = checkNotNull(epoch) { "People has no catalogue yet" }
-        var position = 0
-        while (true) {
-            val lease = store.claim(epoch, 1_000) ?: break
-            val shown = if (position++ in positions) 1 else 0
-            check(store.completeEmbeddings(lease, List(shown) { IndexedFaceBox(0.2f, 0.2f, 0.8f, 0.8f) },
-                List(shown) { FloatArray(SFaceModel.DIMENSION) { axis -> if (axis == 0) 1f else 0f } },
-                SFaceModel.EMBEDDER_VERSION))
-        }
-        check(store.materializeClusters(epoch))
+        scan { if (it in positions) 0 else null }
+        val epoch = checkNotNull(epoch)
         val group = checkNotNull(store.peopleReview(epoch)).clusters.unknownClusters.single()
         check(group.members.size == positions.size) { "${group.members.size} faces for ${positions.size} photos" }
         val anchor = group.id.anchor.localHex
         check(host.nameUnknownCluster(PhotoPerson.Unnamed(epoch, anchor, anchor), person))
     }
+
+    /** Scans everything and groups it: [identityOf] a position (0 is the newest) is who is on it, or nobody. */
+    fun scan(identityOf: (Int) -> Int?) {
+        val epoch = checkNotNull(epoch) { "People has no catalogue yet" }
+        var position = 0
+        while (true) {
+            val lease = store.claim(epoch, 1_000) ?: break
+            val shown = listOfNotNull(identityOf(position++))
+            check(store.completeEmbeddings(lease, shown.map { IndexedFaceBox(0.2f, 0.2f, 0.8f, 0.8f) },
+                shown.map { identity -> FloatArray(SFaceModel.DIMENSION) { axis -> if (axis == identity) 1f else 0f } },
+                SFaceModel.EMBEDDER_VERSION))
+        }
+        check(store.materializeClusters(epoch))
+    }
+
+    /** The groups nobody has named, as the review knows them. */
+    fun unknown(): List<UnknownFaceCluster> = checkNotNull(host.reviewState(checkNotNull(epoch))).clusters.unknownClusters
+
+    /** What the People tab lists. */
+    fun home(): StoredPeopleHome = checkNotNull(store.peopleHome(checkNotNull(epoch)))
+
+    /** An edit made on any other way than the page that is open. */
+    fun edit(action: PeopleReviewAction) = check(host.review(
+        PeopleClusterReviewCommand(checkNotNull(host.reviewState(checkNotNull(epoch))), action))) { "refused: $action" }
 
     private val asked = AtomicInteger()
     @Volatile private var held: CountDownLatch? = null
