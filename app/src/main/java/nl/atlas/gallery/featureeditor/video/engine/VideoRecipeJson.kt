@@ -5,7 +5,8 @@ import nl.atlas.gallery.featureeditor.engine.NormRect
 import nl.atlas.gallery.featureeditor.engine.OverlayKind
 import nl.atlas.gallery.featureeditor.engine.OverlayLayer
 
-class VideoRecipeFormatException(message: String) : IllegalArgumentException(message)
+/** [message] names what is wrong; an underlying failure is kept as the cause. */
+class VideoRecipeFormatException(message: String, cause: Throwable? = null) : IllegalArgumentException(message, cause)
 
 /**
  * Deterministic, versioned project JSON. No reflection, Android JSON stubs or third-party
@@ -22,15 +23,13 @@ object VideoRecipeJson {
     fun decode(json: String): VideoEditRecipe {
         val root = readObject(json)
         try {
-            val recipe = recipeFrom(root)
-            if (recipe.validate().isNotEmpty()) throw VideoRecipeFormatException("Invalid video edit recipe")
-            return recipe
+            return recipeFrom(root).requireValid()
         } catch (e: VideoRecipeFormatException) {
             throw e
-        } catch (_: IllegalArgumentException) {
-            throw VideoRecipeFormatException("Invalid video edit recipe")
-        } catch (_: ArithmeticException) {
-            throw VideoRecipeFormatException("Invalid video edit recipe")
+        } catch (e: IllegalArgumentException) {
+            throw VideoRecipeFormatException(e.message ?: "Invalid video edit recipe: $e", e)
+        } catch (e: ArithmeticException) {
+            throw VideoRecipeFormatException("Invalid video edit recipe: $e", e)
         }
     }
 
@@ -59,8 +58,8 @@ object VideoRecipeJson {
             return VideoEditHistory(base, applied, undo, redo)
         } catch (e: VideoRecipeFormatException) {
             throw e
-        } catch (_: IllegalArgumentException) {
-            throw VideoRecipeFormatException("Invalid video edit history")
+        } catch (e: IllegalArgumentException) {
+            throw VideoRecipeFormatException("Invalid video edit history: ${e.message ?: e}", e)
         }
     }
 
@@ -70,10 +69,10 @@ object VideoRecipeJson {
             VideoJsonParser(json).read().asObj()
         } catch (e: VideoRecipeFormatException) {
             throw e
-        } catch (_: RuntimeException) {
-            throw VideoRecipeFormatException("Malformed video JSON")
-        } catch (_: StackOverflowError) {
-            throw VideoRecipeFormatException("Malformed video JSON")
+        } catch (e: RuntimeException) {
+            throw VideoRecipeFormatException("Malformed video JSON: ${e.message ?: e}", e)
+        } catch (e: StackOverflowError) {
+            throw VideoRecipeFormatException("Malformed video JSON: nested too deeply", e)
         }
     }
 
@@ -187,7 +186,10 @@ object VideoRecipeJson {
     }
 
     private fun Map<String, Any?>.keysExactly(vararg names: String) {
-        if (keys != names.toSet()) throw VideoRecipeFormatException("Video JSON has missing or unknown fields")
+        val expected = names.toSet()
+        if (keys != expected) throw VideoRecipeFormatException(
+            "Video JSON has missing or unknown fields: missing ${expected - keys}, unknown ${keys - expected}",
+        )
     }
     private fun Map<String, Any?>.string(k: String): String = this[k] as? String
         ?: throw VideoRecipeFormatException("Invalid video string field")
@@ -277,7 +279,8 @@ private object VideoJsonWriter {
 /** Bounded recursive-descent RFC 8259 parser. Duplicated keys and trailing data fail closed. */
 private class VideoJsonParser(private val s: String) {
     private var i = 0
-    private fun bad(): Nothing = throw VideoRecipeFormatException("Malformed video JSON")
+    private fun bad(): Nothing =
+        throw VideoRecipeFormatException("Malformed video JSON at character $i of ${s.length}")
     private fun ws() { while (i < s.length && s[i] in " \t\n\r") i++ }
 
     fun read(): Any? {

@@ -166,7 +166,8 @@ data class VideoEditRecipe(
     }
 
     fun requireValid(): VideoEditRecipe {
-        require(validate().isEmpty()) { "Invalid video edit recipe" }
+        val errors = validate()
+        require(errors.isEmpty()) { "Invalid video edit recipe: ${errors.joinToString("; ")}" }
         return this
     }
 

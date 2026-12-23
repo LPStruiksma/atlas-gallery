@@ -30,18 +30,20 @@ object YearRidgeModel {
     ): YearRidge {
         val weeks = IntArray(WEEK_COUNT)
         val monthByWeek = IntArray(WEEK_COUNT) { -1 }
-        val yearHasWeek53 = LocalDate.of(year, 12, 28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR) == WEEK_COUNT
+        // 28 December is always in the last ISO week of its year, 52 or 53.
+        val lastWeek = LocalDate.of(year, 12, 28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
 
         for (millis in takenAtMillis) {
             val date = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
             if (date.year != year) continue
 
-            val isoWeek = date.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
-            // Keep ISO week-year rollovers at the corresponding end of the calendar year.
+            // The first days of January can belong to the last ISO week of the year before, and the
+            // last days of December to the first of the next. They stay at their own end of the year.
+            val isoYear = date.get(IsoFields.WEEK_BASED_YEAR)
             val week = when {
-                isoWeek == WEEK_COUNT && !yearHasWeek53 -> 1
-                isoWeek == 1 && date.monthValue == 12 -> if (yearHasWeek53) WEEK_COUNT else 52
-                else -> isoWeek
+                isoYear < year -> 1
+                isoYear > year -> lastWeek
+                else -> date.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
             }
             weeks[week - 1]++
             if (monthByWeek[week - 1] == -1) monthByWeek[week - 1] = date.monthValue - 1

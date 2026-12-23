@@ -84,6 +84,22 @@ class VideoEngineTest {
         expectFailure<VideoRecipeFormatException> { VideoRecipeJson.decode("{") }
     }
 
+    @Test fun aRefusedProjectSaysWhatIsWrong() {
+        fun reason(action: () -> Unit) = runCatching(action).exceptionOrNull()?.message
+        val json = VideoRecipeJson.encode(twoClipProject())
+        val overlapping = VideoEditRecipe(clips = listOf(clip("a"), clip("b", start = 5_000_000)))
+        assertEquals("Invalid video edit recipe: overlapping video clips", reason { overlapping.requireValid() })
+        assertEquals(
+            "Invalid video edit recipe: invalid source volume; transition must join contiguous neighbouring clips",
+            reason { VideoRecipeJson.decode(json.replace("\"volume\":0.75", "\"volume\":7.5")) },
+        )
+        assertEquals("Malformed video JSON at character 1 of 1", reason { VideoRecipeJson.decode("{") })
+        assertEquals(
+            "Video JSON has missing or unknown fields: missing [clips], unknown [clip]",
+            reason { VideoRecipeJson.decode(json.replace("\"clips\":", "\"clip\":")) },
+        )
+    }
+
     @Test fun rejectsOverlappingClipsAndUnpartitionedOrOutOfBoundsSpeed() {
         assertTrue(VideoEditRecipe(clips = listOf(
             clip(), clip("b", 9_999_999),

@@ -55,6 +55,35 @@ class YearRidgeModelTest {
         assertEquals(0, withoutWeek53.weeks[52])
     }
 
+    @Test fun firstDaysOfJanuaryNeverShareAWeekWithTheEndOfDecember() {
+        // 1 and 2 January 2022 are in ISO week 52 of 2021, 31 December 2022 in week 52 of 2022.
+        val ridge = YearRidgeModel.build(times(2022, 1, 1, 3) + times(2022, 12, 31, 4), 2022, utc, emptyMap())
+        assertEquals(3, ridge.weeks[0])
+        assertEquals(4, ridge.weeks[51])
+        assertEquals(0, ridge.weeks[52])
+    }
+
+    @Test fun lastDaysOfDecemberInWeekOneOfTheNextYearStayInDecember() {
+        // 30 December 2024 is in ISO week 1 of 2025.
+        val ridge = YearRidgeModel.build(times(2024, 1, 2, 3) + times(2024, 12, 30, 4), 2024, utc, emptyMap())
+        assertEquals(3, ridge.weeks[0])
+        assertEquals(4, ridge.weeks[51])
+    }
+
+    @Test fun everyDayOfFortyYearsLandsNearItsOwnPlaceInTheYear() {
+        for (year in 1995..2035) {
+            var day = java.time.LocalDate.of(year, 1, 1)
+            var previous = 0
+            while (day.year == year) {
+                val at = day.atTime(12, 0).atZone(utc).toInstant().toEpochMilli()
+                val week = YearRidgeModel.build(longArrayOf(at), year, utc, emptyMap()).weeks.indexOf(1)
+                assertTrue("$day is in week ${week + 1} after ${previous + 1}", week == previous || week == previous + 1)
+                previous = week
+                day = day.plusDays(1)
+            }
+        }
+    }
+
     @Test fun looksUpPeakLabelAndRecordsZeroBasedMonth() {
         val input = times(2024, 1, 8, 1) + times(2024, 4, 1, 1) + times(2024, 7, 1, 4)
         val peak = YearRidgeModel.build(input, 2024, utc, mapOf(27 to "Summer")).peaks.single()
