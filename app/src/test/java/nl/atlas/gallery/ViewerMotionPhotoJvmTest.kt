@@ -428,8 +428,8 @@ internal class ViewerMotionPhotoJvmTest : ViewerVideoStage() {
         var file = SyntheticMotionPhotos.all.first()
         clips = { file.detect() }
         show(4, sheetFirst = false)
-        // Each photo is another kind of file.
-        SyntheticMotionPhotos.all.zip(listOf(4, 5, 6, 7, 0, 1)).forEach { (kind, at) ->
+        // Each photo is another kind of file, and none is passed before its turn: its answer is kept.
+        SyntheticMotionPhotos.all.zip(listOf(4, 5, 6, 7, 1, 0)).forEach { (kind, at) ->
             file = kind
             jump(at)
             rule.waitUntil("${kind.name} has no button", 5_000) { there(BUTTON) }; after(300)
