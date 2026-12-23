@@ -265,9 +265,7 @@ abstract class DetailsPersonBackJourney(dark: Boolean, fontScale: Float) :
         compose.onNodeWithTag("atlas-timeline-grid")
             .performScrollToNode(hasTestTag("atlas-timeline-media-$first"))
         compose.onNodeWithTag("atlas-timeline-media-$first").performClick()
-        shown("viewer", hasTestTag("atlas-viewer-details-open"))
-        compose.onNodeWithTag("atlas-viewer-details-open").performClick()
-        shown("Details", hasTestTag("atlas-viewer-details"))
+        compose.openViewerDetails()
         shown("the named person in Details", hasText(PERSON_NAME))
         compose.onNodeWithTag("atlas-details-people").performScrollTo()
         compose.waitForIdle()
@@ -290,8 +288,7 @@ abstract class DetailsPersonBackJourney(dark: Boolean, fontScale: Float) :
         // REAL-USE-1 (#1925), autodev#2282 on the emulator (NAV-1 left it
         // JVM-only): Find this person → results → their album → Back →
         // results (→ Back → the photo it started from: #1935).
-        compose.backChain(BackStop("the photo without Details", hasTestTag("atlas-viewer")))
-        gone("Details", hasTestTag("atlas-viewer-details"))
+        // #142: it stays in the top row with the sheet open.
         shown("Find this person", hasTestTag("atlas-viewer-find-person"))
         compose.tap(hasTestTag("atlas-viewer-find-person"))
         // One face: Atlas asks to confirm it first (run 48887254449: "One face

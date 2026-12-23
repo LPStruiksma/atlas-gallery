@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -44,6 +45,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -177,8 +179,9 @@ private tailrec fun Context.findViewerActivity(): Activity? = when (this) {
     else -> null
 }
 
-/** One action row of the More menu. */
-internal class ViewerMoreRow(val tag: String, val label: String, val onActivate: () -> Unit)
+/** One viewer action: a row of the More menu, or a named button (ViewerActions.kt). */
+internal class ViewerMoreRow(
+    val tag: String, val label: String, val icon: ImageVector? = null, val onActivate: () -> Unit)
 
 internal val VIEWER_MORE_MIN_WIDTH = 112.dp
 internal val VIEWER_MORE_MAX_WIDTH = 280.dp
@@ -197,8 +200,9 @@ internal const val VIEWER_MORE_IDENTITY_FONT_SCALE = 1.5f
 /**
  * Places the menu under the More button, end-aligned to it, inside the safe
  * window: >= 8 dp from each safe horizontal edge and >= 48 dp from the safe
- * top and bottom. When it is too tall it first moves up, then (its height is
- * capped by the caller) scrolls.
+ * top and bottom. #142: More now sits low on the screen, so the menu opens
+ * above the button when it fits there and not below. When it fits on neither
+ * side it moves up, then (its height is capped by the caller) scrolls.
  */
 internal class ViewerMorePosition(
     private val safe: IntRect,
@@ -215,7 +219,12 @@ internal class ViewerMorePosition(
         val x = if (maxX < minX) minX else wanted.coerceIn(minX, maxX)
         val minY = safe.top + verticalMarginPx
         val maxY = safe.bottom - verticalMarginPx - popupContentSize.height
-        val y = if (maxY < minY) minY else anchorBounds.bottom.coerceIn(minY, maxY)
+        val above = anchorBounds.top - popupContentSize.height
+        val y = when {
+            maxY < minY -> minY
+            anchorBounds.bottom > maxY && above >= minY -> above
+            else -> anchorBounds.bottom.coerceIn(minY, maxY)
+        }
         return IntOffset(x, y)
     }
 }
@@ -283,7 +292,7 @@ private fun ViewerMoreIdentity(item: MediaRecord) {
         AsyncImage(model = request, contentDescription = null, contentScale = ContentScale.Fit,
             modifier = Modifier.size(40.dp).clip(RoundedCornerShape(4.dp)))
         Spacer(Modifier.width(12.dp))
-        Text("This photo", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+        Text(if (item.isVideo) "This video" else "This photo", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface)
     }
 }
@@ -305,6 +314,7 @@ private fun ViewerMoreRows(rows: List<ViewerMoreRow>, modifier: Modifier) {
                     .onGloballyPositioned { coords.value = it }) {
                     DropdownMenuItem(
                         text = { Text(row.label) },
+                        leadingIcon = row.icon?.let { { Icon(it, null) } },
                         modifier = Modifier.heightIn(min = 56.dp).testTag(row.tag),
                         onClick = {
                             if (viewerRowFullyShown(viewport.value, coords.value)) row.onActivate()

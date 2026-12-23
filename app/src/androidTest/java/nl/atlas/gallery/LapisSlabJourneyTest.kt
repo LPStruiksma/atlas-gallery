@@ -186,11 +186,11 @@ abstract class LapisSlabJourney(private val dark: Boolean) {
         systemBack()
         compose.waitForNode(hasTestTag("atlas-nav-pill"))
 
-        // Viewer: filmstrip ring on the current item (no sphere since #961,
-        // Lukas 2026-12-10: "I prefer the outline"), lapis action slab.
-        compose.tap(hasTestTag(tiles[1])) {
-            compose.exists(hasTestTag("atlas-filmstrip-ring"), useUnmergedTree = true)
-        }
+        // Viewer, full screen: filmstrip ring on the current item (no sphere since
+        // #961, Lukas 2026-12-10: "I prefer the outline"), lapis action slab.
+        compose.tap(hasTestTag(tiles[1])) { compose.exists(hasTestTag("atlas-viewer")) }
+        compose.showViewerFullScreen()
+        compose.waitForNode(hasTestTag("atlas-filmstrip-ring"), useUnmergedTree = true)
         assertEquals(1, compose.onAllNodesWithTag("atlas-filmstrip-ring", useUnmergedTree = true)
             .fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithTag("atlas-filmstrip-sphere", useUnmergedTree = true)
@@ -312,7 +312,7 @@ abstract class LapisSlabJourney(private val dark: Boolean) {
             compose.mainClock.autoAdvance = autoAdvance
         }
         compose.awaitThat("the right-column tap to open the viewer") {
-            compose.exists(hasTestTag("atlas-filmstrip"))
+            compose.exists(hasTestTag("atlas-viewer"))
         }
         systemBack()
         compose.waitForNode(hasTestTag("atlas-nav-pill"))

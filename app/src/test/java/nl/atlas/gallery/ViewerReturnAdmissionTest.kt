@@ -1,10 +1,15 @@
 package nl.atlas.gallery
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -93,6 +98,12 @@ class ViewerReturnAdmissionTest {
         target.offer(source[1], 42L, bounds, 4L)
         assertTrue(target.measured?.media?.uri == source[1].uri)
         assertTrue(target.measured?.bounds == bounds)
+        // The same place again keeps the same value: a new one would lay the grid out for ever.
+        val first = target.measured
+        target.offer(source[1], 42L, bounds.copy(), 40L)
+        assertTrue(target.measured === first)
+        target.offer(source[1], 42L, bounds.translate(0f, 1f), 41L)
+        assertEquals(bounds.translate(0f, 1f), target.measured?.bounds)
         assertFalse(viewerReturnMatchesSamePublication(pending, source, 0, grant, false, "photos", 42L))
         assertFalse(viewerReturnMatchesSamePublication(pending, source, 1, grant, true, "photos", 42L))
         target.offer(source[1], 42L, androidx.compose.ui.geometry.Rect.Zero, 5L)
@@ -181,5 +192,39 @@ class ViewerReturnAdmissionTest {
         // Taller than the screen: half of the screen is enough.
         assertTrue(viewerReturnShowsPhoto(500, 4000, 0, 1000))
         assertFalse(viewerReturnShowsPhoto(501, 4000, 0, 1000))
+    }
+
+    /** #2301: five seconds of planning used to lose the place; until the photos are shown there is no limit. */
+    @Test fun theReturnWaitsForPhotosThatTakeLongToAppear() = runTest {
+        val shown = mutableStateOf(false)
+        val found = async { awaitReturnGrid(5_000L, { shown.value }) { shown.value } }
+        delay(60_000L)
+        assertTrue("still waiting", found.isActive)
+        change { shown.value = true }
+        assertTrue(found.await())
+    }
+
+    @Test fun theReturnLeavesAGridThatIsShownButNeverMatches() = runTest {
+        val shown = mutableStateOf(false)
+        val matches = mutableStateOf(false)
+        val found = async { awaitReturnGrid(5_000L, { shown.value }) { matches.value } }
+        delay(60_000L)
+        change { shown.value = true }
+        delay(4_900L)
+        assertTrue("five seconds from the moment the photos are shown", found.isActive)
+        delay(200L)
+        change { matches.value = true }
+        assertFalse(found.await())
+    }
+
+    /** A layout switch: the count fits before the new plan is reported as shown. */
+    @Test fun theReturnGoesOnAsSoonAsTheGridMatches() = runTest {
+        assertTrue(awaitReturnGrid(5_000L, { false }) { true })
+        assertEquals(0L, testScheduler.currentTime)
+    }
+
+    private fun change(write: () -> Unit) {
+        write()
+        Snapshot.sendApplyNotifications()
     }
 }

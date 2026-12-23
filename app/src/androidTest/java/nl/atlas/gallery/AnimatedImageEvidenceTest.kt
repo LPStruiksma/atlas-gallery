@@ -196,7 +196,9 @@ private fun openViewer(
     compose.waitForNode(hasTestTag("atlas-nav-photos"))
     val tile = hasTestTag("atlas-timeline-media-${ContentUris.parseId(uri)}")
     compose.waitForNode(tile)
-    compose.tap(tile) { compose.exists(hasTestTag("atlas-filmstrip-ring"), useUnmergedTree = true) }
+    compose.tap(tile) { compose.exists(hasTestTag("atlas-viewer")) }
+    compose.showViewerFullScreen()
+    compose.waitForNode(hasTestTag("atlas-filmstrip-ring"), useUnmergedTree = true)
     compose.waitForNode(hasTestTag("atlas-viewer-top-chrome"))
 }
 
