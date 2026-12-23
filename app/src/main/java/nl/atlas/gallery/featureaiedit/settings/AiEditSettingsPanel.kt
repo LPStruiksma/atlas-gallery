@@ -4,7 +4,6 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
-import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,7 +32,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.outlined.Add
@@ -44,7 +42,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
@@ -70,7 +67,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -79,17 +75,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
-import androidx.core.view.WindowCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featureaiedit.provider.selfhost.RunPodWire
 import nl.atlas.gallery.featureaiedit.provider.selfhost.RunPodWorkflowCatalog
-import nl.atlas.gallery.featuredesign.LocalAtlasDark
+import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.AtlasHeadline
 import java.util.UUID
 
 /** Which kinds this build can use. Evidence tests provide a registry with every preset. */
@@ -142,40 +135,18 @@ internal object AiEditCopy {
 internal fun orderedServices(profiles: List<ProviderProfile>, defaultId: String?): List<ProviderProfile> =
     profiles.filter { it.id == defaultId } + profiles.filter { it.id != defaultId }
 
-/** Settings row that opens the AI Edit sub-screen (full screen, own top bar and insets). */
+/**
+ * ONE-14B (#1899): AI Edit settings as a page of the screen that opens it (Settings, or over the
+ * editor), with its own header and insets.
+ */
 @Composable
-fun AiEditSettingsDialog(onClose: () -> Unit) {
-    val dark = LocalAtlasDark.current
-    // A dialog's composition re-provides LocalContext from its own window, so the store and
-    // vault are bound here, to the caller's context (tests pass an isolated one).
+fun AiEditSettingsPage(onClose: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val store = remember(context) { ProviderSettingsStore(context) }
     val vault = remember(context) { ProviderCredentialVault(context) }
-    Dialog(
-        onDismissRequest = onClose,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-            dismissOnBackPress = false,
-            dismissOnClickOutside = false
-        )
-    ) {
-        DialogSystemBars(LocalView.current, dark)
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background,
-            contentColor = MaterialTheme.colorScheme.onBackground) {
-            AiEditSettingsScreen(onClose, store, vault)
-        }
-    }
-}
-
-@Composable
-private fun DialogSystemBars(view: View, dark: Boolean) {
-    LaunchedEffect(view, dark) {
-        val window = (view.parent as? DialogWindowProvider)?.window ?: return@LaunchedEffect
-        WindowCompat.getInsetsController(window, view).apply {
-            isAppearanceLightStatusBars = !dark
-            isAppearanceLightNavigationBars = !dark
-        }
+    Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground) {
+        AiEditSettingsScreen(onClose, store, vault)
     }
 }
 
@@ -323,18 +294,8 @@ fun AiEditSettingsScreen(
 }
 
 @Composable
-private fun TopBar(title: String, onBack: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack, modifier = Modifier.testTag("aie-back")) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-        }
-        Spacer(Modifier.width(4.dp))
-        Text(title, Modifier.weight(1f).testTag("aie-title").semantics { heading() },
-            style = MaterialTheme.typography.titleLarge, maxLines = 1,
-            overflow = TextOverflow.Ellipsis)
-    }
-}
+private fun TopBar(title: String, onBack: () -> Unit) =
+    AtlasGalleryHeader(title, onBack = onBack, backTag = "aie-back", headline = AtlasHeadline.Sub)
 
 @Composable
 private fun GroupHeader(text: String) {
