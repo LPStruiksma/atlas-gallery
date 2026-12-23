@@ -364,6 +364,8 @@ private class LargeSelectionSteps(private val compose: AndroidComposeTestRule<*,
         val page = hasTestTag("atlas-header-title") and hasText(title)
         if (compose.exists(page)) return
         compose.openAlbumsSection()
+        // Thousands of new photos reach Atlas in steps, and each step builds the folder cards again.
+        compose.awaitCatalogueAtRest()
         val card = hasTestTag("atlas-album-card") and hasText(title, substring = true)
         compose.awaitThat("album card $title", 60_000L) {
             runCatching { compose.onNodeWithTag("atlas-album-grid").performScrollToNode(card) }.isSuccess
