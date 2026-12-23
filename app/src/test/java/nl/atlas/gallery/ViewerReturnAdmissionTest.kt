@@ -1,10 +1,15 @@
 package nl.atlas.gallery
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -181,5 +186,39 @@ class ViewerReturnAdmissionTest {
         // Taller than the screen: half of the screen is enough.
         assertTrue(viewerReturnShowsPhoto(500, 4000, 0, 1000))
         assertFalse(viewerReturnShowsPhoto(501, 4000, 0, 1000))
+    }
+
+    /** #2301: five seconds of planning used to lose the place; until the photos are shown there is no limit. */
+    @Test fun theReturnWaitsForPhotosThatTakeLongToAppear() = runTest {
+        val shown = mutableStateOf(false)
+        val found = async { awaitReturnGrid(5_000L, { shown.value }) { shown.value } }
+        delay(60_000L)
+        assertTrue("still waiting", found.isActive)
+        change { shown.value = true }
+        assertTrue(found.await())
+    }
+
+    @Test fun theReturnLeavesAGridThatIsShownButNeverMatches() = runTest {
+        val shown = mutableStateOf(false)
+        val matches = mutableStateOf(false)
+        val found = async { awaitReturnGrid(5_000L, { shown.value }) { matches.value } }
+        delay(60_000L)
+        change { shown.value = true }
+        delay(4_900L)
+        assertTrue("five seconds from the moment the photos are shown", found.isActive)
+        delay(200L)
+        change { matches.value = true }
+        assertFalse(found.await())
+    }
+
+    /** A layout switch: the count fits before the new plan is reported as shown. */
+    @Test fun theReturnGoesOnAsSoonAsTheGridMatches() = runTest {
+        assertTrue(awaitReturnGrid(5_000L, { false }) { true })
+        assertEquals(0L, testScheduler.currentTime)
+    }
+
+    private fun change(write: () -> Unit) {
+        write()
+        Snapshot.sendApplyNotifications()
     }
 }
