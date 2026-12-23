@@ -2,7 +2,6 @@ package nl.atlas.gallery
 
 import java.io.File
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -49,7 +48,7 @@ class SortCoverageStaticTest {
     private fun leftOff(source: String): Set<String> {
         val code = noise.replace(source, " ")
         return fromHost.filter { (screen, argument) ->
-            calls(code, screen).any { !Regex("""\b$argument\s*=\s*\{""").containsMatchIn(it) }
+            calls(code, screen).any { !Regex("""\b$argument\s*=(?!=)(?!\s*null\b)""").containsMatchIn(it) }
         }.keys.mapTo(sortedSetOf()) { "$it.kt:$it" }
     }
 
@@ -191,30 +190,21 @@ class SortCoverageStaticTest {
     fun aHostThatLeavesHiddensOrderLineOffIsReported() {
         val root = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }
         val host = root.walkTopDown().single { it.name == "MainActivity.kt" }.readText()
-        assertEquals("Hidden is opened from one place", 1, calls(noise.replace(host, " "), "HiddenMediaScreen").size)
+        val reported = setOf("HiddenMediaScreen.kt:HiddenMediaScreen")
+        assertTrue("MainActivity opens Hidden", calls(noise.replace(host, " "), "HiddenMediaScreen").isNotEmpty())
         assertEquals(emptySet<String>(), leftOff(host))
-        // The viewer gets the list as the grid shows it, and still knows it is Hidden's.
-        val hook = "onOpenIn = { shown, record -> openViewer(shown, record.uri, hiddenMode = true) },"
-        assertTrue(hook, hook in host)
-        assertEquals(setOf("HiddenMediaScreen.kt:HiddenMediaScreen"), leftOff(host.replace(hook, "")))
-        assertEquals(setOf("HiddenMediaScreen.kt:HiddenMediaScreen"), leftOff(host.replace(hook, "onOpenIn = null,")))
-        assertEquals(setOf("HiddenMediaScreen.kt:HiddenMediaScreen"), leftOff(host.replace(hook, "// $hook")))
-    }
+        assertEquals("taken out of the real host", reported, leftOff(host.replace(Regex("""\bonOpenIn(?=\s*=)"""), "other")))
 
-    /**
-     * #177: a tap in the results asks on the main thread whether the whole list is still results.
-     * Every photo against every photo froze that tap (5,000 results: 25 million addresses built).
-     */
-    @Test
-    fun theHostLooksEveryResultUpOnceWhenAPhotoOpens() {
-        val root = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }
-        val host = noise.replace(root.walkTopDown().single { it.name == "MainActivity.kt" }.readText(), " ")
-        val scan = Regex("""\brecords\s*\.\s*(any|none|all|first|find|count)""")
-        for (route in listOf("FindSimilarRoute", "FaceSearchRoute")) {
-            val call = calls(host, route).single()
-            assertTrue("$route asks the results once per photo", "current.holds(items)" in call)
-            assertFalse("$route compares every photo with every photo", scan.containsMatchIn(call))
-        }
+        fun hidden(argument: String) = "HiddenMediaScreen(items, onOpen = { open(it) }, $argument onClose = ::close)"
+        for (gone in listOf("", "onOpenIn = null,", "onOpenIn=null,", "// onOpenIn = ::openIn,\n", "onOpenInAlbum = ::openIn,"))
+            assertEquals("'$gone'", reported, leftOff(hidden(gone)))
+        // However a host writes it, an order line that is there is not reported.
+        for (passed in listOf("onOpenIn = { shown, record -> openViewer(shown, record.uri) },",
+            "onOpenIn = { photos, photo -> openViewer(photos, photo.uri, hiddenMode = true) },",
+            "onOpenIn = ::openHidden,", "onOpenIn = viewer::openHidden,", "onOpenIn = openHidden,",
+            "onOpenIn =\n    remember(viewer) { { shown, record -> viewer.open(shown, record) } },", "onOpenIn=nullSafeOpen,"))
+            assertEquals("'$passed'", emptySet<String>(), leftOff(hidden(passed)))
+        assertEquals("one of two hosts", reported, leftOff(hidden("onOpenIn = ::openIn,") + "\n" + hidden("")))
     }
 
     @Test

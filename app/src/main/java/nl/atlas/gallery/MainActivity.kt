@@ -338,8 +338,6 @@ import nl.atlas.gallery.featuresearch.face.FaceSearchState
 import nl.atlas.gallery.featuresearch.face.FaceSearchStep
 import nl.atlas.gallery.featuresearch.scene.Panel
 import nl.atlas.gallery.featuresearch.scene.SceneFeedbackUi
-import nl.atlas.gallery.featuresearch.scene.SceneSearchEffects
-import nl.atlas.gallery.featuresearch.scene.SceneSearchState
 import nl.atlas.gallery.featuresearch.scene.rememberSceneSearchHost
 import nl.atlas.gallery.featuresearch.visual.AppFindSimilarPort
 import nl.atlas.gallery.featuresearch.visual.FindSimilarReference
@@ -2744,8 +2742,6 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     NavSessionRelease(navigation, faceSession::clear, similarSession::clear)
     // NLS-3C (#248): scene search in the Search tab, on the same visual index and scope.
     val sceneHost = rememberSceneSearchHost(context, facePort) { visualSearchSource(discoveryHost, it) }
-    val sceneState by sceneHost.session.state.collectAsState()
-    var sceneSubmits by remember { mutableIntStateOf(0) }
     // Back from Find similar returns to the photo it started from, once the
     // browsing list is shown again (SearchOriginReturn).
     var searchReturn by remember {
@@ -3411,13 +3407,12 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         nativePersonUris = nativeSearchUris,
         largestFileFloorBytes = searchQuickSummary?.largestFileFloorBytes)
     val searched = searchSnapshot?.results
-    val sceneResults = (sceneState as? SceneSearchState.Results)
-        ?.takeIf { tab == 3 && it.query == searchFacets.text.trim() }
-    SceneSearchEffects(sceneHost, sceneSubmits, tab == 3 && personFilter == null, searchFacets,
-        searchSource.orEmpty(), people, publishedGallery.epoch.toString(),
-        nativeSearchUris.takeIf { searchSource != null })
-    val searchResults = pageSorts.search(searchSession.searchId).orderSearch(
-        searched, sceneResults?.tiles.orEmpty(), pageSorts.pictures) { searchGridState.requestScrollToItem(0) }
+    val searchScenes = rememberSearchTabScenes(sceneHost, currentSearchSession, searchGridState,
+        tab == 3 && personFilter == null, searchSource.takeUnless { sortPending }, people,
+        publishedGallery.epoch.toString(), nativeSearchUris)
+    val sceneResults = searchScenes.results
+    val searchResults = pageSorts.search(searchSession.searchId).orderSearch(searched?.takeUnless(searchScenes::awaitedBy),
+        sceneResults?.tiles.orEmpty(), pageSorts.pictures) { searchGridState.requestScrollToItem(0) }
     val searchPending = searchActive && (sortPending || searchResults == null)
     val personAlbumSnapshot = rememberAsyncPersonAlbum(
         sorted, people, personFilter, personBwFolderOnly)
@@ -5805,8 +5800,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                     val current = similarResults
                     val hidden = hiddenKeys
                     if (current != null && hidden != null && galleryAccessCurrent() &&
-                        items.all { HiddenMedia.isVisibleToAtlas(it, hidden) } &&
-                        items.any { it.uri == record.uri } && current.holds(items)) {
+                        mayOpenResults(items, record, hidden, current::holds)) {
                         openViewer(items, record.uri, startPositions = startPositions)
                     }
                 },
@@ -5848,8 +5842,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                     val current = faceResults
                     val hidden = hiddenKeys
                     if (current != null && hidden != null && galleryAccessCurrent() &&
-                        items.all { HiddenMedia.isVisibleToAtlas(it, hidden) } &&
-                        items.any { it.uri == record.uri } && current.holds(items)) {
+                        mayOpenResults(items, record, hidden, current::holds)) {
                         openViewer(items, record.uri)
                     }
                 },
@@ -7714,7 +7707,6 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     latestPeopleGeneration.value)
                             },
                             onSubmittedQuery = { term ->
-                                sceneSubmits++
                                 searchSession = searchSession.submit(
                                     term,
                                     currentSearchSession?.photoScopeEpoch,
