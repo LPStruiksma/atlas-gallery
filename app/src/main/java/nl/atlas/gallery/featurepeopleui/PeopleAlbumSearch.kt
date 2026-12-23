@@ -69,12 +69,13 @@ internal class PeoplePhotoIndex(
         return PeoplePresent(ids, keys)
     }
 
-    /** Albums the typed words name that show somebody, each with how many people. Worker thread. */
+    /** Albums the typed words name that show somebody, each with how many people its chip adds. Worker thread. */
     fun suggestions(typed: String, chosen: LocalSearchFacets,
         cancellationCheckpoint: () -> Unit = {}): List<SearchSuggestion> =
         scopedFacetSuggestions(photos, emptyList(), chosen, typed,
             cancellationCheckpoint = cancellationCheckpoint).map { suggestion ->
-            val album = LocalSearchFacets().withSuggestion(suggestion.source)
+            // A date chip counts too; another album chip does not, as albums add up.
+            val album = chosen.copy(albumLocations = emptySet()).withSuggestion(suggestion.source)
             suggestion.copy(inside = SuggestionInside(people = present(album, cancellationCheckpoint).size,
                 cover = suggestion.inside?.cover))
         }
@@ -127,10 +128,7 @@ internal fun PeopleAlbumPanel(
     }
     ScopedFacetPanel(chips, emptyList(), state.value,
         onFacetsChange = { search.facets = it },
-        onPick = {
-            search.facets = search.facets.withSuggestion(it)
-            search.query = ""
-        },
+        onPick = search::pick,
         typed = typed, onTypedChange = { search.query = it },
         scopeLabel = PEOPLE_SCOPE_CHIP.label, preview = preview)
 }

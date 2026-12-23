@@ -644,9 +644,12 @@ internal fun AtlasHeaderSearchBar(
         ) { fieldModifier, decoration ->
             BasicTextField(
                 value = shown,
-                onValueChange = {
-                    typed = it
-                    if (it.text != query) onQueryChange(it.text)
+                onValueChange = { next ->
+                    // [query] is one frame old: a second edit in the same frame that returns to
+                    // it is still an edit after what was typed last.
+                    val edited = next.text != typed.text || next.text != query
+                    typed = next
+                    if (edited) onQueryChange(next.text)
                 },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),

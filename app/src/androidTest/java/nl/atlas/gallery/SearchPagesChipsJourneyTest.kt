@@ -35,8 +35,9 @@ import org.junit.runner.RunWith
  * album chip keeps the person and a date chip of a day without photos hides
  * them; Back from their page returns to the same chips. On an album page, in
  * the header, a person chip leaves exactly that person's photos in that album,
- * also after a photo and Back, and after a rotation. One theme and one font
- * size: the JVM frames cover light, dark and 200 %.
+ * also after a photo and Back, and after a rotation. On Pictures an album chip
+ * leaves that album. One theme and one font size: the JVM frames cover light,
+ * dark and 200 %.
  */
 @RunWith(AndroidJUnit4::class)
 class SearchPagesChipsJourneyTest : SyntheticPersonDetailsJourney(dark = false, fontScale = 1f) {
@@ -48,7 +49,7 @@ class SearchPagesChipsJourneyTest : SyntheticPersonDetailsJourney(dark = false, 
     // 7 and 8 are a plain ground: the drawn face is a dot no detector reads.
     override fun specOf(i: Int) = if (i <= 6) super.specOf(i) else SyntheticFace.Spec(480, 480, size = 0.02f)
 
-    @Test fun albumAndPersonChipsNarrowThePeopleTabAndAnAlbumPage() {
+    @Test fun albumAndPersonChipsNarrowThePeopleTabAnAlbumPageAndPictures() {
         scanAndNameOnePerson()
         val person = hasTestTag("atlas-native-person-album")
         shown("the named person", person)
@@ -104,6 +105,14 @@ class SearchPagesChipsJourneyTest : SyntheticPersonDetailsJourney(dark = false, 
         awaitPhotos("their photos after a rotation", theirs)
         compose.tap(chip("Person $PERSON_NAME"))
         awaitPhotos("the whole album again", album)
+
+        // Pictures, the bar under the thumb: an album chip leaves that album of all of them.
+        compose.tap(hasTestTag("atlas-nav-photos")) { !compose.exists(hasTestTag("atlas-header-back")) }
+        compose.tap(hasTestTag("atlas-nav-search")) { compose.exists(hasTestTag("atlas-bottom-search")) }
+        pick(HARBOUR, "Album $HARBOUR")
+        awaitPhotos("the album's photos on Pictures", album)
+        compose.awaitScreenStill("find-combo-1920-pictures-album")
+        saveUiEvidence("find-combo-1920-pictures-album.png")
     }
 
     private fun chip(name: String) = hasContentDescription("$name, remove filter")

@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import nl.atlas.gallery.featuredesign.AtlasDestination
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
@@ -54,6 +55,7 @@ import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.LocalAtlasBottomSearch
 import nl.atlas.gallery.featuresearch.LocalSearchHistory
+import nl.atlas.gallery.featuresearch.NamedRoster
 import nl.atlas.gallery.featuresearch.ScopedNamedPeople
 import nl.atlas.gallery.featuresearch.ScopedOwn
 import nl.atlas.gallery.featuresearch.SearchAlbumLocation
@@ -86,23 +88,39 @@ internal class SearchPagesShell {
 
     val harbour = (1L..18L).map { photo(it, HARBOUR) }
     val hills = (21L..30L).map { photo(it, HILLS) }
-    val library = harbour + hills
+    var library by mutableStateOf(harbour + hills)
+        private set
     /** Ada: three Harbour and two Hills photos. Bo: Hills only. Mila (imported): one of each. */
     private val photosOf = mapOf("ada" to (harbour.take(3) + hills.take(2)), "bo" to hills.takeLast(4))
     private val mila = PersonEntry(7L, "Mila", setOf(harbour[4].absolutePath, hills[4].absolutePath))
     private val daan = PersonEntry(8L, "Daan", setOf(hills[5].absolutePath))
     private val imported = listOf(mila, daan)
-    val named = ScopedNamedPeople(listOf(SearchPerson("ada", "Ada"), SearchPerson("bo", "Bo")),
+    val everybody = ScopedNamedPeople(listOf(SearchPerson("ada", "Ada"), SearchPerson("bo", "Bo")),
         { key -> photosOf.getValue(key).mapTo(HashSet()) { it.uri } })
+    /** Who People says is named, as [rememberScopedNamedPeople] hands it on; the tiles keep [ROSTER] throughout. */
+    var named by mutableStateOf(everybody)
 
-    private fun photo(id: Long, folder: String) = MediaRecord(id, "content://media/external/images/media/$id",
-        "p$id.jpg", folder, 42L, 1_700_000_000_000L - id * 86_400_000L, false)
+    /**
+     * A new library publication, as MainActivity sees it: [photos] in a new
+     * list, and People unreadable until it follows (gatedForHidden, #585):
+     * nobody in the list of names, while the tab holds the tiles it showed.
+     */
+    fun publish(photos: List<MediaRecord> = library) {
+        library = photos.toList()
+        named = ScopedNamedPeople(emptyList(), { null }, { awaitCancellation() }, NamedRoster.PENDING)
+    }
+
+    fun photo(id: Long, folder: String, volume: String = "external") = MediaRecord(id,
+        "content://media/$volume/images/media/$id", "p$id.jpg", folder, 42L,
+        1_700_000_000_000L - id * 86_400_000L, false, volumeName = volume)
 
     @Composable
     fun Content() = key(activity) {
         val shown = page
         val search = remember(shown) { this.search }
-        val base = if (shown == Page.ALBUM) harbour else library
+        val base = remember(shown, library) {
+            if (shown == Page.ALBUM) library.filter { it.relativePath == HARBOUR } else library
+        }
         val bottom = rememberBottomSearch(routes, shown.route, GRANTS, photoOpen)
         bar = bottom
         BottomSearchEntryActions(bottom, {}, {}, {})

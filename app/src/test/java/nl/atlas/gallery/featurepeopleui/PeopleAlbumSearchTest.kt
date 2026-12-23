@@ -87,6 +87,20 @@ class PeopleAlbumSearchTest {
         assertTrue(index.suggestions("har", LocalSearchFacets(albumLocations = setOf(album("Pictures/Harbour/")))).isEmpty())
     }
 
+    @Test fun anAlbumOffersThePeopleItsChipShowsNextToADateChip() {
+        val media = listOf(photo(1, "Pictures/Harbour/"), photo(2, "Pictures/Harbour/"), photo(3, "Pictures/Harvest/"))
+            .map { it.copy(takenAtMillis = it.id * 1_000L) }
+        val index = buildPeoplePhotoIndex(media, emptyList(),
+            mapOf("ada" to setOf(media[0].uri), "bo" to setOf(media[1].uri), "cas" to setOf(media[2].uri)))
+        val dated = LocalSearchFacets(dateWindow = SearchDateWindow(2_000L, 3_000L))
+        val offered = index.suggestions("har", dated).single()
+        assertEquals("Harvest has nobody in that time", "Pictures/Harbour/", offered.source.albumRelativePath)
+        assertEquals(1, offered.inside!!.people)
+        val second = index.suggestions("har", LocalSearchFacets(albumLocations = setOf(album("Pictures/Harbour/")))).single()
+        assertEquals("albums add up", 1, second.inside!!.people)
+        assertEquals("Pictures/Harvest/", second.source.albumRelativePath)
+    }
+
     @Test fun peopleNarrowingEqualsThePeopleInTheChipFilteredPhotosAt150k() {
         val media = (1L..150_000L).map { photo(it, "Pictures/Album${it % 400}/", video = it % 23 == 0L) }
         // Deterministic spread: some people in one album, some in many, some in none of the chosen ones.

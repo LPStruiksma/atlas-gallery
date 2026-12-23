@@ -52,3 +52,16 @@ test('each page keeps its own search in the ViewModel only; Whole library ends i
   assert.doesNotMatch(routes, /import android\.os\.Bundle|rememberSaveable/);
   assert.match(search, /if \(it == AtlasSearchScope\.LIBRARY\) kept\?\.clear\(\)/);
 });
+
+test('names that cannot be read yet are a wait, never "nobody is named"', () => {
+  assert.match(activity, /rememberScopedNamedPeople\(discoveryHost, searchGrant, namedSearchPeople, discovery\.status\)/);
+  assert.match(overview, /status == null \|\| status\.peoplePending -> NamedRoster\.PENDING/);
+  assert.match(overview, /fun namedPhotos\(\)[^\n]*if \(named\.roster == NamedRoster\.PENDING\) null/);
+  assert.match(overview, /search\.follow\(named\)/);
+});
+
+test('a suggestion is counted next to the chosen chips and says where a same-named album is', () => {
+  assert.match(panel, /countInside\(left, people, planned/);
+  assert.match(peopleAlbum, /chosen\.copy\(albumLocations = emptySet\(\)\)\.withSuggestion\(suggestion\.source\)/);
+  assert.match(panel, /albumTwins\(facets\.albumLocations \+ suggestions\.mapNotNull/);
+});
