@@ -3,15 +3,18 @@ package nl.atlas.gallery
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import nl.atlas.gallery.testkit.AppDriver
 import nl.atlas.gallery.testkit.FakeMediaLibrary
 import nl.atlas.gallery.testkit.FakePeople
@@ -196,11 +199,24 @@ class PageSearchScenesJvmTest {
         app.recreate { RuntimeEnvironment.setQualifiers("+land"); RuntimeEnvironment.setFontScale(2f) }
         app.waitFor("the card") { app.exists("atlas-scene-language-file") }
         app.frame("find1-180-language-file-land-font200")
-        compose.onNode(hasText("Not now")).let {
-            it.performScrollTo()
-            it.performClick()
-        }
+        assertTheButtonsClearTheBar("on its side")
+        app.frame("find1-180-language-file-land-font200-end")
+        app.recreate { RuntimeEnvironment.setQualifiers("+port") }
+        app.waitFor("the card") { app.exists("atlas-scene-language-file") }
+        assertTheButtonsClearTheBar("upright")
+        app.frame("find1-180-language-file-font200-end")
+        compose.onNode(hasText("Not now")).performClick()
         app.waitFor("only the words count now") { !app.exists("atlas-scene-language-file") }
+    }
+
+    /** A swipe up on the card brings its buttons above the floating bar, where a thumb can reach them. */
+    private fun assertTheButtonsClearTheBar(where: String) {
+        compose.onNodeWithTag("atlas-scene-language-file").performTouchInput { swipeUp(startY = centerY, endY = 0f) }
+        compose.waitForIdle()
+        val bar = compose.onNodeWithTag("atlas-nav-pill", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val button = compose.onNode(hasText("Not now")).getUnclippedBoundsInRoot()
+        assertTrue("$where: the button ends at ${button.bottom}, the bar starts at ${bar.top}",
+            button.bottom <= bar.top)
     }
 
     @Test fun aFailureShowsItsOwnReasonAndAnotherTryWorks() {
