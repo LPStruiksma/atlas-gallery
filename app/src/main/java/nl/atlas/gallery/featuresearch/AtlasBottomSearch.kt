@@ -343,14 +343,13 @@ internal fun AtlasBottomSearchRegistration(
     noMatchText: String?,
     history: SearchHistoryController?,
     historyScope: SearchHistoryScope?,
+    onSubmitted: () -> Unit,
     tools: @Composable () -> Unit,
     suggestions: @Composable () -> Unit,
     /** #1920: names the page the field searches in. */
     scopeChip: AtlasSearchScopeChip? = null,
     /** #1920: chips narrow the page, also without words. */
-    chipsActive: Boolean = false,
-    /** FIND-1A (#2098): the words were committed, as in the header's own field. */
-    onSubmitted: () -> Unit = {}
+    chipsActive: Boolean = false
 ) {
     DisposableEffect(state, entry) {
         state.register(entry)
@@ -361,8 +360,8 @@ internal fun AtlasBottomSearchRegistration(
     BackHandler(enabled = state.isActive(entry) && !state.covered) { state.dismiss() }
     val bar: @Composable () -> Unit = {
         AtlasBottomSearchContents(state, entry, query, onQueryChange, scope, onScope,
-            showScopeChips, noMatchText, history, historyScope, tools, suggestions, scopeChip, chipsActive,
-            onSubmitted)
+            showScopeChips, noMatchText, history, historyScope, onSubmitted, tools, suggestions,
+            scopeChip, chipsActive)
     }
     SideEffect {
         entry.content = bar
@@ -392,11 +391,11 @@ private fun AtlasBottomSearchContents(
     noMatchText: String?,
     history: SearchHistoryController?,
     historyScope: SearchHistoryScope?,
+    onSubmitted: () -> Unit,
     tools: @Composable () -> Unit,
     suggestions: @Composable () -> Unit,
     scopeChip: AtlasSearchScopeChip?,
-    chipsActive: Boolean,
-    onSubmitted: () -> Unit
+    chipsActive: Boolean
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -560,6 +559,7 @@ private fun AtlasBottomSearchContents(
                             history.remember(historyScope, SearchHistoryEntry(field.text.trim()))
                         }
                         showResults()
+                        // As in the header: a person's page also looks for the described scene (#2098).
                         if (field.text.isNotBlank()) onSubmitted()
                     }),
                     modifier = fieldModifier.focusRequester(focus)
