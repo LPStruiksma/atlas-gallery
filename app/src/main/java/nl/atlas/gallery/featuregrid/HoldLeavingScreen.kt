@@ -25,6 +25,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import nl.atlas.gallery.LocalGalleryPublicationEpoch
 
 /**
  * #1836: the Pictures layout switch (original-ratio rows <-> square timeline,
@@ -52,6 +53,8 @@ internal fun HoldLeavingScreen(
     screen: Int,
     arrived: Boolean,
     modifier: Modifier = Modifier,
+    /** #1681: what the screens show, if a moment behind the newest library. */
+    pictures: PicturesShown? = null,
     content: @Composable (screen: Int, leaving: Boolean) -> Unit
 ) {
     var shown by remember { mutableIntStateOf(screen) }
@@ -116,7 +119,13 @@ internal fun HoldLeavingScreen(
                             }
                         }
                     }
-                Box(slot) { CompositionLocalProvider(LocalScreenHeld provides leaving) { content(id, leaving) } }
+                Box(slot) {
+                    CompositionLocalProvider(LocalScreenHeld provides leaving,
+                        LocalPicturesKeeper provides pictures?.keeper,
+                        LocalGalleryPublicationEpoch provides
+                            (pictures?.publicationEpoch ?: LocalGalleryPublicationEpoch.current)
+                    ) { content(id, leaving) }
+                }
             }
         }
     }

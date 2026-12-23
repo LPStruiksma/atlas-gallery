@@ -27,8 +27,9 @@ import org.robolectric.android.controller.ContentProviderController
 import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.shadows.StorageVolumeBuilder
 
-/** One synthetic picture of a [FakeMediaLibrary]. */
-data class FakePicture(val name: String, val folder: String, val takenAtMillis: Long, val color: Int = 0xFF2F7F86.toInt())
+/** One synthetic picture of a [FakeMediaLibrary]; its id is its place in the list, so a deleted one stays in it. */
+data class FakePicture(val name: String, val folder: String, val takenAtMillis: Long, val color: Int = 0xFF2F7F86.toInt(),
+    val deleted: Boolean = false)
 
 /**
  * The real MainActivity in a JVM test: a MediaStore with synthetic pictures and full photo
@@ -100,7 +101,7 @@ class FakeMediaLibrary(private val pictures: List<FakePicture>) : ExternalResour
             val only = uri.lastPathSegment?.toLongOrNull()
             pictures.forEachIndexed { index, picture ->
                 val id = index + 1L
-                if (only != null && only != id) return@forEachIndexed
+                if (picture.deleted || only != null && only != id) return@forEachIndexed
                 cursor.addRow(columns.map { column -> value(column, id, picture) })
             }
             return cursor
