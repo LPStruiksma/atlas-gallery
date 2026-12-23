@@ -1,3 +1,2 @@
-16 nl.atlas.gallery.SystemDarkThemeJourneyTest#parityAlbumDetailAndHiddenPeopleRoutes
-4 nl.atlas.gallery.testkit.SuiteHangWatchTest
-4 nl.atlas.gallery.SystemDarkThemeJourneyTest
+1 nl.atlas.gallery.testkit.LauncherHang1368ProbeTest
+8 nl.atlas.gallery.featureintents.ExternalPickerJourneyTest
