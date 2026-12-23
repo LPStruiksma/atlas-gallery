@@ -101,6 +101,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -3828,6 +3829,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
     }
     LaunchedEffect(searchFacets) { searchGridState.scrollToItem(0) }
+    // #2303: other words or chips are another list: the photos' own shapes start at its top too.
+    LaunchedEffect(overviewSearch) {
+        snapshotFlow { overviewSearch.query to overviewSearch.facets }.drop(1)
+            .collect { ratioListState.requestScrollToItem(0) }
+    }
     LaunchedEffect(personFilter, personBwFolderOnly) { personGridState.scrollToItem(0) }
 
     fun openViewer(items: List<MediaRecord>, uri: String, hiddenMode: Boolean = false) {
