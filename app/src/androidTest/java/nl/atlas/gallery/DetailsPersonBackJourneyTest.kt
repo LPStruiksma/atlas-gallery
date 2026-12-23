@@ -266,8 +266,11 @@ abstract class DetailsPersonBackJourney(dark: Boolean, fontScale: Float) :
         saveUiEvidence("details-people-1802-$suffix-person-row.png")
 
         // Tap the person: their page opens ABOVE the photo.
+        freshPerformanceSamples()
         compose.onNodeWithTag("atlas-details-person-1").performClick()
         shown("person page layer", hasTestTag("atlas-details-layer-person"))
+        // #1020: every way to a person's page counts for the Performance page's person row.
+        compose.assertEntryIsCounted("action_a10_ms", "a person from Details")
         compose.waitForIdle()
         saveUiEvidence("details-people-1802-$suffix-person-page.png")
 
@@ -293,8 +296,10 @@ abstract class DetailsPersonBackJourney(dark: Boolean, fontScale: Float) :
             compose.tap(hasTestTag("atlas-query-face-confirm"))
         }
         shown("face results", hasTestTag("atlas-face-results-grid"))
+        freshPerformanceSamples()
         compose.tap(hasTestTag("atlas-face-results-album"))
         gone("face results", hasTestTag("atlas-face-results-grid"))
+        compose.assertEntryIsCounted("action_a10_ms", "a person from Find this person")
         saveUiEvidence("real-use-1925-find-person-album-$suffix.png")
         // The next Back should land on the photo Find this person started from;
         // on main it lands on Pictures (#1935, red in every variant on PR #1930).

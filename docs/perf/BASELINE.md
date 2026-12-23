@@ -32,16 +32,16 @@ Heap samples taken around the timed steps update the observed process high-water
 |---|---|---|
 | A1 App open → cached grid | OS process start (`Process.getStartElapsedRealtime`) → completed cached Photos grid frame | Wired |
 | Resume to Photos | Same-Activity stop/start → completed Photos grid frame | Wired, separate `warm_resume_ms` |
-| A2 Grid scroll / fling | Consecutive active-scroll Compose frame intervals | Wired |
+| A2 Grid scroll / fling | Consecutive active-scroll Compose frame intervals of Pictures, an album, Search results, a person, the pages Details opens and the Albums covers (#1018); other lists (Trash, face results, Stories) are not counted | Wired |
 | A3 Open photo | Initial viewer page entry → preview-ready | Preview proxy wired |
 | A4 Viewer swipe | Subsequent page entry or filmstrip selection → preview-ready | Preview proxy wired |
 | A5 Face + visual indexing | Successful bounded worker stage elapsed time | Wired |
-| A6 New photo appears | Published, authorized non-cached catalogue → next Compose frame | Publication proxy wired |
+| A6 New photo appears | Published, authorized non-cached catalogue → first Compose frame of the shown page that has photos (#1018); dropped when the page changes first | Publication proxy wired |
 | A7 Return from viewer | Viewer close → next Compose frame | Proxy wired |
 | A8 Memory / stability | Duration of on-demand Java heap sample | Sampling proxy wired |
 | A9 Open People | People-tab selection → next Compose frame | Wired |
-| A10 Open person / scroll | Reviewed-person entry → next Compose frame; person-grid frame intervals | Wired |
-| A11 Search | Search-tab selection → next Compose frame | Wired |
+| A10 Open person / scroll | Person-page entry from anywhere (#1020) → next Compose frame; person-grid frame intervals | Wired |
+| A11 Search | Search page opened, by its tab or "Whole library" on any page (#1020) → next Compose frame; Back to it is no entry | Wired |
 | A12–A22 | Fixed keys and Settings rows only; no source hooks | Explicit follow-up |
 
 Every wired action records milliseconds under `action_aN_ms`. Only measurements actually seen in a running process have samples. The A3/A4 split is assigned when samples are forwarded, using the first completed viewer-preview sample after an open as A3. Sampling may miss interrupted gestures or image loads; it does not manufacture completions.
