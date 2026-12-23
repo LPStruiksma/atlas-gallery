@@ -1,0 +1,8 @@
+# #997: external shell API 35 starting-window evidence, three cold launches per system mode.
+# Keep the six frames separate: a single final screenshot hides intermittent dark nav glyphs.
+lapis997-nav-light-1
+lapis997-nav-light-2
+lapis997-nav-light-3
+lapis997-nav-dark-1
+lapis997-nav-dark-2
+lapis997-nav-dark-3

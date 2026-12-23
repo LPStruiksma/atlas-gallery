@@ -1,0 +1,42 @@
+{
+  "format": "atlas-collections",
+  "version": 1,
+  "exportedAtMillis": 100,
+  "collections": [
+    {
+      "uid": "album-0001",
+      "kind": "list",
+      "title": "Trip",
+      "createdAtMillis": 1,
+      "updatedAtMillis": 2,
+      "items": [
+        {
+          "ref": "photo-0001",
+          "addedAtMillis": 3
+        }
+      ]
+    }
+  ],
+  "refs": [
+    {
+      "uid": "photo-0001",
+      "video": false,
+      "volume": "external_primary",
+      "mediaId": 17,
+      "relativePath": "DCIM/Camera/",
+      "name": "IMG_001.jpg",
+      "sizeBytes": 1234,
+      "takenAtMillis": 111,
+      "takenIsCapture": true,
+      "width": 100,
+      "height": 80,
+      "durationMillis": 0,
+      "fingerprint": {
+        "algorithm": "atlas-fp-v1",
+        "view": "REDACTED",
+        "sizeBytes": 1234,
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    }
+  ]
+}

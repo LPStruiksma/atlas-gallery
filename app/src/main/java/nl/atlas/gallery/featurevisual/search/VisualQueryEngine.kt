@@ -5,6 +5,7 @@ import java.util.Locale
 import java.util.concurrent.CancellationException
 import nl.atlas.gallery.featurevisual.nls.OfflineSceneTextEncoder
 import nl.atlas.gallery.featurevisual.nls.SceneHit
+import nl.atlas.gallery.featurevisual.nls.ScenePhaseTimings
 import nl.atlas.gallery.featurevisual.nls.SceneSearchResult
 import nl.atlas.gallery.featurevisual.nls.SceneTextEncoder
 import nl.atlas.gallery.featurevisual.nls.query.SceneQueryNormalizer
@@ -52,6 +53,13 @@ data class SceneObservedCounts(val faceCount: Int? = null, val personCount: Int?
  */
 class VisualQueryEngine(
     private val source: VisualVectorSource,
+    /**
+     * HIDE-1 (#585): canonical keys of the current persisted Hidden set, read per
+     * scene search. Null means the set is not read yet, so scene ranking publishes
+     * nothing. No production host calls [searchScene] yet; the host that wires it
+     * must pass its live Hidden set here (the default only serves host-less tests).
+     */
+    private val excludedMediaKeys: () -> Set<String>? = { emptySet() },
     private val stillGranted: () -> Boolean = { true }
 ) {
     /**
@@ -83,19 +91,31 @@ class VisualQueryEngine(
         encoder: SceneTextEncoder,
         observedCounts: (VisualMedia) -> SceneObservedCounts,
         limit: Int = SceneCandidateRanking.MAX_TOP_K,
-        isCancelled: () -> Boolean = { false }
+        isCancelled: () -> Boolean = { false },
+        /**
+         * NLS-3C (#248): canonical media keys of the chip-filtered set (people,
+         * dates, albums). Null ranks the whole index; a set ranks only its rows,
+         * so the top K is taken inside the filtered set, never cut down after.
+         */
+        allowedMediaKeys: Set<String>? = null
     ): SceneSearchResult {
         require(limit in 1..SceneCandidateRanking.MAX_TOP_K) { "Invalid scene limit $limit" }
         var stop: String? = null
-        fun stopped(): Boolean {
+        // PERF-SEARCH-1 (#2155): the Android grant check (three permission reads
+        // behind it) runs at every stage boundary and once per vector page, as for
+        // Find similar, not once or twice per vector row. Per row only the cheap
+        // cancel/interrupt check runs; revocation found at the next page or at the
+        // final check still discards everything read.
+        fun stopped(checkGrant: Boolean = true): Boolean {
             if (stop == null) stop = when {
                 isCancelled() || Thread.currentThread().isInterrupted -> "CANCELLED"
-                !stillGranted() -> "REVOKED"
+                checkGrant && !stillGranted() -> "REVOKED"
                 source.modelVersion != OfflineSceneTextEncoder.IMAGE_MODEL_VERSION -> "MODEL_MISMATCH"
                 else -> null
             }
             return stop != null
         }
+        fun rowStopped(): Boolean = stopped(checkGrant = false)
         fun aborted() = SceneSearchResult.Stopped(checkNotNull(stop) { "Scene ranking aborted without a stop reason" })
         if (stopped()) return aborted()
         val normalized = when (val input = SceneQueryNormalizer.normalize(query, locale)) {
@@ -127,7 +147,7 @@ class VisualQueryEngine(
                     break
                 }
                 for (row in page) {
-                    if (stopped()) break
+                    if (rowStopped()) break
                     if (row.modelVersion != OfflineSceneTextEncoder.IMAGE_MODEL_VERSION ||
                         row.cursor.modelVersion != row.modelVersion) {
                         stop = "MODEL_MISMATCH"
@@ -143,15 +163,17 @@ class VisualQueryEngine(
                         "Visual cursor and media identity differ"
                     }
                     after = row.cursor
+                    if (allowedMediaKeys != null && row.media.key !in allowedMediaKeys) continue
                     yield(SceneCandidateRanking.Candidate(row.media.key, row.media.revision, row.media.frameMs, row.vector))
                 }
                 if (page.size < PAGE_SIZE) break
             }
         }.iterator()
-        val ranked = SceneCandidateRanking.rank(
+        val ranked = ScenePhaseTimings.timed(ScenePhaseTimings.SCAN) { SceneCandidateRanking.rank(
             embedding, candidates, if (hasCue) SceneCountNegationRerank.TOP_K else limit,
-            stillAuthorized = { !stopped() }, isCancelled = { stopped() }
-        )
+            stillAuthorized = { !rowStopped() }, isCancelled = { rowStopped() },
+            excludedMediaKeys = excludedMediaKeys()
+        ) }
         if (stopped()) return aborted()
         if (ranked is SceneCandidateRanking.Result.Aborted) {
             // Ranking can observe a thread interruption directly.
@@ -179,15 +201,16 @@ class VisualQueryEngine(
             if (!source.isCurrent()) return SceneSearchResult.Stopped("STALE")
             val negativeCandidates = sequence {
                 for (hit in hits) {
-                    if (stopped()) break
+                    if (rowStopped()) break
                     val vector = source.lookup(hit.media)
-                    if (stopped()) break
+                    if (rowStopped()) break
                     if (vector != null) yield(SceneCandidateRanking.Candidate(
                         hit.media.key, hit.media.revision, hit.media.frameMs, vector))
                 }
             }.iterator()
             val negative = SceneCandidateRanking.rank(negativeEmbedding, negativeCandidates,
-                stillAuthorized = { !stopped() }, isCancelled = { stopped() })
+                stillAuthorized = { !rowStopped() }, isCancelled = { rowStopped() },
+                excludedMediaKeys = excludedMediaKeys())
             if (stopped()) return aborted()
             if (negative is SceneCandidateRanking.Result.Aborted) return SceneSearchResult.Stopped("CANCELLED")
             negative as SceneCandidateRanking.Result.Ranked
@@ -197,11 +220,11 @@ class VisualQueryEngine(
         }
         if (!source.isCurrent()) return SceneSearchResult.Stopped("STALE")
         val evidence = hits.mapIndexed { index, hit ->
-            if (stopped()) return aborted()
+            if (rowStopped()) return aborted()
             // A padded ordinal preserves the existing stable semantic tie order
             // without ambiguous concatenation of media keys and frame timestamps.
             val counts = if (semantics.count != null) observedCounts(hit.media) else SceneObservedCounts()
-            if (stopped()) return aborted()
+            if (rowStopped()) return aborted()
             SceneCountNegationRerank.Candidate(index.toString().padStart(3, '0'), hit.cosine,
                 counts.faceCount, counts.personCount, negativeScores[hit.media])
         }

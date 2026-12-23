@@ -3,6 +3,7 @@ package nl.atlas.gallery.featurevisual.store
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import android.os.Build
 import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
 import java.util.UUID
@@ -755,10 +756,36 @@ class VisualIndexStore(context: Context) :
         }
     }
 
-    /** Counts for the opt-in's progress line; null unless [epoch] is active. */
-    @Synchronized fun progress(epoch: String): VisualIndexProgress? {
+    /**
+     * #2157: the database once open, so a counts read need not take this
+     * helper's monitor (getReadableDatabase is synchronized on it too).
+     */
+    @Volatile private var openedForReads: SQLiteDatabase? = null
+
+    /**
+     * Counts for the opt-in's progress line; null unless [epoch] is active.
+     *
+     * #2157: on API 35+ this is one read-only transaction on its own WAL
+     * reader connection, outside this store's monitor. People status shows
+     * these counts, and the indexer's own @Synchronized batch writes (and a
+     * restage's whole-catalogue commit) used to make every People status read
+     * queue behind them. The epoch check and the four counts still share one
+     * snapshot. Older releases keep the serialised read.
+     */
+    fun progress(epoch: String): VisualIndexProgress? {
         validToken(epoch)
-        val db = readableDatabase
+        if (Build.VERSION.SDK_INT < 35) return synchronized(this) { countProgress(readableDatabase, epoch) }
+        val db = openedForReads?.takeIf { it.isOpen }
+            ?: synchronized(this) { readableDatabase.also { openedForReads = it } }
+        db.beginTransactionReadOnly()
+        try {
+            return countProgress(db, epoch)
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private fun countProgress(db: SQLiteDatabase, epoch: String): VisualIndexProgress? {
         val (model, dimension) = activeModel(db, epoch) ?: return null
         fun count(sql: String, args: Array<String> = emptyArray()) =
             db.rawQuery(sql, args).use { check(it.moveToFirst()); it.getInt(0) }

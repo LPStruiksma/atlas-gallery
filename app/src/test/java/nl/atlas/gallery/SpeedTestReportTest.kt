@@ -20,9 +20,11 @@ class SpeedTestReportTest {
     }
 
     @Test fun lineCarriesMedianRangeRoundsAndItems() {
-        val r = SpeedTestReport.Result("people_rebuild", "People grouping, full rebuild",
+        val id = SpeedTestSteps.PEOPLE_MEMBERSHIP
+        val r = SpeedTestReport.Result(id, SpeedTestSteps.labels.getValue(id),
             listOf(8000.0, 9100.0, 7900.0), items = 263_556)
-        assertEquals("people_rebuild · People grouping, full rebuild: median 8000 ms (min 7900 ms, max 9100 ms)" +
+        assertEquals("people_membership · Read published People counts (faces assigned to people): " +
+            "median 8000 ms (min 7900 ms, max 9100 ms)" +
             " · 3 rounds · 263556 items", SpeedTestReport.line(r))
     }
 
@@ -36,6 +38,29 @@ class SpeedTestReportTest {
         assertTrue(line, !line.contains("0 items"))
         assertEquals("People scope unavailable; phase=FAILED; opted_in=false; scope_present=false; background_attempts=unavailable",
             SpeedTestReport.peopleSkipReason("People scope unavailable", "FAILED", false, false, null))
+    }
+
+    @Test fun skipReasonCarriesTheLastPeopleStepWithAgeAndDuration() {
+        val step = SpeedTestReport.peopleStep("restage", "DONE", atMs = 1_000L, nowMs = 47_801_000L,
+            durationMs = 256_415L)
+        assertEquals("restage/DONE age=47800 s took=256 s", step)
+        assertEquals("restage/STARTED age=95 s",
+            SpeedTestReport.peopleStep("restage", "STARTED", 5_000L, 100_000L, null))
+        assertEquals("not ready after 300 s; phase=QUEUED; opted_in=true; scope_present=false; " +
+            "background_attempts=1; last_step=restage/STARTED age=95 s",
+            SpeedTestReport.peopleSkipReason("not ready after 300 s", "QUEUED", true, false, 1,
+                lastStep = "restage/STARTED age=95 s"))
+    }
+
+    @Test fun peopleReadyRunsBeforeEveryOtherPeopleStep() {
+        val ids = SpeedTestSteps.labels.keys.toList()
+        assertTrue(SpeedTestSteps.PEOPLE_READY in SpeedTestSteps.peopleSteps)
+        SpeedTestSteps.peopleSteps.filter { it != SpeedTestSteps.PEOPLE_READY }.forEach {
+            assertTrue(it, ids.indexOf(SpeedTestSteps.PEOPLE_READY) < ids.indexOf(it))
+        }
+        assertEquals("people_ready · People ready to read (wait for the current catalogue): " +
+            "median 42.0 s · 1 round", SpeedTestReport.line(SpeedTestReport.Result(SpeedTestSteps.PEOPLE_READY,
+            SpeedTestSteps.labels.getValue(SpeedTestSteps.PEOPLE_READY), listOf(42_000.0))))
     }
 
     @Test fun publishedVsScannedIncludesMismatchAndUnavailableScan() {
@@ -82,11 +107,24 @@ class SpeedTestReportTest {
     }
 
     @Test fun everyStepHasAStableIdAndLabel() {
-        assertEquals(10, SpeedTestSteps.labels.size)
+        // the five FEEL-1 journeys and three v4 screens, then 12 timed steps (#1861), two scene steps,
+        // the app's refresh, Find similar and the first video frame (#2156).
+        assertEquals(25, SpeedTestSteps.labels.size)
+        assertEquals("Load with previous inventory (full scan)",
+            SpeedTestSteps.labels.getValue(SpeedTestSteps.INCREMENTAL_RELOAD))
         SpeedTestSteps.labels.forEach { (id, label) ->
             assertTrue(id, id.matches(Regex("[a-z_]+")))
             assertTrue(label.isNotBlank())
         }
+    }
+
+    @Test fun timedStepsSayWhatRanBesideThem() {
+        val r = SpeedTestReport.Result("people_status", "People status", listOf(100.0, 200.0, 300.0))
+            .withBackground("people RUNNING", "people SUCCEEDED")
+        assertEquals("people_status · People status: median 200 ms (min 100 ms, max 300 ms) · 3 rounds" +
+            " · background: people RUNNING, then people SUCCEEDED", SpeedTestReport.line(r))
+        val skipped = SpeedTestReport.Result("scene_search", "Scene search", emptyList(), skipped = "x")
+        assertEquals(skipped, skipped.withBackground("people RUNNING", "people RUNNING"))
     }
 
     @Test fun spreadPicksEvenlyAcrossTheList() {

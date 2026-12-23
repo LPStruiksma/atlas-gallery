@@ -2,6 +2,7 @@ package nl.atlas.gallery
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -13,14 +14,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 /** Read-only, scrollable Settings > Advanced > Photo details explanation. */
 @Composable
 internal fun PhotoDetailsDialog(content: PhotoDetailsContent, onClose: () -> Unit) {
     AlertDialog(
         onDismissRequest = onClose,
-        confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
-        title = { Text("Photo details") },
+        confirmButton = {
+            TextButton(onClick = onClose, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
+                Text("Close")
+            }
+        },
+        title = {
+            Text("Photo details", color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.titleLarge)
+        },
         text = {
             Column(
                 modifier = Modifier.heightIn(max = 440.dp)
@@ -44,6 +53,10 @@ internal fun PhotoDetailsDialog(content: PhotoDetailsContent, onClose: () -> Uni
                 }
             }
         },
+        shape = RoundedCornerShape(22.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.primary,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.testTag("atlas-people-details-dialog")
     )
 }

@@ -22,11 +22,12 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.testkit.DisplayPrefsRule
+import nl.atlas.gallery.testkit.HangWatchdogRule
 import nl.atlas.gallery.testkit.assertFullyVisible
 import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
@@ -74,8 +75,9 @@ class BrandV01ViewerDark200EvidenceTest : BrandV01ViewerJourney(dark = true, fon
 class BrandV01ViewerReducedMotionEvidenceTest {
     private val fixtures = V01Fixtures()
     private val compose = createAndroidComposeRule<MainActivity>()
-    @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
-        .around(DisplayPrefsRule(dark = true)).around(fixtures).around(compose)
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(HangWatchdogRule()).around(S24DisplayRule())
+        .around(DisplayPrefsRule(dark = true)).around(VideoAutoplayRule(on = false))
+        .around(fixtures).around(compose)
 
     /** With remove-animations on, a strip tap lands ring, sphere and photo at once. */
     @Test fun filmstripTapCutsWithoutLift() = withAnimatorScale("0") {
@@ -96,8 +98,9 @@ class BrandV01ViewerReducedMotionEvidenceTest {
 abstract class BrandV01ViewerJourney(private val dark: Boolean, private val fontScale: Float) {
     private val fixtures = V01Fixtures()
     private val compose = createAndroidComposeRule<MainActivity>()
-    @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
-        .around(DisplayPrefsRule(dark, fontScale)).around(fixtures).around(compose)
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(HangWatchdogRule()).around(S24DisplayRule())
+        .around(DisplayPrefsRule(dark, fontScale)).around(VideoAutoplayRule(on = false))
+        .around(fixtures).around(compose)
 
     private val suffix get() = "${if (dark) "dark" else "light"}-${(fontScale * 100).toInt()}"
 
@@ -146,15 +149,22 @@ abstract class BrandV01ViewerJourney(private val dark: Boolean, private val font
         v.assertOneCurrentMarker()
         shot("strip-tap")
 
-        // d: a video. Seek row on a scrim, no More (AI Edit is photo-only). Run 47930326572:
-        // the media scanner re-dates the generated clip, so find it by its label, not by place.
+        // d: a video. Seek row on a scrim. Run 47930326572: the media scanner re-dates
+        // the generated clip, so find it by its label, not by place. ORG-2 (#1568): More
+        // now holds Add to album for a video too, and nothing photo-only (no AI Edit).
         compose.awaitScreenStill("v01-785-before-video-tap-$suffix")
         val video = v.videoStripTag()
         v.stripTap(video) { v.counter()?.startsWith("${video.removePrefix("atlas-thumbnail-").toInt() + 1} of ") == true }
         compose.waitForNode(hasTestTag("atlas-video-controls"), 30_000L)
-        compose.awaitThat("More to be absent on a video") { !compose.exists(hasTestTag("atlas-viewer-more")) }
+        compose.waitForNode(hasTestTag("atlas-viewer-more"))
+        compose.tap(hasTestTag("atlas-viewer-more")) { compose.exists(hasTestTag("atlas-viewer-add-to-album")) }
+        v.assertMenuRows("atlas-viewer-add-to-album")
+        assertTrue("AI Edit is photo-only", !compose.exists(hasTestTag("atlas-viewer-ai-edit")))
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        compose.awaitThat("the video More menu to close") { !compose.exists(hasTestTag("atlas-viewer-add-to-album")) }
+        compose.waitForNode(hasTestTag("atlas-video-controls"))
         v.assertOneCurrentMarker()
-        v.assertTargets("atlas-back", "atlas-viewer-details-open", "atlas-video-play-pause",
+        v.assertTargets("atlas-back", "atlas-viewer-details-open", "atlas-viewer-more", "atlas-video-play-pause",
             "atlas-viewer-favourite", "atlas-share-media", "atlas-viewer-trash")
         shot("video")
     }
@@ -169,7 +179,7 @@ private class V01Viewer(
         compose.waitForNode(hasTestTag("atlas-nav-photos"))
         val tile = hasTestTag("atlas-timeline-media-${ContentUris.parseId(uri)}")
         compose.waitForNode(tile)
-        compose.tap(tile) { compose.exists(hasTestTag("atlas-filmstrip-sphere"), useUnmergedTree = true) }
+        compose.tap(tile) { compose.exists(hasTestTag("atlas-filmstrip-ring"), useUnmergedTree = true) }
         compose.waitForNode(hasTestTag("atlas-viewer-top-chrome"))
         compose.awaitThat("the viewer to list all ${fixtures.count} items") {
             counter()?.endsWith(" of ${fixtures.count}") == true
@@ -188,13 +198,30 @@ private class V01Viewer(
     fun stripTap(tag: String, outcome: () -> Boolean) {
         compose.waitForNode(hasTestTag(tag))
         // Run 47938066074 (Dark 200%): the video sat four items away, half off the left
-        // edge. Scroll the strip until the item is whole; a strip scroll may already make
-        // it current, which the outcome accepts.
-        compose.onNodeWithTag("atlas-filmstrip").performScrollToNode(hasTestTag(tag))
-        compose.awaitScreenStill("strip item $tag in view")
+        // edge, so bring the item to the strip centre first. Never performScrollToNode
+        // here (#1632): it repeats ScrollBy with no time limit until the node is whole,
+        // but the viewer answers every finished strip scroll by selecting the centre item
+        // and re-centring on it. A step shorter than half an item is undone, so the loop
+        // never ends: shards hung 70 min drawing ~15 fps. ScrollToIndex is one request.
+        // A strip scroll may already make the item current, which the outcome accepts.
+        if (!wholeInStrip(tag)) {
+            compose.onNodeWithTag("atlas-filmstrip")
+                .performScrollToIndex(tag.removePrefix("atlas-thumbnail-").toInt())
+            compose.awaitScreenStill("strip item $tag in view")
+            if (outcome()) return
+        }
         compose.onNodeWithTag(tag).assertFullyVisible()
         compose.onNodeWithTag(tag).performTouchInput { click(center) }
         compose.awaitThat("$tag to become the current item", 10_000L, outcome)
+    }
+
+    /** Whether the strip item [tag] lies whole inside the filmstrip's visible width. */
+    private fun wholeInStrip(tag: String): Boolean {
+        val strip = compose.onNodeWithTag("atlas-filmstrip").fetchSemanticsNode()
+        val item = compose.onNodeWithTag(tag).fetchSemanticsNode()
+        val left = item.positionOnScreen.x
+        return left >= strip.positionOnScreen.x - 1f &&
+            left + item.size.width <= strip.positionOnScreen.x + strip.size.width + 1f
     }
 
     /** The strip item whose label says it is a video (labels read "Video N of M: name"). */
@@ -224,7 +251,8 @@ private class V01Viewer(
 
     fun assertOneCurrentMarker() {
         compose.waitForNode(hasTestTag("atlas-filmstrip-ring"), useUnmergedTree = true)
-        assertEquals("one current-item sphere", 1,
+        // #961 (Lukas 2026-12-10): the outline alone marks the current item; no sphere above it.
+        assertEquals("no current-item sphere", 0,
             compose.onAllNodesWithTag("atlas-filmstrip-sphere", useUnmergedTree = true).fetchSemanticsNodes().size)
         assertEquals("one current-item ring", 1,
             compose.onAllNodesWithTag("atlas-filmstrip-ring", useUnmergedTree = true).fetchSemanticsNodes().size)
@@ -267,7 +295,7 @@ private class V01Viewer(
 }
 
 /** Synthetic MediaStore rows, newest first: four PNG photos, then a short clip. */
-private class V01Fixtures : TestRule {
+internal class V01Fixtures : TestRule {
     lateinit var photos: List<Uri>
     lateinit var video: Uri
     val count get() = photos.size + 1
