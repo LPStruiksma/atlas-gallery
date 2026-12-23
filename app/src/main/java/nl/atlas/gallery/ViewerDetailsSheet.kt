@@ -381,6 +381,8 @@ internal fun ViewerDetailsSurface(
                 WindowInsetsSides.Bottom +
                     if (beside) WindowInsetsSides.Right else WindowInsetsSides.Horizontal)
             Column(modifier
+                // The navigation band under the rows is the sheet's too: a touch there never reaches the photo.
+                .pointerInput(Unit) {}
                 // Past the bottom edge as well: the sheet's top follows a page swipe.
                 .drawBehind { drawRoundRect(ground, size = Size(size.width, size.height * 2f),
                     cornerRadius = CornerRadius(AtlasTokens.Radii.Slab.toPx())) }
