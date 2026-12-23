@@ -45,6 +45,8 @@ on:
       - 'scripts/ci_emulator_carry_plan.sh'
       - 'scripts/test_ci_emulator_carry_plan.py'
       - 'scripts/test_ci_emulator_carry_forward.py'
+      - 'scripts/ci_emulator_main_merge.py'
+      - 'scripts/test_ci_emulator_main_merge.py'
       - '.github/workflows/review-emulator-trigger.yml'
   pull_request:
     # Emulator scope (Lukas 2026-11-29, public repo so Actions are free): a non-draft PR whose
@@ -74,6 +76,8 @@ on:
       - 'scripts/ci_emulator_carry_plan.sh'
       - 'scripts/test_ci_emulator_carry_plan.py'
       - 'scripts/test_ci_emulator_carry_forward.py'
+      - 'scripts/ci_emulator_main_merge.py'
+      - 'scripts/test_ci_emulator_main_merge.py'
       - '.github/workflows/review-emulator-trigger.yml'
 permissions:
   contents: read
@@ -86,8 +90,14 @@ jobs:
     if: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: read
+      issues: read
+      pull-requests: read
     outputs:
       ui: ${{ steps.scope.outputs.ui }}
+      main_merge: ${{ steps.main_merge.outputs.main_merge }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -117,6 +127,29 @@ jobs:
             exit 0
           fi
           python3 scripts/ci_emulator_scope.py --rev "${MERGE_SHA}" < "$paths_file" >> "$GITHUB_OUTPUT"
+      - name: Skip the suite for a clean merge of main into a tested, reviewed head
+        # U6c (#2271): the merge rule reuses the emulator result of the head below such a merge
+        # (AutoDev MJ-CARRY). Only the suite shards and their aggregate are skipped; the merge
+        # check proves the same facts again. Any doubt runs the suite; the PR label
+        # emulator:full-suite turns this off.
+        id: main_merge
+        if: ${{ github.event_name == 'pull_request' && steps.scope.outputs.ui == 'true' && !contains(github.event.pull_request.labels.*.name, 'emulator:full-suite') }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -uo pipefail
+          if [[ "$(git cat-file -p "$HEAD_SHA" | grep -c '^parent ')" != 2 ]]; then
+            echo 'Not a merge commit; the suite runs.'
+            exit 0
+          fi
+          if ! git fetch --quiet --no-tags --unshallow origin "$HEAD_SHA" '+refs/heads/main:refs/remotes/origin/main'; then
+            echo '::notice::Cannot fetch the history; the emulator suite runs.'
+            exit 0
+          fi
+          python3 scripts/ci_emulator_main_merge.py --repo "$GITHUB_REPOSITORY" --pr "$PR" --head "$HEAD_SHA" --main origin/main >> "$GITHUB_OUTPUT"
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -132,6 +165,7 @@ jobs:
           python3 -m unittest discover -s scripts -p 'test_ci_suite_partition.py' -v
           python3 -m unittest discover -s scripts -p 'test_ci_emulator_carry_forward.py' -v
           python3 -m unittest discover -s scripts -p 'test_ci_emulator_carry_plan.py' -v
+          python3 -m unittest discover -s scripts -p 'test_ci_emulator_main_merge.py' -v
           python3 -m unittest discover -s scripts -p 'test_ci_android_ui_evidence.py' -v
       - name: Verify preview signing trust boundary before Gradle
         run: python3 -m unittest discover -s .github/tests -p 'test_preview_signing_boundary.py'
@@ -331,9 +365,10 @@ jobs:
     # Job names stay static: a run cancelled before it starts must not leave checks under an
     # unevaluated expression name, which would block the merge join for that head.
     # Four independent suite shards; upgrade and build run in parallel. A carry run (U6, #991)
-    # has one shard that reruns only what the carry plan names.
+    # has one shard that reruns only what the carry plan names. A clean merge of main into a
+    # tested, reviewed head (U6c, #2271) skips them: the merge check reuses that head's result.
     needs: [emulator-scope, emulator-carry]
-    if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.emulator-scope.result == 'success' && needs.emulator-scope.outputs.ui != 'false')) }}
+    if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.emulator-scope.result == 'success' && needs.emulator-scope.outputs.ui != 'false' && needs.emulator-scope.outputs.main_merge != 'true')) }}
     name: emulator-ui shard ${{ matrix.shard }}
     runs-on: ubuntu-24.04
     # #2005: balanced shards run ~38 min and slow hosted emulators add 15-20%;
@@ -467,8 +502,9 @@ jobs:
   emulator-ui:
     # One check for joins and reviews: green only when every shard is green and
     # the shards together saved the whole UI-evidence set. Skipped with the
-    # shards (pushes, docs-only and JVM-only PRs); never runs when cancelled.
-    if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && (needs.emulator-scope.result != 'success' || needs.emulator-scope.outputs.ui != 'false'))) }}
+    # shards (pushes, docs-only and JVM-only PRs, a clean merge of main into a tested,
+    # reviewed head); never runs when cancelled.
+    if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && (needs.emulator-scope.result != 'success' || (needs.emulator-scope.outputs.ui != 'false' && needs.emulator-scope.outputs.main_merge != 'true')))) }}
     needs: [build, emulator-upgrade, emulator-ui-shard, emulator-scope, emulator-carry]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
