@@ -23,8 +23,12 @@ internal class InventedVisualIndex(
         it[0] = likeness
         it[axis] = sqrt(1f - likeness * likeness)
     }
-    private val rows = (listOf(1L to at(1f, 1)) + similar.mapIndexed { index, id -> id to at(0.92f - index * 0.03f, index + 2) })
-        .sortedBy { media(it.first).key }
+    /** Of a few the next one is clearly less alike; of very many just a little. */
+    private val step = minOf(0.03f, 0.15f / similar.size.coerceAtLeast(1))
+    private val rows = (listOf(1L to at(1f, 1)) + similar.mapIndexed { index, id -> id to at(0.92f - index * step, 2 + index % 14) })
+        .map { (id, vector) -> media(id) to vector }.sortedBy { it.first.key }
+    private val vectors = rows.associate { (media, vector) -> media.key to vector }
+    private val uris = photos.associate { media(it.id).key to it.uri }
 
     override fun liveScope() = faces.liveEpoch()
     override fun scopeCurrent(scope: String) = faces.scopeCurrent(scope)
@@ -33,13 +37,13 @@ internal class InventedVisualIndex(
     override fun media(scope: String, record: MediaRecord) = media(record.id)
     override fun mediaKey(record: MediaRecord) = media(record.id).key
     override fun authorizedUri(scope: String, media: VisualMedia) =
-        photos.single { it.id == media.key.takeLast(16).toLong(16) }.uri
+        uris.getValue(media.key)
     override fun embed(reference: FindSimilarReference) = lookup(media(reference.record.id))
     override fun referencePose(reference: FindSimilarReference): FloatArray? = null
     override fun candidatePose(media: VisualMedia, uri: String): FloatArray? = null
     override fun page(after: VisualVectorCursor?, limit: Int) = rows
-        .filter { after == null || media(it.first).key > after.mediaKey }.take(limit)
-        .map { (id, vector) -> VisualIndexedVector(media(id), modelVersion, vector,
-            VisualVectorCursor("e1", modelVersion, media(id).key, null)) }
-    override fun lookup(media: VisualMedia) = rows.firstOrNull { media(it.first) == media }?.second
+        .filter { after == null || it.first.key > after.mediaKey }.take(limit)
+        .map { (media, vector) -> VisualIndexedVector(media, modelVersion, vector,
+            VisualVectorCursor("e1", modelVersion, media.key, null)) }
+    override fun lookup(media: VisualMedia) = vectors[media.key]
 }

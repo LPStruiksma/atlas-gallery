@@ -1,7 +1,9 @@
 package nl.atlas.gallery
 
+import android.app.Activity
 import android.content.ContentUris
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -102,6 +104,22 @@ class ResultPagesSelectionJvmTest {
         app.tap("atlas-selection-all")
         app.awaitSelection("${hills.size} selected")
         assertEquals(hills.toSet(), app.sharedFromPill().mapTo(HashSet(), ContentUris::parseId))
+    }
+
+    /** #1196: Android moves two of the six and no more: the other four are still chosen, to try again. */
+    @Test fun whatABatchCouldNotChangeStaysSelectedInTheResults() {
+        searchByFace()
+        app.hold(app.node("${FACE}0"))
+        app.tap("atlas-selection-all")
+        app.awaitSelection("${ADA.size} selected")
+        app.tap("atlas-selection-trash")
+        app.waitFor("Android's question") { library.requests.isNotEmpty() }
+        library.trash(ADA[1], ADA[4])
+        app.answerDialog(Activity.RESULT_OK)
+        app.awaitSelection("${ADA.size - 2} selected")
+        app.waitFor("the results without the two") { app.tiles(FACE).size == ADA.size - 2 }
+        assertEquals("all that is left", app.tiles(FACE).keys, app.chosen(FACE))
+        assertTrue("and Atlas says so", app.exists(hasText("4 couldn't be moved", substring = true)))
     }
 
     // Find similar

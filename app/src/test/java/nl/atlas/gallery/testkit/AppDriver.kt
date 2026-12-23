@@ -31,6 +31,7 @@ import nl.atlas.gallery.MainActivity
 import org.junit.Assert.assertTrue
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowActivity
 import org.robolectric.shadows.ShadowLog
 
 /**
@@ -144,6 +145,7 @@ internal class AppDriver(private val compose: AndroidComposeTestRule<ActivitySce
 
     /** Android makes the page anew, as for a rotation; [change] is what the phone looks like after it. */
     fun recreate(change: () -> Unit = {}) {
+        carried = dialog()
         change()
         compose.activityRule.scenario.recreate()
         compose.waitForIdle()
@@ -187,18 +189,18 @@ internal class AppDriver(private val compose: AndroidComposeTestRule<ActivitySce
             else send.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
     }
 
-    private var answered: Any? = null
+    private var answered: ShadowActivity.IntentSenderRequest? = null
+    /** Opened before the phone was turned: Android answers the new activity. */
+    private var carried: ShadowActivity.IntentSenderRequest? = null
+    private fun dialog() = (shadowOf(compose.activity).lastIntentSenderRequest ?: carried)?.takeIf { it !== answered }
 
     /** Android's own dialog closes with [result], once the app has opened one that is not answered yet. */
     fun answerDialog(result: Int) {
-        waitFor("a dialog of Android") {
-            shadowOf(compose.activity).lastIntentSenderRequest.let { it != null && it !== answered }
-        }
+        waitFor("a dialog of Android") { dialog() != null }
         compose.runOnUiThread {
-            val activity = shadowOf(compose.activity)
-            val asked = checkNotNull(activity.lastIntentSenderRequest)
+            val asked = checkNotNull(dialog())
             answered = asked
-            activity.callOnActivityResult(asked.requestCode, result, null)
+            shadowOf(compose.activity).callOnActivityResult(asked.requestCode, result, null)
         }
         compose.waitForIdle()
     }
