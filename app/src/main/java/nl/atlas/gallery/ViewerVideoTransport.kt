@@ -28,6 +28,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -38,6 +39,7 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,10 +54,33 @@ import nl.atlas.gallery.featuredesign.AtlasTokens
 
 private val TRANSPORT_ROW = 48.dp
 /** Between the time labels the bar keeps at least this; else the labels go above it. */
-internal val VIEWER_SEEK_BESIDE_MIN = 200.dp
+internal val VIEWER_SEEK_BESIDE_MIN = 180.dp
 private val SEEK_INSET = 8.dp
 /** Keeps the thumb off the time beside it at 0 and 100 %. */
 private val LABEL_GAP = 4.dp
+private val STRIP_GAP = 12.dp
+
+/**
+ * The [transport], with the frame [strip] 12 dp above it where both fit in [room]; without
+ * that room the seek bar scrubs alone, so nothing stands over the middle of the picture.
+ */
+@Composable
+internal fun ViewerTransportColumn(
+    width: Dp, room: Dp, strip: (@Composable () -> Unit)?, stripHeight: Dp, transport: @Composable () -> Unit
+) {
+    SubcomposeLayout { _ ->
+        val fixed = Constraints.fixedWidth(width.roundToPx())
+        val controls = subcompose("transport", transport).first().measure(fixed)
+        val frames = strip?.takeIf { (stripHeight + STRIP_GAP + controls.height.toDp()) <= room }
+            ?.let { subcompose("strip", it).first().measure(fixed) }
+        val top = if (frames == null) 0 else frames.height + STRIP_GAP.roundToPx()
+        layout(controls.width, top + controls.height) {
+            // The run of frames is wider than its place; it ends where the transport does.
+            frames?.placeWithLayer(0, 0) { clip = true }
+            controls.place(0, top)
+        }
+    }
+}
 
 @Composable
 internal fun ViewerVideoTransport(bridge: ViewerVideoScrubBridge, enabled: Boolean, modifier: Modifier = Modifier) {

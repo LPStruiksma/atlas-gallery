@@ -355,7 +355,7 @@ fun AtlasDarkRoute(
  * DETAILS-TAPS (#1653): an album page opened from inside [AtlasDarkRoute] (the
  * viewer's Details) follows the phone's light/dark setting again, as every other
  * album page does. [darkBars] keeps the bars dark while a viewer is shown above
- * it. Leaving it restores the surrounding route's bar icons.
+ * it. Leaving it gives the bars back as they were ([AtlasBarIconsWhile]).
  */
 @Composable
 fun AtlasPhoneThemeLayer(
@@ -363,12 +363,7 @@ fun AtlasPhoneThemeLayer(
     darkBars: Boolean = phoneDark,
     content: @Composable () -> Unit
 ) {
-    val outerDark = LocalAtlasDark.current
-    val view = LocalView.current
-    DisposableEffect(view, darkBars, outerDark) {
-        setSystemBarIcons(view, darkBars)
-        onDispose { setSystemBarIcons(view, outerDark) }
-    }
+    AtlasBarIconsWhile(darkBars)
     AtlasGalleryTheme(dark = phoneDark) {
         Surface(
             Modifier.fillMaxSize(),
@@ -381,16 +376,28 @@ fun AtlasPhoneThemeLayer(
 
 /**
  * EDIT-4 (#634): a full-screen layer with its own theme over a route (Atlas Editor over the
- * dark viewer). Bar icons follow [dark] while it is shown and return to the surrounding
- * theme's when it leaves.
+ * dark viewer). Bar icons follow [dark] while it is shown. Leaving gives the bars back as they
+ * were, not the surrounding theme's: the viewer's light sheet (#142) has its own.
  */
+@Suppress("DEPRECATION") // Bar colours only matter below Android 15 (edge-to-edge).
 @Composable
 fun AtlasBarIconsWhile(dark: Boolean) {
-    val outerDark = LocalAtlasDark.current
     val view = LocalView.current
-    DisposableEffect(view, dark, outerDark) {
+    // The phone's setting is a key too: when it changes, the route below sets the bars again first.
+    DisposableEffect(view, dark, LocalAtlasPhoneDark.current) {
+        val window = view.context.findActivity()?.window?.takeUnless { view.isInEditMode }
+        val bars = window?.let { WindowCompat.getInsetsController(it, view) }
+        val statusColor = window?.statusBarColor
+        val navigationColor = window?.navigationBarColor
+        val lightStatus = bars?.isAppearanceLightStatusBars
+        val lightNavigation = bars?.isAppearanceLightNavigationBars
         setSystemBarIcons(view, dark)
-        onDispose { setSystemBarIcons(view, outerDark) }
+        onDispose {
+            statusColor?.let { window.statusBarColor = it }
+            navigationColor?.let { window.navigationBarColor = it }
+            lightStatus?.let { bars.isAppearanceLightStatusBars = it }
+            lightNavigation?.let { bars.isAppearanceLightNavigationBars = it }
+        }
     }
 }
 

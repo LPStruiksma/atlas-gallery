@@ -368,6 +368,8 @@ internal fun ViewerDetailsSurface(
     sameTime: (@Composable () -> Unit)? = null,
     /** Null (a surface that cannot be hidden) draws no grab bar. */
     onHide: (() -> Unit)? = null,
+    /** The drag of the grab bar; the rows only scroll. */
+    handleModifier: Modifier = Modifier,
     /** Landscape: the sheet stands at the right edge, so its left side has no window inset. */
     beside: Boolean = false
 ) {
@@ -383,7 +385,7 @@ internal fun ViewerDetailsSurface(
                 .drawBehind { drawRoundRect(ground, size = Size(size.width, size.height * 2f),
                     cornerRadius = CornerRadius(AtlasTokens.Radii.Slab.toPx())) }
                 .windowInsetsPadding(edges)) {
-                if (onHide != null) ViewerSheetHandle(onHide)
+                if (onHide != null) ViewerSheetHandle(onHide, handleModifier)
                 // One photo's facts, people and scroll position never show under the next.
                 key(media.uri) {
                     val scroll = rememberScrollState()

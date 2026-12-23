@@ -344,14 +344,15 @@ internal fun ViewerVideoFrameStrip(
         if (duration <= 0L || runWidthPx <= 0f) return@LaunchedEffect
         offset.snapTo(VideoScrubMath.offsetForTime(latestBridge.livePositionMs(), runWidthPx, duration))
         while (true) {
-            if (!dragging && !latestBridge.scrubbing) {
-                val pos = latestBridge.livePositionMs()
+            // A scrub on the landscape seek bar moves the strip too (#142).
+            if (!dragging) {
+                val pos = if (latestBridge.scrubbing) latestBridge.positionMs else latestBridge.livePositionMs()
                 latestBridge.positionMs = pos
                 val shown = VideoScrubMath.stripLeadTime(pos, duration, latestBridge.playing,
                     VIDEO_STRIP_PLAY_LEAD_MS)
                 offset.snapTo(VideoScrubMath.offsetForTime(shown, runWidthPx, duration))
             }
-            delay(if (latestBridge.playing) 32L else 180L)
+            delay(if (latestBridge.playing || latestBridge.scrubbing) 32L else 180L)
         }
     }
 
