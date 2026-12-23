@@ -145,8 +145,11 @@ class FaceSearchSessionTest {
         assertFalse("nothing open", state.holds(emptyList()))
     }
 
-    /** The host asks while composing. Comparing every pair took about a second for 5,000 results. */
-    @Test fun recognisingFiveThousandSortedResultsFitsInAFrame() {
+    /**
+     * The host asks while composing. Comparing every pair took 635 ms and more for 5,000 results, this
+     * takes about 1 ms; the bound sits between the two, so a busy machine does not fail it.
+     */
+    @Test fun recognisingFiveThousandSortedResultsLooksEachUpOnce() {
         val hits = (1..5_000).map { FaceSearchHit(record(it), FaceMatchTier.SAME_PERSON, 0.9f, listOf(box(1))) }
         val state = FaceSearchState.Results("epoch-1", hits, null, null, truncated = false)
         val sorted = state.records.reversed()
@@ -156,7 +159,7 @@ class FaceSearchSessionTest {
             (System.nanoTime() - start) / 1_000_000.0
         }
         println("SORT177 holds(5000) best of 5: %.2f ms".format(best))
-        assertTrue("$best ms for 5,000 results", best < 50.0)
+        assertTrue("$best ms for 5,000 results", best < 300.0)
     }
 
     /** HIDE-1 (#585): MainActivity resolves hits through the filtered catalogue. */
@@ -237,6 +240,18 @@ class FaceSearchSessionTest {
         val session = session(port)
         port.onCorpus = { session.clear() }
         assertEquals(FaceSearchState.Idle, session.searchNow())
+    }
+
+    /** ROT-1b (#1944): the next Activity draws the same results at the same place, in a new grid state. */
+    @Test fun aNewActivityGetsTheSameResultsAndScrollPlaceWithoutTheOldGrid() {
+        val session = session(FakePort(corpus(listOf(Row(1, 1, at(query, 0.9f))))))
+        val results = session.searchNow() as FaceSearchState.Results
+        val old = session.resultsGrid
+        session.rehostResultsGrid()
+        assertTrue(session.state.value === results)
+        assertTrue("the old Activity's layout is let go", session.resultsGrid !== old)
+        assertEquals(old.firstVisibleItemIndex, session.resultsGrid.firstVisibleItemIndex)
+        assertEquals(old.firstVisibleItemScrollOffset, session.resultsGrid.firstVisibleItemScrollOffset)
     }
 
     @Test fun mediaLimitTruncatesTheGrid() {

@@ -2,6 +2,7 @@ package nl.atlas.gallery
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
@@ -52,6 +53,7 @@ import nl.atlas.gallery.featurevisual.store.VisualMedia
 import nl.atlas.gallery.featurevisual.store.VisualVectorCursor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -228,6 +230,44 @@ class ResultsSortJvmTest {
         compose.waitUntil(10_000L) { faceTiles().firstOrNull() == largest } // a new order starts at the top
     }
 
+    /**
+     * What a rotation does since #1944: the session outlives the Activity, and the new Activity gets
+     * a new grid state at the old place before its first frame ([GalleryViewModel.adoptNavHost]).
+     */
+    @Test fun aRotationKeepsTheFaceOrderOfTheKeptSearchAndOnlyOfThat() {
+        val session = faceSession(count = 40)
+        session.find()
+        var activities = 0
+        screen.show {
+            remember { if (activities++ > 0) session.rehostResultsGrid() }
+            FaceSearchRoute(session.port(), 0L, session, FaceSearchStep.Results, emptyList(), onStep = {},
+                onOpen = { items, record -> opened += items to record }, onOpenAlbum = { _, _ -> },
+                onOpenPeople = {}, onClose = {})
+        }
+        compose.waitUntil(10_000L) { faceTiles().isNotEmpty() }
+        screen.pick("date_created")
+        compose.waitUntil(10_000L) { faceTiles().take(3) == listOf(1, 2, 3) }
+        compose.onNodeWithTag("atlas-face-results-grid").performScrollToIndex(22)
+        compose.waitUntil(10_000L) { 1 !in faceTiles() }
+        val place = faceTiles()
+
+        val before = session.resultsGrid
+        screen.rotate()
+        assertEquals("a second Activity", 2, activities)
+        assertNotSame(before, session.resultsGrid)
+        screen.await(place, ::faceTiles)
+        screen.assertLine("Date taken, newest first")
+        compose.onNodeWithTag("atlas-face-result-${place[4] - 1}").performClick()
+        compose.waitUntil(10_000L) { opened.isNotEmpty() }
+        assertEquals("the viewer pages in that order", (1..40).toList(), openedIds())
+
+        // The next search opens on Relevance, also when the phone turns before anyone looks at it.
+        session.find()
+        screen.rotate()
+        compose.waitUntil(10_000L) { faceTiles().take(9) == ranked(1..40).take(9) }
+        screen.assertLine("Relevance")
+    }
+
     /** The route only asks its port for the live epoch here. */
     private fun FaceSearchSession.port(): FaceSearchPort = object : FaceSearchPort {
         override fun liveEpoch() = "epoch-1"
@@ -341,6 +381,30 @@ class ResultsSortJvmTest {
         compose.waitUntil(10_000L) { !screen.has("atlas-visual-hit-5-video") }
         assertEquals(ranked(1..14)[0], openTile(0))
         assertEquals(ranked(1..14), openedIds())
+    }
+
+    @Test fun aRotationKeepsTheSimilarOrderOfTheKeptSearchAndOnlyOfThat() {
+        showSimilar(1..38)
+        compose.waitUntil(10_000L) { screen.has("atlas-visual-hit-0") }
+        screen.pick("date_created")
+        compose.waitUntil(10_000L) { screen.has("atlas-visual-hit-5-video") }
+        compose.onNodeWithTag("atlas-visual-search-grid").performScrollToIndex(21)
+        fun onScreen() = screen.tagged("atlas-visual-hit-")
+        val place = onScreen()
+        assertTrue("scrolled away from the top: $place", place.first() > 0)
+
+        screen.rotate()
+        screen.await(place, ::onScreen)
+        screen.assertLine("Date taken, newest first")
+        assertEquals(place.first() + 1, openTile(place.first()))
+        assertEquals((1..38).toList(), openedIds())
+        assertSame("a video still starts at its moment", results().records, opened.last().first)
+
+        findSimilar(reference = 39)
+        screen.rotate()
+        compose.waitUntil(10_000L) { screen.has("atlas-visual-hit-0") }
+        screen.assertLine("Relevance")
+        assertEquals(ranked(1..38)[0], openTile(0))
     }
 
     @Test fun aNewReferenceOpensOnRelevanceAgain() {
