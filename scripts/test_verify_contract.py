@@ -24,11 +24,11 @@ FIXTURES = {
         testTag("atlas-main-pager")
         atlas-photo-counter
         val zoomAllowsPaging by remember { derivedStateOf { currentZoom.floatValue <= 1.01f } }
-        userScrollEnabled = zoomAllowsPaging && !stripState.isScrollInProgress &&
-            !detailsShown,
+        userScrollEnabled = zoomAllowsPaging && !stripState.isScrollInProgress,
         .windowInsetsPadding(WindowInsets.safeDrawing.only(
             WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-        WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+        val sheetInsets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
+        bottom = sheetInsets.getBottom(density).toFloat(),
     ''',
     'app/src/main/java/nl/atlas/gallery/MainActivity.kt': '''
         photosGridState
@@ -110,8 +110,7 @@ class StaticReleaseFloorRegression(unittest.TestCase):
         original = FIXTURES[path]
         for old, new in (('<= 1.01f', '<= 2f'),
                          ('zoomAllowsPaging &&', 'true &&'),
-                         ('!stripState.isScrollInProgress &&', 'true &&'),
-                         ('!detailsShown', 'true')):
+                         ('!stripState.isScrollInProgress,', 'true,')):
             with self.subTest(old=old):
                 changed = original.replace(old, new)
                 self.assertNotEqual(changed, original)
@@ -122,11 +121,15 @@ class StaticReleaseFloorRegression(unittest.TestCase):
     def test_viewer_without_system_bar_insets_fails(self):
         path = 'app/src/main/java/nl/atlas/gallery/GalleryViewer.kt'
         original = FIXTURES[path]
-        changed = original.replace('WindowInsets.safeDrawing.only(', 'Modifier.padding(')
-        self.assertNotEqual(changed, original)
-        code, report = self.run_fixture({path: changed})
-        self.assertNotEqual(code, 0)
-        self.assertIn('FAIL  viewer chrome clears system bars', report)
+        for old, new in (('WindowInsets.safeDrawing.only(', 'Modifier.padding('),
+                         ('systemBarsIgnoringVisibility', 'statusBars'),
+                         ('sheetInsets.getBottom(density).toFloat()', '0f')):
+            with self.subTest(old=old):
+                changed = original.replace(old, new)
+                self.assertNotEqual(changed, original)
+                code, report = self.run_fixture({path: changed})
+                self.assertNotEqual(code, 0)
+                self.assertIn('FAIL  viewer chrome clears system bars', report)
 
     def test_shell_without_explicit_content_colour_fails(self):
         path = 'app/src/main/java/nl/atlas/gallery/MainActivity.kt'

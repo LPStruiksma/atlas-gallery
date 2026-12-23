@@ -16,6 +16,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -108,6 +109,11 @@ internal suspend fun awaitMeasuredViewerReturn(
 
 internal val LocalMeasuredViewerReturn = compositionLocalOf<MeasuredViewerReturn?> { null }
 internal val LocalSharedPhotoViewerAlpha = compositionLocalOf { 1f }
+/**
+ * DESIGN-8 (#142): the viewer writes where its photo rests (viewer px) while its
+ * sheet is open; null means fitted in the whole viewer.
+ */
+internal val LocalSharedPhotoRestFrame = compositionLocalOf<MutableState<Rect?>?> { null }
 
 internal fun sharedPhotoViewerImageAlpha(frame: SharedPhotoCropFrame?): Float =
     if (frame == null) 1f else 0f
@@ -228,6 +234,7 @@ internal fun SharedPhotoMotionLayer(
     val progress = remember(origin) { Animatable(if (animated) 0f else 1f) }
     val currentOnExit = androidx.compose.runtime.rememberUpdatedState(onExitFinished)
     var windowRect by remember { mutableStateOf(Rect.Zero) }
+    val restFrame = remember { mutableStateOf<Rect?>(null) }
 
     LaunchedEffect(origin, exiting, animated) {
         if (exiting) {
@@ -249,10 +256,8 @@ internal fun SharedPhotoMotionLayer(
         windowRect.height > 0f && (progress.value < 1f || exiting)
     ) {
         val oriented = viewerOrientedSize(movingOrigin.media, IntSize.Zero)
-        val fitted = if (exiting && gestureFrame != null) Rect(
-            windowRect.left + gestureFrame.left, windowRect.top + gestureFrame.top,
-            windowRect.left + gestureFrame.right, windowRect.top + gestureFrame.bottom)
-        else sharedPhotoFittedFrame(windowRect, oriented.width, oriented.height)
+        val fitted = (gestureFrame?.takeIf { exiting } ?: restFrame.value)?.translate(windowRect.topLeft)
+            ?: sharedPhotoFittedFrame(windowRect, oriented.width, oriented.height)
         fitted?.let {
             sharedPhotoReturnCrop(it, movingOrigin.bounds, progress.value)
         }
@@ -269,7 +274,8 @@ internal fun SharedPhotoMotionLayer(
         Box(Modifier.fillMaxSize().graphicsLayer {
             alpha = if (animated || exiting) progress.value else 1f
         }) {
-            CompositionLocalProvider(LocalSharedPhotoViewerAlpha provides sharedPhotoViewerImageAlpha(cropFrame)) { content() }
+            CompositionLocalProvider(LocalSharedPhotoViewerAlpha provides sharedPhotoViewerImageAlpha(cropFrame),
+                LocalSharedPhotoRestFrame provides restFrame) { content() }
         }
 
         if (cropFrame != null && movingOrigin != null) {
