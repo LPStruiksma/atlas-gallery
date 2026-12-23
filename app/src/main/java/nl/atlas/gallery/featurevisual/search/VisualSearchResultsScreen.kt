@@ -28,6 +28,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -206,6 +207,7 @@ private fun Results(
         Message("atlas-visual-search-empty", "No similar photos found.")
         return
     }
+    val slots = remember(hits, recordOf) { hits.map { recordOf(it.media) } }
     // With large text the tiles grow too, so "Very similar" stays on one line and
     // leaves the photo visible (three columns become two at 200%).
     val tileMin = 104.dp * LocalDensity.current.fontScale.coerceIn(1f, MAX_TILE_TEXT_SCALE)
@@ -213,9 +215,8 @@ private fun Results(
         columns = GridCells.Adaptive(tileMin),
         state = gridState,
         modifier = Modifier.fillMaxSize()
-            .gridSelection(gridState, selection?.uris, selection?.let { it::select }) { slot ->
-                hits.getOrNull(slot)?.let { recordOf(it.media)?.uri }
-            }.testTag("atlas-visual-search-grid"),
+            .gridSelection(gridState, selection?.uris, selection?.let { it::select }, slots)
+            .testTag("atlas-visual-search-grid"),
         contentPadding = PaddingValues(bottom = selectionPillRoom(selection)),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)

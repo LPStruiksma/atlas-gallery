@@ -230,11 +230,11 @@ internal fun SearchInsideResults(
             val asked = question != null
             val posed = pose != null && shown.ranked
             val slots = remember(sections, asked, posed, notes.size) {
-                buildList<String?> {
+                buildList<MediaRecord?> {
                     repeat(listOf(asked, posed).count { it } + notes.size) { add(null) }
                     for (section in sections) {
                         if (section.heading != null) add(null)
-                        section.tiles.mapTo(this) { it.record.uri }
+                        section.tiles.mapTo(this) { it.record }
                     }
                 }
             }
@@ -242,7 +242,7 @@ internal fun SearchInsideResults(
                 columns = GridCells.Adaptive(104.dp),
                 state = grid,
                 modifier = Modifier.fillMaxSize()
-                    .gridSelection(grid, selection?.uris, selection?.let { it::select }) { slots.getOrNull(it) }
+                    .gridSelection(grid, selection?.uris, selection?.let { it::select }, slots)
                     .testTag("atlas-search-inside-grid"),
                 contentPadding = PaddingValues(start = AtlasSpace.Gutter, end = AtlasSpace.Gutter,
                     top = top + 4.dp, bottom = 16.dp + selectionPillRoom(selection)),

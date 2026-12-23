@@ -5,6 +5,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -14,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
@@ -21,6 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featureorganization.DragSelectRange
 import nl.atlas.gallery.featureorganization.dragAutoScrollStep
 
@@ -87,27 +90,104 @@ private fun LazyGridState.hitSlot(x: Float, y: Float): Int? {
 }
 
 /**
- * Samsung long-press drag selection (parity research `GRID:S1`, `S2`) for a lazy grid.
- * See [dragSelectGesture]; this binds it to the grid's own measured cells.
+ * What the shown grid tells a long press: which photo lies where, and what to do
+ * with it. Built again with every composition of the grid and handed over with
+ * [DragSelectHold.Bind]. [hitSlot] must read live layout geometry on every call.
  */
-internal fun Modifier.gridDragSelect(
-    enabled: Boolean,
+internal class DragSelectGrid(
+    /** Another value means the slots hold other photos; a running drag stops extending there. */
+    val layout: Any,
+    val items: List<MediaRecord>,
+    val hitSlot: (x: Float, y: Float) -> Int?,
+    /** Index in [items] of the photo at a slot; null for a heading or a gap. */
+    val mediaAt: (slotIndex: Int) -> Int?,
+    val visibleTop: () -> Float,
+    val scrollBy: suspend (Float) -> Float,
+    /** Returns false to refuse the selection. */
+    val onStart: (mediaIndex: Int) -> Boolean,
+    val onExtend: (mediaIndex: Int) -> Unit,
+    val onEnd: () -> Unit
+) {
+    fun mediaUnder(x: Float, y: Float): Int? = hitSlot(x, y)?.let(mediaAt)?.takeIf { it in items.indices }
+}
+
+/** [DragSelectGrid] for a lazy grid, read from its own measured cells (parity `GRID:S1`, `S2`). */
+internal fun gridDragSelect(
+    layout: Any,
+    items: List<MediaRecord>,
     gridState: LazyGridState,
-    frameScope: CoroutineScope,
-    isMediaSlot: (Int) -> Boolean,
-    onStart: (slotIndex: Int) -> Boolean,
-    onExtend: (slotIndex: Int) -> Unit,
+    mediaAt: (slotIndex: Int) -> Int?,
+    onStart: (mediaIndex: Int) -> Boolean,
+    onExtend: (mediaIndex: Int) -> Unit,
     onEnd: () -> Unit
-): Modifier = dragSelectGesture(enabled, gridState, frameScope,
-    hitSlot = { x, y -> gridState.hitSlot(x, y) },
+) = DragSelectGrid(layout, items, hitSlot = { x, y -> gridState.hitSlot(x, y) }, mediaAt = mediaAt,
     visibleTop = { gridState.layoutInfo.beforeContentPadding.toFloat() },
-    scrollBy = { gridState.scrollBy(it) },
-    isMediaSlot = isMediaSlot, onStart = onStart, onExtend = onExtend, onEnd = onEnd)
+    scrollBy = { gridState.scrollBy(it) }, onStart = onStart, onExtend = onExtend, onEnd = onEnd)
+
+/** A finger that went down on the grid itself, in the grid's own coordinates. */
+internal class DragSelectPress(val pointer: PointerId, val at: Offset, val gridHeight: Float, val photo: String?)
 
 /**
- * Long-press and drag selection of a photo grid that has no day headers of its own: the plain grid
- * and, since SELECT-2 (#1187), the results of a face or similar search. [keyAt] gives the photo in a
- * slot, or null for a heading or button between the photos, which a drag passes over. A null
+ * #2250: every grid is built again when the library publishes a new list, and a
+ * node that goes away takes its running gesture with it. So, as for the pinch
+ * (#1681), the long press is timed by [dragSelectHold] on a node that stays, and
+ * the grid of the moment only says what lies under the finger.
+ */
+internal class DragSelectHold {
+    /** The library's photos now; newer than [grid]'s while a new list is being arranged. */
+    var items: List<MediaRecord> = emptyList()
+        private set
+    /** The grid on screen, or the last one while the next is being arranged. */
+    var grid: DragSelectGrid? = null
+        private set
+    var press: DragSelectPress? = null
+
+    @Composable fun Follow(items: List<MediaRecord>, enabled: Boolean) {
+        SideEffect {
+            this.items = items
+            if (!enabled) grid = null
+        }
+    }
+
+    @Composable fun Bind(grid: DragSelectGrid?) {
+        SideEffect { this.grid = grid }
+    }
+
+    /** Where the pressed photo is in [grid] now, or null when it left the library. */
+    fun pressedMedia(grid: DragSelectGrid, press: DragSelectPress): Int? {
+        val photo = press.photo ?: return null
+        if (grid.items !== items && items.none { it.uri == photo }) return null
+        val under = grid.mediaUnder(press.at.x, press.at.y)
+        if (under != null && grid.items[under].uri == photo) return under
+        return grid.items.indexOfFirst { it.uri == photo }.takeIf { it >= 0 }
+    }
+}
+
+/** The [DragSelectHold] of one photo page; [enabled] is false where nothing can be selected. */
+@Composable
+internal fun rememberDragSelectHold(items: List<MediaRecord>, enabled: Boolean): DragSelectHold {
+    val hold = remember { DragSelectHold() }
+    hold.Follow(items, enabled)
+    return hold
+}
+
+/**
+ * On the lazy layout: notes a finger that goes down on the grid itself, so a
+ * press on something lying over it (header, date slider) never selects a photo.
+ */
+internal fun Modifier.dragSelectPress(hold: DragSelectHold): Modifier = pointerInput(hold) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val grid = hold.grid
+        hold.press = DragSelectPress(down.id, down.position, size.height.toFloat(),
+            grid?.mediaUnder(down.position.x, down.position.y)?.let { grid.items[it].uri })
+    }
+}
+
+/**
+ * Long-press and drag selection for the results of a face or similar search (SELECT-2 #1187, #181),
+ * whose grid stays while its photos change: it times its own press. [slots] holds the photo in each
+ * slot, and null for a heading or button between the photos, which a drag passes over. A null
  * [onSelectionChange] turns selecting off.
  */
 @Composable
@@ -115,30 +195,37 @@ internal fun Modifier.gridSelection(
     gridState: LazyGridState,
     selected: Set<String>?,
     onSelectionChange: ((Set<String>) -> Unit)?,
-    keyAt: (slotIndex: Int) -> String?
+    slots: List<MediaRecord?>
 ): Modifier {
     val haptics = LocalHapticFeedback.current
     val frameScope = rememberCoroutineScope()
     val selectedNow by rememberUpdatedState(selected)
     val change by rememberUpdatedState(onSelectionChange)
-    val key by rememberUpdatedState(keyAt)
     val drag = remember { arrayOfNulls<DragSelectRange>(1) }
-    return gridDragSelect(
-        enabled = onSelectionChange != null,
+    val items = remember(slots) { slots.filterNotNull() }
+    val places = remember(slots) {
+        var next = 0
+        IntArray(slots.size) { if (slots[it] == null) -1 else next++ }
+    }
+    val hold = rememberDragSelectHold(items, enabled = onSelectionChange != null)
+    hold.Bind(if (onSelectionChange == null) null else gridDragSelect(
+        layout = items,
+        items = items,
         gridState = gridState,
-        frameScope = frameScope,
-        isMediaSlot = { key(it) != null },
-        onStart = start@{ slot ->
+        mediaAt = { slot -> places.getOrNull(slot)?.takeIf { it >= 0 } },
+        onStart = start@{ media ->
             val sink = change ?: return@start false
-            val range = DragSelectRange.start(slot, selectedNow.orEmpty()) { key(it) } ?: return@start false
+            val range = DragSelectRange.start(media, selectedNow.orEmpty()) { items.getOrNull(it)?.uri }
+                ?: return@start false
             drag[0] = range
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             sink(range.selection)
             true
         },
-        onExtend = { slot -> drag[0]?.let { change?.invoke(it.extendTo(slot)) } },
+        onExtend = { media -> drag[0]?.let { change?.invoke(it.extendTo(media)) } },
         onEnd = { drag[0] = null }
-    )
+    ))
+    return dragSelectHold(hold, frameScope).dragSelectPress(hold)
 }
 
 /**
@@ -162,32 +249,21 @@ internal class DragRangeActivation(private val touchSlop: Float) {
 }
 
 /**
- * Samsung long-press drag selection over any lazy layout.
+ * Samsung long-press drag selection over any lazy layout. Put it on a node that
+ * stays when the photos change, around a layout with [dragSelectPress].
  *
- * A finger held still for the long-press timeout over a media slot starts
- * selection there ([onStart] returns false to refuse). After deliberate motion
- * crosses touch slop, every move reports the media slot under the finger to
- * [onExtend]; gaps and headers
- * keep the last slot. Within 28 dp of the visible top ([visibleTop], below a
- * pinned bar over the top content padding) or the bottom edge the layout
- * scrolls itself, faster the deeper the finger is in the zone, and the range
- * is re-read after every step. A second finger ends the drag. Once selection
- * has started every event is consumed in the Initial pass, so the layout
- * neither scrolls under the finger nor delivers a tap to the tile on release.
- * [hitSlot] must read live layout geometry on every call.
+ * A finger held still on a photo for the long-press timeout starts selection
+ * with that photo, also when a new list has arrived meanwhile and moved it.
+ * After deliberate motion crosses touch slop, every move reports the photo under
+ * the finger to [DragSelectGrid.onExtend]; gaps and headers keep the last one.
+ * Within 28 dp of the visible top ([DragSelectGrid.visibleTop], below a pinned
+ * bar over the top content padding) or the bottom edge the layout scrolls
+ * itself, faster the deeper the finger is in the zone, and the range is re-read
+ * after every step. A second finger ends the drag. Once selection has started
+ * every event is consumed in the Initial pass, so the layout neither scrolls
+ * under the finger nor delivers a tap to the tile on release.
  */
-internal fun Modifier.dragSelectGesture(
-    enabled: Boolean,
-    key: Any?,
-    frameScope: CoroutineScope,
-    hitSlot: (x: Float, y: Float) -> Int?,
-    visibleTop: () -> Float,
-    scrollBy: suspend (Float) -> Float,
-    isMediaSlot: (Int) -> Boolean,
-    onStart: (slotIndex: Int) -> Boolean,
-    onExtend: (slotIndex: Int) -> Unit,
-    onEnd: () -> Unit
-): Modifier = if (!enabled) this else pointerInput(key) {
+internal fun Modifier.dragSelectHold(hold: DragSelectHold, frameScope: CoroutineScope): Modifier = pointerInput(hold) {
     val edge = 28.dp.toPx()
     val maxStep = 10.dp.toPx()
     awaitEachGesture {
@@ -206,21 +282,28 @@ internal fun Modifier.dragSelectGesture(
         }
         // Non-null means the loop ended before the timeout: tap, scroll or pinch.
         if (ended != null) return@awaitEachGesture
-        val startSlot = hitSlot(down.position.x, down.position.y)
-            ?.takeIf(isMediaSlot) ?: return@awaitEachGesture
-        if (!onStart(startSlot)) return@awaitEachGesture
-        var finger: Offset = down.position
+        val press = hold.press?.takeIf { it.pointer == down.id } ?: return@awaitEachGesture
+        val started = hold.grid ?: return@awaitEachGesture
+        val first = hold.pressedMedia(started, press) ?: return@awaitEachGesture
+        if (!started.onStart(first)) return@awaitEachGesture
+        // This node and the grid may start at another corner.
+        val toGrid = press.at - down.position
+        var finger: Offset = press.at
         val activation = DragRangeActivation(slop)
-        var lastSlot = startSlot
+        var last = first
+        /** The grid the drag began on, or null once a new list replaced it. */
+        fun grid() = hold.grid?.takeIf { it.layout === started.layout }
         fun extend() {
-            val slot = hitSlot(finger.x, finger.y)
-            if (slot != null && slot != lastSlot && isMediaSlot(slot)) {
-                lastSlot = slot
-                onExtend(slot)
+            val media = grid()?.mediaUnder(finger.x, finger.y)
+            if (media != null && media != last) {
+                last = media
+                grid()?.onExtend?.invoke(media)
             }
         }
+        fun scrollStep(): Float = grid()?.let {
+            dragAutoScrollStep(finger.y, press.gridHeight, edge, maxStep, top = it.visibleTop())
+        } ?: 0f
         var scrollJob: Job? = null
-        val height = size.height.toFloat()
         try {
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -228,21 +311,18 @@ internal fun Modifier.dragSelectGesture(
                 if (event.changes.count { it.pressed } > 1) break
                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                 if (!change.pressed) break
-                finger = change.position
+                finger = change.position + toGrid
                 // Layout-only displacement and tiny held-finger jitter must not
                 // change the initial range or start edge auto-scroll.
                 if (!activation.onMovement(change.position - change.previousPosition)) continue
                 extend()
-                val step = dragAutoScrollStep(finger.y, height, edge, maxStep,
-                    top = visibleTop())
-                if (step != 0f && scrollJob?.isActive != true) {
+                if (scrollStep() != 0f && scrollJob?.isActive != true) {
                     scrollJob = frameScope.launch {
                         while (isActive) {
                             withFrameNanos { }
-                            val now = dragAutoScrollStep(finger.y, height, edge, maxStep,
-                                top = visibleTop())
+                            val now = scrollStep()
                             if (now == 0f) break
-                            val moved = scrollBy(now)
+                            val moved = grid()?.scrollBy?.invoke(now) ?: break
                             extend()
                             if (moved == 0f) break
                         }
@@ -251,7 +331,7 @@ internal fun Modifier.dragSelectGesture(
             }
         } finally {
             scrollJob?.cancel()
-            onEnd()
+            (hold.grid ?: started).onEnd()
         }
     }
 }

@@ -86,6 +86,7 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.selected
+import nl.atlas.gallery.featureorganization.DragSelectRange
 import nl.atlas.gallery.featureorganization.SelectionCheckCircle
 
 private const val DENSITY_PREFS = "atlas_featuregrid_density"
@@ -222,6 +223,7 @@ fun AtlasFeatureGrid(
     val selectionCurrent by rememberUpdatedState(selectedMediaUris)
     val selectionChangeCurrent by rememberUpdatedState(onSelectionChange)
     val toggleCurrent by rememberUpdatedState(onMediaToggle)
+    val dragHolder = remember { arrayOfNulls<DragSelectRange>(1) }
 
     // VIEW-R2 (#2241): the grid leaves the screen while a photo is open (and on a
     // republish, which mounts it anew); keep the photos, not an item number.
@@ -335,6 +337,7 @@ fun AtlasFeatureGrid(
     }
 
     val pinch = rememberGalleryPinchLadder()
+    val dragSelect = rememberDragSelectHold(items, enabled = onSelectionChange != null)
     Column(modifier) {
         if (showViewAs) GridViewAsControl(density, onChoose = ::chooseAtCentre)
         if (items.isEmpty()) {
@@ -539,7 +542,8 @@ fun AtlasFeatureGrid(
             CompositionLocalProvider(LocalGridTileFallbackPixels provides tileFallback) {
             // #1681: the pinch detector lives on this box, outside the keyed grid,
             // so a republish (new sourceEpoch) never drops a pinch in flight.
-            Box(Modifier.fillMaxSize().clipToBounds().galleryPinchLadder(pinch)) {
+            Box(Modifier.fillMaxSize().clipToBounds().galleryPinchLadder(pinch)
+                .dragSelectHold(dragSelect, frameScope)) {
             // Position-only lazy keys may be saved by Compose. Remount the grid
             // on any new source/grant or density, never by a private URI.
             // #1681: the detector sits above the keyed grid; it calls these.
@@ -581,6 +585,30 @@ fun AtlasFeatureGrid(
                     if (cross != null) settleCross(it.ordinal) else chooseDensity(it, focus)
                 }
             })
+            // Samsung long-press drag selection, as on the timeline and original rows.
+            // Every slot of the plain grid is a media item at the same index.
+            // #2250: timed above the keyed grid too, so a new list never drops it.
+            dragSelect.Bind(if (onSelectionChange == null) null else gridDragSelect(
+                layout = items,
+                items = items,
+                gridState = state,
+                mediaAt = { it },
+                onStart = start@{ mediaIndex ->
+                    val sink = selectionChangeCurrent ?: return@start false
+                    val range = DragSelectRange.start(mediaIndex,
+                        selectionCurrent.orEmpty()) { items.getOrNull(it)?.uri }
+                        ?: return@start false
+                    dragHolder[0] = range
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    sink(range.selection)
+                    true
+                },
+                onExtend = { mediaIndex ->
+                    val range = dragHolder[0]
+                    if (range != null) selectionChangeCurrent?.invoke(range.extendTo(mediaIndex))
+                },
+                onEnd = { dragHolder[0] = null }
+            ))
             key(sourceEpoch, density, actualColumns, viewKey) {
             LazyVerticalGrid(
             columns = GridCells.Fixed(actualColumns),
@@ -590,9 +618,7 @@ fun AtlasFeatureGrid(
             horizontalArrangement = Arrangement.spacedBy(AtlasTokens.Spacing.GridGap),
             verticalArrangement = Arrangement.spacedBy(AtlasTokens.Spacing.GridGap),
             modifier = Modifier.zIndex(if (liveOnTop) 1f else 0f).fillMaxSize()
-            // Samsung long-press drag selection, as on the timeline and original rows.
-            // Every slot of the plain grid is a media item at the same index.
-            .gridSelection(state, selectedMediaUris, onSelectionChange) { items.getOrNull(it)?.uri }
+            .dragSelectPress(dragSelect)
             .semantics {
                 val actions = buildList {
                     if (originalCurrent != null) add(

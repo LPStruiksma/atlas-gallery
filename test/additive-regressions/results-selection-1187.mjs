@@ -28,7 +28,9 @@ test('the result pages use the shared bar and the shared long press and drag', (
     assert.match(page, /SelectionBarInPlace\(selection\)|ResultsSelectionTopBar\(/, name);
     assert.doesNotMatch(page, /DragSelectRange|SamsungSelectionTopBar\(/, name);
   }
-  assert.match(grid, /\.gridSelection\(state, selectedMediaUris, onSelectionChange\)/);
+  // The Search tab's own grid and the results time the press in the same way (#2250).
+  assert.match(grid, /dragSelect\.Bind\(if \(onSelectionChange == null\) null else gridDragSelect\(/);
+  assert.match(drag, /hold\.Bind\(if \(onSelectionChange == null\) null else gridDragSelect\(/);
   assert.match(drag, /internal fun Modifier\.gridSelection\(/);
   assert.match(shared, /SamsungSelectionTopBar\(/);
 });

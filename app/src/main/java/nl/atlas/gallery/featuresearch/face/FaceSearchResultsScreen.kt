@@ -504,22 +504,21 @@ private fun ResultsGrid(
     val person = state.person
     val name = state.personName
     // The photo in each slot of the grid below; null for a button, heading or line between them.
-    val keys = remember(person, name, shown) {
-        buildList<String?> {
+    val slots = remember(person, name, shown) {
+        buildList<MediaRecord?> {
             if (person != null && name != null) add(null)
             if (sure.isEmpty() && possible.isEmpty()) add(null)
             if (sure.isNotEmpty()) add(null)
-            sure.mapTo(this) { it.record.uri }
+            sure.mapTo(this) { it.record }
             if (possible.isNotEmpty()) add(null)
-            possible.mapTo(this) { it.record.uri }
+            possible.mapTo(this) { it.record }
         }
     }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(104.dp),
         state = gridState,
-        modifier = modifier.gridSelection(gridState, selection?.uris, selection?.let { it::select }) {
-            keys.getOrNull(it)
-        }.testTag("atlas-face-results-grid"),
+        modifier = modifier.gridSelection(gridState, selection?.uris, selection?.let { it::select }, slots)
+            .testTag("atlas-face-results-grid"),
         contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp,
             bottom = 8.dp + selectionPillRoom(selection)),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
