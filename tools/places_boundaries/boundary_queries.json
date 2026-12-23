@@ -1,0 +1,23 @@
+{
+  "base": "../places_geonames/places_queries_nl_be.json",
+  "note": "Administrative expectations, independent of locality translations. Natural Earth uses Belgian provinces at level one. Level two is absent here. The global run adds two US county checks.",
+  "admin1": {
+    "town-utrecht": "Utrecht",
+    "town-groningen": "Groningen",
+    "town-maastricht": "Limburg",
+    "town-small-vlieland": "Friesland",
+    "town-vaals-nl": "Limburg",
+    "coast-den-helder": "Noord-Holland",
+    "border-kanne-be": "Limburg",
+    "border-baarle-hertog-exclave": "Antwerp",
+    "be-brussels": "Brussels",
+    "be-antwerp": "Antwerp",
+    "be-bruges": "West Flanders",
+    "be-liege": "Liege",
+    "label-en-nl-den-haag": "Zuid-Holland"
+  },
+  "extra": [
+    {"id":"us-seattle","kind":"admin2","lat":47.61,"lon":-122.33,"expected":"USA/Washington/King"},
+    {"id":"us-portland","kind":"admin2","lat":45.52,"lon":-122.67,"expected":"USA/Oregon/Multnomah"}
+  ]
+}

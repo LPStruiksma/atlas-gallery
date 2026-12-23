@@ -29,6 +29,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import nl.atlas.gallery.testkit.assertFullyVisible
+import nl.atlas.gallery.testkit.awaitInputBuffer
 import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
@@ -439,21 +440,13 @@ class StoryTapNavigationTest {
             encoder.start()
             encoderStarted = true
             for (frame in 0 until frames) {
-                var input = encoder.dequeueInputBuffer(100_000L)
-                while (input < 0) {
-                    drain(false)
-                    input = encoder.dequeueInputBuffer(100_000L)
-                }
+                val input = encoder.awaitInputBuffer("frame $frame") { drain(false) }
                 requireNotNull(encoder.getInputImage(input)).use { fillYuv(it, frame < frames / 2) }
                 encoder.queueInputBuffer(input, 0, SIDE * SIDE * 3 / 2,
                     frame.toLong() * 1_000_000L / fps, 0)
                 drain(false)
             }
-            var input = encoder.dequeueInputBuffer(100_000L)
-            while (input < 0) {
-                drain(false)
-                input = encoder.dequeueInputBuffer(100_000L)
-            }
+            val input = encoder.awaitInputBuffer("end of stream") { drain(false) }
             encoder.queueInputBuffer(input, 0, 0, frames.toLong() * 1_000_000L / fps,
                 MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             drain(true)

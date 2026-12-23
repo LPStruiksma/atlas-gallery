@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import nl.atlas.gallery.testkit.awaitInputBuffer
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
@@ -73,8 +74,10 @@ class SpeedTestSmoothnessJourneyTest {
 
     private val video = SyntheticVideo()
 
+    // The clip is made before the photos, so it is the oldest item. As the newest it was the first tile
+    // whenever the filmstrip scrub ended on it, and a video opens without the details one journey needs.
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(freshPicturesPrefs)
-        .around(fixtures).around(video).around(compose)
+        .around(video).around(fixtures).around(compose)
 
     @Test fun speedTestReportsFiveSmoothnessRows() = withAnimatorScale("1") {
         compose.runOnIdle { SpeedTestSession.resetForTest() }
@@ -214,11 +217,7 @@ class SpeedTestSmoothnessJourneyTest {
                 encoder.start()
                 encoderStarted = true
                 for (frame in 0..frames) {
-                    var input = encoder.dequeueInputBuffer(100_000L)
-                    while (input < 0) {
-                        drain(false)
-                        input = encoder.dequeueInputBuffer(100_000L)
-                    }
+                    val input = encoder.awaitInputBuffer("frame $frame") { drain(false) }
                     if (frame == frames) {
                         encoder.queueInputBuffer(input, 0, 0, frame.toLong() * 1_000_000L / fps,
                             MediaCodec.BUFFER_FLAG_END_OF_STREAM)

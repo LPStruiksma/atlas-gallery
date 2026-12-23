@@ -13,8 +13,11 @@ test('U6 #991 / U6b #2166: every emulator run plans a carry itself, one-shard ma
   const shardIf = wf.match(/emulator-ui-shard:\n(?:.*\n)*?\s+if: (.*)\n/)[1];
   // U6c (#2271): the shards alone are also skipped for a clean merge of main into a tested, reviewed head.
   const mainMerge = " && needs.emulator-scope.outputs.main_merge != 'true'";
+  // #2278: they also wait for the test apps, which are compiled once.
+  const apps = " && needs.emulator-build.result == 'success'";
   assert.ok(shardIf.includes(mainMerge));
-  assert.equal(carryIf, shardIf.replace(mainMerge, ''));
+  assert.ok(shardIf.includes(apps));
+  assert.equal(carryIf, shardIf.replace(mainMerge, '').replace(apps, ''));
   assert.match(wf, /emulator-carry:\n(?:.*\n)*?\s+run: bash scripts\/ci_emulator_carry_plan\.sh\n/);
   assert.match(wf, /PRIOR_RUN: \$\{\{ needs\.emulator-carry\.outputs\.prior_run \}\}/);
   assert.match(wf, /FULL_SUITE: \$\{\{ contains\(github\.event\.pull_request\.labels\.\*\.name, 'emulator:full-suite'\) \}\}/);
