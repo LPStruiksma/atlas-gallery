@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import nl.atlas.gallery.featurealbums.AlbumRoute
 import nl.atlas.gallery.featuredesign.AtlasTabPillHeight
 import nl.atlas.gallery.featureorganization.GalleryBatchSelection
 import nl.atlas.gallery.featureorganization.SamsungSelectionTopBar
@@ -75,6 +76,22 @@ internal object ResultsPlace {
      * list can never be restored onto an album, Pictures or another result list.
      */
     fun scopePath(place: String): String = "atlas-results:$place"
+}
+
+/**
+ * Where a selection is made: Pictures (all null), an album, an open person page (SELECT-P1 #1747)
+ * or a result list. The app compares the selection's home with the place on screen, so a
+ * selection never acts on photos of another page.
+ */
+internal data class SelectionHome(
+    val album: AlbumRoute? = null, val personOpening: Long? = null, val results: String? = null
+) {
+    /** Outside Pictures and albums the page itself says that it selects. */
+    val hosted: Boolean get() = personOpening != null || results != null
+
+    /** The rotation snapshot's scope: the album's folder, or the page that takes its place. */
+    val scopePath: String? get() = results?.let(ResultsPlace::scopePath)
+        ?: personOpening?.let(::personSelectionScopePath) ?: album?.relativePath
 }
 
 /**

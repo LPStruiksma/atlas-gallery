@@ -2,9 +2,12 @@ package nl.atlas.gallery.testkit
 
 import android.Manifest
 import android.app.Application
+import android.app.PendingIntent
+import android.content.ClipData
 import android.content.ContentProvider
 import android.content.ContentUris
 import android.content.ContentValues
+import android.content.Intent
 import android.content.pm.ProviderInfo
 import android.database.Cursor
 import android.database.MatrixCursor
@@ -20,6 +23,7 @@ import android.provider.MediaStore
 import android.provider.Settings
 import java.io.File
 import java.time.Duration
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import org.junit.rules.ExternalResource
@@ -31,6 +35,9 @@ import org.robolectric.shadows.StorageVolumeBuilder
 
 /** One synthetic picture of a [FakeMediaLibrary]. */
 data class FakePicture(val name: String, val folder: String, val takenAtMillis: Long, val color: Int = 0xFF2F7F86.toInt())
+
+/** What the app asked Android to do in Android's own dialog: MediaStore's method and exactly which photos. */
+data class FakeChangeRequest(val method: String, val ids: List<Long>)
 
 /**
  * The real MainActivity in a JVM test: a MediaStore with synthetic pictures and full photo
@@ -51,6 +58,12 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
             ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, library.rows.size.toLong()), null)
     }
 
+    /**
+     * The trash and favourite dialogs the app opened, oldest first. Nobody presses their buttons:
+     * the photos only change when the test does so itself.
+     */
+    val requests: List<FakeChangeRequest> get() = library.requests
+
     /** The rows, their ids 1, 2, 3… and the provider generation each was added at. */
     private class Library(pictures: List<FakePicture>) {
         /** Another library is another MediaStore: the app may not know its rows from the last test. */
@@ -59,6 +72,7 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
             private set
         @Volatile var rows: List<Pair<FakePicture, Long>> = pictures.map { it to 1L }
             private set
+        val requests = CopyOnWriteArrayList<FakeChangeRequest>()
 
         fun add(picture: FakePicture) {
             rows = rows + (picture to generation + 1)
@@ -115,6 +129,15 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
         override fun call(method: String, arg: String?, extras: Bundle?): Bundle? = when (method) {
             "get_version" -> Bundle().apply { putString(Intent_EXTRA_TEXT, library.version) }
             "get_generation" -> Bundle().apply { putLong(Intent_EXTRA_INDEX, library.generation) }
+            "create_trash_request", "create_favorite_request" -> {
+                val photos = checkNotNull(extras?.getParcelable("clip_data", ClipData::class.java)) { "$method without photos" }
+                library.requests += FakeChangeRequest(method,
+                    List(photos.itemCount) { ContentUris.parseId(photos.getItemAt(it).uri) })
+                Bundle().apply {
+                    putParcelable("result", PendingIntent.getActivity(app, library.requests.size,
+                        Intent("nl.atlas.test.DIALOG"), PendingIntent.FLAG_IMMUTABLE))
+                }
+            }
             else -> null
         }
 
