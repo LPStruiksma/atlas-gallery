@@ -23,10 +23,21 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
 import java.util.Random
 import kotlin.math.abs
+import kotlin.math.sqrt
+import nl.atlas.gallery.featureface.durableFaceKeyOrNull
+import nl.atlas.gallery.featureface.toFaceVisibleMedia
+import nl.atlas.gallery.featuresearch.scene.SceneSearchPort
+import nl.atlas.gallery.featuresearch.scene.sceneSearchPortForTest
 import nl.atlas.gallery.featuretrash.TrashLoad
+import nl.atlas.gallery.featurevisual.nls.OfflineSceneTextEncoder
+import nl.atlas.gallery.featurevisual.nls.SceneTextEncoder
+import nl.atlas.gallery.featurevisual.onnx.SiglipModel
+import nl.atlas.gallery.featurevisual.search.VisualVectorSource
+import nl.atlas.gallery.featurevisual.store.VisualIndexedVector
+import nl.atlas.gallery.featurevisual.store.VisualMedia
+import nl.atlas.gallery.featurevisual.store.VisualVectorCursor
 import nl.atlas.gallery.testkit.KeyboardAfter
 import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
@@ -145,15 +156,27 @@ class AcceptanceM2JourneyTest : AcceptanceJourney(traces = true) {
                 home()
                 openSyntheticPerson(album().withPerson)
                 compose.waitForNode(hasTestTag("atlas-person-album-count"))
-                searchHere()
-                compose.typeText(fieldHere, "a photo by the sea", KeyboardAfter.Hidden)
-                compose.onNode(fieldHere).performImeAction()
-                fun shows(state: String) = compose.exists(hasTestTag("atlas-scene-$state"), useUnmergedTree = true)
-                compose.awaitThat("scene search on the person's page to answer", WAIT_MS) { SCENE_STATES.any(::shows) }
-                check(shows("results-line")) {
-                    "Scene search answered without results: ${compose.screenDump("scene results")}"
+                awaitLibraryStill()
+                val (ofPerson, others) = library().filter { !it.isVideo }.partition { it.id in personIds }
+                // Oldest first, an order that this page does not have by itself.
+                val fitting = ofPerson.sortedBy { it.takenAtMillis }.take(3)
+                // Everybody else's photos fit the words better, so only the person can keep them out.
+                val fits = others.associateWith { .95f } + fitting.mapIndexed { i, photo -> photo to .9f - i * .1f }
+                sceneSearchPortForTest = { app -> MadeUpScenes(app, fits) }
+                try {
+                    searchHere()
+                    compose.typeText(fieldHere, "sunset over water", KeyboardAfter.Hidden)
+                    compose.onNode(fieldHere).performImeAction()
+                    fun shows(state: String) = compose.exists(hasTestTag("atlas-scene-$state"), useUnmergedTree = true)
+                    compose.awaitThat("scene search on the person's page to answer", WAIT_MS) { SCENE_STATES.any(::shows) }
+                    check(shows("results-line")) {
+                        "Scene search answered without results: ${compose.screenDump("scene results")}"
+                    }
+                    val best = fitting.map { it.id }
+                    awaitTiles("only this person's photos that fit, best first: $best") { it == best }
+                } finally {
+                    sceneSearchPortForTest = null
                 }
-                awaitTiles("photos of this person only: $personIds") { it.isNotEmpty() && personIds.containsAll(it) }
             }
             step(8, "See the same favourites in the album and in Search") {
                 home()
@@ -366,15 +389,6 @@ class AcceptanceM2JourneyTest : AcceptanceJourney(traces = true) {
         }
     }
 
-    /**
-     * A photo of [taken] in [folder], known to Atlas. The date is in the file name as well, because
-     * Android's media scanner can drop the one MediaStore was given.
-     */
-    private fun addPhoto(folder: String, taken: LocalDateTime): Uri = insertPhoto(folder,
-        name = "IMG_${taken.format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))}.jpeg",
-        taken = taken.atZone(zone).toInstant().toEpochMilli())
-        .also { awaitPublished(it); awaitLibraryStill() }
-
     /** Three photos of three years; the invented person is on the two oldest. */
     private class Album(val ofTheDay: Long, val withPerson: Set<Long>, val namesWithPerson: Set<String>)
 
@@ -397,6 +411,37 @@ class AcceptanceM2JourneyTest : AcceptanceJourney(traces = true) {
             return ByteArrayOutputStream().also { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }.toByteArray()
         } finally {
             bitmap.recycle()
+        }
+    }
+
+    /**
+     * Scene search without its downloaded language file, text model and visual index: every photo in
+     * [fits] fits any words, as well as its number says (at most 1). The search itself, the access to
+     * the photos and the person's page stay the app's own.
+     */
+    private class MadeUpScenes(private val app: SceneSearchPort, fits: Map<MediaRecord, Float>) : SceneSearchPort by app {
+        private val version = OfflineSceneTextEncoder.IMAGE_MODEL_VERSION
+        private val rows = fits.map { (photo, fit) ->
+            val key = checkNotNull(photo.toFaceVisibleMedia(editorRevision = 0L).durableFaceKeyOrNull()) {
+                "No index key for ${photo.uri}"
+            }
+            VisualIndexedVector(VisualMedia(key.canonicalMediaKey, key.sourceRevision), version, vector(fit),
+                VisualVectorCursor("journey", version, key.canonicalMediaKey, null))
+        }.sortedBy { it.media.key }
+
+        override val encoder = SceneTextEncoder { _, _ -> vector(1f) }
+        override fun tokenizerReady() = true
+        override fun source(scope: String): VisualVectorSource? = if (!app.scopeCurrent(scope)) null
+            else object : VisualVectorSource {
+                override val modelVersion = version
+                override fun page(after: VisualVectorCursor?, limit: Int) =
+                    rows.filter { after == null || it.media.key > after.mediaKey }.take(limit)
+                override fun lookup(media: VisualMedia) = rows.firstOrNull { it.media == media }?.vector
+            }
+
+        private fun vector(fit: Float) = FloatArray(SiglipModel.DIMENSION).also {
+            it[0] = fit
+            it[1] = sqrt(1f - fit * fit)
         }
     }
 

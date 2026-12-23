@@ -55,7 +55,9 @@ import org.junit.runners.model.Statement
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /**
  * What the acceptance journeys share (docs/acceptance/daily-journey.md): the invented
@@ -78,7 +80,7 @@ abstract class AcceptanceJourney(private val traces: Boolean = false) {
         // The story photos carry their date in a camera-style name too: the emulator's
         // media scanner can drop DATE_TAKEN on a PNG without EXIF (as StoriesJourneyTest).
         nameOf = { step, _ ->
-            if (step <= 4) "IMG_${onThisDay(step).format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE)}_10000$step.png"
+            if (step <= 4) "IMG_${onThisDay(step).format(DateTimeFormatter.BASIC_ISO_DATE)}_10000$step.png"
             else "JOURNEYPIC_$step.png"
         },
         takenOf = { step, now ->
@@ -371,6 +373,15 @@ abstract class AcceptanceJourney(private val traces: Boolean = false) {
         bytes: ByteArray = if (format == "heic") gpsHeic() else gpsJpeg()
     ): Uri = insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
         "Pictures/$folder/", name, "image/$format", taken, bytes)
+
+    /**
+     * A photo of [taken] in [folder], known to Atlas. The date is in the file name as well, because
+     * Android's media scanner can drop the one MediaStore was given.
+     */
+    protected fun addPhoto(folder: String, taken: LocalDateTime, bytes: ByteArray = gpsJpeg()): Uri =
+        insertPhoto(folder, name = "IMG_${taken.format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))}.jpeg",
+            taken = taken.atZone(zone).toInstant().toEpochMilli(), bytes = bytes)
+            .also { awaitPublished(it); awaitLibraryStill() }
 
     protected fun insertVideo(folder: String, name: String, bytes: ByteArray): Uri =
         insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),

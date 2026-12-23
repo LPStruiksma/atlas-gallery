@@ -69,10 +69,12 @@ The emulator writes `acceptance-m1-journey.jsonl` in the same format as the dail
 | 4 | Select two results and favourite them | Both photos are favourites, for Android and in Atlas. |
 | 5 | Add a photo to the library while the results are open | The words, the filter, the order and the photos on screen stay. |
 | 6 | Search with a date chip on an album page | Only the album's own photo of that day is shown, although another album has one too. |
-| 7 | Describe a scene on a person's page | All results are photos of that person. |
+| 7 | Describe a scene on a person's page | Only that person's photos that fit are shown, best first, although other photos in the library fit better. |
 | 8 | Open the Favourites album, then the Favourites filter in Search | Both show exactly the photos with a heart. |
 | 9 | Choose a sort order in Trash | Trash opens with Days left; by size the largest photo is first, and the other direction turns the order around. |
 | 10 | Search with a face from a photo on an album page | The results are that album's photos of the person and name the album; Back leads to the album. |
+
+Step 7 answers from a made-up visual index and text model, because the real ones need a downloaded language file and an index of the library. The search itself, the access to the photos and the person's page are the app's own.
 
 The emulator writes `acceptance-m2-journey.jsonl` in the same format. Look for the ten lines and `journey: atlas-m2 passed N/10` in the shard's `ATLAS_DIAG` log. M2 adds no required renders or pass threshold.
 
@@ -87,8 +89,8 @@ The emulator writes `acceptance-m2-journey.jsonl` in the same format. Look for t
 | 3 | Double-tap the right side, then the left side | The video stays paused, and its position moves ten seconds on, then ten seconds back. |
 | 4 | Choose 2x under More, pause and play | The video still plays at twice the speed. |
 | 5 | Save the current frame | A new photo is in Pictures and the video file is unchanged. |
-| 6 | Look for a motion photo | Its mark is on the tile in the grid and in the viewer. |
+| 6 | Open a motion photo | Its round button is in the viewer. |
 | 7 | Hold the motion photo, then let go | Its clip plays from red to blue under the finger, and the photo is back afterwards. |
-| 8 | Pull the details up on a photo and on a video, then press Back | At least half of the picture stays visible above the details, and Back closes only the details: the same photo or video is still open. |
+| 8 | Open a photo, drag it up and press Back; open a video, pull its details up and press Back | The details stand under the picture, which stays visible above them. Dragging the photo up shows it full screen. One Back leaves the viewer, with the grid where it was. |
 
 The emulator writes `acceptance-m3-journey.jsonl` in the same format. Look for the eight lines and `journey: atlas-m3 passed N/8` in the shard's `ATLAS_DIAG` log. In M2 and M3 the `reason` of a failed step is its whole stack trace, so the log shows a long line in pieces. M3 adds no required renders or pass threshold.

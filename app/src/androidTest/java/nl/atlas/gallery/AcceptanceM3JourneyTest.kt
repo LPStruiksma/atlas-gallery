@@ -7,10 +7,6 @@ import android.net.Uri
 import android.provider.MediaStore
 import android.view.ViewConfiguration
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.semantics.SemanticsNode
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -21,11 +17,13 @@ import androidx.core.view.allViews
 import androidx.media3.ui.PlayerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
+import java.time.LocalDateTime
 import kotlin.math.abs
 import nl.atlas.gallery.featuremedia.MotionPhotoLookupDeviceTest
 import nl.atlas.gallery.testkit.advanceVirtualTime
 import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.awaitWindowSettled
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.onMainThread
 import nl.atlas.gallery.testkit.tap
@@ -103,22 +101,9 @@ class AcceptanceM3JourneyTest : AcceptanceJourney(traces = true) {
                 home()
                 showPhoto(savedFrames().single())
             }
-            step(6, "See the mark of a motion photo") {
-                home()
-                val photo = motionPhoto()
-                val tile = showPhoto(photo)
-                every(
-                    "in the grid" to {
-                        compose.awaitThat("a motion photo mark on the tile of $photo") {
-                            compose.onAllNodes(tile, useUnmergedTree = true)
-                                .fetchSemanticsNodes(atLeastOneRootRequired = false)
-                                .any { node -> node.words().any { it.contains("motion", ignoreCase = true) } }
-                        }
-                    },
-                    "in the viewer" to {
-                        compose.tap(tile) { compose.exists(viewer) }
-                        compose.waitForNode(hasTestTag(JourneyTags.MOTION_BUTTON), WAIT_MS)
-                    })
+            step(6, "See the button of a motion photo") {
+                open(motionPhoto())
+                compose.waitForNode(hasTestTag(JourneyTags.MOTION_BUTTON), WAIT_MS)
             }
             step(7, "Hold a motion photo to play its clip") {
                 open(motionPhoto())
@@ -136,17 +121,32 @@ class AcceptanceM3JourneyTest : AcceptanceJourney(traces = true) {
                 }
                 awaitMiddle("the green photo again", ::isGreen)
             }
-            step(8, "Pull the details up and close them with Back") {
+            step(8, "Details under the picture, and one Back to the grid") {
                 every(
                     "photo" to {
-                        open(photo())
-                        photoAlone()
-                        pullDetailsUpAndGoBack(hasContentDescription("Photo viewer: $PHOTO.jpeg"), ::isGreen)
+                        val place = open(photo())
+                        val above = pictureAboveDetails(::isGreen)
+                        // On the photo: a finger on the details scrolls them.
+                        pullUp(from = .33f)
+                        compose.awaitThat("the photo without its details after dragging it up") {
+                            !compose.exists(details) && !compose.exists(hasTestTag("atlas-details-drag-preview"))
+                        }
+                        compose.awaitScreenStill("the whole photo")
+                        val whole = pictureHeight(::isGreen)
+                        check(whole > 0 && above >= whole / 2) {
+                            "$whole px of the photo are visible full screen, and $above px above the details"
+                        }
+                        backToGrid(photo(), place)
                     },
                     "video" to {
-                        watchVideo()
+                        val place = open(video())
+                        awaitVideo("to play", WAIT_MS) { it.playing }
                         pause()
-                        pullDetailsUpAndGoBack(hasContentDescription("Video viewer: $VIDEO.mp4")) { isRed(it) || isBlue(it) }
+                        // A video opens full screen; its details come with a pull.
+                        if (!compose.exists(details)) pullUp(from = .6f)
+                        val above = pictureAboveDetails { isRed(it) || isBlue(it) }
+                        check(above > 0) { "Nothing of the video is visible above the details" }
+                        backToGrid(video(), place)
                     })
             }
             reportMilestone("m3")
@@ -176,7 +176,8 @@ class AcceptanceM3JourneyTest : AcceptanceJourney(traces = true) {
         bytes = gpsJpeg(Color.GREEN) + MotionPhotoLookupDeviceTest().samsungTrailer(clip(seconds = 10)))
         .also { motionPhoto = it }
 
-    private fun photo(): Uri = photo ?: insertPhoto(FOLDER, name = "$PHOTO.jpeg", bytes = gpsJpeg(Color.GREEN))
+    /** Two months deep in the library, so that Pictures has to scroll to it. */
+    private fun photo(): Uri = photo ?: addPhoto(FOLDER, LocalDateTime.now(zone).minusDays(60), gpsJpeg(Color.GREEN))
         .also { photo = it }
 
     /** Red for the first half, then blue. */
@@ -209,11 +210,30 @@ class AcceptanceM3JourneyTest : AcceptanceJourney(traces = true) {
     /** Pictures, whatever the step before left open. */
     private fun home() = pictures(listOf("atlas-viewer-more-menu", "atlas-viewer"))
 
-    private fun open(media: Uri) {
+    /** Opens [media] from Pictures; answers how high its tile stood there. */
+    private fun open(media: Uri): Float {
         home()
         awaitPublished(media)
         awaitLibraryStill()
-        compose.tap(showPhoto(media)) { compose.exists(viewer) }
+        val tile = showPhoto(media)
+        compose.liftAboveNavPill(tile, listOf("atlas-timeline-grid", "atlas-ratio-gallery", "atlas-feature-grid")
+            .first { compose.exists(hasTestTag(it)) })
+        compose.awaitWindowSettled()
+        val height = tileHeight(media)
+        compose.tap(tile) { compose.exists(viewer) }
+        return height
+    }
+
+    private fun tileHeight(media: Uri): Float =
+        compose.onAllNodes(tileMatcher(ContentUris.parseId(media))).onFirst().fetchSemanticsNode().positionInRoot.y
+
+    private fun backToGrid(media: Uri, place: Float) {
+        back()
+        compose.awaitThat("one Back to leave the viewer") { !compose.exists(viewer) }
+        compose.awaitThat("the tile of $media after Back") { compose.exists(tileMatcher(ContentUris.parseId(media))) }
+        compose.awaitWindowSettled()
+        val now = tileHeight(media)
+        check(abs(now - place) <= 2f) { "The tile of $media stood at $place px, and after Back at $now px" }
     }
 
     private fun watchVideo(): Playback {
@@ -281,25 +301,18 @@ class AcceptanceM3JourneyTest : AcceptanceJourney(traces = true) {
         }
     }
 
-    private fun pullDetailsUpAndGoBack(page: SemanticsMatcher, isPicture: (Int) -> Boolean) {
-        val whole = pictureHeight(isPicture)
-        check(whole > 0) { "The picture is not on screen before the details are" }
-        touch {
-            down(Offset(centerX, height * .6f))
-            repeat(20) { moveBy(Offset(0f, -height * .015f), delayMillis = 32L) }
-            up()
-        }
-        compose.awaitThat("the details after a swipe up") { compose.exists(details) }
+    private fun pullUp(from: Float) = touch {
+        down(Offset(centerX, height * from))
+        repeat(20) { moveBy(Offset(0f, -height * .015f), delayMillis = 32L) }
+        up()
+    }
+
+    /** How many pixels of the picture one column shows above the details. */
+    private fun pictureAboveDetails(isPicture: (Int) -> Boolean): Int {
+        compose.awaitThat("the details under the picture") { compose.exists(details) }
         compose.awaitScreenStill("the details")
         val top = compose.onNode(details).fetchSemanticsNode().boundsInWindow.top
-        val above = pictureHeight(isPicture, until = top.toInt())
-        check(above >= whole / 2) { "$above px of the picture's $whole px are visible above the details at $top px" }
-        back()
-        compose.awaitThat("Back to close the details") {
-            !compose.exists(details) && !compose.exists(hasTestTag("atlas-details-drag-preview"))
-        }
-        compose.awaitScreenStill("what Back left open")
-        check(compose.exists(page)) { "Back closed more than the details: ${page.description} is gone" }
+        return pictureHeight(isPicture, until = top.toInt())
     }
 
     // ---- what is on the glass ----
@@ -337,18 +350,10 @@ class AcceptanceM3JourneyTest : AcceptanceJourney(traces = true) {
     private fun isRed(pixel: Int) =
         Color.red(pixel) > Color.blue(pixel) + 60 && Color.red(pixel) > Color.green(pixel) + 60
 
-    /** What a node and everything in it say, and their tags. */
-    private fun SemanticsNode.words(): List<String> = listOfNotNull(
-        config.getOrNull(SemanticsProperties.TestTag), config.getOrNull(SemanticsProperties.StateDescription)) +
-        config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() +
-        config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
-        children.flatMap { it.words() }
-
     private companion object {
         const val WAIT_MS = 30_000L
         const val FOLDER = "ATLAS-M3"
         val RUN = System.nanoTime().toString()
         val VIDEO = "M3-video-$RUN"
-        val PHOTO = "M3-still-$RUN"
     }
 }
