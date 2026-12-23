@@ -105,7 +105,23 @@ internal object HeifLocationSanitizer {
         return items
     }
 
-    private fun Reader.locations(items: Set<Int>, media: List<Reader>, inline: Reader?): Map<Int, List<Span>> {
+    private fun Reader.localReferences(): Int {
+        val dref = boxes(setOf("dref")).one("dref")
+        dref.full()
+        val count = dref.number(4)
+        val entries = dref.boxes(setOf("url "))
+        require(entries.size == count) { "dref count=$count actual=${entries.size}" }
+        for (entry in entries) {
+            entry.full(flags = 1)
+            require(data[entry.start + 3].toInt() == 1) { "external dref url at ${entry.start}" }
+            entry.done()
+        }
+        return count
+    }
+
+    private fun Reader.locations(
+        items: Set<Int>, media: List<Reader>, inline: Reader?, localReferences: Int,
+    ): Map<Int, List<Span>> {
         val version = full(2)
         val sizes = number(2)
         val offset = sizes ushr 12
@@ -119,9 +135,10 @@ internal object HeifLocationSanitizer {
         repeat(number(width)) {
             val id = number(width)
             val method = if (version == 0) 0 else number(2)
-            val external = number(2)
-            require(id in items && id !in result && external == 0 && (method == 0 || method == 1 && inline != null)) {
-                "iloc item=$id known=${id in items} duplicate=${id in result} method=$method idat=${inline != null} data_reference_index=$external"
+            val reference = number(2)
+            val local = reference == 0 || (method == 0 && reference <= localReferences)
+            require(id in items && id !in result && local && (method == 0 || method == 1 && inline != null)) {
+                "iloc item=$id known=${id in items} duplicate=${id in result} method=$method idat=${inline != null} data_reference_index=$reference"
             }
             val origin = number(base).toLong() + if (method == 1) inline!!.start else 0
             val count = number(2)
@@ -161,7 +178,31 @@ internal object HeifLocationSanitizer {
         }
     }
 
-    private fun Reader.property(): Span {
+    private fun Reader.iccProfile(verifying: Boolean): Int {
+        val origin = pos
+        val available = left
+        require(available >= 132) { "invalid ICC header at $origin length=$available" }
+        val size = number(4)
+        require(size in 132..available && (!verifying || size == available) &&
+            String(data, origin + 36, 4, Charsets.US_ASCII) == "acsp") {
+            "invalid ICC header at $origin declared=$size length=$available"
+        }
+        pos = origin + 128
+        val count = number(4)
+        require(count <= (size - 132) / 12) { "ICC tag count=$count exceeds profile at $origin" }
+        repeat(count) {
+            val tag = code()
+            val offset = number(4)
+            val length = number(4)
+            require(tag != "XMP " && offset >= 132 + count * 12 && length in 8..(size - offset)) {
+                "unsupported ICC tag '$tag' offset=$offset length=$length at $origin"
+            }
+        }
+        return origin + size
+    }
+
+    // Property spans include the fourcc and validated payload. Recompute the size on write.
+    private fun Reader.property(verifying: Boolean): Span {
         val expected = when (type) {
             "ispe" -> 12
             "irot", "imir" -> 1
@@ -171,9 +212,11 @@ internal object HeifLocationSanitizer {
             "mdcv" -> 24
             "pixi" -> { full(); 5 + number(1) }
             "colr" -> {
-                val profile = code()
-                require(profile == "nclx") { "opaque colr profile $profile at $start" }
-                11
+                when (val profile = code()) {
+                    "nclx" -> 11
+                    "prof", "rICC" -> return Span(start - 4, iccProfile(verifying))
+                    else -> throw IllegalArgumentException("opaque colr profile $profile at $start")
+                }
             }
             "hvcC" -> {
                 require(left >= 23) { "hvcC at $start truncated length=$left" }
@@ -195,7 +238,7 @@ internal object HeifLocationSanitizer {
             else -> error("unexpected property $type")
         }
         require(end - start == expected) { "$type at $start expected $expected bytes, got ${end - start}" }
-        return Span(start - 8, end)
+        return Span(start - 4, end)
     }
 
     private fun Reader.associations(ids: Set<Int>, count: Int): Map<Int, List<Int>> {
@@ -216,14 +259,19 @@ internal object HeifLocationSanitizer {
     }
 
     private fun parse(bytes: ByteArray, verifying: Boolean): Graph {
-        val top = Reader(bytes, "HEIF", 0, bytes.size).boxes(setOf("ftyp", "meta", "mdat", "free", "skip"))
+        val top = Reader(bytes, "HEIF", 0, bytes.size).boxes(setOf("ftyp", "meta", "mdat", "free", "skip", "sefd"))
+        val trailers = top.filter { it.type == "sefd" }
+        require(trailers.size <= 1) { "HEIF duplicate sefd count=${trailers.size}" }
+        trailers.firstOrNull()?.let {
+            require(it == top.last()) { "HEIF sefd must be last, payload at ${it.start}" }
+        }
         val brands = top.one("ftyp")
         require(top.first() == brands && brands.left >= 8 && brands.left % 4 == 0) {
             "invalid ftyp position=${brands.start} length=${brands.left}"
         }
         val meta = top.one("meta")
         meta.full()
-        val children = meta.boxes(setOf("hdlr", "pitm", "iinf", "iloc", "iref", "iprp", "idat", "free"))
+        val children = meta.boxes(setOf("hdlr", "pitm", "iinf", "iloc", "iref", "iprp", "idat", "dinf", "free"))
         for ((type, entries) in children.groupBy { it.type }) {
             require(type == "free" || entries.size == 1) { "meta duplicate $type count=${entries.size}" }
         }
@@ -239,7 +287,8 @@ internal object HeifLocationSanitizer {
         val images = items.filterValues { it.type == "grid" || it.type == "hvc1" }
         require(primary in images) { "pitm $primary does not name an image" }
         val media = top.filter { it.type == "mdat" }
-        val locations = children.one("iloc").locations(items.keys, media, children.find { it.type == "idat" })
+        val localReferences = children.find { it.type == "dinf" }?.localReferences() ?: 0
+        val locations = children.one("iloc").locations(items.keys, media, children.find { it.type == "idat" }, localReferences)
         val refs = children.find { it.type == "iref" }?.references(items).orEmpty()
         for (ref in refs) {
             require(ref.targets.all { it in images } && (ref.from in images) == (ref.kind != "cdsc")) {
@@ -248,7 +297,7 @@ internal object HeifLocationSanitizer {
         }
         val iprp = children.one("iprp").boxes(setOf("ipco", "ipma"))
         val properties = iprp.one("ipco").boxes(setOf("ispe", "pixi", "hvcC", "irot", "imir",
-            "colr", "clap", "pasp", "clli", "mdcv")).map { it.property() }
+            "colr", "clap", "pasp", "clli", "mdcv")).map { it.property(verifying) }
         val associations = iprp.one("ipma").associations(items.keys, properties.size)
         if (verifying) {
             require(brands.left == 16 && handler.left == 13 && bytes[handler.end - 1].toInt() == 0) {
@@ -256,7 +305,7 @@ internal object HeifLocationSanitizer {
             }
             require(items == images) { "metadata items survived: ${items.keys - images.keys}" }
             require(top.map { it.type } == listOf("ftyp", "mdat", "meta") &&
-                children.none { it.type == "free" || it.type == "idat" }) { "unexpected output storage boxes" }
+                children.none { it.type == "free" || it.type == "idat" || it.type == "dinf" }) { "unexpected output storage boxes" }
             var cursor = media.single().start
             for ((id, spans) in locations) {
                 require(spans.size == 1 && spans.single().start == cursor) { "output iloc item=$id expected offset=$cursor got $spans" }
@@ -284,7 +333,7 @@ internal object HeifLocationSanitizer {
         val size = 24L + 8 + payload + 12 + 33 + 16 + 16 + images.size * 23L +
             18 + images.size * 18L + (if (refs.isEmpty()) 0 else 12) +
             refs.sumOf { 14L + 4L * it.targets.size } + 16 +
-            graph.properties.sumOf { it.end - it.start } + 16 + associations.values.sumOf { 5L + 2L * it.size }
+            graph.properties.sumOf { 4 + it.end - it.start } + 16 + associations.values.sumOf { 5L + 2L * it.size }
         require(size <= ShareLocationSanitizer.MAX_BYTES) { "rebuilt HEIF size=$size exceeds ${ShareLocationSanitizer.MAX_BYTES}" }
         val out = ByteBuffer.allocate(size.toInt())
         val extents = linkedMapOf<Int, Span>()
@@ -338,7 +387,10 @@ internal object HeifLocationSanitizer {
             }
             box("iprp") {
                 box("ipco") {
-                    for (span in graph.properties) put(source, span.start, span.end - span.start)
+                    for (span in graph.properties) {
+                        putInt(4 + span.end - span.start)
+                        put(source, span.start, span.end - span.start)
+                    }
                 }
                 box("ipma") {
                     putInt((1 shl 24) or 1)
@@ -379,9 +431,9 @@ internal object HeifLocationSanitizer {
             require(links.isEmpty()) { "coded item $id has derived image references $links" }
             val configs = graph.associations[id].orEmpty().map { it and 32767 }.filter { it > 0 }
                 .map { graph.properties[it - 1] }
-                .filter { String(copy, it.start + 4, 4, Charsets.US_ASCII) == "hvcC" }
+                .filter { String(copy, it.start, 4, Charsets.US_ASCII) == "hvcC" }
             require(configs.size == 1) { "hvc1 item $id has ${configs.size} hvcC configurations" }
-            val width = (copy[configs.single().start + 8 + 21].toInt() and 3) + 1
+            val width = (copy[configs.single().start + 4 + 21].toInt() and 3) + 1
             var hasSlice = false
             while (payload.left > 0) {
                 val size = payload.number(width)

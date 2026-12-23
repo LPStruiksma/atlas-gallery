@@ -57,10 +57,14 @@ class GridFrameBudgetTest {
         GridFramePath.begin()
         repeat(3) { GridFramePath.measureComposition(GridFramePath.TILE) { Thread.sleep(1) } }
         GridFramePath.measure(GridFramePath.HEADER) { }
+        repeat(2) { GridFramePath.measure(GridFramePath.PREFETCH) { Thread.sleep(1) } }
+        GridFramePath.measure(GridFramePath.MICRO_READ) { }
         val totals = GridFramePath.end()
         assertEquals(3, totals.tiles)
         assertEquals(1, totals.headers)
         assertTrue(totals.tileMs >= 3.0)
+        assertEquals(2, totals.prefetches)
+        assertTrue(totals.prefetchMs >= 2.0)
         GridFramePath.measure(GridFramePath.TILE) { }
         GridFramePath.begin()
         assertEquals(0, GridFramePath.end().tiles)

@@ -99,4 +99,71 @@ class DetailsLayersTest {
         val parts = detailsDayParts(java.time.LocalDate.of(2025, 12, 6).toEpochDay(), Locale.US)
         assertEquals(DetailsDayParts("6", "Saturday", "December", "2025"), parts)
     }
+
+    // KEEP-1 (#2181): what keeps an opened Details place open.
+    private val full = GalleryMediaGrant(images = true, videos = true, selected = false)
+    private val picked = GalleryMediaGrant(images = false, videos = false, selected = true)
+
+    @Test fun aNewPublicationOnTheSameGrantKeepsDetailsPlaces() {
+        assertTrue(detailsAccessHolds(full, 7L, full, 7L, showable = true))
+        assertTrue(detailsAccessHolds(full, 7L, full, 8L, showable = true))
+        assertTrue(detailsAccessHolds(full, 7L, full, 900L, showable = true))
+        // Android 14 reports the selected flag beside full access; that is still full access.
+        val both = full.copy(selected = true)
+        assertTrue(detailsAccessHolds(both, 7L, both, 8L, showable = true))
+    }
+
+    @Test fun aChangedOrLostGrantClosesDetailsPlacesWhateverThePublication() {
+        val none = GalleryMediaGrant(images = false, videos = false, selected = false)
+        for (now in listOf(full.copy(videos = false), full.copy(images = false), picked, none)) {
+            assertFalse("$now", detailsAccessHolds(full, 7L, now, 7L, showable = true))
+            assertFalse("$now", detailsAccessHolds(full, 7L, now, 8L, showable = true))
+        }
+        // A wider grant is a changed grant too.
+        assertFalse(detailsAccessHolds(full.copy(videos = false), 7L, full, 8L, showable = true))
+        assertFalse(detailsAccessHolds(none, 7L, none, 7L, showable = true))
+        assertFalse(detailsAccessHolds(full, 7L, full, 8L, showable = false))
+        assertFalse(detailsAccessHolds(null, 7L, full, 7L, showable = true))
+        assertFalse(detailsAccessHolds(full, -1L, full, 7L, showable = true))
+        assertFalse(detailsAccessHolds(full, 7L, full, 6L, showable = true))
+    }
+
+    @Test fun aPickedSelectionNeedsTheVeryPublicationBecauseItsFlagsHideAChange() {
+        assertTrue(detailsAccessHolds(picked, 7L, picked, 7L, showable = true))
+        assertFalse(detailsAccessHolds(picked, 7L, picked, 8L, showable = true))
+        val photosAndPicked = full.copy(videos = false, selected = true)
+        assertFalse(detailsAccessHolds(photosAndPicked, 7L, photosAndPicked, 8L, showable = true))
+    }
+
+    @Test fun onlyPhotosThatLeftTheLibraryLeaveAnOpenPage() {
+        val items = (1L..4L).map { record(it, it) }
+        val added = listOf(record(9, 9L)) + items.map { it.copy(isFavorite = true) }
+        assertTrue("an unrelated change keeps the same list", stillInLibrary(items, added) === items)
+        assertEquals(listOf(1L, 3L, 4L), stillInLibrary(items, added.filterNot { it.id == 2L }).map { it.id })
+        assertTrue(stillInLibrary(items, emptyList()).isEmpty())
+        assertTrue(items.toList().sameOr(items) === items)
+        assertEquals(added, added.sameOr(items))
+    }
+
+    @Test fun aNestedViewerDropsADeletedNeighbourAndEndsOnlyWhenItsOwnPhotoIsGone() {
+        val items = (1L..3L).map { record(it, it) }
+        val live = LiveDetailsPhotos(DetailsLayer.Photo(items, items[0].uri), checkFirst = false)
+        val opened = live.shown
+        assertFalse(live.apply(items))
+        assertTrue("nothing is rebuilt for an unrelated change", live.shown === opened)
+        live.focusedUri = items[1].uri // swiped to the second photo
+        assertFalse(live.apply(items - items[0]))
+        assertEquals(items[1].uri, live.shown?.startUri)
+        assertEquals(listOf(items[1], items[2]), live.shown?.items)
+        assertTrue(live.apply(listOf(items[2])))
+        assertNull("the deleted photo is not drawn", live.shown)
+    }
+
+    @Test fun aRestoredNestedViewerDrawsNothingBeforeItsFirstCheck() {
+        val items = (1L..2L).map { record(it, it) }
+        val live = LiveDetailsPhotos(DetailsLayer.Photo(items, items[0].uri), checkFirst = true)
+        assertNull(live.shown)
+        assertFalse(live.apply(items))
+        assertTrue(live.shown?.items === items)
+    }
 }

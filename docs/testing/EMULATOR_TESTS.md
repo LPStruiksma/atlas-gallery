@@ -2,7 +2,7 @@
 
 One pattern for every instrumented test in `app/src/androidTest`. It comes from the 2026-11-18 audit of the whole emulator suite (#437). The kit lives in `app/src/androidTest/java/nl/atlas/gallery/testkit/`; `TestKitSelfTest` proves each helper and each fact below on the emulator, and `test/additive-regressions/ui-test-reliability.mjs` stops the old patterns from growing.
 
-## The nine rules
+## The ten rules
 
 **1. Wait for an outcome, never for a time.** Every wait is `awaitThat("label") { condition }` (or `waitForNode(matcher)` for "this node exists"). On timeout it reports the label, the test line, the screen and the device. No `Thread.sleep`, no bare `waitUntil`.
 
@@ -47,6 +47,20 @@ compose.tap(hasTestTag("atlas-photos-sort-date"))
 
 Exception for **failure-only forensics**: `node.captureTimeoutViewport()` (testkit) intentionally records the current clipped viewport *without scrolling*. Use it only after an assertion timeout when the cut-off or moving state itself is evidence, never for passing assertions or acceptance screenshots. Compare it with the node's geometry in the same failure log.
 
+**10. Use the app the way the owner does** (REAL-USE-1, [#1925](https://github.com/LPStruiksma/atlas-gallery/issues/1925)). Five owner-found incidents in one week passed every journey because the journeys ran with animations off, on a still library, never left a screen and pressed Back one page at a time. So, in the journey that already covers the screen (`testkit/RealUse.kt`, proven in `TestKitSelfTest` and `RealUseSelfTest`):
+- a screen that loads, saves or runs work for more than a second also runs its **busy-library** variant (`busyLibrary { busy -> … }`) and its **leave-and-return** variant (`leaveAndReturn()`, and `recreateMidTask()` on the real `MainActivity`: the debug test host declares `configChanges`, so rotation never recreates it);
+- a jump from one place to another gets a **Back chain** (`backChain(BackStop(…), …)`) of real Back keys back to where it started;
+- a claim about motion runs under **`withRealMotion { … }`** (window, transition and animator scale 1). CI keeps `disable-animations: true`; the test turns motion on for its own block.
+
+A variant that is red on `main` only because its product fix has not landed is handed to that fix's unit with the raw failure and the ready test; it is never merged red and never skipped.
+
+For People scan continuity, MediaStore churn alone is not scan evidence. The
+`busyLibrary` work history can record a worker that ran briefly or already
+finished. To count the People interruption variant as proven, record a real
+scan progressing over the interruption on the existing large synthetic fixture,
+alongside the preview assertions. The still-library preview journey and
+synthetic catalogue-churn test are separate evidence and cannot substitute.
+
 ## Which helper do I use
 
 | I want to | Use | Not |
@@ -61,6 +75,10 @@ Exception for **failure-only forensics**: `node.captureTimeoutViewport()` (testk
 | change the animator scale | `withAnimatorScale(scale) { … }` | a private `settings put` |
 | let a product timer pass | `advanceVirtualTime(ms)` | sleeping |
 | choose the keyboard | `KeyboardRule()` (none), `KeyboardRule(TestKeyboard.Fixed)` | the emulator's own |
+| show the owner's motion (all three scales at 1) | `withRealMotion { … }` | `withAnimatorScale("1")` alone, which leaves window and transition at 0 |
+| load a screen while the library is busy | `busyLibrary { busy -> … }`, `awaitThat(busy, label) { … }` | a still fixture library only |
+| leave mid-task and come back, or recreate the real activity | `leaveAndReturn()`, `recreateMidTask(Recreate.ROTATION)` / `Recreate.DONT_KEEP_ACTIVITIES` | `scenario.moveToState`, a rotation on the `configChanges` test host |
+| check Back across places | `backChain(BackStop(label, page, firstItem), …)` | `onBackPressedDispatcher.onBackPressed()` one page at a time |
 | describe the device in a failure | `describeDevice()` | a private `shell("dumpsys …")` |
 
 ## Why
@@ -163,7 +181,9 @@ Every normal suite shard checks the keyboard after unfiltered class discovery an
    ATLAS_BASELINE drift keyboard shown, top app nl.atlas.gallery (baseline com.google.android.apps.nexuslauncher) left by nl.atlas.gallery.SomeTest#someMethod
    ```
 
-   A system "isn't responding" dialog (Quickstep on the CI emulator) is answered with Wait first and logged as `drift system 'isn't responding' dialog`. Then the keyboard goes (Back), then Back for a non-ATLAS app on top, then animator scale, night mode and display size and density are restored. `restore incomplete: …` names what could not be put back (a rotation, for one). At the end, `summary <class> left drift <n> time(s)` lists the classes that broke rule 7. Fix the test named after `left by`, not the one that failed next.
+   Read that cost first when a shard runs slower than its weights predict: 15,000 to 30,000 ms for a whole shard is normal. In #2187 shard 0 spent 837,000 to 908,000 ms there, about 3.2 s before each of 250 tests, waiting for a Settings page the #1460 probe had left open and that had since crashed; it looked like a slow disk because short database tests lost the most in proportion.
+
+   A system "isn't responding" dialog (Quickstep on the CI emulator) is answered with Wait first and logged as `drift system 'isn't responding' dialog`. Then the keyboard goes (Back), then Back for a non-ATLAS app on top, then animator scale, night mode and display size and density are restored. `restore incomplete: …` names what could not be put back (a rotation, for one). When the app that was on top at the start is gone and the home screen shows instead, one `baseline top app <package> is gone; from here the baseline is the home screen <package>` line follows the drift line and the listener stops waiting for it. At the end, `summary <class> left drift <n> time(s)` lists the classes that broke rule 7. Fix the test named after `left by`, not the one that failed next.
 3. **Failure state.** Every failing test gets one `ATLAS_DIAG <Class#method> <describeDevice()>` line: keyboard, display, animator scale, night mode, focused window and top activity at the moment of failure, without a diagnostic branch.
 
 After the main and isolated suite passes the script prints the `ATLAS_BASELINE` and `ATLAS_DIAG` lines in one group, next to `ATLAS_PERF10`. So for a red shard: read the failing test's own message, then its `ATLAS_DIAG` line, then any drift line just before it.
