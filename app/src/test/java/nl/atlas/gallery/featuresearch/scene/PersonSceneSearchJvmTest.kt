@@ -454,6 +454,7 @@ class PersonSceneSearchJvmTest {
             waitFor("another page") { !exists(hasTestTag("atlas-person-page")) }
             shown = null
             onPage = true
+            shows("atlas-person-page")
         }
         awayAndBack()
         shows("atlas-scene-results-line")
