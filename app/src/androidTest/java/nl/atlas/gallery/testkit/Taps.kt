@@ -117,6 +117,7 @@ private fun ComposeTestRule.awaitTappable(
     awaitThat("${matcher.description} to exist before $what") {
         exists(matcher, useUnmergedTree)
     }
+    awaitNavigationBarBack()
     val target = onNode(matcher, useUnmergedTree)
     var node = target.fetchSemanticsNode()
     if (node.visibilityProblem() != null && node.hasScrollParent()) {

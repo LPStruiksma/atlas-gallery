@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.MediaStore
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -13,12 +14,15 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.lifecycle.ViewModelProvider
+import nl.atlas.gallery.featuregrid.ORIGINAL_PROPORTIONS_ACTION
 import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.awaitWindowSettled
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
 import org.junit.After
@@ -35,6 +39,10 @@ import org.junit.runner.RunWith
  * from the viewer itself, and a newer incoming image. Back must restore the
  * photo the user ended on (after Trash: the one the viewer moved on to) at its
  * NEW index, on screen, not the pre-open grid position.
+ *
+ * VIEW-R2 (#2241): when that photo was on screen before it was opened, Back also
+ * leaves the rows around it at the height they had, on an unchanged library and
+ * after photos arrived in front of them.
  *
  * Only disposable generated PNGs are used. The fixture and the additional
  * deleted row are cleaned up by the fixture rule; no user media is touched.
@@ -98,6 +106,117 @@ class ViewerReturnAfterLibraryChangeTest {
         ordered[settled]
     }
 
+    @Test fun backLeavesTheRowsWhereTheyWereOnAnUnchangedLibrary() =
+        rowsStay("unchanged library", TIMELINE, toItem = 13) { }
+
+    /** Ten newer photos fill two and a half rows in front of everything on screen. */
+    @Test fun backLeavesTheRowsWhereTheyWereAfterTenIncomingImages() =
+        rowsStay("ten incoming images", TIMELINE, toItem = 13) { insertTenAndAwait() }
+
+    @Test fun backLeavesOriginalRowsWhereTheyWere() =
+        rowsStay("original proportions", ORIGINAL_ROWS, toItem = 4) { insertTenAndAwait() }
+
+    /** One photo fills the width here, so the next one often only peeks out at the bottom. */
+    @Test fun backFromTheNextOriginalPhotoBringsItIntoView() {
+        awaitFixtures()
+        pickDateTakenNewestFirst()
+        openOriginalRows()
+        compose.onNode(hasTestTag(ORIGINAL_ROWS)).performScrollToIndex(4)
+        compose.awaitWindowSettled()
+        // Leave a quarter of the last photo in view at the bottom, and open the one before it.
+        val grid = compose.onNode(hasTestTag(ORIGINAL_ROWS)).fetchSemanticsNode()
+        val (peeking, top) = tileTops().entries.last()
+        val quarter = compose.onNode(tileOf(peeking), useUnmergedTree = true).fetchSemanticsNode().size.height / 4
+        val delta = top - (grid.boundsInRoot.bottom - quarter)
+        compose.runOnIdle { check(grid.config[SemanticsActions.ScrollBy].action!!.invoke(0f, delta)) }
+        compose.awaitWindowSettled()
+        val shown = tileTops().keys.toList()
+        val opened = shown[shown.indexOf(peeking) - 1]
+        val inView = compose.onNode(tileOf(peeking), useUnmergedTree = true).fetchSemanticsNode()
+        assertTrue("less than half of photo $peeking before it is opened: ${tileTops()}",
+            inView.boundsInRoot.height * 2 < inView.size.height)
+        compose.tap(tileOf(opened))
+        compose.waitForNode(hasTestTag("atlas-photo-counter"))
+        val start = viewerIndex()
+        compose.onNodeWithTag("atlas-main-pager").performTouchInput { swipeLeft() }
+        compose.awaitThat("the next photo is open") { viewerIndex() == start + 1 }
+        val next = peeking
+        compose.onNodeWithTag("atlas-back").performClick()
+        compose.awaitThat("at least half of photo $next after Back", timeoutMs = 20_000L) {
+            compose.onAllNodes(tileOf(next), useUnmergedTree = true)
+                .fetchSemanticsNodes(atLeastOneRootRequired = false)
+                .any { it.boundsInRoot.height * 2 >= it.size.height - 2 }
+        }
+    }
+
+    private fun openOriginalRows() {
+        val action = compose.onNodeWithTag(TIMELINE).fetchSemanticsNode()
+            .config[SemanticsActions.CustomActions].first { it.label == ORIGINAL_PROPORTIONS_ACTION }
+        compose.runOnIdle { check(action.action()) }
+        compose.waitForNode(hasTestTag(ORIGINAL_ROWS))
+    }
+
+    private fun insertTenAndAwait() {
+        val ids = List(10) { android.content.ContentUris.parseId(insertIncomingImage(it)) }.toSet()
+        refreshAndAwait { items -> items.count { it.id in ids } == ids.size }
+    }
+
+    /** Scrolls down, opens the photo in the middle of the screen, lets [change] happen and presses Back. */
+    private fun rowsStay(name: String, gridTag: String, toItem: Int, change: () -> Unit) {
+        val grid = hasTestTag(gridTag)
+        awaitFixtures()
+        // Fix the order independently of preferences left by another test.
+        pickDateTakenNewestFirst()
+        if (gridTag == ORIGINAL_ROWS) openOriginalRows()
+        compose.onNode(grid).performScrollToIndex(toItem)
+        compose.awaitWindowSettled()
+        val before = tileTops()
+        assertTrue("$name: the grid must be off its top: $before",
+            compose.onNode(grid).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value() > 0f)
+        val opened = before.keys.toList()[before.size / 2]
+        compose.tap(tileOf(opened))
+        compose.waitForNode(hasTestTag("atlas-photo-counter"))
+        change()
+        compose.onNodeWithTag("atlas-photo-counter").assertExists()
+        compose.onNodeWithTag("atlas-back").performClick()
+        compose.awaitThat("$name: the grid after Back", timeoutMs = 20_000L) {
+            !compose.exists(hasTestTag("atlas-photo-counter")) && compose.exists(grid) && tileTops().isNotEmpty()
+        }
+        compose.awaitWindowSettled()
+        val after = tileTops()
+        val (first, top) = before.entries.first()
+        // The whole record, so a red run needs no second look at the device.
+        val record = "before=$before after=$after opened=$opened"
+        assertTrue("$name: photo $opened must be on screen after Back; $record", opened in after)
+        assertTrue("$name: photo $first left its height $top; $record",
+            after[first]?.let { kotlin.math.abs(it - top) <= 2 } == true)
+    }
+
+    /** Tops of the media tiles on screen in px (unclipped), by photo id, in reading order. */
+    private fun tileTops(): Map<Long, Int> {
+        val height = compose.activity.window.decorView.height
+        return compose.onAllNodes(SemanticsMatcher("a media tile") { node ->
+            mediaIdOf(node.config.getOrNull(SemanticsProperties.TestTag).orEmpty()) != null
+        }, useUnmergedTree = true).fetchSemanticsNodes(atLeastOneRootRequired = false)
+            .filter { it.positionInRoot.y + it.size.height > 0f && it.positionInRoot.y < height }
+            .sortedWith(compareBy({ it.positionInRoot.y }, { it.positionInRoot.x }))
+            .associate { checkNotNull(mediaIdOf(it.config[SemanticsProperties.TestTag])) to it.positionInRoot.y.toInt() }
+    }
+
+    private fun mediaIdOf(tag: String): Long? = when {
+        tag.startsWith("atlas-timeline-media-") -> tag.removePrefix("atlas-timeline-media-").toLongOrNull()
+        tag.startsWith("atlas-ratio-media-") && tag.endsWith("-photo") ->
+            tag.removePrefix("atlas-ratio-media-").substringBefore('-').toLongOrNull()
+        else -> null
+    }
+
+    private fun awaitFixtures() = compose.awaitThat("all VIEW-R1 synthetic photos published", timeoutMs = 90_000L) {
+        val publication = vm().publishedInventory.value
+        !publication.fromCache && publication.observedGrant?.images == true &&
+            publication.observedGrant?.videos == true &&
+            publication.items.count { it.name.startsWith(PREFIX) } == FIXTURES
+    }
+
     /**
      * Opens the first fixture, scrubs well past the first screen, lets [change]
      * republish the library under the open viewer, presses Back and checks the
@@ -105,12 +224,7 @@ class ViewerReturnAfterLibraryChangeTest {
      */
     private fun journey(name: String, change: (List<MediaRecord>, Int) -> MediaRecord) {
         val vm = vm()
-        compose.awaitThat("all VIEW-R1 synthetic photos published", timeoutMs = 90_000L) {
-            val publication = vm.publishedInventory.value
-            !publication.fromCache && publication.observedGrant?.images == true &&
-                publication.observedGrant?.videos == true &&
-                publication.items.count { it.name.startsWith(PREFIX) } == FIXTURES
-        }
+        awaitFixtures()
         val source = vm.publishedInventory.value.items.filter { it.name.startsWith(PREFIX) }
         assertEquals(FIXTURES, source.size)
 
@@ -227,12 +341,12 @@ class ViewerReturnAfterLibraryChangeTest {
     }
 
     /** A newer invented PNG in the fixture folder; removed after the test. */
-    private fun insertIncomingImage(): Uri {
+    private fun insertIncomingImage(number: Int = 0): Uri {
         val resolver = targetContext().contentResolver
         val taken = System.currentTimeMillis()
         val uri = requireNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
             ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, "${PREFIX}INCOMING.png")
+                put(MediaStore.Images.Media.DISPLAY_NAME, "${PREFIX}INCOMING_$number.png")
                 put(MediaStore.Images.Media.MIME_TYPE, "image/png")
                 put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/$FOLDER/")
                 put(MediaStore.Images.Media.DATE_TAKEN, taken)
@@ -289,7 +403,8 @@ class ViewerReturnAfterLibraryChangeTest {
 
     private fun tileOf(id: Long) = SemanticsMatcher("VIEW-R1 synthetic photo $id") { node ->
         val tag = node.config.getOrNull(SemanticsProperties.TestTag)
-        tag == "atlas-timeline-media-$id" || tag == "atlas-grid-media-$id-photo"
+        tag == "atlas-timeline-media-$id" || tag == "atlas-grid-media-$id-photo" ||
+            tag == "atlas-ratio-media-$id-photo"
     }
 
     private fun visibleFixtureIds(): List<Long> {
@@ -324,6 +439,8 @@ class ViewerReturnAfterLibraryChangeTest {
     }
 
     private companion object {
+        const val TIMELINE = "atlas-timeline-grid"
+        const val ORIGINAL_ROWS = "atlas-ratio-gallery"
         const val FIXTURES = 40
         const val FOLDER = "ATLAS-View-R1-Return"
         const val PREFIX = "IMG_VIEW_R1_FIXTURE_"

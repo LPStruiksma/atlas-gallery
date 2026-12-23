@@ -1,6 +1,8 @@
 package nl.atlas.gallery.featurealbums
 
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
+import nl.atlas.gallery.featuredesign.LocalAtlasResultClearance
+import nl.atlas.gallery.featuredesign.aboveResultCards
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
@@ -45,6 +47,7 @@ import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
@@ -708,6 +711,16 @@ private fun AlbumGrid(
     // A new published list re-keys the grid content so no slot state from an
     // older list is applied to another folder; scroll position is kept.
     val gridScope = remember(AlbumPresentationListKey(albums)) { Any() }
+    // #2200: when a result card goes, the end of the grid glides back onto the bar. Covers animate
+    // their own moves (a drag, a pinch); for that glide they do not, or they trail the rows below.
+    val resultRoom = LocalAtlasResultClearance.current
+    val endGlides by remember(gridState, resultRoom) {
+        derivedStateOf {
+            resultRoom.closing && gridState.layoutInfo.run {
+                visibleItemsInfo.lastOrNull()?.index == totalItemsCount - 1
+            }
+        }
+    }
     // Samsung (#506): the header scrolls away with the covers and returns on
     // any upward scroll. A held album never scrolls the grid, so it stays put.
     AtlasScrollAwayHeader(gridState, Modifier.fillMaxSize(), header = header) { headerHeight ->
@@ -722,7 +735,7 @@ private fun AlbumGrid(
             end = AtlasSpace.Gutter,
             top = headerHeight,
             bottom = AtlasSpace.Section + LocalAtlasBottomChrome.current
-        ),
+        ).aboveResultCards(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         // The pinch sits outside the hold so a claimed pinch never reaches it,
@@ -762,7 +775,7 @@ private fun AlbumGrid(
                 onExternalCoverMenuDismiss = { coverMenuFor = null },
                 accessibilityActions = actions,
                 modifier = Modifier
-                    .then(if (lifted) Modifier.zIndex(1f) else
+                    .then(if (lifted) Modifier.zIndex(1f) else if (endGlides) Modifier else
                         Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null,
                             placementSpec = AtlasMotion.rigid(AtlasMotion.RIGID_LARGE_MS)))
                     .graphicsLayer {

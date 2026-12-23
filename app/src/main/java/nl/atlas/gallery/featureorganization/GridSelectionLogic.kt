@@ -153,7 +153,11 @@ class PositionKeySet private constructor(
     }
 
     companion object {
-        private fun spread(h: Int): Int = h xor (h ushr 16)
+        /**
+         * Photo addresses count up, so their hashes are neighbours. Without the multiplication
+         * they fill the table in long blocks and each insert or lookup walks through one.
+         */
+        private fun spread(h: Int): Int = (h * -0x61c88647).let { it xor (it ushr 15) }
 
         fun of(total: Int, keyAt: (Int) -> String?): PositionKeySet {
             var capacity = 16
@@ -237,4 +241,4 @@ fun dragAutoScrollStep(y: Float, height: Float, edge: Float, maxStep: Float, top
 }
 
 /** Samsung's title: "Select items" with nothing checked, else "N selected". */
-fun selectionTitle(count: Int): String = if (count <= 0) "Select items" else "$count selected"
+fun selectionTitle(count: Int): String = if (count <= 0) "Select items" else "${batchCount(count)} selected"
