@@ -8,7 +8,8 @@ import nl.atlas.gallery.MediaRecord
  * Samsung's hidden albums (parity research `GRID:A7`, #568): a per-album flag kept in
  * ATLAS's own private preferences. A hidden album leaves the Albums grid and
  * its items leave Photos; nothing on the device changes, so unhiding brings
- * everything back. People, Search and the album itself are not filtered.
+ * everything back. People, Search and the album itself are not filtered, except
+ * Search with its Favourites filter: Favourites follows Photos everywhere (#1189).
  */
 object HiddenAlbums {
     private const val STORE = "atlas_album_order"

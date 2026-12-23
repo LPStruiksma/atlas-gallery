@@ -27,8 +27,8 @@ import nl.atlas.gallery.featuretrash.TrashPlan
 
 /**
  * FAV-1 (#1189): the first row of Collections, in the same style as the rows below it. It draws
- * nothing without favourites. While they are counted it draws nothing either: the count takes
- * milliseconds and a line would only blink.
+ * nothing without favourites, and nothing during the first count: that takes milliseconds and a
+ * line would only blink. Later counts keep the last row ([CollectionSourceState.READY]).
  */
 internal fun LazyListScope.favouritesRow(
     favourites: CollectionLandingMember?,

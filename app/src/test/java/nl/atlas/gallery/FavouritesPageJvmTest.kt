@@ -26,10 +26,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import nl.atlas.gallery.featurealbums.AlbumBucketKey
 import nl.atlas.gallery.featurealbums.FavouritesEmptyPage
+import nl.atlas.gallery.featurealbums.FavouritesScope
 import nl.atlas.gallery.featurealbums.buildFavouritesProjection
 import nl.atlas.gallery.featurealbums.favouritesLandingMember
 import nl.atlas.gallery.featurealbums.rememberFavouritesCollection
+import nl.atlas.gallery.featurealbums.rememberFavouritesEmpty
 import nl.atlas.gallery.featuredesign.CollectionAccess
 import nl.atlas.gallery.featuredesign.CollectionLandingMember
 import nl.atlas.gallery.featuredesign.CollectionLoad
@@ -42,6 +45,8 @@ import nl.atlas.gallery.featuresearch.LocalSearchControls
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
 import nl.atlas.gallery.featuresearch.SearchMediaKind
 import nl.atlas.gallery.featuresearch.SearchStartChoice
+import nl.atlas.gallery.featuresearch.SearchStartSummary
+import java.util.concurrent.CountDownLatch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -53,8 +58,9 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * FAV-1 (#1189) on the JVM, invented media only: the row follows each publication, is first and
- * goes away with the last favourite; a failed count says so and Retry works; the page keeps its
- * place when photos leave it; the Search chip combines and clears.
+ * goes away with the last favourite; it stays while the next library is counted, but not after a
+ * change of access or hiding; a failed count says so and Retry works; the page keeps its place when
+ * photos leave it; the Search chip combines and clears, and is not offered for hidden albums only.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -83,10 +89,17 @@ class FavouritesPageJvmTest {
     private var retry by mutableIntStateOf(0)
     private var broken = false
     private var opened = 0
+    private val full = FavouritesScope(GalleryMediaGrant(images = true, videos = true, selected = false),
+        emptySet(), emptySet())
+    private var scope by mutableStateOf<FavouritesScope?>(full)
+    private var enabled by mutableStateOf(true)
+    /** Holds a count in the background until the test lets it go. */
+    @Volatile private var gate: CountDownLatch? = null
 
     private fun showLanding() = compose.setContent {
         MaterialTheme {
-            val favourites = rememberFavouritesCollection(library, epoch, retry, enabled = true) { source, at, check ->
+            val favourites = rememberFavouritesCollection(library, epoch, retry, enabled, scope) { source, at, check ->
+                gate?.await()
                 if (broken) throw IllegalStateException("synthetic catalogue failure")
                 buildFavouritesProjection(source, at, check)
             }
@@ -123,6 +136,122 @@ class FavouritesPageJvmTest {
         await("no row") { !exists(hasTestTag("atlas-collections-favourites")) }
         assertTrue("and no line about it", !exists(hasText("Favourites", substring = true)))
         assertTrue(exists(hasText("Synthetic album")))
+    }
+
+    private val row = hasTestTag("atlas-collections-favourites")
+    private fun albumTop() = compose.onNodeWithText("Synthetic album").fetchSemanticsNode().positionInRoot.y
+
+    /** Runs [change] with every count held back, so the screen shows what stays meanwhile. */
+    private fun whileCounting(change: () -> Unit, check: () -> Unit) {
+        val held = CountDownLatch(1)
+        gate = held
+        try {
+            compose.runOnIdle(change)
+            compose.waitForIdle()
+            check()
+        } finally {
+            gate = null
+            held.countDown()
+        }
+    }
+
+    @Test fun theRowStaysWhileTheNextLibraryIsCounted() {
+        library = listOf(photo(1), photo(2))
+        showLanding()
+        await("two favourites") { exists(hasText("2 photos")) }
+        val top = albumTop()
+        // As the app does it: the hidden albums are applied first, then the list is counted.
+        whileCounting({ library = null; epoch++ }) {
+            assertTrue("before the new list", exists(row) && exists(hasText("2 photos")))
+            whileCounting({ library = listOf(photo(1), photo(2), photo(3)) }) {
+                assertTrue("while it is counted", exists(row) && exists(hasText("2 photos")))
+                assertEquals("the rows below do not move", top, albumTop(), 0.5f)
+            }
+        }
+        await("the new count") { exists(hasText("3 photos")) && exists(row) }
+        // A failed count says so instead of showing the old row.
+        broken = true
+        compose.runOnIdle { library = listOf(photo(1)); epoch++ }
+        await("the failure line") { exists(hasTestTag("atlas-collections-source-failed-favourites")) }
+        assertTrue(!exists(row))
+    }
+
+    @Test fun theRowNeverStaysAfterAccessOrHidingChanges() {
+        library = listOf(photo(1), photo(2))
+        showLanding()
+        val changes = listOf<Pair<String, FavouritesScope?>>(
+            "a hidden photo" to full.copy(hiddenPhotos = setOf(photo(2).uri)),
+            "a hidden album" to full.copy(hiddenAlbums = setOf(AlbumBucketKey("external_primary", "Pictures/ATLAS-TEST/"))),
+            "a smaller grant" to full.copy(grant = full.grant.copy(videos = false)),
+            // No scope at all: picked photos only, where another pick can look like the same grant.
+            "picked photos only" to null, "another pick" to null)
+        await("the row") { exists(row) }
+        changes.forEach { (what, next) ->
+            whileCounting({ scope = next; library = listOf(photo(1)); epoch++ }) {
+                assertTrue("no old row after $what", !exists(row))
+            }
+            await("the new count after $what") { exists(row) }
+        }
+        // Access goes and comes back: nothing from before is shown, also under the same grant.
+        compose.runOnIdle { scope = full; epoch++ }
+        await("the row again") { exists(row) }
+        compose.runOnIdle { enabled = false }
+        compose.waitForIdle()
+        assertTrue("no row without access", !exists(row))
+        whileCounting({ enabled = true }) {
+            assertTrue("the old list was dropped with the access", !exists(row))
+        }
+        await("counted again") { exists(row) }
+    }
+
+    @Test fun theEmptyPageStaysWhileTheNextLibraryIsFiltered() {
+        var open by mutableStateOf(true)
+        var selected by mutableStateOf<List<MediaRecord>?>(null)
+        var settled by mutableStateOf(true)
+        var empty = false
+        compose.setContent { empty = rememberFavouritesEmpty(open, selected, settled, scope) }
+        fun after(change: () -> Unit): Boolean {
+            compose.runOnIdle(change)
+            compose.waitForIdle()
+            return empty
+        }
+        assertTrue("nothing known yet", !after {})
+        assertTrue("a library still being read", !after { selected = emptyList(); settled = false })
+        assertTrue("settled on none", after { settled = true })
+        assertTrue("stays while the next one is filtered", after { selected = null })
+        assertTrue("a new favourite ends it", !after { selected = listOf(photo(1)) })
+        assertTrue("and it does not come back", !after { selected = null })
+        assertTrue(after { selected = emptyList() })
+        assertTrue("not after hiding changes", !after {
+            selected = null; scope = full.copy(hiddenPhotos = setOf(photo(1).uri)) })
+        assertTrue(after { selected = emptyList() })
+        assertTrue("not when access allows picked photos only", !after { selected = null; scope = null })
+        after { selected = emptyList(); scope = full }
+        assertTrue("another page", !after { open = false })
+        assertTrue("opened again", !after { open = true; selected = null })
+    }
+
+    @Test fun searchOffersFavouritesOnlyWhenPicturesShowsOne() {
+        val inHidden = photo(1)
+        val other = photo(2, favourite = false, video = true)
+        val media = listOf(inHidden, other)
+        var pictures by mutableStateOf<List<MediaRecord>?>(null)
+        var summary: SearchStartSummary? = null
+        compose.setContent { summary = rememberSearchStartSummary(media, pictures, "1", allowed = true) }
+        await("the other shortcuts") { summary?.available?.contains(SearchStartChoice.VIDEOS) == true }
+        assertTrue("not before the hidden albums are applied", SearchStartChoice.FAVOURITES !in summary!!.available)
+        val floor = summary!!.largestFileFloorBytes
+
+        compose.runOnIdle { pictures = listOf(other) }
+        compose.waitForIdle()
+        assertTrue("the only favourite is in a hidden album", SearchStartChoice.FAVOURITES !in summary!!.available)
+        assertEquals("the rest stays as it was", floor, summary!!.largestFileFloorBytes)
+
+        compose.runOnIdle { pictures = media }
+        await("offered after Unhide") { SearchStartChoice.FAVOURITES in summary!!.available }
+        compose.runOnIdle { pictures = listOf(other) }
+        compose.waitForIdle()
+        assertTrue("gone after Hide", SearchStartChoice.FAVOURITES !in summary!!.available)
     }
 
     @Test fun aFailedCountSaysSoAndRetryBringsTheRow() {

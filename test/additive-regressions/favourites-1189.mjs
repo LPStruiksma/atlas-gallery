@@ -18,6 +18,15 @@ assert.match(collection, /LaunchedEffect\(key, accessEpoch, retryEpoch, enabled\
 assert.match(main, /rememberFavouritesCollection\(curationSource, publishedGallery\.epoch,/);
 assert.match(main, /val source = if \(favourites\) picturesShown\.orEmpty\(\) else library/);
 assert.match(main, /if \(route\.volumeName == FavouritesRoute\.VOLUME\) return record\.isKnownFavourite\(\)/);
+// The last row stays while the next library is counted only under the same grant and hidden sets,
+// and goes with the access.
+assert.match(main, /val favouritesRules = favouritesScope\(grants, hiddenKeys, hiddenAlbums\)/);
+assert.match(main, /albumRetryEpoch, enabled = collectionProjectionActive, scope = favouritesRules\)/);
+assert.match(collection, /scope != null && counted\.scope == scope/);
+assert.match(collection, /if \(!enabled\) completed = null/);
+// The page stays mounted and keeps its place when photos leave it, except in Shuffle.
+assert.match(main, /key\(if \(albumRoute == null\) "photos-timeline" else if \(favouritesOpen\) grants\s+else CatalogSourceKey\(visible\)\)/);
+assert.match(main, /preserveScrollOnIncremental = if \(favouritesOpen\) sort\.key != MediaSortKey\.RANDOM\s+else publishedGallery\.incremental && albumRoute == null,/);
 // The row opens the page only while the grant and hidden albums it was drawn for still hold.
 assert.match(main, /favouritesLandingMember\(favourites\.projection, ::dateLabel\) \{\s+if \(actionCurrent\(\)\) \{/);
 // One Favourites entry: only the landing draws it, never the Albums grid too.
@@ -26,4 +35,11 @@ assert.equal(main.split('favouritesLandingMember(').length - 1, 1);
 assert.match(search, /val favouritesOnly: Boolean = false/);
 assert.match(search, /filters\.favouritesOnly && !item\.isKnownFavourite\(\)/);
 assert.match(main, /searchFacets\.quickFacet != null \|\| searchFacets\.favouritesOnly/);
+// With the filter on, words and scenes search what Pictures shows, and wait for it; the chip and the
+// shortcut are offered from that list too.
+assert.match(main, /val searchSource = searchFacets\.searchedLibrary\(sorted, photosShown\)/);
+assert.match(main, /rememberAsyncFacetedSearch\(searchSource\.orEmpty\(\), people, searchFacets,/);
+assert.match(main, /active = searchActive && searchSource != null,/);
+assert.match(main, /searchSource\.orEmpty\(\), people, publishedGallery\.epoch\.toString\(\),\s+nativeSearchUris\.takeIf \{ searchSource != null \}\)/);
+assert.match(main, /rememberSearchStartSummary\(\s+media, curationSource,/);
 console.log('FAV-1 favourites contract passed');

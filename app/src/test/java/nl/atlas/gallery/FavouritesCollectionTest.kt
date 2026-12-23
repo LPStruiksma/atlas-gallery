@@ -10,6 +10,7 @@ import nl.atlas.gallery.featurealbums.buildFavouritesProjection
 import nl.atlas.gallery.featurealbums.currentFavouritesProjectionOrNull
 import nl.atlas.gallery.featurealbums.favouritesCountLine
 import nl.atlas.gallery.featurealbums.favouritesLandingMember
+import nl.atlas.gallery.featurealbums.favouritesScope
 import nl.atlas.gallery.featurecollections.livingRuleFromSearch
 import nl.atlas.gallery.featuregrid.firstSurvivingAnchor
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
@@ -21,6 +22,7 @@ import nl.atlas.gallery.featuresearch.favouritesOn
 import nl.atlas.gallery.featuresearch.hasActiveFilterFacets
 import nl.atlas.gallery.featuresearch.offersFavourites
 import nl.atlas.gallery.featuresearch.searchWithFacets
+import nl.atlas.gallery.featuresearch.searchedLibrary
 import nl.atlas.gallery.featuresearch.withFavourites
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -102,6 +104,38 @@ class FavouritesCollectionTest {
         assertEquals(1, buildFavouritesProjection(shown, 1L).count)
         assertEquals(listOf(open), page(pictures.orderedPhotos(library)))
         assertEquals("shown again after Unhide", 2, buildFavouritesProjection(library, 2L).count)
+    }
+
+    @Test fun theFavouritesFilterSearchesWhatPicturesShowsAndOtherSearchesDoNot() {
+        val open = item(1, 1)
+        val inHidden = item(2, 2, folder = "Pictures/Private/")
+        val library = listOf(inHidden, open)
+        val hidden = setOf(AlbumBucketKey(inHidden.volumeName, "Pictures/Private/"))
+        val pictures = HiddenAlbumFilterSnapshot(library, hidden, HiddenAlbums.filterPhotos(library, hidden))
+            .orderedPhotos(library)
+        fun found(filters: LocalSearchFacets) =
+            searchWithFacets(filters.searchedLibrary(library, pictures)!!, emptyList(), filters)
+        val words = LocalSearchFacets(text = "sample")
+        assertEquals("as on the page", page(pictures), found(words.withFavourites(true)))
+        assertEquals(listOf(open), found(words.copy(quickFacet = SearchQuickFacet.FAVOURITES)))
+        assertEquals("without the filter Search still covers hidden albums", library, found(words))
+        // Hidden albums still being applied: the filter waits and never reads the whole library.
+        assertNull(words.withFavourites(true).searchedLibrary(library, null))
+        assertSame(library, words.searchedLibrary(library, null))
+    }
+
+    @Test fun onlyAFullGrantWithKnownHiddenPhotosKeepsWhatWasShown() {
+        val full = GalleryMediaGrant(images = true, videos = true, selected = false)
+        val album = setOf(AlbumBucketKey("external_primary", "Pictures/Private/"))
+        val scope = favouritesScope(full, setOf("a"), album)!!
+        assertEquals(scope, favouritesScope(full, setOf("a"), album))
+        assertNotEquals(scope, favouritesScope(full.copy(videos = false), setOf("a"), album))
+        assertNotEquals(scope, favouritesScope(full, setOf("a", "b"), album))
+        assertNotEquals(scope, favouritesScope(full, setOf("a"), emptySet()))
+        assertNull("hidden photos not read yet", favouritesScope(full, null, album))
+        assertNull("picked photos: another pick looks the same",
+            favouritesScope(GalleryMediaGrant(images = false, videos = false, selected = true), emptySet(), album))
+        assertNull("no access", favouritesScope(GalleryMediaGrant(false, false, false), emptySet(), album))
     }
 
     @Test fun searchFilterCombinesWithEveryOtherAndClearsKeepingTheWords() {

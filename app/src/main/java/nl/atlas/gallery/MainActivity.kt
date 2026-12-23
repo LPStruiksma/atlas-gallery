@@ -162,8 +162,10 @@ import nl.atlas.gallery.featurealbums.buildAlbumSummaries
 import nl.atlas.gallery.featurealbums.FavouritesEmptyPage
 import nl.atlas.gallery.featurealbums.FavouritesRoute
 import nl.atlas.gallery.featurealbums.favouritesLandingMember
+import nl.atlas.gallery.featurealbums.favouritesScope
 import nl.atlas.gallery.featurealbums.isKnownFavourite
 import nl.atlas.gallery.featurealbums.rememberFavouritesCollection
+import nl.atlas.gallery.featurealbums.rememberFavouritesEmpty
 import nl.atlas.gallery.featuredesign.AtlasDestination
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.AtlasHeadline
@@ -342,6 +344,9 @@ import nl.atlas.gallery.featuresearch.SearchMediaKind
 import nl.atlas.gallery.featuresearch.SearchQuickFacet
 import nl.atlas.gallery.featuresearch.SearchStartSummary
 import nl.atlas.gallery.featuresearch.planSearchStart
+import nl.atlas.gallery.featuresearch.rememberFavouriteShown
+import nl.atlas.gallery.featuresearch.searchedLibrary
+import nl.atlas.gallery.featuresearch.withFavouriteShown
 import nl.atlas.gallery.featuresearch.EphemeralSearchHistory
 import nl.atlas.gallery.featuresearch.LocalSearchHistory
 import nl.atlas.gallery.featuresearch.SearchHistoryController
@@ -1329,10 +1334,13 @@ internal fun rememberAsyncGallerySearch(
     return snapshot
 }
 
-/** A complete current grant, not Compose's UI thread, drives suggestions. */
+/**
+ * A complete current grant, not Compose's UI thread, drives suggestions. Favourites is offered only
+ * when [picturesShown] (what Pictures shows, null while pending) holds one (#1189).
+ */
 @Composable
-private fun rememberSearchStartSummary(
-    media: List<MediaRecord>, permissionEpoch: String, allowed: Boolean
+internal fun rememberSearchStartSummary(
+    media: List<MediaRecord>, picturesShown: List<MediaRecord>?, permissionEpoch: String, allowed: Boolean
 ): SearchStartSummary? {
     var result by remember {
         mutableStateOf<Pair<List<MediaRecord>, SearchStartSummary>?>(null,
@@ -1350,7 +1358,8 @@ private fun rememberSearchStartSummary(
             result = media to summary
         }
     }
-    return if (allowed && result?.first === media) result?.second else null
+    val favouriteShown = rememberFavouriteShown(picturesShown)
+    return if (allowed && result?.first === media) result?.second?.withFavouriteShown(favouriteShown) else null
 }
 
 /** Searches never publish results from an older Android grant or People list. */
@@ -2436,8 +2445,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         media, people, collectionsGrant.orEmpty(),
         active = collectionProjectionActive,
         collectionHiddenAlbums = hiddenAlbums)
+    val favouritesRules = favouritesScope(grants, hiddenKeys, hiddenAlbums)
     val favourites = rememberFavouritesCollection(curationSource, publishedGallery.epoch,
-        albumRetryEpoch, enabled = collectionProjectionActive)
+        albumRetryEpoch, enabled = collectionProjectionActive, scope = favouritesRules)
     val roster = discovery.status?.people
     var nativeProjection by remember(grants, hiddenKeys) {
         mutableStateOf<NativePeopleCollectionProjection?>(null,
@@ -3333,16 +3343,18 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         searchFacets.nativePersonKeys, discovery.status?.people)
     // This cached grant-scoped summary is populated off the Compose path below.
     val searchQuickSummary = rememberSearchStartSummary(
-        media, publishedGallery.epoch.toString(), searchGrant != null)
-    val searchSnapshot = rememberAsyncFacetedSearch(sorted, people, searchFacets,
-        permissionEpoch = publishedGallery.epoch.toString(), active = searchActive,
+        media, curationSource, publishedGallery.epoch.toString(), searchGrant != null)
+    val searchSource = searchFacets.searchedLibrary(sorted, photosShown)
+    val searchSnapshot = rememberAsyncFacetedSearch(searchSource.orEmpty(), people, searchFacets,
+        permissionEpoch = publishedGallery.epoch.toString(), active = searchActive && searchSource != null,
         nativePersonUris = nativeSearchUris,
         largestFileFloorBytes = searchQuickSummary?.largestFileFloorBytes)
     val searched = searchSnapshot?.results
     val sceneResults = (sceneState as? SceneSearchState.Results)
         ?.takeIf { tab == 3 && it.query == searchFacets.text.trim() }
     SceneSearchEffects(sceneHost, sceneSubmits, tab == 3 && personFilter == null, searchFacets,
-        sorted, people, publishedGallery.epoch.toString(), nativeSearchUris)
+        searchSource.orEmpty(), people, publishedGallery.epoch.toString(),
+        nativeSearchUris.takeIf { searchSource != null })
     val searchPending = searchActive && (sortPending || searched == null)
     val personAlbumSnapshot = rememberAsyncPersonAlbum(
         sorted, people, personFilter, personBwFolderOnly)
@@ -6554,8 +6566,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             val albumDetailOpen = photosControls && album != null && albumReturnToAlbums
             val favouritesOpen = tab == 0 && albumRoute == FavouritesRoute.album
             // Settled on none: the last heart went. A library still being read is not empty yet.
-            val favouritesEmpty = favouritesOpen && selectedAlbum?.isEmpty() == true &&
-                (media.isNotEmpty() || !busy)
+            val favouritesEmpty = rememberFavouritesEmpty(favouritesOpen, selectedAlbum,
+                settled = media.isNotEmpty() || !busy, favouritesRules)
             // BRAND-V16 (#802): one pass over the album per published list, not two
             // full scans of a 150k folder on every header recomposition.
             val albumCountSource = visible.takeIf { album != null || openListUid != null }
@@ -6596,7 +6608,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     // Album detail swaps only the final count wording: Settings still
                     // hides the subtitle and pending sort/filter still say so.
                     subtitle = if (photosControls && !settingsOpen && !statusOpen) {
-                        if (openListAlbum?.living != null && !sortPending)
+                        if (favouritesEmpty) null
+                        else if (openListAlbum?.living != null && !sortPending)
                             // ORG-LIVE: "Living album · 38 photos"; the added line sits in the rule block.
                             livingAlbumSubtitle(openListAlbum)
                         else if (openListAlbum != null && !sortPending && !albumSelectionPending)
@@ -6606,7 +6619,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         else if (albumDetailOpen && !sortPending && !albumSelectionPending)
                             // BRAND-V16 (#802, Quiet Frame v3 Type): folder albums say the
                             // same plain count as list albums, "12,305 photos and 45 videos".
-                            albumDetailCount.takeUnless { favouritesEmpty }
+                            albumDetailCount
                         else photosHeaderStatus(sortPending, albumSelectionPending, visible.size)
                     } else null,
                     onBack = when {
