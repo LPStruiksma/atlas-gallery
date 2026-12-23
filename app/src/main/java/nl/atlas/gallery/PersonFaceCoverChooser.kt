@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -145,15 +147,21 @@ internal fun PersonCoverPage(
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Box(Modifier.size(72.dp).clip(RoundedCornerShape(8.dp)).testTag("atlas-person-cover-current"),
-                        contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(72.dp).clip(RoundedCornerShape(8.dp)).background(c.surfaceContainer)
+                        .testTag("atlas-person-cover-current"), contentAlignment = Alignment.Center) {
                         if (current != null) portrait(current)
+                        // No cover chosen: the person's initial, as in the approved frame.
+                        else personName?.trim()?.takeIf { it.isNotEmpty() }?.let { name ->
+                            Text(name.substring(0, name.offsetByCodePoints(0, 1)).uppercase(), color = c.primary,
+                                style = MaterialTheme.typography.headlineSmall,
+                                modifier = Modifier.clearAndSetSemantics {})
+                        }
                     }
                     Column(Modifier.weight(1f)) {
                         Text(if (current != null) "Current cover" else "Automatic", color = c.onSurfaceVariant,
                             style = MaterialTheme.typography.labelLarge)
                         if (selectedUid != null && onAutomatic != null) {
-                            TextButton(onClick = onAutomatic,
+                            TextButton(onClick = onAutomatic, contentPadding = PaddingValues(0.dp),
                                 modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-person-cover-automatic")) {
                                 Text("Use automatic", color = c.primary)
                             }
