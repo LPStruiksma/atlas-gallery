@@ -283,10 +283,59 @@ jobs:
           path: carry-plan/
           if-no-files-found: warn
           retention-days: 7
+  emulator-build:
+    # #2278: the two test apps are compiled here once. Every emulator used to compile them again,
+    # five of its first six minutes. The jobs below load what this build left in Gradle's build
+    # cache and call Gradle as before: it compares the content of every input itself, takes what
+    # fits and builds what does not. When the code does not compile, no emulator starts.
+    needs: emulator-scope
+    if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.emulator-scope.result == 'success' && needs.emulator-scope.outputs.ui != 'false' && needs.emulator-scope.outputs.main_merge != 'true')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Build both test apps
+        shell: bash
+        run: |
+          set -euo pipefail
+          touch "$RUNNER_TEMP/build-start"
+          gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace
+      - name: Collect the new Gradle build cache entries
+        shell: bash
+        # Entries over 64 MB stay out: the packed model files (377 MB) take seconds to make again.
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/build-cache"
+          find "${GRADLE_USER_HOME:-$HOME/.gradle}/caches/build-cache-1" -maxdepth 1 -type f \
+            -regextype posix-extended -regex '.*/[0-9a-f]{32}' -newer "$RUNNER_TEMP/build-start" \
+            -size -65536k -exec cp -t "$RUNNER_TEMP/build-cache" {} +
+          echo "Build cache entries: $(ls "$RUNNER_TEMP/build-cache" | wc -l), $(du -sm "$RUNNER_TEMP/build-cache" | cut -f1) MB"
+      - name: Upload the Gradle build cache entries
+        uses: actions/upload-artifact@v4
+        with:
+          name: ATLAS-emulator-build-cache
+          path: ${{ runner.temp }}/build-cache/
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 1
   emulator-upgrade:
     # Stateful upgrade and standalone process proofs, independent of the suite.
-    needs: emulator-scope
-    if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.emulator-scope.result == 'success' && needs.emulator-scope.outputs.ui != 'false')) }}
+    # emulator-build is skipped for a clean merge of main; then this job compiles for itself.
+    needs: [emulator-scope, emulator-build]
+    if: ${{ !cancelled() && needs.emulator-build.result != 'failure' && ((github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.emulator-scope.result == 'success' && needs.emulator-scope.outputs.ui != 'false')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -325,6 +374,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+      - name: Load the test apps emulator-build compiled
+        # #2278: without them Gradle compiles here, as it did before.
+        if: ${{ needs.emulator-build.result == 'success' }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: ATLAS-emulator-build-cache
+          path: ~/.gradle/caches/build-cache-1
       # Official android-emulator-runner Linux GitHub Actions setup: without
       # KVM access this job falls back to extremely slow software emulation.
       - name: Enable KVM hardware acceleration (fail fast if unavailable)
@@ -367,8 +424,8 @@ jobs:
     # Four independent suite shards; upgrade and build run in parallel. A carry run (U6, #991)
     # has one shard that reruns only what the carry plan names. A clean merge of main into a
     # tested, reviewed head (U6c, #2271) skips them: the merge check reuses that head's result.
-    needs: [emulator-scope, emulator-carry]
-    if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.emulator-scope.result == 'success' && needs.emulator-scope.outputs.ui != 'false' && needs.emulator-scope.outputs.main_merge != 'true')) }}
+    needs: [emulator-scope, emulator-carry, emulator-build]
+    if: ${{ !cancelled() && needs.emulator-build.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.emulator-scope.result == 'success' && needs.emulator-scope.outputs.ui != 'false' && needs.emulator-scope.outputs.main_merge != 'true')) }}
     name: emulator-ui shard ${{ matrix.shard }}
     runs-on: ubuntu-24.04
     # #2005: balanced shards run ~38 min and slow hosted emulators add 15-20%;
@@ -411,6 +468,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+      - name: Load the test apps emulator-build compiled
+        # #2278: without them Gradle compiles here, as it did before.
+        if: ${{ needs.emulator-build.result == 'success' }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: ATLAS-emulator-build-cache
+          path: ~/.gradle/caches/build-cache-1
       # Official android-emulator-runner Linux GitHub Actions setup: without
       # KVM access this job falls back to extremely slow software emulation.
       - name: Enable KVM hardware acceleration (fail fast if unavailable)
@@ -505,7 +570,7 @@ jobs:
     # shards (pushes, docs-only and JVM-only PRs, a clean merge of main into a tested,
     # reviewed head); never runs when cancelled.
     if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && (needs.emulator-scope.result != 'success' || (needs.emulator-scope.outputs.ui != 'false' && needs.emulator-scope.outputs.main_merge != 'true')))) }}
-    needs: [build, emulator-upgrade, emulator-ui-shard, emulator-scope, emulator-carry]
+    needs: [build, emulator-build, emulator-upgrade, emulator-ui-shard, emulator-scope, emulator-carry]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -521,6 +586,7 @@ jobs:
         env:
           SCOPE_RESULT: ${{ needs.emulator-scope.result }}
           BUILD_RESULT: ${{ needs.build.result }}
+          APPS_RESULT: ${{ needs.emulator-build.result }}
           UPGRADE_RESULT: ${{ needs.emulator-upgrade.result }}
           SHARDS_RESULT: ${{ needs.emulator-ui-shard.result }}
         run: |
@@ -528,8 +594,9 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
             [[ "$SCOPE_RESULT" == "success" ]] || { echo "::error::Emulator scope did not pass ($SCOPE_RESULT)"; exit 1; }
           fi
-          echo "Build: $BUILD_RESULT; upgrade: $UPGRADE_RESULT; emulator shards: $SHARDS_RESULT"
+          echo "Build: $BUILD_RESULT; test apps: $APPS_RESULT; upgrade: $UPGRADE_RESULT; emulator shards: $SHARDS_RESULT"
           [[ "$BUILD_RESULT" == "success" ]] || { echo "::error::Build did not pass ($BUILD_RESULT)"; exit 1; }
+          [[ "$APPS_RESULT" == "success" ]] || { echo "::error::The test apps for the emulators did not build ($APPS_RESULT); no emulator ran"; exit 1; }
           [[ "$UPGRADE_RESULT" == "success" ]] || { echo "::error::Emulator upgrade did not pass ($UPGRADE_RESULT)"; exit 1; }
           [[ "$SHARDS_RESULT" == "success" ]] || { echo "::error::An emulator-ui shard did not pass ($SHARDS_RESULT)"; exit 1; }
       - uses: actions/checkout@v4
