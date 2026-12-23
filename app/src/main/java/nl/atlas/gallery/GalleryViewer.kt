@@ -369,7 +369,7 @@ private fun GalleryViewerSnapshot(
     val stripState = rememberLazyListState(initialFirstVisibleItemIndex = start)
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current
-    var editorReturn by remember { mutableStateOf(EditorReturnState()) }
+    var editorReturn by remember { mutableStateOf(EditorReturnState.forNewViewer()) }
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
