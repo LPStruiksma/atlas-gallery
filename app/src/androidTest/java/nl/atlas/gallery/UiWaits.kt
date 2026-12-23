@@ -140,6 +140,28 @@ fun ComposeTestRule.openCollectionsCategory(
     waitForNode(androidx.compose.ui.test.hasTestTag("atlas-collections-landing"), timeoutMillis)
     val category = androidx.compose.ui.test.hasTestTag("atlas-collections-category-$name")
     onNodeWithTag("atlas-collections-list").performScrollToNode(category)
+    liftAboveNavPill(category, "atlas-collections-list")
     tap(category, timeoutMs = timeoutMillis) { exists(destination) }
     waitForNode(destination, timeoutMillis)
+}
+
+/**
+ * The list runs under the floating nav pill (#652), so a row that
+ * performScrollToNode brought into the viewport can still sit behind the pill,
+ * where a tap lands on the pill (a tall headline at 200 % font does this to the
+ * last Collections rows). Scroll the list just far enough that the row's
+ * bottom clears the pill's top.
+ */
+fun ComposeTestRule.liftAboveNavPill(row: SemanticsMatcher, listTag: String) {
+    waitForIdle()
+    val pillTop = onAllNodes(androidx.compose.ui.test.hasTestTag("atlas-nav-pill"))
+        .fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.top ?: return
+    val node = onAllNodes(row).fetchSemanticsNodes().firstOrNull() ?: return
+    val bottom = node.boundsInRoot.top + node.size.height
+    val margin = 8f * node.layoutInfo.density.density
+    if (bottom + margin <= pillTop) return
+    val list = onNodeWithTag(listTag).fetchSemanticsNode()
+    val scrollBy = list.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) ?: return
+    runOnIdle { scrollBy.action?.invoke(0f, bottom + margin - pillTop) }
+    waitForIdle()
 }

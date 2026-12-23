@@ -29,6 +29,8 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -63,7 +65,9 @@ import java.io.ByteArrayOutputStream
  */
 @RunWith(AndroidJUnit4::class)
 class OriginalProportionsAlbumJourneyTest {
-    private val fixtures = SyntheticHeaderFixtures(sizes = ALBUM_SIZES)
+    // #1839: the album inherits the Pictures order. RandomViewerScrubJourneyTest
+    // left it on Random, so the rows came in another order than on a fresh start.
+    private val fixtures = SyntheticHeaderFixtures(sizes = ALBUM_SIZES, beforeLaunch = ::resetDensity)
     private val compose = createAndroidComposeRule<MainActivity>()
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
@@ -80,9 +84,13 @@ class OriginalProportionsAlbumJourneyTest {
 
     @Test fun albumAtOriginalProportionsTimelineOff() {
         openFixtureAlbum()
-        compose.onNodeWithTag("atlas-header-more").performClick()
+        // ONE-2 (#1210): the timeline switch lives in the View sheet.
+        compose.onNodeWithTag("atlas-photos-view").performClick()
+        waitFor(hasTestTag("atlas-timeline-toggle"))
         compose.onNodeWithTag("atlas-timeline-toggle").performClick()
         waitFor(hasTestTag("atlas-feature-grid"))
+        compose.onNodeWithTag("one2-view-close").performClick()
+        compose.waitForIdle()
         enterOriginalProportions()
         assertAlbumRowsHaveRealRatiosAndNoBars("ratio-527-album-original-timeline-off.png")
     }
@@ -248,9 +256,14 @@ class OriginalProportionsUnknownMetadataTest {
     }
 }
 
-/** Galaxy S24+ default: 1080x2340 px, 450 dpi (2.8125 px per dp). */
+/**
+ * A fixture tile that the list has placed. #1839: LazyColumn prepares the next
+ * row in idle time; that row is in the semantics tree, measured but not placed,
+ * and reports the list's top-left corner as its position. It looked like a whole
+ * tile there while the screen correctly showed other rows.
+ */
 private val fixtureTile = SemanticsMatcher("synthetic real-ratio tile") { node ->
-    node.config.getOrNull(SemanticsProperties.TestTag)
+    node.layoutInfo.isPlaced && node.config.getOrNull(SemanticsProperties.TestTag)
         ?.startsWith("atlas-ratio-media-") == true &&
         node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
             .any { it.startsWith("IMG_HEADER_FIXTURE_") }
@@ -287,15 +300,27 @@ private fun checkVisibleTiles(
     val visible = nodes.filter { it.boundsInRoot.isFullyInside(galleryBounds) && it.isWholeOnScreen() }
     // BRAND-L8 (#661): a capped tall photo can leave no whole tile on the first look;
     // the caller aligns each unchecked shape and asserts every shape was seen.
-    if (requireAny) assertTrue("no fully visible fixture tiles", visible.isNotEmpty())
+    if (requireAny) assertTrue("no fully visible fixture tiles in $galleryBounds: " +
+        nodes.joinToString { "${stepOf(it)} at ${it.boundsInRoot} of ${it.size}" }, visible.isNotEmpty())
+    // Group by row (same top); all rows but the bottom-most must fill the width.
+    // #1839: before the pixel checks, because a scroll there can detach these
+    // nodes, and a detached node reports zero bounds.
+    val rows = visible.groupBy { it.boundsInRoot.top.toInt() }.toSortedMap()
+    val isLastRowOfAlbum = { top: Int -> top == rows.lastKey() }
+    for ((top, cells) in rows) {
+        if (isLastRowOfAlbum(top)) continue
+        val all = visible.filter { it.boundsInRoot.top.toInt() == top }
+        // BRAND-L8 (#661): a capped ORIGINAL portrait is centred narrower on purpose.
+        if (all.size == 1 && all.single().boundsInRoot.left > galleryBounds.left + 0.5f) continue
+        val used = all.sumOf { it.size.width } + gapPx * (all.size - 1)
+        assertEquals("row at $top must span the width", galleryBounds.width, used, 1.5f)
+    }
     // BRAND-L8 (#661): one tall ORIGINAL photo can fill the viewport and sit
     // clipped at an edge; the per-shape loop aligns each one, and the caller
     // asserts every shape was checked.
-    for (node in visible) {
-        val step = stepOf(node)
+    for ((step, size) in visible.map { stepOf(it) to it.size }) {
         val (w, h) = ALBUM_SIZES[step - 1]
         val real = w.toDouble() / h
-        val size = node.size
         if (size.height < maxRowPx - 1) {
             assertEquals("IMG_HEADER_FIXTURE_$step tile ${size.width}x${size.height} " +
                 "must keep its ${w}x$h ratio", real,
@@ -305,6 +330,7 @@ private fun checkVisibleTiles(
             hasContentDescription("IMG_HEADER_FIXTURE_$step.", substring = true)
         var lastRedraw = android.os.SystemClock.uptimeMillis()
         var nudges = 0
+        var captureError: AssertionError? = null
         try {
             // #1635: runs 48680104110, 48686849416 and 48734350755 timed out with
             // a window frame that disagreed with the laid-out rows: tile 7's
@@ -318,7 +344,19 @@ private fun checkVisibleTiles(
             while (!settled) {
                 try {
                     compose.waitUntil(5_000L) {
-                        val pixels = compose.onNode(stableTile).captureToImage().toPixelMap()
+                        // #1839: a tile that is out of the tree may come back. Keep
+                        // waiting for it; the 30 s limit still fails one that does not.
+                        val pixels = try {
+                            compose.onNode(stableTile).captureToImage().toPixelMap()
+                        } catch (error: AssertionError) {
+                            // The first miss: record what is on screen instead.
+                            if (captureError == null) logScreenWithoutTile(compose, step)
+                            captureError = error
+                            android.util.Log.w("ATLAS_RATIO_556",
+                                "IMG_HEADER_FIXTURE_$step could not be captured", error)
+                            return@waitUntil false
+                        }
+                        captureError = null
                         // #570: after "Failed to find ColorBuffer" an idle window keeps
                         // showing the pre-scroll frame; ask it to draw again and re-check.
                         // At most twice a second: a redraw on every poll floods the
@@ -347,32 +385,51 @@ private fun checkVisibleTiles(
                         "IMG_HEADER_FIXTURE_$step frame still mixed before 1 px scroll nudge " +
                             "$nudges: $record", slice)
                     nudgeGalleryFrame(compose)
+                    // #1839: if the nudge moved the tile out of the list, go back
+                    // to it; the one-colour check stays unchanged.
+                    if (compose.onAllNodes(stableTile).fetchSemanticsNodes().isEmpty()) {
+                        android.util.Log.w("ATLAS_RATIO_556",
+                            "IMG_HEADER_FIXTURE_$step not in the list after nudge $nudges; " +
+                                "scrolling back to it")
+                        logScreenWithoutTile(compose, step)
+                        compose.onNodeWithTag("atlas-ratio-gallery").performScrollToNode(
+                            hasContentDescription("IMG_HEADER_FIXTURE_$step.", substring = true))
+                        compose.waitForIdle()
+                        alignTileTop(compose, step)
+                    }
                 }
             }
         } catch (timeout: ComposeTimeoutException) {
             // The job log shows only the exception message, so carry the
             // geometry and the first wrong pixel in it, not only in logcat.
-            val detail = "scrollNudges=$nudges " + try {
+            val detail = "scrollNudges=$nudges lastCaptureError=${captureError?.message} " + try {
                 captureOneColourTimeout(compose, step)
             } catch (diagnosticError: Throwable) {
                 timeout.addSuppressed(diagnosticError)
                 android.util.Log.e("ATLAS_RATIO_556", "diagnostic capture failed", diagnosticError)
                 "diagnostic capture failed: $diagnosticError"
             }
+            captureError?.let(timeout::addSuppressed)
             throw AssertionError("IMG_HEADER_FIXTURE_$step is not one colour after 30 s: $detail", timeout)
         }
         seen += step
     }
-    // Group by row (same top); all rows but the bottom-most must fill the width.
-    val rows = visible.groupBy { it.boundsInRoot.top.toInt() }.toSortedMap()
-    val isLastRowOfAlbum = { top: Int -> top == rows.lastKey() }
-    for ((top, cells) in rows) {
-        if (isLastRowOfAlbum(top)) continue
-        val all = visible.filter { it.boundsInRoot.top.toInt() == top }
-        // BRAND-L8 (#661): a capped ORIGINAL portrait is centred narrower on purpose.
-        if (all.size == 1 && all.single().boundsInRoot.left > galleryBounds.left + 0.5f) continue
-        val used = all.sumOf { it.size.width } + gapPx * (all.size - 1)
-        assertEquals("row at $top must span the width", galleryBounds.width, used, 1.5f)
+}
+
+/**
+ * #1839: a tile has left the tree and may not return. Writes every semantics
+ * node of every window to logcat, one line each so nothing is truncated.
+ */
+private fun logScreenWithoutTile(compose: ComposeTestRule, step: Int) {
+    val tree = try {
+        compose.onAllNodes(isRoot(), useUnmergedTree = true)
+            .printToString(maxDepth = Int.MAX_VALUE)
+    } catch (error: AssertionError) {
+        android.util.Log.e("ATLAS_RATIO_556", "could not print the screen", error)
+        return
+    }
+    tree.lineSequence().forEach {
+        android.util.Log.w("ATLAS_RATIO_556", "IMG_HEADER_FIXTURE_$step gone, on screen: $it")
     }
 }
 
