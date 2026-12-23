@@ -168,6 +168,27 @@ class PeopleNavJvmTest {
         assertPlace("Back after naming", before, HOME, sameRowsAbove = false)
     }
 
+    @Test fun aGroupNamedMeanwhileLeavesTheOtherGroupsWhereTheyWere() {
+        openPeople()
+        compose.onNodeWithTag(HOME).performScrollToNode(hasTestTag(UNNAMED))
+        settle()
+        // The first group to the top, then the second.
+        repeat(2) {
+            val next = rows(HOME).first {
+                it.config[SemanticsProperties.TestTag] == UNNAMED && it.positionInRoot.y >= bounds(HOME).top
+            }
+            scroll(HOME, next.positionInRoot.y - bounds(HOME).top + 5f)
+        }
+        val before = place(HOME)
+        assertTrue("only groups on screen", rows(HOME).all { it.config[SemanticsProperties.TestTag] == UNNAMED })
+        openRow(HOME, UNNAMED)
+        people.nameTheFirstGroup("Aaa Synthetic")
+        settle()
+        systemBack()
+        // One name more and one group fewer above it: the same number of rows.
+        assertPlace("Back to the groups", before, HOME)
+    }
+
     // ---- Steps ----------------------------------------------------------------
 
     private fun openPeople() {
@@ -177,7 +198,13 @@ class PeopleNavJvmTest {
         compose.onNodeWithTag("atlas-nav-albums").performClick()
         waitFor("Collections") { exists(hasTestTag("atlas-collections-landing")) }
         val card = hasTestTag("atlas-collections-category-people")
-        compose.onNodeWithTag("atlas-collections-list").performScrollToNode(card)
+        // The cards arrive one after the other and can push this one off the screen again.
+        settle()
+        waitFor("the People card") {
+            exists(card) || runCatching {
+                compose.onNodeWithTag("atlas-collections-list").performScrollToNode(card)
+            }.isSuccess && exists(card)
+        }
         compose.onNode(card).performClick()
         waitFor("the people") { rows(HOME).isNotEmpty() }
         settle()
