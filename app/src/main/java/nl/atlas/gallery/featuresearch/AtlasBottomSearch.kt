@@ -348,7 +348,9 @@ internal fun AtlasBottomSearchRegistration(
     /** #1920: names the page the field searches in. */
     scopeChip: AtlasSearchScopeChip? = null,
     /** #1920: chips narrow the page, also without words. */
-    chipsActive: Boolean = false
+    chipsActive: Boolean = false,
+    /** FIND-1A (#2098): the words were committed, as in the header's own field. */
+    onSubmitted: () -> Unit = {}
 ) {
     DisposableEffect(state, entry) {
         state.register(entry)
@@ -359,7 +361,8 @@ internal fun AtlasBottomSearchRegistration(
     BackHandler(enabled = state.isActive(entry) && !state.covered) { state.dismiss() }
     val bar: @Composable () -> Unit = {
         AtlasBottomSearchContents(state, entry, query, onQueryChange, scope, onScope,
-            showScopeChips, noMatchText, history, historyScope, tools, suggestions, scopeChip, chipsActive)
+            showScopeChips, noMatchText, history, historyScope, tools, suggestions, scopeChip, chipsActive,
+            onSubmitted)
     }
     SideEffect {
         entry.content = bar
@@ -392,7 +395,8 @@ private fun AtlasBottomSearchContents(
     tools: @Composable () -> Unit,
     suggestions: @Composable () -> Unit,
     scopeChip: AtlasSearchScopeChip?,
-    chipsActive: Boolean
+    chipsActive: Boolean,
+    onSubmitted: () -> Unit
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -501,6 +505,7 @@ private fun AtlasBottomSearchContents(
                         edit(TextFieldValue(picked.text, TextRange(picked.text.length)))
                         history.remember(historyScope, picked)
                         showResults()
+                        onSubmitted()
                     },
                     onRemove = { history.remove(historyScope, it) },
                     onClear = { history.clear(historyScope) },
@@ -555,6 +560,7 @@ private fun AtlasBottomSearchContents(
                             history.remember(historyScope, SearchHistoryEntry(field.text.trim()))
                         }
                         showResults()
+                        if (field.text.isNotBlank()) onSubmitted()
                     }),
                     modifier = fieldModifier.focusRequester(focus)
                         .semantics { traversalIndex = -3f }.testTag("atlas-scoped-search-field"),
