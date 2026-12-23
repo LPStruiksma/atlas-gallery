@@ -10,8 +10,8 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
 import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -89,7 +89,7 @@ class ViewerReturnInAppJvmTest {
     }
 
     /**
-     * Opens the first photo, scrubs past the first screen, publishes the changed library and presses
+     * Opens the first photo, goes on to one past the first screen, publishes the changed library and presses
      * Back [frame] frames and [turn] main-thread turns later (-1: before the screen has heard of it).
      * Returns the photo the user ended on and the photos on screen afterwards.
      */
@@ -101,16 +101,11 @@ class ViewerReturnInAppJvmTest {
         val before = shown()
         compose.onNodeWithTag(TILE_TAG + newest, useUnmergedTree = true).performTouchInput { click() }
         waitFor("the photo") { exists("atlas-photo-counter") }
-        repeat(12) {
-            if (focused() in before) {
-                compose.onNodeWithTag("atlas-filmstrip").performTouchInput {
-                    swipeLeft(startX = width * .82f, endX = width * .22f, durationMillis = 220)
-                }
-                compose.waitForIdle()
-            }
-        }
+        // Through the photos themselves: which strip or sheet is under the photo is not this test's.
+        compose.onNodeWithTag("atlas-main-pager").performScrollToIndex(FAR)
+        waitFor("photo ${FAR + 1}") { focused() == library.pictures[FAR].id }
         val ended = focused()
-        assertTrue("scrubbed past the first screen: $ended in $before", ended !in before)
+        assertTrue("past the first screen: $ended in $before", ended !in before)
 
         val vm = ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
         val epoch = vm.publishedInventory.value.epoch
@@ -174,6 +169,7 @@ class ViewerReturnInAppJvmTest {
 
     private companion object {
         const val PICTURES = 80
+        const val FAR = 45
         const val FOLDER = "Pictures/ATLAS-Return-2301/"
         const val NEWEST = 1_790_000_000_000L
         const val FRAME_MS = 16L

@@ -4,9 +4,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.sqrt
 import nl.atlas.gallery.MediaRecord
-import nl.atlas.gallery.featuresearch.face.FaceSearchPort
-import nl.atlas.gallery.featuresearch.scene.SceneSearchDevice
 import nl.atlas.gallery.featuresearch.scene.SceneSearchPort
+import nl.atlas.gallery.featuresearch.scene.sceneSearchPortForTest
 import nl.atlas.gallery.featurevisual.nls.OfflineSceneTextEncoder
 import nl.atlas.gallery.featurevisual.nls.SceneTextEncoder
 import nl.atlas.gallery.featurevisual.search.VisualVectorSource
@@ -28,12 +27,12 @@ internal class InventedScenes(private val ranking: List<Long>) : ExternalResourc
     /** The descriptions looked for, oldest first. */
     val asked = CopyOnWriteArrayList<String>()
 
-    override fun before() { SceneSearchDevice.portForTest = ::Port }
-    override fun after() { SceneSearchDevice.portForTest = null }
+    override fun before() { sceneSearchPortForTest = ::Port }
+    override fun after() { sceneSearchPortForTest = null }
 
     private fun key(id: Long) = "atlas-face-media-v1:%064x".format(id)
 
-    private inner class Port(private val faces: FaceSearchPort) : SceneSearchPort, VisualVectorSource {
+    private inner class Port(app: SceneSearchPort) : SceneSearchPort by app, VisualVectorSource {
         private val uris = ConcurrentHashMap<String, String>()
         private val rows = ranking.mapIndexed { place, id ->
             val likeness = 0.95f - place * 0.03f
@@ -43,9 +42,6 @@ internal class InventedScenes(private val ranking: List<Long>) : ExternalResourc
         }.sortedBy { it.media.key }
 
         override val modelVersion get() = OfflineSceneTextEncoder.IMAGE_MODEL_VERSION
-        override fun liveScope() = faces.liveEpoch()
-        override fun scopeCurrent(scope: String) = faces.scopeCurrent(scope)
-        override fun access() = faces.access()
         override fun source(scope: String) = this
         override fun mediaKey(record: MediaRecord) = key(record.id).also { uris[it] = record.uri }
         override fun authorizedUri(scope: String, media: VisualMedia) = uris[media.key]

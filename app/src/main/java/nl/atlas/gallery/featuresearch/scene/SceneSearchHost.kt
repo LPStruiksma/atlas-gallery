@@ -59,10 +59,6 @@ class SceneSearchDevice internal constructor(
     companion object {
         private var shared: Pair<Context, SceneSearchDevice>? = null
 
-        /** For a JVM test of the whole app, which has no text model: its port in place of the app's. */
-        @VisibleForTesting
-        internal var portForTest: ((FaceSearchPort) -> SceneSearchPort)? = null
-
         /** Building it checks the language file's bytes, once per app. */
         fun of(context: Context): SceneSearchDevice = synchronized(this) {
             val app = context.applicationContext
@@ -243,6 +239,11 @@ class SceneSearchHost internal constructor(
     val languageFileState get() = device.tokenizer.state
 }
 
+/** A test of the whole app puts a made-up index and text model around the app's port; app code never sets it. */
+@VisibleForTesting
+@Volatile
+internal var sceneSearchPortForTest: ((SceneSearchPort) -> SceneSearchPort)? = null
+
 @Composable
 fun rememberSceneSearchHost(
     context: Context,
@@ -253,9 +254,8 @@ fun rememberSceneSearchHost(
     val app = context.applicationContext
     val host = remember(faces) {
         val device = SceneSearchDevice.of(app)
-        SceneSearchHost(scope,
-            SceneSearchSession(SceneSearchDevice.portForTest?.invoke(faces)
-                ?: AppSceneSearchPort(app, faces, device.tokenizer, visualSource)), device)
+        val port = AppSceneSearchPort(app, faces, device.tokenizer, visualSource)
+        SceneSearchHost(scope, SceneSearchSession(sceneSearchPortForTest?.invoke(port) ?: port), device)
     }
     DisposableEffect(host) { onDispose { host.clear() } }
     return host
