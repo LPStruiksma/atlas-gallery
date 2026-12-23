@@ -686,8 +686,7 @@ fun AtlasFeatureGrid(
                     // while the user is changing density.
                     MediaPreview(media, Modifier.fillMaxSize(), ContentScale.Crop, previewPixels,
                         gridTile = true, mediaUri = mediaUri)
-                    if (media.isVideo) Text("▶", Modifier.align(Alignment.BottomEnd)
-                        .padding(6.dp), style = MaterialTheme.typography.titleMedium)
+                    if (media.isVideo) VideoTileMark(Modifier.align(Alignment.BottomEnd))
                     val animated by androidx.compose.runtime.produceState(false, mediaUri) {
                         value = isAnimatedMedia(context, media)
                     }

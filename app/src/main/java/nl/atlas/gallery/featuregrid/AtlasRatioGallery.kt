@@ -840,7 +840,7 @@ fun AtlasRatioGallery(
                                     onImageSize = if (!needsRatio) null else { w, h ->
                                         learnedRatioOrNull(w, h)?.let { learned[mediaUri] = it }
                                     }, gridTile = true, mediaUri = mediaUri)
-                                if (media.isVideo) Text("▶", Modifier.align(Alignment.BottomEnd).padding(6.dp))
+                                if (media.isVideo) VideoTileMark(Modifier.align(Alignment.BottomEnd))
                                 val context = LocalContext.current
                                 val animated by androidx.compose.runtime.produceState(false, mediaUri) {
                                     value = isAnimatedMedia(context, media)
