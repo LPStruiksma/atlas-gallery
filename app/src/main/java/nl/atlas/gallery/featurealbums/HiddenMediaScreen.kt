@@ -83,7 +83,7 @@ fun HiddenMediaScreen(
     val selecting = selected.isNotEmpty()
     val sort = rememberGridSort(hiddenSort)
     val order = if (onOpenIn == null) null
-        else sort.order(items.orEmpty(), toTop = { gridState.requestScrollToItem(0) }) { it }
+        else sort.order(items.orEmpty(), toTop = gridState::showFromTop) { it }
     val shown = if (onOpenIn == null) items else order?.items
     // Back leaves selection first, then the screen.
     BackHandler { if (selecting) selected = emptySet() else onClose() }
@@ -179,6 +179,13 @@ fun HiddenMediaScreen(
         }
     }
 }
+
+/**
+ * The next frame starts at the first item. While that item is still partly on screen the first
+ * request only corrects the scroll offset, and the grid then follows its old first item to wherever
+ * the new order put it. The second request finds nothing to correct and lets go of that item.
+ */
+private fun LazyStaggeredGridState.showFromTop() = repeat(2) { requestScrollToItem(0) }
 
 /** Width over height of the displayed media; square when the provider gave no size. */
 private fun tileRatio(record: MediaRecord): Float {

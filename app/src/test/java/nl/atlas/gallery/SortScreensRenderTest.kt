@@ -13,6 +13,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
@@ -69,6 +70,17 @@ class SortScreensRenderTest {
     @Test fun dark() = renders(dark = true, fontScale = 1f)
     @Test fun lightLargeFont() = renders(dark = false, fontScale = 2f)
     @Test fun darkLargeFont() = renders(dark = true, fontScale = 2f)
+
+    /** On its side at 200% text, where the rows around the photos cost the most height. */
+    @Test @Config(qualifiers = "w832dp-h384dp-land-450dpi")
+    fun faceResultsKeepRoomForPhotosOnTheirSide() {
+        RuntimeEnvironment.setFontScale(2f)
+        screen.show { FaceResults() }
+        compose.waitUntil(10_000L) { screen.has("atlas-face-result-0") }
+        shot("face-landscape-font200")
+        val grid = compose.onNodeWithTag("atlas-face-results-grid").fetchSemanticsNode().size.height
+        assertTrue("$grid px for the photos: less than one row", grid >= with(compose.density) { 104.dp.toPx() })
+    }
 
     private fun renders(dark: Boolean, fontScale: Float) {
         val look = (if (dark) "dark" else "light") + if (fontScale == 2f) "-font200" else ""

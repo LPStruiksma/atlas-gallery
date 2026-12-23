@@ -15,13 +15,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -89,8 +88,6 @@ fun FindSimilarRoute(
 ) {
     val scope = rememberCoroutineScope()
     val workScope = searchScope ?: scope
-    var resultQuery by remember(step) { mutableStateOf("") }
-    var resultFacets by remember(step) { mutableStateOf(LocalSearchFacets()) }
     val close by rememberUpdatedState(onClose)
     LaunchedEffect(session, portVersion) {
         withContext(Dispatchers.IO) { session.revalidate() }
@@ -113,6 +110,9 @@ fun FindSimilarRoute(
             FindSimilarStep.Results -> {
                 PageBack { close() }
                 val state by session.state.collectAsState()
+                val filter = session.filter
+                val resultQuery = filter.query
+                val resultFacets = filter.facets
                 val ui = state.ui()
                 if (ui == null) {
                     Problem(state, onOpenSettings, onClose)
@@ -162,11 +162,19 @@ fun FindSimilarRoute(
                     // Another filter shows another list: from its top, not where the last one was left.
                     fun narrow(query: String = resultQuery, facets: LocalSearchFacets = resultFacets) {
                         if (query == resultQuery && facets == resultFacets) return
-                        resultQuery = query
-                        resultFacets = facets
+                        filter.query = query
+                        filter.facets = facets
                         gridState.requestScrollToItem(0)
                     }
                     val order = sort.order(ranked, toTop = { gridState.requestScrollToItem(0) }) { it.record }
+                    // Emphasise pose ranks anew: the best match is at the top, wherever the old one went.
+                    val ranking = remember(session.searchId) { arrayOfNulls<Any>(1) }
+                    SideEffect {
+                        val shown = results?.shown
+                        if (ranking[0] != null && shown != null && ranking[0] !== shown &&
+                            sort.mediaSort == null) gridState.requestScrollToItem(0)
+                        ranking[0] = shown
+                    }
                     VisualSearchResultsScreen(
                         state = ui,
                         sort = sort,

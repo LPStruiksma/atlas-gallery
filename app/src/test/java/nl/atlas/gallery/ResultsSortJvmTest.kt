@@ -215,6 +215,47 @@ class ResultsSortJvmTest {
         assertEquals("the best match of the narrowed list comes first", rows.first(), faceTiles().first())
     }
 
+    /** The narrowed list and the place in it belong together: one without the other is another photo. */
+    @Test fun faceResultsKeepTheirFilterBehindTheViewerAndOnRotation() {
+        val session = faceSession(count = 120)
+        session.find()
+        showFaceRoute(session)
+        compose.waitUntil(10_000L) { faceTiles().isNotEmpty() }
+        screen.filter("IMG_1")
+        val rows = ranked(1..120).filter { "$it".startsWith("1") && it >= 10 }
+        compose.waitUntil(10_000L) { faceTiles().firstOrNull() == rows.first() }
+        compose.onNodeWithTag("atlas-face-results-grid").performScrollToIndex(28)
+        compose.waitUntil(10_000L) { rows.first() !in faceTiles() }
+        val place = faceTiles()
+
+        compose.onNodeWithTag("atlas-face-result-${rows.indexOf(place[4])}").performClick()
+        compose.waitUntil(10_000L) { viewer }
+        assertEquals(rows, openedIds())
+        compose.runOnIdle { viewer = false }
+        screen.await(place, ::faceTiles)
+        screen.rotate()
+        screen.await(place, ::faceTiles)
+
+        compose.runOnIdle { viewer = true }
+        session.find()
+        compose.runOnIdle { viewer = false }
+        compose.waitUntil(10_000L) { faceTiles().take(9) == ranked(1..120).take(9) }
+    }
+
+    /** The open search hangs from its icon: a word without matches must not make it jump. */
+    @Test fun theSearchOnFaceResultsStaysWhereItIsWhileTyping() {
+        showFaces(faces())
+        screen.await(sure + possible, ::faceTiles)
+        fun icon() = compose.onNodeWithTag("atlas-search-shared", useUnmergedTree = true)
+            .fetchSemanticsNode().positionInRoot
+        val place = icon()
+        screen.filter("xyz")
+        compose.waitUntil(10_000L) { faceTiles().isEmpty() }
+        compose.onNodeWithText("No results in this search").assertExists()
+        assertEquals(place, icon())
+        assertTrue("the order line stays too", screen.has("atlas-photos-sort"))
+    }
+
     @Test fun faceResultsWaitForTheirKeptOrder() {
         screen.prefs.edit().putString("face_results.search", "one search").putString("face_results.key", "SIZE").commit()
         val state = faces()
@@ -332,6 +373,8 @@ class ResultsSortJvmTest {
     private inner class Similar(private val ids: IntRange) : FindSimilarPort {
         /** Set to hold the pose re-rank, as a slow phone does. */
         var poseGate: CountDownLatch? = null
+        /** Photo 19, the fourth best, alone has the reference's pose, so emphasis puts it first. */
+        var posedLikeReference: (Int) -> Boolean = { it == posed }
         private val rows = ids.map { n ->
             val c = 0.94f - ranked(ids).indexOf(n) * (0.18f / ids.count())
             media(n, if (isVideo(n)) 4_000L else null) to FloatArray(128).also { it[0] = c; it[n] = sqrt(1f - c * c) }
@@ -352,10 +395,9 @@ class ResultsSortJvmTest {
         override fun embed(reference: FindSimilarReference) = FloatArray(128).also { it[0] = 1f }
         private val body = FloatArray(PoseDescriptor.SIZE) { if (it % 3 == 0) 1f else 0f }
         override fun referencePose(reference: FindSimilarReference) = body
-        /** Photo 19, the fourth best, alone has the reference's pose, so emphasis puts it first. */
         override fun candidatePose(media: VisualMedia, uri: String): FloatArray {
             poseGate?.let { check(it.await(20, TimeUnit.SECONDS)) { "the pose gate stayed shut" } }
-            return if (number(media) == posed) body else FloatArray(PoseDescriptor.SIZE)
+            return if (posedLikeReference(number(media))) body else FloatArray(PoseDescriptor.SIZE)
         }
     }
 
@@ -512,6 +554,43 @@ class ResultsSortJvmTest {
         compose.waitUntil(10_000L) { onScreen().first() > 0 }
         compose.onNodeWithTag("atlas-search-close").performClick()
         compose.waitUntil(10_000L) { onScreen().firstOrNull() == 0 } // and so does the whole list again
+    }
+
+    @Test fun similarPhotosKeepTheirFilterBehindTheViewerAndOnRotation() {
+        showSimilar(1..120)
+        fun onScreen() = screen.tagged("atlas-visual-hit-")
+        compose.waitUntil(10_000L) { onScreen().firstOrNull() == 0 }
+        screen.filter("IMG_1")
+        val rows = ranked(1..120).filter { "$it".startsWith("1") && it >= 10 }
+        compose.waitUntil(10_000L) { onScreen().isNotEmpty() && onScreen().last() < rows.size && !screen.has("atlas-visual-hit-${rows.size}") }
+        compose.onNodeWithTag("atlas-visual-search-grid").performScrollToIndex(28)
+        compose.waitUntil(10_000L) { onScreen().first() > 0 }
+        val place = onScreen()
+        assertEquals("the tapped tile", rows[place[4]], openTile(place[4]))
+        assertEquals(rows, openedIds())
+        screen.await(place, ::onScreen)
+        assertEquals("the same list after Back", rows[place[4]], openTile(place[4]))
+        screen.rotate()
+        screen.await(place, ::onScreen)
+        assertEquals("and after a rotation", rows[place[4]], openTile(place[4]))
+
+        compose.runOnIdle { viewer = true }
+        findSimilar(reference = 121)
+        compose.runOnIdle { viewer = false }
+        compose.waitUntil(10_000L) { onScreen().firstOrNull() == 0 }
+        assertEquals("another search starts whole", ranked(1..120)[0], openTile(0))
+        assertEquals(ranked(1..120), openedIds())
+    }
+
+    @Test fun emphasisingPoseShowsTheNewBestMatch() {
+        showSimilar(1..38)
+        compose.waitUntil(10_000L) { screen.has("atlas-visual-hit-0") }
+        val best = ranked(1..38).first()
+        port.posedLikeReference = { it != best } // the best match so far drops well below the first screen's top row
+        compose.onNodeWithTag("atlas-visual-search-pose-toggle").performClick()
+        compose.waitUntil(20_000L) { results().shown.hits.indexOfFirst { number(it.media) == best } > 5 }
+        compose.waitUntil(10_000L) { screen.tagged("atlas-visual-hit-").firstOrNull() == 0 }
+        assertEquals(results().records.first().id.toInt(), openTile(0))
     }
 
     @Test fun similarPhotosWaitForTheirKeptOrder() {

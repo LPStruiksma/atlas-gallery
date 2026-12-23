@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -206,6 +207,21 @@ class OverviewSortJvmTest {
         assertEquals("$held stays where the finger left it", place, heldAt())
         grid.performScrollToIndex(0)
         screen.await(listOf(301, 302, 303)) { tiles().take(3) }
+    }
+
+    /** The first photo is half scrolled away: the grid must not follow it to its new place. */
+    @Test fun aNewOrderStartsAtTheTopFromJustBelowTheTop() {
+        hidden = (1..100).map { photo(it) }
+        showHidden()
+        compose.waitUntil(10_000L) { tiles().firstOrNull() == 1 }
+        for ((oldest, newest) in listOf(100 to 1, 1 to 100)) {
+            compose.onNodeWithTag("atlas-hidden-grid").performTouchInput {
+                down(center); moveBy(Offset(0f, -viewConfiguration.touchSlop)); moveBy(Offset(0f, -40f)); up() }
+            compose.waitForIdle()
+            assertTrue("the first photo is still partly on screen", newest in tiles())
+            screen.flip()
+            compose.waitUntil(10_000L) { tiles().firstOrNull() == oldest }
+        }
     }
 
     @Test fun aRotationKeepsThePlaceInHiddenAlsoWhileItLoadsAgain() {
