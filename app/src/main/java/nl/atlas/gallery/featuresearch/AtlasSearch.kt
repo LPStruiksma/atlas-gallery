@@ -253,7 +253,12 @@ fun AtlasSearch(
      * tap. The page must keep its search ([kept]): what narrows it is part of the place.
      * Null sends both to the whole library.
      */
-    inside: (() -> SearchInside?)? = null
+    inside: (() -> SearchInside?)? = null,
+    /**
+     * FIND-1A (#2098): the words were committed, by the keyboard's Search key or
+     * by picking a recent search. Typing alone never calls it; never for blank words.
+     */
+    onSubmitted: () -> Unit = {}
 ) {
     val history = LocalSearchHistory.current.takeIf { historyScope != null }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -309,6 +314,7 @@ fun AtlasSearch(
             bottom?.headerTyping = false
             focusManager.clearFocus()
         }
+        if (query.isNotBlank()) onSubmitted()
     }
     val bottomEntry = remember(kept) { AtlasBottomSearchState.Entry(kept) }
     val expand: () -> Unit = {
@@ -332,6 +338,7 @@ fun AtlasSearch(
         noMatchText = barNoMatchText,
         history = history,
         historyScope = historyScope,
+        onSubmitted = onSubmitted,
         tools = {
             textTool?.invoke()
             faceTool?.invoke()
@@ -449,6 +456,7 @@ fun AtlasSearch(
                     onPick = { entry ->
                         onQueryChange(boundSearchQueryInput(entry.text))
                         history.remember(historyScope, entry)
+                        onSubmitted()
                     },
                     onRemove = { history.remove(historyScope, it) },
                     onClear = { history.clear(historyScope) }
@@ -518,6 +526,7 @@ fun AtlasSearch(
                                 bottom?.headerTyping = false
                                 keyboard?.hide()
                                 focusManager.clearFocus()
+                                onSubmitted()
                             },
                             onRemove = { history.remove(historyScope, it) },
                             onClear = { history.clear(historyScope) }

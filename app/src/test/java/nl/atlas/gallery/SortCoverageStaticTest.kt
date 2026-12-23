@@ -104,8 +104,8 @@ class SortCoverageStaticTest {
             .flatMap { missing(it.name, it.readText()) }.toSortedSet()
 
         // Verified open on GitHub for SORT-1C. Keep JVM tests offline and shrink this
-        // set as the parent (#177) and the dedicated Trash unit (#2139) land.
-        val openIssues = setOf("#177", "#2139")
+        // set as the parent (#177) lands.
+        val openIssues = setOf("#177")
         val pending = sortedSetOf<String>()
         val lines = checkNotNull(javaClass.getResource("/sort-coverage-pending.txt")).readText().lines()
         for (line in lines.filter { it.isNotBlank() }) {
