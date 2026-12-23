@@ -7251,6 +7251,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 // The viewer opens the Hidden list itself; More offers Unhide.
                                 openViewer(hiddenItems.orEmpty(), record.uri, hiddenMode = true)
                             },
+                            onOpenIn = { shown, record -> openViewer(shown, record.uri, hiddenMode = true) },
                             onUnhide = { records, onDone -> changeHidden(records, hide = false, onResult = onDone) },
                             onClose = { hiddenOpen = false },
                             tileRenderer = { record, modifier ->
