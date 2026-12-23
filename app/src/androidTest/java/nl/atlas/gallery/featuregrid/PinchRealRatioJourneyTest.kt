@@ -316,8 +316,8 @@ class PinchRealRatioJourneyTest {
 private val FIXTURE_SIZES =
     listOf(90 to 160, 160 to 90, 240 to 80, 100 to 100, 90 to 120, 160 to 100)
 
-/** Start from the default four-column grid regardless of earlier tests. */
-private fun resetDensity(context: Context) {
+/** Start from the default four-column grid and order regardless of earlier tests. */
+internal fun resetDensity(context: Context) {
     context.getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE)
         .edit().clear().commit()
     // SORT-0 persists Pictures order across launches: another journey can
