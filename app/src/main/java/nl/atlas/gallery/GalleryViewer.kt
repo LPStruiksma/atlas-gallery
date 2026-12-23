@@ -439,6 +439,7 @@ private fun GalleryViewerSnapshot(
     val videoPlayerHost = remember(CatalogSourceKey(items)) {
         createAndroidViewerVideoPlayerHost(context.applicationContext, videoTimingProbe, videoPlayerFactory, motionSource)
     }
+    val pickerPause = rememberViewerPickerPause(albums?.folders, videoPlayerHost)
     DisposableEffect(videoPlayerHost, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE && rotationPlayback != null) {
@@ -446,7 +447,7 @@ private fun GalleryViewerSnapshot(
                 val focused = latestItemsState.value
                     .getOrNull(latestPagerState.currentPage)?.takeIf { it.isVideo }
                 rotationPlayback.pausedPlayingUri =
-                    if (focused != null && videoPlayerHost.isPlayRequested()) focused.uri else null
+                    if (focused != null && (videoPlayerHost.isPlayRequested() || pickerPause.waiting)) focused.uri else null
             }
             if (viewerVideoMustPause(event)) {
                 videoPlayerHost.pauseIfActive()
@@ -587,7 +588,10 @@ private fun GalleryViewerSnapshot(
         if (result.resultCode == android.app.Activity.RESULT_OK && uri != null)
             favouriteOverrides[uri] = pendingFavouriteValue
     }
-    val renameController = rememberViewerFileRename(items, access, onFileRenamed)
+    val renameController = rememberViewerFileRename(items, access, onFileRenamed?.let { renamed -> { file, name ->
+        albums?.folders?.onRenamed(file, name)
+        renamed(file, name)
+    } })
 
     var pendingTrashUri by rememberSaveable { mutableStateOf<String?>(null) }
     val latestTrashed by rememberUpdatedState(onTrashed)
@@ -1307,7 +1311,7 @@ private fun GalleryViewerSnapshot(
                         viewerVideoAutoplayMayStart(
                             scrubbing = videoScrubBridge.scrubbing,
                             zoomed = currentZoom.floatValue > 1.01f,
-                            detailsOpen = detailsOpen)
+                            detailsOpen = detailsOpen) && pickerPause.mayStart()
                     }
                 ) }
             } else {
@@ -1393,7 +1397,7 @@ private fun GalleryViewerSnapshot(
         // Pills follow the settled photo, so a scrub doesn't re-run the face
         // lookup or rebuild the pills on every frame. Details resolves the
         // photo the held scrub overlay shows at tap time instead.
-        val current = items[pagerState.currentPage.coerceIn(items.indices)].let { albums?.placed?.invoke(it) ?: it }
+        val current = albums.placed(items[pagerState.currentPage.coerceIn(items.indices)])
         // SHARE-1A (#1123): still photos open "Remove location" before the
         // chooser; videos keep the existing direct single-item handoff.
         var shareLocationFor by remember { mutableStateOf<MediaRecord?>(null) }
@@ -1886,7 +1890,9 @@ private fun GalleryViewerSnapshot(
         if (detailsShown) {
             val shownIndex by remember { derivedStateOf {
                 viewerVisibleActionIndex(scrubOverlayState.value, pagerState.currentPage, items.size) } }
-            val shown = items[shownIndex].let { albums?.placed?.invoke(it) ?: it }
+            // A move can give the file another name than the one typed here before it (#1966).
+            val shown = albums.placed(items[shownIndex].let { file ->
+                renameController.names[file.uri]?.let { file.copy(name = it) } ?: file })
             // Fast swipes read nothing: a photo's metadata waits until it has settled.
             val settledForReads by produceState(false, shown.uri, detailsOpen) {
                 value = false
@@ -1899,7 +1905,7 @@ private fun GalleryViewerSnapshot(
             val sheetBar = actionBar(inSheet = true)
             ViewerSheetNavigationBar(light = detailsOpen && !(LocalAtlasPhoneDark.current ?: LocalAtlasDark.current))
             ViewerDetailsSurface(
-                shown.let { file -> renameController.names[file.uri]?.let { file.copy(name = it) } ?: file },
+                shown,
                 Modifier.layout { measurable, constraints ->
                     val height = constraints.maxHeight.toFloat()
                     val sheet = sheetFrame(pagerState.currentPage, constraints.maxWidth.toFloat(), height).sheet
@@ -3343,7 +3349,8 @@ internal class ViewerVideoPlayerHost<P>(
     private val stopAndClearPlayer: (P) -> Unit,
     private val releasePlayer: (P) -> Unit,
     private val checkMainThread: () -> Unit = {},
-    private val isPlayRequested: (P) -> Boolean = { false }
+    private val isPlayRequested: (P) -> Boolean = { false },
+    private val playPlayer: (P) -> Unit = {}
 ) {
     data class AcquireResult<P>(
         val player: P,
@@ -3423,6 +3430,12 @@ internal class ViewerVideoPlayerHost<P>(
         player?.let(pausePlayer)
     }
 
+    /** Plays what is loaded; without a page on the player there is nothing to play. */
+    fun playIfActive() {
+        checkMainThread()
+        if (activeToken != 0L) player?.let(playPlayer)
+    }
+
     fun releaseForBackground() {
         checkMainThread()
         isBackgrounded = true
@@ -3490,6 +3503,7 @@ private fun createAndroidViewerVideoPlayerHost(
     },
     pausePlayer = { player -> player.pause() },
     isPlayRequested = { player -> player.playWhenReady },
+    playPlayer = { player -> player.play() },
     stopAndClearPlayer = { player ->
         player.playWhenReady = false
         player.stop()
@@ -4652,8 +4666,7 @@ private fun rememberViewerFileRename(
     }
 
     fun startRename(source: MediaRecord, typedBase: String) {
-        val knownName = renamedNames[source.uri] ?: source.name
-        val current = if (knownName == source.name) source else source.copy(name = knownName)
+        val knownName = source.name
         if (renameBusy || access != ViewerAccess.LIBRARY || onFileRenamed == null ||
             !viewerCanChangeInMediaStore(source.uri, Build.VERSION.SDK_INT)) return
         val draft = planFileNameRename(knownName, typedBase, emptySet())
@@ -4661,12 +4674,12 @@ private fun rememberViewerFileRename(
             renameError = (draft as FileNameRenameDecision.Refused).reason
             return
         }
-        renameSource = current
+        renameSource = source
         renameBusy = true
         renameError = null
         renameScope.launch {
             val prepared = withContext(Dispatchers.IO) {
-                MediaStoreFileRename.prepare(context, current, draft.targetName)
+                MediaStoreFileRename.prepare(context, source, draft.targetName)
             }
             when (prepared) {
                 is FileRenameOutcome.Consent -> {
@@ -4695,16 +4708,15 @@ private fun rememberViewerFileRename(
         open = { photo ->
             if (!renameBusy) {
                 renameSource = photo
-                renameBase = fileRenameStem(renamedNames[photo.uri] ?: photo.name)
+                renameBase = fileRenameStem(photo.name)
                 renameError = null
             }
         },
         dialog = {
                     val sourceToRename = renameSource
                     if (sourceToRename != null) {
-                        val currentName = renamedNames[sourceToRename.uri] ?: sourceToRename.name
                         FileRenameDialog(
-                            currentName = currentName, base = renameBase,
+                            currentName = sourceToRename.name, base = renameBase,
                             onBase = { renameBase = it; renameError = null },
                             busy = renameBusy, error = renameError,
                             onSave = { startRename(sourceToRename, renameBase) },

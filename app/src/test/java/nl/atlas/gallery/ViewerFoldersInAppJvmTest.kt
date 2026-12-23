@@ -2,11 +2,13 @@ package nl.atlas.gallery
 
 import android.Manifest
 import android.app.Activity
+import android.provider.MediaStore
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -19,6 +21,11 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
 import androidx.lifecycle.ViewModelProvider
+import kotlinx.coroutines.runBlocking
+import nl.atlas.gallery.featurecollections.COLLECTION_ROUTE_VOLUME
+import nl.atlas.gallery.featurecollections.LivingRule
+import nl.atlas.gallery.featurecollections.LivingRuleFolder
+import nl.atlas.gallery.featurecollections.collectionRoutePath
 import nl.atlas.gallery.featureorganization.BatchOperations
 import nl.atlas.gallery.testkit.FakeMediaLibrary
 import nl.atlas.gallery.testkit.FakePicture
@@ -112,7 +119,6 @@ class ViewerFoldersInAppJvmTest {
         assertShown(2, "2 of 3")
     }
 
-    /** After a turn the viewer can come back later than the picker, and is then the first to hear of Back. */
     @Test fun backAfterATurnStillClosesOnlyThePicker() {
         openInHarbour(2)
         openPicker("copy")
@@ -253,22 +259,95 @@ class ViewerFoldersInAppJvmTest {
         assertEquals(before - 2L, library.files)
     }
 
+    /** Storage lists go by date or kind, whatever the folder: they keep the item. */
+    @Test fun aListOfAYearKeepsTheMovedPhoto() {
+        openStorageList("2026")
+        openTile(2)
+        pickFolder("move", HILLS)
+        allow(2)
+        waitFor("the result") { message() == "Moved 1 item to ATLAS-Hills" }
+        assertShown(2, "2 of 5")
+    }
+
+    @Test fun theListOfVideosKeepsTheMovedVideo() {
+        openStorageList("Videos")
+        openTile(3)
+        pickFolder("move", HILLS)
+        allow(3)
+        waitFor("the result") { message() == "Moved 1 item to ATLAS-Hills" }
+        assertShown(3, "1 of 1")
+    }
+
+    /** Search, Screenshots goes by the folder: it lets go of a screenshot that left it. */
+    @Test fun aScreenshotMovedAwayLeavesTheListOfScreenshots() {
+        waitFor("Pictures") { tiles().size == 5 }
+        library.add(FakePicture("Screenshot_a.png", SHOTS, 1_790_000_200_000L))
+        library.add(FakePicture("Screenshot_b.png", SHOTS, 1_790_000_100_000L))
+        waitFor("both") { inventory().containsAll(listOf(6L, 7L)) }
+        compose.runOnIdle { NavFlags(gallery()).tab.value = 3 }
+        waitFor("the shortcut") { exists("atlas-search-start-SCREENSHOTS") }
+        compose.onNodeWithTag("atlas-search-start-SCREENSHOTS").performClick()
+        waitFor("two results") { results().size == 2 }
+        frames(60)
+        openTile(results().first { it.contains("-6") })
+        pickFolder("move", HILLS)
+        allow(6)
+        waitFor("the result") { message() == "Moved 1 item to ATLAS-Hills" }
+        assertShown(7, "1 of 1")
+    }
+
+    /** A living album with a folder in its rule lets go of the item too. */
+    @Test fun aPhotoMovedAwayLeavesALivingAlbumOfItsFolder() {
+        waitFor("Pictures") { tiles().size == 5 }
+        val album = checkNotNull(runBlocking { gallery().collections.edit { ledger -> ledger.createLiving("Boats", LivingRule(
+            folders = listOf(LivingRuleFolder(HARBOUR, MediaStore.VOLUME_EXTERNAL_PRIMARY))), 1L) } })
+        compose.runOnIdle {
+            NavFlags(gallery()).albumVolume.value = COLLECTION_ROUTE_VOLUME
+            NavFlags(gallery()).album.value = collectionRoutePath(album.uid)
+        }
+        waitFor("the album") { tiles().size == 3 }
+        openTile(1)
+        pickFolder("move", HILLS)
+        allow(1)
+        waitFor("the result") { message() == "Moved 1 item to ATLAS-Hills" }
+        assertShown(2, "1 of 2")
+    }
+
+    /** Moved, renamed by another app, then moved to a folder that has the old name: only that name is its own. */
+    @Test fun aNewNameSurvivesTheNextMove() {
+        waitFor("Pictures") { tiles().size == 5 }
+        library.add(FakePicture("IMG_1966_2.png", MUSEUM, 1_789_000_000_000L))
+        waitFor("the sixth") { tiles().size == 6 }
+        openTile(2)
+        pickFolder("move", HILLS)
+        allow(2)
+        waitFor("the result") { message() == "Moved 1 item to ATLAS-Hills" }
+        library.change(2) { it.copy(name = "Boat.png") }
+        waitFor("Details has the new name") { name() == "Boat.png" }
+        pickFolder("move", MUSEUM)
+        allow(2)
+        waitFor("the second result") { message() == "Moved 1 item to ATLAS-Museum" }
+        assertEquals("Boat.png", library.files.getValue(2).name)
+    }
+
+    /** A copy of a hidden photo is a new file: both the choice and the result say that it is not hidden. */
+    @Test fun aCopyOfAHiddenPhotoSaysThatItIsNotHidden() {
+        waitFor("Pictures") { tiles().size == 5 }
+        openTile(1)
+        assertEquals("Makes a second file", openPicker("copy"))
+        pressBack()
+        back { }
+        openHidden(2)
+        assertEquals("Makes a second file that is not hidden", openPicker("copy"))
+        choose(HILLS)
+        waitFor("the result") { message() == "Copied 1 item to ATLAS-Hills. The copy is not hidden." }
+        assertShown(2, "1 of 1")
+        assertEquals("the original stays", HARBOUR, library.files.getValue(2).folder)
+    }
+
     /** Hidden is not a folder: the photo is found there, moves, and stays hidden. */
     @Test fun aHiddenPhotoMovesAndStaysHidden() {
-        waitFor("Pictures") { tiles().size == 5 }
-        openTile(2)
-        compose.onNodeWithTag("atlas-viewer-more").performClick()
-        waitFor("Hide") { exists("atlas-viewer-hide") }
-        compose.onNodeWithTag("atlas-viewer-hide").performClick()
-        waitFor("the photo after it") { shown() == 3L }
-        assertFalse("hidden from the grid", back { tiles().any { it.endsWith("-2") } })
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
-        val row = hasTestTag("atlas-albums-hidden-row")
-        waitFor("the Hidden row") {
-            runCatching { compose.onNodeWithTag("atlas-collections-list").performScrollToNode(row) }.isSuccess }
-        compose.onNode(row).performClick()
-        waitFor("the hidden photo") { exists("atlas-hidden-tile") }
-        openTile("atlas-hidden-tile")
+        openHidden(2)
         pickFolder("move", HILLS)
         allow(2)
         waitFor("the result") { message() == "Moved 1 item to ATLAS-Hills" }
@@ -278,6 +357,39 @@ class ViewerFoldersInAppJvmTest {
     }
 
     private val before by lazy { library.files }
+
+    /** Hides the photo in its viewer and opens it again in Hidden. */
+    private fun openHidden(id: Long) {
+        waitFor("Pictures") { tiles().size == 5 }
+        openTile(id)
+        compose.onNodeWithTag("atlas-viewer-more").performClick()
+        waitFor("Hide") { exists("atlas-viewer-hide") }
+        compose.onNodeWithTag("atlas-viewer-hide").performClick()
+        waitFor("the photo after it") { shown() == id + 1 }
+        assertFalse("hidden from the grid", back { tiles().any { it.endsWith("-$id") } })
+        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        val row = hasTestTag("atlas-albums-hidden-row")
+        waitFor("the Hidden row") {
+            runCatching { compose.onNodeWithTag("atlas-collections-list").performScrollToNode(row) }.isSuccess }
+        compose.onNode(row).performClick()
+        waitFor("the hidden photo") { exists("atlas-hidden-tile") }
+        openTile("atlas-hidden-tile")
+    }
+
+    /** Library insights, a row of it: the list it opens. */
+    private fun openStorageList(row: String) {
+        waitFor("Pictures") { tiles().size == 5 }
+        compose.runOnIdle {
+            NavFlags(gallery()).settingsOpen.value = true
+            NavFlags(gallery()).insightsOpen.value = true
+        }
+        val node = hasTestTag("atlas-insights-row") and hasContentDescription("$row,", substring = true)
+        waitFor("the row") { runCatching {
+            compose.onNodeWithTag("atlas-insights-list").performScrollToNode(node) }.isSuccess }
+        compose.onNode(node).performClick()
+        waitFor("its list") { !exists("atlas-insights-list") && tiles().isNotEmpty() }
+        frames(60)
+    }
 
     private fun openAboveTheFolderPage() {
         waitFor("Pictures") { tiles().size == 5 }
@@ -324,13 +436,16 @@ class ViewerFoldersInAppJvmTest {
         waitFor("the sheet") { exists("atlas-add-sheet-new-album") }
     }
 
-    private fun openPicker(way: String) {
+    /** Gives the second line of the row it was opened with. */
+    private fun openPicker(way: String): String {
         openSheet()
         val row = hasTestTag("atlas-add-sheet-$way-to-folder")
         compose.onNode(hasScrollToNodeAction() and hasAnyAncestor(hasTestTag("atlas-add-to-album-sheet"))).performScrollToNode(row)
+        val note = compose.onNode(row).fetchSemanticsNode().config[SemanticsProperties.Text].last().text
         compose.onNode(row).performClick()
         waitFor("the folders") { exists(PICKER) && exists("atlas-album-picker-album-0") }
         assertFalse("the sheet is closed", exists("atlas-add-sheet-new-album"))
+        return note
     }
 
     private fun choose(folder: String) = compose.onNode(hasTestTag("atlas-album-card") and
@@ -381,6 +496,11 @@ class ViewerFoldersInAppJvmTest {
     private fun counters() = texts("atlas-photo-counter")
     private fun message() = texts("atlas-selection-result-text").lastOrNull()
     private fun path() = texts("atlas-details-value-Path").lastOrNull()
+    private fun name() = texts("atlas-details-value-Name").lastOrNull()
+    /** The tiles of a search, by tag. */
+    private fun results() = compose.onAllNodes(SemanticsMatcher("a tile") {
+        it.config.getOrNull(SemanticsProperties.TestTag).orEmpty().contains("-media-") }, useUnmergedTree = true)
+        .fetchSemanticsNodes().map { it.config[SemanticsProperties.TestTag] }
     private fun texts(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes()
         .mapNotNull { it.config.getOrNull(SemanticsProperties.Text)?.joinToString() }
 
@@ -422,6 +542,8 @@ class ViewerFoldersInAppJvmTest {
     private companion object {
         const val HARBOUR = "Pictures/ATLAS-Harbour/"
         const val HILLS = "Pictures/ATLAS-Hills/"
+        const val MUSEUM = "Pictures/ATLAS-Museum/"
+        const val SHOTS = "Pictures/Screenshots/"
         const val PICKER = "atlas-album-picker"
         val TILE = SemanticsMatcher("media tile") { node ->
             node.config.getOrNull(SemanticsProperties.TestTag).orEmpty().startsWith("atlas-timeline-media-")

@@ -1,18 +1,27 @@
 package nl.atlas.gallery
 
 import android.os.Build
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featurealbums.AlbumBucketKey
+import nl.atlas.gallery.featurealbums.AlbumRoute
+import nl.atlas.gallery.featurealbums.HiddenAlbums
 import nl.atlas.gallery.featurecollections.AlbumEntry
+import nl.atlas.gallery.featurecollections.LivingAlbumState
 import nl.atlas.gallery.featurecollections.MediaKey
 import nl.atlas.gallery.featureorganization.AlbumTransferMode
 import nl.atlas.gallery.featureorganization.AlbumTransferPlan
 import nl.atlas.gallery.featureorganization.GalleryBatchSelection
-import nl.atlas.gallery.featureorganization.sameStorageVolume
-import nl.atlas.gallery.featuresearch.SearchAlbumLocation
+import nl.atlas.gallery.featuresearch.LocalSearchFacets
+import nl.atlas.gallery.featuresearch.SearchQuickFacet
+import nl.atlas.gallery.featuresearch.searchWithFacets
 
 /**
  * ORG-2 (#1568): the viewer's album hooks. Albums are lists of references, so these
@@ -27,9 +36,12 @@ internal class ViewerAlbums(
     val inAlbums: (MediaRecord) -> List<ViewerAlbumLink>,
     val onAddToAlbum: (MediaRecord) -> Unit,
     val onOpenAlbum: (ViewerAlbumLink) -> Unit,
-    /** The item with the folder and name it has now: the viewer's list is older than a move out of it. */
-    val placed: (MediaRecord) -> MediaRecord = { it }
+    /** Move and Copy to folder of the item on screen (#1966). */
+    val folders: ViewerFolders? = null
 )
+
+/** The item with the folder and name it has now: the viewer's list is older than a move or a new name. */
+internal fun ViewerAlbums?.placed(record: MediaRecord): MediaRecord = this?.folders?.placed(record) ?: record
 
 /** One album name in Details. [uid] is the stable album id, never a row id. */
 internal data class ViewerAlbumLink(val uid: String, val title: String)
@@ -62,7 +74,7 @@ internal class ViewerFolders {
     var sheetUri by mutableStateOf<String?>(null)
     var picking by mutableStateOf<Picking?>(null)
         private set
-    /** Where moves from this viewer put their items, by uri. */
+    /** The folder and name that a move or a new name from this viewer gave its items, by uri. */
     var moved by mutableStateOf(emptyMap<String, DeclutterFiledLocation>())
         private set
 
@@ -87,6 +99,22 @@ internal class ViewerFolders {
         }
     }
 
+    /** Details gave this file a new name. */
+    fun onRenamed(file: MediaRecord, name: String) {
+        moved = moved + (file.uri to DeclutterFiledLocation(file.relativePath, name))
+    }
+
+    /** The library was read again: once it has an item in the folder of its move, its name is the newer one. */
+    suspend fun follow(library: List<MediaRecord>) {
+        val known = moved
+        if (known.isEmpty()) return
+        val read = withContext(Dispatchers.Default) {
+            library.filter { it.uri in known && it.relativePath == known.getValue(it.uri).relativePath }
+        }
+        moved = moved + read.filter { moved[it.uri] == known[it.uri] }
+            .associate { it.uri to DeclutterFiledLocation(it.relativePath, it.name) }
+    }
+
     fun placed(record: MediaRecord): MediaRecord = record.atFiledLocation(moved)
 
     /** The one item the picker was opened for, as [library] has it now; null when it is gone. */
@@ -95,16 +123,16 @@ internal class ViewerFolders {
             ?.let { GalleryBatchSelection.of(listOf(placed(it)), epoch, setOf(uri)) }
 
     /**
-     * [items] without what was moved to a folder this list does not hold, and the item to show:
-     * [focused] while it is still there, else the next one, else the one before it. Null when
-     * nothing is left; the same list when nothing moved out of it.
+     * [items] without what was moved out of [page], and the item to show: [focused] while it is
+     * still there, else the next one, else the one before it. Null when nothing is left; the same
+     * list when nothing moved out of it.
      */
-    fun remaining(
-        items: List<MediaRecord>, focused: String, holds: (AlbumBucketKey) -> Boolean
-    ): Pair<List<MediaRecord>, String>? {
+    fun remaining(items: List<MediaRecord>, focused: String, page: ViewerPage): Pair<List<MediaRecord>, String>? {
         if (moved.isEmpty()) return items to focused
-        fun stays(item: MediaRecord) = item.uri !in moved ||
-            placed(item).let { holds(AlbumBucketKey(it.volumeName, it.relativePath)) }
+        fun stays(item: MediaRecord): Boolean {
+            val now = placed(item)
+            return now.relativePath == item.relativePath || !page.holds(item) || page.holds(now)
+        }
         val rest = items.filter(::stays)
         if (rest.isEmpty()) return null
         if (rest.size == items.size) return items to focused
@@ -117,15 +145,57 @@ internal class ViewerFolders {
 internal fun folderRowsShown(sdk: Int = Build.VERSION.SDK_INT): Boolean = sdk >= Build.VERSION_CODES.R
 
 /**
- * Whether a list still holds an item that now lives in [folder]: a folder page holds only [page], a
- * search with folder chips only [chips], and Pictures leaves out the [hidden] folders.
+ * What makes the list of the page under the viewer, as far as a folder or a file name counts in it: its
+ * folder or Storage list, the folders kept out of Pictures, a search, a living album's rule. [holds] asks
+ * those same filters about one item. A person, a date or a favourite does not change with a move, so
+ * these are left out: a list that goes by them keeps its items.
  */
-internal fun listHoldsFolder(
-    folder: AlbumBucketKey, page: AlbumBucketKey?, chips: Set<SearchAlbumLocation>, hidden: Set<AlbumBucketKey>
-): Boolean {
-    fun same(volumeName: String, relativePath: String) =
-        relativePath == folder.relativePath && sameStorageVolume(volumeName, folder.volumeName)
-    return (page == null || same(page.volumeName, page.relativePath)) &&
-        (chips.isEmpty() || chips.any { same(it.volumeName, it.relativePath) }) &&
-        hidden.none { same(it.volumeName, it.relativePath) }
+internal class ViewerPage(
+    private val route: AlbumRoute? = null,
+    private val hiddenFolders: Set<AlbumBucketKey> = emptySet(),
+    private val living: LivingAlbumState? = null,
+    private val searches: List<LocalSearchFacets> = emptyList()
+) {
+    fun holds(item: MediaRecord): Boolean = (route == null || matchesAlbumRoute(item, route)) &&
+        HiddenAlbums.filterPhotos(listOf(item), hiddenFolders).isNotEmpty() &&
+        searches.all { finds(it, item) } &&
+        // A photo added by hand is in the album whatever its rule says.
+        (living?.rule == null || MediaKey(item.volumeName, item.id) in living.pinnedKeys ||
+            finds(living.rule.toSearchFacets(), item))
+
+    private fun finds(search: LocalSearchFacets, item: MediaRecord): Boolean = searchWithFacets(listOf(item), emptyList(),
+        LocalSearchFacets(text = search.text, albumPaths = search.albumPaths, albumLocations = search.albumLocations,
+            quickFacet = search.quickFacet?.takeIf { it == SearchQuickFacet.SCREENSHOTS }),
+        mediaVolumeOf = { it.volumeName }).isNotEmpty()
+}
+
+/**
+ * The full-screen folder picker hides the viewer (#1966): a video that plays waits under it, and goes
+ * on after it. One that was paused stays paused.
+ */
+internal class ViewerPickerPause(private val folders: ViewerFolders?) {
+    /** A video plays on when the picker closes. */
+    var waiting = false
+    val open: Boolean get() = folders?.picking != null
+
+    /** For a video that is about to start by itself: under the picker its start waits too. */
+    fun mayStart(): Boolean {
+        if (open) waiting = true
+        return !open
+    }
+}
+
+@Composable
+internal fun rememberViewerPickerPause(folders: ViewerFolders?, player: ViewerVideoPlayerHost<*>): ViewerPickerPause {
+    val pause = remember(folders, player) { ViewerPickerPause(folders) }
+    LaunchedEffect(pause, pause.open) {
+        if (pause.open) {
+            if (player.isPlayRequested()) pause.waiting = true
+            player.pauseIfActive()
+        } else if (pause.waiting) {
+            pause.waiting = false
+            player.playIfActive()
+        }
+    }
+    return pause
 }

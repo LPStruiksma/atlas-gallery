@@ -1,10 +1,19 @@
 package nl.atlas.gallery
 
+import kotlinx.coroutines.runBlocking
 import nl.atlas.gallery.featurealbums.AlbumBucketKey
+import nl.atlas.gallery.featurealbums.AlbumMediaFilter
+import nl.atlas.gallery.featurealbums.AlbumRoute
 import nl.atlas.gallery.featurecollections.AlbumEntry
 import nl.atlas.gallery.featurecollections.AtlasCollection
 import nl.atlas.gallery.featurecollections.CollectionKind
 import nl.atlas.gallery.featurecollections.CollectionsFixtures.photo
+import nl.atlas.gallery.featurecollections.LivingAlbumState
+import nl.atlas.gallery.featurecollections.LivingRule
+import nl.atlas.gallery.featurecollections.LivingRuleFolder
+import nl.atlas.gallery.featurecollections.MediaKey
+import nl.atlas.gallery.featureinsights.InsightsScope
+import nl.atlas.gallery.featureinsights.InsightsType
 import nl.atlas.gallery.featureorganization.AlbumTransferMode
 import nl.atlas.gallery.featureorganization.AlbumTransferTarget
 import nl.atlas.gallery.featureorganization.MediaAction
@@ -13,7 +22,10 @@ import nl.atlas.gallery.featureorganization.MediaActionKind
 import nl.atlas.gallery.featureorganization.MediaActionPlace
 import nl.atlas.gallery.featureorganization.mediaActionSet
 import nl.atlas.gallery.featureorganization.planAlbumTransfer
+import nl.atlas.gallery.featuresearch.LocalSearchFacets
 import nl.atlas.gallery.featuresearch.SearchAlbumLocation
+import nl.atlas.gallery.featuresearch.SearchMediaKind
+import nl.atlas.gallery.featuresearch.SearchQuickFacet
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -104,12 +116,33 @@ class ViewerAlbumsTest {
         assertSame("the others are as they were", list[1], folders.placed(list[1]))
     }
 
+    /** The library's record is the newer one as soon as it has the item in its new folder. */
+    @Test fun aNewNameInTheLibraryOrInDetailsIsTheOneThatCounts() = runBlocking {
+        val folders = ViewerFolders()
+        folders.move(list[0])
+        folders.follow(list)
+        assertEquals("the library has not seen the move", "Pictures/Family/", folders.placed(list[0]).relativePath)
+        val renamed = list[0].copy(relativePath = "Pictures/Family/", name = "Boat.jpg")
+        folders.follow(listOf(renamed))
+        assertEquals("Details follows", "Boat.jpg", folders.placed(list[0]).name)
+        assertEquals("Boat.jpg", checkNotNull(folders.selectionOf(list[0].uri, listOf(renamed), 7L)).source.single().name)
+        // Typed in Details: it counts before the library is read again, also for an item that never moved.
+        folders.onRenamed(folders.placed(list[0]), "Sail.jpg")
+        assertEquals("Sail.jpg", checkNotNull(folders.selectionOf(list[0].uri, listOf(renamed), 7L)).source.single().name)
+        folders.onRenamed(list[2], "Pier.jpg")
+        assertEquals("DCIM/Camera/" to "Pier.jpg", folders.placed(list[2]).let { it.relativePath to it.name })
+        assertSame("a new name takes nothing out of a list", list,
+            folders.remaining(list, list[2].uri, ViewerPage(searches = listOf(LocalSearchFacets(text = "IMG_3"))))?.first)
+    }
+
+    private val camera = ViewerPage(AlbumRoute("DCIM/Camera/", AlbumMediaFilter.ALL, "external_primary"))
+
     @Test fun afterAMoveTheNextItemIsShownElseTheOneBeforeElseNothing() {
-        val camera: (AlbumBucketKey) -> Boolean = { it.relativePath == "DCIM/Camera/" }
         val folders = ViewerFolders()
         assertSame("nothing moved", list, folders.remaining(list, list[1].uri, camera)?.first)
         folders.move(list[1])
-        assertSame("a list that still holds it stays the same", list, folders.remaining(list, list[1].uri) { true }?.first)
+        assertSame("a list that still holds it stays the same", list,
+            folders.remaining(list, list[1].uri, ViewerPage())?.first)
         assertEquals(listOf(list[0], list[2]) to list[2].uri, folders.remaining(list, list[1].uri, camera))
         assertEquals("the user swiped on meanwhile", listOf(list[0], list[2]) to list[0].uri,
             folders.remaining(list, list[0].uri, camera))
@@ -121,20 +154,44 @@ class ViewerAlbumsTest {
         assertEquals("moved back", list.take(1), folders.remaining(list, list[0].uri, camera)?.first)
     }
 
-    @Test fun aListHoldsAFolderByItsPageItsChipsAndTheHiddenFolders() {
-        val here = AlbumBucketKey("external_primary", "Pictures/Family/")
-        val other = AlbumBucketKey("external_primary", "DCIM/Camera/")
-        fun holds(page: AlbumBucketKey? = null, chips: Set<SearchAlbumLocation> = emptySet(),
-            hidden: Set<AlbumBucketKey> = emptySet()) = listHoldsFolder(here, page, chips, hidden)
-        assertTrue("Pictures", holds())
-        assertTrue(holds(page = AlbumBucketKey("external", "Pictures/Family/")))
-        assertFalse(holds(page = other))
-        assertFalse("the same folder on a card", holds(page = AlbumBucketKey("1234-abcd", "Pictures/Family/")))
-        assertTrue(holds(chips = setOf(SearchAlbumLocation(other.volumeName, other.relativePath),
-            SearchAlbumLocation(here.volumeName, here.relativePath))))
-        assertFalse(holds(chips = setOf(SearchAlbumLocation(other.volumeName, other.relativePath))))
-        assertFalse(holds(hidden = setOf(here)))
-        assertTrue(holds(hidden = setOf(other)))
+    /** Every kind of list, by the filters that make it: does it still hold a photo after its move to Family? */
+    @Test fun aListLetsGoOnlyOfWhatItsOwnFiltersNoLongerHold() {
+        val folders = ViewerFolders()
+        val shot = photo(4).copy(relativePath = "DCIM/Screenshots/", name = "Screenshot_4.jpg")
+        fun stays(page: ViewerPage, item: MediaRecord = list[0]): Boolean {
+            folders.reset()
+            folders.move(item)
+            return folders.remaining(listOf(item), item.uri, page) != null
+        }
+        fun storage(scope: InsightsScope) = ViewerPage(
+            AlbumRoute(INSIGHTS_ROUTE_PREFIX + scope.encode(), AlbumMediaFilter.ALL, INSIGHTS_ROUTE_VOLUME))
+        fun search(facets: LocalSearchFacets) = ViewerPage(searches = listOf(facets))
+        val inCamera = SearchAlbumLocation("external_primary", "DCIM/Camera/")
+        val inFamily = SearchAlbumLocation("external_primary", "Pictures/Family/")
+        val family = setOf(AlbumBucketKey("external_primary", "Pictures/Family/"))
+
+        assertTrue("Pictures", stays(ViewerPage()))
+        assertFalse("a folder", stays(camera))
+        assertFalse("into a folder kept out of Pictures", stays(ViewerPage(hiddenFolders = family)))
+        assertTrue("Storage, Videos", stays(storage(InsightsScope.Type(InsightsType.VIDEOS)), list[1]))
+        assertTrue("Storage, a year", stays(storage(InsightsScope.Year(null)), list[0].copy(takenAtMillis = 0L)))
+        assertFalse("Storage, a folder", stays(storage(InsightsScope.Folder("external_primary", "DCIM/Camera/"))))
+        assertFalse("Search, Screenshots", stays(search(LocalSearchFacets(quickFacet = SearchQuickFacet.SCREENSHOTS)), shot))
+        assertFalse("a folder chip", stays(search(LocalSearchFacets(albumLocations = setOf(inCamera)))))
+        assertTrue("both folder chips", stays(search(LocalSearchFacets(albumLocations = setOf(inCamera, inFamily)))))
+        assertFalse("the folder's name typed", stays(search(LocalSearchFacets(text = "camera"))))
+        assertTrue("the file's name typed", stays(search(LocalSearchFacets(text = "IMG_1"))))
+        assertTrue("found by what it shows", stays(search(LocalSearchFacets(text = "boat on a lake"))))
+        assertTrue("a person", stays(search(LocalSearchFacets(nativePersonKeys = setOf("someone")))))
+        assertFalse("a person in a folder", stays(search(LocalSearchFacets(nativePersonKeys = setOf("someone"),
+            albumLocations = setOf(inCamera)))))
+
+        fun album(rule: LivingRule, pinned: Boolean = false) = ViewerPage(living = LivingAlbumState(rule, 1L,
+            LivingAlbumState.Phase.READY, pinnedKeys = if (pinned) setOf(MediaKey(list[0].volumeName, list[0].id)) else emptySet()))
+        val ofCamera = LivingRule(folders = listOf(LivingRuleFolder("DCIM/Camera/", "external_primary")))
+        assertFalse("a living album by folder", stays(album(ofCamera)))
+        assertTrue("added to it by hand", stays(album(ofCamera, pinned = true)))
+        assertTrue("a living album of videos", stays(album(LivingRule(mediaKind = SearchMediaKind.VIDEOS)), list[1]))
     }
 
     @Test fun aViewerAboveAFolderPageKeepsWaitingForItsFirstCheck() {

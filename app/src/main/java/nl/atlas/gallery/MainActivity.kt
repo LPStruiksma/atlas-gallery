@@ -4044,16 +4044,17 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         val current = viewerItems
         val focused = viewerFocusedUri ?: viewerUri
         if (current == null || focused == null || detailsLayers.isNotEmpty()) return
-        val inPage = tab == 0 && personFilter == null
-        val folderPage = albumRoute?.takeIf {
-            inPage && openListUid == null && !(scopedActive && overviewScope == AtlasSearchScope.LIBRARY) }
-        val chips = if (tab == 3) searchFacets else overviewSearch.facets
-        val left = viewerFolders.remaining(current, focused) { folder ->
-            hiddenViewer || faceStep != null || similarStep != null || listHoldsFolder(folder,
-                page = folderPage?.let { AlbumBucketKey(it.volumeName, it.relativePath) },
-                chips = chips.albumLocations,
-                hidden = if (inPage && albumRoute == null) hiddenAlbums else emptySet())
-        }
+        // Hidden and the results of a search by picture do not go by folder; words may have found what a photo shows.
+        val byPicture = hiddenViewer || faceStep != null || similarStep != null
+        val ofAlbums = !byPicture && tab != 3 && personFilter == null && personPageOpening == null
+        val left = viewerFolders.remaining(current, focused, ViewerPage(
+            route = albumRoute?.takeIf { ofAlbums && openListUid == null },
+            hiddenFolders = if (ofAlbums && albumRoute == null) hiddenAlbums else emptySet(),
+            living = openListAlbum?.living?.takeIf { ofAlbums },
+            searches = listOfNotNull(
+                searchFacets.takeIf { !byPicture && tab == 3 && personFilter == null }
+                    ?.let { if (sceneResults == null) it else it.copy(text = "") },
+                overviewSearch.facets.takeIf { !byPicture && scopedActive }?.copy(text = overviewQuery))))
         if (left == null) closeViewer()
         else if (left.first !== current) {
             viewerItems = left.first
@@ -4071,8 +4072,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             viewerFolders.onMoved(plan)
             leaveMovedItems()
         }
+        // #1966: the one item of the Hidden viewer; its copy is a new file that Atlas does not hide.
+        val shownCopy = plan.fromViewer && plan.mode == AlbumTransferMode.COPY && result.done > 0 &&
+            plan.steps.any { HiddenMedia.keyOf(it.source) in hiddenKeys.orEmpty() }
         val results = if (plan.fromViewer) messagesOnScreen() else selectionResults
-        results.show(stopped ?: albumTransferMessage(plan.mode, plan.target.title, result),
+        results.show(stopped ?: (albumTransferMessage(plan.mode, plan.target.title, result) +
+            if (shownCopy) ". The copy is not hidden." else ""),
             retryMediaLocation = plan.mode == AlbumTransferMode.COPY && result.locationUnavailable > 0 &&
                 fullPhotoAccessNow())
     }
@@ -4413,6 +4418,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             !selection.isCurrentFor(visible, publishedGallery.epoch, galleryAccessCurrent())) return
         batchOps.start(BatchRoundAction.FAVOURITE, selection, grants)
     }
+    /** #1966: where the item on screen is found: Hidden for a hidden one, which the library leaves out. */
+    val viewerLibrary = if (hiddenViewer && detailsLayers.isEmpty()) hiddenItems.orEmpty() else media
     /** Copies or moves the selection, or with [viewed] exactly that one item, open in the viewer (#1966). */
     fun transferBatch(mode: AlbumTransferMode, target: AlbumTransferTarget, viewed: String?) {
         fun results() = if (viewed == null) selectionResults else messagesOnScreen()
@@ -4420,8 +4427,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         // while the picker was up can leave no selection (or one rebased to
         // zero items); say so with the existing snackbar and do nothing else.
         val selection = if (viewed == null) batchSelection
-            else viewerFolders.selectionOf(viewed, if (hiddenViewer) hiddenItems.orEmpty() else media,
-                publishedGallery.epoch)
+            else viewerFolders.selectionOf(viewed, viewerLibrary, publishedGallery.epoch)
         when (gateBatchTransfer(selection, batchOperating || copyRequestInFlight || retryLocationRequestInFlight || copyAwaitingChoice, galleryAccessCurrent(),
             Build.VERSION.SDK_INT >= 30)) {
             BatchTransferGate.IGNORE -> return
@@ -5241,10 +5247,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             inAlbums = { record -> viewerAlbumLinks(currentListAlbums, record) },
             onAddToAlbum = { record -> viewerFolders.sheetUri = record.uri },
             onOpenAlbum = { link -> openDetailsLayer(DetailsLayer.ListAlbum(link.uid)) },
-            placed = viewerFolders::placed)
+            folders = viewerFolders)
     }
     // Leaving the viewer closes its Add sheet and its folder picker with no change.
     LaunchedEffect(viewerUri == null) { if (viewerUri == null) viewerFolders.reset() }
+    LaunchedEffect(CatalogSourceKey(viewerLibrary)) { viewerFolders.follow(viewerLibrary) }
     // #1966: back from a place opened from Details, where an item can have moved out of this viewer's list.
     LaunchedEffect(detailsLayers.isEmpty()) { leaveMovedItems() }
     /** The one item the viewer's Add sheet is for, from the library now; null when it is gone. */
@@ -5286,9 +5293,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 // #1966: a photo moved out of the folder page below leaves this viewer too.
                 val page = detailsLayers.getOrNull(detailsLayers.indexOfFirst { it === layer } - 1)
                 if (page is DetailsLayer.Folder) LaunchedEffect(viewerFolders.moved, livePhotos) {
-                    if (!live.gone && live.leave(viewerFolders.remaining(live.items, live.focusedUri) {
-                            listHoldsFolder(it, AlbumBucketKey(page.route.volumeName, page.route.relativePath),
-                                emptySet(), emptySet()) })) endDetailsLayer(layer)
+                    if (!live.gone && live.leave(viewerFolders.remaining(live.items, live.focusedUri,
+                            ViewerPage(page.route)))) endDetailsLayer(layer)
                 }
                 if (livePhotos == null && !live.gone)
                     Box(Modifier.fillMaxSize().background(Color.Black))
@@ -5653,7 +5659,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             // viewer (detailsLayers), so Back returns to this photo, not Collections.
             photoPeople = detailsPhotoPeople,
             onBack = {
-                if (!viewerFolders.closePicker() && !returnCommitted && !viewerExitShared) {
+                if (!returnCommitted && !viewerExitShared) {
                     if (sharedPhotoAnimationDisabled(context)) {
                         // Cut synchronously; the existing URI seek effects may finish
                         // after the viewer is gone, with their own route/epoch checks.
@@ -5750,6 +5756,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
               onCopyToFolder = if (folderRowsShown() && !batchOperating) ({
                   viewerFolders.pick(AlbumTransferMode.COPY, uri)
               }) else null,
+              copyNote = if (hiddenViewer && detailsLayers.isEmpty()) "Makes a second file that is not hidden"
+                  else "Makes a second file",
               onDismiss = { viewerFolders.sheetUri = null }
           )
       }

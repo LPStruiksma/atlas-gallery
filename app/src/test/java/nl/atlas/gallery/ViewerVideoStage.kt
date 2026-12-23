@@ -83,6 +83,10 @@ internal abstract class ViewerVideoStage {
     protected var edition by mutableStateOf(0)
     protected var changedAt = 0L
     protected val asked = mutableListOf<String>()
+    /** #1966: the folder picker over the viewer. */
+    protected val folders = ViewerFolders()
+    /** What a turned phone remembers of the video. */
+    protected var turned: ViewerRotationPlayback? = null
     private val oldLocale = Locale.getDefault()
 
     protected val longPressMs = ViewConfiguration.getLongPressTimeout().toLong()
@@ -161,7 +165,8 @@ internal abstract class ViewerVideoStage {
                         Box(Modifier.fillMaxSize().background(Color.Black)) {
                             GalleryViewer(items, items[start].uri, onTrashed = {}, access = access,
                                 findSimilar = ViewerFindSimilar { _, _ -> asked += "find similar" },
-                                albums = ViewerAlbums({ emptyList() }, { asked += "album ${it.id}" }, {}),
+                                albums = ViewerAlbums({ emptyList() }, { asked += "album ${it.id}" }, {}, folders),
+                                rotationPlayback = turned,
                                 // Only photos print, so only a photo's More has this row.
                                 onPrint = { asked += "print" },
                                 sheetFirst = sheetFirst, tipOverlay = tip, onBack = { closed++ })
