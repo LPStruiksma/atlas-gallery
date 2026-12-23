@@ -18,6 +18,10 @@ data class PersonMatch(val person: PersonKey, val mean: Float)
  * faces and the review facts: [all] computes it from nothing, and [extend]
  * gives the same result for a state that only gained unnamed faces, by
  * scoring just those.
+ *
+ * SPLIT-2A (#233): a face an accepted split left somewhere
+ * ([ClusterReviewFacts.placed]) is not scored. It stays with the person it was
+ * left with ([held]), or with nobody.
  */
 internal object PersonMatcher {
     const val MIN_EXAMPLES = 3
@@ -34,14 +38,25 @@ internal object PersonMatcher {
     private class Tentative(val face: NativeFaceObservationId, val person: PersonKey,
                             val mean: Float, val frame: Long)
 
+    /**
+     * The people with at least [minExamples] confirmed faces, or just those in
+     * [only]. The pictures of [held] faces count as taken by their person.
+     */
     private fun people(
-        faces: Map<NativeFaceObservationId, FaceEmbedding>, reviews: ClusterReviewFacts, dim: Int
+        faces: Map<NativeFaceObservationId, FaceEmbedding>, reviews: ClusterReviewFacts, dim: Int,
+        held: Map<NativeFaceObservationId, PersonMatch> = emptyMap(),
+        minExamples: Int = MIN_EXAMPLES, only: Set<PersonKey>? = null
     ): People? {
         val membersOf = HashMap<PersonKey, ArrayList<NativeFaceObservationId>>()
         for ((face, person) in reviews.confirmed) {
-            if (face in faces) membersOf.getOrPut(person) { ArrayList() }.add(face)
+            if (face in faces && (only == null || person in only))
+                membersOf.getOrPut(person) { ArrayList() }.add(face)
         }
-        val keys = membersOf.filterValues { it.size >= MIN_EXAMPLES }.keys.sortedBy { it.value }
+        val heldFrames = HashMap<PersonKey, HashSet<Long>>()
+        for ((face, match) in held) {
+            heldFrames.getOrPut(match.person) { HashSet() }.add(faces.getValue(face).frame)
+        }
+        val keys = membersOf.filterValues { it.size >= minExamples }.keys.sortedBy { it.value }
         if (keys.isEmpty()) return null
         val p = keys.size
         val indexOf = HashMap<PersonKey, Int>(p * 2)
@@ -53,6 +68,7 @@ internal object PersonMatcher {
         for ((k, person) in keys.withIndex()) {
             indexOf[person] = k
             val seen = HashSet<Long>()
+            heldFrames[person]?.let(seen::addAll)
             // A fixed order: float sums must not depend on the map's order.
             val members = membersOf.getValue(person).sortedBy { it.localHex }
             val base = k * dim
@@ -70,12 +86,10 @@ internal object PersonMatcher {
         return People(keys, indexOf, sums, crowd, counts, frames)
     }
 
-    /** Per face: the one person it fits, before the one-face-per-picture rule. */
-    private fun score(
-        people: People, faces: Map<NativeFaceObservationId, FaceEmbedding>,
-        candidates: Iterable<NativeFaceObservationId>, reviews: ClusterReviewFacts,
-        dim: Int, w: Float, floor: Float
-    ): List<Tentative> {
+    /** Per face: the people (as indexes) a human answer keeps it away from. */
+    private fun barred(
+        people: People, reviews: ClusterReviewFacts
+    ): Map<NativeFaceObservationId, Set<Int>> {
         val barred = HashMap<NativeFaceObservationId, HashSet<Int>>()
         for (r in reviews.rejectedPeople) {
             val k = people.indexOf[r.person] ?: continue
@@ -89,21 +103,67 @@ internal object PersonMatcher {
                 barred.getOrPut(pair.first) { HashSet() }.add(it)
             }
         }
+        return barred
+    }
+
+    /** Crowd-corrected mean cosine of a face (as [unit]) to person [k]'s confirmed faces. */
+    private fun mean(people: People, k: Int, unit: FloatArray, crowd: Float, dim: Int, w: Float): Float {
+        var dot = 0f
+        val base = k * dim
+        for (d in 0 until dim) dot += unit[d] * people.sums[base + d]
+        return dot / people.counts[k] - w * (crowd + people.crowd[k]) / 2f
+    }
+
+    /**
+     * SPLIT-2A (#233): the unconfirmed faces an accepted split left with a
+     * person. No score is asked of them, but the person must still have a
+     * confirmed face, no human answer may stand against it, and one picture
+     * still holds one face of a person.
+     */
+    private fun held(
+        faces: Map<NativeFaceObservationId, FaceEmbedding>, reviews: ClusterReviewFacts,
+        dim: Int, w: Float
+    ): Map<NativeFaceObservationId, PersonMatch> {
+        val candidates = ArrayList<Pair<NativeFaceObservationId, PersonKey>>()
+        for ((face, person) in reviews.placed) {
+            if (person != null && face in faces && face !in reviews.confirmed) candidates += face to person
+        }
+        if (candidates.isEmpty()) return emptyMap()
+        val people = people(faces, reviews, dim, minExamples = 1,
+            only = candidates.mapTo(HashSet()) { it.second }) ?: return emptyMap()
+        val barred = barred(people, reviews)
+        val unit = FloatArray(dim)
+        val out = ArrayList<Tentative>(candidates.size)
+        for ((id, person) in candidates) {
+            val k = people.indexOf[person] ?: continue
+            if (barred[id]?.contains(k) == true) continue
+            val face = faces.getValue(id)
+            if (face.frame != 0L && face.frame in people.frames[k]) continue
+            face.unitInto(unit)
+            out += Tentative(id, person, mean(people, k, unit, face.crowd, dim, w), face.frame)
+        }
+        return resolve(out)
+    }
+
+    /** Per face: the one person it fits, before the one-face-per-picture rule. */
+    private fun score(
+        people: People, faces: Map<NativeFaceObservationId, FaceEmbedding>,
+        candidates: Iterable<NativeFaceObservationId>, reviews: ClusterReviewFacts,
+        dim: Int, w: Float, floor: Float
+    ): List<Tentative> {
+        val barred = barred(people, reviews)
         val p = people.keys.size
         val unit = FloatArray(dim)
         val out = ArrayList<Tentative>()
         for (id in candidates) {
-            if (id in reviews.confirmed) continue
+            if (id in reviews.confirmed || id in reviews.placed) continue
             val face = faces[id] ?: continue
             face.unitInto(unit)
             var best = -1
             var bestMean = Float.NEGATIVE_INFINITY
             var reaching = 0
             for (k in 0 until p) {
-                var dot = 0f
-                val base = k * dim
-                for (d in 0 until dim) dot += unit[d] * people.sums[base + d]
-                val mean = dot / people.counts[k] - w * (face.crowd + people.crowd[k]) / 2f
+                val mean = mean(people, k, unit, face.crowd, dim, w)
                 if (mean < floor) continue
                 // A person a human answer bars still counts as "also fits".
                 reaching++
@@ -137,13 +197,16 @@ internal object PersonMatcher {
         dim: Int, policy: ClusterPolicy, floor: Float = policy.personMatchFloor
     ): Map<NativeFaceObservationId, PersonMatch> {
         if (floor <= 0f || policy.linkage != ClusterLinkage.MEAN_PAIR) return emptyMap()
-        val people = people(faces, reviews, dim) ?: return emptyMap()
-        return resolve(score(people, faces, faces.keys, reviews, dim, policy.crowdWeight, floor))
+        val held = held(faces, reviews, dim, policy.crowdWeight)
+        val people = people(faces, reviews, dim, held) ?: return held
+        val scored = resolve(score(people, faces, faces.keys, reviews, dim, policy.crowdWeight, floor))
+        return if (held.isEmpty()) scored else scored + held
     }
 
     /**
      * [old] is [all] of the same faces without [added], under the same review
-     * facts; none of [added] is confirmed and no face of [old] left. A face
+     * facts; none of [added] is confirmed or placed by a split, and no face
+     * of [old] left. A face
      * that lost its picture to a better one earlier can only return when that
      * one leaves, which the caller handles by calling [all].
      */
@@ -156,7 +219,8 @@ internal object PersonMatcher {
         val floor = policy.personMatchFloor
         if (floor <= 0f || policy.linkage != ClusterLinkage.MEAN_PAIR) return emptyMap()
         if (added.isEmpty()) return old
-        val people = people(faces, reviews, dim) ?: return emptyMap()
+        val held = if (reviews.placed.isEmpty()) emptyMap() else old.filterKeys { it in reviews.placed }
+        val people = people(faces, reviews, dim, held) ?: return old
         val fresh = score(people, faces, added, reviews, dim, policy.crowdWeight, floor)
         if (fresh.isEmpty()) return old
         val tentative = ArrayList<Tentative>(old.size + fresh.size)
