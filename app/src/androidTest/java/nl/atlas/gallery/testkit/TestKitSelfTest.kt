@@ -297,7 +297,9 @@ class TestKitSelfTest {
         var polls = 0
         compose.awaitThat("the third look", timeoutMs = 5_000L) {
             polls++
-            if (polls < 3) throw ComposeTimeoutException("Condition still not satisfied after 2000 ms")
+            if (polls == 1) throw ComposeTimeoutException("Condition still not satisfied after 2000 ms")
+            // What captureToImage() throws when Android copies no pixels within 1 s.
+            if (polls == 2) throw AssertionError("Failed waiting for PixelCopy!")
             true
         }
         assertEquals(3, polls)
