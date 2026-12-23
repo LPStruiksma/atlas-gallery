@@ -22,6 +22,7 @@ import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -31,7 +32,15 @@ import coil3.decode.DataSource
 import coil3.intercept.Interceptor
 import coil3.request.SuccessResult
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.launch
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.rules.ExternalResource
 import org.robolectric.RuntimeEnvironment
 
@@ -101,6 +110,43 @@ internal class SortScreensRule(private val compose: ComposeContentTestRule) : Ex
             ?.takeIf { it.startsWith(prefix) }?.removePrefix(prefix)?.toIntOrNull()
     }
 
+    /** Types [text] in the screen's own search, which narrows the list on this screen. */
+    fun filter(text: String) {
+        if (!has(FIELD)) compose.onNodeWithTag("atlas-search-expand").performClick()
+        compose.onNodeWithTag(FIELD).performTextInput(text)
+    }
+
+    /**
+     * [show]s a screen whose kept order cannot get ready, as on a slow phone: every worker that
+     * could sort is busy until the check is done. It must wait with the shared loading state,
+     * quiet for 300 ms, and without its [grid].
+     */
+    @OptIn(DelicateCoroutinesApi::class)
+    fun assertLoadsQuietlyUntilSorted(
+        grid: String, loading: String = "atlas-quiet-loading", content: @Composable () -> Unit
+    ) {
+        val workers = maxOf(2, Runtime.getRuntime().availableProcessors())
+        val busy = CountDownLatch(workers)
+        val sorted = CountDownLatch(1)
+        repeat(workers) { GlobalScope.launch(Dispatchers.Default) { busy.countDown(); sorted.await() } }
+        try {
+            check(busy.await(20, TimeUnit.SECONDS)) { "${busy.count} of $workers workers were not free" }
+            compose.mainClock.autoAdvance = false
+            show(content)
+            compose.mainClock.advanceTimeByFrame()
+            assertTrue("a loading state while the order is worked out", has(loading))
+            assertFalse("no grid without its order", has(grid))
+            assertFalse("nothing flashes in the first moments", has("atlas-quiet-loading-line"))
+            compose.mainClock.advanceTimeBy(400L)
+            assertTrue("then it says that it loads", has("atlas-quiet-loading-line"))
+        } finally {
+            sorted.countDown()
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitUntil(10_000L) { has(grid) }
+        assertFalse("the loading state makes way", has(loading))
+    }
+
     fun <T> await(expected: T, read: () -> T) {
         try {
             compose.waitUntil(10_000L) { read() == expected }
@@ -111,6 +157,7 @@ internal class SortScreensRule(private val compose: ComposeContentTestRule) : Ex
 
     companion object {
         const val NOW = 1_765_000_000L
+        private const val FIELD = "atlas-scoped-search-field"
 
         /** Newest first is 1, 2, 3...; size and similarity each run their own way through the ids. */
         fun photo(n: Int, video: Boolean = false) = MediaRecord(

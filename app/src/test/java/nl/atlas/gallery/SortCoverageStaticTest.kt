@@ -2,6 +2,7 @@ package nl.atlas.gallery
 
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -198,6 +199,22 @@ class SortCoverageStaticTest {
         assertEquals(setOf("HiddenMediaScreen.kt:HiddenMediaScreen"), leftOff(host.replace(hook, "")))
         assertEquals(setOf("HiddenMediaScreen.kt:HiddenMediaScreen"), leftOff(host.replace(hook, "onOpenIn = null,")))
         assertEquals(setOf("HiddenMediaScreen.kt:HiddenMediaScreen"), leftOff(host.replace(hook, "// $hook")))
+    }
+
+    /**
+     * #177: a tap in the results asks on the main thread whether the whole list is still results.
+     * Every photo against every photo froze that tap (5,000 results: 25 million addresses built).
+     */
+    @Test
+    fun theHostLooksEveryResultUpOnceWhenAPhotoOpens() {
+        val root = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }
+        val host = noise.replace(root.walkTopDown().single { it.name == "MainActivity.kt" }.readText(), " ")
+        val scan = Regex("""\brecords\s*\.\s*(any|none|all|first|find|count)""")
+        for (route in listOf("FindSimilarRoute", "FaceSearchRoute")) {
+            val call = calls(host, route).single()
+            assertTrue("$route asks the results once per photo", "current.holds(items)" in call)
+            assertFalse("$route compares every photo with every photo", scan.containsMatchIn(call))
+        }
     }
 
     @Test

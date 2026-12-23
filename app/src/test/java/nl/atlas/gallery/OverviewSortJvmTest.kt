@@ -114,8 +114,13 @@ class OverviewSortJvmTest {
 
     private fun tiles() = screen.tagged("hidden-")
 
+    /** What the ViewModel keeps over a rotation, and the viewer that covers Hidden. */
+    private val rotation = RotationRoutes()
+    private var viewer by mutableStateOf(false)
+
     private fun showHidden(sortable: Boolean = true) = screen.show {
-        if (open) HiddenMediaScreen(hidden, onOpen = { opened += hidden!! to it },
+        val grid = rememberHiddenGrid(rotation, open)
+        if (open && !viewer) HiddenMediaScreen(hidden, gridState = grid, onOpen = { opened += hidden!! to it },
             onUnhide = { records, done ->
                 unhidden += records
                 hidden = hidden!! - records.toSet()
@@ -223,6 +228,52 @@ class OverviewSortJvmTest {
         assertEquals(emptyList<Int>(), tiles())
         compose.runOnIdle { hidden = all }
         screen.await(place, ::tiles)
+    }
+
+    @Test fun hiddenKeepsItsPlaceBehindTheViewerAndForgetsItOnClosing() {
+        for (key in listOf("DATE_CREATED", "FILE_NAME")) {
+            screen.prefs.edit().putString("hidden.key", key).putString("hidden.direction", "DESCENDING").commit()
+            hidden = (10..210).map { photo(it) }
+            if (key == "DATE_CREATED") showHidden() else compose.runOnIdle { open = true }
+            compose.waitUntil(10_000L) { tiles().size > 3 }
+            val top = tiles()
+            compose.onNodeWithTag("atlas-hidden-grid").performScrollToIndex(120)
+            compose.waitUntil(10_000L) { tiles().none { it in top } }
+            val place = tiles()
+
+            compose.runOnIdle { viewer = true }
+            compose.runOnIdle { viewer = false }
+            screen.await(place, ::tiles)
+            // The phone turns while the photo is open.
+            compose.runOnIdle { viewer = true }
+            screen.rotate()
+            compose.runOnIdle { viewer = false }
+            screen.await(place, ::tiles)
+            assertTrue(rotation.hiddenGrid != null)
+
+            compose.runOnIdle { open = false }
+            compose.waitForIdle()
+            assertNull("nothing about Hidden stays in memory", rotation.hiddenGrid)
+            compose.runOnIdle { open = true }
+            screen.await(top, ::tiles)
+            compose.runOnIdle { open = false }
+        }
+    }
+
+    @Test fun hiddenWaitsForItsKeptOrder() {
+        screen.prefs.edit().putString("hidden.key", "SIZE").commit()
+        screen.assertLoadsQuietlyUntilSorted("atlas-hidden-grid") {
+            HiddenMediaScreen(hidden, onOpen = {}, onUnhide = { _, _ -> }, onClose = {}, onOpenIn = { _, _ -> })
+        }
+        screen.assertLine("Size, largest first")
+    }
+
+    @Test fun storiesWaitForTheirKeptOrder() {
+        screen.prefs.edit().putString("stories.key", "FILE_NAME").commit()
+        screen.assertLoadsQuietlyUntilSorted("atlas-stories-grid", loading = "atlas-stories-planning") {
+            AtlasStoriesScreen(StoryDeck("grant", "revision", stories), "grant", "revision", onBack = {}, onOpenMedia = {})
+        }
+        screen.assertLine("Name, Z to A")
     }
 
     @Test fun aRotationKeepsThePlaceInStoriesAlsoWhileTheyLoadAgain() {
