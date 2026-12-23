@@ -93,10 +93,13 @@ class PerfScan1bMediaStoreBenchmarkTest {
             val (resumed, resumeMs) = timed { repo.loadSinceCheckpoint(items, full.checkpoint) }
             assertEquals("The cold-start check must list what the full scan lists", items, resumed.items)
             // An enum's own hash differs per process, and every step here is a new process:
-            // take it out of the record's hash and count its position instead.
+            // take it out of the record's hash and count its position instead. In Int, as the
+            // hash was summed: in Long the difference keeps the sum's overflow.
             var digest = 17L
-            for (item in items) digest = ((digest * 31 + item.hashCode() - item.dateSource.hashCode()) * 31 +
-                item.dateSource.ordinal) * 31 + item.uri.hashCode()
+            for (item in items) {
+                val fields: Int = item.hashCode() - item.dateSource.hashCode()
+                digest = ((digest * 31 + fields) * 31 + item.dateSource.ordinal) * 31 + item.uri.hashCode()
+            }
             Log.i("ATLAS_SCAN1B", "event=measure arm=$arm round=${round + 1} rows=$fixtures " +
                 "full_ms=$fullMs previous_media_ms=$reusedMs reused=$reused resume_ms=$resumeMs " +
                 "capture_dated=${items.count { it.dateSource == MediaDateSource.TAKEN }} digest=$digest")
