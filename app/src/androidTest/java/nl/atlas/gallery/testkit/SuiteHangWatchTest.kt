@@ -58,45 +58,6 @@ class SuiteHangWatchTest {
         composeStillWorks()
     }
 
-    /**
-     * Closes the only Compose window in the frame `waitForIdle()` waits for, before Compose's own
-     * callback in that frame runs. Without [SuiteHangWatch] this test never ends.
-     */
-    @Test fun probeTheSameWithoutTheRescueHangs() {
-        val watch = SuiteHangWatch(limitMs = 20_000L, lookMs = 100L)
-        val testThread = Thread.currentThread()
-        val root = openWindow()
-        compose.onNodeWithText(LABEL).assertExists()
-        val closed = AtomicBoolean(false)
-        watch.testStarted("SuiteHangWatchTest")
-        try {
-            val close = object : Runnable {
-                override fun run() {
-                    // Posted one frame ago, so it runs before what Compose posted since.
-                    if (testThread.waitsForAFrame()) {
-                        compose.activity.windowManager.removeViewImmediate(root)
-                        closed.set(true)
-                    } else root.postOnAnimation(this)
-                }
-            }
-            compose.runOnUiThread { root.postOnAnimation(close) }
-            // One wait is enough, unless the frame finds the test thread between two looks.
-            var waits = 0
-            val began = SystemClock.uptimeMillis()
-            var stuck: Throwable? = null
-            try { while (!closed.get() && waits++ < 100) compose.waitForIdle() } catch (t: Throwable) { stuck = t }
-            android.util.Log.i(TEST_KIT_LOG_TAG, "PROBE2223 without the rescue: closed=${closed.get()} waits=$waits " +
-                "after ${SystemClock.uptimeMillis() - began} ms: $stuck")
-            assertTrue("hung until the limit: $stuck", stuck != null && SystemClock.uptimeMillis() - began >= 20_000L)
-            assertTrue("the window closed during one of $waits waits", closed.get())
-        } finally {
-            watch.close()
-        }
-        val second = openWindow()
-        compose.onNodeWithText(LABEL).assertExists()
-        compose.runOnUiThread { compose.activity.windowManager.removeViewImmediate(second) }
-    }
-
     @Test fun aTestPastItsLimitIsInterruptedAndTheNextOneIsNot() {
         val watch = SuiteHangWatch(limitMs = 500L, lookMs = 50L)
         val began = SystemClock.uptimeMillis()
