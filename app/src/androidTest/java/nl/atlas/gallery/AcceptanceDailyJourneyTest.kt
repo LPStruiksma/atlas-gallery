@@ -105,7 +105,7 @@ class AcceptanceDailyJourneyTest {
             if (step <= 4) onThisDay(step).atTime(10, 0).atZone(zone).toInstant().toEpochMilli()
             else now - step * 86_400_000L
         })
-    private val compose = createAndroidComposeRule<MainActivity>()
+    internal val compose = createAndroidComposeRule<MainActivity>()
 
     @get:Rule val chain: RuleChain =
         RuleChain.outerRule(S24DisplayRule()).around(fixtures).around(m1People()).around(compose)
@@ -113,7 +113,10 @@ class AcceptanceDailyJourneyTest {
     /** Multiples of four years keep a Feb 29 run on a real leap day. */
     private fun onThisDay(step: Int): LocalDate = LocalDate.now(zone).minusYears(4L * step)
 
-    private class Outcome(val step: Int, val name: String, val pass: Boolean, val reason: String)
+    private class Outcome(val step: Int, val name: String, val failure: Throwable?) {
+        val pass get() = failure == null
+        val reason get() = failure?.let { "${it.javaClass.name}: ${it.message}" }.orEmpty()
+    }
 
     private val outcomes = mutableListOf<Outcome>()
     private val shots = mutableSetOf<String>()
@@ -250,10 +253,10 @@ class AcceptanceDailyJourneyTest {
         report()
     }
 
-    private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
-    private val resolver get() = instrumentation.targetContext.contentResolver
+    internal val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+    internal val resolver get() = instrumentation.targetContext.contentResolver
     private val trash get() = TrashRepository(instrumentation.targetContext)
-    private val created = mutableListOf<Uri>()
+    internal val created = mutableListOf<Uri>()
     private val grid get() = compose.onAllNodes(gridMatcher).onFirst()
 
     // PersonPageSelectionJourneyTest's isolated store with synthetic detections, no model or photo reads.
@@ -336,6 +339,8 @@ class AcceptanceDailyJourneyTest {
         compose.waitForNode(person)
         compose.tap(person)
     }
+
+    @Test fun atlasM3Journey() { runM3Journey() }
 
     @Test fun atlasM1Journey() {
         val previousRemove = ShareLocationModel.rememberedRemove(instrumentation.targetContext)
@@ -468,7 +473,7 @@ class AcceptanceDailyJourneyTest {
     }
 
     // Return from the previous step, including an unsupported action's still-open menu.
-    private fun pictures() {
+    internal fun pictures() {
         for (tag in listOf("atlas-library-status", "atlas-share-location-sheet", "atlas-viewer",
             "atlas-trash-preview", "atlas-trash", "atlas-selection-bottom-bar")) {
             if (compose.exists(hasTestTag(tag))) dismissWithBack(compose, hasTestTag(tag))
@@ -492,15 +497,15 @@ class AcceptanceDailyJourneyTest {
         compose.awaitWindowSettled()
     }
 
-    private fun awaitPublished(uri: Uri) {
+    private fun awaitPublished(uri: Uri, video: Boolean = false) {
         val vm = ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
         compose.awaitThat("Atlas inventory includes $uri", 30_000L) {
-            vm.publishedInventory.value.items.any { it.id == ContentUris.parseId(uri) && !it.isVideo }
+            vm.publishedInventory.value.items.any { it.id == ContentUris.parseId(uri) && it.isVideo == video }
         }
     }
 
-    private fun showPhoto(uri: Uri): SemanticsMatcher {
-        awaitPublished(uri)
+    internal fun showPhoto(uri: Uri, video: Boolean = false): SemanticsMatcher {
+        awaitPublished(uri, video)
         val tile = tileMatcher(ContentUris.parseId(uri))
         grid.performScrollToNode(tile)
         compose.waitForNode(tile)
@@ -699,13 +704,13 @@ class AcceptanceDailyJourneyTest {
 
     // ---- the step runner and the report ----
 
-    private fun step(number: Int, name: String, body: () -> Unit) {
+    internal fun step(number: Int, name: String, body: () -> Unit) {
         val outcome = try {
             body()
-            Outcome(number, name, true, "")
+            Outcome(number, name, null)
         } catch (e: Throwable) {
             // The full raw error: nothing is shortened or swapped for a label.
-            Outcome(number, name, false, "${e.javaClass.name}: ${e.message}")
+            Outcome(number, name, e)
         }
         Log.i(TAG, "step ${outcome.step} ${if (outcome.pass) "PASS" else "FAIL"} ${outcome.name} ${outcome.reason}")
         outcomes += outcome
@@ -718,14 +723,19 @@ class AcceptanceDailyJourneyTest {
         report("acceptance-daily-journey.jsonl", "journey: atlas-daily passed", TAG)
     }
 
-    private fun report(file: String, summary: String, logTag: String) {
+    internal fun report(file: String, summary: String, logTag: String) {
         val passed = outcomes.count { it.pass }
+        val m3 = file == "acceptance-m3-journey.jsonl"
         val lines = outcomes.map {
             JSONObject().put("step", it.step).put("name", it.name).put("pass", it.pass)
-                .put("reason", it.reason).toString()
+                .put("reason", if (m3) it.failure?.stackTraceToString().orEmpty() else it.reason).toString()
         } + "$summary $passed/${outcomes.size}"
         // The shard prints ATLAS_DIAG, but only pulls the daily JSONL by name.
-        lines.forEach { Log.i(logTag, it) }
+        lines.forEach { line ->
+            // Android drops the tail of long log entries. Preserve the full M3 diagnostic.
+            if (m3) line.chunked(1200).forEach { Log.i(logTag, it) }
+            else Log.i(logTag, line)
+        }
         writeUiEvidenceFile(file, (lines.joinToString("\n") + "\n").toByteArray())
     }
 
@@ -780,7 +790,7 @@ class AcceptanceDailyJourneyTest {
         return out
     }
 
-    private fun back() {
+    internal fun back() {
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
     }

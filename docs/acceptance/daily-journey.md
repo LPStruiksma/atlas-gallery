@@ -56,3 +56,20 @@ The second test in `AcceptanceDailyJourneyTest` runs these nine steps on the rea
 | 9 | Favourite a photo on a person page | The person's photo count stays the same. |
 
 The emulator writes `acceptance-m1-journey.jsonl` in the same format as the daily report. Look for the nine lines and `journey: atlas-m1 passed N/9` in the shard's `ATLAS_DIAG` log. The screenshot pull script collects only the daily JSONL by name. M1 adds no required renders or pass threshold.
+
+## M3: Video and motion photos
+
+`atlasM3Journey` runs on the same MainActivity and synthetic library. It adds a video long enough for both seeks and a cyan JPEG with an embedded red-and-blue clip.
+
+| # | What the person does | Observable success |
+|---|---|---|
+| 1 | Open a video | Playback starts and the position advances. |
+| 2 | Hold the picture, then let go | The video plays at 2× while held and returns to its previous speed on release. |
+| 3 | Pause and double-tap the right side, then the left | The position jumps forward ten seconds and then back ten seconds. |
+| 4 | Choose 1.5× under More → Playback speed, pause and resume | The same video resumes at 1.5×. |
+| 5 | Save the current frame | A new photo appears in the library and the original video is byte-for-byte unchanged. |
+| 6 | Find the motion photo in Pictures and open it | The motion mark appears on both its tile and the open photo. |
+| 7 | Hold the motion photo, then let go | The embedded clip plays while held and the still photo returns on release. |
+| 8 | Swipe up on a photo and press Back, then repeat on a video | Each picture stays visible above Details and Back closes only Details, leaving the same item open. |
+
+The emulator writes `acceptance-m3-journey.jsonl` in the daily format. Look in the shard’s `ATLAS_DIAG` log for all eight results and `journey: atlas-m3 passed N/8`. Missing fixtures and unsupported actions record `pass:false` with the raw reason. The journey continues and has no pass threshold.
