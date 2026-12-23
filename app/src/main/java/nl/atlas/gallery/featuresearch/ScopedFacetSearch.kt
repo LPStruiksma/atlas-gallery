@@ -25,7 +25,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -567,8 +566,7 @@ internal fun rememberScopedFacetSuggestions(
     val source = CatalogSourceKey(screen ?: emptyList<MediaRecord>())
     val roster = CatalogSourceKey(people)
     val state = remember(source, roster, facets, named, own) {
-        // Not equal by content: the same suggestions for the next letter are an answer too.
-        mutableStateOf<List<SearchSuggestion>>(SuggestionsFor(null, emptyList()), referentialEqualityPolicy())
+        mutableStateOf<List<SearchSuggestion>>(SuggestionsFor(null, emptyList()))
     }
     val suggester = remember(state) { ScopedSuggester(screen.orEmpty(), people, facets, named, own) }
     LaunchedEffect(state, typed) { state.value = SuggestionsFor(typed, suggester.suggestions(typed)) }
