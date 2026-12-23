@@ -177,7 +177,9 @@ class ResultsUnderPhotoJvmTest {
         rotate() // the new Activity takes the session that is there
         waitFor("Pictures") { exists(TILE) }
         compose.onAllNodes(TILE)[0].performTouchInput { click() }
-        waitFor("the photo") { exists(hasTestTag("atlas-viewer-find-similar")) }
+        waitFor("the photo") { exists(hasTestTag("atlas-viewer-more")) }
+        compose.onNodeWithTag("atlas-viewer-more").performClick()
+        waitFor("its menu") { exists(hasTestTag("atlas-viewer-find-similar")) }
         compose.onNodeWithTag("atlas-viewer-find-similar").performClick()
         waitFor("the similar photos") { hits().firstOrNull() == 0 }
     }
