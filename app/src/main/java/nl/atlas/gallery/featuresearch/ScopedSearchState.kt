@@ -66,6 +66,12 @@ open class ScopedSearchState(query: String = "", scope: AtlasSearchScope = Atlas
     /** The search was last open in the bar above the slab, not in the header. */
     internal var inBar = false
 
+    /**
+     * #181: the bar was open here when a search by face or with a picture went on
+     * inside this page. Back shows it again, also without words.
+     */
+    internal var heldOpen = false
+
     fun clear() {
         query = ""
         facets = LocalSearchFacets()

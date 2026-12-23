@@ -28,7 +28,8 @@ import org.robolectric.RuntimeEnvironment
  */
 internal class FakePeople : ExternalResource() {
     private lateinit var store: FaceIndexStore
-    private lateinit var host: PeopleDiscoveryHost
+    lateinit var host: PeopleDiscoveryHost
+        private set
 
     /** The catalogue People serves now; another one after each library change it has followed. */
     val epoch: String? get() = store.activeEpoch()

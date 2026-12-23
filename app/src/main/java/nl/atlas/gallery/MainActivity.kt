@@ -2588,6 +2588,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // visual index rides on the live face epoch and the current grant.
     var similarStep by navFlags.similarStep
     var similarOrigin by navFlags.similarOrigin
+    // FIND-2 (#181): the open search stays inside one screen's photos (SearchInsideHost).
+    var searchInside by navFlags.searchInside
     val similarSession = retainedSearch.similar
     val similarState by similarSession.state.collectAsState()
     val similarResults = (similarState as? FindSimilarState.Results)
@@ -3345,8 +3347,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val browsingPending = sortPending || albumSelectionPending || scopedPending || personAlbumPending
     val visible = when {
         // Face search results are the viewer's list while that route is open.
-        faceStep == FaceSearchStep.Results -> faceResults?.records.orEmpty()
-        similarStep == FindSimilarStep.Results -> similarResults?.records.orEmpty()
+        faceStep == FaceSearchStep.Results -> searchInside.records(faceResults, faceResults?.records)
+        similarStep == FindSimilarStep.Results -> searchInside.records(similarResults, similarResults?.records)
         else -> scopedVisible
     }
     // VIEW-R1: stable route/scope identity, intentionally without publication epoch
@@ -5664,7 +5666,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 }
             ),
             faceHighlights = faceResults?.takeIf { result ->
-                contextItems === result.records ||
+                contextItems === result.records || searchInside != null && contextItems === visible ||
                     (faceStep == FaceSearchStep.Results && contextItems.isNotEmpty() &&
                         contextItems.all { row -> result.records.any { it.uri == row.uri } })
             }?.boxesByUri.orEmpty(),
@@ -5678,8 +5680,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     similarStep = FindSimilarStep.Results
                     vm.viewModelScope.launch { similarSession.search(FindSimilarReference(record, frameMs)) }
                 },
-            videoStartPositions = (similarResults?.takeIf { contextItems === it.records }
-                ?.startPositions ?: sceneResults?.takeIf { tab == 3 }?.startPositions).orEmpty(),
+            videoStartPositions = (searchInside?.startPositions(faceResults ?: similarResults, contextItems)
+                ?: similarResults?.takeIf { contextItems === it.records }?.startPositions ?: sceneResults?.takeIf { tab == 3 }?.startPositions).orEmpty(),
             // #553: People in swipe-up Details; a tap opens that person.
             // Back-nav fix (owner report 12-10): the person opens ABOVE this
             // viewer (detailsLayers), so Back returns to this photo, not Collections.
@@ -5792,6 +5794,42 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         SearchOriginReturn(it, visible, ::currentCoverSourceOrNull, hiddenKeys,
             onHandled = { searchReturn = null }, onOpen = { items, uri -> openViewer(items, uri) })
     }
+    fun openPeopleList() {
+        tab = 2
+        personFilter = null
+        nativePersonAlbum = null
+        hiddenPeopleOpen = false
+        needsSplittingOpen = false
+        hiddenNeedsSplittingOpen = false
+    }
+    searchInside?.takeIf { faceStep != null || similarStep != null }?.let { place ->
+        val forFace = faceStep != null
+        PageLayer(pageMotion) {
+            SearchInsideHost(vm, place, retainedSearch, faceHostVersion,
+                from = SearchInsideSources(sorted, people, scopedPeople, searchGrant, discoveryHost, currentListAlbums),
+                route = overviewRoute, routePhotos = scopedVisible.takeUnless { browsingPending },
+                people = nativeSearchPeople, faceEpoch = discovery.status?.displayEpoch,
+                forFace = forFace,
+                results = faceStep == FaceSearchStep.Results || similarStep == FindSimilarStep.Results,
+                onResults = { on ->
+                    if (forFace) faceStep = if (on) FaceSearchStep.Results else FaceSearchStep.ChooseReference
+                    else similarStep = if (on) FindSimilarStep.Results else FindSimilarStep.ChooseReference
+                },
+                onOpen = { items, record ->
+                    val hidden = hiddenKeys
+                    if (hidden != null && galleryAccessCurrent() && items === visible &&
+                        items.all { HiddenMedia.isVisibleToAtlas(it, hidden) }) openViewer(items, record.uri)
+                },
+                onPeople = {
+                    if (forFace) leaveFaceResults() else leaveSimilarResults()
+                    openPeopleList()
+                },
+                onSettings = { if (forFace) closeFaceSearch() else closeFindSimilar(); settingsOpen = true },
+                onLibrary = { searchInside = null },
+                onClose = { if (forFace) closeFaceSearch() else closeFindSimilar() })
+        }
+        return
+    }
     val similarRoute = similarStep
     if (similarRoute != null) {
         PageLayer(pageMotion) {
@@ -5864,12 +5902,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 },
                 onOpenPeople = {
                     leaveFaceResults()
-                    tab = 2
-                    personFilter = null
-                    nativePersonAlbum = null
-                    hiddenPeopleOpen = false
-                    needsSplittingOpen = false
-                    hiddenNeedsSplittingOpen = false
+                    openPeopleList()
                 },
                 onClose = {
                     // The visible list while this route is open is face *results*,
@@ -6036,14 +6069,16 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // BRAND-L7 (#660): the bar's Details entry asks the Search tab to open its filters.
     var searchFiltersRequested by remember { mutableStateOf(false) }
     BottomSearchEntryActions(bottomSearch,
-        onFaces = {
+        onFaces = { page ->
             faceSession.clear()
             faceOrigin = null
+            searchInside = page
             faceStep = FaceSearchStep.ChooseReference
         },
-        onPicture = {
+        onPicture = { page ->
             similarSession.clear()
             similarOrigin = null
+            searchInside = page
             similarStep = FindSimilarStep.ChooseReference
         },
         onDetails = {
@@ -6602,6 +6637,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             // #1920: the page's own search, its fixed scope chip and the shared chips.
                             kept = overviewSearch,
                             onClosed = { overviewSearch.clear() },
+                            inside = {
+                                searchInsideGrid(pageTitle, album != null, personFilter != null, overviewRoute, overviewSearch)
+                            },
                             scopeChip = rememberOverviewScopeChip(pageTitle,
                                 overviewBase.firstOrNull().takeIf { album != null || personFilter != null }),
                             suggestionsTool = {
@@ -7545,6 +7583,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             hiddenCount = hiddenKeys?.let { allMedia.size - media.size },
                             onOpenTrash = if (trashSupported) ({ trashOpen = true }) else null,
                             onSearchWholeLibrary = { vm.jumpNav(); tab = 3 },
+                            search = overviewSearch,
+                            inside = { shown, words -> searchInsideAlbums(shown, words, albumMediaFilter) },
                             onOpenAlbum = { route ->
                                 album = route.relativePath
                                 albumVolume = route.volumeName
@@ -7808,6 +7848,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 facetPeople = people,
                                 onSaveAsLivingAlbum = { livingRuleSheet = it },
                                 onSearchWholeLibrary = { vm.jumpNav(); nativePersonAlbum = null; tab = 3 },
+                                search = overviewSearch,
                                 // #551: a merge or first name follows the surviving person.
                                 onRetarget = { nativePersonAlbum = it },
                                 // SELECT-P1 (#1747): the same selection, bar and actions as Photos.
@@ -7960,6 +8001,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 search = overviewSearch,
                                 albumSearch = rememberPeopleAlbumSearch(overviewSearch.active, curationSource,
                                     people, scopedPeople, discovery.status?.people, grants, discoveryHost.changes),
+                                inside = { searchInsidePeople(overviewSearch.query, overviewSearch.facets) },
                                 importedPhotoRows = currentImportedRows.orEmpty()
                                     .associate { it.personId to it.photos },
                                 nativePhotoRows = shownStrips,

@@ -61,6 +61,7 @@ import nl.atlas.gallery.featurepeopleui.removeAction
 import nl.atlas.gallery.featurepeopleui.samePersonAnswer
 import nl.atlas.gallery.featurepeopleui.samePersonQuestion
 import nl.atlas.gallery.featurepeopleui.targetAfter
+import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
@@ -238,7 +239,9 @@ internal fun NativePersonAlbumRoute(
     onGone: () -> Unit = onBack,
     /** VIEW-R1 (review on #1840): the viewer closed on a photo opened from this album. */
     returnTarget: NativePersonViewerReturn? = null,
-    onReturnApplied: (NativePersonViewerReturn) -> Unit = {}
+    onReturnApplied: (NativePersonViewerReturn) -> Unit = {},
+    /** The page's own search when the host keeps it across Back and rotation (#1920); it can then be searched in (#181). */
+    search: ScopedSearchState? = null
 ) {
     val version by host.changes.collectAsState()
     val close by rememberUpdatedState(onGone)
@@ -433,9 +436,20 @@ internal fun NativePersonAlbumRoute(
     // Search only this grant-resolved person's ordered media, never the full catalogue.
     // Discard worker results from a changed grant, source identity or query.
     val searchScope = if (keepWhileRefreshing) null else galleryGrant
-    var searchText by remember(request.opening, searchScope) { mutableStateOf("") }
+    val ownSearch = remember(request.opening, searchScope) { ScopedSearchState() }
+    val pageSearch = search ?: ownSearch
+    // A first name or a merge is another page to the host, and still this opening: its words and chips go along.
+    var lastSearch by remember(request.opening) { mutableStateOf(pageSearch) }
+    LaunchedEffect(pageSearch) {
+        if (search != null && lastSearch !== pageSearch && !pageSearch.active) {
+            pageSearch.query = lastSearch.query
+            pageSearch.facets = lastSearch.facets
+        }
+        lastSearch = pageSearch
+    }
+    var searchText by pageSearch.queryState
     // FIND-COMBO (#1757): album/person chips narrow this person's own photos.
-    var searchFacets by remember(request.opening, searchScope) { mutableStateOf(LocalSearchFacets()) }
+    var searchFacets by pageSearch.facetsState
     val facetsActive = searchFacets.hasScopedChips()
     val searchSnapshot by produceState<ScopedMediaSearchSnapshot?>(
         null, media, searchText, searchFacets, facetPeople, galleryGrant, catalogueEpoch
@@ -723,6 +737,11 @@ internal fun NativePersonAlbumRoute(
                     if (next == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                 },
                 onClosed = { searchFacets = LocalSearchFacets() },
+                kept = search,
+                inside = {
+                    searchInsidePerson(request.target, facts?.name ?: request.name.takeIf { request.person != null },
+                        searchText, searchFacets, personSort, sortSeed, orderedMedia, sorted)
+                },
                 scopeChip = rememberOverviewScopeChip(pageName, media?.items?.firstOrNull()),
                 suggestionsTool = {
                     ScopedFacetPanel(searchFacets, facetPeople, facetSuggestions,

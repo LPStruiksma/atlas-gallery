@@ -1213,12 +1213,16 @@ fun AtlasEmptyState(
  * light fill is 8.36:1 and on the dark fill 6.67:1 (QUIET_FRAME.md colour).
  */
 @Composable
-private fun AtlasQuietAction(label: String, onAction: () -> Unit) {
+internal fun AtlasQuietAction(
+    label: String, onAction: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
+    tag: String = "atlas-empty-action"
+) {
     Button(
         onClick = onAction,
-        modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget)
+        enabled = enabled,
+        modifier = modifier.heightIn(min = AtlasSpace.MinimumTarget)
             .widthIn(min = AtlasQuietState.ActionMinWidth)
-            .testTag("atlas-empty-action"),
+            .testTag(tag),
         shape = RoundedCornerShape(AtlasTokens.Radii.Slab),
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer,

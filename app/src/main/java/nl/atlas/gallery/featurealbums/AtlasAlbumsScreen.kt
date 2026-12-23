@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featurealbums
 
+import nl.atlas.gallery.SearchInside
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -81,6 +82,7 @@ import nl.atlas.gallery.featuredesign.AtlasOrderDirection
 import nl.atlas.gallery.featuredesign.AtlasOrderKey
 import nl.atlas.gallery.featuredesign.AtlasOrderLine
 import nl.atlas.gallery.featuredesign.AtlasTokens
+import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
@@ -411,9 +413,14 @@ fun AtlasAlbumsScreen(
      * three, four across on S24+ portrait), by pinch or the View sheet.
      * [columnsMinSize] is Medium; null keeps today's grid and offers neither.
      */
-    tileDensity: TileDensityControl? = null
+    tileDensity: TileDensityControl? = null,
+    /** The list's own search when the host keeps it across Back and rotation (#1920, #181). */
+    search: ScopedSearchState? = null,
+    /** #181: the albums shown now and the words, as a place to search in by face or with a picture. */
+    inside: ((List<AlbumSummary>, String) -> SearchInside?)? = null
 ) {
-    var searchText by remember { mutableStateOf("") }
+    val ownSearch = remember { ScopedSearchState() }
+    var searchText by (search ?: ownSearch).queryState
     var viewOpen by remember { mutableStateOf(false) }
     val displayedAlbums = remember(AlbumPresentationListKey(albums), searchText) {
         scopedNamedMatches(albums, searchText) { it.title }
@@ -451,7 +458,9 @@ fun AtlasAlbumsScreen(
                         "No albums match “${searchText.trim()}”" else null,
                     onScopeChange = { scope ->
                         if (scope == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
-                    })
+                    },
+                    kept = search,
+                    inside = inside?.let { place -> { place(displayedAlbums, searchText) } })
             },
             orderLine = { AtlasAlbumOrderLine(sort, onSort) }
         )
