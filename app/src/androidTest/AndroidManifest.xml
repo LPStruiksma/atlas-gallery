@@ -53,12 +53,16 @@
                 android:name="android.view.im"
                 android:resource="@xml/atlas_test_keyboard" />
         </service>
+        <!-- Its own task affinity: without it, a page that the test library starts from this APK
+             (ActivityScenario's empty page for "paused") opens in the home screen's task and brings
+             the home screen to the front, and ATLAS is stopped instead of paused. -->
         <activity
             android:name="nl.atlas.gallery.testkit.QuietHomeActivity"
             android:configChanges="colorMode|density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|mcc|mnc|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen|uiMode"
             android:exported="true"
             android:label="ATLAS test home"
             android:launchMode="singleTask"
+            android:taskAffinity=""
             android:theme="@android:style/Theme.Black.NoTitleBar">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
