@@ -56,6 +56,15 @@ class BoundaryTest(unittest.TestCase):
                 self.assertEqual("ambiguous", pb.lookup(data, .5, 33))
                 self.assertEqual("unknown", pb.lookup(data, .5, 33.5))
 
+    def test_raw_polygons_agree_without_the_index(self):
+        outer, island = square(0, 0, 4), square(1, 1, 1)
+        self.assertTrue(pb.around([outer, island], 3, 3))
+        self.assertFalse(pb.around([outer, island], 1.5, 1.5))
+        self.assertTrue(pb.around([island], 1.5, 1.5))
+        self.assertFalse(pb.around([outer, island], 5, 1))
+        # A third coordinate (height) in the source is ignored.
+        self.assertTrue(pb.around([[[x, y, 7.0] for x, y in outer]], 3, 3))
+
     def test_contract(self):
         cases = {q["id"]: q["expected"] for q in pb.queries(pb.DEFAULT, False)}
         self.assertEqual(15, len(cases))

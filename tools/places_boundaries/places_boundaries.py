@@ -1,4 +1,7 @@
-"""Offline Natural Earth 1:10m containment spike. Inputs are local files."""
+"""PLACES-1 (#2108): offline boundary containment spike. Inputs are local files.
+
+prepare and bench build and time an index of Natural Earth 1:10m. raw asks the
+same probes of any GeoJSON border file, without that index."""
 import argparse
 import json
 import math
@@ -214,6 +217,41 @@ def bench(args):
     return int(not all(map(all, stats.values())))
 
 
+def around(polygon, x, y):
+    """Plain odd-even test with a ray to the north, on source coordinates."""
+    inside = False
+    for ring in polygon:
+        for (a, b, *_), (c, d, *_) in zip(ring, ring[1:]):
+            if (a > x) != (c > x) and b + (d-b)*(x-a)/(c-a) > y:
+                inside = not inside
+    return inside
+
+
+def raw(args):
+    """Same probes on untouched GeoJSON polygons, without index, rounding or border band."""
+    layers = []
+    for path in args.layers:
+        shapes = []
+        for feature in json.loads(path.read_bytes())["features"]:
+            p = {k.lower(): v for k, v in feature["properties"].items()}
+            geom = feature["geometry"]
+            polygons = geom["coordinates"] if geom["type"] == "MultiPolygon" else [geom["coordinates"]]
+            shapes.append((f"{p.get('adm0_a3') or p.get('shapegroup')}/{p.get('name') or p.get('shapename')}", polygons))
+        points = sum(len(ring) for _, polygons in shapes for polygon in polygons for ring in polygon)
+        print(path.name, path.stat().st_size, _sha256(path), "features", len(shapes), "points", points)
+        layers.append(shapes)
+    good = True
+    for q in queries(args.queries, False):
+        hits = [[name for name, polygons in shapes if any(around(p, q["lon"], q["lat"]) for p in polygons)]
+                for shapes in layers]
+        # The points expect NLD, BEL or neither. Any other country is neither.
+        want = {q["expected"].split("/")[0]} - {"unknown"}
+        ok = {name.split("/")[0] for layer in hits for name in layer} & {"NLD", "BEL"} == want
+        good &= ok
+        print(q["id"], *want or {"unknown"}, " ".join(",".join(h) or "-" for h in hits), ok)
+    return int(not good)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(required=True)
@@ -226,6 +264,10 @@ def main():
     b.add_argument("--queries", type=Path, default=DEFAULT)
     b.add_argument("--samples", type=int, default=20000)
     b.set_defaults(fn=bench)
+    r = sub.add_parser("raw", help=raw.__doc__)
+    r.add_argument("layers", type=Path, nargs="+")
+    r.add_argument("--queries", type=Path, default=DEFAULT)
+    r.set_defaults(fn=raw)
     for command in (p, b):
         command.add_argument("--country", choices=("NL,BE", "global"), default="NL,BE")
     args = parser.parse_args()
