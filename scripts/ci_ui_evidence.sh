@@ -95,7 +95,7 @@ pull_discovered() {
     grep '^journey: atlas-daily passed ' "ui-evidence/acceptance-daily-journey.jsonl" || true
   fi
   local clip
-  for clip in grid-fling grid-pinch viewer-swipe details-open-close filmstrip-scrub; do
+  for clip in grid-fling grid-pinch viewer-swipe details-open-close viewer-sheet-swipe filmstrip-scrub; do
     if adb shell test -f "$remote_dir/feel1-$clip.mp4"; then
       adb exec-out cat "$remote_dir/feel1-$clip.mp4" > "ui-evidence/feel1-$clip.mp4"
       echo "Pulled FEEL-1 recording feel1-$clip.mp4 ($(wc -c < "ui-evidence/feel1-$clip.mp4") bytes)"

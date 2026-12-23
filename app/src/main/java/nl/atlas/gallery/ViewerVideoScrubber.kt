@@ -34,11 +34,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -54,6 +52,10 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -73,6 +75,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import coil3.SingletonImageLoader
@@ -232,6 +235,13 @@ internal val VIDEO_STRIP_TILE_WIDTH = 40.dp
 internal val VIDEO_STRIP_TILE_HEIGHT = 48.dp
 internal val VIDEO_STRIP_RADIUS = 8.dp
 private val VIDEO_PLAYHEAD_WIDTH = 2.dp
+
+/** DESIGN-8 (#142): a 1 dp black line around the white 2 dp ring, so it also reads on white media. */
+internal fun Modifier.viewerRingKeyline(radius: Dp): Modifier = drawBehind {
+    val line = 1.dp.toPx()
+    drawRoundRect(Color.Black, Offset(-line, -line), Size(size.width + 2 * line, size.height + 2 * line),
+        CornerRadius(radius.toPx() + line))
+}
 /** The expanded seeker sits this much higher than a resting strip tile, so the playhead line clears it. */
 private val VIDEO_SEEKER_LIFT = 4.dp
 private const val FRAME_TILE_PX_W = 112
@@ -334,14 +344,15 @@ internal fun ViewerVideoFrameStrip(
         if (duration <= 0L || runWidthPx <= 0f) return@LaunchedEffect
         offset.snapTo(VideoScrubMath.offsetForTime(latestBridge.livePositionMs(), runWidthPx, duration))
         while (true) {
-            if (!dragging && !latestBridge.scrubbing) {
-                val pos = latestBridge.livePositionMs()
+            // A scrub on the landscape seek bar moves the strip too (#142).
+            if (!dragging) {
+                val pos = if (latestBridge.scrubbing) latestBridge.positionMs else latestBridge.livePositionMs()
                 latestBridge.positionMs = pos
                 val shown = VideoScrubMath.stripLeadTime(pos, duration, latestBridge.playing,
                     VIDEO_STRIP_PLAY_LEAD_MS)
                 offset.snapTo(VideoScrubMath.offsetForTime(shown, runWidthPx, duration))
             }
-            delay(if (latestBridge.playing) 32L else 180L)
+            delay(if (latestBridge.playing || latestBridge.scrubbing) 32L else 180L)
         }
     }
 
@@ -507,6 +518,7 @@ internal fun ViewerVideoFrameStrip(
                 val placeable = measurable.measure(Constraints.fixed(w, h))
                 layout(w, h) { placeable.place(0, 0) }
             }
+            .viewerRingKeyline(VIDEO_STRIP_RADIUS)
             .clip(RoundedCornerShape(VIDEO_STRIP_RADIUS))
             .background(AtlasTokens.Colors.Viewer.FilmstripTrack)
             .border(AtlasTokens.Sphere.Halo, AtlasTokens.Colors.Viewer.FilmstripRing,
@@ -698,10 +710,9 @@ private val VIDEO_ROW_TARGET = 48.dp
 private val VIDEO_PILL_RADIUS = 22.dp
 
 /**
- * VIDEO-V2/V3 (#961): the video row when the filmstrip is the scrubber. Save
- * frame sits on the left (Samsung's place, left above the play control); the
- * compact play pill "▶ 0:08 / 0:22" sits in the centre. White on the viewer
- * scrim; no bars, labels or markers beyond these.
+ * VIDEO-V2 (#961): the video row when the filmstrip is the scrubber: the compact
+ * play pill "▶ 0:08 / 0:22" alone, white on the viewer scrim. Save frame is one
+ * of the named actions (#142).
  */
 @Composable
 internal fun ViewerVideoCompactRow(
@@ -710,29 +721,12 @@ internal fun ViewerVideoCompactRow(
     durationMs: Long,
     enabled: Boolean,
     onTogglePlay: () -> Unit,
-    onSaveFrame: (() -> Unit)?,
     modifier: Modifier = Modifier.fillMaxWidth()
 ) {
-    // In a narrow landscape band, play/pause stays a full 48 dp target. The
-    // save-frame control and timecode yield space before they can overlap.
+    // In a narrow band play/pause stays a full 48 dp target and the timecode gives way.
     BoxWithConstraints(modifier.height(VIDEO_ROW_TARGET).testTag("atlas-video-controls")) {
-        val showSaveFrame = onSaveFrame != null && maxWidth >= 96.dp
-        // Full-width rows have room for save frame and timecode together.
-        val showTimecode = maxWidth >= 156.dp && (!showSaveFrame || maxWidth >= 240.dp)
-        if (showSaveFrame) androidx.compose.material3.IconButton(
-            onClick = onSaveFrame!!,
-            enabled = enabled,
-            modifier = Modifier.align(Alignment.CenterStart)
-                .size(VIDEO_ROW_TARGET)
-                .clip(CircleShape)
-                .background(AtlasTokens.Colors.Viewer.Scrim)
-                .testTag("atlas-video-save-frame")
-        ) {
-            androidx.compose.material3.Icon(
-                androidx.compose.material.icons.Icons.Outlined.AddPhotoAlternate,
-                "Save frame as photo", tint = Color.White)
-        }
-        Row(Modifier.align(if (showSaveFrame) Alignment.CenterEnd else Alignment.CenterStart)
+        val showTimecode = maxWidth >= 156.dp
+        Row(Modifier.align(Alignment.Center)
             .height(VIDEO_ROW_TARGET)
             .clip(RoundedCornerShape(VIDEO_PILL_RADIUS))
             .background(AtlasTokens.Colors.Viewer.Scrim)
@@ -741,22 +735,27 @@ internal fun ViewerVideoCompactRow(
             .semantics { stateDescription = "${viewerVideoTimecode(positionMs)} of ${viewerVideoTimecode(durationMs)}" }
             .testTag("atlas-video-play-pill"),
             verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.material3.IconButton(
-                onClick = onTogglePlay,
-                enabled = enabled,
-                modifier = Modifier.size(VIDEO_ROW_TARGET).testTag("atlas-video-play-pause")
-            ) {
-                androidx.compose.material3.Icon(
-                    if (playing) androidx.compose.material.icons.Icons.Filled.Pause
-                    else androidx.compose.material.icons.Icons.Filled.PlayArrow,
-                    if (playing) "Pause video" else "Play video", tint = Color.White)
-            }
+            ViewerPlayPause(playing, enabled, onTogglePlay)
             if (showTimecode) androidx.compose.material3.Text(
                 "${viewerVideoTimecode(positionMs)} / ${viewerVideoTimecode(durationMs)}",
                 color = Color.White,
                 fontSize = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp),
                 modifier = Modifier.testTag("atlas-video-time"))
         }
+    }
+}
+
+@Composable
+internal fun ViewerPlayPause(playing: Boolean, enabled: Boolean, onTogglePlay: () -> Unit) {
+    androidx.compose.material3.IconButton(
+        onClick = onTogglePlay,
+        enabled = enabled,
+        modifier = Modifier.size(VIDEO_ROW_TARGET).testTag("atlas-video-play-pause")
+    ) {
+        androidx.compose.material3.Icon(
+            if (playing) androidx.compose.material.icons.Icons.Filled.Pause
+            else androidx.compose.material.icons.Icons.Filled.PlayArrow,
+            if (playing) "Pause video" else "Play video", tint = Color.White)
     }
 }
 

@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nl.atlas.gallery.MainActivity
 import nl.atlas.gallery.S24DisplayRule
+import nl.atlas.gallery.openViewerDetails
 import nl.atlas.gallery.saveUiEvidence
 import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.KeyboardAfter
@@ -59,9 +60,9 @@ abstract class ViewerAlbumsJourney(private val dark: Boolean, private val fontSc
         shown("last fixture", hasTestTag("atlas-timeline-media-${ids[2]}"))
         compose.onNodeWithTag("atlas-timeline-grid").performScrollToNode(hasTestTag("atlas-timeline-media-${ids[0]}"))
         compose.onNodeWithTag("atlas-timeline-media-${ids[0]}").performClick()
-        shown("viewer", hasTestTag("atlas-viewer-details-open"))
+        compose.openViewerDetails()
 
-        // 1. More holds Add to album first: More, Add to album, album = three taps.
+        // 1. Add to album is a named action in the sheet (#142): two taps to an album.
         openAddSheet()
         compose.waitForIdle()
         compose.onNodeWithTag("atlas-add-sheet-new-album").performClick()
@@ -89,8 +90,7 @@ abstract class ViewerAlbumsJourney(private val dark: Boolean, private val fontSc
         assertStorage(storage, "after second album")
 
         // 4. Details: one "In albums" row with both names, most recently used first.
-        compose.onNodeWithTag("atlas-viewer-details-open").performClick()
-        shown("Details", hasTestTag("atlas-viewer-details"))
+        compose.openViewerDetails()
         shown("In albums", hasTestTag("atlas-details-in-albums"))
         compose.onNodeWithTag("atlas-details-in-albums").performScrollTo().assertIsDisplayed()
         val names = compose.onAllNodesWithTag("atlas-details-in-album-name", useUnmergedTree = true)
@@ -114,20 +114,19 @@ abstract class ViewerAlbumsJourney(private val dark: Boolean, private val fontSc
         compose.waitForIdle()
         saveUiEvidence("org2v-1568-album-layer-$suffix.png")
 
-        // 6. Back returns to the same Details, then to the viewer.
+        // 6. Back returns to the same Details; the next one leaves the viewer.
         back()
         gone("album layer", hasTestTag("atlas-details-list-album"))
         shown("Details after Back", hasTestTag("atlas-details-in-albums"))
-        back()
-        gone("Details", hasTestTag("atlas-viewer-details"))
         assertTrue("the original viewer is still open", compose.exists(hasTestTag("atlas-viewer")))
+        back()
+        gone("viewer", hasTestTag("atlas-viewer"))
         assertStorage(storage, "at the end")
     }
 
     private fun openAddSheet(capture: Boolean = true) {
-        shown("More", hasTestTag("atlas-viewer-more"))
-        compose.onNodeWithTag("atlas-viewer-more").performClick()
-        shown("Add to album row", hasTestTag("atlas-viewer-add-to-album"))
+        shown("Add to album", hasTestTag("atlas-viewer-add-to-album"))
+        compose.onNodeWithTag("atlas-viewer-add-to-album").performScrollTo()
         if (capture) {
             compose.waitForIdle()
             saveUiEvidence("org2v-1568-viewer-more-$suffix.png")

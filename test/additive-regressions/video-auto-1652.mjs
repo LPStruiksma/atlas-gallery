@@ -21,7 +21,7 @@ test("VIDEO-AUTO #1652: a new settled page is one activation, armed once and dis
 });
 
 test("VIDEO-AUTO #1652: never while scrubbing, zoomed, in Details, or in the lock-screen camera review", () => {
-  assert.match(viewer, /viewerVideoAutoplayMayStart\(\s*scrubbing = videoScrubBridge\.scrubbing,\s*zoomed = currentZoom\.floatValue > 1\.01f,\s*detailsOpen = detailsMedia != null\)/);
+  assert.match(viewer, /viewerVideoAutoplayMayStart\(\s*scrubbing = videoScrubBridge\.scrubbing,\s*zoomed = currentZoom\.floatValue > 1\.01f,\s*detailsOpen = detailsOpen\)/);
   assert.match(auto, /!enabled \|\| access == ViewerAccess\.SECURE -> VIEWER_NO_AUTOPLAY_PAGE/);
   assert.match(auto, /settledPage == previousSettledPage -> armedPage/);
 });
