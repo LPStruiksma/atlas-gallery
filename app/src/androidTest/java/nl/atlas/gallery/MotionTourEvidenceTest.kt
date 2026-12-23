@@ -28,7 +28,7 @@ import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipe
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.testkit.motionScales
@@ -156,12 +156,14 @@ class MotionTourEvidenceTest {
         journey("viewer-swipe", prepare = {
             openFirstPhoto()
         }) {
+            // On the photo: the middle of the screen belongs to the sheet (#142).
             compose.onNodeWithTag("atlas-main-pager").performTouchInput {
-                swipeLeft(durationMillis = 160L)
+                swipe(Offset(width * .9f, height * .25f), Offset(width * .1f, height * .25f), 160L)
             }
         }
         journey("viewer-details", prepare = {
             openFirstPhoto()
+            compose.showViewerFullScreen()
         }) {
             compose.onNodeWithTag("atlas-viewer-details-open").performClick()
         }

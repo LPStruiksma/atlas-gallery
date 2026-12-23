@@ -41,8 +41,8 @@ This map gives each component its owning unit for each part. A component without
 | Clean up (copies, similar, largest, keep or delete, Photo DNA) | ONE-7 [#1222](https://github.com/LPStruiksma/atlas-gallery/issues/1222), hold | ONE-7 #1222 (amended); BRAND-V06 #790, Lapis done |
 | Search bar | BRAND-L7 [#660](https://github.com/LPStruiksma/atlas-gallery/issues/660), PR #1154: the header's search pill, opened above the slab by the sphere | BRAND-L7 #660 (Editorial, per its 12-13 note) |
 | Search filters and results | ONE-11 [#1228](https://github.com/LPStruiksma/atlas-gallery/issues/1228), hold; FIND-COMBO-2 #1919 | ONE-11 #1228 (amended); BRAND-V13 [#799](https://github.com/LPStruiksma/atlas-gallery/issues/799), hold |
-| Viewer chrome, four actions, More | ONE-8 [#1224](https://github.com/LPStruiksma/atlas-gallery/issues/1224), hold | ONE-8 #1224 (amended: Editorial details sheet replaces the lapis slab) |
-| Viewer details sheet | BRAND-V02 #786, done; #1813, done | ONE-8 #1224 (Editorial sheet type and paper) |
+| Viewer chrome, four actions, More | DESIGN-8 [#142](https://github.com/LPStruiksma/atlas-gallery/issues/142) with ONE-8 [#1224](https://github.com/LPStruiksma/atlas-gallery/issues/1224): one `MediaActionSet` list feeds the sheet, the full-screen slab and More | #142 (named actions on the Editorial sheet; the lapis slab stays for full screen; ring-only filmstrip mark; one band in landscape) |
+| Viewer details sheet | BRAND-V02 #786, done; #1813, done; #142: a state of the viewer, under the photo in portrait and beside it in landscape | #142 (Editorial headline, brand date line, `ground` in both themes). The place headline waits for a place-name source; until then the date is the headline |
 | You stood here before | SAME-SPOT #1774, done | done on C |
 | Editor and AI Edit (history, suggestions, settings) | ONE-14B [#1899](https://github.com/LPStruiksma/atlas-gallery/issues/1899), next:dev | BRAND-V11 [#795](https://github.com/LPStruiksma/atlas-gallery/issues/795), hold |
 | Swap person studio | ONE-14 FOLD inventory rows | BRAND-V12 [#796](https://github.com/LPStruiksma/atlas-gallery/issues/796), hold |
