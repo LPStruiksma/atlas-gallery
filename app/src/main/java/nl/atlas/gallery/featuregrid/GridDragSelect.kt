@@ -6,19 +6,25 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featureorganization.DragSelectRange
 import nl.atlas.gallery.featureorganization.dragAutoScrollStep
 
 /** One measured grid cell in the grid's own drawn coordinates. */
@@ -176,6 +182,50 @@ internal fun Modifier.dragSelectPress(hold: DragSelectHold): Modifier = pointerI
         hold.press = DragSelectPress(down.id, down.position, size.height.toFloat(),
             grid?.mediaUnder(down.position.x, down.position.y)?.let { grid.items[it].uri })
     }
+}
+
+/**
+ * Long-press and drag selection for the results of a face or similar search (SELECT-2 #1187, #181),
+ * whose grid stays while its photos change: it times its own press. [slots] holds the photo in each
+ * slot, and null for a heading or button between the photos, which a drag passes over. A null
+ * [onSelectionChange] turns selecting off.
+ */
+@Composable
+internal fun Modifier.gridSelection(
+    gridState: LazyGridState,
+    selected: Set<String>?,
+    onSelectionChange: ((Set<String>) -> Unit)?,
+    slots: List<MediaRecord?>
+): Modifier {
+    val haptics = LocalHapticFeedback.current
+    val frameScope = rememberCoroutineScope()
+    val selectedNow by rememberUpdatedState(selected)
+    val change by rememberUpdatedState(onSelectionChange)
+    val drag = remember { arrayOfNulls<DragSelectRange>(1) }
+    val items = remember(slots) { slots.filterNotNull() }
+    val places = remember(slots) {
+        var next = 0
+        IntArray(slots.size) { if (slots[it] == null) -1 else next++ }
+    }
+    val hold = rememberDragSelectHold(items, enabled = onSelectionChange != null)
+    hold.Bind(if (onSelectionChange == null) null else gridDragSelect(
+        layout = items,
+        items = items,
+        gridState = gridState,
+        mediaAt = { slot -> places.getOrNull(slot)?.takeIf { it >= 0 } },
+        onStart = start@{ media ->
+            val sink = change ?: return@start false
+            val range = DragSelectRange.start(media, selectedNow.orEmpty()) { items.getOrNull(it)?.uri }
+                ?: return@start false
+            drag[0] = range
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            sink(range.selection)
+            true
+        },
+        onExtend = { media -> drag[0]?.let { change?.invoke(it.extendTo(media)) } },
+        onEnd = { drag[0] = null }
+    ))
+    return dragSelectHold(hold, frameScope).dragSelectPress(hold)
 }
 
 /**

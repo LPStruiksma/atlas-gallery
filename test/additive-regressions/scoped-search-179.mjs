@@ -31,12 +31,12 @@ assert.match(scoped, /fun scopedMediaMatches\(/);
 assert.match(scoped, /searchWithFacets\(/);
 assert.match(scoped, /fun scopedNameMatches\(/);
 assert.match(main, /AtlasSearch\(/); // Pictures, album, person, Search destination shell
-assert.match(main, /selectedScope = overviewScope/);
+assert.match(main, /selectedScope = overviewSearch\.scope,/);
 // NAV-1 (#1808): a jump pushes on the one back stack, so Back returns to the origin.
 assert.match(main, /onSearchWholeLibrary = \{ vm\.jumpNav\(\); tab = 3 \}/);
 // #1920: words or chips make the page's own search active.
 assert.match(main, /val scopedActive = overviewSearch\.active &&\s*\(tab == 0 \|\| personFilter != null\)/);
-assert.match(main, /var overviewQuery by overviewSearch\.queryState/);
+assert.match(main, /query = overviewSearch\.query,/);
 assert.match(main, /if \(searchActive\) key\(CatalogSourceKey\(visible\)\)/);
 assert.match(albums, /AtlasSearch\(/); // Albums list
 assert.match(albums, /scope == AtlasSearchScope\.LIBRARY\) onSearchWholeLibrary\?\.invoke\(\)/);
@@ -61,11 +61,14 @@ assert.match(visualResults, /AtlasSearch\(/);
 
 // Regression: folder/person scope escalation cannot leave the narrow route active.
 assert.match(main, /onScopeChange = \{ requested ->[\s\S]*?requested == AtlasSearchScope\.LIBRARY[\s\S]*?personFilter = null[\s\S]*?album = null[\s\S]*?albumVolume = null[\s\S]*?tab = 3/);
-assert.match(main, /rememberOverviewMatches\(overviewSearch, scopedActive, overviewBase, sorted, people,/);
+// #180: the page's words, chips and described scenes come as one value.
+assert.match(main, /rememberPageSearch\(overviewSearch, scopedActive, overviewBase, sorted, people,/);
+assert.match(overview, /val words = rememberOverviewMatches\(search, active, base, library, people,/);
 assert.match(overview, /scopedMediaMatches\(base, library, people, query, AtlasSearchScope\.THIS_SCREEN,/);
 // Global Search remains inline even when expanded chrome is dismissed.
 assert.match(search, /persistentInline: Boolean = false/);
 assert.match(search, /if \(persistentInline\) \{\s*contents\(\)/);
-assert.match(main, /tab == 3 -> \{\s*AtlasSearch\([\s\S]*?persistentInline = true,[\s\S]*?textTool = \{\s*LocalSearchControls\(/);
+// #1187: while results are being selected the search rests, readable, in the same place.
+assert.match(main, /tab == 3 -> \{\s*val selection = resultsSelection\(ResultsPlace\.SEARCH\)\s*KeyboardLeavesForSelection\(selection\.selecting\)\s*(?:\/\/[^\n]*\s*)*Column\(Modifier\.restsWhileSelecting\(selection\.selecting\)\) \{\s*AtlasSearch\([\s\S]*?persistentInline = true,[\s\S]*?textTool = \{\s*LocalSearchControls\(/);
 
 console.log('FIND-0 shared-scoped-search contract passed');

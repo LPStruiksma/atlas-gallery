@@ -5,6 +5,7 @@ import nl.atlas.gallery.featuredesign.LocalAtlasResultClearance
 import nl.atlas.gallery.featuredesign.aboveResultCards
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import android.content.Context
+import android.content.res.Configuration
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import androidx.compose.animation.core.animate
@@ -60,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -159,7 +161,7 @@ fun AtlasFeatureGrid(
     emptyDetail: String? = null,
     /** Live batch selection (null outside selection mode), as on the timeline grid. */
     selectedMediaUris: Set<String>? = null,
-    /** Long-press (and drag) selection; null turns selection off (Search, People). */
+    /** Long-press (and drag) selection; null turns selection off. */
     onSelectionChange: ((Set<String>) -> Unit)? = null,
     /** A tap while selecting toggles the tile instead of opening it. */
     onMediaToggle: ((MediaRecord) -> Unit)? = null,
@@ -189,11 +191,15 @@ fun AtlasFeatureGrid(
     // distinguishes equal-looking catalogs published under different grants.
     val sourceEpoch = GridCatalogIdentity(items, catalogueEpoch)
     // The logical density survives rotation; only the measured physical grid changes.
+    // #2266: it is the window that is wide, never the box a tall header leaves: under the Search tab's
+    // fields and cards the photos got five or even 35 columns, and jumped whenever one came or left.
+    val wideWindow = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     // #177: a landscape tile takes its size from the height. What a page's controls leave over is
     // sometimes one row high; the photos in it stay photos then, and never shrink to dots.
     val leastHeightPx = with(LocalDensity.current) { 240.dp.roundToPx() }
-    fun columnsFor(level: GridDensity, widthPx: Int, heightPx: Int): Int = landscapeGridColumns(
-        widthPx.coerceAtLeast(1), heightPx.coerceAtLeast(leastHeightPx), level.columns, gapPx)
+    fun columnsFor(level: GridDensity, widthPx: Int, heightPx: Int): Int =
+        if (!wideWindow) level.columns else landscapeGridColumns(
+            widthPx.coerceAtLeast(1), heightPx.coerceAtLeast(leastHeightPx), level.columns, gapPx)
 
     var pendingAnchor by remember { mutableStateOf<GridAnchorCommit?>(null) }
     val currentOpen by rememberUpdatedState(onOpen)

@@ -69,6 +69,18 @@ internal class PeoplePhotoIndex(
         return PeoplePresent(ids, keys)
     }
 
+    /**
+     * #181: the photos [facets] leaves that show one of [people] (imported ids) or
+     * [named] (keys), in the library's order. Worker thread.
+     */
+    fun photosOf(facets: LocalSearchFacets, people: Set<Long>, named: Set<String>,
+        cancellationCheckpoint: () -> Unit = {}): List<MediaRecord> =
+        scopedMediaMatches(photos, photos, emptyList(), "", AtlasSearchScope.THIS_SCREEN,
+            cancellationCheckpoint, facets).filter { photo ->
+            imported[photo.uri]?.any(people::contains) == true ||
+                this.named[photo.uri]?.any(named::contains) == true
+        }
+
     /** Albums the typed words name that show somebody, each with how many people its chip adds. Worker thread. */
     fun suggestions(typed: String, chosen: LocalSearchFacets,
         cancellationCheckpoint: () -> Unit = {}): List<SearchSuggestion> =

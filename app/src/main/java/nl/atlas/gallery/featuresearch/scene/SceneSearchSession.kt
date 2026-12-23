@@ -11,6 +11,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featuresearch.SCOPE_RESTARTS
+import nl.atlas.gallery.featuresearch.awaitLiveScope
+import nl.atlas.gallery.featuresearch.sameContentAs
 import nl.atlas.gallery.featurevisual.nls.ScenePhaseTimings
 import nl.atlas.gallery.featurevisual.nls.SceneSearchResult
 import nl.atlas.gallery.featurevisual.nls.SceneTextEncoder
@@ -32,6 +35,9 @@ interface SceneSearchPort {
 
     /** True while [scope] is still the live, granted scope. */
     fun scopeCurrent(scope: String): Boolean
+
+    /** KEEP-2 (#2266): the photo access that found scenes depend on, as for Find similar. */
+    fun access(): Any? = liveScope()
 
     /** Read-only vectors of [scope]'s published visual index; null while it is off. */
     fun source(scope: String): VisualVectorSource?
@@ -84,7 +90,9 @@ sealed interface SceneSearchState {
         /** Ranked best first; one tile per item (a video at its best moment). */
         val tiles: List<SceneTile>,
         /** Index rows read inside the chip-filtered set. */
-        val scanned: Int
+        val scanned: Int,
+        /** The photo access these were found on ([SceneSearchPort.access]). */
+        val access: Any? = scope
     ) : SceneSearchState {
         /** Where each video hit starts playing: its best matching moment. */
         val startPositions: Map<String, Long> =
@@ -109,6 +117,9 @@ sealed interface SceneSearchState {
  * catalogue), so the top K is ranked within the chosen people, dates and albums.
  * A newer [search] or [clear] wins over an older one; a result publishes only
  * while its scope is live. Holds no vectors between searches.
+ *
+ * KEEP-2 (#2266): found scenes outlive that scope while the photo access is the same.
+ * The host shows only the ones its current library still has.
  */
 class SceneSearchSession(
     private val port: SceneSearchPort,
@@ -118,16 +129,18 @@ class SceneSearchSession(
     private val mutableState = MutableStateFlow<SceneSearchState>(SceneSearchState.Idle)
     val state: StateFlow<SceneSearchState> get() = mutableState
 
+    /** [keepShown]: the scenes on screen stay until there are new ones, and for good when there are none. */
     suspend fun search(query: String, locale: Locale, allowed: List<MediaRecord>,
-                       limit: Int = DEFAULT_LIMIT) {
+                       limit: Int = DEFAULT_LIMIT, keepShown: Boolean = false) {
         val request = generation.incrementAndGet()
-        mutableState.value = SceneSearchState.Searching(query)
+        val shown = (mutableState.value as? SceneSearchState.Results)?.takeIf { keepShown && it.query == query }
+        if (shown == null) mutableState.value = SceneSearchState.Searching(query)
         val outcome = try {
             withContext(worker) {
-                ScenePhaseTimings.timed(ScenePhaseTimings.TOTAL) { run(request, query, locale, allowed, limit) }
+                ScenePhaseTimings.timed(ScenePhaseTimings.TOTAL) { inAnyScope(request, query, locale, allowed, limit) }
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            if (generation.get() == request) mutableState.value = SceneSearchState.Idle
+            if (generation.get() == request && shown == null) mutableState.value = SceneSearchState.Idle
             throw cancelled
         } catch (revoked: SecurityException) {
             SceneSearchState.Stopped(query, "REVOKED: ${revoked.message}")
@@ -138,25 +151,41 @@ class SceneSearchSession(
             // leaving "Looking for…" up forever (#2083 emulator run).
             SceneSearchState.Failed(query, broken)
         }
-        if (generation.get() == request) mutableState.value = outcome
+        if (generation.get() != request) return
+        if (shown == null || outcome is SceneSearchState.Results) mutableState.value = outcome
+        // Face discovery turned off is no answer either, but it does end the scenes on screen.
+        else withContext(worker) { revalidate() }
     }
 
-    /** Blocking (call on a worker): drop results whose scope is gone. */
+    /** Blocking (call on a worker): drop results once their photo access is not the current one. */
     fun revalidate(): Boolean {
         val current = mutableState.value as? SceneSearchState.Results ?: return true
-        val live = try { port.scopeCurrent(current.scope) && port.liveScope() == current.scope }
+        val holds = try { current.access != null && port.access() == current.access }
             catch (_: SecurityException) { false }
-        if (!live) {
+        if (!holds) {
             generation.incrementAndGet()
             mutableState.value = SceneSearchState.Stopped(current.query, "REVOKED")
         }
-        return live
+        return holds
     }
 
     /** New text, closed Search or revoke: forget results; a late search cannot publish. */
     fun clear() {
         generation.incrementAndGet()
         mutableState.value = SceneSearchState.Idle
+    }
+
+    /** One search, once more when a newer library took its scope away halfway on the same access. */
+    private suspend fun inAnyScope(request: Long, query: String, locale: Locale,
+                                   allowed: List<MediaRecord>, limit: Int): SceneSearchState {
+        var last: SceneSearchState = SceneSearchState.Searching(query)
+        repeat(SCOPE_RESTARTS) {
+            val access = port.access()
+            last = run(request, query, locale, allowed, limit)
+            if (last != SceneSearchState.Stopped(query, "REVOKED") || access == null || port.access() != access)
+                return last
+        }
+        return last
     }
 
     private suspend fun run(request: Long, query: String, locale: Locale,
@@ -166,8 +195,10 @@ class SceneSearchSession(
                 return SceneSearchState.Rejected(query, normalized.reason)
             is SceneQueryNormalizer.Outcome.Accepted -> Unit
         }
-        val scope = port.liveScope()
-            ?: return SceneSearchState.Unavailable(query, SceneSearchProblem.INDEX_OFF)
+        val access = port.access()
+        val scope = awaitLiveScope(port::liveScope, port::access)
+            ?: return SceneSearchState.Unavailable(query, if (port.access() == null) SceneSearchProblem.INDEX_OFF
+                else SceneSearchProblem.INDEX_NOT_READY)
         if (!port.tokenizerReady()) {
             return SceneSearchState.Unavailable(query, SceneSearchProblem.NEEDS_LANGUAGE_FILE)
         }
@@ -212,7 +243,7 @@ class SceneSearchSession(
                     }
                     val tiles = resolve(scope, result, byKey, limit)
                     if (!port.scopeCurrent(scope)) return SceneSearchState.Stopped(query, "REVOKED")
-                    return SceneSearchState.Results(scope, query, tiles, result.scanned)
+                    return SceneSearchState.Results(scope, query, tiles, result.scanned, access ?: scope)
                 }
             }
         }
@@ -241,6 +272,27 @@ class SceneSearchSession(
         const val DEFAULT_LIMIT = 60
         private const val SCENE_TOP_K = 100
         const val MAX_STALE_RETRIES = 1
+    }
+}
+
+/**
+ * [tiles] as the [library] has them now, best first: without a photo that left it, was hidden or was
+ * edited since the search ran. KEEP-2 (#2266): a newer library asks no scene search again.
+ */
+internal fun currentScenes(
+    tiles: List<SceneTile>, library: List<MediaRecord>, checkpoint: () -> Unit = {}
+): List<SceneTile> {
+    if (tiles.isEmpty()) return tiles
+    val wanted = tiles.mapTo(HashSet()) { it.record.uri }
+    val now = HashMap<String, MediaRecord>()
+    for ((index, record) in library.withIndex()) {
+        if ((index and 511) == 0) checkpoint()
+        if (now.size == wanted.size) break
+        val uri = record.uri
+        if (uri in wanted) now.putIfAbsent(uri, record)
+    }
+    return tiles.mapNotNull { tile ->
+        now[tile.record.uri]?.takeIf { it.sameContentAs(tile.record) }?.let { tile.copy(record = it) }
     }
 }
 

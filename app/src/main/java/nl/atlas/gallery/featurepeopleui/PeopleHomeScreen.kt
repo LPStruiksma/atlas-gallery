@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featurepeopleui
 
+import nl.atlas.gallery.SearchInside
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuredesign.CollectionPhotoStrip
 import nl.atlas.gallery.featuredesign.AtlasLoadingArc
@@ -231,7 +232,9 @@ fun PeopleHomeScreen(
     /** #1920: the tab's own search when the host keeps it across Back and rotation. */
     search: ScopedSearchState? = null,
     /** #1920: what album and date chips work on; null offers no chips. */
-    albumSearch: PeopleAlbumSearch? = null
+    albumSearch: PeopleAlbumSearch? = null,
+    /** #181: the photos of the people shown now, as a place to search in by face or with a picture. */
+    inside: (() -> SearchInside?)? = null
 ) {
     val coverPreview = compactCover ?: photoPreview
     val discovery = state.discovery.restrictedToGrant(currentPermissionEpoch)
@@ -365,6 +368,7 @@ fun PeopleHomeScreen(
                     },
                     onClosed = { tabSearch.clear() },
                     kept = search,
+                    inside = inside,
                     scopeChip = if (albumSearch != null) PEOPLE_SCOPE_CHIP else null,
                     suggestionsTool = if (albumSearch != null) ({
                         PeopleAlbumPanel(tabSearch, photoIndex, coverPreview)

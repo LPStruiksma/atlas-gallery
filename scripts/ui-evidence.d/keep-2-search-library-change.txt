@@ -1,0 +1,5 @@
+# KEEP-2 (#2266) one search while the library changes under it (SearchLibraryChangeJourneyTest).
+keep-2266-journey-search-light
+keep-2266-journey-favourite-light
+keep-2266-journey-trashed-light
+keep-2266-journey-new-photo-light

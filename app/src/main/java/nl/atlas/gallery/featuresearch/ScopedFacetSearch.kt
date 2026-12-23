@@ -405,6 +405,7 @@ internal fun ScopedFacetPanel(
     val dateSuggestion = remember(facets.dateWindow, typed, nowMillis / 60_000L) {
         typed?.let { scopedDateSuggestion(facets, it, nowMillis) }
     }
+    ReportOfferedSuggestions(typed, suggestions, date = dateSuggestion != null)
     val change: (LocalSearchFacets) -> Unit = { onFacetsChange(it.normalizedPeopleMode()) }
     val locale = LocalConfiguration.current.locales[0]
     Column(Modifier.fillMaxWidth().testTag("atlas-scoped-facets"),
@@ -564,9 +565,11 @@ internal fun rememberScopedFacetSuggestions(
     // Identity keys: comparing two 150,000-row lists by content is main-thread work.
     val source = CatalogSourceKey(screen ?: emptyList<MediaRecord>())
     val roster = CatalogSourceKey(people)
-    val state = remember(source, roster, facets, named, own) { mutableStateOf(emptyList<SearchSuggestion>()) }
+    val state = remember(source, roster, facets, named, own) {
+        mutableStateOf<List<SearchSuggestion>>(SuggestionsFor(null, emptyList()))
+    }
     val suggester = remember(state) { ScopedSuggester(screen.orEmpty(), people, facets, named, own) }
-    LaunchedEffect(state, typed) { state.value = suggester.suggestions(typed) }
+    LaunchedEffect(state, typed) { state.value = SuggestionsFor(typed, suggester.suggestions(typed)) }
     return state
 }
 

@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featuresearch.visual
 
+import androidx.activity.compose.BackHandler
 import nl.atlas.gallery.PageBack
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -35,9 +36,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.PersonEntry
+import nl.atlas.gallery.ReportShownResults
+import nl.atlas.gallery.ResultsSelection
 import nl.atlas.gallery.order
 import nl.atlas.gallery.rememberGridSort
+import nl.atlas.gallery.sameOr
 import nl.atlas.gallery.resultsSort
+import nl.atlas.gallery.featuresearch.currentResults
+import nl.atlas.gallery.featuresearch.rememberMatchesInPlace
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.ScopedMediaSearchSnapshot
 import nl.atlas.gallery.featuresearch.currentScopedMediaSearchOrNull
@@ -84,6 +90,8 @@ fun FindSimilarRoute(
     onSearchWholeLibrary: (() -> Unit)? = null,
     /** Runs a search and its pose re-rank; the app gives one that outlives a rotation (#1944). */
     searchScope: CoroutineScope? = null,
+    /** SELECT-2 (#1187): the app's selection on these results; null turns selecting off. */
+    selection: ResultsSelection? = null,
     thumbnail: suspend (MediaRecord) -> ImageBitmap?
 ) {
     val scope = rememberCoroutineScope()
@@ -109,6 +117,8 @@ fun FindSimilarRoute(
             }
             FindSimilarStep.Results -> {
                 PageBack { close() }
+                // After the page's own Back, so it wins: a selection ends before the search does.
+                BackHandler(enabled = selection?.selecting == true) { selection?.end() }
                 val state by session.state.collectAsState()
                 val filter = session.filter
                 val resultQuery = filter.query
@@ -136,13 +146,16 @@ fun FindSimilarRoute(
                                 resultFacets)
                         }
                     }
-                    val filteredRecords = when {
+                    val filteredRecords = rememberMatchesInPlace(when {
                         results == null -> null
                         resultQuery.isBlank() && !facetsActive -> source
                         source == null -> null
                         else -> currentScopedMediaSearchOrNull(searchSnapshot, source, source,
                             facetPeople, results.scope, resultQuery, AtlasSearchScope.THIS_SCREEN,
                             resultFacets)
+                    }, source, resultQuery, resultFacets)
+                    val recordOf = remember(results) {
+                        results?.hits.orEmpty().associate { it.hit.media to it.record }::get
                     }
                     val facetSuggestions by rememberScopedFacetSuggestions(
                         source, facetPeople, resultFacets, resultQuery)
@@ -150,12 +163,6 @@ fun FindSimilarRoute(
                         val allowed = records.mapTo(HashSet()) { it.uri }
                         results?.hits?.filter { it.record.uri in allowed }
                             ?.mapTo(HashSet()) { it.hit.media }
-                    }
-                    // The ranking comes from [FindSimilarState.Results.shown]: [hits] may already
-                    // be in the order a photo was last opened in.
-                    val ranked = remember(results) {
-                        val tiles = results?.hits.orEmpty().associateBy { it.hit.media }
-                        results?.shown?.hits.orEmpty().mapNotNull { tiles[it.media] }
                     }
                     val sort = rememberGridSort(similarResultsSort, session.searchId)
                     val gridState = session.resultsGrid
@@ -168,11 +175,21 @@ fun FindSimilarRoute(
                         filter.facets = facets
                         gridState.requestScrollToItem(0)
                     }
-                    val order = sort.order(ranked, toTop = { gridState.requestScrollToItem(0) }) { it.record }
+                    val order = sort.order(results?.hits.orEmpty(),
+                        toTop = { gridState.requestScrollToItem(0) }) { it.record }
+                    // SELECT-2 (#1187): what the grid shows, in its order, is also what a selection and the viewer get.
+                    val shownRecords = remember(order?.items, filteredRecords) {
+                        val allowed = filteredRecords?.mapTo(HashSet()) { it.uri }
+                        order?.items?.takeIf { allowed != null }
+                            ?.mapNotNull { tile -> tile.record.takeIf { it.uri in allowed.orEmpty() } }
+                            ?.sameOr(source) // the session's own list as long as the grid shows just that
+                    }
+                    ReportShownResults(selection, shownRecords)
                     // Emphasise pose ranks anew: the best match is at the top, wherever the old one went.
                     val ranking = remember(session.searchId) { arrayOfNulls<Any>(1) }
                     SideEffect {
-                        val shown = results?.shown
+                        // As it was found: a changed library (#2266) only takes photos out of it.
+                        val shown = results?.found?.shown
                         if (ranking[0] != null && shown != null && ranking[0] !== shown &&
                             sort.mediaSort == null) gridState.requestScrollToItem(0)
                         ranking[0] = shown
@@ -185,24 +202,16 @@ fun FindSimilarRoute(
                         poseEnabled = results?.poseEnabled == true,
                         onPoseToggle = { on -> workScope.launch { session.setPose(on) } },
                         onOpen = { media ->
-                            val shown = session.state.value as? FindSimilarState.Results
-                            val hit = shown?.hitFor(media) ?: return@VisualSearchResultsScreen
                             // The viewer pages through what the grid shows, in its order.
-                            val tiles = shown.hits.associateBy { it.hit.media }
-                            val inOrder = order?.items.orEmpty().mapNotNull { tiles[it.hit.media] }
-                            val narrowed = resultQuery.isNotBlank() || resultFacets.hasScopedChips()
+                            val shown = shownRecords ?: return@VisualSearchResultsScreen
                             scope.launch {
-                                // Revalidate the grant AND identity of the ranked result.
-                                if (!withContext(Dispatchers.IO) { session.revalidate() } ||
-                                    session.state.value !== shown) return@launch
-                                val currentList = if (narrowed) filteredRecords?.takeIf { results === shown }
-                                    ?.let { records ->
-                                        val allowed = records.mapTo(HashSet()) { it.uri }
-                                        inOrder.map { it.record }.filter { it.uri in allowed }
-                                    }
-                                    else session.arrange(shown, inOrder)?.records
-                                if (currentList != null && currentList.any { it.uri == hit.record.uri })
-                                    onOpen(currentList, hit.record, shown.startPositions)
+                                // Re-check the grant and the library at tap time, not only the last frame.
+                                if (!withContext(Dispatchers.IO) { session.revalidate() }) return@launch
+                                val now = session.state.value as? FindSimilarState.Results ?: return@launch
+                                val hit = now.hitFor(media) ?: return@launch
+                                val list = currentResults(shown, now.records)
+                                if (list.any { it.uri == hit.record.uri })
+                                    onOpen(list, hit.record, now.startPositions)
                             }
                         },
                         onBack = onClose,
@@ -213,6 +222,8 @@ fun FindSimilarRoute(
                         filtering = (resultQuery.isNotBlank() || facetsActive) && filteredRecords == null,
                         facetsActive = facetsActive,
                         onSearchClosed = { narrow(facets = LocalSearchFacets()) },
+                        selection = selection,
+                        recordOf = recordOf,
                         searchSuggestionsTool = {
                             ScopedFacetPanel(resultFacets, facetPeople, facetSuggestions,
                                 onFacetsChange = { narrow(facets = it) },
