@@ -7,9 +7,11 @@ import nl.atlas.gallery.featuremedia.detectMotionPhoto
 /** Made-up files with the byte layouts phones write (#1980, #2137), and where the clip in each lies. */
 internal object SyntheticMotionPhotos {
     class File(val name: String, val bytes: ByteArray, val clip: MotionVideoRange) {
-        fun detect(): MotionPhotoDetectionResult = detectMotionPhoto(bytes.size.toLong()) { at, size ->
-            bytes.copyOfRange(at.toInt(), at.toInt() + size) }
+        fun detect(): MotionPhotoDetectionResult = detect(bytes)
     }
+
+    fun detect(bytes: ByteArray): MotionPhotoDetectionResult = detectMotionPhoto(bytes.size.toLong()) { at, size ->
+        bytes.copyOfRange(at.toInt(), at.toInt() + size) }
 
     private val mp4 = (byteArrayOf(0, 0, 0, 24) + "ftypisom".toByteArray()).copyOf(4_000)
     private val jpeg = byteArrayOf(0xff.toByte(), 0xd8.toByte(), 0xff.toByte(), 0xe1.toByte())
@@ -32,8 +34,11 @@ internal object SyntheticMotionPhotos {
         return File(name, still + mp4, MotionVideoRange(still.size.toLong(), mp4.size.toLong()))
     }
 
+    /** The XMP of a motion photo in a file that ends with the still: an app rewrote it without the clip. */
+    val stripped: ByteArray = (jpeg + xmp("""Camera:MotionPhoto="1"""", items("image/jpeg"))).copyOf(20_000)
+
     /** Samsung's trailer; [before] is a clip that stands in the file itself, with only its place in the trailer. */
-    private fun samsung(name: String, head: ByteArray, before: Boolean): File {
+    private fun samsung(name: String, head: ByteArray, before: Boolean = false): File {
         val still = head.copyOf(20_000) + if (before) mp4 else ByteArray(0)
         val block = "MotionPhoto_Data".toByteArray()
         val data = if (before) "mpv2".toByteArray() + be(20_000, mp4.size) else mp4
@@ -48,7 +53,8 @@ internal object SyntheticMotionPhotos {
         google("Google JPEG", jpeg, xmp("""Camera:MotionPhoto="1"""", items("image/jpeg"))),
         google("Google HEIC", heic, xmp("""Camera:MotionPhoto="1"""", items("image/heic"))),
         google("older Google JPEG", jpeg, xmp("""Camera:MicroVideo="1" Camera:MicroVideoOffset="${mp4.size}"""")),
-        samsung("Samsung JPEG", jpeg, before = false),
+        samsung("Samsung JPEG", jpeg),
+        samsung("Samsung JPEG with XMP", jpeg + xmp("""Camera:MotionPhoto="1"""", items("image/jpeg"))),
         samsung("Samsung HEIC", heic, before = true))
 
     private fun le(vararg values: Int) = ByteArray(values.size * 4) { (values[it / 4] ushr (it % 4 * 8)).toByte() }

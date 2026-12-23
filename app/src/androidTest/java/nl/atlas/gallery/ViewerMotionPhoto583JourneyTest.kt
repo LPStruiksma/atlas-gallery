@@ -63,7 +63,7 @@ import org.junit.runners.model.Statement
  * place, lifting the finger brings back the very same still, the button plays it once,
  * and a damaged clip says why. Five invented photos, made here and deleted afterwards:
  * a Google JPEG, a Samsung JPEG, a Samsung HEIC, a photo without a clip and one whose
- * clip is garbage. The stills are blue and the clips green, so a frame shows which one
+ * clip is garbage after its first box. The stills are blue and the clips green, so a frame shows which one
  * is on screen. The rules are proven on the JVM (ViewerMotionPhotoJvmTest).
  */
 @RunWith(AndroidJUnit4::class)
@@ -266,7 +266,10 @@ class ViewerMotionPhoto583JourneyTest {
                     encode(clip)
                     val mp4 = clip.readBytes()
                     val heic = instrumentation.context.assets.open("editor/synthetic-quadrant-64x48.heic").use { it.readBytes() }
-                    val noise = ByteArray(mp4.size).also { java.util.Random(583).nextBytes(it) }
+                    // It begins like a clip, or Atlas would not offer it; the rest is noise.
+                    val first = ByteBuffer.wrap(mp4).getInt()
+                    check(String(mp4, 4, 4) == "ftyp" && first in 8..1_024) { "the clip begins with $first bytes of ${String(mp4, 4, 4)}" }
+                    val noise = mp4.copyOf(first) + ByteArray(mp4.size - first).also { java.util.Random(583).nextBytes(it) }
                     val noon = java.time.LocalDate.now().plusDays(3).atTime(12, 0)
                         .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
                     listOf(google(mp4), still(1) + trailer(mp4),

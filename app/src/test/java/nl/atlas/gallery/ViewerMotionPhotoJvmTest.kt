@@ -341,12 +341,24 @@ internal class ViewerMotionPhotoJvmTest : ViewerVideoStage() {
         hold(); after(300); assertTrue(fake.log.isEmpty()); lift()
     }
 
+    /** Another app took the clip out and left its description: no button that could only fail. */
+    @Test fun aPhotoThatLostItsClipIsAnOrdinaryPhotoAndTheLogSaysWhy() {
+        clips = { SyntheticMotionPhotos.detect(SyntheticMotionPhotos.stripped) }
+        show(MOTION, sheetFirst = false)
+        rule.waitUntil(5_000) { logged().isNotEmpty() }; after(500)
+        assertFalse(there(BUTTON) || there(FAILURE))
+        assertTrue(photoActions().none { "motion" in it.label })
+        assertTrue(logged().single(), "No clip where the XMP names one: 0000000000000000 at 16000, 4000 bytes, " +
+            "in a file of 20000 bytes" in logged().single())
+        hold(); after(300); assertTrue(fake.log.isEmpty()); lift()
+    }
+
     @Test fun everyLayoutPlaysFromItsOwnPlaceInTheFile() {
         var file = SyntheticMotionPhotos.all.first()
         clips = { file.detect() }
         show(4, sheetFirst = false)
         // Each photo is another kind of file.
-        SyntheticMotionPhotos.all.zip(listOf(4, 5, 6, 7, 0)).forEach { (kind, at) ->
+        SyntheticMotionPhotos.all.zip(listOf(4, 5, 6, 7, 0, 1)).forEach { (kind, at) ->
             file = kind
             jump(at)
             rule.waitUntil("${kind.name} has no button", 5_000) { there(BUTTON) }; after(300)
