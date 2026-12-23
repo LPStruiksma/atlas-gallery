@@ -491,6 +491,9 @@ if [[ -f scripts/ci-opt-in/thumbnail-fling && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !
   exit 0
 fi
 
+# The suite's own listener: it guards every test the script runs, also in a second try and a stress run.
+LISTENER=nl.atlas.gallery.testkit.AtlasRunListener
+
 # Opt-in stress run (docs/testing/EMULATOR_TESTS.md, "Stress a test"). A
 # head that commits scripts/ci-opt-in/stress-classes runs ONLY the tests it
 # lists, each as its own instrumentation run, on every shard: each shard is
@@ -516,12 +519,12 @@ if [[ -f scripts/ci-opt-in/stress-classes && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !=
     for ((stress_run = 1; stress_run <= stress_count; stress_run++)); do
       adb logcat -c || true
       # </dev/null: adb shell would otherwise read the rest of the list.
-      # #440: the listener self-test needs its opt-in flag and the listener itself.
-      stress_extra=()
+      # #440: the listener self-test needs its opt-in flag.
+      stress_extra=(-e listener "$LISTENER")
       if [[ "$stress_target" == nl.atlas.gallery.testkit.AtlasRunListenerSelfTest* ]]; then
-        stress_extra=(-e atlas_listener_selftest true -e listener nl.atlas.gallery.testkit.AtlasRunListener)
+        stress_extra+=(-e atlas_listener_selftest true)
       fi
-      adb shell am instrument -w -r ${stress_extra[@]+"${stress_extra[@]}"} -e class "$stress_target" "$RUNNER" \
+      adb shell am instrument -w -r "${stress_extra[@]}" -e class "$stress_target" "$RUNNER" \
         > "$stress_out" 2>&1 < /dev/null || true
       if grep -Eq '^OK \([0-9]+ tests?\)' "$stress_out"; then
         echo "STRESS $stress_target run $stress_run/$stress_count: PASS"
@@ -543,7 +546,6 @@ fi
 
 # #440: normal suite shards check the emulator keyboard and record baseline drift
 # without changing U4 discovery, isolated tests, or the screenshot evidence.
-LISTENER=nl.atlas.gallery.testkit.AtlasRunListener
 keyboard_health_440() {
   local health_out="ui-evidence/keyboard-health-shard${SHARD_INDEX}.txt"
   local health_log="ui-evidence/keyboard-health-log-shard${SHARD_INDEX}.txt"
