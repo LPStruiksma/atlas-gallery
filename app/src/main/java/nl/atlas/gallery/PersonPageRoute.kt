@@ -70,7 +70,6 @@ import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.ScopedMediaSearchSnapshot
 import nl.atlas.gallery.featuresearch.currentScopedMediaSearchOrNull
 import nl.atlas.gallery.featuresearch.scopedMediaMatches
-import nl.atlas.gallery.featuresearch.LocalSearchFacets
 import nl.atlas.gallery.featuresearch.ScopedFacetPanel
 import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featurecollections.LivingRulePerson
@@ -78,10 +77,7 @@ import nl.atlas.gallery.featuresearch.describedSearch
 import nl.atlas.gallery.featuresearch.hasScopedChips
 import nl.atlas.gallery.featuresearch.rememberScopedFacetSuggestions
 import nl.atlas.gallery.featuresearch.scene.Panel
-import nl.atlas.gallery.featuresearch.scene.SceneFeedbackUi
-import nl.atlas.gallery.featuresearch.scene.SceneSearchEffects
 import nl.atlas.gallery.featuresearch.scene.SceneSearchHost
-import nl.atlas.gallery.featuresearch.scene.SceneSearchProblem
 import nl.atlas.gallery.featuresearch.scene.SceneSearchState
 import nl.atlas.gallery.featuresearch.scene.SceneTile
 import nl.atlas.gallery.featuresearch.scene.mergeSceneResults
@@ -519,35 +515,14 @@ internal fun NativePersonAlbumRoute(
     // FIND-1A (#2098): the Search key also looks for the described scene, as in the
     // Search tab but only inside this person's photos. Its matches follow the word
     // matches; without any, or once the words change, the list is the words' own.
-    // #2266: a page that comes back with the words of its last Search key looks for them again.
-    var sceneSubmits by remember(search) {
-        mutableIntStateOf(if (search.submitted != null && search.submitted == searchText.trim()) 1 else 0)
-    }
-    val scene = if (sceneSubmits > 0) sceneSearch() else null
-    val sceneState = scene?.session?.state?.collectAsState()?.value ?: SceneSearchState.Idle
     // A kept page can show this library before People follows it (#2181). Its index answers
     // only then, so the search waits instead of saying that Visual search is off.
     val peopleFollows = remember(host, version, galleryGrant) { host.publishedAvatarEpoch(galleryGrant) != null }
-    if (scene != null) SceneSearchEffects(scene, sceneSubmits, active = media != null, waiting = !peopleFollows,
-        facets = searchFacets.copy(text = searchText), media = media?.items.orEmpty(),
-        people = facetPeople, epoch = galleryGrant.orEmpty(), nativePersonUris = emptyMap())
-    val sceneResults = (sceneState as? SceneSearchState.Results)
-        ?.takeIf { it.query == searchText.trim() }
-    val sceneMerge by produceState<PersonSceneMerge?>(null, sceneResults,
-        orderedWords?.let { CatalogSourceKey(it) }, media?.items?.let { CatalogSourceKey(it) }) {
-        val words = orderedWords
-        val person = media?.items
-        if (sceneResults == null || words == null || person == null) return@produceState
-        value = withContext(Dispatchers.Default) {
-            val worker = currentCoroutineContext()
-            PersonSceneMerge(words, person, sceneResults,
-                personSceneMatches(words, sceneResults.tiles, person) { worker.ensureActive() })
-        }
-    }
-    val merged = sceneMerge?.takeIf {
-        it.words === orderedWords && it.person === media?.items && it.results == sceneResults
-    }
-    val orderedMedia = merged?.items ?: orderedWords
+    val scenes = rememberPageScenes(search, media?.items, orderedWords, facetPeople, galleryGrant.orEmpty(),
+        nativePersonUris = emptyMap(), sceneSearch = sceneSearch,
+        order = PageOrder(personSort, sortSeed), waiting = !peopleFollows)
+    val sceneState = scenes?.state ?: SceneSearchState.Idle
+    val orderedMedia = scenes?.items ?: orderedWords
     // Once the page has shown its sorted photos, new words or a cleared search only
     // empty the grid while the worker sorts again: the header, and the search bar
     // open in it, stay.
@@ -663,6 +638,10 @@ internal fun NativePersonAlbumRoute(
                 SelectionResultDuration.LONG)
         } else ViewModelProvider(pages)[GalleryViewModel::class.java].editNav { it.copy(settingsOpen = true) }
     }
+    val chooseSort = { chosen: MediaSort ->
+        personSort = chosen
+        sortPrefs.writeMediaSort(sortPrefix, chosen)
+    }
     val asked = question
     val samePersonCard: (@Composable () -> Unit)? =
         if (asked == null) null
@@ -701,20 +680,14 @@ internal fun NativePersonAlbumRoute(
         catalogueEpoch = gridEpoch,
         searching = media != null && orderedMedia == null,
         narrowed = searchText.isNotBlank() || facetsActive,
-        scene = if (scene == null || sceneState == SceneSearchState.Idle) null else PersonPageScene(
-            panel = {
-                scene.Panel(granted = galleryGrant != null, epoch = catalogueEpoch,
-                    indexProgress = personIndexProgress(host, galleryGrant, version, sceneState),
-                    onOpenLibraryStatus = openLibraryStatus)
-            },
-            ranked = merged != null && merged.items !== merged.words,
-            marked = (scene.feedback as? SceneFeedbackUi.Marking)?.marked,
-            onMark = { scene.toggleMark(it.uri) },
-            noResultsFor = searchText.trim().takeIf {
-                orderedMedia?.isEmpty() == true && (merged != null || scene.declined &&
-                    sceneState == SceneSearchState.Unavailable(it, SceneSearchProblem.NEEDS_LANGUAGE_FILE))
-            }
+        scene = if (scenes == null || sceneState == SceneSearchState.Idle) null else PersonPageScene(
+            panel = { scenes.Panel(host, galleryGrant, catalogueEpoch, openLibraryStatus) },
+            ranked = scenes.ranked,
+            marked = scenes.marked,
+            onMark = { scenes.mark(it) },
+            noResultsFor = scenes.nothingFor.takeIf { orderedMedia?.isEmpty() == true }
         ),
+        orderLine = { PageOrderLine(search, scenes, personSort, chooseSort, { sortSeed++ }) },
         opening = request.opening,
         portrait = { portrait(
             personPagePortraitFace(faces, chosenCover, displayCover, summaryCover)) },
@@ -725,16 +698,13 @@ internal fun NativePersonAlbumRoute(
                 ?.let { onOpen(it, record) }
         },
         sort = personSort,
-        onSort = { chosen ->
-            personSort = chosen
-            sortPrefs.writeMediaSort(sortPrefix, chosen)
-        },
+        onSort = chooseSort,
         onShuffle = { sortSeed++ },
         // VIEW-R1: restore only against the projection of the current publication.
         returnTarget = returnTarget?.takeIf {
             media != null && resolvedFrom === sorted && orderedMedia != null &&
                 // The photo may be one that only its scene found: those are being looked for again.
-                (sceneSubmits == 0 || searchText.isBlank() ||
+                (scenes?.answers != true ||
                     sceneState != SceneSearchState.Idle && sceneState !is SceneSearchState.Searching)
         },
         onReturnApplied = onReturnApplied,
@@ -814,11 +784,10 @@ internal fun NativePersonAlbumRoute(
                 onScopeChange = { next ->
                     if (next == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                 },
-                onClosed = { searchFacets = LocalSearchFacets() },
+                onClosed = { search.clear() },
                 scopeChip = rememberOverviewScopeChip(pageName, media?.items?.firstOrNull()),
                 onSubmitted = {
-                    search.submitted = searchText.trim()
-                    sceneSubmits++
+                    search.submit()
                     // The best matches are at the top of the new list.
                     gridState.requestScrollToItem(0)
                 },
@@ -904,32 +873,6 @@ internal fun rememberPersonSceneSearch(host: PeopleDiscoveryHost, galleryGrant: 
     }
     return rememberSceneSearchHost(app, faces, host::visualSearchSource)
 }
-
-/** Done of total while the visual index is still being built, read only when the panel says so. */
-@Composable
-private fun personIndexProgress(
-    host: PeopleDiscoveryHost, galleryGrant: String?, version: Long, state: SceneSearchState
-): Pair<Int, Int>? {
-    val building = (state as? SceneSearchState.Unavailable)?.problem == SceneSearchProblem.INDEX_NOT_READY
-    val progress by produceState<Pair<Int, Int>?>(null, host, galleryGrant, version, building) {
-        value = if (!building) null else withContext(Dispatchers.IO) {
-            val status = host.visualStatus(host.publishedAvatarEpoch(galleryGrant), mayEnableHere = false)
-            val done = status?.done
-            val total = status?.total
-            if (done != null && total != null && done < total) done to total else null
-        }
-    }
-    return progress
-}
-
-/** The list a finished scene search shows, and exactly what it was merged from. */
-private class PersonSceneMerge(
-    val words: List<MediaRecord>,
-    val person: List<MediaRecord>,
-    val results: SceneSearchState.Results,
-    /** [words] itself when no scene adds a photo. */
-    val items: List<MediaRecord>
-)
 
 /**
  * [words] first, in their own order, then the scene [tiles] best first. Only photos

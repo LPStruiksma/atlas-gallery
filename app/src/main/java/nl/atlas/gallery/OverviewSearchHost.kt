@@ -1,7 +1,9 @@
 package nl.atlas.gallery
 
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -39,6 +41,7 @@ import nl.atlas.gallery.featuresearch.SearchPerson
 import nl.atlas.gallery.featuresearch.currentScopedMediaSearchOrNull
 import nl.atlas.gallery.featuresearch.rememberScopedFacetSuggestions
 import nl.atlas.gallery.featuresearch.scopedMediaMatches
+import nl.atlas.gallery.featuresearch.scene.SceneSearchHost
 
 /** A suggestion's or the scope chip's picture: at most 44 dp, so one small cached thumbnail serves both. */
 internal val SearchPicture: @Composable (MediaRecord, Modifier) -> Unit = { record, modifier ->
@@ -64,13 +67,15 @@ internal fun rememberOverviewMatches(
     galleryGrant: String?,
     named: ScopedNamedPeople,
     /** The People publication: a new one may have other photos of the same person. */
-    roster: Any?
+    roster: Any?,
+    /** The chosen people's photos; null while they are being read. */
+    nativeUris: Map<String, Set<String>>? = rememberNamedPersonPhotos(named,
+        if (active) search.facets.nativePersonKeys else emptySet(), roster)
 ): List<MediaRecord>? {
     val query = search.query
     val scope = search.scope
     val facets = search.facets
     LaunchedEffect(search, named, facets.nativePersonKeys) { search.follow(named) }
-    val nativeUris = rememberNamedPersonPhotos(named, if (active) facets.nativePersonKeys else emptySet(), roster)
     var result by remember {
         mutableStateOf<ScopedMediaSearchSnapshot?>(null, referentialEqualityPolicy())
     }
@@ -93,6 +98,98 @@ internal fun rememberOverviewMatches(
         }
     }
     return currentScopedMediaSearchOrNull(result, base, library, people, epoch.toString(), query, scope, facets)
+}
+
+/**
+ * FIND-1 (#180): one page (Pictures, an album, a folder or an imported person)
+ * with its own search: the photos on it, and what its words, chips and
+ * described scenes made of them. It only ever holds photos of [base].
+ */
+@Stable
+internal class PageSearch(
+    private val search: ScopedSearchState,
+    /** Words or chips narrow the page. */
+    val active: Boolean,
+    /** The page's own photos, in its order. */
+    private val base: List<MediaRecord>,
+    /** What words and chips leave of [base]; null while that is being worked out. */
+    private val words: List<MediaRecord>?,
+    private val scenes: PageScenes?
+) {
+    /** What the page shows. The words' own matches stay until the scenes are there. */
+    val shown: List<MediaRecord> = if (!active) base else scenes?.items ?: words.orEmpty()
+
+    /** Words or chips changed and their photos are not known yet. */
+    val pending: Boolean get() = active && words == null
+
+    /** The Search key took these words: the scene line or card tells how it goes. */
+    private val asked: Boolean get() = active && scenes?.answers == true
+
+    /** What an emptied page says; null while it shows photos of its own, or nothing is certain yet. */
+    val emptyTitle: String? get() = when {
+        !active || pending -> null
+        !asked -> "No matching pictures"
+        else -> scenes?.nothingFor?.let { "No results for \u201C$it\u201D" }
+    }
+
+    /** An empty grid is no answer yet: photos are looked for, or the card above says what is needed first. */
+    val searching: Boolean get() = pending || asked && shown.isEmpty() && emptyTitle == null
+
+    /** Best first: no date order. */
+    val ranked: Boolean get() = active && scenes?.ranked == true
+
+    /** Scenes are among the photos, so the order line offers "Best matches". */
+    val reorders: Boolean get() = active && scenes?.added == true
+
+    /** "Not right?": the marked photos, or null while a tap opens them. */
+    val marked: Set<String>? get() = if (active) scenes?.marked else null
+    fun mark(record: MediaRecord): Boolean = active && scenes?.mark(record) == true
+
+    /** Where the videos of [opened] start, when that is the list this page shows. */
+    fun startPositions(opened: List<MediaRecord>): Map<String, Long> =
+        if (active && opened === shown) scenes?.startPositions.orEmpty() else emptyMap()
+
+    /** The bar's sentence for words or chips that found nothing. After the Search key the page answers. */
+    @Composable
+    fun barNoMatchText(): String? = steadyNoMatchText(
+        if (active && !pending && !asked && shown.isEmpty()) "No pictures match ${search.described}" else null,
+        pending = pending, page = search)
+
+    @Composable
+    fun OrderLine(sort: MediaSort, onSort: (MediaSort) -> Unit, onShuffle: () -> Unit) =
+        PageOrderLine(search, scenes.takeIf { active }, sort, onSort, onShuffle)
+
+    /** The page's [header] with the scene line or card under it; [shown] is false while another screen has it. */
+    @Composable
+    fun Header(
+        people: PeopleDiscoveryHost, galleryGrant: String?, epoch: Long, shown: Boolean, grid: LazyGridState?,
+        onOpenLibraryStatus: () -> Unit, header: @Composable () -> Unit
+    ) = HeaderWithScenes(scenes.takeIf { shown && active }, people, galleryGrant, epoch, onOpenLibraryStatus,
+        grid, header = header)
+}
+
+/** The [PageSearch] of the page on screen; [active] is false on a page without a search of its own. */
+@Composable
+internal fun rememberPageSearch(
+    search: ScopedSearchState,
+    active: Boolean,
+    base: List<MediaRecord>,
+    library: List<MediaRecord>,
+    people: List<PersonEntry>,
+    epoch: Long,
+    galleryGrant: String?,
+    named: ScopedNamedPeople,
+    roster: Any?,
+    host: PeopleDiscoveryHost,
+    sceneSearch: @Composable () -> SceneSearchHost = { rememberPersonSceneSearch(host, galleryGrant) }
+): PageSearch {
+    val nativeUris = rememberNamedPersonPhotos(named,
+        if (active) search.facets.nativePersonKeys else emptySet(), roster)
+    val words = rememberOverviewMatches(search, active, base, library, people, epoch, galleryGrant,
+        named, roster, nativeUris)
+    val scenes = if (!active || galleryGrant == null) null else rememberPageScenes(search, base, words, people,
+        epoch.toString(), nativeUris, sceneSearch)
+    return PageSearch(search, active, base, words, scenes)
 }
 
 /**

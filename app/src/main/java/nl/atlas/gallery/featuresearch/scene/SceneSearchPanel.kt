@@ -63,7 +63,11 @@ fun SceneSearchPanel(
     /** "Not now" was tapped for this Search visit: no setup card, lexical only. */
     setupDeclined: Boolean = false,
     /** Null: the arc climbs on its own. A still frame (JVM renders) passes a fixed point. */
-    searchingProgress: Float? = null
+    searchingProgress: Float? = null,
+    /** FIND-1 (#180): false when the page shows the scenes in its own order. */
+    bestFirst: Boolean = true,
+    /** The results line for this many scenes, on a page that does not show photos. */
+    found: ((Int) -> String)? = null
 ) {
     val padded = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
     when (state) {
@@ -124,12 +128,15 @@ fun SceneSearchPanel(
             .testTag("atlas-scene-results-line"), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 if (state.tiles.isEmpty()) "No scenes match \u201c${state.query}\u201d"
-                else "${count(state.tiles.size)} scene ${if (state.tiles.size == 1) "match" else "matches"}, best first",
+                else found?.invoke(state.tiles.size)
+                    ?: ("${count(state.tiles.size)} scene ${if (state.tiles.size == 1) "match" else "matches"}" +
+                        if (bestFirst) ", best first" else ""),
                 // Wraps at 200 % font rather than cutting the count off (preflight review).
                 Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = actions.onFeedback,
+            // The notes are about single photos.
+            if (found == null) TextButton(onClick = actions.onFeedback,
                 modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget)
                     .testTag("atlas-scene-feedback")) { Text("Not right?") }
         }

@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -67,11 +68,29 @@ open class ScopedSearchState(query: String = "", scope: AtlasSearchScope = Atlas
     internal var inBar = false
 
     /** The words the Search key took last (FIND-1A #2098): a page that comes back finds their scenes again. */
-    internal var submitted: String? = null
+    private var submitted: String? by mutableStateOf(null)
+
+    /** How often the Search key was pressed on this page; 0 until its first scene search. */
+    internal var submits: Int by mutableIntStateOf(0)
+        private set
+
+    /** [submits] while the words are the ones the Search key took, 0 once others are being typed. */
+    internal val asked: Int get() = if (query.isNotBlank() && query.trim() == submitted) submits else 0
+
+    /** FIND-1 (#180): scenes stand best first; false once the page's own order was chosen for them. */
+    internal var bestFirst: Boolean by mutableStateOf(true)
+
+    /** The Search key: the described scenes are looked for as well. */
+    internal fun submit() {
+        submitted = query.trim()
+        submits++
+    }
 
     fun clear() {
         query = ""
         submitted = null
+        submits = 0
+        bestFirst = true
         facets = LocalSearchFacets()
         personNames = emptyMap()
     }

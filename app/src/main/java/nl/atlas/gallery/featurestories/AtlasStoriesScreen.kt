@@ -53,6 +53,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import nl.atlas.gallery.featuredesign.AtlasMotion
 import nl.atlas.gallery.featuredesign.AtlasTokens
 import androidx.compose.runtime.Composable
@@ -88,8 +89,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
+import nl.atlas.gallery.PageScenes
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
+import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.scopedNamedMatches
 
@@ -326,7 +329,7 @@ fun rememberStoryPlaybackState(deck: StoryDeck? = null): StoryPlaybackState {
  * No media mutation, auto-upload, story music, or hidden album access.
  */
 @Composable
-fun AtlasStoriesScreen(
+internal fun AtlasStoriesScreen(
     deck: StoryDeck?,
     currentGrantEpoch: String?,
     currentCatalogRevision: String?,
@@ -341,12 +344,24 @@ fun AtlasStoriesScreen(
      * Search tab with a blank query. Stories clears its own query and closes
      * playback first; the host routes.
      */
-    onSearchWholeLibrary: (() -> Unit)? = null
+    onSearchWholeLibrary: (() -> Unit)? = null,
+    /** FIND-1 (#180): the host keeps the page's search, as it does for every other page (#1920). */
+    search: ScopedSearchState = remember(currentGrantEpoch, currentCatalogRevision) { ScopedSearchState() },
+    /** The scenes [search] found in the stories' moments ([rememberStoryScenes]). */
+    scenes: PageScenes? = null,
+    /** Draws the header with the scene line or card under it; it gets the line's words. */
+    sceneHeader: @Composable (found: (Int) -> String, header: @Composable () -> Unit) -> Unit =
+        { _, header -> header() }
 ) {
-    var searchText by remember(currentGrantEpoch, currentCatalogRevision) { mutableStateOf("") }
-    val cards = scopedNamedMatches(
-        currentStoryCardsOrEmpty(deck, currentGrantEpoch, currentCatalogRevision), searchText
-    ) { it.title + " " + it.caption }
+    var searchText by search.queryState
+    val allCards = currentStoryCardsOrEmpty(deck, currentGrantEpoch, currentCatalogRevision)
+    val titled = scopedNamedMatches(allCards, searchText) { it.title + " " + it.caption }
+    val tiles = scenes?.tiles.orEmpty()
+    val matches = if (searchText.isBlank()) titled.map { StoryMatch(it) }
+        else storyMatches(allCards, titled, tiles, search.bestFirst)
+    val cards = matches.map { it.story }
+    // Above the player's early return, so closing a story finds the page where it was.
+    val gridState = rememberLazyGridState()
     // A position restored after a recreate (#451) settles once a live deck arrives.
     LaunchedEffect(playback, playback.restored, deck, currentGrantEpoch, currentCatalogRevision) {
         playback.settleRestored(deck, currentGrantEpoch, currentCatalogRevision)
@@ -420,6 +435,9 @@ fun AtlasStoriesScreen(
         contentColor = MaterialTheme.colorScheme.onBackground
     ) {
       Column(Modifier.fillMaxSize()) {
+        val storiesOrder: (@Composable () -> Unit)? =
+            if (tiles.isNotEmpty() && searchText.isNotBlank()) ({ StoriesOrderLine(search) }) else null
+        sceneHeader({ storiesFound(cards.size, search.bestFirst) }) {
         // EDITORIAL-0B (#2044): the shared header, Stories as a collection's
         // 52 sp headline (folded into the slim bar on a short window).
         AtlasGalleryHeader(
@@ -428,11 +446,21 @@ fun AtlasStoriesScreen(
             onBack = close,
             backDescription = "Back to gallery",
             backTag = "atlas-stories-back",
+            orderLine = storiesOrder,
+            orderLineUnderSearch = storiesOrder,
             actions = {
                 AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                     historyScope = SearchHistoryScope.STORIES,
-                    barNoMatchText = if (searchText.isNotBlank() && cards.isEmpty())
+                    // After the Search key the page itself says what the scene search found.
+                    barNoMatchText = if (searchText.isNotBlank() && cards.isEmpty() && scenes?.answers != true)
                         "No stories match “${searchText.trim()}”" else null,
+                    kept = search,
+                    onClosed = { search.clear() },
+                    onSubmitted = {
+                        search.submit()
+                        // The best matches are at the top of the new list.
+                        gridState.requestScrollToItem(0)
+                    },
                     onScopeChange = { scope ->
                         if (scope == AtlasSearchScope.LIBRARY && onSearchWholeLibrary != null) {
                             searchText = ""
@@ -442,13 +470,17 @@ fun AtlasStoriesScreen(
                     })
             }
         )
+        }
         if (cards.isEmpty() &&
             playback.awaitingDeck(deck, currentGrantEpoch, currentCatalogRevision)) {
             // #457: a restored slideshow waits for the re-planned deck.
             StoriesPlanningPlaceholder()
         } else if (cards.isEmpty() && searchText.isNotBlank()) {
             // A search that hides every story is not an empty Stories page.
-            AtlasEmptyState(title = "No matching stories", icon = Icons.Outlined.AutoStories,
+            // While a scene is looked for, or its card asks for something first, nothing is certain yet.
+            val title = if (scenes?.answers != true) "No matching stories"
+                else scenes.nothingFor?.let { "No results for “$it”" }
+            if (title != null) AtlasEmptyState(title = title, icon = Icons.Outlined.AutoStories,
                 modifier = Modifier.testTag("atlas-stories-empty"))
         } else if (cards.isEmpty()) {
             // DESIGN-6 #136: the shared quiet state.
@@ -457,16 +489,23 @@ fun AtlasStoriesScreen(
                 modifier = Modifier.testTag("atlas-stories-empty"))
         } else {
             LazyVerticalGrid(
+                state = gridState,
                 columns = GridCells.Fixed(2),
                 modifier = Modifier.fillMaxSize().testTag("atlas-stories-grid"),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                items(cards, key = { it.key }) { story ->
-                    StoryTile(story, onClick = {
+                items(matches, key = { it.story.key }) { match ->
+                    val story = match.story
+                    StoryTile(story, match.momentUri, onClick = {
                         if (currentGrantEpoch != null && currentCatalogRevision != null) {
-                            if (story.route != null) {
+                            val moment = match.momentIndex
+                            if (moment != null) {
+                                // A described scene opens its story at that moment.
+                                playback.position = StoryPlaybackPosition(
+                                    currentGrantEpoch, currentCatalogRevision, story.key, moment)
+                            } else if (story.route != null) {
                                 playback.route = TripRoutePosition(
                                     currentGrantEpoch, currentCatalogRevision, story.key)
                             } else {
@@ -482,6 +521,10 @@ fun AtlasStoriesScreen(
     }
 }
 
+/** The scene line on a page of stories: how many it shows, and that the best come first. */
+internal fun storiesFound(stories: Int, bestFirst: Boolean): String =
+    "$stories ${if (stories == 1) "story" else "stories"}" + if (bestFirst) ", best match first" else ""
+
 /**
  * Shown while a restored slideshow waits for its re-planned deck (#457). A
  * load like any other (DESIGN-6 #136 state 7): quiet for 300 ms, then one line.
@@ -493,12 +536,12 @@ private fun StoriesPlanningPlaceholder() {
 }
 
 @Composable
-private fun StoryTile(story: StoryCard, onClick: () -> Unit) {
+private fun StoryTile(story: StoryCard, momentUri: String?, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick)
         .testTag("atlas-story-" + story.kind.name.lowercase())) {
         Box(Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(18.dp))) {
             AsyncImage(
-                model = Uri.parse(story.cover.uri), contentDescription = null,
+                model = Uri.parse(momentUri ?: story.cover.uri), contentDescription = null,
                 contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
             )
             Box(Modifier.align(Alignment.BottomStart).fillMaxWidth()

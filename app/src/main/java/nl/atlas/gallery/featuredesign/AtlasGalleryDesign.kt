@@ -806,6 +806,12 @@ fun AtlasGalleryHeader(
      * scrolled.
      */
     orderLine: (@Composable () -> Unit)? = null,
+    /**
+     * FIND-1 (#180): the open search field takes the headline block's place, and
+     * the [orderLine]'s. This one stands under the field, for results that can be
+     * put in another order; null while there is nothing to order.
+     */
+    orderLineUnderSearch: (@Composable () -> Unit)? = null,
     headline: AtlasHeadline = AtlasHeadline.Slim,
     /** EDITORIAL.md §1: the year or count set on the headline's baseline, e.g. "2026". */
     secondary: String? = null,
@@ -885,16 +891,21 @@ fun AtlasGalleryHeader(
             titleTag = "atlas-header-title"
         )
     }
-    if (orderLine != null && searchBar == null) AnimatedVisibility(
-        visible = !scrolled,
-        enter = fadeIn(AtlasMotion.rigid(200)) + expandVertically(AtlasMotion.rigid(200)),
-        exit = fadeOut(AtlasMotion.rigid(200)) + shrinkVertically(AtlasMotion.rigid(200))
-    ) { orderLine() }
+    if (orderLine != null && searchBar == null) HeaderOrderLine(!scrolled, orderLine)
     if (searchBar == null && hasBlock && !collapsed && !slim) AtlasHeadlineRule()
     }
     searchBar?.invoke()
+    if (searchBar != null && orderLineUnderSearch != null) HeaderOrderLine(!scrolled, orderLineUnderSearch)
     }
 }
+
+/** The order line folds away with the headline while the page is scrolled. */
+@Composable
+private fun HeaderOrderLine(shown: Boolean, orderLine: @Composable () -> Unit) = AnimatedVisibility(
+    visible = shown,
+    enter = fadeIn(AtlasMotion.rigid(200)) + expandVertically(AtlasMotion.rigid(200)),
+    exit = fadeOut(AtlasMotion.rigid(200)) + shrinkVertically(AtlasMotion.rigid(200))
+) { orderLine() }
 
 /**
  * The [AtlasHeadline.Slim] title column: the title in ink (Editorial type, no

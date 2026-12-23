@@ -1,6 +1,7 @@
 package nl.atlas.gallery.featuresearch.scene
 
 import android.content.Context
+import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -57,6 +58,10 @@ class SceneSearchDevice internal constructor(
 
     companion object {
         private var shared: Pair<Context, SceneSearchDevice>? = null
+
+        /** For a JVM test of the whole app, which has no text model: its port in place of the app's. */
+        @VisibleForTesting
+        internal var portForTest: ((FaceSearchPort) -> SceneSearchPort)? = null
 
         /** Building it checks the language file's bytes, once per app. */
         fun of(context: Context): SceneSearchDevice = synchronized(this) {
@@ -249,7 +254,8 @@ fun rememberSceneSearchHost(
     val host = remember(faces) {
         val device = SceneSearchDevice.of(app)
         SceneSearchHost(scope,
-            SceneSearchSession(AppSceneSearchPort(app, faces, device.tokenizer, visualSource)), device)
+            SceneSearchSession(SceneSearchDevice.portForTest?.invoke(faces)
+                ?: AppSceneSearchPort(app, faces, device.tokenizer, visualSource)), device)
     }
     DisposableEffect(host) { onDispose { host.clear() } }
     return host
@@ -265,7 +271,11 @@ fun SceneSearchHost.Panel(
     epoch: Long,
     indexProgress: Pair<Int, Int>?,
     onOpenLibraryStatus: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** FIND-1 (#180): false when a page shows the scenes in its own order. */
+    bestFirst: Boolean = true,
+    /** What the line says instead of the number of scenes, for a page that shows no photos (Stories). */
+    found: ((Int) -> String)? = null
 ) {
     val state by session.state.collectAsState()
     val file by languageFileState.collectAsState()
@@ -288,7 +298,7 @@ fun SceneSearchHost.Panel(
                 onRetry = host::retry,
                 onFeedback = { host.openFeedback(granted, epoch) }
             ),
-            indexProgress = indexProgress, setupDeclined = declined)
+            indexProgress = indexProgress, setupDeclined = declined, bestFirst = bestFirst, found = found)
         SceneFeedbackPanel(feedback, SceneFeedbackActions(
             onAgree = { host.agree(granted, epoch) },
             onClose = host::closeFeedback,

@@ -356,6 +356,7 @@ import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeopleui.peopleHomeAlbumsForGrant
 import nl.atlas.gallery.featurepeopleui.ReviewReferenceKey
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featurestories.rememberStoryScenes
 
 /**
  * The app root background (status bar, Photos, People, person page): the
@@ -3336,10 +3337,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val scopedActive = overviewSearch.active &&
         (tab == 0 || personFilter != null)
     val scopedPeople = rememberScopedNamedPeople(discoveryHost, searchGrant, namedSearchPeople, discovery.status)
-    val scopedMatches = rememberOverviewMatches(overviewSearch, scopedActive, overviewBase, sorted, people,
-        publishedGallery.epoch, searchGrant, scopedPeople, discovery.status?.people)
-    val scopedVisible = if (!scopedActive) overviewBase else scopedMatches.orEmpty()
-    val scopedPending = scopedActive && scopedMatches == null
+    // FIND-1 (#180): the page's photos, its words, chips and described scenes in one value.
+    val pageSearch = rememberPageSearch(overviewSearch, scopedActive, overviewBase, sorted, people,
+        publishedGallery.epoch, searchGrant, scopedPeople, discovery.status?.people, discoveryHost)
+    val scopedVisible = pageSearch.shown
+    val scopedPending = pageSearch.pending
     val browsingPending = sortPending || albumSelectionPending || scopedPending || personAlbumPending
     val visible = when {
         // Face search results are the viewer's list while that route is open.
@@ -5682,7 +5684,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     vm.viewModelScope.launch { similarSession.search(FindSimilarReference(record, frameMs)) }
                 },
             videoStartPositions = (similarResults?.takeIf { contextItems === it.records }
-                ?.startPositions ?: sceneResults?.takeIf { tab == 3 }?.startPositions).orEmpty(),
+                ?.startPositions ?: sceneResults?.takeIf { tab == 3 }?.startPositions
+                ?: pageSearch.startPositions(contextItems)).orEmpty(),
             // #553: People in swipe-up Details; a tap opens that person.
             // Back-nav fix (owner report 12-10): the person opens ABOVE this
             // viewer (detailsLayers), so Back returns to this photo, not Collections.
@@ -6530,6 +6533,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         tab == 3 -> "Search"
                         else -> "Pictures"
                     }
+                // #180: the scene line or card of this page's own search goes under its header.
+                pageSearch.Header(discoveryHost, searchGrant, publishedGallery.epoch,
+                    shown = (photosControls || personFilter != null) && !settingsOpen && !statusOpen,
+                    grid = timelineGridState.takeIf {
+                        photosControls && timelineEnabled && !originalProportions && visible.isNotEmpty()
+                    },
+                    onOpenLibraryStatus = { settingsOpen = true }) {
                 AtlasGalleryHeader(
                     title = pageTitle,
                     // EDITORIAL-0B (#2044): places, albums, people and Settings take
@@ -6620,15 +6630,20 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             modifier = Modifier.size(48.dp).testTag("atlas-photos-view")
                         ) { Icon(Icons.Outlined.GridView, contentDescription = "View") }
                         if ((photosControls || personFilter != null) && !settingsOpen && !statusOpen) AtlasSearch(
-                            query = overviewQuery,
-                            onQueryChange = { overviewQuery = it },
-                            selectedScope = overviewScope,
-                            barNoMatchText = steadyNoMatchText(if (scopedActive && !scopedPending && visible.isEmpty())
-                                "No pictures match ${overviewSearch.described}" else null,
-                                pending = scopedActive && scopedPending, page = overviewSearch),
+                            query = overviewSearch.query,
+                            onQueryChange = { overviewSearch.query = it },
+                            selectedScope = overviewSearch.scope,
+                            barNoMatchText = pageSearch.barNoMatchText(),
                             // #1920: the page's own search, its fixed scope chip and the shared chips.
                             kept = overviewSearch,
                             onClosed = { overviewSearch.clear() },
+                            // #180: the Search key looks for the described scene too, best at the top.
+                            onSubmitted = {
+                                overviewSearch.submit()
+                                listOf(timelineGridState, photosGridState, personGridState)
+                                    .forEach { it.requestScrollToItem(0) }
+                                ratioListState.requestScrollToItem(0)
+                            },
                             scopeChip = rememberOverviewScopeChip(pageTitle,
                                 overviewBase.firstOrNull().takeIf { album != null || personFilter != null }),
                             suggestionsTool = {
@@ -6649,10 +6664,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     album = null
                                     albumVolume = null
                                     albumReturnToAlbums = false
-                                    overviewQuery = ""
+                                    overviewSearch.query = ""
                                     tab = 3
                                 } else {
-                                    overviewScope = AtlasSearchScope.THIS_SCREEN
+                                    overviewSearch.scope = AtlasSearchScope.THIS_SCREEN
                                 }
                             }
                         )
@@ -6665,12 +6680,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             LivingAlbumRuleBlock(livingAlbum, livingNameOf,
                                 onEditRules = { livingRuleSheet = "edit:" + livingAlbum.uid },
                                 onRetry = living.retry)
-                            PhotosOrderLine(
-                                sort = sort, onSort = { updatePicturesSort(it) }, onShuffle = { randomSeed++ })
-                        } else PhotosOrderLine(
-                            sort = sort, onSort = { updatePicturesSort(it) }, onShuffle = { randomSeed++ })
+                            pageSearch.OrderLine(sort, { updatePicturesSort(it) }, { randomSeed++ })
+                        } else pageSearch.OrderLine(sort, { updatePicturesSort(it) }, { randomSeed++ })
+                    }) else null,
+                    orderLineUnderSearch = if (pageSearch.reorders) ({
+                        pageSearch.OrderLine(sort, { updatePicturesSort(it) }, { randomSeed++ })
                     }) else null
                 )
+                }
             }
             // #514/#506: on the Photos grid the header is drawn over the grid and
             // scrolls away with it (Samsung); the grid then uses the full height.
@@ -6922,14 +6939,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         PeopleAlbumContent(
                             visible = visible,
                             gridState = personGridState,
-                            busy = busy || sortPending || personAlbumPending || scopedPending,
+                            busy = busy || sortPending || personAlbumPending || pageSearch.searching,
                             catalogueEpoch = publishedGallery.epoch,
                             blackAndWhiteFolderOnly = personBwFolderOnly,
                             onBack = { personFilter = null },
                             onToggleBlackAndWhite = {
                                 personBwFolderOnly = !personBwFolderOnly
                             },
-                            emptyText = if (scopedActive && !scopedPending) "No matching pictures" else "No photos yet",
+                            emptyText = pageSearch.emptyTitle ?: "No photos yet",
+                            page = pageSearch,
                             selection = selectionHere.results?.let { resultsSelection(it) },
                             onOpen = { openViewer(visible, it.uri) }
                         )
@@ -6947,7 +6965,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         // VIEW-R2 (#2241): Pictures keeps the photos on screen across a changed
                         // library, under the same access and order. An album starts at its top.
                         val pictures = remember(grants, sort, randomSeed) { Triple(grants, sort, randomSeed) }
-                        val keepPlaceFor = pictures.takeIf { albumRoute == null && !scopedActive }
+                        val keepPlaceFor = pictures.takeIf { albumRoute == null && !pageSearch.active }
                         // #1836: the leaving layout stays drawn until the arriving one can draw.
                         HoldLeavingScreen(
                             screen = if (originalProportions) 0 else if (timelineEnabled) 1 else 2,
@@ -6955,7 +6973,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 else if (timelineEnabled) timelineDisplayed != null else true
                         ) { shownScreen, leaving ->
                         // #1920: an emptied page says the search did it, not "No photos yet".
-                        val noMatch = "No matching pictures".takeIf { scopedActive && !scopedPending }
+                        val noMatch = pageSearch.emptyTitle
                         if (shownScreen == 0) {
                             if (noMatch != null && visible.isEmpty()) AtlasEmptyState(title = noMatch,
                                 titleTag = "atlas-timeline-empty")
@@ -6975,7 +6993,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         if (originalProportions && ratioReturnToTimeline &&
                                             next.isDayStop()) ratioDayStop = next
                                     },
-                                    dateMillisOf = when (sort.key) {
+                                    dateMillisOf = if (pageSearch.ranked) null else when (sort.key) {
                                         MediaSortKey.DATE_CREATED -> { media -> media.takenAtMillis }
                                         MediaSortKey.DATE_MODIFIED -> { media ->
                                             if (media.modifiedAtSeconds > 0L &&
@@ -7011,13 +7029,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             originalProportions = false
                                         }
                                     },
-                                    selectedMediaUris = batchSelection?.takeIf {
+                                    selectedMediaUris = pageSearch.marked ?: batchSelection?.takeIf {
                                         it.isCurrentFor(visible, publishedGallery.epoch,
                                             galleryAccessCurrent())
                                     }?.uris,
                                     onSelectionChange = { uris ->
                                         val selection = batchSelection
-                                        if (!batchOperating && galleryAccessCurrent()) {
+                                        if (!batchOperating && pageSearch.marked == null && galleryAccessCurrent()) {
                                             if (selection == null) {
                                                 selectionHome = selectionHere
                                                 batchSelection = GalleryBatchSelection.of(
@@ -7030,7 +7048,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     },
                                     onMediaToggle = { media ->
                                         val selection = batchSelection
-                                        if (selection != null && !batchOperating &&
+                                        if (!pageSearch.mark(media) && selection != null && !batchOperating &&
                                             selection.isCurrentFor(visible,
                                                 publishedGallery.epoch, galleryAccessCurrent())) {
                                             // Samsung: unchecking the last item keeps selection open.
@@ -7063,19 +7081,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 val atlasEpoch = publishedGallery.epoch
                                 AtlasTimelineGallery(
                                     items = visible,
-                                    sort = when (sort.key) {
-                MediaSortKey.DATE_CREATED, MediaSortKey.DATE_MODIFIED ->
-                    if (sort.direction == SortDirection.DESCENDING) TimelineSort.NEWEST else TimelineSort.OLDEST
-                MediaSortKey.SIZE ->
-                    if (sort.direction == SortDirection.DESCENDING) TimelineSort.LARGEST else TimelineSort.SMALLEST
-                MediaSortKey.FILE_NAME, MediaSortKey.RANDOM -> TimelineSort.RANDOM
-            },
+                                    // #180: best first is no date order, so it has no date headers.
+                                    sort = if (pageSearch.ranked) TimelineSort.RANDOM else sort.timelineSort(),
                                     gridState = timelineGridState,
                                     relativeDayRevision = relativeDayRevision,
                                     onOpen = { openViewer(visible, it.uri) },
                                     viewKey = "photos",
                                     emptyTitle = noMatch,
-                                    mediaSort = sort,
+                                    mediaSort = sort.takeUnless { pageSearch.ranked },
                                     onDeclutterMonth = if (albumRoute == null) ({ monthHeader, monthItems ->
                                         openDeclutter(
                                             label = "Pictures · ${monthHeader.label}",
@@ -7086,11 +7099,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             sourceSort = "${sort.key.name}:${sort.direction.name}"
                                         )
                                     }) else null,
-                                    busy = busy || sortPending || albumSelectionPending || scopedPending,
+                                    busy = busy || sortPending || albumSelectionPending || pageSearch.searching,
                                     catalogueEpoch = publishedGallery.epoch,
                                     preserveScrollOnIncremental = publishedGallery.incremental && albumRoute == null,
                                     keepPlaceFor = keepPlaceFor,
-                                    picturesAtlasAccess = if (albumRoute == null && !scopedActive) ({
+                                    picturesAtlasAccess = if (albumRoute == null && !pageSearch.active) ({
                                         galleryAccessCurrent() && publishedGallery.epoch == atlasEpoch &&
                                             readGalleryMediaGrant(context) == grants
                                     }) else null,
@@ -7145,13 +7158,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         }
                                     },
                                     entryDensity = timelineEntryDensity,
-                                    selectedMediaUris = batchSelection?.takeIf {
+                                    selectedMediaUris = pageSearch.marked ?: batchSelection?.takeIf {
                                         it.isCurrentFor(visible, publishedGallery.epoch,
                                             galleryAccessCurrent())
                                     }?.uris,
                                     onSelectionChange = { uris ->
                                         val selection = batchSelection
-                                        if (!batchOperating && galleryAccessCurrent()) {
+                                        if (!batchOperating && pageSearch.marked == null && galleryAccessCurrent()) {
                                             if (selection == null) {
                                                 selectionHome = selectionHere
                                                 batchSelection = GalleryBatchSelection.of(
@@ -7182,7 +7195,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     },
                                     onMediaToggle = { media ->
                                         val selection = batchSelection
-                                        if (selection != null && !batchOperating &&
+                                        if (!pageSearch.mark(media) && selection != null && !batchOperating &&
                                             selection.isCurrentFor(visible,
                                                 publishedGallery.epoch, galleryAccessCurrent())) {
                                             // Samsung: unchecking the last item keeps selection open.
@@ -7196,7 +7209,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             key(CatalogSourceKey(visible)) {
                                 AtlasFeatureGrid(
                                     items = visible, state = photosGridState,
-                                    busy = busy || sortPending || albumSelectionPending || scopedPending,
+                                    busy = busy || sortPending || albumSelectionPending || pageSearch.searching,
                                     onOpen = { openViewer(visible, it.uri) },
                                     viewKey = "photos",
                                     emptyText = noMatch ?: "No photos yet",
@@ -7221,13 +7234,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     },
                                     entryDensity = timelineEntryDensity,
                                     // The plain grid selects like the timeline (Lukas 2026-11-22).
-                                    selectedMediaUris = batchSelection?.takeIf {
+                                    selectedMediaUris = pageSearch.marked ?: batchSelection?.takeIf {
                                         it.isCurrentFor(visible, publishedGallery.epoch,
                                             galleryAccessCurrent())
                                     }?.uris,
                                     onSelectionChange = { uris ->
                                         val selection = batchSelection
-                                        if (!batchOperating && galleryAccessCurrent()) {
+                                        if (!batchOperating && pageSearch.marked == null && galleryAccessCurrent()) {
                                             if (selection == null) {
                                                 selectionHome = selectionHere
                                                 batchSelection = GalleryBatchSelection.of(
@@ -7240,7 +7253,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     },
                                     onMediaToggle = { media ->
                                         val selection = batchSelection
-                                        if (selection != null && !batchOperating &&
+                                        if (!pageSearch.mark(media) && selection != null && !batchOperating &&
                                             selection.isCurrentFor(visible,
                                                 publishedGallery.epoch, galleryAccessCurrent())) {
                                             batchSelection = selection.toggledKeepingMode(media)
@@ -7308,7 +7321,16 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         )
                     }
                     tab == 1 && storiesOpen -> {
+                        // #180: also finds the described scene among the stories' moments.
+                        val storyScenes = rememberStoryScenes(overviewSearch, storyDeck, curationRecords,
+                            searchGrant, discoveryHost)
                         AtlasStoriesScreen(
+                            search = overviewSearch,
+                            scenes = storyScenes,
+                            sceneHeader = { found, header ->
+                                HeaderWithScenes(storyScenes, discoveryHost, searchGrant, publishedGallery.epoch,
+                                    onOpenLibraryStatus = { settingsOpen = true }, found = found, header = header)
+                            },
                             deck = storyDeck,
                             currentGrantEpoch = storyTokens?.grantEpoch,
                             currentCatalogRevision = storyTokens?.catalogRevision,
@@ -7318,7 +7340,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             onSearchWholeLibrary = {
                                 vm.jumpNav()
                                 storiesOpen = false
-                                overviewQuery = ""
+                                overviewSearch.query = ""
                                 searchTabStartNs = android.os.SystemClock.elapsedRealtimeNanos()
                                 tab = 3
                             },
@@ -7644,15 +7666,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         // SELECT-2 (#1187): the query stays readable, and at rest, while selecting.
                         Column(Modifier.restsWhileSelecting(selection.selecting)) {
                         AtlasSearch(
-                            query = overviewQuery,
-                            onQueryChange = { overviewQuery = it },
+                            query = overviewSearch.query,
+                            onQueryChange = { overviewSearch.query = it },
                             initialExpanded = true,
                             persistentInline = true,
                             initialScope = AtlasSearchScope.LIBRARY,
-                            selectedScope = overviewScope,
+                            selectedScope = overviewSearch.scope,
                             showQueryField = false,
                             showScopeChips = false,
-                            onScopeChange = { overviewScope = it },
+                            onScopeChange = { overviewSearch.scope = it },
                             textTool = {
                                 LocalSearchControls(
                             openFiltersRequested = searchFiltersRequested,
@@ -7757,13 +7779,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         // It stays while the library is read again, so the photos under it do too.
                         if (searchActive && visible.isNotEmpty()) {
                             OutlinedButton(
-                                enabled = !busy && !searchPending && !scopedPending,
+                                enabled = !busy && !searchPending && !pageSearch.pending,
                                 onClick = {
                                     openDeclutter(
                                         label = "Search results",
                                         source = visible,
                                         kind = "search",
-                                        id = "${overviewScope.name}:${overviewQuery}:${searchFacets}",
+                                        id = "${overviewSearch.scope.name}:${overviewSearch.query}:${searchFacets}",
                                         filter = "library-search",
                                         sourceSort = "${sort.key.name}:${sort.direction.name}"
                                     )
@@ -7783,7 +7805,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             state = searchGridState,
                             // KEEP-2 (#2266): the photos on screen stay there in a changed library.
                             keepPlaceFor = Triple(searchFacets to searchTab.access, sort, randomSeed),
-                            busy = busy || sortPending || searchPending || scopedPending,
+                            busy = busy || sortPending || searchPending || pageSearch.pending,
                             onOpen = { tapped ->
                                 searchResults.listFor(tapped, media)?.let { openViewer(it, tapped.uri) }
                             },
@@ -8145,8 +8167,11 @@ internal fun PeopleAlbumContent(
     emptyText: String = "No photos yet",
     /** SELECT-2 (#1187): the app's selection on this person's photos; null turns selecting off. */
     selection: ResultsSelection? = null,
+    /** FIND-1 (#180): the page's own search; "Not right?" marks photos in the grid. */
+    page: PageSearch? = null,
     onOpen: (MediaRecord) -> Unit
 ) {
+    val marked = page?.marked
     // Explicitly own vertical layout. Previously the component relied on the
     // enclosing screen's Column; in an isolated route its filter, count and
     // grid could overlap and misroute a tap to an image beneath the filter.
@@ -8192,9 +8217,9 @@ internal fun PeopleAlbumContent(
                 aspectRatioOf = { it.displayAspectRatioOrNull() },
                 onOpen = onOpen,
                 catalogueEpoch = catalogueEpoch,
-                selectedMediaUris = selection?.uris,
-                onSelectionChange = selection?.let { it::select },
-                onMediaToggle = selection?.let { it::toggle },
+                selectedMediaUris = marked ?: selection?.uris,
+                onSelectionChange = selection?.takeIf { marked == null }?.let { it::select },
+                onMediaToggle = if (marked != null) ({ page.mark(it); Unit }) else selection?.let { it::toggle },
                 onCompactGridRequested = { request ->
                     if (request.catalogueEpoch == catalogueEpoch) {
                         returnDensity = request.destination?.squareDensityOrNull()
@@ -8212,9 +8237,9 @@ internal fun PeopleAlbumContent(
             viewKey = "people",
             emptyText = emptyText,
             catalogueEpoch = catalogueEpoch,
-            selectedMediaUris = selection?.uris,
-            onSelectionChange = selection?.let { it::select },
-            onMediaToggle = selection?.let { it::toggle },
+            selectedMediaUris = marked ?: selection?.uris,
+            onSelectionChange = selection?.takeIf { marked == null }?.let { it::select },
+            onMediaToggle = if (marked != null) ({ page.mark(it); Unit }) else selection?.let { it::toggle },
             onOriginalProportionsRequested = { request ->
                 if (request.catalogueEpoch == catalogueEpoch &&
                     request.destination == GalleryZoomStop.ORIGINAL) {

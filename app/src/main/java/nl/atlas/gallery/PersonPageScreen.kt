@@ -204,7 +204,11 @@ internal fun PersonPageScreen(
     /** Search words or chips narrow [ui]'s items: an empty list keeps the order line in place. */
     narrowed: Boolean = false,
     /** FIND-1A (#2098): null while no scene search is shown. */
-    scene: PersonPageScene? = null
+    scene: PersonPageScene? = null,
+    /** FIND-1 (#180): the line under the name; the page's sorts, and "Best matches" while scenes are shown. */
+    orderLine: @Composable () -> Unit = {
+        if (onSort != null) PhotosOrderLine(sort = sort, onSort = onSort, onShuffle = onShuffle)
+    }
 ) {
     val items = ui.items
     val selecting = selectedUris != null
@@ -271,7 +275,7 @@ internal fun PersonPageScreen(
                 // SORT-UI #1797: the same order line as Pictures, under the
                 // person's name and count (no separate sort popup).
                 if (!selecting && onSort != null && items != null && (items.isNotEmpty() || narrowed)) {
-                    PhotosOrderLine(sort = sort, onSort = onSort, onShuffle = onShuffle)
+                    orderLine()
                 }
                 if (!selecting && scene != null) {
                     // The line or card sits right above its matches; the "Same
@@ -417,7 +421,7 @@ internal fun PersonPageScreen(
  * on the plain header; null when no grid lies under it.
  */
 @Composable
-private fun Modifier.scrollingHeader(grid: LazyGridState?): Modifier {
+internal fun Modifier.scrollingHeader(grid: LazyGridState?): Modifier {
     val fling = ScrollableDefaults.flingBehavior()
     val toGrid = remember(grid, fling) {
         object : NestedScrollConnection {
