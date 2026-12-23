@@ -1,9 +1,15 @@
 package nl.atlas.gallery
 
+import android.graphics.Bitmap
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.AnnotatedString
@@ -21,6 +27,7 @@ import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
+import nl.atlas.gallery.testkit.awaitStoreReaders
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
@@ -72,11 +79,24 @@ class PeopleReviewRefusalTest {
             override fun next() = Unit
             override fun later() = Unit
             override fun cancel() = Unit
+        },
+        // A plain picture; which face was asked for the large one is kept.
+        faceCropDecoder = object : FaceCropDecoder {
+            override fun decode(authorizedUri: String, box: IndexedFaceBox) = crop(192)
+            override fun decodeLarge(authorizedUri: String, box: IndexedFaceBox, frameMs: Long?) =
+                crop(640).also { synchronized(large) { large += authorizedUri } }
         })
+    private val large = mutableListOf<String>()
+    private fun crop(edge: Int) = Bitmap.createBitmap(edge, edge, Bitmap.Config.ARGB_8888)
     private val messages = SelectionResultMessages()
     private val feedback = (RuntimeEnvironment.getApplication() as AtlasApplication).editFeedback
 
+    private var shown by mutableStateOf(true)
+
     @After fun cleanup() {
+        shown = false
+        compose.waitForIdle()
+        awaitStoreReaders()
         feedback.detach(messages)
         host.pause()
         PeopleScanWorkRuntime.clear()
@@ -113,20 +133,28 @@ class PeopleReviewRefusalTest {
         }
         feedback.attach(messages)
         compose.setContent {
-            AtlasGalleryTheme(dark = true) { PeopleReviewRoute(host, "gallery-1", onClose = {}) }
+            AtlasGalleryTheme(dark = true) { if (shown) PeopleReviewRoute(host, "gallery-1", onClose = {}) }
         }
         wait("the group can be named") { ready() }
         ShadowLog.clear()
         return epoch
     }
 
-    private fun ready() = compose.onAllNodes(hasTestTag("atlas-group-name")).fetchSemanticsNodes()
-        .any { it.config.getOrNull(SemanticsProperties.Disabled) == null } &&
-        compose.onAllNodes(hasTestTag("atlas-cluster-review-read-only")).fetchSemanticsNodes().isEmpty()
+    /** The newest page is here: its buttons work. */
+    private fun ready() = compose.onAllNodes(hasTestTag("atlas-group-1-destination-toggle-search") and isEnabled())
+        .fetchSemanticsNodes().isNotEmpty()
 
     private fun wait(what: String, done: () -> Boolean) = compose.waitUntil(what, 20_000) {
         compose.waitForIdle()
         done()
+    }
+
+    /** The page is read again, shows the named person, and can be used: nothing still reads the store. */
+    private fun waitForPerson() = wait("the page shows the person") {
+        compose.onAllNodes(hasTestTag("atlas-album-1-destination-face-1") and isEnabled())
+            .fetchSemanticsNodes().isNotEmpty() &&
+            compose.onAllNodes(hasTestTag("atlas-face-crop-unavailable"), useUnmergedTree = true)
+                .fetchSemanticsNodes().isEmpty()
     }
 
     /** Names the group; [first] runs on the main thread right before the tap, as a late change would. */
@@ -163,8 +191,12 @@ class PeopleReviewRefusalTest {
         assertTrue(refusals().single(), refusals().single().startsWith(line))
         assertTrue(refusals().single(), name !in refusals().single())
         wait("the page is live again") { ready() }
-        create(name)
-        wait("the next tap is saved") { names(epoch) == listOf(name) }
+        assertEquals("the name does not have to be typed again", name,
+            compose.onNode(hasTestTag("atlas-group-name")).fetchSemanticsNode()
+                .config[SemanticsProperties.EditableText].text)
+        tap("atlas-group-create-person")
+        waitForPerson()
+        assertEquals(listOf(name), names(epoch))
         assertEquals("no other refusal", 1, refusals().size)
     }
 
@@ -176,6 +208,49 @@ class PeopleReviewRefusalTest {
         }
         aRefusedNameIsSavedOnTheNextTap(epoch,
             "ATLAS_REVIEW refused action=NameCluster reason=generation where=screen")
+    }
+
+    /** Done pressed twice: the second press is the same wish, not a refusal. */
+    @Test fun aSecondDoneSendsNothingAndSaysNothing() {
+        val epoch = openPage()
+        compose.onNode(hasTestTag("atlas-group-name"))
+            .performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString("Ada")) }
+        compose.waitForIdle()
+        val done = checkNotNull(compose.onNode(hasTestTag("atlas-group-name")).fetchSemanticsNode()
+            .config[SemanticsActions.OnImeAction].action)
+        compose.runOnUiThread { done(); done() }
+        waitForPerson()
+        assertEquals(listOf("Ada"), names(epoch))
+        assertEquals("nothing was refused", emptyList<String>(), refusals())
+        assertEquals("and nothing says so", null, messages.current)
+    }
+
+    /** A running scan changes People after every batch; naming the group elsewhere takes it away. */
+    @Test fun theFacesPageStaysOpenWhilePeopleChangesAndClosesWithItsGroup() {
+        val epoch = openPage()
+        fun open() = compose.onAllNodes(hasTestTag("atlas-all-faces-page")).fetchSemanticsNodes().isNotEmpty()
+        fun reload(what: String, change: () -> Unit) {
+            val before = host.changes.value
+            change()
+            assertTrue(host.changes.value > before)
+            wait(what) { !open() || ready() }
+        }
+        compose.onNode(hasText("See all faces")).performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNode(hasTestTag("atlas-all-faces-tile-1")).performSemanticsAction(SemanticsActions.OnClick)
+        wait("the large picture of both faces is asked for") { synchronized(large) { large.size } == 2 }
+        reload("a change elsewhere") { host.setHiddenMedia(setOf("synthetic/1")) }
+        assertTrue(open())
+        compose.onNode(hasTestTag("atlas-all-faces-tile-1")).assertIsSelected()
+        assertEquals("the large pictures are kept", 2, synchronized(large) { large.size })
+
+        val review = checkNotNull(host.reviewState(epoch))
+        reload("the group gets a name") {
+            assertTrue(host.review(PeopleClusterReviewCommand(review, PeopleReviewAction.NameCluster(
+                review.clusters.unknownClusters.single().id, PersonKey("synthetic-ada"), "Ada"))))
+        }
+        wait("its page closes") { !open() }
+        waitForPerson()
     }
 
     /** "Add to Bea" compares the page with the live one before it even knows whom to add to. */

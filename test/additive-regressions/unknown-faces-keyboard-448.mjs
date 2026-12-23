@@ -37,7 +37,7 @@ test('Unknown faces list uses atlasImePadding, keeps 16 dp under Create, compact
   assert.match(screen, /nameFormView\.bringIntoView\(Rect\(/);
   // #1890 (Lukas 2026-12-11): with the keyboard form needing the room, the faces header
   // is an ordinary list item, pinned (stickyHeader) only otherwise.
-  assert.match(screen, /if \(compactHeader\) \{[\s\S]*?item \{ UnknownGroupHeader\(group, clusterFacePreview, compact = false\) \}[\s\S]*?\} else \{\s*stickyHeader \{/);
+  assert.match(screen, /if \(compactHeader\) \{[\s\S]*?item \{ UnknownGroupHeader\(group, clusterFacePreview, compact = false\) \{[^}]*\} \}[\s\S]*?\} else \{\s*stickyHeader \{/);
   assert.match(screen, /stickyHeaderPx = \{ if \(compactHeader\) 0 else stickyHeaderPx\.intValue \}/);
   assert.match(screen, /derivedStateOf \{[\s\S]*?reviewImeInsets\.getBottom\(reviewDensity\) > 0/);
   // The request keeps the field below the sticky header, which it measures.

@@ -849,27 +849,34 @@ internal fun NativePersonAlbumRoute(
     }
     }
     val coverPerson = request.person
+    // Why the last cover was not saved. The page covers the message line, so it says it itself.
+    var coverProblem by remember(coverPageOf) { mutableStateOf<String?>(null) }
     if (coverPageOf == coverPageHere && coverPerson != null && facts != null && epoch != null) {
+        fun refused(code: String) {
+            val why = personRefusalText(code)
+            if (pageActive.get() && coverPageOf == coverPageHere) coverProblem = why else editFeedback?.show(why)
+        }
+        fun settled(refusal: PeopleReviewOutcome.Refused?) {
+            if (refusal != null) refused(refusal.code) else if (pageActive.get()) coverPageOf = null
+        }
+        fun cover(face: NativeFaceObservationId?) =
+            host.choosePersonCoverOrRefuse(galleryGrant, coverPerson, face?.localHex)
         PersonFaceCoverChooser(
             faces = facts.faces,
             selectedUid = chosenCover,
             portrait = { portrait(it) },
             onChoose = { face ->
-                userEdits.submit("Person cover", {
-                    host.choosePersonCover(galleryGrant, coverPerson, face.localHex)
-                }, completed = { saved ->
-                    if (saved) { if (pageActive.get()) coverPageOf = null }
-                    else editFeedback?.show("Person cover wasn't saved: stale or rejected cover choice")
-                })
+                coverProblem = null
+                userEdits.submit("Person cover", { cover(face) }, completed = ::settled,
+                    failed = { refused("COMMIT_EXCEPTION") })
             },
             onAutomatic = if (chosenCover != null) ({
-                userEdits.submit("Automatic person cover", {
-                    host.choosePersonCover(galleryGrant, coverPerson, null)
-                }, completed = { cleared ->
-                    if (cleared) { if (pageActive.get()) coverPageOf = null }
-                    else editFeedback?.show("Automatic person cover wasn't saved: stale or rejected cover choice")
-                })
+                coverProblem = null
+                userEdits.submit("Automatic person cover", { cover(null) }, completed = ::settled,
+                    failed = { refused("COMMIT_EXCEPTION") })
             }) else null,
+            opening = coverPageHere,
+            problem = coverProblem,
             onDismiss = { coverPageOf = null },
             personName = request.name
         )

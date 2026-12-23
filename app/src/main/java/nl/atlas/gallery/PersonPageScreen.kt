@@ -626,7 +626,8 @@ internal fun PersonNameDialog(
 ) {
     var text by remember { mutableStateOf(initial) }
     val original = remember { originalName }
-    val field = rememberNameFieldText(text, selected = initial == original)
+    // Both pages that ask for a name close this dialog when the phone turns.
+    val field = rememberNameFieldText(text, selected = initial == original, saved = false)
     // One dialog, one write: Done and Save may both arrive before this dialog is gone. The
     // question's own dialog stays open while it saves and has [busy] and Retry for that.
     var sent by remember { mutableStateOf(false) }

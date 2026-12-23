@@ -800,6 +800,8 @@ fun AtlasGalleryHeader(
     headline: AtlasHeadline = AtlasHeadline.Slim,
     /** EDITORIAL.md §1: the year or count set on the headline's baseline, e.g. "2026". */
     secondary: String? = null,
+    /** False on a page that must not move under a finger while the keyboard opens ([AtlasHeaderAboveList]). */
+    foldsForKeyboard: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     val overflow = buildList {
@@ -815,7 +817,7 @@ fun AtlasGalleryHeader(
     // title stays in the slim bar there, as it does while the page is scrolled.
     // EDITORIAL-0B (#2044): the same while the keyboard is up, so a form or a
     // search under the header keeps the room it had under the slim bar.
-    val imeUp = atlasImeUp()
+    val imeUp = foldsForKeyboard && atlasImeUp()
     val collapsed = scrolled || imeUp || atlasShortWindow(LocalConfiguration.current.screenHeightDp)
     val slim = headline == AtlasHeadline.Slim
     val hasTitle = title.isNotBlank()

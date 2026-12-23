@@ -36,12 +36,17 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -51,11 +56,13 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
@@ -99,7 +106,9 @@ import nl.atlas.gallery.featurepeopleui.PersonPageTarget
 import nl.atlas.gallery.featurepeopleui.SamePersonQueueItem
 import nl.atlas.gallery.featurepeopleui.UnknownFacesReviewScreen
 import nl.atlas.gallery.featurepeopleui.reviewPeopleCluster
+import nl.atlas.gallery.testkit.OpenWindows
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -405,28 +414,33 @@ class PeopleReviewJvmScreenshotTest {
     /** The page as the app shows it: 56 dp host previews with 12 dp corners, list above the tab pill. */
     @Composable
     private fun NewFaces(state: PeopleClusterReviewState?, queue: NativeFaceReviewQueue? = null,
-                         ready: Boolean = true) {
+                         ready: Boolean = true, grant: String = this.grant, refreshing: Boolean = false) {
         Box(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = 84.dp)) {
-                UnknownFacesReviewScreen(
-                    queue = queue, currentPermissionEpoch = grant, currentSourceGeneration = index,
-                    liveReviewStateAtAction = { null }, reviewBackendReady = ready,
-                    onDecide = {}, onClose = {}, modifier = Modifier.weight(1f), onNextPage = {},
-                    clusterReview = state, liveClusterReviewAtAction = { state },
-                    onClusterReviewCommand = {},
-                    clusterFacePreview = {
-                        Portrait(it, Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)))
-                    },
-                    sourcePreview = {
-                        Portrait(face(it.key.nativeFaceUid.takeLast(2).toInt(16) % 6, 3),
-                            Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)))
-                    })
-            }
+            Review(state, Modifier.statusBarsPadding().padding(bottom = 84.dp), queue, ready, grant, refreshing)
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                 AtlasGalleryNavigation(AtlasDestination.PEOPLE, onSelect = {})
             }
         }
     }
+
+    @Composable
+    private fun Review(state: PeopleClusterReviewState?, modifier: Modifier,
+                       queue: NativeFaceReviewQueue? = null, ready: Boolean = true, grant: String = this.grant,
+                       refreshing: Boolean = false) =
+        UnknownFacesReviewScreen(
+            queue = queue, currentPermissionEpoch = grant, currentSourceGeneration = index,
+            liveReviewStateAtAction = { null }, reviewBackendReady = ready,
+            onDecide = {}, onClose = {}, modifier = modifier, onNextPage = {},
+            clusterReview = state, liveClusterReviewAtAction = { state },
+            onClusterReviewCommand = {}, refreshing = refreshing,
+            clusterFacePreview = {
+                Portrait(it, Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).testTag("crop"))
+            },
+            clusterFaceLarge = { Portrait(it, Modifier.fillMaxSize().testTag("large-crop")) },
+            sourcePreview = {
+                Portrait(face(it.key.nativeFaceUid.takeLast(2).toInt(16) % 6, 3),
+                    Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)))
+            })
 
     private fun scrollTo(tag: String) =
         compose.onNodeWithTag("atlas-unknown-face-review-screen").performScrollToNode(hasTestTag(tag))
@@ -437,6 +451,256 @@ class PeopleReviewJvmScreenshotTest {
     /** Sets the text without focus: a focused field's caret never lets the test clock idle. */
     private fun typeName(name: String) = compose.onNodeWithTag("atlas-group-name")
         .performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(name)) }
+
+    // The keyboard (#2044, #1898). Its inset comes in steps, as Android animates it.
+
+    private lateinit var view: View
+
+    private fun insets(px: Int) {
+        ViewCompat.dispatchApplyWindowInsets(view, WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, STATUS_BAR, 0, 0))
+            .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, px))
+            .setVisible(WindowInsetsCompat.Type.ime(), px > 0).build())
+    }
+
+    private fun keyboard(px: Int) {
+        compose.runOnUiThread { insets(px) }
+        compose.waitForIdle()
+    }
+
+    private fun top(tag: String) =
+        compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
+
+    private fun scrollBy(px: Float) {
+        compose.onNodeWithTag("atlas-unknown-face-review-screen")
+            .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, px) }
+        compose.waitForIdle()
+    }
+
+    /** New faces with "Find a person" open on one match, as the emulator's touch test has it. */
+    private fun showDestination() {
+        show { view = LocalView.current; NewFaces(review(NOOR to 1, people = listOf(MILA to "Mila Verbeek"))) }
+        keyboard(0)
+        compose.onNodeWithTag("atlas-group-1-destination-toggle-search")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithTag("atlas-group-1-destination-search")
+            .performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString("Mila")) }
+        compose.waitForIdle()
+    }
+
+    /** A finger on its way to a person lands on that person, whatever the keyboard does meanwhile. */
+    @Config(qualifiers = S24_PLUS)
+    @Test fun aRowStaysPutWhileTheKeyboardOpensAndCloses() {
+        showDestination()
+        val steps = listOf(5, 60, 240, 610, KEYBOARD, 610, 240, 60, 5, 0)
+        for (scrolled in listOf(0f, 40f, 300f)) {
+            scrollBy(scrolled)
+            val rows = listOf(OPTION, "atlas-group-1-destination-search", "atlas-group-name").associateWith(::top)
+            for (px in steps) {
+                keyboard(px)
+                for ((tag, y) in rows) assertEquals("$tag, keyboard $px px, scrolled $scrolled", y, top(tag), 0.5f)
+            }
+            scrollBy(-scrolled)
+        }
+    }
+
+    /** The headline folds with the scroll, and a row moves by exactly what the finger moved. */
+    @Config(qualifiers = S24_PLUS)
+    @Test fun theHeadlineFoldsWithoutMovingARow() {
+        showDestination()
+        val start = top(OPTION)
+        val open = compose.onNodeWithTag("atlas-header-title").getUnclippedBoundsInRoot()
+        for (step in 1..8) {
+            scrollBy(30f)
+            assertEquals("scrolled ${step * 30}", start - step * 30, top(OPTION), 1f)
+        }
+        val folded = compose.onNodeWithTag("atlas-header-title").getUnclippedBoundsInRoot()
+        assertTrue("the headline is in the bar: $open, $folded", folded.top < open.top)
+        for (step in 7 downTo 0) {
+            scrollBy(-30f)
+            assertEquals("scrolled back to ${step * 30}", start - step * 30, top(OPTION), 1f)
+        }
+        assertEquals(open, compose.onNodeWithTag("atlas-header-title").getUnclippedBoundsInRoot())
+    }
+
+    /**
+     * The name field has the cursor and the keyboard is up: the question, the field, the names it
+     * may be and the button stand between the faces (or the bar) and the keyboard.
+     */
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun assertNameFormClear(name: String, state: PeopleClusterReviewState, typed: String?, vararg rows: String) {
+        for (dark in listOf(false, true)) OpenWindows {
+            AtlasGalleryTheme(dark = dark) {
+                view = LocalView.current
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    Review(state, Modifier.statusBarsPadding())
+                }
+            }
+        }.use { page ->
+            insets(0)
+            page.click("atlas-group-name")
+            for (px in listOf(5, 300, 700, KEYBOARD)) { insets(px); page.settle(100) }
+            page.settle(2_000)
+            if (typed != null) { page.type("atlas-group-name", typed); page.settle(2_000) }
+            view.captureRoboImage(File(JVM_SCREENSHOT_DIR, "$name-${if (dark) "dark" else "light"}.png").path,
+                roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
+
+            fun SemanticsNode.top() = positionInRoot.y
+            fun SemanticsNode.bottom() = positionInRoot.y + size.height
+            fun said(words: String) = page.nodes().first { node ->
+                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == words } == true
+            }
+            val keyboardTop = view.height - KEYBOARD
+            val list = page.node("atlas-unknown-face-review-screen")
+            assertEquals("the list ends at the keyboard", keyboardTop.toFloat(), list.bottom(), 2f)
+            // Pinned faces stand over the form; unpinned ones scroll with it.
+            val header = page.nodes().filter {
+                it.config.getOrNull(SemanticsProperties.TestTag) == "atlas-unknown-group-header" &&
+                    it.top() < page.node("atlas-group-name").top()
+            }.maxByOrNull { it.top() }
+            if (header != null) assertTrue("$name: an empty band over the faces",
+                header.top() - list.top() <= 4 * 450 / 160f + 1f)
+            val faces = header?.bottom() ?: list.top()
+            val edge = maxOf(faces, list.top())
+            assertTrue("$name: the field is clear", page.node("atlas-group-name").top() >= edge)
+            assertTrue("$name: the question is clear", said("Who is this?").top() >= edge - 1f)
+            for (row in rows) said(row).let {
+                assertTrue("$name: $row is ${it.top()}..${it.bottom()}, keyboard $keyboardTop",
+                    it.top() >= edge && it.bottom() <= keyboardTop)
+            }
+        }
+    }
+
+    @Config(qualifiers = S24_PLUS)
+    @Test fun theNameFormStandsBetweenTheFacesAndTheKeyboard() {
+        assertNameFormClear("v05-new-keyboard", review(NOOR to 12), null, "Create person")
+        assertNameFormClear("v05-new-keyboard-typed", review(NOOR to 12), "Sam", "Create person")
+        assertNameFormClear("v05-new-keyboard-suggestion", suggested, null,
+            "Create person", "Looks like someone you know?", "Add", "Not Mila Verbeek")
+        assertNameFormClear("v05-new-keyboard-duplicate", suggested, "ada", "Add", "Create another ada")
+    }
+
+    @Config(qualifiers = S24_PLUS, fontScale = 1.3f)
+    @Test fun theNameFormStandsThereAtLargerTextToo() {
+        assertNameFormClear("v05-new-keyboard-130", review(NOOR to 12), "Sam", "Create person")
+    }
+
+    // See all faces (#1898).
+
+    private fun facesOpen() =
+        compose.onAllNodesWithTag("atlas-all-faces-page").fetchSemanticsNodes().isNotEmpty()
+
+    /** The highest one on screen: pinned faces come last in the tree. */
+    private fun highest(what: SemanticsMatcher) = compose.onAllNodes(what).let { all ->
+        all[all.fetchSemanticsNodes().withIndex().minBy { it.value.positionInRoot.y }.index]
+    }
+
+    private fun seeAll() {
+        highest(hasText("See all faces")).performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+    }
+
+    private fun sizeIn(tile: String, crop: String) = compose.onNode(hasTestTag(crop) and
+        hasAnyAncestor(hasTestTag(tile)), useUnmergedTree = true).fetchSemanticsNode().size
+
+    @Test fun theFacesPageShowsOneLargeFaceAndFullTiles() {
+        show { NewFaces(review(NOOR to 12)) }
+        seeAll()
+        val hero = compose.onNodeWithTag("atlas-all-faces-hero").fetchSemanticsNode().size
+        assertEquals("as large as a sharp crop is", 228 * 3, hero.width)
+        assertEquals("a crop is square", hero.width, hero.height)
+        val large = sizeIn("atlas-all-faces-hero", "large-crop")
+        assertTrue("the face fills it: $large in $hero", large.width >= hero.width && large.height >= hero.height)
+        compose.onNodeWithText("Face 1 of 12").assertIsDisplayed()
+        compose.onNodeWithTag("atlas-all-faces-tile-0").assertIsSelected()
+            .assertContentDescriptionEquals("Face 1 of 12")
+        compose.onNodeWithTag("atlas-all-faces-tile-7").assertIsNotSelected().performClick()
+        compose.onNodeWithTag("atlas-all-faces-tile-7").assertIsSelected()
+        compose.onNodeWithTag("atlas-all-faces-tile-0").assertIsNotSelected()
+        compose.onNodeWithText("Face 8 of 12").assertIsDisplayed()
+    }
+
+    /** The keyboard goes when the page takes the window focus, and the faces under it change rows. */
+    private fun assertFacesPageOutlivesTheKeyboard(state: PeopleClusterReviewState) {
+        show { view = LocalView.current; NewFaces(state) }
+        keyboard(900)
+        seeAll()
+        compose.onNodeWithTag("atlas-all-faces-tile-1").performSemanticsAction(SemanticsActions.OnClick)
+        for (px in listOf(500, 40, 0)) {
+            keyboard(px)
+            assertTrue("open with $px px of keyboard", facesOpen())
+        }
+        compose.onNodeWithTag("atlas-all-faces-tile-1").assertIsSelected()
+        compose.onNodeWithTag("atlas-all-faces-back").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        assertFalse(facesOpen())
+    }
+
+    @Test fun theFacesPageOutlivesTheKeyboard() = assertFacesPageOutlivesTheKeyboard(review(NOOR to 12))
+    @Test fun theFacesPageOutlivesTheKeyboardBesideAMatch() = assertFacesPageOutlivesTheKeyboard(suggested)
+    @Config(qualifiers = LANDSCAPE)
+    @Test fun theFacesPageOutlivesTheKeyboardInLandscape() = assertFacesPageOutlivesTheKeyboard(review(NOOR to 12))
+
+    /** Every scan batch and every refused tap hands the page new objects of the same groups. */
+    @Test fun aReloadKeepsThePlaceTheTypedNameAndTheFacesPage() {
+        val groups = review(NOOR to 6, BEN to 5, ADA to 4)
+        var state by mutableStateOf(groups)
+        var photos by mutableStateOf(grant)
+        var loading by mutableStateOf(false)
+        show {
+            NewFaces(state.copy(permissionEpoch = photos), ready = !loading, grant = photos, refreshing = loading)
+        }
+        fun reload(with: PeopleClusterReviewState) { compose.runOnIdle { state = with }; compose.waitForIdle() }
+        fun regroup(add: List<Int> = emptyList(), remove: List<Int> = emptyList()) = reload(state.copy(
+            clusters = FaceClusterer.update(state.clusters, remove = remove.map { face(BEN, it) }, add = add.map {
+                FaceEmbedding(face(BEN, it), "synthetic-v05", FloatArray(8).also { v -> v[1] = 1f })
+            })))
+        // The first group on screen: of its name field, the text and the place.
+        fun field() = highest(hasTestTag("atlas-group-name"))
+        fun typed() = field().fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+        fun type(name: String) {
+            field().performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(name)) }
+            compose.waitForIdle()
+        }
+        // Each group is its faces and its card, so this is the second one.
+        compose.onNodeWithTag("atlas-unknown-face-review-screen").performScrollToIndex(2)
+        scrollBy(300f)
+        compose.onAllNodesWithText("6 faces").assertCountEquals(0)
+        type("Sam")
+        val place = field().fetchSemanticsNode().positionInRoot.y
+        fun stays() {
+            assertEquals("the page stays where it was", place, field().fetchSemanticsNode().positionInRoot.y, 1f)
+            assertEquals("Sam", typed())
+        }
+        compose.runOnIdle { loading = true }
+        stays()
+        compose.runOnIdle { loading = false; state = state.copy() }
+        stays()
+
+        // The group grows by a face that sorts first, so it gets another id too.
+        seeAll()
+        compose.onNodeWithTag("atlas-all-faces-tile-3").performSemanticsAction(SemanticsActions.OnClick)
+        regroup(add = listOf(0))
+        compose.onNodeWithText("6 faces in this group").assertIsDisplayed()
+        compose.onNodeWithTag("atlas-all-faces-tile-4").assertIsSelected()
+        regroup(remove = listOf(43))
+        compose.onNodeWithText("5 faces in this group").assertIsDisplayed()
+        regroup(remove = listOf(0, 40, 41, 42, 44))
+        assertFalse("a group that is gone closes the page", facesOpen())
+
+        // Another photo grant starts with nothing of the last one.
+        compose.onNodeWithTag("atlas-unknown-face-review-screen").performScrollToIndex(0)
+        compose.onAllNodesWithText("5 faces").assertCountEquals(0)
+        assertEquals("", typed())
+        type("Kim")
+        seeAll()
+        assertEquals("Kim", typed())
+        compose.runOnIdle { photos = "another-grant" }
+        compose.waitForIdle()
+        assertFalse(facesOpen())
+        assertEquals("", typed())
+    }
 
     private val suggested by lazy {
         review(NOOR to 12, BEN to 5, people = listOf(MILA to "Mila Verbeek", ADA to "Ada"), near = 0)
@@ -635,6 +899,10 @@ class PeopleReviewJvmScreenshotTest {
     private companion object {
         const val LANDSCAPE = "w780dp-h360dp-land-480dpi"
         const val UNFOLDED = "w690dp-h840dp-480dpi"
+        const val S24_PLUS = "w384dp-h832dp-450dpi"
+        const val STATUS_BAR = 125
+        const val KEYBOARD = 918
+        const val OPTION = "atlas-group-1-destination-option-1"
         const val MILA = 0
         const val NOOR = 1
         const val BEN = 2

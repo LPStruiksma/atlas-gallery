@@ -1,12 +1,17 @@
 package nl.atlas.gallery
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
+import nl.atlas.gallery.featurealbums.AlbumPickerScreen
 import nl.atlas.gallery.featurealbums.CreateAlbumDialog
 import nl.atlas.gallery.featurecollections.AlbumNameCheck
 import nl.atlas.gallery.featurecollections.NameSheet
@@ -134,6 +139,25 @@ class NameFieldJvmTest {
         }
     }
 
+    /** A rotation closes this dialog; the next one opens like the first. */
+    @Test fun theDialogOpenedAgainAfterARotationHasTheWholeNameSelected() {
+        val page: @Composable () -> Unit = {
+            AtlasGalleryTheme(dark = false) {
+                var open by remember { mutableStateOf(false) }
+                TextButton({ open = true }, Modifier.testTag("open")) { Text("Edit name") }
+                if (open) PersonName("Wilhelmina")
+            }
+        }
+        OpenWindows(page).use {
+            it.click("open")
+            it.select(PERSON, TextRange(3))
+            it.recreate(page)
+            assertNull(it.find(PERSON))
+            it.click("open")
+            assertEquals(TextRange(0, 10), it.selection(PERSON))
+        }
+    }
+
     @Test fun aCaretTheUserPlacedStays() = open({ PersonName("Existing") }) {
         select(PERSON, TextRange(3))
         type(PERSON, "-")
@@ -177,6 +201,28 @@ class NameFieldJvmTest {
             type(GROUP, "Cleo ")
             done(GROUP)
             assertEquals(listOf("Cleo"), sent.map { (it as PeopleReviewAction.NameCluster).name })
+        }
+    }
+
+    /** Back from "See all faces" only closes it; "Who is this?" also puts the cursor in the name. */
+    @Test fun whoIsThisOnTheFacesPageGoesToTheNameField() {
+        val review = oneNamedOneNot()
+        open({
+            UnknownFacesReviewScreen(queue = null, currentPermissionEpoch = "synthetic-grant",
+                currentSourceGeneration = "synthetic-index", liveReviewStateAtAction = { null },
+                reviewBackendReady = true, onDecide = {}, onClose = {}, clusterReview = review,
+                liveClusterReviewAtAction = { review }, onClusterReviewCommand = {})
+        }) {
+            clickText("See all faces")
+            click("atlas-all-faces-back")
+            assertNull(find("atlas-all-faces-page"))
+            assertFalse(focused(GROUP))
+            clickText("See all faces")
+            click("atlas-all-faces-name")
+            assertNull(find("atlas-all-faces-page"))
+            assertTrue(focused(GROUP))
+            type(GROUP, "Cleo")
+            assertEquals("Cleo", text(GROUP))
         }
     }
 
@@ -240,6 +286,19 @@ class NameFieldJvmTest {
         replaces(ALBUM, "Ada · Beach · Photos")
     }
 
+    /** What the picker starts is a copy or a move: Done and Create together start one. */
+    @Test fun doneAndCreateTogetherMakeOneFolder() = open({
+        AlbumPickerScreen(title = "Move to", albums = emptyList(), onPick = {},
+            onCreate = { saved += it }, nameProblem = { null }, onClose = {})
+    }) {
+        click("atlas-album-picker-create")
+        val field = "atlas-create-album-name"
+        type(field, "Trips")
+        done(field, settled = false)
+        click("atlas-create-album-confirm")
+        assertEquals(listOf("Trips"), saved)
+    }
+
     @Test fun doneCreatesANewFolderFromThePicker() = open({
         CreateAlbumDialog({ if (it == "Taken") "There is a folder with this name" else null }, { closed++ }) { saved += it }
     }) {
@@ -276,6 +335,14 @@ class NameFieldJvmTest {
         assertFalse(enabled("atlas-file-rename-save"))
         select(FILE, TextRange(0, 7))
         type(FILE, "IMG_0001")
+        done(FILE)
+        assertEquals(1, closed)
+        assertEquals(emptyList<String>(), saved)
+    }
+
+    /** A space before the extension is part of the name; Done without a change leaves it alone. */
+    @Test fun anUnchangedFileNameWithASpaceAtItsEndIsNotRenamed() = open({ FileName("photo .jpg") }) {
+        assertFalse(enabled("atlas-file-rename-save"))
         done(FILE)
         assertEquals(1, closed)
         assertEquals(emptyList<String>(), saved)
