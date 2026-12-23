@@ -266,7 +266,12 @@ internal fun NativePersonAlbumRoute(
     // #1649: Undo of a first name removes the named person this page shows;
     // the page then returns to the unnamed group instead of closing.
     var undoingName by remember(request.opening) { mutableStateOf(false) }
-    val gone = !host.discoveryOptedIn() || (state != null && facts == null && !undoingName)
+    // #2247: naming, merging or a Same person answer ends the target this page shows a moment
+    // before the page follows its new one. Until the edit has reported back, a missing
+    // target is this page's own change, not a person who left.
+    var ownEdits by remember(request.opening) { mutableIntStateOf(0) }
+    val gone = !host.discoveryOptedIn() ||
+        (state != null && facts == null && !undoingName && ownEdits == 0)
     LaunchedEffect(gone, galleryGrant, request) {
         if (!gone) return@LaunchedEffect
         // A People catalogue that is still following the library says nothing about the
@@ -420,12 +425,15 @@ internal fun NativePersonAlbumRoute(
         val change = describe(action)
         // The write is process-owned (it finishes after Back); route callbacks (retarget,
         // reopen) only run while the page opening that started the edit is still active.
+        ownEdits++
         userEdits.submit("People review", {
             host.reviewWithResult(PeopleClusterReviewCommand(live, action))
         }, completed = { outcome ->
+            // In one turn: the page moves to its new target and may close again.
             if (outcome is PeopleReviewOutcome.Accepted && pageActive.get()) after(action)
+            ownEdits--
             show(personPageFeedback(outcome, change, returnTo))
-        })
+        }, failed = { ownEdits-- })
     }
     fun mergeInto(into: NativePersonAlbum) {
         dialog = null
