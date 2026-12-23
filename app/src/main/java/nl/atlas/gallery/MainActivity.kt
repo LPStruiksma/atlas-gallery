@@ -8367,11 +8367,12 @@ private fun GridTilePreview(
     if (probe != null) {
         SideEffect { probe.record(mediaUri, isMicroLayer = true, hasImage = micro != null) }
     }
+    val drawSignal = nl.atlas.gallery.featuregrid.LocalPhotoDrawSignal.current
     Box(modifier) {
         val shown = fallback ?: micro
         if (shown != null) {
             // Once per tile instance when its picture first exists (not per recomposition).
-            LaunchedEffect(shown) { nl.atlas.gallery.featuregrid.PhotoDrawSignal.drawn() }
+            LaunchedEffect(shown) { drawSignal?.drawn() }
             val image = remember(shown) { shown.asImageBitmap() }
             Image(image, contentDescription = null, contentScale = scale,
                 modifier = Modifier.matchParentSize())
@@ -8382,7 +8383,7 @@ private fun GridTilePreview(
                 onState = { state ->
                     probe?.record(mediaUri, isMicroLayer = false, hasImage = state.painter != null)
                     if (state is AsyncImagePainter.State.Success) {
-                        nl.atlas.gallery.featuregrid.PhotoDrawSignal.drawn()
+                        drawSignal?.drawn()
                         val image = state.result.image
                         if (image.width > 0 && image.height > 0) currentOnImageSize?.invoke(image.width, image.height)
                     }
