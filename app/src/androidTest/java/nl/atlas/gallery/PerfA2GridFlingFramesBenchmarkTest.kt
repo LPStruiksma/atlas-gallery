@@ -28,11 +28,13 @@ import coil3.SingletonImageLoader
 import nl.atlas.gallery.featuremedia.MicroThumbnails
 import nl.atlas.gallery.featureperf.BlockingGc
 import nl.atlas.gallery.featureperf.GridFramePath
+import nl.atlas.gallery.testkit.describeDevice
 import nl.atlas.gallery.testkit.withAnimatorScale
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -138,7 +140,7 @@ class PerfA2GridFlingFramesBenchmarkTest {
         val tick = CountDownLatch(1)
         while (true) {
             onMain(read)?.let { return it }
-            check(SystemClock.uptimeMillis() < until) { "No $what within $timeoutMs ms" }
+            check(SystemClock.uptimeMillis() < until) { "No $what within $timeoutMs ms; ${describeDevice()}" }
             tick.await(100, TimeUnit.MILLISECONDS)
         }
     }
@@ -160,7 +162,14 @@ class PerfA2GridFlingFramesBenchmarkTest {
         it.name.startsWith("IMG_HEADER_FIXTURE_") && it.relativePath == "Pictures/" + FIXTURE_FOLDER + "/"
     }
 
-    private data class GridState(val scroll: Float, val end: Float, val tiles: Int, val bounds: Rect)
+    /**
+     * [scroll] is what a lazy grid tells accessibility, not a distance: first slot * 500 + the
+     * pixels scrolled into it. Its maximum is no end of the list either, only [scroll] + 100
+     * while the grid can go further (Compose `estimatedLazyMaxScrollOffset`).
+     */
+    private data class GridState(val scroll: Float, val tiles: Int, val bounds: Rect) {
+        val place get() = "slot ${scroll.toInt() / 500} + ${scroll.toInt() % 500} px"
+    }
 
     /** The grid stays rendered and displays IDs from a granted publication. Main thread. */
     private fun readGrid(activity: MainActivity, vm: GalleryViewModel, columns: Int): GridState {
@@ -176,7 +185,7 @@ class PerfA2GridFlingFramesBenchmarkTest {
         val ids = publication.items.mapTo(HashSet<Long>()) { it.id }
         assertTrue("Visible tile does not match granted publication",
             visible.all { it.removePrefix(TILE_TAG).toLongOrNull() in ids })
-        return GridState(range.value(), range.maxValue(), visible.size, grid.boundsInWindow)
+        return GridState(range.value(), visible.size, grid.boundsInWindow)
     }
 
     private fun measure(activity: MainActivity, columns: Int) {
@@ -191,6 +200,9 @@ class PerfA2GridFlingFramesBenchmarkTest {
             nodes(activity).firstOrNull { tagOf(it) == GRID_TAG }?.config
                 ?.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.takeIf { it.maxValue() > 50f }
         }
+        // #1013: the throws are real touches, so another window on top (a system dialog)
+        // takes them. Name it here instead of failing later on a grid that did not move.
+        poll("focused ATLAS window", 20_000L) { true.takeIf { activity.hasWindowFocus() } }
         val hz = onMain { activity.display?.refreshRate } ?: 0f
         assertTrue("Display refresh rate unknown", hz > 0f)
         val vsyncMs = 1000.0 / hz
@@ -209,26 +221,30 @@ class PerfA2GridFlingFramesBenchmarkTest {
             val x = origin[0] + before.bounds.center.x
             val top = origin[1] + before.bounds.top + before.bounds.height * .30f
             val bottom = origin[1] + before.bounds.top + before.bounds.height * .76f
-            // Five real throws, each towards the farther end so none runs out of photos.
-            // Two more only to sample the main thread's stack, which slows it, so they
+            // Five real throws, down and up in turn, so each has the photos the one before it
+            // passed. Two more only to sample the main thread's stack, which slows it, so they
             // are not in the numbers.
+            // #2240: the direction used to come from the scroll range, which picks "down" only
+            // within 100 px of the top. An up throw ends just short of the top; at 100 px or more
+            // the next one went up as well, and those last pixels need no new tile. #1444 was the
+            // same mistake in the older fixed order (down, down, up, up): the second throw in one
+            // direction started at the end of the list and could not scroll.
             for (index in 0 until MEASURED_THROWS + 2) {
-                val down = before.scroll < before.end / 2
+                val down = index % 2 == 0
                 val sampled = index >= MEASURED_THROWS
                 val shot = capture.run(sampled) {
                     injectFling(x, if (down) bottom else top, if (down) top else bottom)
                 }
                 val after = onMain { readGrid(activity, vm, columns) }
-                assertTrue("Gesture did not scroll on throw ${index + 1}: before=${before.scroll}, after=${after.scroll}",
-                    abs(after.scroll - before.scroll) > 1f)
+                val moved = "throw ${index + 1} (${if (down) "down" else "up"}) from ${before.place} to ${after.place}"
+                if (abs(after.scroll - before.scroll) <= 1f)
+                    fail("Gesture did not scroll: $moved; ${describeDevice()}")
                 // The witness the old benchmark lacked: the grid composed while it was timed.
-                // Sampled throws are slowed by the stack sampler and may already have their
-                // tiles composed ahead, so they only log; measured throws must compose a tile.
+                // A sampled throw is in no number, so it only logs (#2240); a measured one must compose.
                 val composedTile = shot.sections.any { it.part == GridFramePath.TILE }
-                if (sampled) {
-                    if (!composedTile) Log.i("ATLAS_SCALE",
-                        "Sampled throw ${index + 1} composed no tile: scroll_delta=${rounded(after.scroll - before.scroll)}, sections=${shot.sections}")
-                } else assertTrue("Throw ${index + 1} was timed but no tile was composed in it: ${shot.sections}", composedTile)
+                val noTile = "$moved was timed but no tile was composed in it: ${shot.sections}"
+                if (!sampled) assertTrue(noTile, composedTile)
+                else if (!composedTile) Log.i("ATLAS_SCALE", "Sampled $noTile")
                 assertTrue("Too few drawn frames on throw ${index + 1}: ${shot.frames.size}", shot.frames.size >= 4)
                 if (sampled) shot.slowStacks(vsyncMs).forEach { (k, n) -> stacks.merge(k, n, Int::plus) }
                 else {
@@ -258,6 +274,7 @@ class PerfA2GridFlingFramesBenchmarkTest {
             .put("cpus", Runtime.getRuntime().availableProcessors())
             .put("screen", "${display.widthPixels}x${display.heightPixels}@${display.densityDpi}")
             .put("refresh_hz", rounded(hz))
+            .put("scroll_unit", "first slot * 500 + px into it, not a distance")
             .put("caveat", "software rendering: gpu, swap and total are not a phone's; judge main-thread work. " +
                 "First throw memory cleared; disk cache and background work uncontrolled"))
         rows.forEach { report("throw", it) }
