@@ -1,5 +1,7 @@
 package nl.atlas.gallery.testkit
 
+import android.content.res.Resources
+import android.os.SystemClock
 import android.util.Log
 import org.junit.rules.TestRule
 import org.junit.runner.Description
@@ -19,15 +21,39 @@ class DisplayPrefsRule(private val dark: Boolean, private val fontScale: Float =
             val night = testShell("cmd uimode night").substringAfter(":").trim()
             val font = testShell("settings get system font_scale")
             testShell("cmd uimode night " + if (dark) "yes" else "no")
-            testShell("settings put system font_scale $fontScale")
+            setSystemFontScale(fontScale)
             Log.i(TEST_KIT_LOG_TAG, "night ${if (dark) "yes" else "no"}, font scale $fontScale (was $night, $font)")
             try {
                 base.evaluate()
             } finally {
                 if (night in setOf("yes", "no", "auto")) testShell("cmd uimode night $night")
-                if (font.toFloatOrNull() == null) testShell("settings delete system font_scale")
-                else testShell("settings put system font_scale $font")
+                setSystemFontScale(font.toFloatOrNull())
             }
         }
     }
 }
+
+/**
+ * Writes the system font scale (null: Android's own default) and waits until this process has it.
+ * Android applies the setting on its own time, about half a second later, and then recreates every
+ * Activity that is open. A test that had already called setContent lost its page that way ("No
+ * compose hierarchies found in the app"), and the reset after a test could hit the next one.
+ */
+internal fun setSystemFontScale(scale: Float?) {
+    if (scale == null) testShell("settings delete system font_scale")
+    else testShell("settings put system font_scale $scale")
+    val wanted = scale ?: 1f
+    val start = SystemClock.uptimeMillis()
+    fun now() = Resources.getSystem().configuration.fontScale
+    while (now() != wanted) {
+        val waited = SystemClock.uptimeMillis() - start
+        if (waited > FONT_SCALE_WAIT_MS) {
+            Log.w(TEST_KIT_LOG_TAG, "font scale $wanted not applied after $waited ms, still ${now()}; the test goes on")
+            return
+        }
+        SystemClock.sleep(20L)
+    }
+    Log.i(TEST_KIT_LOG_TAG, "font scale $wanted applied after ${SystemClock.uptimeMillis() - start} ms")
+}
+
+private const val FONT_SCALE_WAIT_MS = 5_000L
