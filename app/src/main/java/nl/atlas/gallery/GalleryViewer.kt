@@ -1158,7 +1158,8 @@ private fun GalleryViewerSnapshot(
                                 cancelViewerDrag()
                                 break
                             }
-                            if (change.changedToUpIgnoreConsumed()) {
+                            // A touch the system takes away puts everything back; only a lift decides.
+                            if (event.liftsFinger()) {
                                 released = true
                                 break
                             }

@@ -298,6 +298,40 @@ internal class ViewerVideoControlsJvmTest : ViewerVideoStage() {
         assertEquals(1, closed)
     }
 
+    /** Pulls what is on screen half the window down and ends the touch with [end]. */
+    private fun pullDown(end: TouchInjectionScope.() -> Unit) {
+        touch {
+            down(at(.5f, .3f))
+            for (i in 1..10) { advanceEventTime(16); moveTo(at(.5f, .3f + .05f * i)) }
+            end()
+        }
+        after(700)
+    }
+
+    private fun assertAPullDownTheSystemTakesAwayStays(here: String) {
+        val place = bounds("atlas-viewer-drag-photo")
+        pullDown { cancel() }
+        assertEquals("the system took the touch away", 0, closed)
+        assertEquals(here, counter())
+        assertEquals("back in its place", place, bounds("atlas-viewer-drag-photo"))
+    }
+
+    @Test fun aSwipeDownTheSystemTakesAwayDoesNotCloseAVideo() {
+        show()
+        assertAPullDownTheSystemTakesAwayStays("3 of 8")
+    }
+
+    @Test fun aSwipeDownTheSystemTakesAwayDoesNotCloseAPhoto() {
+        show(start = 1)
+        assertAPullDownTheSystemTakesAwayStays("2 of 8")
+    }
+
+    @Test fun aSwipeDownWithALiftedFingerStillCloses() {
+        show()
+        pullDown { up() }
+        assertEquals(1, closed)
+    }
+
     @Test fun twoQuickTapsBeforeTheVideoHasSettledAreOneTapAndNothingMore() {
         show(playing = false)
         nextItem()
