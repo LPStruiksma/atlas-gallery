@@ -30,6 +30,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.testkit.KeyboardAfter
 import nl.atlas.gallery.testkit.KeyboardRule
+import nl.atlas.gallery.testkit.awaitCatalogueAtRest
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
@@ -401,14 +402,7 @@ class MainActivityRotationJourneyTest {
         // The fixture inserts publish one by one (9 publications in ~2 s on the hosted
         // emulator). A viewer opened on a publication that is then replaced closes at
         // the access boundary, so tap only once the catalogue has stopped republishing.
-        val vm = androidx.lifecycle.ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
-        var epoch = vm.publishedInventory.value.epoch
-        var stableSince = android.os.SystemClock.uptimeMillis()
-        compose.awaitThat("the Photos catalogue stops republishing", timeoutMs = 60_000L) {
-            val now = vm.publishedInventory.value.epoch
-            if (now != epoch) { epoch = now; stableSince = android.os.SystemClock.uptimeMillis() }
-            !vm.busy.value && android.os.SystemClock.uptimeMillis() - stableSince >= 1_500L
-        }
+        compose.awaitCatalogueAtRest()
     }
 
     private fun awaitViewerPhoto() {
