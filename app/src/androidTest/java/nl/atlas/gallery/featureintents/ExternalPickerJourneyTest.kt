@@ -26,6 +26,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -155,6 +156,7 @@ class ExternalPickerJourneyTest(private val dark: Boolean) {
             assertEquals(1, data.clipData!!.itemCount)
             assertSameItem(media.first, data.clipData!!.getItemAt(0).uri)
             assertTrue(data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+            compose.awaitGone(scenario)
         }
     }
 
@@ -217,6 +219,7 @@ class ExternalPickerJourneyTest(private val dark: Boolean) {
                 assertEquals(Activity.RESULT_OK, scenario.result.resultCode)
                 assertSameItem(visible, scenario.result.resultData!!.data)
                 assertEquals(1, scenario.result.resultData!!.clipData!!.itemCount)
+                compose.awaitGone(scenario)
             }
         } finally {
             HiddenAlbums.write(store, before)
@@ -339,6 +342,14 @@ internal fun androidx.compose.ui.test.junit4.ComposeTestRule.awaitPicker(title: 
     // steady size fail with "Failed to inject touch input" (#897, rule 6).
     awaitWindowSettled()
 }
+
+/**
+ * The picker finishes itself when it returns its result. Call this before [ActivityScenario.close]:
+ * closing one that is still going away makes androidx.test start its own empty screen a second time
+ * and wait 45 seconds, without a failure, for a resume that never comes.
+ */
+internal fun androidx.compose.ui.test.junit4.ComposeTestRule.awaitGone(scenario: ActivityScenario<MainActivity>) =
+    awaitThat("the picker's Activity to be destroyed") { scenario.state == Lifecycle.State.DESTROYED }
 
 internal fun androidx.compose.ui.test.junit4.ComposeTestRule.tapTile(uri: Uri) {
     val tag = "atlas-timeline-media-${ContentUris.parseId(uri)}"
