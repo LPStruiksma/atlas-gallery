@@ -28,6 +28,7 @@ import nl.atlas.gallery.testkit.FakePicture
 import nl.atlas.gallery.testkit.FakeVideo
 import nl.atlas.gallery.testkit.FakeVideos
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -126,8 +127,11 @@ class ResultsUnderPhotoJvmTest {
         assertEquals("Back from a photo", place, hits())
 
         openHit(place[4])
+        val session = checkNotNull(model.rotation.results).similar
+        val before = session.resultsGrid
         rotate()
         waitFor("the photo after the rotation") { exists(hasTestTag("atlas-viewer")) }
+        assertNotSame("the old Activity's layout goes with it", before, session.resultsGrid)
         back()
         waitFor("the results again") { hits().isNotEmpty() }
         assertEquals("Back after a rotation", place, hits())
