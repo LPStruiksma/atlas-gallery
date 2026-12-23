@@ -86,6 +86,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import java.io.EOFException
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -143,7 +144,9 @@ internal class ViewerMotionSource {
         val (of, range) = next ?: return null
         next = null
         if (of != uri) return null
+        // A file on the phone does not get better by asking again: Media3's own retries kept a cut clip silent for 3 s.
         return ProgressiveMediaSource.Factory(MotionClipDataSource.Factory(context, Uri.parse(uri), range))
+            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(0))
             .createMediaSource(MediaItem.Builder().setUri(uri).setTag(range).build())
     }
 }
