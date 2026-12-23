@@ -1,0 +1,8 @@
+# HIDE-1b (#891): People home before, during and after hiding the cover photo of a synthetic person.
+# PeoplePrototypeJourneyTest hiddenCoverLight and hiddenCoverDark, S24+ size.
+people-891-before-dark
+people-891-before-light
+people-891-hidden-dark
+people-891-hidden-light
+people-891-restored-dark
+people-891-restored-light
