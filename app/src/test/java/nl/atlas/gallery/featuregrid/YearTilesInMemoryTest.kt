@@ -110,11 +110,13 @@ class YearTilesInMemoryTest {
         }
         fun small() = photos.indices.filter { MicroThumbnails.tiny.get(microThumbnailMemoryKey(photos[it], epoch)!!) != null }
         val screen = cellsPerScreen(28, side(28), 1_000)
-        compose.waitUntil(30_000L) { compose.mainClock.advanceTimeByFrame(); small().size >= 2 * screen }
-        compose.waitForIdle()
-        val year = small()
-        // The page's own photos and the squares beside it have larger copies.
-        assertEquals("photos without a picture", emptyList<Int>(), (year.first()..year.last()).filter { cached(it) == null })
+        // The page's own photos and the squares beside it have larger copies, so [cached] counts too.
+        // The last few are still being read when the others are there.
+        fun missing(year: List<Int>) = (year.first()..year.last()).filter { cached(it) == null }
+        compose.waitUntil(30_000L) {
+            compose.mainClock.advanceTimeByFrame()
+            small().let { it.size >= 2 * screen && missing(it).isEmpty() }
+        }
     }
 
     @Test fun aYearCellTakesTheSmallCopyAndALargerCellReplacesIt() = runBlocking {

@@ -3513,7 +3513,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // and never under a pinch; within the same access, order and hidden photos.
     val pictures = remember { PicturesKeeper() }.show(visible, publishedGallery.catalogueEpoch, publishedGallery.epoch,
         keepFor = if (albumRoute == null && !scopedActive && tab == 0) keepPicturesFor(
-            publishedGallery, grants, sort, randomSeed, hiddenAlbums, hiddenKeys) else null, pending = browsingPending)
+            publishedGallery, grants, sort, randomSeed, hiddenAlbums, hiddenKeys) else null, pending = browsingPending) { batchSelection }
     // VIEW-R1: stable route/scope identity, intentionally without publication epoch
     // or list identity. A fresh catalogue within this same scope stays eligible.
     val viewerReturnScope =

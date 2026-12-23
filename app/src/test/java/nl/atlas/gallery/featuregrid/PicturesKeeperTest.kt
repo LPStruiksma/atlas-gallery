@@ -41,6 +41,7 @@ class PicturesKeeperTest {
     private var library by mutableStateOf(old)
     private var busy by mutableStateOf(false)
     private var place = 0
+    private var selection by mutableStateOf<GalleryBatchSelection?>(null)
     private var laidOut = CompletableDeferred<Unit>()
     private val prepared = ArrayList<Long>()
     private lateinit var shown: PicturesShown
@@ -49,7 +50,7 @@ class PicturesKeeperTest {
     private fun open() {
         compose.setContent {
             val now = library
-            shown = keeper.show(now.items, now.epoch, now.epoch, now.access, now.pending)
+            shown = keeper.show(now.items, now.epoch, now.epoch, now.access, now.pending) { selection }
             CompositionLocalProvider(LocalPicturesKeeper provides keeper) {
                 KeepPictures(busy = { busy }, place = { place }) { next -> prepared += next.publicationEpoch; laidOut.await() }
             }
@@ -125,6 +126,20 @@ class PicturesKeeperTest {
         assertSame("laid out for where the page no longer is", old.items, shown.items)
         assertEquals("laid out again where the page is now", listOf(2L, 2L), prepared)
         laidOut.complete(Unit)
+        compose.waitForIdle()
+        assertSame(newer.items, shown.items)
+    }
+
+    /** Else the marks and the count are gone until it has come over. */
+    @Test fun theSelectionComesOverBeforeTheNewerPhotosAreShown() {
+        open()
+        laidOut.complete(Unit)
+        val selected = GalleryBatchSelection.start(old.items, 1L, old.items[1])!!
+        selection = selected
+        val newer = Library(photos(4), 2L)
+        publish(newer)
+        assertSame("still selected on the photos on screen", old.items, shown.items)
+        selection = selected.rebasedOnto(newer.items, 2L)
         compose.waitForIdle()
         assertSame(newer.items, shown.items)
     }

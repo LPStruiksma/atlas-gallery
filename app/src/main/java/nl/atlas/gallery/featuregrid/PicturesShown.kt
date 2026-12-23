@@ -119,11 +119,12 @@ internal class PicturesKeeper {
     /**
      * The photos to show now, given the newest ones. [keepFor]: what has to stay
      * equal to go on with the photos on screen, null to never do so. [pending]:
-     * an empty [items] only means that they are being put in order.
+     * an empty [items] only means that they are being put in order. [selection]: what is selected
+     * on the page, which has to be the newest photos' before those are shown.
      */
     @Composable
     fun show(items: List<MediaRecord>, catalogueEpoch: Long, publicationEpoch: Long,
-        keepFor: Any?, pending: Boolean): PicturesShown {
+        keepFor: Any?, pending: Boolean, selection: () -> GalleryBatchSelection? = { null }): PicturesShown {
         val newest = remember(CatalogSourceKey(items), catalogueEpoch, publicationEpoch) {
             PicturesShown(items, catalogueEpoch, publicationEpoch, this)
         }
@@ -136,13 +137,16 @@ internal class PicturesKeeper {
         LaunchedEffect(newest, keep) {
             if (!keep) return@LaunchedEffect
             if (keptSince == 0L) keptSince = SystemClock.uptimeMillis()
+            // Shown before MainActivity has brought it over, the selection would be gone for a moment.
+            fun atRest() = screens.none { it.busy } &&
+                selection()?.isCurrentFor(newest.items, publicationEpoch, true) != false
             if (newest.items.isEmpty()) withContext(Dispatchers.Default) { delay(ORDER_MAX_MS) }
             else do {
-                snapshotFlow { screens.none { it.busy } }.first { it }
+                snapshotFlow { atRest() }.first { it }
                 // A library that changes again and again (a long sync) is shown unprepared now and then.
                 val undisturbed = SystemClock.uptimeMillis() - keptSince >= KEEP_MAX_MS || prepareUndisturbed(newest)
                 // A pinch that began meanwhile goes first again; one that came and went left the page elsewhere.
-            } while (!undisturbed || screens.any { it.busy })
+            } while (!undisturbed || !atRest())
             android.util.Log.i("ATLAS_HOLD", "#1681 kept epoch ${old.publicationEpoch} (${old.items.size}) for " +
                 "$publicationEpoch (${items.size}) during ${SystemClock.uptimeMillis() - keptSince}ms")
             shown = newest
