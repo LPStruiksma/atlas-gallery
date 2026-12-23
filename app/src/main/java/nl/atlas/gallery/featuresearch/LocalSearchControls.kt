@@ -401,7 +401,7 @@ fun LocalSearchControls(
                         AssistChip(onClick = {
                             val next = when (choice) {
                                 SearchStartChoice.VIDEOS -> filters.copy(kind = SearchMediaKind.VIDEOS)
-                                SearchStartChoice.FAVOURITES -> filters.copy(quickFacet = SearchQuickFacet.FAVOURITES)
+                                SearchStartChoice.FAVOURITES -> filters.withFavourites(true)
                                 SearchStartChoice.SCREENSHOTS -> filters.copy(quickFacet = SearchQuickFacet.SCREENSHOTS)
                                 SearchStartChoice.THIS_MONTH_EARLIER_YEARS -> filters.copy(quickFacet = SearchQuickFacet.THIS_MONTH_EARLIER_YEARS)
                                 SearchStartChoice.LARGEST_FILES -> filters.copy(quickFacet = SearchQuickFacet.LARGEST_FILES)
@@ -414,7 +414,7 @@ fun LocalSearchControls(
                 }
             }
         }
-        if (filters.quickFacet != null) {
+        if (filters.quickFacet != null && filters.quickFacet != SearchQuickFacet.FAVOURITES) {
             FilterChip(selected = true,
                 onClick = { onFiltersChange(filters.copy(quickFacet = null)) },
                 label = { Text(filters.quickFacet.name.replace('_', ' ').lowercase()
@@ -556,10 +556,12 @@ fun LocalSearchControls(
                 }
             }
         }
-        if (hasResults || filters.kind != SearchMediaKind.ALL) LazyRow(
+        if (hasResults || filters.kind != SearchMediaKind.ALL || filters.favouritesOn) LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            // FAV-1 (#1189): combines with the type and every other filter.
+            if (filters.offersFavourites(quickMedia)) item { FavouritesFilterChip(filters, onFiltersChange) }
             items(SearchMediaKind.entries) { kind ->
                 FilterChip(
                     selected = filters.kind == kind,

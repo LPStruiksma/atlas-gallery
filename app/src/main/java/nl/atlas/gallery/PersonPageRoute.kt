@@ -15,7 +15,9 @@ import nl.atlas.gallery.featureorganization.SelectionResultMessages
 import nl.atlas.gallery.featureorganization.SelectionResultSnackbarHost
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -1011,7 +1013,10 @@ internal fun HiddenPeopleRoute(
     onBack: () -> Unit,
     onOpen: (NativePersonAlbumRequest) -> Unit,
     onSearchWholeLibrary: (() -> Unit)? = null,
-    onOpenNeedsSplitting: (() -> Unit)? = null
+    onOpenNeedsSplitting: (() -> Unit)? = null,
+    /** #1646: the scroll place and the search, kept by the host while a person page covers this list. */
+    listState: LazyListState = rememberLazyListState(),
+    search: ScopedSearchState? = null
 ) {
     val version by host.changes.collectAsState()
     val state = rememberReviewState(host, version, people)
@@ -1031,6 +1036,8 @@ internal fun HiddenPeopleRoute(
     }
     HiddenPeopleScreen(
         people = hidden,
+        listState = listState,
+        search = search,
         portrait = { album ->
             PersonFaceImage(host, authorized?.permissionEpoch,
                 hiddenPortraitFace(album.observations, hiddenCovers[album.person]))
