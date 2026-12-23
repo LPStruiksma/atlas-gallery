@@ -400,6 +400,19 @@ internal class ViewerMotionPhotoJvmTest : ViewerVideoStage() {
         hold(); assertEquals(1, plays); lift()
     }
 
+    /** Another app opened it here, so nothing tells whether its file is still the same. */
+    @Test fun aPhotoWithoutADateOfChangeIsReadAgainEveryTime() {
+        changedAt = 0L
+        show(MOTION, sheetFirst = false)
+        rule.waitUntil(5_000) { reads.size == 1 }; after(500)
+        assertFalse(there(BUTTON))
+        // The same address, now a motion photo.
+        clips = { if (it.endsWith("/media/$MOTION")) MotionPhotoDetectionResult.Found(range) else MotionPhotoDetectionResult.NotFound }
+        touch { swipe(at(.9f), at(.1f), 150) }; after(900)
+        touch { swipe(at(.1f), at(.9f), 150) }; after(900)
+        rule.waitUntil(5_000) { there(BUTTON) }
+    }
+
     @Test fun aFileThatCannotBeReadHasNoButtonAndLogsWhy() {
         clips = { throw IOException("pread failed: EIO in $it") }
         show(MOTION, sheetFirst = false)

@@ -18,7 +18,8 @@ import kotlinx.coroutines.withContext
 /**
  * Keeps the last 128 answers that follow from a file's own bytes: a clip, no clip, or a malformed
  * trailer. An error while opening or reading is returned with its original cause but not kept, so
- * the next lookup tries again.
+ * the next lookup tries again. Nor is an answer kept for a file that nobody can say has changed: the
+ * null mediaKey of a photo that another app opened here.
  */
 internal class MotionPhotoLookup(
     private val capacity: Int = 128,
@@ -50,12 +51,12 @@ internal class MotionPhotoLookup(
     private val reading = Mutex()
     private val cache = LinkedHashMap<Pair<String, Long>, MotionPhotoDetectionResult>(16, 0.75f, true)
 
-    suspend fun lookup(uri: Uri, mediaKey: String, modifiedMillis: Long): MotionPhotoDetectionResult =
+    suspend fun lookup(uri: Uri, mediaKey: String?, modifiedMillis: Long): MotionPhotoDetectionResult =
         lookup(uri.toString(), mediaKey, modifiedMillis)
 
-    suspend fun lookup(uri: String, mediaKey: String, modifiedMillis: Long): MotionPhotoDetectionResult =
+    suspend fun lookup(uri: String, mediaKey: String?, modifiedMillis: Long): MotionPhotoDetectionResult =
         withContext(Dispatchers.IO) {
-            val key = mediaKey to modifiedMillis
+            val key = mediaKey?.let { it to modifiedMillis }
             kept(key) ?: reading.withLock {
                 // The lookup this one waited for may have been for the same photo.
                 kept(key) ?: try {
@@ -68,9 +69,10 @@ internal class MotionPhotoLookup(
             }
         }
 
-    private fun kept(key: Pair<String, Long>) = synchronized(cache) { cache[key] }
+    private fun kept(key: Pair<String, Long>?) = key?.let { synchronized(cache) { cache[it] } }
 
-    private fun keep(key: Pair<String, Long>, result: MotionPhotoDetectionResult) {
+    private fun keep(key: Pair<String, Long>?, result: MotionPhotoDetectionResult) {
+        if (key == null) return
         synchronized(cache) {
             cache[key] = result
             if (cache.size > capacity) cache.remove(cache.keys.first())

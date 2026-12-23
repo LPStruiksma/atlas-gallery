@@ -386,7 +386,9 @@ internal fun rememberViewerMotionPhoto(
         motion.ready(ready && focused)
         if (!motion.ready || motion.range != null) return@LaunchedEffect
         delay(LOOK_AFTER_MS)
-        val found = lookup.lookup(media.uri, "${media.uri}#$revision#${media.generationModified}",
+        // A photo from another app comes without a date of change: its answer may be another file's tomorrow.
+        val dated = media.generationModified > 0L || media.modifiedAtSeconds > 0L
+        val found = lookup.lookup(media.uri, "${media.uri}#$revision#${media.generationModified}".takeIf { dated },
             media.modifiedAtSeconds * 1_000L)
         when (found) {
             is MotionPhotoDetectionResult.Found -> motion.range = found.range

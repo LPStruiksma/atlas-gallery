@@ -36,6 +36,16 @@ class MotionPhotoLookupTest {
         assertEquals(listOf(0L, 999_760L, 0L, 999_760L), reads)
     }
 
+    /** The same address, another file: an app that opens its photos here gives no date with them. */
+    @Test fun answerWithoutADateOfChangeIsNotKept() = runBlocking {
+        val clip = MotionPhotoDetectionResult.Found(MotionVideoRange(100, 50))
+        var now: MotionPhotoDetectionResult = MotionPhotoDetectionResult.NotFound
+        val lookup = MotionPhotoLookup { now }
+        assertEquals(MotionPhotoDetectionResult.NotFound, lookup.lookup(uri, null, 0))
+        now = clip
+        assertEquals(clip, lookup.lookup(uri, null, 0))
+    }
+
     @Test fun hitRefreshesLeastRecentlyUsedOrder() = runBlocking {
         var opens = 0
         val lookup = MotionPhotoLookup(capacity = 2) {
