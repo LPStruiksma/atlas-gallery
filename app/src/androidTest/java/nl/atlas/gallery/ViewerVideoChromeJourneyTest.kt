@@ -427,11 +427,9 @@ class ViewerVideoChromeJourneyTest {
     }
 
     /** Same bounded local H.264 fixture strategy as VideoKeyframeSamplerTest. */
-    internal fun encodeSolidColourVideo(file: File) {
+    internal fun encodeSolidColourVideo(file: File, fps: Int = 12, frameCount: Int = 48) {
         val width = 128
         val height = 96
-        val fps = 12
-        val frameCount = 48
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height)
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT,
             MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
