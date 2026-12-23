@@ -71,6 +71,8 @@ People belong in Quiet Frame's Collections as rows with latest photos, name, cou
 ## 5. Selection, menus, settings (PR 5)
 Long-press + drag range selection with edge auto-scroll and header checkboxes (`GRID:S1-S4, T6`) remains required. Selection mode exposes share, delete and more actions in Quiet Frame's approved controls rather than a Samsung bottom pill. Overflow menus retain the feature actions and behavior; Samsung ordering/wording is an example, not a binding ATLAS layout or copy rule.
 
+**SELECT-2 (#1187):** the results of a search select with the same selection as Photos (one list, one top bar, one action pill): the Search tab, face results, similar photos and an imported person's page, next to Pictures, albums and a scanned person's page that already did. *All* and a drag reach only the results on screen in that list: never a hidden or a not-loaded item. The search stays in place, greyed and without touch, the keyboard leaves, Back ends the selection before the search, and a rotation keeps it (up to 500 items). Rendered in the JVM in light, dark and 200% text; the emulator journey is `SearchSelectionJourneyTest`.
+
 ## 6. Video
 Video shares Quiet Frame's photo-viewer chrome; retain play/pause and seeking controls in the viewer, replacing the raw Media3 presentation. Preserve the frame-thumbnail seek strip when the centred video is held (`VIEW:V16-V18`). The Samsung-style play-button/seek-bar look is a reference, not a compulsory shape or placement. After the selection PR.
 
