@@ -226,6 +226,34 @@ class NameFieldJvmTest {
         }
     }
 
+    /** A scan batch or a new photo makes the group anew while someone types: cursor and keyboard stay. */
+    @Test fun aGroupThatIsMadeAnewKeepsTheCursor() {
+        var review by mutableStateOf(oneNamedOneNot())
+        open({
+            UnknownFacesReviewScreen(queue = null, currentPermissionEpoch = review.permissionEpoch,
+                currentSourceGeneration = "synthetic-index", liveReviewStateAtAction = { null },
+                reviewBackendReady = true, onDecide = {}, onClose = {}, clusterReview = review,
+                liveClusterReviewAtAction = { review }, onClusterReviewCommand = {},
+                photoAccess = "synthetic-access")
+        }) {
+            click(GROUP)
+            type(GROUP, "Clo")
+            select(GROUP, TextRange(2))
+            assertTrue(focused(GROUP))
+            review = review.copy()
+            settle()
+            assertTrue("after a scan batch", focused(GROUP))
+            // The next catalogue; and a face that sorts first gives the group another id.
+            review = review.copy(permissionEpoch = "synthetic-next", clusters = FaceClusterer.update(review.clusters,
+                add = listOf(FaceEmbedding(NativeFaceObservationId("0".repeat(32)), "synthetic-v1", floatArrayOf(0f, 1f)))))
+            settle()
+            assertTrue("after a new photo", focused(GROUP))
+            assertEquals(TextRange(2), selection(GROUP))
+            type(GROUP, "e")
+            assertEquals("Cleo", text(GROUP))
+        }
+    }
+
     private fun oneNamedOneNot(): PeopleClusterReviewState {
         val (named, unnamed) = listOf(1, 2).map { NativeFaceObservationId(it.toString().padStart(32, '0')) }
         val state = PeopleClusterReviewState("synthetic-grant", "synthetic-index", FaceClusterer.update(

@@ -6,11 +6,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.AnnotatedString
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
@@ -23,13 +31,16 @@ import nl.atlas.gallery.featureorganization.SelectionResultMessages
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeopleui.DetectionReviewChoice
 import nl.atlas.gallery.featurepeopleui.NativeFaceReviewCommand
+import nl.atlas.gallery.featurepeopleui.PEOPLE_MIN_GROUP_FACES
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
+import nl.atlas.gallery.featurepersistence.IndexedFacePageCursor
 import nl.atlas.gallery.testkit.awaitStoreReaders
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -68,8 +79,8 @@ class PeopleReviewRefusalTest {
     private val store = FaceIndexStore(RuntimeEnvironment.getApplication())
     private val host = PeopleDiscoveryHost(
         store = store,
-        photoGrantCurrent = { true },
-        photoGrantToken = { "synthetic-full-grant" },
+        photoGrantCurrent = { granted },
+        photoGrantToken = { token },
         optInMemory = memory,
         inferenceFactory = { OnDeviceFaceLocator { emptyList() } },
         readerFor = { FaceFrameReader { _, _ -> error("no scan in this test") } },
@@ -91,6 +102,14 @@ class PeopleReviewRefusalTest {
     private val messages = SelectionResultMessages()
     private val feedback = (RuntimeEnvironment.getApplication() as AtlasApplication).editFeedback
 
+    @Volatile private var granted = true
+
+    /** Names full access; null: hand-picked photos. */
+    @Volatile private var token: String? = "synthetic-full-grant"
+
+    /** The library publication the app shows. Every new photo makes another. */
+    private var gallery by mutableStateOf("gallery-1")
+
     private var shown by mutableStateOf(true)
 
     @After fun cleanup() {
@@ -111,16 +130,16 @@ class PeopleReviewRefusalTest {
         widthPixels = 480, heightPixels = 480, orientationDegrees = 0)
 
     /**
-     * Three photos of one synthetic face, scanned and grouped, with New faces open on them.
+     * [group] photos of one synthetic face, scanned and grouped, with New faces open on them.
      * [bea]: also three photos of a second face, already named Bea.
      */
-    private fun openPage(bea: Boolean = false): String {
-        host.start("gallery-1", (1L..(if (bea) 6L else 3L)).map(::photo))
+    private fun openPage(bea: Boolean = false, group: Int = 3): String {
+        host.start("gallery-1", (1L..(if (bea) group + 3L else group.toLong())).map(::photo))
         val epoch = requireNotNull(store.activeEpoch())
         var scanned = 0
         while (true) {
             val lease = store.claim(epoch, 1_000) ?: break
-            val face = if (scanned++ < 3) 0 else 1
+            val face = if (scanned++ < group) 0 else 1
             assertTrue(store.completeEmbeddings(lease, listOf(IndexedFaceBox(0f, 0f, 1f, 1f)),
                 listOf(FloatArray(SFaceModel.DIMENSION) { if (it == face) 1f else 0f }),
                 SFaceModel.EMBEDDER_VERSION))
@@ -133,7 +152,7 @@ class PeopleReviewRefusalTest {
         }
         feedback.attach(messages)
         compose.setContent {
-            AtlasGalleryTheme(dark = true) { if (shown) PeopleReviewRoute(host, "gallery-1", onClose = {}) }
+            AtlasGalleryTheme(dark = true) { if (shown) PeopleReviewRoute(host, gallery, onClose = {}) }
         }
         wait("the group can be named") { ready() }
         ShadowLog.clear()
@@ -313,6 +332,157 @@ class PeopleReviewRefusalTest {
             host.liveReview(epoch)?.sourceGeneration == "$epoch|" + store.peopleReviewGeneration(epoch)
         }
         assertEquals(signals + 1, host.changes.value)
+    }
+
+    // What the person typed (#1898).
+
+    private val page get() = compose.onNodeWithTag("atlas-unknown-face-review-screen")
+
+    /** The name field highest on screen: that of the group the list stands at. */
+    private fun field() = compose.onAllNodesWithTag("atlas-group-name").let { all ->
+        all[all.fetchSemanticsNodes().withIndex().minBy { it.value.positionInRoot.y }.index]
+    }
+
+    private fun typed(field: SemanticsNodeInteraction = field()) =
+        field.fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+
+    private fun type(name: String) {
+        field().performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(name)) }
+        compose.waitForIdle()
+    }
+
+    private fun click(words: String) {
+        compose.onNode(hasText(words)).performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+    }
+
+    private fun unnamed(epoch: String) = checkNotNull(host.reviewState(epoch)).clusters.unknownClusters
+
+    /**
+     * "Sam" typed for eight faces, then the faces at [tiles] (from 1) are someone else: Sam stays
+     * with the others, and Create gives the name to exactly those.
+     */
+    private fun assertTheNameStaysWithTheOthers(vararg tiles: Int) {
+        val epoch = openPage(group = 8)
+        val all = unnamed(epoch).single().members
+        val apart = tiles.map { all[it - 1] }.toSet()
+        type("Sam")
+        click("Some faces are different")
+        for (tile in tiles) tap("atlas-group-1-destination-face-$tile")
+        click("Separate selected faces")
+        wait("two groups") { unnamed(epoch).size == 2 && ready() }
+        if (apart.size < PEOPLE_MIN_GROUP_FACES) page.performScrollToNode(hasTestTag("atlas-people-show-small-groups"))
+            .also { tap("atlas-people-show-small-groups") }
+        val groups = unnamed(epoch)
+        val names = groups.mapIndexed { i, group ->
+            page.performScrollToIndex(2 * i + 1)
+            compose.waitForIdle()
+            val card = hasTestTag("atlas-unknown-identity-group") and
+                hasAnyDescendant(hasTestTag("atlas-group-${i + 1}-destination-toggle-search"))
+            (group.members.toSet() == apart) to typed(
+                compose.onNode(hasTestTag("atlas-group-name") and hasAnyAncestor(card)))
+        }
+        assertEquals("faces ${tiles.toList()} of eight taken out", mapOf(true to "", false to "Sam"), names.toMap())
+
+        page.performScrollToIndex(2 * groups.indexOfFirst { it.members.toSet() != apart } + 1)
+        compose.waitForIdle()
+        compose.onAllNodes(hasTestTag("atlas-group-create-person") and isEnabled())
+            .assertCountEquals(1)[0].performSemanticsAction(SemanticsActions.OnClick)
+        wait("the person is there") { names(epoch) == listOf("Sam") && ready() }
+        assertEquals("only the separated faces have no name", apart, unnamed(epoch).single().members.toSet())
+    }
+
+    @Test fun aNameStaysWithTheOthersWhenTheFirstFaceIsSomeoneElse() = assertTheNameStaysWithTheOthers(1)
+    @Test fun aNameStaysWithTheOthersWhenAnotherFaceIsSomeoneElse() = assertTheNameStaysWithTheOthers(5)
+    @Test fun aNameStaysWithTheOthersWhenThreeFacesAreSomeoneElse() = assertTheNameStaysWithTheOthers(1, 2, 3)
+    @Test fun aNameStaysWithTheOthersWhenMostFacesAreSomeoneElse() = assertTheNameStaysWithTheOthers(1, 2, 3, 4, 6)
+
+    /** The app shows [to] at once; People follows it a moment later. [check] holds at every step. */
+    private fun publish(to: String, photos: Int, check: () -> Unit) {
+        compose.runOnIdle { gallery = to }
+        compose.waitForIdle()
+        check()
+        host.onGalleryPublication(to) { (1L..photos).map(::photo) }
+        compose.waitForIdle()
+        check()
+        wait("People follows $to") { ready() }
+        check()
+    }
+
+    /** Every photo that arrives is another library and another catalogue of faces. */
+    @Test fun aNewPhotoKeepsTheTypedNameThePlaceAndTheFacesPage() {
+        val first = openPage()
+        type("Ada")
+        page.performScrollToIndex(1)
+        compose.waitForIdle()
+        val field = field().fetchSemanticsNode()
+        val group = unnamed(first).single().members
+        val stays = {
+            val now = field().fetchSemanticsNode()
+            assertEquals("Ada", typed())
+            assertEquals("the same field, so the cursor and the keyboard stay", field.id, now.id)
+            assertEquals("the page stays where it was", field.positionInRoot.y, now.positionInRoot.y, 1f)
+        }
+        publish("gallery-2", photos = 4, stays)
+        val second = checkNotNull(host.publishedAvatarEpoch("gallery-2"))
+        assertNotEquals("another catalogue", first, second)
+        assertEquals(group, unnamed(second).single().members)
+
+        page.performScrollToIndex(0)
+        click("See all faces")
+        tap("atlas-all-faces-tile-1")
+        publish("gallery-3", photos = 5) { compose.onNodeWithTag("atlas-all-faces-tile-1").assertIsSelected() }
+        tap("atlas-all-faces-back")
+        assertEquals("Ada", typed())
+        tap("atlas-group-create-person")
+        waitForPerson()
+        assertEquals(listOf("Ada"), names(checkNotNull(host.publishedAvatarEpoch("gallery-3"))))
+        assertEquals("no tap was refused", emptyList<String>(), refusals())
+    }
+
+    /** "More unknown faces" and then a new photo: the place in the list is one in the next catalogue too. */
+    @Test fun theNextPageIsFoundInTheNextCatalogue() {
+        val first = openPage()
+        val all = host.reviewPage("gallery-1")!!.queue.candidates
+        val after = IndexedFacePageCursor(first, all[0].key.canonicalMediaKey, all[0].key.ordinal)
+        assertEquals(all.drop(1).map { it.key.nativeFaceUid },
+            host.reviewPage("gallery-1", after)!!.queue.candidates.map { it.key.nativeFaceUid })
+        publish("gallery-2", photos = 4) {}
+        assertEquals(all.drop(1).map { it.key.nativeFaceUid },
+            host.reviewPage("gallery-2", after)!!.queue.candidates.map { it.key.nativeFaceUid })
+    }
+
+    /** [change] is another photo access: New faces starts with nothing of the last one. */
+    private fun assertStartsWithNothing(change: () -> Unit) {
+        openPage()
+        type("Ada")
+        click("See all faces")
+        change()
+        wait("New faces is there again") { ready() }
+        compose.onAllNodesWithTag("atlas-all-faces-page").assertCountEquals(0)
+        assertEquals("", typed())
+        assertEquals("at the top", 0f, page.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value(), 0f)
+    }
+
+    @Test fun anotherPhotoAccessStartsWithNothing() = assertStartsWithNothing {
+        token = "synthetic-other-grant"
+        publish("gallery-2", photos = 4) {}
+    }
+
+    /** Taken away and given back, it is the same access to Android, but not to the person. */
+    @Test fun photoAccessGivenBackStartsWithNothing() = assertStartsWithNothing {
+        granted = false
+        host.onGalleryPublication("gallery-2") { error("no photos without access") }
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("atlas-group-name").assertCountEquals(0)
+        granted = true
+        host.start("gallery-1", (1L..3L).map(::photo))
+    }
+
+    /** With hand-picked photos nothing tells another choice from a new photo, so nothing is kept. */
+    @Test fun anotherChoiceOfPhotosStartsWithNothing() {
+        token = null
+        assertStartsWithNothing { publish("gallery-2", photos = 4) {} }
     }
 
     @Test fun aRefusedFaceDecisionSaysWhy() {

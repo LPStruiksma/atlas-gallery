@@ -1100,6 +1100,20 @@ internal class PeopleDiscoveryHost(
     fun retainsPeopleDisplay(): Boolean =
         synchronized(lock) { optedIn && failure == null } && photoGrantCurrent()
 
+    /** Moves when photo access is lost or People is turned off. */
+    private val accessEnded = AtomicLong()
+
+    /**
+     * What an open page may keep, such as a typed name, belongs to this: the same value as long
+     * as the photo access is the same, and null without it. [galleryGrant] is not that value: it
+     * counts library publications, so one new photo moves it. With hand-picked photos Android
+     * reports the same access after another choice, so there every publication is its own
+     * (as [detailsAccessHolds] decides). Never permission to read or write: that stays [scopeCurrent].
+     */
+    fun photoAccess(galleryGrant: String?): String? =
+        if (galleryGrant == null || !photoGrantCurrent()) null
+        else "${accessEnded.get()}|" + (photoGrantToken()?.let { "full:$it" } ?: "picked:$galleryGrant")
+
     /** True while [epoch] is the live, granted scope of an opted-in run. */
     fun scopeCurrent(epoch: String): Boolean =
         liveEpoch == epoch && synchronized(lock) { optedIn } && photoGrantCurrent()
@@ -1376,6 +1390,7 @@ internal class PeopleDiscoveryHost(
      * Keeps the private index for reconciliation; never touches V4 People.
      */
     fun revoke() {
+        accessEnded.incrementAndGet()
         synchronized(lock) { optedIn = false }
         stopManualForeground()
         synchronized(lock) {
@@ -2963,8 +2978,11 @@ internal class PeopleDiscoveryHost(
         val epoch = displayEpoch(galleryGrant)
         val refused = synchronized(reviewLock) {
             when {
-                epoch == null || !scopeCurrent(epoch) -> PeopleReviewOutcome.Refused(
-                    "SCOPE_REPLACED", "People permission or repository scope is no longer current")
+                epoch == null || !scopeCurrent(epoch) ->
+                    if (epoch != null && retainsPeopleDisplay()) PeopleReviewOutcome.Refused(
+                        "NOT_LOADED", "People still follows a newer library: no live scope for epoch $epoch")
+                    else PeopleReviewOutcome.Refused(
+                        "SCOPE_REPLACED", "People permission or repository scope is no longer current")
                 else -> try {
                     if (store.setPersonCoverOverride(epoch, person, selectedFaceUid)) null
                     else PeopleReviewOutcome.Refused("STALE_SNAPSHOT",
@@ -3329,7 +3347,9 @@ internal class PeopleDiscoveryHost(
         if (!scopeCurrent(s.epoch)) return null
         val bridge = FaceUnknownInboxBridge(store::pendingFaceReviewPage,
             s.directory::authorizedUri, ::scopeCurrent)
-        val page = try { bridge.page(s.epoch, after, limit = 50) }
+        // [after] is only a place in the media order, and stays one in the next catalogue; the
+        // page drops it itself when the photo access changes.
+        val page = try { bridge.page(s.epoch, after?.copy(permissionEpoch = s.epoch), limit = 50) }
             catch (_: SecurityException) { return null }
         val counts = store.reviewCounts(s.epoch) ?: return null
         val clusters = currentReview(s.epoch)?.state
@@ -3787,9 +3807,11 @@ internal fun PeopleReviewRoute(
     }
     val version by host.changes.collectAsState()
     val liveEpoch = remember(version, galleryGrant) { host.displayEpoch(galleryGrant) }
-    var after by remember(galleryGrant) { mutableStateOf<IndexedFacePageCursor?>(null) }
+    // [galleryGrant] moves with every new photo; what the person sees and typed stays with this.
+    val access = remember(version, galleryGrant) { host.photoAccess(galleryGrant) }
+    var after by remember(access) { mutableStateOf<IndexedFacePageCursor?>(null) }
     var reload by remember { mutableIntStateOf(0) }
-    var page by remember { mutableStateOf<PeopleReviewPage?>(null, referentialEqualityPolicy()) }
+    var page by remember(access) { mutableStateOf<PeopleReviewPage?>(null, referentialEqualityPolicy()) }
     // A batch can publish observations/groups without changing the permission
     // epoch. Refresh on the host change signal too, or an initially empty (or
     // temporarily missing) page stays on screen for the entire review visit.
@@ -3811,8 +3833,9 @@ internal fun PeopleReviewRoute(
         Log.i("AtlasPerf", "people.reviewPage ms=" +
             (android.os.SystemClock.elapsedRealtimeNanos() - startedNs) / 1_000_000 +
             " shown=" + (page != null))
-        page = fresh
-        loadedVersion = version
+        // None while People still follows a newer library: the page on screen stays, to look at.
+        if (fresh != null || !host.retainsPeopleDisplay()) page = fresh
+        loadedVersion = version.takeIf { fresh != null }
         loadedReload = asked
     }
     val userEdits = LocalUserEdits.current
@@ -3820,8 +3843,9 @@ internal fun PeopleReviewRoute(
     val current = page?.takeIf {
         loadedVersion == version && it.queue.permissionEpoch == liveEpoch
     }
-    val displayed = page?.takeIf { it.queue.permissionEpoch == liveEpoch &&
-        liveEpoch != null && host.scopeCurrent(liveEpoch) }
+    val displayed = page?.takeIf { access != null && host.retainsPeopleDisplay() }
+    // A face keeps its id in the next catalogue, so its picture comes from the one that is live.
+    val cropEpoch = host.publishedAvatarEpoch(galleryGrant) ?: displayed?.queue?.permissionEpoch
     // #447: a refused tap wrote nothing. Say why, in the person page's words, and load the page
     // again: until it holds the live snapshot, every next tap would be refused too.
     fun refused(code: String) {
@@ -3842,7 +3866,8 @@ internal fun PeopleReviewRoute(
         }?.toMap().orEmpty()
     UnknownFacesReviewScreen(
         queue = displayed?.queue,
-        currentPermissionEpoch = liveEpoch,
+        currentPermissionEpoch = displayed?.queue?.permissionEpoch ?: liveEpoch,
+        photoAccess = access,
         currentSourceGeneration = displayed?.queue?.sourceGeneration,
         liveReviewStateAtAction = {
             // A tap captured before a same-epoch batch update is stale even
@@ -3877,17 +3902,17 @@ internal fun PeopleReviewRoute(
         },
         onRefused = { why -> refused(why.code) },
         clusterFacePreview = { face ->
-            FaceCropPreview(host, liveEpoch, face.localHex, "Face preview unavailable")
+            FaceCropPreview(host, cropEpoch, face.localHex, "Face preview unavailable")
         },
         clusterFaceLarge = { face ->
             // The small crop until the sharp one is there, or when there is none.
-            FaceCropPreview(host, liveEpoch, face.localHex, "Face preview unavailable",
+            FaceCropPreview(host, cropEpoch, face.localHex, "Face preview unavailable",
                 Modifier.fillMaxSize(), large = true) {
-                FaceCropPreview(host, liveEpoch, face.localHex, "Face preview unavailable")
+                FaceCropPreview(host, cropEpoch, face.localHex, "Face preview unavailable")
             }
         },
         sourcePreview = { candidate ->
-            FaceCropPreview(host, candidate.key.permissionEpoch, candidate.key.nativeFaceUid,
+            FaceCropPreview(host, cropEpoch, candidate.key.nativeFaceUid,
                 "Photo preview unavailable")
         },
         scanState = scanState?.restrictedToGrant(liveEpoch)

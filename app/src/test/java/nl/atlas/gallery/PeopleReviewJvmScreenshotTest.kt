@@ -89,6 +89,7 @@ import nl.atlas.gallery.featurepeople.cluster.FaceClusterState
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterer
 import nl.atlas.gallery.featurepeople.cluster.FaceEmbedding
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featurepeople.cluster.UnknownFaceCluster
 import nl.atlas.gallery.featurepeople.splitpreview.REVIEW_SETTLE_MS
 import nl.atlas.gallery.featurepeople.splitpreview.SplitPreviewFace
 import nl.atlas.gallery.featurepeople.splitpreview.SplitPreviewGroup
@@ -100,11 +101,14 @@ import nl.atlas.gallery.featurepeopleui.DetectedFaceReviewKey
 import nl.atlas.gallery.featurepeopleui.DetectionReviewChoice
 import nl.atlas.gallery.featurepeopleui.NativeFaceReviewQueue
 import nl.atlas.gallery.featurepeopleui.NativePersonAlbum
+import nl.atlas.gallery.featurepeopleui.NativeReviewActionSnapshot
+import nl.atlas.gallery.featurepeopleui.NativeReviewScope
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepeopleui.PersonPageTarget
 import nl.atlas.gallery.featurepeopleui.SamePersonQueueItem
 import nl.atlas.gallery.featurepeopleui.UnknownFacesReviewScreen
+import nl.atlas.gallery.featurepeopleui.groupWithMost
 import nl.atlas.gallery.featurepeopleui.reviewPeopleCluster
 import nl.atlas.gallery.testkit.OpenWindows
 import org.junit.Assert.assertEquals
@@ -414,9 +418,12 @@ class PeopleReviewJvmScreenshotTest {
     /** The page as the app shows it: 56 dp host previews with 12 dp corners, list above the tab pill. */
     @Composable
     private fun NewFaces(state: PeopleClusterReviewState?, queue: NativeFaceReviewQueue? = null,
-                         ready: Boolean = true, grant: String = this.grant, refreshing: Boolean = false) {
+                         ready: Boolean = true, grant: String = this.grant, refreshing: Boolean = false,
+                         access: String = "synthetic-access", busy: () -> Boolean = { false },
+                         onNextPage: () -> Unit = {}) {
         Box(Modifier.fillMaxSize()) {
-            Review(state, Modifier.statusBarsPadding().padding(bottom = 84.dp), queue, ready, grant, refreshing)
+            Review(state, Modifier.statusBarsPadding().padding(bottom = 84.dp), queue, ready, grant, refreshing,
+                access, busy, onNextPage)
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                 AtlasGalleryNavigation(AtlasDestination.PEOPLE, onSelect = {})
             }
@@ -426,11 +433,14 @@ class PeopleReviewJvmScreenshotTest {
     @Composable
     private fun Review(state: PeopleClusterReviewState?, modifier: Modifier,
                        queue: NativeFaceReviewQueue? = null, ready: Boolean = true, grant: String = this.grant,
-                       refreshing: Boolean = false) =
+                       refreshing: Boolean = false, access: String = "synthetic-access",
+                       busy: () -> Boolean = { false }, onNextPage: () -> Unit = {}) =
         UnknownFacesReviewScreen(
             queue = queue, currentPermissionEpoch = grant, currentSourceGeneration = index,
-            liveReviewStateAtAction = { null }, reviewBackendReady = ready,
-            onDecide = {}, onClose = {}, modifier = modifier, onNextPage = {},
+            liveReviewStateAtAction = { NativeReviewActionSnapshot(NativeReviewScope(grant, index), queue) },
+            reviewBackendReady = ready,
+            onDecide = {}, onClose = {}, modifier = modifier, onNextPage = onNextPage,
+            busy = busy, photoAccess = access,
             clusterReview = state, liveClusterReviewAtAction = { state },
             onClusterReviewCommand = {}, refreshing = refreshing,
             clusterFacePreview = {
@@ -586,6 +596,39 @@ class PeopleReviewJvmScreenshotTest {
         assertNameFormClear("v05-new-keyboard-130", review(NOOR to 12), "Sam", "Create person")
     }
 
+    /** The form can be taller than what a keyboard leaves of a low window: its end gives way, not the field. */
+    @Config(qualifiers = LANDSCAPE)
+    @Test fun theNameFieldStaysWholeOverALandscapeKeyboard() {
+        val group = review(NOOR to 12, people = listOf(MILA to "Mila Verbeek", ADA to "Ada"), near = 0)
+        for (typed in listOf(null, "ada")) for (keyboard in listOf(420, 480, 540)) OpenWindows {
+            AtlasGalleryTheme(dark = false) {
+                view = LocalView.current
+                Surface(Modifier.fillMaxSize()) { Review(group, Modifier.statusBarsPadding()) }
+            }
+        }.use { page ->
+            insets(0)
+            page.click("atlas-group-name")
+            for (px in listOf(5, 200, keyboard)) { insets(px); page.settle(100) }
+            // The scroll moves on with every measure, and these windows get few of those: until it rests.
+            fun rest() {
+                val seen = mutableListOf<Float>()
+                while (seen.size < 60 && (seen.size < 4 || seen.takeLast(4).toSet().size > 1)) {
+                    page.settle()
+                    seen += page.node("atlas-group-name").positionInRoot.y
+                }
+            }
+            rest()
+            if (typed != null) { page.type("atlas-group-name", typed); rest() }
+            val list = page.node("atlas-unknown-face-review-screen")
+            val field = page.node("atlas-group-name")
+            val listTop = list.positionInRoot.y
+            val top = field.positionInRoot.y
+            assertTrue("typed $typed, keyboard $keyboard: the field starts at $top, the list at $listTop", top >= listTop)
+            assertTrue("typed $typed, keyboard $keyboard: the field ends under the keyboard",
+                top + field.size.height <= listTop + list.size.height)
+        }
+    }
+
     // See all faces (#1898).
 
     private fun facesOpen() =
@@ -642,27 +685,31 @@ class PeopleReviewJvmScreenshotTest {
     @Config(qualifiers = LANDSCAPE)
     @Test fun theFacesPageOutlivesTheKeyboardInLandscape() = assertFacesPageOutlivesTheKeyboard(review(NOOR to 12))
 
-    /** Every scan batch and every refused tap hands the page new objects of the same groups. */
-    @Test fun aReloadKeepsThePlaceTheTypedNameAndTheFacesPage() {
+    /** The highest name field on screen, and what is typed in it. */
+    private fun field() = highest(hasTestTag("atlas-group-name"))
+    private fun typed() = field().fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+    private fun type(name: String) {
+        field().performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(name)) }
+        compose.waitForIdle()
+    }
+
+    /**
+     * Every scan batch and every refused tap hands the page new objects of the same groups, and
+     * every new photo another catalogue epoch: with the same photo access all of it stays.
+     */
+    @Test fun theSameAccessKeepsThePlaceTheTypedNameAndTheFacesPage() {
         val groups = review(NOOR to 6, BEN to 5, ADA to 4)
         var state by mutableStateOf(groups)
-        var photos by mutableStateOf(grant)
+        var epoch by mutableStateOf(grant)
         var loading by mutableStateOf(false)
         show {
-            NewFaces(state.copy(permissionEpoch = photos), ready = !loading, grant = photos, refreshing = loading)
+            NewFaces(state.copy(permissionEpoch = epoch), ready = !loading, grant = epoch, refreshing = loading)
         }
         fun reload(with: PeopleClusterReviewState) { compose.runOnIdle { state = with }; compose.waitForIdle() }
         fun regroup(add: List<Int> = emptyList(), remove: List<Int> = emptyList()) = reload(state.copy(
             clusters = FaceClusterer.update(state.clusters, remove = remove.map { face(BEN, it) }, add = add.map {
                 FaceEmbedding(face(BEN, it), "synthetic-v05", FloatArray(8).also { v -> v[1] = 1f })
             })))
-        // The first group on screen: of its name field, the text and the place.
-        fun field() = highest(hasTestTag("atlas-group-name"))
-        fun typed() = field().fetchSemanticsNode().config[SemanticsProperties.EditableText].text
-        fun type(name: String) {
-            field().performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(name)) }
-            compose.waitForIdle()
-        }
         // Each group is its faces and its card, so this is the second one.
         compose.onNodeWithTag("atlas-unknown-face-review-screen").performScrollToIndex(2)
         scrollBy(300f)
@@ -677,6 +724,8 @@ class PeopleReviewJvmScreenshotTest {
         stays()
         compose.runOnIdle { loading = false; state = state.copy() }
         stays()
+        compose.runOnIdle { epoch = "another-catalogue" }
+        stays()
 
         // The group grows by a face that sorts first, so it gets another id too.
         seeAll()
@@ -689,17 +738,62 @@ class PeopleReviewJvmScreenshotTest {
         regroup(remove = listOf(0, 40, 41, 42, 44))
         assertFalse("a group that is gone closes the page", facesOpen())
 
-        // Another photo grant starts with nothing of the last one.
         compose.onNodeWithTag("atlas-unknown-face-review-screen").performScrollToIndex(0)
         compose.onAllNodesWithText("5 faces").assertCountEquals(0)
-        assertEquals("", typed())
+        assertEquals("and its name is on no other", "", typed())
+    }
+
+    /** Another photo access starts with nothing of the last one. */
+    @Test fun anotherAccessStartsWithNothing() {
+        val groups = review(NOOR to 6, BEN to 5, ADA to 4)
+        var access by mutableStateOf("some-photos")
+        show { NewFaces(groups, access = access) }
+        compose.onNodeWithTag("atlas-unknown-face-review-screen").performScrollToIndex(2)
+        scrollBy(300f)
         type("Kim")
         seeAll()
         assertEquals("Kim", typed())
-        compose.runOnIdle { photos = "another-grant" }
+        compose.onNodeWithText("5 faces in this group").assertIsDisplayed()
+        compose.runOnIdle { access = "other-photos" }
         compose.waitForIdle()
         assertFalse(facesOpen())
         assertEquals("", typed())
+        highest(hasText("6 faces")).assertIsDisplayed()
+        compose.onNodeWithTag("atlas-unknown-face-review-screen").performScrollToIndex(2)
+        assertEquals("", typed())
+    }
+
+    /** A typed name goes with most of its faces, and with nobody when that is not clear. */
+    @Test fun aTypedNameGoesWithMostOfItsFaces() {
+        fun group(vararg faces: Int) = UnknownFaceCluster(
+            FaceClusterId(face(NOOR, faces.first())), faces.map { face(NOOR, it) }, null)
+        val typedFor = (0..5).map { face(NOOR, it) }.toSet()
+        fun of(vararg groups: UnknownFaceCluster) = groupWithMost(typedFor, groups.toList())
+        val most = group(1, 2, 3)
+        assertEquals(most to 3, of(group(0, 8, 9, 10, 11), most, group(4, 5)))
+        assertEquals("a tie", null, of(group(0, 1, 2), group(3, 4, 5)))
+        assertEquals("none of them left", null, of(group(8, 9)))
+        assertEquals(null, of())
+    }
+
+    /** From a tap until its result is here no button sends anything, this one neither. */
+    @Test fun moreUnknownFacesWaitsForThePage() {
+        var busy by mutableStateOf(false)
+        var asked = 0
+        show {
+            NewFaces(null, candidates(DetectionReviewChoice.LATER), busy = { busy }, onNextPage = { asked++ })
+        }
+        scrollToText("More unknown faces")
+        val more = compose.onNodeWithText("More unknown faces")
+        val tap = checkNotNull(more.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        // A second tap in the same frame: the button does not know yet.
+        compose.runOnUiThread { busy = true; tap() }
+        compose.waitForIdle()
+        assertEquals("sent while the page still loads", 0, asked)
+        more.assertIsNotEnabled()
+        compose.runOnIdle { busy = false }
+        more.assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(1, asked)
     }
 
     private val suggested by lazy {

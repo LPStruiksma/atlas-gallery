@@ -35,12 +35,14 @@ import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
 import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepeopleui.PersonPageTarget
+import nl.atlas.gallery.featurepeopleui.personPageFacts
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.testkit.awaitStoreReaders
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -72,11 +74,12 @@ class PersonCoverPageTest {
         override fun savePublishedVisual(value: PublishedVisualScope?) = Unit
     }
     @Volatile private var granted = true
+    @Volatile private var token = "synthetic-full-grant"
     private val store = FaceIndexStore(RuntimeEnvironment.getApplication())
     private val host = PeopleDiscoveryHost(
         store = store,
         photoGrantCurrent = { granted },
-        photoGrantToken = { "synthetic-full-grant" },
+        photoGrantToken = { token },
         optInMemory = memory,
         inferenceFactory = { OnDeviceFaceLocator { emptyList() } },
         readerFor = { FaceFrameReader { _, _ -> error("no scan in this test") } },
@@ -162,14 +165,18 @@ class PersonCoverPageTest {
 
     private val ada = PersonKey("synthetic-ada")
     private var request by mutableStateOf(NativePersonAlbumRequest(ada, "Ada"))
-    private lateinit var people: PeopleHomeSummary
+    private var closed = false
+    private var people by mutableStateOf<PeopleHomeSummary?>(null)
+
+    /** The library publication the app shows. Every new photo makes another. */
+    private var gallery by mutableStateOf("gallery-1")
 
     private fun attach() = compose.activityRule.scenario.onActivity { activity ->
         activity.setContent {
             AtlasGalleryTheme(dark = true) {
-                NativePersonAlbumRoute(host, "gallery-1", request, people, emptyList(),
+                NativePersonAlbumRoute(host, gallery, request, people, emptyList(),
                     rememberLazyGridState(), 1L, onBack = {}, onOpen = { _, _ -> },
-                    onRetarget = { request = it })
+                    onRetarget = { request = it }, keepWhileRefreshing = true, onGone = { closed = true })
             }
         }
     }
@@ -192,7 +199,7 @@ class PersonCoverPageTest {
         val review = requireNotNull(host.reviewState(epoch))
         assertTrue(host.review(PeopleClusterReviewCommand(review, PeopleReviewAction.NameCluster(
             review.clusters.unknownClusters.single().id, ada, "Ada"))))
-        people = PeopleHomeSummary(epoch, "synthetic", emptyMap(), emptyList())
+        people = summary(epoch)
         return epoch
     }
 
@@ -224,6 +231,86 @@ class PersonCoverPageTest {
         request = NativePersonAlbumRequest(ada, "Ada")
         attach()
         openCoverPage()
+    }
+
+    private fun summary(epoch: String) = PeopleHomeSummary(epoch, "synthetic", emptyMap(), emptyList())
+
+    /** The app shows library [to] with one more photo at once; People follows it a moment later. */
+    private fun publish(to: String, check: () -> Unit) {
+        compose.runOnIdle { gallery = to }
+        compose.waitForIdle()
+        check()
+        host.onGalleryPublication(to) { (1L..4L).map(::photo) }
+        compose.waitForIdle()
+        check()
+        compose.waitUntil("People follows $to", 20_000) { host.publishedAvatarEpoch(to) != null }
+        for (now in listOf(null, summary(checkNotNull(host.publishedAvatarEpoch(to))))) {
+            compose.runOnIdle { people = now }
+            compose.waitForIdle()
+            check()
+        }
+    }
+
+    @Test fun aNewPhotoKeepsThePageAndThePick() {
+        val first = nameAda()
+        attach()
+        openCoverPage()
+        compose.onNodeWithTag("atlas-person-cover-choice-2").performClick()
+        val grid = compose.onNodeWithTag("atlas-person-cover-grid").fetchSemanticsNode().id
+        publish("gallery-2") {
+            compose.onNodeWithTag("atlas-person-cover-choice-2").assertIsSelected()
+            compose.onNodeWithTag("atlas-person-cover-save").assertIsEnabled()
+            assertEquals("the page did not close in between", grid,
+                compose.onNodeWithTag("atlas-person-cover-grid").fetchSemanticsNode().id)
+        }
+        val second = requireNotNull(host.publishedAvatarEpoch("gallery-2"))
+        assertNotEquals("another catalogue", first, second)
+        val picked = requireNotNull(personPageFacts(host.reviewState(second), PersonPageTarget.Named(ada))).faces[2].localHex
+        compose.onNodeWithTag("atlas-person-cover-save").performClick()
+        compose.waitUntil("the saved cover closes the page", 20_000) { !shows("atlas-person-cover-grid") }
+        assertEquals(picked, store.personCoverOverride(second, ada))
+    }
+
+    /** The library is there before People: the photo access is still the same, and the page says so. */
+    @Test fun aCoverChosenBeforePeopleFollowsSaysThatItIsStillLoading() {
+        nameAda()
+        attach()
+        openCoverPage()
+        compose.onNodeWithTag("atlas-person-cover-choice-2").performClick()
+        compose.runOnIdle { gallery = "gallery-2" }
+        compose.onNodeWithTag("atlas-person-cover-save").performClick()
+        waitFor("atlas-person-cover-problem")
+        compose.onNodeWithTag("atlas-person-cover-problem")
+            .assertTextEquals("People is still loading. Nothing was changed. Try again in a moment.")
+        publish("gallery-2") { compose.onNodeWithTag("atlas-person-cover-choice-2").assertIsSelected() }
+        compose.onNodeWithTag("atlas-person-cover-save").performClick()
+        compose.waitUntil("the saved cover closes the page", 20_000) { !shows("atlas-person-cover-grid") }
+        assertNotNull(store.personCoverOverride(checkNotNull(host.publishedAvatarEpoch("gallery-2")), ada))
+    }
+
+    @Test fun anotherPhotoAccessClosesThePageAndThePick() {
+        nameAda()
+        attach()
+        openCoverPage()
+        compose.onNodeWithTag("atlas-person-cover-choice-2").performClick()
+        token = "synthetic-other-grant"
+        publish("gallery-2") { assertFalse(shows("atlas-person-cover-grid")) }
+        openCoverPage()
+    }
+
+    /** The person can leave while the page is open: nothing of the page stays. */
+    @Test fun aPersonWhoIsGoneClosesThePage() {
+        nameAda()
+        attach()
+        openCoverPage()
+        compose.onNodeWithTag("atlas-person-cover-choice-2").performClick()
+        publish("gallery-2") { assertTrue(shows("atlas-person-cover-grid")) }
+        val epoch = requireNotNull(host.publishedAvatarEpoch("gallery-2"))
+        for (face in requireNotNull(personPageFacts(host.reviewState(epoch), PersonPageTarget.Named(ada))).faces)
+            assertTrue(host.review(PeopleClusterReviewCommand(requireNotNull(host.reviewState(epoch)),
+                PeopleReviewAction.UnassignFace(face))))
+        compose.waitUntil("the person's page closes", 20_000) { closed }
+        compose.waitUntil("and the cover page with it", 20_000) { !shows("atlas-person-cover-grid") }
     }
 
     /** The page covers the app's message line, so it says itself why a cover was not saved. */
