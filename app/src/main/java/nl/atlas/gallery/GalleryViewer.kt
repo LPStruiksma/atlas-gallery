@@ -3437,6 +3437,9 @@ private fun createAndroidViewerVideoPlayerHost(
             // #580: no speed of the last video, and never its held 2x, reaches the next one.
             player.playbackParameters = androidx.media3.common.PlaybackParameters.DEFAULT
             val clip = motionSource?.take(appContext, uri)
+            // #583: a clip asks for the sound itself, for as long as it plays (ViewerClipSound).
+            player.setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, clip == null)
+            player.volume = 1f
             if (clip != null) player.setMediaSource(clip)
             else player.setMediaItem(MediaItem.fromUri(Uri.parse(uri)), startPositionMs.coerceAtLeast(0L))
             player.prepare()

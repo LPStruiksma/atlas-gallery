@@ -1,7 +1,12 @@
 package nl.atlas.gallery
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.TextureView
 import android.view.View
@@ -174,13 +179,46 @@ internal fun viewerMotionFailure(error: Throwable): ViewerMotionFailure {
 /** A clip without a picture this phone can show. Media3 would go on with the sound alone and report nothing. */
 private class NoPictureException(message: String) : Exception(message)
 
+/**
+ * The sound of a clip. Holding a photo is a glance and never ends what the user listens
+ * to: while other audio plays, the clip is silent and asks for nothing. Else it has the
+ * sound for as long as it plays. The player's own audio focus would keep it for good.
+ */
+internal class ViewerClipSound(context: Context, private val onLost: () -> Unit) {
+    private val audio = context.getSystemService(AudioManager::class.java)
+    private val listener = AudioManager.OnAudioFocusChangeListener { change ->
+        if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) onLost()
+    }
+    private var held: AudioFocusRequest? = null
+
+    /** Whether the clip may be heard. Refused, as during a call, it plays silently too. */
+    fun take(): Boolean {
+        giveBack()
+        if (audio.isMusicActive) return false
+        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
+            .setOnAudioFocusChangeListener(listener, Handler(Looper.getMainLooper())).build()
+        if (audio.requestAudioFocus(request) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return false
+        held = request
+        return true
+    }
+
+    fun giveBack() {
+        held?.let(audio::abandonAudioFocusRequest)
+        held = null
+    }
+}
+
 /** The motion photo on screen. Main thread only. */
 @Stable
 internal class ViewerMotionPhoto(
     val uri: String,
     private val host: ViewerVideoPlayerHost<ExoPlayer>,
-    private val source: ViewerMotionSource
+    private val source: ViewerMotionSource,
+    context: Context
 ) {
+    private val sound = ViewerClipSound(context) { stop() }
     /** Where the clip lies in the file; null for an ordinary photo, and until its file was read. */
     var range by mutableStateOf<MotionVideoRange?>(null)
         internal set
@@ -232,7 +270,10 @@ internal class ViewerMotionPhoto(
             listener = Heard(next, own).also(next::addListener)
         }, onForceDetach = ::gone) ?: return false
         // An error may have ended it already.
-        if (playing && host.isOwner(got.token)) got.player.play()
+        if (playing && host.isOwner(got.token)) {
+            got.player.volume = if (sound.take()) 1f else 0f
+            got.player.play()
+        }
         return playing
     }
 
@@ -241,6 +282,7 @@ internal class ViewerMotionPhoto(
         if (!playing) return
         playing = false
         player?.pause()
+        sound.giveBack()
         if (!pictured) finish()
     }
 
@@ -279,6 +321,7 @@ internal class ViewerMotionPhoto(
         listener = null
         view?.let(from::clearVideoTextureView)
         view = null
+        sound.giveBack()
         token = 0L
         playing = false
         pictured = false
@@ -311,7 +354,7 @@ internal class ViewerMotionPhoto(
             if (!mine || playbackState != Player.STATE_ENDED) return
             if (pictured) stop() else fail(NoPictureException("The clip ended before a picture came."))
         }
-        /** Headphones out, the app leaving, another app taking the sound. */
+        /** Headphones out, or the app leaving. */
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { if (mine && !playWhenReady) stop() }
         override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
             if (mine && playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) stop()
@@ -335,7 +378,8 @@ internal fun rememberViewerMotionPhoto(
     val context = LocalContext.current
     val lookup = LocalViewerMotionLookup.current ?: remember(context) { SharedMotionLookup.of(context) }
     // Another app may change the file while it is on screen.
-    val motion = remember(media.uri, revision, media.generationModified, media.modifiedAtSeconds, focused, host) { ViewerMotionPhoto(media.uri, host, source) }
+    val motion = remember(media.uri, revision, media.generationModified, media.modifiedAtSeconds, focused, host) {
+        ViewerMotionPhoto(media.uri, host, source, context.applicationContext) }
     DisposableEffect(motion) { onDispose { motion.leave() } }
     if (focused) SideEffect { source.onScreen = motion }
     LaunchedEffect(motion, ready, lookup) {

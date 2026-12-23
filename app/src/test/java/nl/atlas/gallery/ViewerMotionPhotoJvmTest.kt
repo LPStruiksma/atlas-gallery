@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import android.media.AudioManager
 import android.util.Log
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,6 +36,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLog
@@ -264,8 +266,17 @@ internal class ViewerMotionPhotoJvmTest : ViewerVideoStage() {
         rule.runOnIdle { fake.loseSound(true) }; after(300)
         assertFalse(playing); assertFalse(there(CLIP))
         rule.runOnIdle { fake.loseSound(false) }; lift()
+        // A clip has asked for the sound itself, so another app's word for it comes here.
+        for (lost in listOf(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT, AudioManager.AUDIOFOCUS_LOSS)) {
+            hold(); picture()
+            assertTrue(playing)
+            rule.runOnIdle { audio.lastAudioFocusRequest.listener.onAudioFocusChange(lost) }; after(300)
+            stillAlone("lost the sound: $lost")
+            lift()
+        }
         hold(); picture()
-        assertTrue(playing)
+        rule.runOnIdle { audio.lastAudioFocusRequest.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) }
+        assertTrue("a navigation voice over it is no reason to stop", playing)
         rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         assertFalse(playing)
         rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
@@ -274,6 +285,66 @@ internal class ViewerMotionPhotoJvmTest : ViewerVideoStage() {
         assertTrue(there(BUTTON))
         press(); picture()
         assertTrue("and it plays again", playing)
+    }
+
+    // ---- sound ------------------------------------------------------------------------
+
+    private val audio get() = shadowOf(app.getSystemService(AudioManager::class.java))
+    private fun soundIsFree() = audio.lastAudioFocusRequest.audioFocusRequest === audio.lastAbandonedAudioFocusRequest
+
+    /** Holding a photo while music plays: the music goes on, the clip is silent. */
+    @Test fun aClipIsSilentWhileTheUserListensToSomething() {
+        audio.setIsMusicActive(true)
+        open()
+        hold(); picture()
+        assertTrue(playing)
+        assertEquals(0f, fake.volume, 0f)
+        assertFalse("nor does the player ask", fake.takesFocus)
+        lift()
+        press(); picture()
+        assertTrue(playing); assertEquals(0f, fake.volume, 0f)
+        press(); after(300)
+        assertNull("nobody was asked to be quiet", audio.lastAudioFocusRequest)
+        // The music has stopped: the next clip is heard.
+        audio.setIsMusicActive(false)
+        press()
+        assertEquals(1f, fake.volume, 0f)
+        assertEquals(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT, audio.lastAudioFocusRequest.durationHint)
+    }
+
+    @Test fun aClipHasTheSoundOnlyWhileItPlays() {
+        open()
+        fun assertHeard(how: String) {
+            assertTrue(how, playing)
+            assertEquals(how, 1f, fake.volume, 0f)
+            assertEquals(how, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT, audio.lastAudioFocusRequest.durationHint)
+            assertFalse("$how: the player would keep it", fake.takesFocus)
+            assertFalse(how, soundIsFree())
+        }
+        assertNull(audio.lastAudioFocusRequest)
+        hold(); picture(); assertHeard("held")
+        touch { up() }
+        assertTrue("given back with the finger", soundIsFree())
+        after(doubleTapMs + 300)
+        press(); picture(); assertHeard("button")
+        rule.runOnIdle { fake.end() }; after(300)
+        assertTrue("given back at the end", soundIsFree())
+        press(); assertHeard("again")
+        rule.runOnIdle { fake.fail(PlaybackException.ERROR_CODE_IO_UNSPECIFIED, EOFException("short")) }; after(300)
+        assertTrue("given back by a clip that fails", soundIsFree())
+        press(); picture(); assertHeard("before the next photo")
+        rule.onNodeWithTag("atlas-thumbnail-3").performClick(); after(900)
+        assertTrue("given back to the video", soundIsFree())
+        assertTrue("a video has the sound as before", fake.takesFocus)
+        assertEquals(1f, fake.volume, 0f)
+        // During a call the phone says no.
+        jump(MOTION); rule.waitUntil(5_000) { there(BUTTON) }; after(300)
+        audio.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+        press()
+        assertTrue(playing); assertEquals(0f, fake.volume, 0f)
+        // And the video after it is heard again.
+        rule.onNodeWithTag("atlas-thumbnail-3").performClick(); after(900)
+        assertEquals(1f, fake.volume, 0f); assertTrue(fake.takesFocus)
     }
 
     @Test fun aClipAndAVideoShareThePlayerWithoutMixingUp() {

@@ -30,6 +30,9 @@ internal class FakeViewerPlayer(var durationMs: Long, private val size: VideoSiz
     var suppressed = Player.PLAYBACK_SUPPRESSION_REASON_NONE; private set
     var playWhenReady = false; private set
     var speed: PlaybackParameters = PlaybackParameters.DEFAULT; private set
+    var volume = 1f; private set
+    /** The player asks for the sound itself, and then keeps it. */
+    var takesFocus = true; private set
 
     private fun tell(what: Player.Listener.() -> Unit) = listeners.toList().forEach { it.what() }
 
@@ -105,6 +108,9 @@ internal class FakeViewerPlayer(var durationMs: Long, private val size: VideoSiz
                 null
             }
             "setVideoTextureView" -> { log += "surface"; null }
+            "setVolume" -> { volume = args[0] as Float; null }
+            "getVolume" -> volume
+            "setAudioAttributes" -> { takesFocus = args[1] as Boolean; null }
             "prepare" -> { enter(Player.STATE_READY); null }
             "stop" -> { enter(Player.STATE_IDLE); null }
             "getPlaybackParameters" -> speed
