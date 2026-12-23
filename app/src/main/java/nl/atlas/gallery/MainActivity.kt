@@ -3411,7 +3411,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         tab == 3 && personFilter == null, searchSource.takeUnless { sortPending }, people,
         publishedGallery.epoch.toString(), nativeSearchUris)
     val sceneResults = searchScenes.results
-    val searchResults = pageSorts.search(searchSession.searchId).orderSearch(searched?.takeUnless(searchScenes::awaitedBy),
+    val searchOrder = pageSorts.search(searchSession.searchId)
+    val searchResults = searchOrder.orderSearch(
+        searched?.takeUnless { searchScenes.awaitedBy(it, scenesLast = searchOrder.mediaSort == null) },
         sceneResults?.tiles.orEmpty(), pageSorts.pictures) { searchGridState.requestScrollToItem(0) }
     val searchPending = searchActive && (sortPending || searchResults == null)
     val personAlbumSnapshot = rememberAsyncPersonAlbum(

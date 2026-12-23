@@ -94,6 +94,35 @@ class ResultsUnderPhotoJvmTest {
         assertEquals(top, hiddenTiles())
     }
 
+    /**
+     * Hidden is sorted only when the app gives it a viewer that takes its order, so this looks at the
+     * real page and not at how MainActivity writes that down.
+     */
+    @Test fun hiddenIsSortedInTheAppAndTheViewerPagesInThatOrder() {
+        openHidden()
+        assertEquals("newest first", (SHOWN + 5).toLong(), openedHiddenPhoto((SHOWN + 1..2 * SHOWN).toList()))
+        back()
+        waitFor("the order line") { exists(hasTestTag("atlas-photos-sort")) && !exists(hasTestTag("atlas-viewer")) }
+        compose.onNodeWithTag("atlas-photos-sort").performClick()
+        waitFor("the order menu") { exists(hasTestTag("atlas-media-sort-size")) }
+        compose.onNodeWithTag("atlas-media-sort-size").performClick()
+        waitFor("the largest first") {
+            !exists(hasTestTag("atlas-photos-sort-menu")) && hiddenTiles().size > 4 && compose
+                .onNodeWithTag("atlas-photos-sort").fetchSemanticsNode()
+                .config[SemanticsProperties.ContentDescription].single() == "Sort: Size, largest first"
+        }
+        frames(20)
+        assertEquals("largest first", (2 * SHOWN - 4).toLong(), openedHiddenPhoto((2 * SHOWN downTo SHOWN + 1).toList()))
+    }
+
+    /** Opens the fifth photo; the viewer pages through [expected]. */
+    private fun openedHiddenPhoto(expected: List<Int>): Long? {
+        openHiddenPhoto()
+        val viewer = checkNotNull(model.rotation.viewer)
+        assertEquals("the viewer's order", expected, viewer.items.map { it.id.toInt() })
+        return viewer.items.firstOrNull { it.uri == viewer.focusedUri }?.id
+    }
+
     private fun openHidden() {
         waitFor("the slab") { exists(hasTestTag("atlas-nav-albums")) }
         if (!exists(hasTestTag("atlas-collections-landing"))) compose.onNodeWithTag("atlas-nav-albums").performClick()

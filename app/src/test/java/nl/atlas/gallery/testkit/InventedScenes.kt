@@ -2,6 +2,8 @@ package nl.atlas.gallery.testkit
 
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.math.sqrt
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuresearch.scene.SceneSearchPort
@@ -24,11 +26,16 @@ internal class InventedScenes(private val ranking: List<Long>) : ExternalResourc
     @Volatile var languageFile = true
     /** What the text model fails with. */
     @Volatile var failure: RuntimeException? = null
+    /** A slow phone: no search answers before this opens. */
+    @Volatile var held: CountDownLatch? = null
     /** The descriptions looked for, oldest first. */
     val asked = CopyOnWriteArrayList<String>()
 
     override fun before() { sceneSearchPortForTest = ::Port }
-    override fun after() { sceneSearchPortForTest = null }
+    override fun after() {
+        held?.countDown()
+        sceneSearchPortForTest = null
+    }
 
     private fun key(id: Long) = "atlas-face-media-v1:%064x".format(id)
 
@@ -48,6 +55,7 @@ internal class InventedScenes(private val ranking: List<Long>) : ExternalResourc
         override fun tokenizerReady() = languageFile
         override val encoder = SceneTextEncoder { text, _ ->
             asked += text
+            held?.await(60, TimeUnit.SECONDS)
             failure?.let { throw it }
             FloatArray(768).also { it[0] = 1f }
         }

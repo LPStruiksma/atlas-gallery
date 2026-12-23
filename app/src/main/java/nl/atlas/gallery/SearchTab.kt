@@ -2,7 +2,6 @@ package nl.atlas.gallery
 
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -10,7 +9,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
-import kotlinx.coroutines.delay
 import nl.atlas.gallery.featuresearch.GrantScopedSearchSession
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
 import nl.atlas.gallery.featuresearch.scene.SceneSearchEffects
@@ -19,18 +17,23 @@ import nl.atlas.gallery.featuresearch.scene.SceneSearchState
 
 /** The scenes the Search key's words describe, and whether a tab that came back still waits for them. */
 internal class SearchTabScenes(
-    val results: SceneSearchState.Results?, private val awaited: Boolean, private val scrolled: Boolean
+    val results: SceneSearchState.Results?,
+    private val awaited: Boolean,
+    /** Where the grid stood when the tab came back: its first visible item. */
+    private val place: Int
 ) {
     /**
-     * The photos the [words] find by themselves are not shown yet. Without any, "No results" would not be
-     * true; with the grid further down, the shorter list would lose its place. At the top of a list that
-     * has photos the scenes may just as well join later, as after the Search key.
+     * The photos the [words] find by themselves are not shown yet, however long the search for the scenes
+     * takes: without any, "No results" would not be true, and a list that is too short for the grid's
+     * place would lose it. At the top, or well within the words' own photos when the scenes stand after
+     * them ([scenesLast]), the scenes may just as well join later, as after the Search key.
      */
-    fun awaitedBy(words: List<MediaRecord>): Boolean = awaited && (scrolled || words.isEmpty())
+    fun awaitedBy(words: List<MediaRecord>, scenesLast: Boolean): Boolean = awaited &&
+        (words.isEmpty() || place > 0 && !(scenesLast && words.size - place >= FULL_SCREEN))
 }
 
-/** As long as a tab that comes back shows nothing yet instead of a list that is still too short. */
-private const val RESUME_WAIT_MILLIS = 10_000L
+/** More photos than a phone shows at once, also zoomed out. */
+private const val FULL_SCREEN = 500
 
 /**
  * Looks for the scenes of the words the Search key took. A tab that comes back with those words, on a
@@ -53,15 +56,16 @@ internal fun rememberSearchTabScenes(
     val asked = session?.asked ?: 0
     val facets = session?.facets ?: LocalSearchFacets()
     var resuming by remember(host, active) { mutableStateOf(active) }
-    val scrolled = remember(host, active) { Snapshot.withoutReadObservation { grid.firstVisibleItemIndex > 0 } }
+    val place = remember(host, active) { Snapshot.withoutReadObservation { grid.firstVisibleItemIndex } }
+    // Other words or another filter are a new question, which starts at the top.
+    val restored = remember(host, active, session == null) { facets }
     val state by host.session.state.collectAsState()
     SceneSearchEffects(host, asked, active, facets, library.orEmpty(), people, epoch,
         nativePersonUris.takeIf { library != null })
-    val awaited = resuming && asked > 0 &&
+    // Every search that was asked for ends: with scenes, or with the reason why there are none.
+    val awaited = resuming && asked > 0 && facets == restored &&
         (library == null || state == SceneSearchState.Idle || state is SceneSearchState.Searching)
-    // A slow phone can look for scenes much longer than that; the words' own photos do not wait for them.
-    LaunchedEffect(host, active) { delay(RESUME_WAIT_MILLIS); resuming = false }
     SideEffect { if (session != null && !awaited) resuming = false }
     return SearchTabScenes((state as? SceneSearchState.Results)
-        ?.takeIf { active && it.query == facets.text.trim() }, awaited, scrolled)
+        ?.takeIf { active && it.query == facets.text.trim() }, awaited, place)
 }

@@ -40,28 +40,6 @@ class SortCoverageStaticTest {
     private val sharedOrderLine = Regex("""\borderLine\s*=\s*if \(photosControls\b""")
     private val sharedOrderTab = Regex("""\bval photosControls = [^\n]*?\btab == (\d)""")
 
-    // A screen that shows its order line only when its host passes this argument, because the
-    // viewer must then page in the grid's order. A call that leaves it out has no order line.
-    private val fromHost = mapOf("HiddenMediaScreen" to "onOpenIn")
-
-    /** The screens of [fromHost] that a call in [source] leaves without their order line. */
-    private fun leftOff(source: String): Set<String> {
-        val code = noise.replace(source, " ")
-        return fromHost.filter { (screen, argument) ->
-            calls(code, screen).any { !Regex("""\b$argument\s*=(?!=)(?!\s*null\b)""").containsMatchIn(it) }
-        }.keys.mapTo(sortedSetOf()) { "$it.kt:$it" }
-    }
-
-    /** The arguments of each call of [screen] in [code], its declaration left out. */
-    private fun calls(code: String, screen: String): List<String> =
-        Regex("""(?<!\bfun )\b$screen\s*\(""").findAll(code).map { call ->
-            var depth = 1
-            code.substring(call.range.last + 1).takeWhile { char ->
-                if (char == '(') depth++ else if (char == ')') depth--
-                depth > 0
-            }
-        }.toList()
-
     /** Splits [body] into its routes and the code around them. */
     private fun routes(body: String): Pair<List<Triple<String, String, String>>, String> {
         val found = mutableListOf<Triple<String, String, String>>()
@@ -122,7 +100,7 @@ class SortCoverageStaticTest {
     fun everyOverviewHasAnOrderLineOrAnOpenIssue() {
         val root = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }
         val uncovered = root.walkTopDown().filter { it.extension == "kt" }
-            .flatMap { file -> file.readText().let { missing(file.name, it) + leftOff(it) } }.toSortedSet()
+            .flatMap { file -> missing(file.name, file.readText()) }.toSortedSet()
 
         // Verified open on GitHub for SORT-1C. Keep JVM tests offline and shrink this
         // set as the parent (#177) lands.
@@ -183,28 +161,6 @@ class SortCoverageStaticTest {
         assertEquals(emptySet<String>(), missing(person.name, person.readText()))
         val without = person.readText().replace("PhotosOrderLine(", "Removed(")
         assertEquals(setOf("PersonPageScreen.kt:PersonPageScreen"), missing(person.name, without))
-    }
-
-    /** #177: Hidden has an order line in its file, but only a host that passes onOpenIn shows it. */
-    @Test
-    fun aHostThatLeavesHiddensOrderLineOffIsReported() {
-        val root = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }
-        val host = root.walkTopDown().single { it.name == "MainActivity.kt" }.readText()
-        val reported = setOf("HiddenMediaScreen.kt:HiddenMediaScreen")
-        assertTrue("MainActivity opens Hidden", calls(noise.replace(host, " "), "HiddenMediaScreen").isNotEmpty())
-        assertEquals(emptySet<String>(), leftOff(host))
-        assertEquals("taken out of the real host", reported, leftOff(host.replace(Regex("""\bonOpenIn(?=\s*=)"""), "other")))
-
-        fun hidden(argument: String) = "HiddenMediaScreen(items, onOpen = { open(it) }, $argument onClose = ::close)"
-        for (gone in listOf("", "onOpenIn = null,", "onOpenIn=null,", "// onOpenIn = ::openIn,\n", "onOpenInAlbum = ::openIn,"))
-            assertEquals("'$gone'", reported, leftOff(hidden(gone)))
-        // However a host writes it, an order line that is there is not reported.
-        for (passed in listOf("onOpenIn = { shown, record -> openViewer(shown, record.uri) },",
-            "onOpenIn = { photos, photo -> openViewer(photos, photo.uri, hiddenMode = true) },",
-            "onOpenIn = ::openHidden,", "onOpenIn = viewer::openHidden,", "onOpenIn = openHidden,",
-            "onOpenIn =\n    remember(viewer) { { shown, record -> viewer.open(shown, record) } },", "onOpenIn=nullSafeOpen,"))
-            assertEquals("'$passed'", emptySet<String>(), leftOff(hidden(passed)))
-        assertEquals("one of two hosts", reported, leftOff(hidden("onOpenIn = ::openIn,") + "\n" + hidden("")))
     }
 
     @Test

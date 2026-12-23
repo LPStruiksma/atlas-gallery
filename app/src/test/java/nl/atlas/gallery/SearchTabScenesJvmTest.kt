@@ -4,6 +4,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToNode
+import java.util.concurrent.CountDownLatch
 import nl.atlas.gallery.featuresearch.SearchMediaKind
 import nl.atlas.gallery.testkit.InventedScenes
 import org.junit.Assert.assertEquals
@@ -93,13 +94,68 @@ internal class SearchTabScenesJvmTest : SortedPagesDriver() {
         assertEquals(asked, scenes.asked.toList())
     }
 
+    /** On the owner's phone one search took thirty seconds (#2322). */
+    @Test fun aSlowSearchKeepsThePlaceUntilItAnswers() {
+        describe("beach")
+        awaitGrid("the beaches first", newest(BEACHES))
+        waitFor("the last scene to scroll to") {
+            runCatching { compose.onNodeWithTag("atlas-feature-grid").performScrollToNode(tile(ALIKE.last())) }.isSuccess
+        }
+        var place = emptyList<Int>()
+        waitFor("the last scene") { ids().also { place = it }.lastOrNull() == ALIKE.last() }
+        whileSearchingSlowly { assertEquals("a list without its scenes is too short", emptyList<Int>(), ids()) }
+        waitFor("the same photos at the same place: $place", { "shown ${ids()}" }) { ids() == place }
+        frames(20)
+        assertEquals("and they stay", place, ids())
+    }
+
+    @Test fun aSlowSearchNeverSaysThatNothingIsFound() {
+        describe("sun over water")
+        awaitGrid("the scenes", ALIKE)
+        whileSearchingSlowly { assertFalse(exists(hasText("No results", substring = true))) }
+        awaitGrid("the scenes again", ALIKE)
+    }
+
+    /** A search that ends without scenes ends the wait as well. */
+    @Test fun aSlowSearchThatFailsLeavesTheWordsOwnPhotos() {
+        describe("beach")
+        awaitGrid("the beaches first", newest(BEACHES))
+        compose.onNodeWithTag("atlas-feature-grid").performScrollToNode(tile(newest(BEACHES).last()))
+        waitFor("further down") { ids().isNotEmpty() && ids().first() != newest(BEACHES).first() }
+        scenes.failure = IllegalStateException("the text model stopped")
+        whileSearchingSlowly { assertEquals(emptyList<Int>(), ids()) }
+        waitFor("the beaches alone", { "shown ${ids()}" }) { ids().isNotEmpty() && ids().all { it in BEACHES } }
+    }
+
+    /** Turns the phone with a search that takes a minute, and looks a few times before it answers. */
+    private fun whileSearchingSlowly(look: () -> Unit) {
+        val answer = CountDownLatch(1)
+        scenes.held = answer
+        val asked = scenes.asked.size
+        rotate()
+        waitFor("the turned phone to look for the scenes") { scenes.asked.size > asked }
+        repeat(6) {
+            compose.mainClock.advanceTimeBy(10_000L)
+            frames(5)
+            look()
+        }
+        scenes.held = null
+        answer.countDown()
+    }
+
     @Test fun onlyAPlaceOrAnEmptyListWaitsForTheScenes() {
-        val some = listOf(MediaRecord(id = 1L, uri = "content://media/external/images/media/1", name = "1.jpg",
-            relativePath = "", sizeBytes = 1L, takenAtMillis = 1L, isVideo = false))
-        assertTrue("\"No results\" would not be true", SearchTabScenes(null, true, false).awaitedBy(emptyList()))
-        assertFalse("the words' own photos are there at once", SearchTabScenes(null, true, false).awaitedBy(some))
-        assertTrue("a shorter list loses the place", SearchTabScenes(null, true, true).awaitedBy(some))
-        assertFalse("answered", SearchTabScenes(null, false, true).awaitedBy(emptyList()))
+        fun photos(count: Int) = List(count) { n -> MediaRecord(id = n + 1L,
+            uri = "content://media/external/images/media/${n + 1}", name = "$n.jpg", relativePath = "", sizeBytes = 1L,
+            takenAtMillis = 1L, isVideo = false) }
+        fun waits(words: Int, place: Int, scenesLast: Boolean = true, awaited: Boolean = true) =
+            SearchTabScenes(null, awaited, place).awaitedBy(photos(words), scenesLast)
+        assertTrue("\"No results\" would not be true", waits(words = 0, place = 0))
+        assertFalse("the words' own photos are there at once", waits(words = 1, place = 0))
+        assertTrue("a shorter list loses the place", waits(words = 30, place = 12))
+        assertFalse("a place among thousands of the words' own photos is sure", waits(words = 2_000, place = 300))
+        assertTrue("in another order the scenes stand between them", waits(words = 2_000, place = 300, scenesLast = false))
+        assertTrue("near their end the scenes are on screen", waits(words = 2_000, place = 1_900))
+        assertFalse("answered", waits(words = 0, place = 12, awaited = false))
     }
 
     private companion object {
