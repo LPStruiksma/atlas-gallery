@@ -453,7 +453,8 @@ fun AtlasTimelineGallery(
             }
         }.orEmpty()
         originalCurrent?.invoke(GalleryZoomRequest(
-            focalGridAnchor(cells, focusX, focusY), focusY, catalogueEpoch,
+            // Cells count from the first row's line, the fingers from the top of the header over it.
+            focalGridAnchor(cells, focusX, focusY + info.viewportStartOffset), focusY, catalogueEpoch,
             destination = destination, fromPinch = fromPinch
         ))
     }
@@ -577,6 +578,7 @@ fun AtlasTimelineGallery(
             .dragSelectHold(dragSelect, frameScope)) {
             val widthPx = with(localDensity) { maxWidth.roundToPx() }
             val heightPx = with(localDensity) { maxHeight.roundToPx() }
+            val endPaddingPx = with(localDensity) { LocalAtlasBottomChrome.current.roundToPx() }
             fun columnsFor(level: GridDensity): Int = landscapeGridColumns(
                 widthPx, heightPx, level.columns, gapPx)
             if (widthPx < 64 || heightPx <= 0) return@BoxWithConstraints
@@ -896,7 +898,7 @@ fun AtlasTimelineGallery(
                             val targets = LinkedHashMap<Int, Int>()
                             if (anchors.isNotEmpty()) for ((index, y) in
                                 listOf(anchors.first(), anchors[anchors.size / 2], anchors.last()))
-                                dayPlan.ladderGhost(index, .5f, y, info.beforeContentPadding)?.warmTargets(targets)
+                                dayPlan.ladderGhost(index, .5f, y, info.beforeContentPadding, endPaddingPx)?.warmTargets(targets)
                             warmMediaTiles(warmContext, items, warmEpoch, targets, intArrayOf(previewPixels),
                                 "#1912 squares")
                         }
@@ -907,10 +909,10 @@ fun AtlasTimelineGallery(
                 fun ghostFor(c: CrossPinch, level: Int, focusY: Float = c.focus.y): LadderGhost? {
                     if (c.anchorIndex !in items.indices) return null
                     if (isDayLevel(level)) return dayPlans[stopAtLevel(level)]
-                        ?.ladderGhost(c.anchorIndex, c.fractionY, focusY, c.topPaddingPx)
+                        ?.ladderGhost(c.anchorIndex, c.fractionY, focusY, c.topPaddingPx, endPaddingPx)
                     val d = GridDensity.entries.getOrNull(level) ?: return null
                     return recentPlans.peek(d)?.takeIf { matchingPlanFor(it, d) }?.geometry
-                        ?.ladderGhost(c.anchorIndex, c.fractionY, focusY, c.topPaddingPx)
+                        ?.ladderGhost(c.anchorIndex, c.fractionY, focusY, c.topPaddingPx, endPaddingPx)
                 }
                 val crossNow = cross
                 val pair = crossLevels
@@ -1101,7 +1103,7 @@ fun AtlasTimelineGallery(
                             planSquareStop(next.items, sort, mediaSort, level, columnsFor(level),
                                 GridViewportGeometry(widthPx, heightPx, gapPx, gapPx, next.items.size),
                                 headerHeightPx, zone, locale, mergeSparseDays) { ensureActive() }
-                        }.ladderGhost(index, fraction, y, info.beforeContentPadding)
+                        }.ladderGhost(index, fraction, y, info.beforeContentPadding, endPaddingPx)
                     }
                 }
                 // #555: warm the rows the grid is about to show.

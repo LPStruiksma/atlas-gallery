@@ -6596,7 +6596,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         pendingRatioReturn = null
                         // Also between two day-row sizes: the rows hold different photos, so
                         // wait for the new plan (layout cleared) and keep the same photo in view.
-                        if (originalProportions && move.fromTimeline && ratioDayStop != move.stop) ratioLayout = null
+                        if (move.fromTimeline && ratioDayStop != move.stop) ratioLayout = null
                         pendingRatioAnchor = focusUri?.let { uri ->
                             pictures.items.indexOfFirst { it.uri == uri }.takeIf { it >= 0 }?.let { it to uri }
                         }
@@ -7283,6 +7283,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                                 ?.let { it.itemIndex to it.mediaKey }
                                             ratioReturnToTimeline = true
                                             completeGesture(GestureTips.Kind.ORIGINAL_PROPORTIONS)
+                                            // The last plan was made for another size: wait for this one's.
+                                            if (ratioDayStop != dayStop) ratioLayout = null
                                             ratioDayStop = dayStop
                                             if (albumRoute == null) picturesStartupPrefs.save(dayStop)
                                             originalProportions = true

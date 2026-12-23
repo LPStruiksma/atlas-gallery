@@ -96,12 +96,15 @@ internal class DayCrossGhost(
     val anchor: Rect
 )
 
-/** [topPaddingPx]: the list's top content padding (the header drawn over it); [focusY] is a screen y. */
+/**
+ * [topPaddingPx]: the list's top content padding (the header drawn over it), [bottomPaddingPx] the one
+ * under its last row; [focusY] is a screen y.
+ */
 internal fun RatioLayout.dayCrossGhost(
-    mediaIndex: Int, fractionY: Float, focusY: Float, topPaddingPx: Int = 0
+    mediaIndex: Int, fractionY: Float, focusY: Float, topPaddingPx: Int = 0, bottomPaddingPx: Int = 0
 ): DayCrossGhost? {
     if (mediaIndex !in 0 until mediaCount || !focusY.isFinite() || !fractionY.isFinite()) return null
-    val target = scrollTarget(mediaIndex, fractionY, focusY - topPaddingPx)
+    val target = scrollTarget(mediaIndex, fractionY, focusY - topPaddingPx, topPaddingPx + bottomPaddingPx)
     val top = scrollTopFor(target) - topPaddingPx
     return DayCrossGhost(this, target, dayCrossVisibleCells(top, options.viewportHeightPx),
         dayCrossAnchorRect(mediaIndex, top))

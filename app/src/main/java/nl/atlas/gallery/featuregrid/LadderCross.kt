@@ -109,16 +109,20 @@ internal class LadderGhost(val plan: StopPlan, val cells: List<CrossCell>, val a
     }
 }
 
-/** [topPaddingPx]: the header drawn over the list; [focusY] is a screen y. */
-internal fun RatioLayout.ladderGhost(mediaIndex: Int, fractionY: Float, focusY: Float, topPaddingPx: Int): LadderGhost? =
-    dayCrossGhost(mediaIndex, fractionY, focusY, topPaddingPx)
+/**
+ * [topPaddingPx]: the header drawn over the list, [bottomPaddingPx]: the bar under its end, where
+ * the last rows scroll clear of it; [focusY] is a screen y.
+ */
+internal fun RatioLayout.ladderGhost(
+    mediaIndex: Int, fractionY: Float, focusY: Float, topPaddingPx: Int, bottomPaddingPx: Int
+): LadderGhost? = dayCrossGhost(mediaIndex, fractionY, focusY, topPaddingPx, bottomPaddingPx)
         ?.let { LadderGhost(StopPlan.Day(this, it.target), it.cells, it.anchor) }
 
 internal fun TimelineGridGeometry.ladderGhost(
-    mediaIndex: Int, fractionY: Float, focusY: Float, topPaddingPx: Int
+    mediaIndex: Int, fractionY: Float, focusY: Float, topPaddingPx: Int, bottomPaddingPx: Int
 ): LadderGhost? {
     if (mediaIndex !in 0 until timeline.mediaCount || !fractionY.isFinite() || !focusY.isFinite()) return null
-    val target = targetMedia(mediaIndex, fractionY, focusY - topPaddingPx)
+    val target = targetMedia(mediaIndex, fractionY, focusY - topPaddingPx, topPaddingPx + bottomPaddingPx)
     val scrollTop = scrollTopFor(target)
     val inset = viewport.horizontalInsetPx
     val width = viewport.widthPx - 2 * inset

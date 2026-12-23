@@ -274,6 +274,7 @@ fun AtlasRatioGallery(
         val widthPx = with(density) { maxWidth.roundToPx() }
         val heightPx = with(density) { maxHeight.roundToPx() }
         val gapPx = with(density) { RATIO_GAP_DP.dp.roundToPx() }
+        val endPaddingPx = with(density) { LocalAtlasBottomChrome.current.roundToPx() }
         // Prevent a narrow multi-window/fold layout from reaching
         // RatioLayoutOptions with physically impossible space for a photo.
         if (!canPlanRatioViewport(widthPx, heightPx, 0, gapPx))
@@ -610,8 +611,8 @@ fun AtlasRatioGallery(
             fun ghostAt(c: DayCrossPinch, level: Int, focusY: Float): LadderGhost? {
                 val stop = GalleryZoomStop.entries.getOrNull(level) ?: return null
                 if (items.getOrNull(c.anchorIndex)?.uri != c.anchorKey) return null
-                return if (stop.isDayStop()) c.plans[stop]?.ladderGhost(c.anchorIndex, c.fractionY, focusY, shellHeaderPx)
-                    else squarePlan(stop)?.ladderGhost(c.anchorIndex, c.fractionY, focusY, shellHeaderPx)
+                return if (stop.isDayStop()) c.plans[stop]?.ladderGhost(c.anchorIndex, c.fractionY, focusY, shellHeaderPx, endPaddingPx)
+                    else squarePlan(stop)?.ladderGhost(c.anchorIndex, c.fractionY, focusY, shellHeaderPx, endPaddingPx)
             }
             // Day plans come from the map the pinch started with (review on #1914): a
             // re-plan elsewhere can never swap a layer's geometry mid-pinch.
@@ -773,7 +774,7 @@ fun AtlasRatioGallery(
                             ensureActive()
                         }
                     }
-                    layout.ladderGhost(index, fraction, y, shellHeaderPx)
+                    layout.ladderGhost(index, fraction, y, shellHeaderPx, endPaddingPx)
                 }
             }
             // #494: original rows are the most zoomed-in stop of the same ladder;
@@ -860,8 +861,8 @@ fun AtlasRatioGallery(
                         .distinct().toIntArray()
                     val targets = LinkedHashMap<Int, Int>()
                     for (stop in neighbourStops) for ((index, centreY) in anchors) {
-                        (if (stop.isDayStop()) dayPlans[stop]?.ladderGhost(index, .5f, centreY, shellHeaderPx)
-                            else squarePlan(stop)?.ladderGhost(index, .5f, centreY, shellHeaderPx))
+                        (if (stop.isDayStop()) dayPlans[stop]?.ladderGhost(index, .5f, centreY, shellHeaderPx, endPaddingPx)
+                            else squarePlan(stop)?.ladderGhost(index, .5f, centreY, shellHeaderPx, endPaddingPx))
                             ?.warmTargets(targets)
                     }
                     warmMediaTiles(crossContext, items, warmEpoch, targets, livePixels, "#1912 day")

@@ -24,6 +24,7 @@ class LadderCrossTest {
     private val width = 1080
     private val height = 2200
     private val header = 300
+    private val bar = 200
     private val density = 2.8125f
     private val gap = (SQUARE_GAP_DP * density).toInt()
     private val ratios = floatArrayOf(1.5f, 0.75f, 1f, 1.33f, 0.56f, 1.78f, 0.8f, 2.4f)
@@ -43,8 +44,8 @@ class LadderCrossTest {
         level.columns, bounds, (SQUARE_HEADING_DP * density).toInt(), ZoneOffset.UTC, Locale.ENGLISH) { }
 
     private val plans: Map<GalleryZoomStop, (Int, Float) -> LadderGhost?> = GalleryZoomStop.entries.associateWith { stop ->
-        if (stop.isDayStop()) rows(stop).let { p -> { i, y -> p.ladderGhost(i, .5f, y, header) } }
-        else squares(stop.squareDensityOrNull()!!).let { p -> { i, y -> p.ladderGhost(i, .5f, y, header) } }
+        if (stop.isDayStop()) rows(stop).let { p -> { i, y -> p.ladderGhost(i, .5f, y, header, bar) } }
+        else squares(stop.squareDensityOrNull()!!).let { p -> { i, y -> p.ladderGhost(i, .5f, y, header, bar) } }
     }
 
     private fun ghost(level: Int, index: Int, focusY: Float) = plans.getValue(GalleryZoomStop.entries[level])(index, focusY)!!
@@ -107,19 +108,25 @@ class LadderCrossTest {
 
     @Test fun theSquaresAreLaidOutAsTheirOwnScreenDoes() {
         val plan = squares(GridDensity.SMALL)
-        val ghost = plan.ladderGhost(6_400, .5f, 1200f, header)!!
+        val ghost = plan.ladderGhost(6_400, .5f, 1200f, header, bar)!!
         val target = (ghost.plan as StopPlan.Squares).target
         // The list opens on this slot at this offset, below the open header.
         val first = ghost.cells.first { it.slotIndex == target.firstSlotIndex }
         assertEquals(header - target.firstSlotScrollOffsetPx, first.top)
         assertEquals(bounds.horizontalInsetPx, first.left)
-        assertNull("no such photo", plan.ladderGhost(items.size, .5f, 1200f, header))
-        assertNull(plan.ladderGhost(1, .5f, Float.NaN, header))
+        assertNull("no such photo", plan.ladderGhost(items.size, .5f, 1200f, header, bar))
+        assertNull(plan.ladderGhost(1, .5f, Float.NaN, header, bar))
     }
 
-    @Test fun theLastSquaresAndTheFirstRowsClampLikeTheLists() {
+    @Test fun bothEndsClampLikeTheLists() {
         assertEquals("the first row rests under the header", header, ghost(2, 0, 2000f).cells.first().top)
         assertEquals("so do the squares", header, ghost(3, 0, 2000f).cells.first().top)
+        // The list ends above the bar at the bottom, so a photo there keeps its place too (#1681).
+        for (level in 0..5) {
+            assertEquals("the end of stop $level", height - bar, ghost(level, items.lastIndex, 0f).cells.maxOf { it.top + it.height })
+            val last = ghost(level, items.lastIndex, 0f).anchor.center.y
+            assertEquals("the last photo of stop $level", last, ghost(level, items.lastIndex, last).anchor.center.y, 1f)
+        }
     }
 
     @After fun nothingWaits() { LadderHandoff.take(true, items, 1L); LadderHandoff.take(false, items, 1L) }
