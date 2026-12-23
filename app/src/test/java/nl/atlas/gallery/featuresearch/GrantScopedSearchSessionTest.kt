@@ -1,6 +1,7 @@
 package nl.atlas.gallery.featuresearch
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -142,5 +143,21 @@ class GrantScopedSearchSessionTest {
         assertEquals(LocalSearchFacets(), rejected.facets)
         assertTrue(rejected.recent.terms.isEmpty())
         assertNull(rejected.currentOrNull(null, null))
+    }
+
+    /** SORT-1S (#177): the chosen order belongs to one search, and [GrantScopedSearchSession.searchId] names it. */
+    @Test fun otherWordsAreAnotherSearchAndAChipIsNot() {
+        fun GrantScopedSearchSession.to(facets: LocalSearchFacets) = changeFacets(facets,
+            "grant-A", "reviewed-people-1", "grant-A", "reviewed-people-1")
+        val beach = active().to(LocalSearchFacets(text = "beach"))
+        val narrowed = beach.to(beach.facets.copy(kind = SearchMediaKind.PHOTOS))
+        assertEquals("a chip", beach.searchId, narrowed.searchId)
+        assertEquals("a space", beach.searchId, narrowed.to(narrowed.facets.copy(text = "beach ")).searchId)
+        assertNotEquals("other words", beach.searchId, narrowed.to(narrowed.facets.copy(text = "beaches")).searchId)
+        val empty = narrowed.to(LocalSearchFacets())
+        val chipOnly = empty.to(LocalSearchFacets(kind = SearchMediaKind.PHOTOS))
+        assertNotEquals("the same words after an empty field", beach.searchId, empty.to(beach.facets).searchId)
+        assertNotEquals("a search by chip only", empty.searchId, chipOnly.searchId)
+        assertEquals(chipOnly.searchId, chipOnly.to(chipOnly.facets.copy(onlyTheseIndexedFaces = true)).searchId)
     }
 }

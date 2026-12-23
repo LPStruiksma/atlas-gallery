@@ -70,6 +70,7 @@ import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.featuredesign.AtlasSpace
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -172,6 +173,7 @@ import nl.atlas.gallery.featuredesign.AtlasCollectionsSection
 import nl.atlas.gallery.featuredesign.AtlasCollectionsSections
 import nl.atlas.gallery.featuredesign.CollectionsLanding
 import nl.atlas.gallery.featuredesign.CollectionSourceState
+import nl.atlas.gallery.featuredesign.atlasShortWindow
 import nl.atlas.gallery.featuredesign.collectionsLoadView
 import nl.atlas.gallery.featuredesign.nativePeopleSourceState
 import nl.atlas.gallery.featurepeopleui.sameRosterGeneration
@@ -3300,7 +3302,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // Selecting an already-built list is O(1). Do not use List-valued
     // Compose remember keys here: their structural equals() can compare
     // 150,000 MediaRecords on the UI thread after a catalogue refresh.
-    val overviewRoute = "$tab:$album:$albumVolume:$personFilter:$nativePersonAlbum:$storiesOpen:$photoDnaOpen"
+    val overviewRoute = "$tab:$album:$albumVolume:$personFilter:${nativePersonAlbum?.opening}:$storiesOpen:$photoDnaOpen"
     // #1920: each page on the back stack has its own search. Back and a rotation (ROT-1 #1192)
     // find it as it was; it lives in the ViewModel only, never in Android saved instance state.
     val overviewSearch = remember(vm, navigation.depth, overviewRoute, grants) {
@@ -7731,33 +7733,34 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             personFilter = selectedPerson
                         }
                         // SORT-1S (#177): there as long as a search is, so the page never jumps while typing.
-                        if (searchActive) PhotosOrderLine(pageSorts.search(searchSession.searchId))
-                        if (searchActive) sceneHost.Panel(
-                            granted = searchGrant != null, epoch = publishedGallery.epoch,
-                            indexProgress = discovery.status?.visual?.let { v ->
-                                val done = v.done; val total = v.total
-                                if (done != null && total != null && done < total) done to total else null
-                            },
-                            onOpenLibraryStatus = { settingsOpen = true })
                         val searchSettled = !busy && !searchPending && !scopedPending
-                        if (searchActive && rememberWhileSettled(searchSettled, visible.isNotEmpty())) {
-                            OutlinedButton(
-                                enabled = searchSettled,
-                                onClick = {
-                                    openDeclutter(
-                                        label = "Search results",
-                                        source = visible,
-                                        kind = "search",
-                                        id = "${overviewScope.name}:${overviewQuery}:${searchFacets}",
-                                        filter = "library-search",
-                                        sourceSort = pageSorts.search(searchSession.searchId).sourceSort
-                                    )
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                                    .testTag("atlas-search-declutter")
-                            ) { Text("Review these results with Declutter") }
-                        }
+                        if (searchActive) PhotosOrderLine(
+                            sort = pageSorts.search(searchSession.searchId),
+                            panel = {
+                                sceneHost.Panel(
+                                    granted = searchGrant != null, epoch = publishedGallery.epoch,
+                                    indexProgress = discovery.status?.visual?.let { v ->
+                                        val done = v.done; val total = v.total
+                                        if (done != null && total != null && done < total) done to total else null
+                                    },
+                                    onOpenLibraryStatus = { settingsOpen = true })
+                            },
+                            declutter = if (rememberWhileSettled(searchSettled, visible.isNotEmpty())) ({ modifier ->
+                                OutlinedButton(
+                                    enabled = searchSettled,
+                                    onClick = {
+                                        openDeclutter(
+                                            label = "Search results",
+                                            source = visible,
+                                            kind = "search",
+                                            id = "${overviewScope.name}:${overviewQuery}:${searchFacets}",
+                                            filter = "library-search",
+                                            sourceSort = pageSorts.search(searchSession.searchId).sourceSort
+                                        )
+                                    },
+                                    modifier = modifier.testTag("atlas-search-declutter")
+                                ) { Text("Review these results with Declutter") }
+                            }) else null)
                         // #644: at rest Search shows only the field, recents and
                         // suggestions; results appear once there is a query.
                         // Key by identity, not Compose's structural List.equals over 150k rows.
@@ -7816,6 +7819,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 onBack = ::closeNativeAlbum,
                                 onOpen = { items, record -> openViewer(items, record.uri) },
                                 facetPeople = people,
+                                keptSearch = overviewSearch,
                                 onSaveAsLivingAlbum = { livingRuleSheet = it },
                                 onSearchWholeLibrary = { vm.jumpNav(); nativePersonAlbum = null; tab = 3 },
                                 // #551: a merge or first name follows the surviving person.
@@ -8128,12 +8132,15 @@ internal fun PeopleAlbumContent(
     // enclosing screen's Column; in an isolated route its filter, count and
     // grid could overlap and misroute a tap to an image beneath the filter.
     Column(Modifier.fillMaxSize()) {
-        PhotosOrderLine(sort)
+        // #177: beside these controls in a short window, so the line takes no height from the photos.
+        val short = atlasShortWindow(LocalConfiguration.current.screenHeightDp)
+        if (!short) PhotosOrderLine(sort)
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            Modifier.fillMaxWidth().padding(start = if (short) 0.dp else 12.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            if (short) PhotosOrderLine(sort, Modifier.weight(1f))
             TextButton(
                 onClick = onBack,
                 modifier = Modifier.testTag("atlas-person-album-back")

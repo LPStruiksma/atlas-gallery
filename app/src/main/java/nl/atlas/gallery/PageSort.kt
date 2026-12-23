@@ -2,6 +2,9 @@ package nl.atlas.gallery
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -15,13 +18,18 @@ import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featurealbums.AlbumRoute
 import nl.atlas.gallery.featurecollections.collectionUidOfRoute
+import nl.atlas.gallery.featuredesign.atlasShortWindow
 import nl.atlas.gallery.featuresearch.scene.SceneTile
 import nl.atlas.gallery.featuresearch.scene.mergeSceneResults
 
@@ -210,6 +218,28 @@ internal fun rememberWhileSettled(settled: Boolean, value: Boolean): Boolean {
     val last = remember { booleanArrayOf(false) }
     if (settled) last[0] = value
     return last[0]
+}
+
+/**
+ * What stands between Search's controls and its results: the order line, the scene search's [panel]
+ * and the button to [declutter] these results. In a short window (a landscape phone) the button
+ * stands beside the line, so the line takes no height from the photos.
+ */
+@Composable
+internal fun PhotosOrderLine(
+    sort: GridSortState, panel: @Composable () -> Unit, declutter: (@Composable (Modifier) -> Unit)?
+) {
+    if (atlasShortWindow(LocalConfiguration.current.screenHeightDp)) {
+        Row(Modifier.fillMaxWidth().padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            PhotosOrderLine(sort, Modifier.weight(1f))
+            declutter?.invoke(Modifier)
+        }
+        panel()
+    } else {
+        PhotosOrderLine(sort)
+        panel()
+        declutter?.invoke(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
+    }
 }
 
 /** The order line of a Pictures-shaped page: the open [album]'s own order, else Pictures'. */

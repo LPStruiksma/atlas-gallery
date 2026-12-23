@@ -1,43 +1,20 @@
 package nl.atlas.gallery
 
-import android.content.Context
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.printToString
-import androidx.compose.ui.test.swipeUp
-import androidx.lifecycle.ViewModelProvider
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import nl.atlas.gallery.featurecollections.AlbumActions
-import nl.atlas.gallery.featureorganization.SelectionResultMessages
-import nl.atlas.gallery.featuresearch.SearchMediaKind
-import nl.atlas.gallery.testkit.FakeMediaLibrary
-import nl.atlas.gallery.testkit.FakePeople
-import nl.atlas.gallery.testkit.FakePicture
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.ExternalResource
-import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -45,29 +22,12 @@ import org.robolectric.annotation.GraphicsMode
  * SORT-1S (#177) in the real MainActivity: the whole-library search, and a search inside an album
  * or a person; the folder, day and album pages that open from a photo's Details; and a person from
  * an imported list. Each sorts like Pictures, keeps its own choice, and opens its photos in the
- * order it shows. Sixty invented pictures whose date, name and size orders all differ.
+ * order it shows.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = JVM_SCREENSHOT_QUALIFIERS)
-class SearchPagesSortJvmTest {
-    private val compose = createAndroidComposeRule<MainActivity>()
-    private val people = FakePeople()
-
-    /** Vera comes from an imported list, on the first twelve pictures. */
-    private val importedList = object : ExternalResource() {
-        override fun before() {
-            PeopleRepository(RuntimeEnvironment.getApplication()).use { store ->
-                store.replaceFromV4Export("person_id,person_name,image_path,face_id,confidence\n" +
-                    VERA.joinToString("\n") { "77,Vera,/storage/emulated/0/Pictures/$HARBOUR/${name(it)},$it,0.9" })
-            }
-        }
-    }
-
-    @get:Rule val chain: RuleChain = RuleChain.outerRule(FakeMediaLibrary((1..60).map { n ->
-        FakePicture(name(n), "Pictures/${if (n <= 45) HARBOUR else HILLS}/", NOW - days(n) * 3_600_000L)
-    })).around(people).around(importedList).around(compose)
-
+internal class SearchPagesSortJvmTest : SortedPagesDriver() {
     // ---------------------------------------------------------------- the whole library
 
     @Test fun theLibrarySearchOpensOnRelevanceAndSortsLikePictures() {
@@ -171,6 +131,28 @@ class SearchPagesSortJvmTest {
             }
         }
         waitFor("no results") { ids().isEmpty() && exists(hasText("No results", substring = true)) }
+    }
+
+    /** The line took the last of the height there, and the photos shrank to a row of dots. */
+    @Test fun aPhoneOnItsSideWithLargeTextStillShowsARowOfPhotos() {
+        look(font = 2f, landscape = true)
+        openSearch()
+        type("beach")
+        awaitGrid("the beaches", newest(BEACHES))
+        assertAWholePhoto(newest(BEACHES).first())
+        compose.onNodeWithTag(FIELD).performTextClearance()
+        type("Vera")
+        waitFor("Vera is offered") { exists(hasTestTag("atlas-search-person-77")) }
+        compose.onNodeWithTag("atlas-search-person-77").performSemanticsAction(SemanticsActions.OnClick)
+        awaitGrid("Vera", newest(VERA))
+        assertAWholePhoto(newest(VERA).first())
+    }
+
+    private fun assertAWholePhoto(id: Int) {
+        val photo = compose.onNode(tile(id), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val dp = compose.activity.resources.displayMetrics.density
+        assertTrue("a photo of ${photo.width / dp} dp", photo.width >= 48 * dp)
+        assertTrue("${photo.height / dp} of its ${photo.width / dp} dp in sight", photo.height >= photo.width - 1f)
     }
 
     // ---------------------------------------------------------------- an album
@@ -280,9 +262,7 @@ class SearchPagesSortJvmTest {
     @Test fun anAlbumFromDetailsStandsInTheOrderOfItsOwnPage() {
         waitFor("Pictures") { ids().isNotEmpty() }
         val chosen = listOf(9, 3, 30, 12, 50, 21)
-        val rows = model.publishedInventory.value.items.associateBy { it.id.toInt() }
-        AlbumActions(model.collections, CoroutineScope(Dispatchers.Main), SelectionResultMessages())
-            .create("Summer", { chosen.map(rows::getValue) })
+        makeAlbum("Summer", chosen)
         val photo = newest((1..60).toList()).first { it in chosen }
         compose.onNodeWithTag("atlas-timeline-grid").performScrollToNode(hasTestTag("atlas-timeline-media-$photo"))
         openPhoto(photo)
@@ -334,170 +314,8 @@ class SearchPagesSortJvmTest {
         assertEquals("the viewer's order", largest(found), model.rotation.viewer?.items?.map { it.id.toInt() })
         back()
         awaitGrid("her beaches behind it", largest(found))
-    }
-
-    // ---------------------------------------------------------------- hands and eyes
-
-    private val model get() = ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
-    private val prefs get() = RuntimeEnvironment.getApplication()
-        .getSharedPreferences(MEDIA_SORT_PREFS, Context.MODE_PRIVATE)
-
-    private fun openSearch() {
-        waitFor("the slab") { exists(hasTestTag("atlas-nav-search")) && ids().isNotEmpty() }
-        compose.onNodeWithTag("atlas-nav-search").performClick()
-        waitFor("the search bar") { exists(hasTestTag("atlas-search-scope-library")) }
-        compose.onNodeWithTag("atlas-search-scope-library").performClick()
-        waitFor("the Search tab") { exists(hasTestTag(FIELD)) }
-    }
-
-    private fun type(words: String) = compose.onNodeWithTag(FIELD).performTextInput(words)
-
-    private fun photosOnly() {
-        compose.onNodeWithTag("atlas-search-kind-PHOTOS").performClick()
-        waitFor("photos only") { model.rotation.searchSession?.facets?.kind == SearchMediaKind.PHOTOS }
-    }
-
-    private fun searchHere(words: String) {
-        compose.onNodeWithTag("atlas-search-expand").performClick()
-        waitFor("the page's search field") { exists(hasTestTag(PAGE_FIELD)) }
-        compose.onNodeWithTag(PAGE_FIELD).performTextInput(words)
-    }
-
-    private fun openCollection(category: String, landed: SemanticsMatcher) {
-        waitFor("the slab") { exists(hasTestTag("atlas-nav-albums")) }
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
-        waitFor("Collections") { exists(hasTestTag("atlas-collections-landing")) }
-        val card = hasTestTag("atlas-collections-category-$category")
-        compose.onNodeWithTag("atlas-collections-list").performScrollToNode(card)
-        compose.onNodeWithTag("atlas-collections-list").performTouchInput { swipeUp() } // from under the slab
-        compose.waitForIdle()
-        compose.onNode(card).performClick()
-        waitFor(category) { exists(landed) }
-    }
-
-    private fun openAlbum(folder: String) {
-        openCollection("albums", hasTestTag("atlas-album-card"))
-        val card = hasTestTag("atlas-album-card") and hasText(folder, substring = true)
-        waitFor("the card of $folder") { exists(card) }
-        compose.onNode(card).performClick()
-        waitFor(folder) { exists(hasTestTag("atlas-header-title") and hasText(folder)) && ids().isNotEmpty() }
-    }
-
-    private fun openFromDetails(link: String, page: String) {
-        compose.onNodeWithTag("atlas-viewer-details-open").performClick()
-        waitFor("Details with $link") { exists(hasTestTag(link)) }
-        compose.onNodeWithTag(link).performScrollTo().performClick()
-        waitFor(page) { exists(hasTestTag(page)) }
-    }
-
-    private fun openPhoto(id: Int, page: SemanticsMatcher? = null) {
-        compose.onNode(tile(id).on(page), useUnmergedTree = true).performTouchInput { click() }
-        waitFor("photo $id") { exists(hasTestTag("atlas-viewer")) }
-    }
-
-    private fun pick(key: String, page: SemanticsMatcher? = null) {
-        waitFor("the order line") { exists(hasTestTag("atlas-photos-sort").on(page)) }
-        compose.onNode(hasTestTag("atlas-photos-sort").on(page)).performClick()
-        waitFor("the order menu") { exists(hasTestTag("atlas-media-sort-$key")) }
-        compose.onNodeWithTag("atlas-media-sort-$key").performClick()
-        waitFor("the menu to close") { !exists(hasTestTag("atlas-photos-sort-menu")) }
-    }
-
-    private fun flip(page: SemanticsMatcher? = null) {
-        compose.onNode(hasTestTag("atlas-photos-sort-direction").on(page)).performClick()
-    }
-
-    /** Another key keeps the direction, as in Pictures: newest first becomes Z to A. */
-    private fun aToZ(page: SemanticsMatcher? = null) { pick("file_name", page); flip(page) }
-
-    private fun assertLine(text: String) {
-        val said = compose.onNodeWithTag("atlas-photos-sort").fetchSemanticsNode()
-            .config[SemanticsProperties.ContentDescription].single()
-        assertEquals("Sort: $text", said)
-    }
-
-    /** Waits until the grid shows [expected] from its first photo on, and stays so. */
-    private fun awaitGrid(what: String, expected: List<Int>, page: SemanticsMatcher? = null) {
-        var steady = 0
-        waitFor("$what: ${expected.take(12)}…", { "shown ${ids(page)}" }) {
-            val shown = ids(page)
-            steady = if (shown.size >= minOf(6, expected.size) && shown == expected.take(shown.size)) steady + 1 else 0
-            steady >= 5
-        }
-    }
-
-    /** The photos in the grid on screen, in reading order. */
-    private fun ids(page: SemanticsMatcher? = null): List<Int> =
-        compose.onAllNodes(TILE.on(page), useUnmergedTree = true).fetchSemanticsNodes()
-            .sortedWith(compareBy({ it.positionInRoot.y }, { it.positionInRoot.x }))
-            .map { TAG.matchEntire(it.config[SemanticsProperties.TestTag])!!.groupValues[1].toInt() }
-
-    private fun back() {
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.waitForIdle()
-        frames(5)
-    }
-
-    private fun rotate() {
-        val before = model
-        compose.activityRule.scenario.recreate()
-        compose.waitForIdle()
-        assertTrue("the ViewModel outlives the Activity", before === model)
-    }
-
-    private fun frames(count: Int) = repeat(count) {
-        compose.mainClock.advanceTimeByFrame()
-        Thread.sleep(2)
-        compose.waitForIdle()
-    }
-
-    /** The app reads and sorts on its own threads: real time passes between two looks. */
-    private fun waitFor(what: String, more: () -> String = { "" }, reached: () -> Boolean) {
-        val until = System.nanoTime() + 30_000_000_000L
-        compose.waitForIdle()
-        while (!reached()) {
-            if (System.nanoTime() > until) throw AssertionError("not reached: $what; ${more()}; on screen:\n" +
-                compose.onAllNodes(isRoot()).printToString(Int.MAX_VALUE))
-            frames(1)
-        }
-    }
-
-    private fun exists(matcher: SemanticsMatcher) = compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
-
-    private companion object {
-        const val HARBOUR = "ATLAS-Harbour"
-        const val HILLS = "ATLAS-Hills"
-        const val FIELD = "atlas-search-field"
-        const val PAGE_FIELD = "atlas-scoped-search-field"
-        /** Noon UTC, so that the hours below fall on whole days in every order. */
-        const val NOW = 1_790_000_000_000L - 1_790_000_000_000L % 86_400_000L + 43_200_000L
-        val BEACHES = (1..60).filter { it % 2 == 1 }
-        val CLIFFS = (1..60).filter { it % 2 == 0 }
-        val VERA = (1..12).toList()
-
-        // Three orders that have nothing to do with each other. The fake library's sizes grow with the id.
-        fun days(n: Int) = n * 7L % 61L
-        fun name(n: Int) = (if (n % 2 == 1) "beach" else "cliff") + "_%02d.png".format(n * 11 % 61)
-        fun day(n: Int) = java.time.Instant.ofEpochMilli(NOW - days(n) * 3_600_000L)
-            .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-        fun newest(of: List<Int>) = of.sortedBy(::days)
-        fun largest(of: List<Int>) = of.sortedDescending()
-        fun names(of: List<Int>) = of.sortedBy(::name)
-        fun shuffled(of: List<Int>, seed: Long) = sortMedia(of.map { n ->
-            MediaRecord(id = n.toLong(), uri = "content://media/external/images/media/$n", name = name(n),
-                relativePath = "", sizeBytes = 1L, takenAtMillis = 1L, isVideo = false)
-        }, MediaSort(MediaSortKey.RANDOM, SortDirection.DESCENDING), seed).map { it.id.toInt() }
-
-        val TAG = Regex("atlas-(?:timeline|grid|ratio)-media-(\\d+)(?:-photo)?")
-        val TILE = SemanticsMatcher("a photo") { node ->
-            TAG.matches(node.config.getOrNull(SemanticsProperties.TestTag).orEmpty())
-        }
-        fun tile(id: Int) = SemanticsMatcher("photo $id") { node ->
-            TAG.matchEntire(node.config.getOrNull(SemanticsProperties.TestTag).orEmpty())?.groupValues?.get(1) == "$id"
-        }
-        fun SemanticsMatcher.on(page: SemanticsMatcher?) = if (page == null) this else this and hasAnyAncestor(page)
-        val FOLDER_PAGE = hasTestTag("atlas-details-folder-album")
-        val DAY = hasTestTag("atlas-details-layer-day")
-        val LIST = hasTestTag("atlas-details-list-album")
+        rotate()
+        awaitGrid("a turned phone", largest(found))
+        assertLine("Size, largest first")
     }
 }

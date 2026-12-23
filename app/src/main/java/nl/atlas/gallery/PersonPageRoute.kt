@@ -65,6 +65,7 @@ import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.ScopedMediaSearchSnapshot
+import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featuresearch.currentScopedMediaSearchOrNull
 import nl.atlas.gallery.featuresearch.scopedMediaMatches
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
@@ -232,6 +233,11 @@ internal fun NativePersonAlbumRoute(
      * text while the new ones are read. Photos that left [sorted] still go at once.
      */
     keepWhileRefreshing: Boolean = false,
+    /**
+     * SORT-1S (#177): the page's search, when the host keeps it (#1920). Back from a photo and a
+     * rotation then find the results they left, not the same place in the full list.
+     */
+    keptSearch: ScopedSearchState? = null,
     /** The grid's own identity; stable across library changes when the page is kept. */
     gridEpoch: Long = catalogueEpoch,
     /** The person is gone (or People is off); by default the page goes Back. */
@@ -433,9 +439,10 @@ internal fun NativePersonAlbumRoute(
     // Search only this grant-resolved person's ordered media, never the full catalogue.
     // Discard worker results from a changed grant, source identity or query.
     val searchScope = if (keepWhileRefreshing) null else galleryGrant
-    var searchText by remember(request.opening, searchScope) { mutableStateOf("") }
+    val search = keptSearch ?: remember(request.opening, searchScope) { ScopedSearchState() }
+    var searchText by search.queryState
     // FIND-COMBO (#1757): album/person chips narrow this person's own photos.
-    var searchFacets by remember(request.opening, searchScope) { mutableStateOf(LocalSearchFacets()) }
+    var searchFacets by search.facetsState
     val facetsActive = searchFacets.hasScopedChips()
     val searchSnapshot by produceState<ScopedMediaSearchSnapshot?>(
         null, media, searchText, searchFacets, facetPeople, galleryGrant, catalogueEpoch
@@ -718,6 +725,7 @@ internal fun NativePersonAlbumRoute(
             AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                 historyScope = SearchHistoryScope.PERSON,
                 barNoMatchText = if (visibleMedia?.isEmpty() == true) "No pictures match ${describedSearch(searchText)}" else null,
+                kept = keptSearch,
                 chipsActive = searchFacets.hasScopedChips(),
                 onScopeChange = { next ->
                     if (next == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
