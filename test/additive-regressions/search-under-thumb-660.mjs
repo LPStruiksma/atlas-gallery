@@ -27,6 +27,8 @@ test('the bar sits right above the slab, which rides on the keyboard; the sphere
   assert.match(overSlab, /val y = -lift\(\)[\s\S]*?barPlaceables\.forEach \{ it\.place\(0, y\) \}/);
   assert.match(overSlab, /layout\(width, barHeight \+ slabHeight\)/);
   assert.match(design, /if \(!searchOpen\) AtlasSearchSphere\(/);
+  // The system must not push the window up for the same keyboard.
+  assert.match(overSlab, /AtlasWindowStaysPut\(searchOpen \|\| riding\)/);
 });
 
 test('opens focused with the keyboard and grows from the sphere in 200 ms', () => {
