@@ -202,7 +202,7 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
         compose.tap(hasTestTag("atlas-search-expand"))
         compose.typeText(hasTestTag("atlas-scoped-search-field"), HIDDEN_QUERY, KeyboardAfter.Hidden)
         compose.awaitThat("Hidden is filtered by \"$HIDDEN_QUERY\"", 30_000L) {
-            rowTops(HIDDEN_ROW, HIDDEN_LIST).size == 10
+            hiddenNames().let { shown -> shown.isNotEmpty() && shown.all { it.startsWith(HIDDEN_QUERY) } }
         }
         compose.awaitScreenStill("people-nav-1646")
         val found = rowTops(HIDDEN_ROW, HIDDEN_LIST)
@@ -245,6 +245,13 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
                 it.positionInRoot.y < area.bottom }
             .map { it.positionInRoot.y - area.top }.sorted()
     }
+
+    /** The names in the Hidden list; ten match the search and about seven fit on the screen. */
+    private fun hiddenNames(): List<String> = compose.onAllNodes(
+        androidx.compose.ui.test.SemanticsMatcher("a hidden name") { node ->
+            node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { HIDDEN_RE.matches(it.text) }
+        }, useUnmergedTree = true).fetchSemanticsNodes(atLeastOneRootRequired = false)
+        .flatMap { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } }
 
     private fun assertTops(after: String, before: List<Float>, now: List<Float>) {
         assertTrue("$after: rows were at $before, are at $now", before.isNotEmpty() && before.size == now.size &&
@@ -488,5 +495,6 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
         const val QUERY = "Synthetic 03"
         const val HIDDEN_QUERY = "Hidden 1"
         val NAME_RE = Regex("Synthetic \\d{3}")
+        val HIDDEN_RE = Regex("Hidden \\d{2}")
     }
 }
