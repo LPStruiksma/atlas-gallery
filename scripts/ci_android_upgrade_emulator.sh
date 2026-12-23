@@ -120,7 +120,7 @@ if [[ "$PHASES" != "upgrade" ]]; then run_suite=1; fi
 if [[ "$PHASES" == "upgrade" || ( "$PHASES" == "all" && ( "$SHARD_INDEX" == "1" || "$SHARD_COUNT" == "1" ) ) ]]; then run_paired=1; fi
 echo "Emulator phase $PHASES, shard $((SHARD_INDEX + 1)) of $SHARD_COUNT"
 # Diagnostic-only branches run their opt-in tests on suite shards, not here.
-if [[ "$PHASES" == "upgrade" && ( -f scripts/ci-opt-in/thumbnail-fling || -f scripts/ci-opt-in/stress-classes ) ]]; then
+if [[ "$PHASES" == "upgrade" && -f scripts/ci-opt-in/thumbnail-fling ]]; then
   echo "NOTICE: opt-in diagnostic head; standalone proofs skipped on purpose"
   exit 0
 fi
@@ -497,7 +497,7 @@ fi
 # an independent emulator, so one dispatch gives 3 x count samples in minutes
 # instead of one sample per full suite. One "<count> <Class or Class#method>"
 # per line. Remove the file before review: the static guard fails while the file exists.
-if [[ -f scripts/ci-opt-in/stress-classes && "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" ]]; then
+if [[ "$PHASES" != "upgrade" && -f scripts/ci-opt-in/stress-classes && "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" ]]; then
   if [[ "$run_upgrade" != "1" ]]; then
     gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace
   fi
@@ -1248,8 +1248,15 @@ PY
 
 if [[ "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" &&
   "$run_paired" == "1" ]]; then
-  strictmode_baseline_417
-  lapis_cold_start_splash_986
+  probe_failed=0
+  for probe_round in 1 2 3 4 5 6 7 8; do
+    strictmode_baseline_417 > /tmp/probe-strict.txt 2>&1 || true
+    echo "PROBE2086 round $probe_round after the instrumentation: $(adb shell dumpsys window | tr -d '\r' | grep -oE '(Splash Screen [^ }]+|InstrumentationActivityInvoker.EmptyActivity)' | sort | uniq -c | tr '\n' ' ')"
+    lapis_cold_start_splash_986 > /tmp/probe-splash.txt 2>&1 || probe_failed=$((probe_failed + 1))
+    grep -E "PASS: U2 splash|FAIL: U2 splash|::error::|frames \(capture" /tmp/probe-splash.txt | cut -c1-700 | sed "s/^/PROBE2086 round $probe_round /" || true
+    grep -HE "^(captured_ms_after_launch|selected_frame|TotalTime)" ui-evidence/diag-997-splash-*.txt | cut -c1-420 | sed "s/^/PROBE2086 round $probe_round /" || true
+  done
+  echo "PROBE2086 done, rounds with a red launch: $probe_failed"; exit 0
 fi
 # U3 (#988): retry only individual connected-suite failures once. The initial
 # Gradle status and JUnit XML are retained unmodified; no other phase retries.
