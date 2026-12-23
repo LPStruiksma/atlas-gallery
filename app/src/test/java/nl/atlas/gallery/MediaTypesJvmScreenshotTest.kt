@@ -11,13 +11,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.RoborazziOptions
@@ -148,18 +152,31 @@ class MediaTypesJvmScreenshotTest {
 
     /** A loading line is not there in its first moments: this one needs a clock. */
     @Test fun pageStillLooking() {
+        var look by mutableStateOf(1f to false)
         compose.setContent {
-            AtlasGalleryTheme(dark = false) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    Page(UtilityType.SELFIE, types(emptyList(), progress = FileMarkProgress(61_200, 243_118)))
+            val (scale, dark) = look
+            key(look) {
+                AtlasGalleryTheme(dark = dark) {
+                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
+                        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                            Page(UtilityType.SELFIE, types(emptyList(), progress = FileMarkProgress(61_200, 243_118)))
+                        }
+                    }
                 }
             }
         }
-        compose.mainClock.advanceTimeBy(1_000L)
-        val file = File(JVM_SCREENSHOT_DIR, "types-576-page-looking-100-light.png")
-        compose.onRoot().captureRoboImage(file, RoborazziOptions(taskType = RoborazziTaskType.Record))
-        assertTrue(file.length() > 0)
+        for (scale in listOf(1f, 2f)) for (dark in listOf(false, true)) {
+            look = scale to dark
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(1_000L)
+            compose.onNodeWithText("Looking for selfies", substring = true).assertExists()
+            val file = File(JVM_SCREENSHOT_DIR,
+                "types-576-page-looking-${(scale * 100).toInt()}-${if (dark) "dark" else "light"}.png")
+            compose.onRoot().captureRoboImage(file, RoborazziOptions(taskType = RoborazziTaskType.Record))
+            assertTrue(file.length() > 0)
+        }
     }
+
     @Test fun pageFailed() = page("page-failed", UtilityType.SLOW_MOTION, types(all, failed = setOf(UtilityType.SLOW_MOTION)))
     @Test fun pageEmpty() = page("page-empty", UtilityType.LARGE_FILE, types(emptyList()))
 }
