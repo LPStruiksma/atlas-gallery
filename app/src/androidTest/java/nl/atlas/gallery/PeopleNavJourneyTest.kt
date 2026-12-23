@@ -222,11 +222,16 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
         compose.awaitScreenStill("people-nav-1646")
     }
 
-    /** Taps the first row that is whole inside its list: a cut-off one would be scrolled into view first. */
+    /**
+     * Taps the first row that is whole inside its list: a cut-off one would be scrolled into view first.
+     * A row composed ahead of the viewport but never placed reports the list's own top as its position,
+     * so without [isPlaced][androidx.compose.ui.layout.LayoutInfo.isPlaced] the tap goes to whatever is there.
+     */
     private fun tapWholeRow(row: String, list: String) {
         val area = compose.onNodeWithTag(list).fetchSemanticsNode().boundsInRoot
         val id = compose.onAllNodes(hasTestTag(row)).fetchSemanticsNodes()
-            .filter { it.positionInRoot.y >= area.top && it.positionInRoot.y + it.size.height <= area.bottom }
+            .filter { it.layoutInfo.isPlaced && it.positionInRoot.y >= area.top &&
+                it.positionInRoot.y + it.size.height <= area.bottom }
             .minBy { it.positionInRoot.y }.id
         compose.tap(androidx.compose.ui.test.SemanticsMatcher("the first whole $row") { it.id == id })
     }
@@ -236,7 +241,8 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
         val area = compose.onNodeWithTag(list, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         return compose.onAllNodes(hasTestTag(row), useUnmergedTree = true)
             .fetchSemanticsNodes(atLeastOneRootRequired = false)
-            .filter { it.positionInRoot.y + it.size.height > area.top && it.positionInRoot.y < area.bottom }
+            .filter { it.layoutInfo.isPlaced && it.positionInRoot.y + it.size.height > area.top &&
+                it.positionInRoot.y < area.bottom }
             .map { it.positionInRoot.y - area.top }.sorted()
     }
 
