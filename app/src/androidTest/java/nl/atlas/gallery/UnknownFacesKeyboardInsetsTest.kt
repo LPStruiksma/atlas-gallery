@@ -447,13 +447,14 @@ class UnknownFacesKeyboardInsetsTest {
     /**
      * Opens the keyboard with animations 10x slower and saves a frame while it is mid-way.
      *
-     * #1965, #2151: Android can animate the keyboard while it reports the full height from the
-     * first frame. That happens in a window that has not received the keyboard's frame yet when
-     * the show arrives: the animation then has no source to move (`InsetsAnimationControlImpl`),
-     * and the source comes in at full height. The dark pass hits it, with a keyboard that is
-     * already warm and an Activity just recreated. There is no mid-way layout to photograph in
-     * such an opening, so close the keyboard and open it again; every opening is logged, and
-     * [OPENINGS] in a row without one mid-way value fail.
+     * #1965, #2151: a window that has not received the keyboard's frame yet when the show arrives
+     * gets another animation. Android takes the keyboard for one without insets
+     * (`InsetsAnimationControlImpl.hasZeroInsetsIme`) and slides it over the last 80 dp only
+     * (`FLOATING_IME_BOTTOM_INSET_DP`). The app then sees the full height at once, or, once the
+     * frame arrives, 693 to 918 of 918 px. The dark pass hits it, with a keyboard that is already
+     * warm and an Activity just recreated. There is no mid-way layout to photograph in such an
+     * opening, so close the keyboard and open it again; every opening is logged, and [OPENINGS]
+     * in a row without a mid-way frame fail.
      */
     private fun captureOpening(theme: String) {
         val jumps = mutableListOf<String>()
@@ -462,6 +463,7 @@ class UnknownFacesKeyboardInsetsTest {
             jumps += jump
             Log.w(LOG_TAG, "$theme b-opening ${jumps.size} had no mid-way inset: $jump")
             check(jumps.size < OPENINGS) { "$theme intermediate opening inset not delivered; $jumps" }
+            compose.awaitKeyboardShown()
             compose.hideKeyboard()
             steady()
         }
@@ -470,7 +472,7 @@ class UnknownFacesKeyboardInsetsTest {
         steady()
     }
 
-    /** One slow opening: null once its mid-way frame is saved, else the only inset Android reported. */
+    /** One slow opening: null once its mid-way frame is saved, else how the middle was missed. */
     private fun openingWithoutMiddle(theme: String): String? {
         check(android.os.Build.VERSION.SDK_INT >= 30) { "IME animation requires API 30" }
         val full = 918
@@ -526,21 +528,21 @@ class UnknownFacesKeyboardInsetsTest {
             }
             val signalled = ready.await(15, java.util.concurrent.TimeUnit.SECONDS)
             if (reported.none { it in intermediate }) {
-                // Only the full height, or nothing but it and zero: Android did not move the inset.
-                val jumped = signalled && full in reported && reported.all { it == 0 || it == full }
-                check(jumped) { "$theme intermediate opening inset not delivered; ended=$signalled reported=$reported" }
+                // The keyboard did open, but no frame came while it was mid-way.
+                check(signalled && full in reported) {
+                    "$theme keyboard did not finish opening; ended=$signalled reported=$reported"
+                }
                 return "reported=$reported"
             }
             // Only publish an acquisition bracketed by actual animated insets.
             // No synthetic frame or final-state substitution.
             val before = current.get()
-            check(before in intermediate) { "$theme opening missed: before=$before" }
+            if (before !in intermediate) return "past the middle before the capture: $before"
             val bitmap = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
             try {
                 val after = current.get()
-                check(after in intermediate && after >= before) {
-                    "$theme opening missed: before=$before after=$after"
-                }
+                val midway = after in intermediate && after >= before
+                if (!midway) return "past the middle during the capture: $before to $after"
                 check(visibleSystemAnrRoot() == null) { "$theme opening obscured by system ANR" }
                 check(uiEvidenceProblem(bitmap) == null) { "$theme opening frame invalid" }
                 val png = java.io.ByteArrayOutputStream().also {
