@@ -309,6 +309,16 @@ class RotationRoutesTest {
         assertEquals("", routes.personSearch(3L, full).queryState.value)
     }
 
+    /** A few person pages is the usual case: none is forgotten, and asking for one never fails. */
+    @Test fun fewerThanEightPersonPagesKeepTheirSearches() {
+        for (pages in 1L..8L) {
+            val routes = RotationRoutes()
+            for (opening in 1L..pages) routes.personSearch(opening, full).queryState.value = "words $opening"
+            for (opening in 1L..pages) assertEquals("one of $pages pages", "words $opening",
+                routes.personSearch(opening, full).queryState.value)
+        }
+    }
+
     @Test fun manyPersonPagesNeverPileUp() {
         val routes = RotationRoutes()
         for (opening in 1L..40L) routes.personSearch(opening, full).queryState.value = "words $opening"

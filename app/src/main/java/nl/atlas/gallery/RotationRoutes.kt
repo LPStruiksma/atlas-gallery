@@ -77,7 +77,8 @@ internal class RotationRoutes {
         personSearches.values.removeAll { it.grants != grants }
         val search = personSearches.getOrPut(opening, ::fresh)
         // Pages on top of each other: a person from a photo's Details, and so on.
-        personSearches.keys.take(personSearches.size - MAX_PERSON_SEARCHES).forEach(personSearches::remove)
+        val tooMany = (personSearches.size - MAX_PERSON_SEARCHES).coerceAtLeast(0)
+        personSearches.keys.take(tooMany).forEach(personSearches::remove)
         return search
     }
 
