@@ -145,4 +145,9 @@ JVM, `DecodedImageFenceTest`: a library of 2,000 invented photos, 62 pictures in
 | One photo edited | all (same rule, not run) | 1 |
 | Access shrank, was lost, or hand-picked photos were published again | all (same rule, not run) | 62 of 62, by design |
 
-Emulator numbers for the real Pictures screen come from `LibraryChangeKeepsPicturesJourneyTest` (log tag `ATLAS_KEY1`).
+Emulator, the real Pictures screen of 24 drawn photos, one photo added (`LibraryChangeKeepsPicturesJourneyTest`, API 35):
+
+| | Before | After |
+|---|---|---|
+| Unchanged photos read again | yes, the test fails ([run 51231179596](https://github.com/LPStruiksma/atlas-gallery/actions/runs/51231179596)) | 0 on four of four emulators ([run 51231176623](https://github.com/LPStruiksma/atlas-gallery/actions/runs/51231176623)) |
+| Picture memory, before and after the change (`ATLAS_PINCH`) | 22.2 MB → 44.8 MB: every picture decoded a second time | 22.2 MB → 23.1 MB: the new photo at two sizes |
