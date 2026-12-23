@@ -36,6 +36,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -77,6 +79,15 @@ import nl.atlas.gallery.featurecollections.LivingRulePerson
 import nl.atlas.gallery.featuresearch.describedSearch
 import nl.atlas.gallery.featuresearch.hasScopedChips
 import nl.atlas.gallery.featuresearch.rememberScopedFacetSuggestions
+import nl.atlas.gallery.featuresearch.scene.Panel
+import nl.atlas.gallery.featuresearch.scene.SceneFeedbackUi
+import nl.atlas.gallery.featuresearch.scene.SceneSearchEffects
+import nl.atlas.gallery.featuresearch.scene.SceneSearchHost
+import nl.atlas.gallery.featuresearch.scene.SceneSearchProblem
+import nl.atlas.gallery.featuresearch.scene.SceneSearchState
+import nl.atlas.gallery.featuresearch.scene.SceneTile
+import nl.atlas.gallery.featuresearch.scene.mergeSceneResults
+import nl.atlas.gallery.featuresearch.scene.rememberSceneSearchHost
 import nl.atlas.gallery.featuresearch.withSuggestion
 
 /**
@@ -242,7 +253,9 @@ internal fun NativePersonAlbumRoute(
     onGone: () -> Unit = onBack,
     /** VIEW-R1 (review on #1840): the viewer closed on a photo opened from this album. */
     returnTarget: NativePersonViewerReturn? = null,
-    onReturnApplied: (NativePersonViewerReturn) -> Unit = {}
+    onReturnApplied: (NativePersonViewerReturn) -> Unit = {},
+    /** FIND-1A (#2098): the scene search behind the Search key; called from the first one on. */
+    sceneSearch: @Composable () -> SceneSearchHost = { rememberPersonSceneSearch(host, galleryGrant) }
 ) {
     val version by host.changes.collectAsState()
     val close by rememberUpdatedState(onGone)
@@ -486,8 +499,9 @@ internal fun NativePersonAlbumRoute(
     LaunchedEffect(sortPrefix) {
         if (sortPrefs.readMediaSort(sortPrefix) != personSort) sortPrefs.writeMediaSort(sortPrefix, personSort)
     }
+    // Null (still reading) is another key than an empty list: every empty answer is the same list.
     val orderedSnapshot by produceState<PersonPageOrdered?>(null,
-        CatalogSourceKey(visibleMedia ?: emptyList<MediaRecord>()), personSort, sortSeed) {
+        visibleMedia?.let { CatalogSourceKey(it) }, personSort, sortSeed) {
         val source = visibleMedia ?: return@produceState
         if (personSort == MediaSort.default) return@produceState
         value = withContext(Dispatchers.Default) {
@@ -496,12 +510,46 @@ internal fun NativePersonAlbumRoute(
                 personPageOrder(source, personSort, sortSeed) { worker.ensureActive() })
         }
     }
-    val orderedMedia = visibleMedia?.let { source ->
+    val orderedWords = visibleMedia?.let { source ->
         if (personSort == MediaSort.default) source
         else orderedSnapshot?.takeIf {
             it.source === source && it.sort == personSort && it.seed == sortSeed
         }?.items
     }
+    // FIND-1A (#2098): the Search key also looks for the described scene, as in the
+    // Search tab but only inside this person's photos. Its matches follow the word
+    // matches; without any, or once the words change, the list is the words' own.
+    var sceneSubmits by remember(request.opening, searchScope) { mutableIntStateOf(0) }
+    val scene = if (sceneSubmits > 0) sceneSearch() else null
+    val sceneState = scene?.session?.state?.collectAsState()?.value ?: SceneSearchState.Idle
+    // A kept page can show this library before People follows it (#2181). Its index answers
+    // only then, so the search waits instead of saying that Visual search is off.
+    val peopleFollows = remember(host, version, galleryGrant) { host.publishedAvatarEpoch(galleryGrant) != null }
+    if (scene != null) SceneSearchEffects(scene, sceneSubmits, active = media != null && peopleFollows,
+        facets = searchFacets.copy(text = searchText), media = media?.items.orEmpty(),
+        people = facetPeople, epoch = galleryGrant.orEmpty(), nativePersonUris = emptyMap())
+    val sceneResults = (sceneState as? SceneSearchState.Results)
+        ?.takeIf { it.query == searchText.trim() }
+    val sceneMerge by produceState<PersonSceneMerge?>(null, sceneResults,
+        orderedWords?.let { CatalogSourceKey(it) }, media?.items?.let { CatalogSourceKey(it) }) {
+        val words = orderedWords
+        val person = media?.items
+        if (sceneResults == null || words == null || person == null) return@produceState
+        value = withContext(Dispatchers.Default) {
+            val worker = currentCoroutineContext()
+            PersonSceneMerge(words, person, sceneResults,
+                personSceneMatches(words, sceneResults.tiles, person) { worker.ensureActive() })
+        }
+    }
+    val merged = sceneMerge?.takeIf {
+        it.words === orderedWords && it.person === media?.items && it.results == sceneResults
+    }
+    val orderedMedia = merged?.items ?: orderedWords
+    // Once the page has shown its sorted photos, new words or a cleared search only
+    // empty the grid while the worker sorts again: the header, and the search bar
+    // open in it, stay.
+    var laidOut by remember(request.opening) { mutableStateOf(false) }
+    androidx.compose.runtime.SideEffect { if (orderedMedia != null) laidOut = true }
     val currentGrant = galleryGrant?.takeIf { it == catalogueEpoch.toString() }
     val personIdentity = request.target.toString()
     // An in-memory selection is no safer than a restored one: it must not
@@ -603,6 +651,15 @@ internal fun NativePersonAlbumRoute(
             }
         }
     }
+    // The app's Settings hold Library status, but open below a Details layer
+    // (the page without a way to the Search tab), so that one says where to go.
+    val pages = LocalViewModelStoreOwner.current
+    val openLibraryStatus = {
+        if (pages == null || onSearchWholeLibrary == null) {
+            feedback.show("Library status is in Settings. Close this photo to get there.",
+                SelectionResultDuration.LONG)
+        } else ViewModelProvider(pages)[GalleryViewModel::class.java].editNav { it.copy(settingsOpen = true) }
+    }
     val asked = question
     val samePersonCard: (@Composable () -> Unit)? =
         if (asked == null) null
@@ -632,14 +689,29 @@ internal fun NativePersonAlbumRoute(
             name = facts?.name ?: (request.target as? PersonPageTarget.Named)?.let { request.name },
             // Keep the timeline/header composition stable while the worker
             // narrows this person's already-authorized list.
-            items = if (media == null || personSort != MediaSort.default) orderedMedia
+            items = if (media == null || personSort != MediaSort.default && !laidOut) orderedMedia
                 else orderedMedia.orEmpty(),
             hidden = facts?.hidden == true,
             mayHide = request.target is PersonPageTarget.Named
         ),
         gridState = gridState,
         catalogueEpoch = gridEpoch,
-        searching = media != null && (searchText.isNotBlank() || facetsActive) && visibleMedia == null,
+        searching = media != null && orderedMedia == null,
+        narrowed = searchText.isNotBlank() || facetsActive,
+        scene = if (scene == null || sceneState == SceneSearchState.Idle) null else PersonPageScene(
+            panel = {
+                scene.Panel(granted = galleryGrant != null, epoch = catalogueEpoch,
+                    indexProgress = personIndexProgress(host, galleryGrant, version, sceneState),
+                    onOpenLibraryStatus = openLibraryStatus)
+            },
+            ranked = merged != null && merged.items !== merged.words,
+            marked = (scene.feedback as? SceneFeedbackUi.Marking)?.marked,
+            onMark = { scene.toggleMark(it.uri) },
+            noResultsFor = searchText.trim().takeIf {
+                orderedMedia?.isEmpty() == true && (merged != null || scene.declined &&
+                    sceneState == SceneSearchState.Unavailable(it, SceneSearchProblem.NEEDS_LANGUAGE_FILE))
+            }
+        ),
         opening = request.opening,
         portrait = { portrait(
             personPagePortraitFace(faces, chosenCover, displayCover, summaryCover)) },
@@ -729,13 +801,20 @@ internal fun NativePersonAlbumRoute(
             val pageName = facts?.name ?: request.name.takeIf { request.person != null } ?: "This person"
             AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                 historyScope = SearchHistoryScope.PERSON,
-                barNoMatchText = if (visibleMedia?.isEmpty() == true) "No pictures match ${describedSearch(searchText)}" else null,
+                // After the Search key the page itself says what the scene search found.
+                barNoMatchText = if (visibleMedia?.isEmpty() == true && sceneState == SceneSearchState.Idle)
+                    "No pictures match ${describedSearch(searchText)}" else null,
                 chipsActive = searchFacets.hasScopedChips(),
                 onScopeChange = { next ->
                     if (next == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                 },
                 onClosed = { searchFacets = LocalSearchFacets() },
                 scopeChip = rememberOverviewScopeChip(pageName, media?.items?.firstOrNull()),
+                onSubmitted = {
+                    sceneSubmits++
+                    // The best matches are at the top of the new list.
+                    gridState.requestScrollToItem(0)
+                },
                 suggestionsTool = {
                     ScopedFacetPanel(searchFacets, facetPeople, facetSuggestions,
                         onFacetsChange = { searchFacets = it },
@@ -801,6 +880,69 @@ internal fun NativePersonAlbumRoute(
             onDismiss = { choosingCover = false }
         )
     }
+}
+
+/**
+ * FIND-1A (#2098): this page's scene search, on the same visual index, language
+ * file, feedback notes and grant as the Search tab's. Built with the first search,
+ * not with the page.
+ */
+@Composable
+internal fun rememberPersonSceneSearch(host: PeopleDiscoveryHost, galleryGrant: String?): SceneSearchHost {
+    val grant = rememberUpdatedState(galleryGrant)
+    val faces = remember(host) { host.faceSearchPort { grant.value } }
+    return rememberSceneSearchHost(LocalContext.current, faces, host::visualSearchSource)
+}
+
+/** Done of total while the visual index is still being built, read only when the panel says so. */
+@Composable
+private fun personIndexProgress(
+    host: PeopleDiscoveryHost, galleryGrant: String?, version: Long, state: SceneSearchState
+): Pair<Int, Int>? {
+    val building = (state as? SceneSearchState.Unavailable)?.problem == SceneSearchProblem.INDEX_NOT_READY
+    val progress by produceState<Pair<Int, Int>?>(null, host, galleryGrant, version, building) {
+        value = if (!building) null else withContext(Dispatchers.IO) {
+            val status = host.visualStatus(host.publishedAvatarEpoch(galleryGrant), mayEnableHere = false)
+            val done = status?.done
+            val total = status?.total
+            if (done != null && total != null && done < total) done to total else null
+        }
+    }
+    return progress
+}
+
+/** The list a finished scene search shows, and exactly what it was merged from. */
+private class PersonSceneMerge(
+    val words: List<MediaRecord>,
+    val person: List<MediaRecord>,
+    val results: SceneSearchState.Results,
+    /** [words] itself when no scene adds a photo. */
+    val items: List<MediaRecord>
+)
+
+/**
+ * [words] first, in their own order, then the scene [tiles] best first. Only photos
+ * [person] still holds are added, as its own current rows: a photo that was removed
+ * from the person since the search ran never comes back through a scene.
+ */
+internal fun personSceneMatches(
+    words: List<MediaRecord>,
+    tiles: List<SceneTile>,
+    person: List<MediaRecord>,
+    checkpoint: () -> Unit = {}
+): List<MediaRecord> {
+    if (tiles.isEmpty()) return words
+    val wanted = tiles.mapTo(HashSet()) { it.record.uri }
+    val own = HashMap<String, MediaRecord>()
+    person.forEachIndexed { index, record ->
+        if ((index and 511) == 0) checkpoint()
+        val uri = record.uri
+        if (uri in wanted) own.putIfAbsent(uri, record)
+    }
+    val merged = mergeSceneResults(words, tiles.mapNotNull { tile ->
+        own[tile.record.uri]?.let { tile.copy(record = it) }
+    })
+    return if (merged.size == words.size) words else merged
 }
 
 /** One resolved person page: its records and the faces each one holds. */
