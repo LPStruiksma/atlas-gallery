@@ -11,6 +11,8 @@ import android.os.Bundle
 import android.provider.MediaStore
 import android.util.Log
 import androidx.annotation.RequiresApi
+import java.time.ZoneId
+import nl.atlas.gallery.resolveMediaDate
 
 /**
  * TRASH-1 (#1188): Android's own MediaStore Trash, read under the access Atlas
@@ -27,7 +29,13 @@ data class TrashItem(
     val width: Int,
     val height: Int,
     /** Video length in ms from MediaStore; null for photos or when unknown. */
-    val durationMs: Long? = null
+    val durationMs: Long? = null,
+    /** SORT-1T (#2139): what the media sort keys compare, read as Pictures reads them. */
+    val sizeBytes: Long = 0L,
+    val name: String = "",
+    /** Date taken with Pictures' fallbacks ([resolveMediaDate]); 0 when nothing dates the item. */
+    val takenAtMillis: Long = 0L,
+    val modifiedAtSeconds: Long = 0L
 )
 
 sealed interface TrashLoad {
@@ -198,7 +206,10 @@ class TrashRepository(private val context: Context) {
             MediaStore.MediaColumns._ID, MediaStore.Files.FileColumns.MEDIA_TYPE,
             MediaStore.MediaColumns.DATE_EXPIRES, MediaStore.MediaColumns.WIDTH,
             MediaStore.MediaColumns.HEIGHT, MediaStore.MediaColumns.IS_TRASHED,
-            MediaStore.MediaColumns.DURATION, MediaStore.MediaColumns.VOLUME_NAME)
+            MediaStore.MediaColumns.DURATION, MediaStore.MediaColumns.VOLUME_NAME,
+            MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.DATE_TAKEN, MediaStore.MediaColumns.DATE_MODIFIED,
+            MediaStore.MediaColumns.DATE_ADDED)
         val cursor = resolver.query(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL),
             projection, args, null)
             ?: return TrashLoad.Error("MediaStore returned no cursor for the trashed-items query")
@@ -211,6 +222,12 @@ class TrashRepository(private val context: Context) {
             val trashed = c.getColumnIndexOrThrow(MediaStore.MediaColumns.IS_TRASHED)
             val duration = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DURATION)
             val volume = c.getColumnIndexOrThrow(MediaStore.MediaColumns.VOLUME_NAME)
+            val size = c.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
+            val displayName = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+            val taken = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_TAKEN)
+            val modified = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED)
+            val added = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
+            val zone = ZoneId.systemDefault()
             while (c.moveToNext()) {
                 if (c.getInt(trashed) == 0) continue
                 val video = c.getInt(type) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
@@ -218,10 +235,17 @@ class TrashRepository(private val context: Context) {
                 // The row's own volume (external_primary, an SD card), so the URI is the
                 // same one the rest of Atlas and the viewer use for this item.
                 val vol = c.getString(volume)?.takeIf { it.isNotBlank() } ?: MediaStore.VOLUME_EXTERNAL
+                // getLong reads NULL as 0, which is "unknown" for each of these.
+                val name = c.getString(displayName).orEmpty()
+                val modifiedAt = c.getLong(modified)
                 out += TrashItem(itemUri(rowId, video, vol).toString(), rowId, video,
                     if (c.isNull(exp)) null else c.getLong(exp).takeIf { it > 0L },
                     c.getInt(w), c.getInt(h),
-                    if (video && !c.isNull(duration)) c.getLong(duration).takeIf { it > 0L } else null)
+                    if (video && !c.isNull(duration)) c.getLong(duration).takeIf { it > 0L } else null,
+                    sizeBytes = c.getLong(size), name = name,
+                    takenAtMillis = resolveMediaDate(
+                        c.getLong(taken), name, modifiedAt, c.getLong(added), zone).millis,
+                    modifiedAtSeconds = modifiedAt)
             }
         }
         val limited = limitedAccess()
