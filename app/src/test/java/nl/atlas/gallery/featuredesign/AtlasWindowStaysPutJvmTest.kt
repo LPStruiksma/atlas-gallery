@@ -18,6 +18,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
+import nl.atlas.gallery.testkit.keyboardModeInForce
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -34,12 +35,11 @@ import org.robolectric.annotation.Config
 class AtlasWindowStaysPutJvmTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private fun adjust() = compose.runOnIdle {
-        compose.activity.window.attributes.softInputMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST
-    }
+    private fun adjust() = compose.runOnIdle { compose.activity.keyboardModeInForce() }
 
     @Test fun theWindowStaysPutFromBeforeTheFieldTakesFocusUntilTheBarHasGone() {
         val before = adjust()
+        assertEquals("Android's own choice", WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN, before)
         var open by mutableStateOf(false)
         var whenFocused = -1
         compose.setContent {
@@ -48,8 +48,7 @@ class AtlasWindowStaysPutJvmTest {
                     val focus = remember { FocusRequester() }
                     BasicTextField(rememberTextFieldState(), Modifier.fillMaxWidth().height(48.dp).focusRequester(focus))
                     LaunchedEffect(Unit) {
-                        whenFocused = compose.activity.window.attributes.softInputMode and
-                            WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST
+                        whenFocused = compose.activity.keyboardModeInForce()
                         focus.requestFocus()
                     }
                 }

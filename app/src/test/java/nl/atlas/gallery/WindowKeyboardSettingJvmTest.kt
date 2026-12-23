@@ -18,6 +18,7 @@ import nl.atlas.gallery.featureeditor.engine.EditHistory
 import nl.atlas.gallery.featureeditor.engine.EditRecipe
 import nl.atlas.gallery.featureeditor.ui.panels.DecoratePanel
 import nl.atlas.gallery.testkit.FakePeople
+import nl.atlas.gallery.testkit.keyboardModeInForce
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -29,8 +30,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * #2303: three screens let the window resize for the keyboard. Once they have gone, the window
- * has the setting it had before, also when that was 0 (unspecified), as in MainActivity.
+ * #2303: three screens let the window resize for the keyboard. Once they have gone, a keyboard does to
+ * the window what it did before. The window asks for nothing at first, as MainActivity's does.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -39,17 +40,20 @@ class WindowKeyboardSettingJvmTest {
     private val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val chain: RuleChain = RuleChain.outerRule(FakePeople()).around(compose)
 
-    private fun mode() = compose.runOnIdle { compose.activity.window.attributes.softInputMode }
+    private fun mode() = compose.runOnIdle { compose.activity.keyboardModeInForce() }
 
     private fun givesTheSettingBack(screen: @Composable () -> Unit) {
-        // Another screen may have set it: every case starts as MainActivity does.
-        compose.runOnUiThread { compose.activity.window.run { attributes = attributes.apply { softInputMode = 0 } } }
-        var open by mutableStateOf(true)
+        var open by mutableStateOf(false)
         compose.setContent { AtlasGalleryTheme { if (open) screen() } }
-        assertEquals("while open", WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
-            mode() and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST)
-        compose.runOnIdle { open = false }
-        assertEquals("closed again", 0, mode())
+        assertEquals("asked for", 0, compose.runOnIdle { compose.activity.window.attributes.softInputMode })
+        assertEquals("Android's own choice", WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN, mode())
+        // Twice: the second time the setting that comes back is the one from the first.
+        repeat(2) {
+            compose.runOnIdle { open = true }
+            assertEquals("while open", WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE, mode())
+            compose.runOnIdle { open = false }
+            assertEquals("closed again", WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN, mode())
+        }
     }
 
     @Test fun afterAiEdit() = givesTheSettingBack {
