@@ -248,6 +248,14 @@ Owner words (Lukas, 2026-11-22 16:49Z): "maybe we can do the testing in such a w
 
 **Review.** A receipt for a carried head names both runs: the earlier full run and its head, and the carry run on the exact head. A red earlier run is fine as the base: its failed tests are exactly what reruns. Rule 5 and the known-flake policy apply to the carry run like any other.
 
+## Clean merge of main: skip the suite after a tested, reviewed head (CI speed U6c, #2271)
+
+**Why.** Many open pull requests change the same few files, so after each merge the next one has to take in `main`. The merge rule ([AutoDev `AGENTS.md`, "Merge rule"](https://github.com/LPStruiksma/autodev/blob/main/AGENTS.md#merge-rule)) reuses the emulator result of the head below such a merge when the pull request's own change did not move. The merge check calls that `carried-merge` and needs the emulator jobs skipped on the new head. Without that, every merge cost the next pull request another full run.
+
+**When.** Automatically, in the `emulator-scope` job (`scripts/ci_emulator_main_merge.py`). `emulator-ui shard N` and `emulator-ui` are skipped when all of this is true: the head merges a commit of `main` into the earlier head of the pull request; Git makes exactly that tree by itself, without a conflict; the pull request's own added and removed lines are the same, or the whole tree is the same (the parent in a stack was just merged; name it with `Stacked on: #N`); `main` changed no workflow, build, protected or emulator-script file since; `build`, `emulator-upgrade` and `emulator-ui` ran on the earlier head and are green; and the newest Review receipt for that head says CLEAN. `build`, `emulator-upgrade` and the static checks always run. In every other case the suite runs, and the job log says why after `ATLAS_MAIN_MERGE`. The label `emulator:full-suite` forces the suite.
+
+**How to use it.** Wait for the CLEAN receipt, then merge `main` in once, right before the merge. The merge check takes the result only while that `main` is still the newest, and only from the head directly below: a second merge of `main` on top runs the suite again.
+
 ## Reliability audit follow-up (#437)
 
 Of the cases below, only the four-column fling remains in the [known-flake register](https://github.com/LPStruiksma/autodev/blob/main/docs/agents/known-flakes.json) at this review. The historical cases help distinguish failures that look alike in a shard summary. This review uses the linked issue reports and their original runs.
