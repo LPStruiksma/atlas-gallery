@@ -23,10 +23,12 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featurealbums.AlbumRoute
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featurepeopleui.FaceDiscoveryPhase
 import nl.atlas.gallery.featurepeopleui.PeopleAlbumSearch
 import nl.atlas.gallery.featurepeopleui.buildPeoplePhotoIndex
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.AtlasSearchScopeChip
+import nl.atlas.gallery.featuresearch.NamedRoster
 import nl.atlas.gallery.featuresearch.ScopedFacetPanel
 import nl.atlas.gallery.featuresearch.ScopedMediaSearchSnapshot
 import nl.atlas.gallery.featuresearch.ScopedNamedPeople
@@ -37,7 +39,6 @@ import nl.atlas.gallery.featuresearch.SearchPerson
 import nl.atlas.gallery.featuresearch.currentScopedMediaSearchOrNull
 import nl.atlas.gallery.featuresearch.rememberScopedFacetSuggestions
 import nl.atlas.gallery.featuresearch.scopedMediaMatches
-import nl.atlas.gallery.featuresearch.withSuggestion
 
 /** A suggestion's or the scope chip's picture: at most 44 dp, so one small cached thumbnail serves both. */
 internal val SearchPicture: @Composable (MediaRecord, Modifier) -> Unit = { record, modifier ->
@@ -68,6 +69,7 @@ internal fun rememberOverviewMatches(
     val query = search.query
     val scope = search.scope
     val facets = search.facets
+    LaunchedEffect(search, named, facets.nativePersonKeys) { search.follow(named) }
     val nativeUris = rememberNamedPersonPhotos(named, if (active) facets.nativePersonKeys else emptySet(), roster)
     var result by remember {
         mutableStateOf<ScopedMediaSearchSnapshot?>(null, referentialEqualityPolicy())
@@ -75,7 +77,9 @@ internal fun rememberOverviewMatches(
     // Identity keys only: comparing 150,000 records or URIs by content is main-thread work.
     LaunchedEffect(CatalogSourceKey(base), CatalogSourceKey(library), CatalogSourceKey(people),
         epoch, query, scope, facets, Same(nativeUris), active, galleryGrant != null) {
-        result = null
+        // Only a chosen person's photos were read again: the old answer stays until the new one is ready.
+        if (!active || galleryGrant == null || currentScopedMediaSearchOrNull(result, base, library, people,
+                epoch.toString(), query, scope, facets) == null) result = null
         if (active && galleryGrant != null && nativeUris != null) {
             val worker = currentCoroutineContext()
             val matches = withContext(Dispatchers.Default) {
@@ -111,14 +115,31 @@ private fun rememberNamedPersonPhotos(
 /** The people named in Atlas as search candidates, their photos read under [galleryGrant] only when asked. */
 @Composable
 internal fun rememberScopedNamedPeople(
-    host: PeopleDiscoveryHost, galleryGrant: String?, named: List<SearchPerson>
-): ScopedNamedPeople = remember(host, galleryGrant, named) {
-    val photos = { key: String -> host.personAlbumUris(galleryGrant, PersonKey(key)) }
-    ScopedNamedPeople(named, photos) { key ->
-        // Without a readable library there is no answer to wait for: its next publication asks again.
-        if (galleryGrant == null) awaitCancellation()
-        host.readWhenPeopleFollows(keepWaiting = true) { photos(key) }
+    host: PeopleDiscoveryHost, galleryGrant: String?, named: List<SearchPerson>, status: PeopleDiscoveryStatus?
+): ScopedNamedPeople {
+    val roster = namedRoster(status)
+    return remember(host, galleryGrant, named, roster) {
+        val photos = { key: String -> host.personAlbumUris(galleryGrant, PersonKey(key)) }
+        ScopedNamedPeople(named, photos, { key ->
+            // Without a readable library there is no answer to wait for: its next publication asks again.
+            if (galleryGrant == null) awaitCancellation()
+            host.readWhenPeopleFollows(keepWaiting = true) { photos(key) }
+        }, roster)
     }
+}
+
+/**
+ * Whether the names [status] gives are everybody named in Atlas. Each library
+ * publication takes the people away for a moment (#585: they were read under
+ * the last hidden set), as does a recreated Activity's first frame.
+ */
+internal fun namedRoster(status: PeopleDiscoveryStatus?): NamedRoster = when {
+    status == null || status.peoplePending -> NamedRoster.PENDING
+    status.people != null ->
+        if (status.people.permissionEpoch == status.displayEpoch) NamedRoster.COMPLETE else NamedRoster.PENDING
+    // Never started or turned off: nobody is named.
+    status.ui.phase == FaceDiscoveryPhase.READY -> NamedRoster.COMPLETE
+    else -> NamedRoster.UNREADABLE
 }
 
 /** What the page itself is: its own folder or its own imported person is never offered on it. */
@@ -148,12 +169,9 @@ internal fun OverviewFacetPanel(
     val suggestions by rememberScopedFacetSuggestions(base, people, search.facets, search.query, named, own)
     ScopedFacetPanel(search.facets, people, suggestions,
         onFacetsChange = { search.facets = it },
-        onPick = {
-            search.facets = search.facets.withSuggestion(it)
-            search.query = ""
-        },
+        onPick = search::pick,
         typed = search.query, onTypedChange = { search.query = it },
-        scopeLabel = scopeLabel, named = named.named, preview = preview)
+        scopeLabel = scopeLabel, named = search.chipNames(named.named), preview = preview)
 }
 
 /**
@@ -202,8 +220,13 @@ private class PeopleSources(
         other.people === people && other.named === named && other.roster === roster
     override fun hashCode(): Int = System.identityHashCode(media)
 
-    /** Every named person's photos, or null while People cannot answer for one of them. Blocking; IO only. */
-    fun namedPhotos(): Map<String, Set<String>>? = named.named.associate { person ->
-        person.key to (named.photoUris(person.key) ?: return null)
-    }
+    /**
+     * Every named person's photos, or null while People cannot say who is named
+     * or answer for one of them: a list without anybody on it is only an answer
+     * once it is known to be the whole list. Blocking; IO only.
+     */
+    fun namedPhotos(): Map<String, Set<String>>? = if (named.roster == NamedRoster.PENDING) null
+        else named.named.associate { person ->
+            person.key to (named.photoUris(person.key) ?: return null)
+        }
 }

@@ -24,6 +24,7 @@ import androidx.compose.ui.test.printToString
 import androidx.compose.ui.unit.Density
 import nl.atlas.gallery.SearchPagesShell.Page
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
+import nl.atlas.gallery.featuresearch.ScopedNamedPeople
 import nl.atlas.gallery.featuresearch.hasScopedChips
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -34,6 +35,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * FIND-COMBO-3 (#1920): the shared chips on Pictures, an album page and the
@@ -94,7 +97,7 @@ class SearchPagesJvmTest {
         await("photos ${expected.map { it.id }}") { photos() == tags }
     }
     private fun ada(inPage: List<MediaRecord>) =
-        shell.named.photoUris("ada")!!.let { uris -> inPage.filter { it.uri in uris } }
+        shell.everybody.photoUris("ada")!!.let { uris -> inPage.filter { it.uri in uris } }
 
     private fun peopleShown() = listOf("Ada", "Bo", "Mila", "Daan").filter { exists(hasText(it)) }
 
@@ -228,6 +231,136 @@ class SearchPagesJvmTest {
         compose.onNodeWithTag("atlas-bottom-search-whole-library").performScrollTo().performClick()
         compose.waitForIdle()
         assertFalse("nothing narrows the album when Back returns to it", shell.search.active)
+    }
+
+    /** Time for whatever is wrongly on its way; [holds] must be true throughout. */
+    private fun steady(what: String, holds: () -> Boolean) = repeat(60) {
+        compose.waitForIdle()
+        assertTrue("$what; on screen:\n${compose.onAllNodes(isRoot()).printToString(Int.MAX_VALUE)}", holds())
+        Thread.sleep(10L)
+    }
+
+    /**
+     * Each library change takes the names away until People has followed it,
+     * while the tab keeps its tiles. No names is not "nobody is on these photos".
+     */
+    @Config(sdk = [35], qualifiers = "w360dp-h1600dp-480dpi")
+    @Test fun aNewLibraryNeverEmptiesTheFilteredPeopleTab() {
+        show(Page.PEOPLE)
+        openInHeader()
+        pick("harb", "Album Harbour")
+        await("only Harbour's people") { peopleShown() == listOf("Ada", "Mila") }
+        compose.runOnIdle { shell.publish() }
+        steady("Ada stays while the names are read") { peopleShown() == listOf("Ada", "Mila") }
+        // The names are back, and Ada's Harbour photos are gone meanwhile.
+        compose.runOnIdle {
+            shell.named = ScopedNamedPeople(shell.everybody.named, { key ->
+                if (key == "ada") setOf(shell.hills[0].uri) else shell.everybody.photoUris(key)
+            })
+        }
+        await("who is there now") { peopleShown() == listOf("Mila") }
+        // A new Activity starts without names too: it waits for them, it does not say "nobody".
+        compose.runOnIdle { shell.publish(); shell.activity++ }
+        awaitNode(hasTestTag("atlas-people-chips-loading"))
+        steady("still reading") { exists(hasTestTag("atlas-people-chips-loading")) }
+        compose.runOnIdle { shell.named = shell.everybody }
+        await("everyone in Harbour") { peopleShown() == listOf("Ada", "Mila") }
+    }
+
+    @Test fun aPersonChipKeepsItsNameWhilePeopleIsReadAndGoesWithThePerson() {
+        show(Page.PICTURES)
+        openInHeader()
+        pick("ada", "Person Ada")
+        awaitPhotos(ada(shell.library))
+        val chip = hasContentDescription("Person Ada, remove filter")
+        compose.runOnIdle { shell.publish() }
+        steady("the chip keeps its name") { exists(chip) }
+        compose.runOnIdle { shell.activity++ }
+        steady("also after a rotation") { exists(chip) }
+        compose.runOnIdle { shell.named = shell.everybody }
+        awaitPhotos(ada(shell.library))
+        // Ada was the same person as Bo: her key is in no complete list of names any more.
+        compose.runOnIdle { shell.named = ScopedNamedPeople(shell.everybody.named.drop(1), shell.everybody.photoUris) }
+        await("the chip of a person who is gone goes too") { !exists(chip) }
+        awaitPhotos(shell.library)
+        assertFalse(exists(hasTestTag("atlas-scoped-chip")))
+        assertFalse(shell.search.facets.hasScopedChips())
+    }
+
+    @Test fun thePageKeepsItsPhotosWhileAChosenPersonsAreReadAgain() {
+        show(Page.PICTURES)
+        openInHeader()
+        pick("bo", "Person Bo")
+        val before = shell.hills.takeLast(4)
+        awaitPhotos(before)
+        // The next answer for Bo is slow to match, as in a large library.
+        val ready = CountDownLatch(1)
+        val asked = CountDownLatch(1)
+        val slow = object : AbstractSet<String>() {
+            private val now = setOf(shell.hills[0].uri)
+            override val size get() = now.size
+            override fun iterator() = now.iterator()
+            override fun contains(element: String): Boolean {
+                asked.countDown()
+                ready.await(20, TimeUnit.SECONDS)
+                return element in now
+            }
+        }
+        compose.runOnIdle { shell.named = ScopedNamedPeople(shell.everybody.named, { slow }) }
+        await("Bo's photos are being matched again") { asked.count == 0L }
+        steady("the photos stay meanwhile") { photos() == before.map { "photo-${it.id}" } }
+        ready.countDown()
+        awaitPhotos(listOf(shell.hills[0]))
+    }
+
+    @Test fun aSuggestionCountsWhatTheOtherChipsLeave() {
+        show(Page.PICTURES)
+        openInHeader()
+        field.performTextInput("hills")
+        awaitNode(hasText("Album, 10 photos"))
+        compose.onNodeWithTag("atlas-search-clear").performClick()
+        pick("ada", "Person Ada")
+        field.performTextInput("hills")
+        awaitNode(hasText("Album, 2 photos"))
+        compose.onNodeWithTag("atlas-search-clear").performClick()
+        // Ada and Bo share no photo, so Bo would leave nothing; "bo" is also in Harbour.
+        field.performTextInput("bo")
+        awaitNode(hasText("Album, 3 photos"))
+        steady("Bo is not offered") { !exists(hasContentDescription("Person Bo, add as filter")) }
+        compose.onNodeWithTag("atlas-search-clear").performClick()
+        pick("hills", "Album Hills")
+        awaitPhotos(ada(shell.hills))
+        // Albums add up: Harbour offers Ada's three photos there, not the none it shares with Hills.
+        field.performTextInput("harb")
+        awaitNode(hasText("Album, 3 photos"))
+        compose.onNode(hasContentDescription("Album Harbour, add as filter")).performScrollTo().performClick()
+        awaitPhotos(ada(shell.library))
+    }
+
+    @Test fun twoAlbumsWithOneNameSayWhereTheyAre() {
+        show(Page.PICTURES)
+        val card = listOf(shell.photo(41, SearchPagesShell.HARBOUR, "1a2b-3c4d"))
+        val scans = listOf(shell.photo(51, "Documents/Harbour/"))
+        compose.runOnIdle { shell.publish(shell.harbour + card + scans); shell.named = shell.everybody }
+        openInHeader()
+        field.performTextInput("harb")
+        awaitNode(hasText("Pictures/Harbour · Storage 1a2b-3c4d"))
+        awaitNode(hasText("Pictures/Harbour · Shared storage"))
+        awaitNode(hasText("Documents/Harbour · Shared storage"))
+        val onCard = hasContentDescription("Album Harbour, Pictures/Harbour, Storage 1a2b-3c4d, add as filter")
+        compose.onNode(onCard).performScrollTo().performClick()
+        awaitPhotos(card)
+        // One Harbour chip says enough by itself; the next Harbour offered still says where it is.
+        awaitNode(hasContentDescription("Album Harbour, remove filter"))
+        field.performTextInput("harb")
+        awaitNode(hasContentDescription("Album Harbour, Documents/Harbour, Shared storage, add as filter"))
+        compose.onNode(hasContentDescription("Album Harbour, Pictures/Harbour, Shared storage, add as filter"))
+            .performScrollTo().performClick()
+        awaitPhotos(shell.harbour + card)
+        awaitNode(hasContentDescription("Album Harbour, Pictures/Harbour, Storage 1a2b-3c4d, remove filter"))
+        awaitNode(hasContentDescription("Album Harbour, Pictures/Harbour, Shared storage, remove filter"))
+        awaitNode(hasText("Harbour · Storage 1a2b-3c4d"))
+        awaitNode(hasText("Harbour · Shared storage"))
     }
 
     @Test fun leavingThroughTheBarsOtherSearchesDropsTheChips() {

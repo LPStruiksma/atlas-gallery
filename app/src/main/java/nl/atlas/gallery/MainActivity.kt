@@ -3337,7 +3337,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     val scopedActive = overviewSearch.active &&
         (tab == 0 || personFilter != null)
-    val scopedPeople = rememberScopedNamedPeople(discoveryHost, searchGrant, namedSearchPeople)
+    val scopedPeople = rememberScopedNamedPeople(discoveryHost, searchGrant, namedSearchPeople, discovery.status)
     val scopedMatches = rememberOverviewMatches(overviewSearch, scopedActive, overviewBase, sorted, people,
         publishedGallery.epoch, searchGrant, scopedPeople, discovery.status?.people)
     val scopedVisible = if (!scopedActive) overviewBase else scopedMatches.orEmpty()

@@ -45,11 +45,13 @@ import nl.atlas.gallery.CatalogSourceKey
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.PersonEntry
 import nl.atlas.gallery.featurealbums.albumDisplayName
+import nl.atlas.gallery.featurealbums.albumStorageCaption
 import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.featurepeopleui.peopleMediaCountLabel
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * FIND-COMBO (#1757): in-screen "combine" search. The user types a name inside
@@ -69,7 +71,9 @@ internal fun scopedFacetSuggestionSources(
     cancellationCheckpoint: () -> Unit = {},
     own: ScopedOwn = ScopedOwn(),
     /** Filled with the paths two photos of the screen claim; they attribute to nobody. */
-    ambiguousPaths: MutableSet<String> = HashSet()
+    ambiguousPaths: MutableSet<String> = HashSet(),
+    /** What the chosen chips leave: an album or person without a photo there is not offered. */
+    left: ScopedLeft = ScopedLeft(screen, screen)
 ): List<SearchSuggestionSource> {
     val out = ArrayList<SearchSuggestionSource>()
     val seenAlbums = HashSet<Pair<String, String>>()
@@ -77,16 +81,25 @@ internal fun scopedFacetSuggestionSources(
     // primary-volume image row may carry a reviewed path, and a path claimed by
     // two different URIs is ambiguous and attributes to nobody. Otherwise a
     // suggestion could be offered whose chip then deterministically matches nothing.
-    val screenPaths = HashSet<String>()
+    // The matcher proves a path on the whole screen, so that is where it is proven here too.
     val firstUriByPath = HashMap<String, String>()
     screen.forEachIndexed { index, item ->
         if ((index and 511) == 0) cancellationCheckpoint()
         val path = item.absolutePath
         if (mayAttributeReviewedV4Person(item.uri, item.isVideo, item.volumeName, path)) {
-            screenPaths.add(path)
             val earlier = firstUriByPath.putIfAbsent(path, item.uri)
             if (earlier != null && earlier != item.uri) ambiguousPaths.add(path)
         }
+    }
+    val leftPaths: Set<String> = if (left.forPeople === screen) firstUriByPath.keys else HashSet<String>().apply {
+        left.forPeople.forEachIndexed { index, item ->
+            if ((index and 511) == 0) cancellationCheckpoint()
+            val path = item.absolutePath
+            if (mayAttributeReviewedV4Person(item.uri, item.isVideo, item.volumeName, path)) add(path)
+        }
+    }
+    left.forAlbums.forEachIndexed { index, item ->
+        if ((index and 511) == 0) cancellationCheckpoint()
         val key = item.volumeName to item.relativePath
         if (item.volumeName.isBlank() || item.relativePath.isBlank() || !seenAlbums.add(key)) return@forEachIndexed
         if (chosen.albumLocations.any { it.volumeName == key.first && it.relativePath == key.second }) return@forEachIndexed
@@ -101,7 +114,7 @@ internal fun scopedFacetSuggestionSources(
         if ((index and 31) == 0) cancellationCheckpoint()
         if (person.name.isBlank() || person.id in chosen.confirmedPersonIds ||
             person.id == own.personId) return@forEachIndexed
-        if (person.imagePaths.any { it in screenPaths && it !in ambiguousPaths }) {
+        if (person.imagePaths.any { it in leftPaths && it !in ambiguousPaths }) {
             out.add(SearchSuggestionSource(
                 kind = SearchSuggestionKind.CONFIRMED_PERSON,
                 title = person.name, personId = person.id))
@@ -121,6 +134,43 @@ internal data class ScopedOwn(val album: SearchAlbumLocation? = null, val person
         item.relativePath == album.relativePath && item.volumeName == album.volumeName
 }
 
+/** #1920: what the chosen chips leave of a screen. The number on a suggestion is counted there. */
+internal class ScopedLeft(
+    /** Without the album chips: one more album adds its photos to theirs. */
+    val forAlbums: List<MediaRecord>,
+    /** With every chip; without the people under Either, where one more person adds theirs. */
+    val forPeople: List<MediaRecord>
+)
+
+/** [chosenUris] are the photos of the chosen people named in Atlas. The shared matcher decides, on a worker thread. */
+internal fun scopedLeft(
+    screen: List<MediaRecord>,
+    people: List<PersonEntry>,
+    chosen: LocalSearchFacets,
+    chosenUris: Map<String, Set<String>> = emptyMap(),
+    cancellationCheckpoint: () -> Unit = {}
+): ScopedLeft {
+    fun left(chips: LocalSearchFacets) = scopedMediaMatches(screen, screen, people, "",
+        cancellationCheckpoint = cancellationCheckpoint, facets = chips, nativePersonUris = chosenUris)
+    val forAlbums = left(chosen.copy(albumLocations = emptySet()))
+    return ScopedLeft(forAlbums, when {
+        chosen.normalizedPeopleMode().peopleMode == SearchPeopleMode.EITHER -> left(chosen.copy(
+            confirmedPersonIds = emptySet(), nativePersonKeys = emptySet(), peopleMode = SearchPeopleMode.TOGETHER))
+        chosen.albumLocations.isEmpty() -> forAlbums
+        else -> left(chosen)
+    })
+}
+
+/** What a list of people named in Atlas says about somebody who is not in it. */
+internal enum class NamedRoster {
+    /** Everybody named now: whoever is missing was merged, forgotten or is no longer visible. */
+    COMPLETE,
+    /** The names cannot be read yet; that is not "nobody". */
+    PENDING,
+    /** People cannot say, and will not by itself (a stopped scan). */
+    UNREADABLE
+}
+
 /**
  * #1920: people the user named in Atlas itself, next to the imported ones.
  * [photoUris] is a store read under the current grant (null: not readable now);
@@ -130,10 +180,11 @@ internal data class ScopedOwn(val album: SearchAlbumLocation? = null, val person
 internal class ScopedNamedPeople(
     val named: List<SearchPerson>,
     val photoUris: (String) -> Set<String>?,
-    val awaitPhotoUris: suspend (String) -> Set<String>? = { photoUris(it) }
+    val awaitPhotoUris: suspend (String) -> Set<String>? = { photoUris(it) },
+    val roster: NamedRoster = NamedRoster.COMPLETE
 ) {
-    /** Named people the typed words match, a name that starts with them first; at most [limit] store reads. */
-    fun matching(typed: String, chosen: LocalSearchFacets, limit: Int = 8): List<SearchPerson> {
+    /** Named people the typed words match, a name that starts with them first. */
+    fun matching(typed: String, chosen: LocalSearchFacets, limit: Int = Int.MAX_VALUE): List<SearchPerson> {
         val words = admittedSearchQueryWordsOrNull(typed)?.takeIf { it.isNotEmpty() } ?: return emptyList()
         val query = plainSearchText(typed)
         return named.asSequence().filter { it.key !in chosen.nativePersonKeys }
@@ -149,38 +200,41 @@ internal class ScopedNamedPeople(
 
 /**
  * Typed words -> at most [limit] suggestions drawn from this screen's own
- * content, each with what the screen holds of it. [named] are the people named
- * in Atlas whose name matches, with their photos under the current grant; like
- * everyone else they are only offered when the screen shows one of those.
+ * content, each with what its chip will show next to the chosen ones; one that
+ * would show nothing is not offered. [named] are the people named in Atlas
+ * whose name matches, with their photos under the current grant.
  */
 internal fun scopedFacetSuggestions(
     screen: List<MediaRecord>,
     people: List<PersonEntry>,
     chosen: LocalSearchFacets,
     typed: String,
-    limit: Int = 6,
+    limit: Int = MAX_SCOPED_SUGGESTIONS,
     cancellationCheckpoint: () -> Unit = {},
     named: List<Pair<SearchPerson, Set<String>>> = emptyList(),
-    own: ScopedOwn = ScopedOwn()
+    own: ScopedOwn = ScopedOwn(),
+    /** What the chosen chips leave; a chosen person named in Atlas needs their photos for it. */
+    left: ScopedLeft = scopedLeft(screen, people, chosen, cancellationCheckpoint = cancellationCheckpoint)
 ): List<SearchSuggestion> {
     if (typed.isBlank()) return emptyList()
     val ambiguousPaths = HashSet<String>()
-    val sources = scopedFacetSuggestionSources(screen, people, chosen, cancellationCheckpoint, own, ambiguousPaths)
+    val sources = scopedFacetSuggestionSources(screen, people, chosen, cancellationCheckpoint, own,
+        ambiguousPaths, left)
     // Every match is counted, not only the best few: a named person without a
     // photo here must not take the place of a suggestion that has one.
     val planned = planLocalSearchSuggestions(sources + named.map { (person, _) ->
         SearchSuggestionSource(SearchSuggestionKind.CONFIRMED_PERSON, person.name, personKey = person.key)
     }, typed, (limit + named.size).coerceAtMost(40))
-    val inside = countInside(screen, people, planned.map { it.source },
+    val inside = countInside(left, people, planned.map { it.source },
         named.associate { (person, uris) -> person.key to uris }, ambiguousPaths, cancellationCheckpoint)
     return planned.mapIndexedNotNull { index, suggestion ->
         inside[index]?.let { suggestion.copy(inside = it) }
     }.take(limit)
 }
 
-/** One pass over the screen: photos, videos and the first picture of each source; null for none at all. */
+/** One pass over what is [left]: photos, videos and the first picture of each source; null for none at all. */
 private fun countInside(
-    screen: List<MediaRecord>,
+    left: ScopedLeft,
     people: List<PersonEntry>,
     sources: List<SearchSuggestionSource>,
     namedUris: Map<String, Set<String>>,
@@ -206,9 +260,12 @@ private fun countInside(
         if (item.isVideo) videos[index]++ else photos[index]++
         if (cover[index] == null) cover[index] = item
     }
-    screen.forEachIndexed { row, item ->
+    if (byAlbum.isNotEmpty()) left.forAlbums.forEachIndexed { row, item ->
         if ((row and 511) == 0) cancellationCheckpoint()
-        if (byAlbum.isNotEmpty()) byAlbum[item.volumeName to item.relativePath]?.let { count(it, item) }
+        byAlbum[item.volumeName to item.relativePath]?.let { count(it, item) }
+    }
+    if (paths.isNotEmpty() || uris.isNotEmpty()) left.forPeople.forEachIndexed { row, item ->
+        if ((row and 511) == 0) cancellationCheckpoint()
         if (paths.isNotEmpty()) {
             val path = item.absolutePath
             // The matcher's own attribution, so the count is what the chip will show.
@@ -241,8 +298,20 @@ internal fun LocalSearchFacets.withSuggestion(source: SearchSuggestionSource): L
             else copy(confirmedPersonIds = confirmedPersonIds + source.personId!!)
     }
 
-/** One removable chip as shown to the user. */
-internal data class ScopedFacetChip(val label: String, val kindLabel: String, val remove: (LocalSearchFacets) -> LocalSearchFacets)
+/** One removable chip as shown to the user; [spoken] is its name for TalkBack where that says more. */
+internal data class ScopedFacetChip(
+    val label: String, val kindLabel: String, val spoken: String = label,
+    val remove: (LocalSearchFacets) -> LocalSearchFacets
+)
+
+/** The albums among [albums] whose shown name another one of them has too (phone and SD card). */
+private fun albumTwins(albums: Collection<SearchAlbumLocation>): Map<SearchAlbumLocation, List<SearchAlbumLocation>> =
+    albums.distinct().groupBy { albumDisplayName(it.relativePath).lowercase(Locale.ROOT) }.values
+        .filter { it.size > 1 }.flatMap { same -> same.map { it to (same - it) } }.toMap()
+
+/** The folder and the storage it is on: what tells two albums of one name apart. */
+private fun SearchAlbumLocation.folder(): String = relativePath.trimEnd('/').ifEmpty { "Storage root" }
+private fun SearchAlbumLocation.storage(): String = albumStorageCaption(volumeName)
 
 internal fun scopedFacetChips(
     facets: LocalSearchFacets,
@@ -252,8 +321,15 @@ internal fun scopedFacetChips(
     named: List<SearchPerson> = emptyList()
 ): List<ScopedFacetChip> {
     val chips = ArrayList<ScopedFacetChip>()
+    val twins = albumTwins(facets.albumLocations)
     facets.albumLocations.sortedWith(compareBy({ it.relativePath }, { it.volumeName })).forEach { loc ->
-        chips.add(ScopedFacetChip(albumDisplayName(loc.relativePath), "Album") {
+        val name = albumDisplayName(loc.relativePath)
+        val same = twins[loc].orEmpty()
+        // A chip is short: it shows only what differs. TalkBack says both.
+        val differs = listOfNotNull(loc.folder().takeIf { same.any { it.relativePath != loc.relativePath } },
+            loc.storage().takeIf { same.any { it.relativePath == loc.relativePath } })
+        chips.add(ScopedFacetChip((listOf(name) + differs).joinToString(" · "), "Album",
+            if (same.isEmpty()) name else "$name, ${loc.folder()}, ${loc.storage()}") {
             it.copy(albumLocations = it.albumLocations - loc)
         })
     }
@@ -349,7 +425,7 @@ internal fun ScopedFacetPanel(
                                 modifier = Modifier.padding(0.dp))
                         },
                         modifier = Modifier.semantics {
-                            contentDescription = "${chip.kindLabel} ${chip.label}, remove filter"
+                            contentDescription = "${chip.kindLabel} ${chip.spoken}, remove filter"
                         }.testTag(if (chip.kindLabel == "Date") "atlas-scoped-date-chip"
                             else "atlas-scoped-chip")
                     )
@@ -383,8 +459,13 @@ internal fun ScopedFacetPanel(
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
         }
+        val twins = remember(suggestions, facets.albumLocations) {
+            albumTwins(facets.albumLocations + suggestions.mapNotNull { it.source.albumLocation() })
+        }
         suggestions.forEach { suggestion ->
             val source = suggestion.source
+            // Another album here has the same name: only the folder and its storage tell them apart.
+            val place = source.albumLocation()?.takeIf { it in twins }
             val kind = if (source.kind == SearchSuggestionKind.ALBUM) "Album" else "Person"
             val detail = suggestion.inside?.let { "$kind, ${suggestionCount(it, locale)}" }
                 ?: "$kind · ${suggestion.subtitle}"
@@ -393,7 +474,8 @@ internal fun ScopedFacetPanel(
                 Modifier.fillMaxWidth().heightIn(min = AtlasTokens.Spacing.MinimumTarget)
                     .clickable { onPick(source) }
                     .semantics(mergeDescendants = true) {
-                        contentDescription = "$kind ${source.title}, add as filter"
+                        contentDescription = "$kind ${source.title}" +
+                            place?.let { ", ${it.folder()}, ${it.storage()}" }.orEmpty() + ", add as filter"
                         stateDescription = detail
                     }
                     .testTag("atlas-scoped-suggestion"),
@@ -411,11 +493,20 @@ internal fun ScopedFacetPanel(
                     Text(detail, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (place != null) Text("${place.folder()} · ${place.storage()}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("atlas-scoped-suggestion-place"))
                 }
             }
         }
     }
 }
+
+/** The album a suggestion adds; null for a person. */
+private fun SearchSuggestionSource.albumLocation(): SearchAlbumLocation? =
+    if (kind != SearchSuggestionKind.ALBUM) null else SearchAlbumLocation(albumVolume!!, albumRelativePath!!)
 
 /** "38 photos", "1 photo · 2 videos", or "3 people" for an album on the People tab. */
 internal fun suggestionCount(inside: SuggestionInside, locale: Locale): String = inside.people?.let {
@@ -474,23 +565,66 @@ internal fun rememberScopedFacetSuggestions(
     val source = CatalogSourceKey(screen ?: emptyList<MediaRecord>())
     val roster = CatalogSourceKey(people)
     val state = remember(source, roster, facets, named, own) { mutableStateOf(emptyList<SearchSuggestion>()) }
-    LaunchedEffect(state, typed) {
-        if (screen == null || typed.isBlank()) {
-            state.value = emptyList()
-            return@LaunchedEffect
+    val suggester = remember(state) { ScopedSuggester(screen.orEmpty(), people, facets, named, own) }
+    LaunchedEffect(state, typed) { state.value = suggester.suggestions(typed) }
+    return state
+}
+
+/** The most suggestions under a screen's search field. */
+internal const val MAX_SCOPED_SUGGESTIONS = 6
+
+/**
+ * The suggestions of one screen with its present chips, letter after letter.
+ * All of it runs off the main thread; the next letter cancels the last one's
+ * work, and finds what that had already read.
+ */
+internal class ScopedSuggester(
+    private val screen: List<MediaRecord>,
+    private val people: List<PersonEntry>,
+    private val chosen: LocalSearchFacets,
+    private val named: ScopedNamedPeople,
+    private val own: ScopedOwn = ScopedOwn()
+) {
+    @Volatile private var left: ScopedLeft? = null
+    /** Everyone looked up since the field was last empty: their photos, or none when none is here. */
+    private val read = ConcurrentHashMap<String, Set<String>>()
+
+    suspend fun suggestions(typed: String): List<SearchSuggestion> {
+        if (typed.isBlank() || screen.isEmpty()) {
+            read.clear()
+            return emptyList()
         }
         val worker = currentCoroutineContext()
-        val matching = withContext(Dispatchers.Default) { named.matching(typed, facets) }
-        val photos = if (matching.isEmpty()) emptyList() else withContext(Dispatchers.IO) {
-            matching.mapNotNull { person ->
-                worker.ensureActive()
-                named.photoUris(person.key)?.let { person to it }
-            }
-        }
-        state.value = withContext(Dispatchers.Default) {
-            scopedFacetSuggestions(screen, people, facets, typed,
-                cancellationCheckpoint = { worker.ensureActive() }, named = photos, own = own)
+        val checkpoint = { worker.ensureActive() }
+        val left = left ?: chosen.nativePersonKeys.associateWith { named.awaitPhotoUris(it).orEmpty() }.let { uris ->
+            withContext(Dispatchers.Default) { scopedLeft(screen, people, chosen, uris, checkpoint) }
+        }.also { left = it }
+        val here = if (named.named.isEmpty()) emptyList()
+            else withContext(Dispatchers.IO) { namedHere(typed, left.forPeople, checkpoint) }
+        return withContext(Dispatchers.Default) {
+            scopedFacetSuggestions(screen, people, chosen, typed, cancellationCheckpoint = checkpoint,
+                named = here, own = own, left = left)
         }
     }
-    return state
+
+    /**
+     * The best matching people who have a photo in [rows], as many as can be
+     * shown. In a small album most of a large roster has none, so it looks on
+     * until it has enough instead of taking the first few names.
+     */
+    private fun namedHere(
+        typed: String, rows: List<MediaRecord>, checkpoint: () -> Unit
+    ): List<Pair<SearchPerson, Set<String>>> {
+        val here = ArrayList<Pair<SearchPerson, Set<String>>>()
+        for (person in named.matching(typed, chosen)) {
+            checkpoint()
+            val photos = read[person.key] ?: named.photoUris(person.key)?.let { uris ->
+                (if (uris.isNotEmpty() && rows.any { it.uri in uris }) uris else emptySet())
+                    .also { read[person.key] = it }
+            }
+            if (!photos.isNullOrEmpty()) here.add(person to photos)
+            if (here.size == MAX_SCOPED_SUGGESTIONS) break
+        }
+        return here
+    }
 }

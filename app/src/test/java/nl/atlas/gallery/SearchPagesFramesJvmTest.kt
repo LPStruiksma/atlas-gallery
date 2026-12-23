@@ -44,9 +44,9 @@ class SearchPagesFramesJvmTest {
 
     private fun frame(
         name: String, page: Page, words: String = "", chips: LocalSearchFacets = LocalSearchFacets(),
-        inBar: Boolean = false, keyboard: Boolean = false, fontScale: Float = 1f, awaitText: String
+        inBar: Boolean = false, keyboard: Boolean = false, fontScale: Float = 1f, awaitText: String,
+        shell: SearchPagesShell = SearchPagesShell()
     ) {
-        val shell = SearchPagesShell()
         shell.page = page
         shell.keyboardDp = if (keyboard) 290 else 0
         shell.search.apply { query = words; facets = chips; this.inBar = inBar }
@@ -86,6 +86,21 @@ class SearchPagesFramesJvmTest {
         chips = album(SearchPagesShell.HILLS), inBar = true, awaitText = "Hills")
     @Test fun picturesSuggestions() = frame("find-combo-1920-pictures-suggestions", Page.PICTURES, words = "h",
         inBar = true, keyboard = true, awaitText = "Inside Pictures, also matching")
+    /** Harbour on the phone and Harbour on the card: the rows and the chips say which is which. */
+    private fun twins() = SearchPagesShell().apply {
+        publish(library + (41L..46L).map { photo(it, SearchPagesShell.HARBOUR, "1a2b-3c4d") })
+        named = everybody
+    }
+    private val bothHarbours = LocalSearchFacets(albumLocations =
+        listOf("external", "1a2b-3c4d").mapTo(HashSet()) { SearchAlbumLocation(it, SearchPagesShell.HARBOUR) })
+    @Test fun twoAlbumsWithOneName() = frame("find-combo-1920-same-name-suggestions", Page.PICTURES,
+        words = "har", awaitText = "Storage 1a2b-3c4d", shell = twins())
+    @Test fun twoAlbumsWithOneNameAt200Percent() = frame("find-combo-1920-same-name-suggestions-font200",
+        Page.PICTURES, words = "har", fontScale = 2f, awaitText = "Storage 1a2b-3c4d", shell = twins())
+    @Test fun twoChipsWithOneName() = frame("find-combo-1920-same-name-chips", Page.PICTURES,
+        chips = bothHarbours, awaitText = "Harbour · Storage 1a2b-3c4d", shell = twins())
+    @Test fun twoChipsWithOneNameAt200Percent() = frame("find-combo-1920-same-name-chips-font200", Page.PICTURES,
+        chips = bothHarbours, fontScale = 2f, awaitText = "Harbour · Storage 1a2b-3c4d", shell = twins())
     @Test fun peopleSuggestions() = frame("find-combo-1920-people-suggestions", Page.PEOPLE, words = "har",
         awaitText = "Inside People, also matching")
     @Test fun peopleWithAnAlbumChip() = frame("find-combo-1920-people-album", Page.PEOPLE,
