@@ -93,6 +93,12 @@ class ViewerReturnAdmissionTest {
         target.offer(source[1], 42L, bounds, 4L)
         assertTrue(target.measured?.media?.uri == source[1].uri)
         assertTrue(target.measured?.bounds == bounds)
+        // The same place again keeps the same value: a new one would lay the grid out for ever.
+        val first = target.measured
+        target.offer(source[1], 42L, bounds.copy(), 40L)
+        assertTrue(target.measured === first)
+        target.offer(source[1], 42L, bounds.translate(0f, 1f), 41L)
+        assertEquals(bounds.translate(0f, 1f), target.measured?.bounds)
         assertFalse(viewerReturnMatchesSamePublication(pending, source, 0, grant, false, "photos", 42L))
         assertFalse(viewerReturnMatchesSamePublication(pending, source, 1, grant, true, "photos", 42L))
         target.offer(source[1], 42L, androidx.compose.ui.geometry.Rect.Zero, 5L)
