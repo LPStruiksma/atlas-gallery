@@ -1,6 +1,9 @@
 package nl.atlas.gallery.testkit
 
+import android.app.Activity
+import android.app.Application
 import android.graphics.PixelFormat
+import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -13,12 +16,14 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** #2223: the hang that cost a shard 55 minutes, made on purpose, and the watch that ends it. */
@@ -75,6 +80,34 @@ class SuiteHangWatchTest {
         watch.close()
         SystemClock.sleep(600L)
         assertFalse("a finished test is not interrupted", Thread.currentThread().isInterrupted)
+    }
+
+    /** #1368: here the main thread itself holds the closing activity between "paused" and "stopped". */
+    @Test fun anActivityThatDoesNotCloseIsRecordedOnce() {
+        val application = compose.activity.application
+        val watch = SuiteHangWatch(lookMs = 100L, closingMs = 500L)
+        watch.testStarted("SuiteHangWatchTest does not close")
+        val gone = CountDownLatch(1)
+        val slow = object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityPaused(activity: Activity) = SystemClock.sleep(1_500L)
+            override fun onActivityDestroyed(activity: Activity) = gone.countDown()
+            override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
+        }
+        application.registerActivityLifecycleCallbacks(slow) // after the watch's own
+        try {
+            assertNull(watch.notClosing)
+            compose.activity.run { runOnUiThread { finish() } }
+            assertTrue("the activity closed after all", gone.await(30, TimeUnit.SECONDS))
+            val record = watch.notClosing.orEmpty()
+            assertTrue(record, "is finishing and still paused after" in record)
+        } finally {
+            application.unregisterActivityLifecycleCallbacks(slow)
+            watch.close()
+        }
     }
 
     /**
