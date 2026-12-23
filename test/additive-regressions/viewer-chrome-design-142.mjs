@@ -34,7 +34,11 @@ test('the details sheet is a state of the viewer, reachable without a gesture', 
   const sheet = readFileSync(new URL('../../app/src/main/java/nl/atlas/gallery/ViewerDetailsSheet.kt', import.meta.url), 'utf8');
   const parts = readFileSync(new URL('../../app/src/main/java/nl/atlas/gallery/ViewerSheetParts.kt', import.meta.url), 'utf8');
   // Both library viewers open photos with it; other hosts keep full screen.
-  assert.equal((activity.match(/sheetFirst = true/g) || []).length, 2);
+  // #2303: Back from AI Edit or Swap person shows the photo as it was left, without it when it was closed.
+  assert.equal((activity.match(/ sheetFirst = true/g) || []).length, 1);
+  assert.match(activity, /var viewerSheetFirst by rememberSaveable \{ mutableStateOf\(true\) \}/);
+  assert.match(activity, /viewerSheetFirst = true\s/);
+  assert.match(activity, / sheetFirst = viewerSheetFirst,/);
   assert.match(viewer, /sheetFirst: Boolean = false/);
   // Back never needs two presses: only the viewer's own handler exists.
   assert.equal((viewer.match(/BackHandler\(/g) || []).length, 1);

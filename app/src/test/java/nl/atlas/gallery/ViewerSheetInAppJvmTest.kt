@@ -1,6 +1,7 @@
 package nl.atlas.gallery
 
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.core.view.WindowCompat
 import nl.atlas.gallery.testkit.FakeMediaLibrary
@@ -53,7 +55,7 @@ class ViewerSheetInAppJvmTest {
         compose.onNodeWithTag("atlas-hidden-result-undo").performClick()
         waitFor("the message gone") { !exists("atlas-hidden-result") }
         // Undo is written before the test ends: the hidden list outlives one test.
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        back()
         waitFor("every picture again") { !exists("atlas-viewer") && tiles().size == PICTURES }
     }
 
@@ -69,6 +71,33 @@ class ViewerSheetInAppJvmTest {
         assertTrue(exists(SHEET))
         assertEquals("dark buttons on the light sheet, light status icons on black", listOf(true, false), look())
     }
+
+    /** #2303: AI Edit takes the viewer's place. Back from it the photo looks as it was left: here without its sheet. */
+    @Test fun aSheetClosedBeforeAiEditStaysClosed() {
+        openFirstPhoto()
+        compose.onNodeWithTag("atlas-viewer-sheet-handle").performClick()
+        waitFor("full screen") { !exists(SHEET) && exists("atlas-viewer-action-slab") }
+        aiEditAndBack()
+        assertFalse("the sheet came back", exists(SHEET))
+        // The next photo that is opened starts with its sheet, as always.
+        back()
+        waitFor("every picture again") { !exists("atlas-viewer") && tiles().isNotEmpty() }
+        openFirstPhoto()
+        aiEditAndBack()
+        assertTrue("the open sheet is still there", exists(SHEET))
+    }
+
+    private fun aiEditAndBack() {
+        compose.onNodeWithTag("atlas-viewer-more").performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("the More menu") { exists("atlas-viewer-ai-edit") }
+        compose.onNodeWithTag("atlas-viewer-ai-edit").performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("AI Edit") { exists("atlas-ai-edit-screen") && !exists("atlas-viewer") }
+        back()
+        waitFor("the photo again") { !exists("atlas-ai-edit-screen") && exists("atlas-viewer") }
+        frames(60)
+    }
+
+    private fun back() = compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
 
     /** Navigation buttons, then status icons: true is dark on light. */
     private fun look() = compose.runOnIdle {

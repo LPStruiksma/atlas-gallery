@@ -2664,6 +2664,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     var detailsLayers by remember { mutableStateOf(restoredDetails?.layers ?: emptyList()) }
     var viewerDetailsOpen by remember { mutableStateOf(restoredDetails?.detailsOpen == true) }
+    // #2303: false when AI Edit or Swap person took over from a photo without its sheet; Back shows it so again.
+    var viewerSheetFirst by rememberSaveable { mutableStateOf(true) }
     // Each nested photo viewer has its own sheet; store its open state beside the
     // typed layer stack so Activity recreation restores the whole Back journey.
     var nestedDetailsOpen by remember {
@@ -3849,6 +3851,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         detailsLayers = emptyList()
         nestedDetailsOpen = emptyMap()
         viewerDetailsOpen = false
+        viewerSheetFirst = true
         viewerRoute = Any()
         viewerFocusedUri = uri
         viewerOpenedUri[0] = uri
@@ -3919,6 +3922,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     fun keepViewerPlace() {
         val focused = viewerFocusedUri
         if (viewerUri != null && focused != null) viewerUri = focused
+        viewerSheetFirst = viewerDetailsOpen
     }
     fun openAiEdit(photo: MediaRecord) {
         // The exact media item must still belong to this authorized publication.
@@ -5503,7 +5507,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             },
             swapPerson = viewerSwapPerson,
             rotationPlayback = vm.rotation.playback,
-            sheetFirst = true, messageArea = viewerMessages,
+            sheetFirst = viewerSheetFirst, messageArea = viewerMessages,
             restoredDetailsOpen = viewerDetailsOpen,
             onDetailsOpenChanged = {
                 viewerDetailsOpen = it
