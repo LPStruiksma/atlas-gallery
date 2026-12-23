@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import nl.atlas.gallery.testkit.awaitInputBuffer
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
@@ -216,11 +217,7 @@ class SpeedTestSmoothnessJourneyTest {
                 encoder.start()
                 encoderStarted = true
                 for (frame in 0..frames) {
-                    var input = encoder.dequeueInputBuffer(100_000L)
-                    while (input < 0) {
-                        drain(false)
-                        input = encoder.dequeueInputBuffer(100_000L)
-                    }
+                    val input = encoder.awaitInputBuffer("frame $frame") { drain(false) }
                     if (frame == frames) {
                         encoder.queueInputBuffer(input, 0, 0, frame.toLong() * 1_000_000L / fps,
                             MediaCodec.BUFFER_FLAG_END_OF_STREAM)
