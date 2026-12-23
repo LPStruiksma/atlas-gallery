@@ -50,6 +50,7 @@ class HeaderSearchComesBackJvmTest {
     private var query by mutableStateOf("")
     private var photoOpen by mutableStateOf(false)
     private var rebuiltPerResult = false
+    private var rebuilt by mutableStateOf(0)
     private var mountedUnderPhoto by mutableStateOf(false)
     private lateinit var back: OnBackPressedDispatcher
 
@@ -64,7 +65,7 @@ class HeaderSearchComesBackJvmTest {
             if (photoOpen) BackHandler { photoOpen = false }
             if (!photoOpen || mountedUnderPhoto) CompositionLocalProvider(LocalAtlasBottomSearch provides slab) {
                 Column(Modifier.fillMaxSize()) {
-                    key(if (rebuiltPerResult) query else "") {
+                    key(if (rebuiltPerResult) query else "", rebuilt) {
                         AtlasGalleryHeader(title = "Folder", actions = {
                             AtlasSearch(query = query, onQueryChange = { query = it })
                         })
@@ -147,6 +148,18 @@ class HeaderSearchComesBackJvmTest {
         // Not assertTextEquals: an empty field also reports its "Search" placeholder.
         assertEquals("", field.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
         field.assertIsFocused()
+    }
+
+    /** #2303: opened a moment before the page's photos arrived, and nothing typed yet. */
+    @Test fun anEmptyFieldStaysOpenInAHeaderThatIsRebuilt() {
+        show()
+        openSearch()
+        field.assertIsFocused()
+        compose.runOnIdle { rebuilt++ }
+        field.assertIsFocused()
+        compose.onNodeWithTag("atlas-search-close").performClick()
+        compose.runOnIdle { rebuilt++ }
+        compose.onAllNodesWithTag("atlas-scoped-search-field").assertCountEquals(0)
     }
 
     /** Two edits before the screen has drawn the first: the letter that was taken away stays away. */

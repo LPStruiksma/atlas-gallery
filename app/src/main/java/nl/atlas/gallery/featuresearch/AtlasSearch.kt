@@ -315,6 +315,8 @@ fun AtlasSearch(
         if (expanded) {
             resumed = false
             kept?.inBar = false
+            // Its cursor is in the field before the first letter: a rebuilt header goes on with it.
+            if (headerSlot != null) bottom?.headerTyping = true
         }
     }
     if (bottom != null) AtlasBottomSearchRegistration(
