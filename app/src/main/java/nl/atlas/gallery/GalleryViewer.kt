@@ -2759,8 +2759,8 @@ private fun PhotoPage(
                                 latestPinchDismiss()
                             } else restorePinchPose()
                         }
-                        if (lifted && !multiTouch && quickScale.claims == quickClaimsAtDown && !pinchOwned) {
-                            val target = viewerEdgePageTarget(
+                        if (!multiTouch && quickScale.claims == quickClaimsAtDown && !pinchOwned) {
+                            val target = if (!lifted) null else viewerEdgePageTarget(
                                 pageIndex, itemCount, edgeTravelX, viewport.width)
                             if (target != null) latestEdgeCallback(target)
                         }
