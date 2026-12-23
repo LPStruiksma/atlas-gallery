@@ -32,6 +32,7 @@ import nl.atlas.gallery.testkit.awaitWindowSettled
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -302,12 +303,14 @@ internal fun ComposeTestRule.awaitViewer() {
     awaitTag("atlas-viewer-top-chrome")
 }
 
-internal fun ComposeTestRule.assertReadOnlyChrome(secure: Boolean) {
+/** A photo has no More here; a [video] has one, for its speed (#580). */
+internal fun ComposeTestRule.assertReadOnlyChrome(secure: Boolean, video: Boolean = false) {
     for (absent in listOf("atlas-viewer-favourite", "atlas-share-media", "atlas-viewer-trash",
-            "atlas-edit-photo", "atlas-viewer-more", "atlas-viewer-find-similar",
+            "atlas-edit-photo", "atlas-viewer-find-similar",
             "atlas-viewer-find-person", "atlas-filmstrip", "atlas-nav-pill")) {
         assertFalse("$absent must not be shown", exists(hasTestTag(absent)))
     }
+    assertEquals("More", video, exists(hasTestTag("atlas-viewer-more")))
     if (secure) assertFalse("Details must not be offered", exists(hasTestTag("atlas-viewer-details-open")))
     else onNodeWithTag("atlas-viewer-details-open").assertIsDisplayed()
     onNodeWithTag("atlas-back").assertIsDisplayed()
