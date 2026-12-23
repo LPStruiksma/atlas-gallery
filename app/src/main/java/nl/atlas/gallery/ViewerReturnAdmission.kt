@@ -1,6 +1,13 @@
 package nl.atlas.gallery
 
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import nl.atlas.gallery.featuregrid.RatioLayout
 
 /**
  * True when the grid item at [index] is already on screen, so returning from
@@ -13,6 +20,49 @@ internal fun LazyGridState.isItemOnScreen(index: Int): Boolean {
     return viewerReturnOverlapsViewport(
         item.offset.y, item.size.height, info.viewportStartOffset, info.viewportEndOffset)
 }
+
+/**
+ * The same for the original-proportion rows, where one photo can fill the screen:
+ * a strip of the next photo, its day heading or a part behind the bottom bar is
+ * not "on screen". [headerPx] is the height of the row's day heading. The photo
+ * the user [opened] here was on screen, however little of it: that one stays put.
+ */
+internal fun LazyListState.showsRow(index: Int, headerPx: Int, opened: Boolean): Boolean {
+    val info = layoutInfo
+    val item = info.visibleItemsInfo.firstOrNull { it.index == index } ?: return false
+    val top = item.offset + headerPx
+    val height = item.size - headerPx
+    return if (opened) viewerReturnOverlapsViewport(top, height, info.viewportStartOffset, info.viewportEndOffset)
+        else viewerReturnShowsPhoto(top, height, info.viewportStartOffset,
+            info.viewportEndOffset - info.afterContentPadding)
+}
+
+/** True when at least half of the photo, or of the screen if the photo is taller, is in view. */
+internal fun viewerReturnShowsPhoto(
+    photoTop: Int, photoHeight: Int, viewportStart: Int, viewportEnd: Int
+): Boolean {
+    val shown = minOf(photoTop + photoHeight, viewportEnd) - maxOf(photoTop, viewportStart)
+    return shown > 0 && shown * 2 >= minOf(photoHeight, viewportEnd - viewportStart)
+}
+
+/**
+ * VIEW-R2 (#2241): waits until the current library's [rows] are laid out, then
+ * tells whether the photo at [mediaIndex] is on screen ([opened]: it is the photo
+ * the user tapped here, not one they swiped to). False when they never come: the
+ * caller then seeks as soon as they do.
+ */
+internal suspend fun LazyListState.showsMediaOnceLaidOut(
+    mediaIndex: Int, opened: Boolean, rows: () -> RatioLayout?
+): Boolean =
+    withTimeoutOrNull(5_000L) {
+        val ready = snapshotFlow {
+            rows()?.takeIf { it.rows.isNotEmpty() && it.rows.size == layoutInfo.totalItemsCount }
+        }.filterNotNull().first()
+        // The position restored together with new rows is measured in the next frame.
+        withFrameNanos { }
+        val row = ready.rowIndexOf(mediaIndex)
+        showsRow(row, ready.rows[row].headerPx, opened)
+    } ?: false
 
 internal fun viewerReturnOverlapsViewport(
     itemTop: Int, itemHeight: Int, viewportStart: Int, viewportEnd: Int

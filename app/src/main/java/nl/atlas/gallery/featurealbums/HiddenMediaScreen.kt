@@ -47,6 +47,8 @@ import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.AtlasHeadline
 import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
 import nl.atlas.gallery.featuredesign.AtlasSpace
+import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
+import nl.atlas.gallery.featuredesign.aboveResultCards
 import nl.atlas.gallery.featureorganization.SelectionCheckCircle
 
 /** SORT-1R (#177): Pictures' five keys. The host lists the newest first, which stays the default. */
@@ -68,7 +70,6 @@ fun HiddenMediaScreen(
     onUnhide: (List<MediaRecord>, onDone: (Boolean) -> Unit) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
-    tileRenderer: (@Composable (MediaRecord, Modifier) -> Unit)? = null,
     /**
      * SORT-1R (#177): opens a photo in the viewer on the list as the grid shows it. The screen
      * can only be sorted when the host passes this: [onOpen] opens the host's own list, and the
@@ -76,14 +77,15 @@ fun HiddenMediaScreen(
      */
     onOpenIn: ((List<MediaRecord>, MediaRecord) -> Unit)? = null,
     /** The host's, so the place outlives the viewer ([rememberHiddenGrid]). Never one that is saved. */
-    gridState: LazyStaggeredGridState = remember { LazyStaggeredGridState() }
+    gridState: LazyStaggeredGridState = remember { LazyStaggeredGridState() },
+    tileRenderer: (@Composable (MediaRecord, Modifier) -> Unit)? = null
 ) {
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     var submitting by remember { mutableStateOf(false) }
     val selecting = selected.isNotEmpty()
     val sort = rememberGridSort(hiddenSort)
     val order = if (onOpenIn == null) null
-        else sort.order(items.orEmpty(), toTop = { gridState.requestScrollToItem(0) }) { it }
+        else sort.order(items.orEmpty(), toTop = gridState::showFromTop) { it }
     val shown = if (onOpenIn == null) items else order?.items
     // Back leaves selection first, then the screen.
     BackHandler { if (selecting) selected = emptySet() else onClose() }
@@ -112,12 +114,15 @@ fun HiddenMediaScreen(
             }
             shown == null -> AtlasGalleryLoading("Loading hidden items…", bottomInset = 0.dp)
             else -> {
+                // #2200: this page draws under the bar, so what ends it stays above the bar and
+                // above a result card: the last row, or the Unhide row while selecting.
+                val overBar = PaddingValues(bottom = 8.dp + LocalAtlasBottomChrome.current).aboveResultCards()
                 // Real shapes (the approved brief): three columns, each tile at its own
                 // aspect ratio, never a square crop.
                 LazyVerticalStaggeredGrid(
                     columns = StaggeredGridCells.Fixed(3),
                     state = gridState,
-                    contentPadding = PaddingValues(bottom = 8.dp),
+                    contentPadding = if (selecting) PaddingValues(bottom = 8.dp) else overBar,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalItemSpacing = 2.dp,
                     modifier = Modifier.weight(1f).testTag("atlas-hidden-grid")
@@ -152,7 +157,7 @@ fun HiddenMediaScreen(
                     }
                 }
                 if (selecting) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                    Row(Modifier.fillMaxWidth().padding(overBar).padding(start = 12.dp, end = 12.dp, top = 6.dp),
                         horizontalArrangement = Arrangement.End) {
                         TextButton(
                             enabled = !submitting,
@@ -179,6 +184,13 @@ fun HiddenMediaScreen(
         }
     }
 }
+
+/**
+ * The next frame starts at the first item. While that item is still partly on screen the first
+ * request only corrects the scroll offset, and the grid then follows its old first item to wherever
+ * the new order put it. The second request finds nothing to correct and lets go of that item.
+ */
+private fun LazyStaggeredGridState.showFromTop() = repeat(2) { requestScrollToItem(0) }
 
 /** Width over height of the displayed media; square when the provider gave no size. */
 private fun tileRatio(record: MediaRecord): Float {

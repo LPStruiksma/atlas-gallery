@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
@@ -33,9 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -64,6 +63,7 @@ import nl.atlas.gallery.resultsSort
 import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
+import nl.atlas.gallery.featuresearch.ResultsFilter
 import nl.atlas.gallery.featuresearch.ScopedMediaSearchSnapshot
 import nl.atlas.gallery.featuresearch.currentScopedMediaSearchOrNull
 import nl.atlas.gallery.featuresearch.scopedMediaMatches
@@ -180,7 +180,7 @@ fun FaceSearchRoute(
                     },
                     onOpenAlbum = onOpenAlbum, onOpenPeople = onOpenPeople, onBack = onClose,
                     facetPeople = facetPeople, onSearchWholeLibrary = onSearchWholeLibrary,
-                    gridState = session.resultsGrid, searchId = session.searchId)
+                    gridState = session.resultsGrid, searchId = session.searchId, filter = session.filter)
             }
         }
     }
@@ -301,10 +301,11 @@ fun FaceSearchResultsScreen(
     onSearchWholeLibrary: (() -> Unit)? = null,
     gridState: LazyGridState = rememberLazyGridState(),
     /** Which search these results are of: the chosen sort counts for that search only. */
-    searchId: String = ""
+    searchId: String = "",
+    filter: ResultsFilter = remember { ResultsFilter() }
 ) {
-    var searchText by remember { mutableStateOf("") }
-    var searchFacets by remember { mutableStateOf(LocalSearchFacets()) }
+    val searchText = filter.query
+    val searchFacets = filter.facets
     val facetsActive = searchFacets.hasScopedChips()
     val results = state as? FaceSearchState.Results
     val source = results?.records
@@ -332,11 +333,13 @@ fun FaceSearchResultsScreen(
     }
     val facetSuggestions by rememberScopedFacetSuggestions(
         source, facetPeople, searchFacets, searchText)
-    // Another filter shows another list: from its top, not where the last one was left.
-    fun narrow(query: String = searchText, facets: LocalSearchFacets = searchFacets) {
-        if (query == searchText && facets == searchFacets) return
-        searchText = query
-        searchFacets = facets
+    // Another filter shows another list: from its top, not where the last one was left. One tap may
+    // change the filters and then the words (a Date pick, Close), so what stays is read from [filter],
+    // never from what this composition drew.
+    fun narrow(query: String = filter.query, facets: LocalSearchFacets = filter.facets) {
+        if (query == filter.query && facets == filter.facets) return
+        filter.query = query
+        filter.facets = facets
         gridState.requestScrollToItem(0)
     }
     val sort = rememberGridSort(faceResultsSort, searchId)
@@ -344,18 +347,22 @@ fun FaceSearchResultsScreen(
     Column(Modifier.fillMaxSize().testTag("atlas-face-results")) {
         Header("Search by face", "Matches found on this device" +
             if (sort.mediaSort == null) ", best first" else "")
-        if (results != null && visibleRecords?.isEmpty() != true) PhotosOrderLine(sort)
-        AtlasSearch(query = searchText, onQueryChange = { narrow(query = it) },
-            onScopeChange = { next ->
-                if (next == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
-            },
-            onClosed = { narrow(facets = LocalSearchFacets()) },
-            suggestionsTool = {
-                ScopedFacetPanel(searchFacets, facetPeople, facetSuggestions,
-                    onFacetsChange = { narrow(facets = it) },
-                    onPick = { narrow(query = "", facets = searchFacets.withSuggestion(it)) },
-                    typed = searchText, onTypedChange = { narrow(query = it) })
-            })
+        // One row: the photos keep the height a second one would take from a phone on its side.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { if (results != null) PhotosOrderLine(sort) }
+            AtlasSearch(query = searchText, onQueryChange = { narrow(query = it) },
+                onScopeChange = { next ->
+                    if (next == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
+                },
+                onClosed = { narrow(facets = LocalSearchFacets()) },
+                chipsActive = facetsActive,
+                suggestionsTool = {
+                    ScopedFacetPanel(searchFacets, facetPeople, facetSuggestions,
+                        onFacetsChange = { narrow(facets = it) },
+                        onPick = { narrow(query = "", facets = filter.facets.withSuggestion(it)) },
+                        typed = searchText, onTypedChange = { narrow(query = it) })
+                })
+        }
         when (state) {
             is FaceSearchState.Results -> ResultsGrid(state, order?.items, visibleRecords, onOpen, onOpenAlbum,
                 gridState, Modifier.weight(1f))

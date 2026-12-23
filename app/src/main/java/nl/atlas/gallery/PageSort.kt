@@ -101,6 +101,9 @@ internal class PageSorts(private val prefs: SharedPreferences, seed: MutableLong
 
 private val librarySearchSort = resultsSort("search")
 
+/** A search on a named person's page that found scenes too: ranked, so it has Relevance as well. */
+internal val personSearchSort = resultsSort("person_search")
+
 @Composable
 internal fun rememberPageSorts(): PageSorts {
     val context = LocalContext.current

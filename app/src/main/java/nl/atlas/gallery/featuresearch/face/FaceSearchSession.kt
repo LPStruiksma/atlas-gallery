@@ -18,6 +18,7 @@ import nl.atlas.gallery.featureface.search.FaceSearchCorpus
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.featurepersistence.IndexedMedia
+import nl.atlas.gallery.featuresearch.ResultsFilter
 
 /**
  * VS-F2b (#468): what search by face needs from the app's face-discovery
@@ -127,6 +128,10 @@ class FaceSearchSession(
     var resultsGrid = LazyGridState()
         private set
 
+    /** What narrows these results; it goes with them. */
+    var filter = ResultsFilter()
+        private set
+
     /**
      * The search these results belong to (SORT-1R #177): another face is another search, and its
      * results open on Relevance. Unique across processes, because the chosen order is kept on disk.
@@ -145,6 +150,7 @@ class FaceSearchSession(
     suspend fun search(query: QueryFace, mediaLimit: Int = MEDIA_LIMIT) {
         val request = generation.incrementAndGet()
         resultsGrid = LazyGridState()
+        filter = ResultsFilter()
         searchId = UUID.randomUUID().toString()
         mutableState.value = FaceSearchState.Searching
         val outcome = try {
@@ -192,6 +198,7 @@ class FaceSearchSession(
     fun clear() {
         generation.incrementAndGet()
         resultsGrid = LazyGridState()
+        filter = ResultsFilter()
         mutableState.value = FaceSearchState.Idle
     }
 

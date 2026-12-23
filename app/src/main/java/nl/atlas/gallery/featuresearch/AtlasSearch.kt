@@ -243,10 +243,18 @@ fun AtlasSearch(
      * the header or in the bar above the slab, wherever it was open.
      */
     kept: ScopedSearchState? = null,
-    /** Chips narrow the page, also without words: its field and its "no matches" stay in sight. */
+    /**
+     * Chips narrow the page, also without words: its field and its "no matches" stay in sight,
+     * and a folded search says on its icon that a filter is on (#177).
+     */
     chipsActive: Boolean = kept?.facets?.hasScopedChips() == true,
     /** #1920: the fixed chip naming the page the search stays in; null shows none. */
-    scopeChip: AtlasSearchScopeChip? = null
+    scopeChip: AtlasSearchScopeChip? = null,
+    /**
+     * FIND-1A (#2098): the words were committed, by the keyboard's Search key or
+     * by picking a recent search. Typing alone never calls it; never for blank words.
+     */
+    onSubmitted: () -> Unit = {}
 ) {
     val history = LocalSearchHistory.current.takeIf { historyScope != null }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -302,6 +310,7 @@ fun AtlasSearch(
             bottom?.headerTyping = false
             focusManager.clearFocus()
         }
+        if (query.isNotBlank()) onSubmitted()
     }
     val bottomEntry = remember(kept) { AtlasBottomSearchState.Entry(kept) }
     val expand: () -> Unit = {
@@ -334,7 +343,8 @@ fun AtlasSearch(
         },
         suggestions = { suggestionsTool?.invoke() },
         scopeChip = scopeChip,
-        chipsActive = chipsActive
+        chipsActive = chipsActive,
+        onSubmitted = onSubmitted
     )
     // #1318: measure the host window here (the DropdownMenu popup below is
     // a separate window whose own inset does not describe the host). The
@@ -441,6 +451,7 @@ fun AtlasSearch(
                     onPick = { entry ->
                         onQueryChange(boundSearchQueryInput(entry.text))
                         history.remember(historyScope, entry)
+                        onSubmitted()
                     },
                     onRemove = { history.remove(historyScope, it) },
                     onClear = { history.clear(historyScope) }
@@ -510,6 +521,7 @@ fun AtlasSearch(
                                 bottom?.headerTyping = false
                                 keyboard?.hide()
                                 focusManager.clearFocus()
+                                onSubmitted()
                             },
                             onRemove = { history.remove(historyScope, it) },
                             onClear = { history.clear(historyScope) }
@@ -532,14 +544,15 @@ fun AtlasSearch(
                 modifier = Modifier.testTag("atlas-search-expand")
             ) { Icon(Icons.Filled.Search, "Search") }
         } else {
-            val active = query.isNotBlank()
+            val active = query.isNotBlank() || chipsActive
             IconButton(
                 onClick = expand,
                 modifier = Modifier.testTag("atlas-search-expand")
             ) {
                 Icon(
                     Icons.Filled.Search,
-                    if (active) "Search this screen, showing results for $query" else "Search this screen",
+                    "Search this screen" + (if (active) ", showing ${if (chipsActive) "filtered " else ""}results" else "") +
+                        if (query.isNotBlank()) " for $query" else "",
                     tint = if (active) MaterialTheme.colorScheme.primary else LocalContentColor.current
                 )
             }

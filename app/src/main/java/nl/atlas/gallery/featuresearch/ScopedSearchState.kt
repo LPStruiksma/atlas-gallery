@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import java.util.UUID
 
 /**
  * FIND-COMBO-3 (#1920): one page's own search: its words, scope and chips.
@@ -63,6 +64,22 @@ open class ScopedSearchState(query: String = "", scope: AtlasSearchScope = Atlas
             facets = facets.copy(nativePersonKeys = now.keys).normalizedPeopleMode()
     }
 
+    /**
+     * FIND-1A (#2098): what the Search key last asked for here. While those words are still typed,
+     * a page that comes back asks for the same scenes again, in the order they stood in (#177).
+     */
+    internal var submitted: SubmittedSearch? by mutableStateOf(null)
+        private set
+
+    /** The Search key: the same words again are the same search. */
+    internal fun submit() {
+        val words = query.trim()
+        if (submitted?.words != words) submitted = SubmittedSearch(words)
+    }
+
+    /** [submitted] while its words are still in the field. */
+    internal val standing: SubmittedSearch? get() = submitted?.takeIf { it.words == query.trim() }
+
     /** The search was last open in the bar above the slab, not in the header. */
     internal var inBar = false
 
@@ -70,7 +87,13 @@ open class ScopedSearchState(query: String = "", scope: AtlasSearchScope = Atlas
         query = ""
         facets = LocalSearchFacets()
         personNames = emptyMap()
+        submitted = null
     }
+}
+
+/** One committed search. Its [id] names it where its words may not go: the sort file. */
+internal class SubmittedSearch(val words: String) {
+    val id: String = UUID.randomUUID().toString()
 }
 
 /** How a "no results" sentence names a search: its words, or else its chips. */

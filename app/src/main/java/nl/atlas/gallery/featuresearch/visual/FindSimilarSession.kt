@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featuresearch.ResultsFilter
 import nl.atlas.gallery.featurevisual.search.VisualHit
 import nl.atlas.gallery.featurevisual.search.VisualPoseState
 import nl.atlas.gallery.featurevisual.search.VisualQuery
@@ -153,6 +154,10 @@ class FindSimilarSession(
     var resultsGrid = LazyGridState()
         private set
 
+    /** What narrows these results; it goes with them. */
+    var filter = ResultsFilter()
+        private set
+
     /** A new Activity draws the results: the same place, without the old Activity's layout objects. */
     fun rehostResultsGrid() {
         resultsGrid = LazyGridState(resultsGrid.firstVisibleItemIndex, resultsGrid.firstVisibleItemScrollOffset)
@@ -169,6 +174,7 @@ class FindSimilarSession(
     suspend fun search(reference: FindSimilarReference, limit: Int = VisualQuery.DEFAULT_LIMIT) {
         val request = generation.incrementAndGet()
         resultsGrid = LazyGridState()
+        filter = ResultsFilter()
         searchId = UUID.randomUUID().toString()
         mutableState.value = FindSimilarState.Searching
         val outcome = guarded(request) { run(reference, limit) }
@@ -235,6 +241,7 @@ class FindSimilarSession(
     fun clear() {
         generation.incrementAndGet()
         resultsGrid = LazyGridState()
+        filter = ResultsFilter()
         mutableState.value = FindSimilarState.Idle
         try { port.release() } catch (_: RuntimeException) { }
     }
