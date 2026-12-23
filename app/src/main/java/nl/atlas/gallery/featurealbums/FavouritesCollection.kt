@@ -22,11 +22,12 @@ import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import nl.atlas.gallery.featuredesign.CollectionLandingMember
 import nl.atlas.gallery.featuredesign.CollectionSourceState
 
-/** FAV-1 (#1189): the Favourites row's facts, or why there are none, and the [scope] they were read under. */
+/** FAV-1 (#1189): the Favourites row's facts, or the [failure] to read them, and the [scope] they were read under. */
 internal class FavouritesCollection(
     val projection: FavouritesProjection?,
     val state: CollectionSourceState,
-    val scope: FavouritesScope?
+    val scope: FavouritesScope?,
+    val failure: String? = null
 )
 
 /** What decides which favourites may show: the photo grant, the hidden photos and the hidden albums. */
@@ -59,7 +60,7 @@ internal fun rememberFavouritesCollection(
     var completed by remember {
         mutableStateOf<CountedFavourites?>(null, referentialEqualityPolicy())
     }
-    var failed by remember { mutableStateOf<Pair<CatalogSourceKey, Long>?>(null) }
+    var failed by remember { mutableStateOf<Triple<CatalogSourceKey, Long, String>?>(null) }
     val key = source?.let { CatalogSourceKey(it) }
     LaunchedEffect(key, accessEpoch, retryEpoch, enabled) {
         failed = null
@@ -79,17 +80,19 @@ internal fun rememberFavouritesCollection(
             Log.w("AtlasCollections", "favourites load failed (" + source.size + " items)", failure)
             job.ensureActive()
             completed = null
-            failed = CatalogSourceKey(source) to accessEpoch
+            failed = Triple(CatalogSourceKey(source), accessEpoch,
+                "${failure.javaClass.simpleName}: ${failure.message}")
         }
     }
     val counted = completed?.takeIf { enabled }
     val shown = source?.let { currentFavouritesProjectionOrNull(counted?.projection, it, accessEpoch) }
         ?: counted?.projection?.takeIf { scope != null && counted.scope == scope }
+    val failure = failed?.takeIf { shown == null && it.first == key && it.second == accessEpoch }?.third
     return FavouritesCollection(shown, when {
         shown != null -> CollectionSourceState.READY
-        key != null && failed == key to accessEpoch -> CollectionSourceState.FAILED
+        failure != null -> CollectionSourceState.FAILED
         else -> CollectionSourceState.LOADING
-    }, scope)
+    }, scope, failure)
 }
 
 /** The first row of Collections, or null when there are no favourites. */

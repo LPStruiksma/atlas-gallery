@@ -32,7 +32,9 @@ assert.match(main, /preserveScrollOnIncremental = if \(favouritesOpen\) sort\.ke
 assert.match(main, /val keepPlaceFor = if \(favouritesOpen\) \{\s+val order = pageSorts\.album\(albumRoute\)\s+listOf\(grants, order\?\.shownSort, order\?\.seed,\s+overviewSearch, overviewSearch\.query, overviewSearch\.facets\)\s+\} else pictures\.takeIf \{ albumRoute == null && !scopedActive \}/);
 assert.equal(main.split('keepPlaceFor = keepPlaceFor,').length - 1, 3);
 // An opened album starts at its top: a scroll of a grid that was never shown would wait forever before that.
-assert.match(main, /LaunchedEffect\(albumRoute, sort, albumOrder\?\.seed, pageSorts\.pictures, pageSorts\.seed\) \{\n(?:\s+\/\/.*\n)+\s+photosGridState\.requestScrollToItem\(0\)/);
+assert.match(main, /LaunchedEffect\(albumRoute, sort, albumOrder\?\.seed, pageSorts\.pictures, pageSorts\.seed, albumWaits\) \{/);
+assert.match(main, /if \(orderChanged \|\| pageChanged\) photosGridState\.requestScrollToItem\(0\)/);
+assert.doesNotMatch(main, /photosGridState\.scrollToItem\(0\)/);
 assert.match(main, /if \(albumOpened\) ratioListState\.requestScrollToItem\(0\)/);
 assert.match(main, /reset\.forEach \{ it\.requestScrollToItem\(0\) \}/);
 // The row opens the page only while the grant and hidden albums it was drawn for still hold.

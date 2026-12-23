@@ -148,6 +148,10 @@ internal val GalleryRoute.pageState: NavPageState
 
 internal val GalleryNavigation.state: NavPageState get() = current.pageState
 
+/** An album is open on a page under the one on screen: Back can return to it. */
+internal val GalleryNavigation.albumBelow: Boolean
+    get() = pages.dropLast(1).any { it.pageState.album != null }
+
 internal fun navRoute(state: NavPageState, nested: Boolean): GalleryRoute =
     GalleryRoute(state.page(nested), underlayId = "nav", saved = state.encode(), live = state)
 

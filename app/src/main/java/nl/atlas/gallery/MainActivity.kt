@@ -2099,7 +2099,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var insightsOpen by navFlags.insightsOpen
     // A row's grid was opened from Insights: Back returns there, scroll position kept.
     var insightsReturn by navFlags.insightsReturn
-    var insightsSortBefore by rememberSaveable { mutableStateOf<String?>(null) }
     val insightsListState = rememberLazyListState()
     BackHandler(enabled = insightsOpen && !statusOpen) { insightsOpen = false }
     BackHandler(enabled = settingsOpen && !statusOpen && !insightsOpen && !gesturesOpen) { settingsOpen = false }
@@ -3841,17 +3840,21 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var timelineOrderKey by rememberSaveable { mutableStateOf("") }
     var timelineAlbumKey by rememberSaveable { mutableStateOf("") }
     val latestVisible by rememberUpdatedState(visible)
-    LaunchedEffect(albumRoute, sort, albumOrder?.seed, pageSorts.pictures, pageSorts.seed) {
-        // Not scrollToItem: that waits until the plain grid is first shown, which with the timeline
-        // on is never, and an opened album kept the place of the last one (#1189).
-        photosGridState.requestScrollToItem(0)
+    // The album is still open under this page (Search): Back returns to it, at its place.
+    val albumWaits = albumRoute == null && navigation.albumBelow
+    LaunchedEffect(albumRoute, sort, albumOrder?.seed, pageSorts.pictures, pageSorts.seed, albumWaits) {
         val orderKey = "${pageSorts.pictures}|${pageSorts.seed}"
         // #177: another order of the open album starts that album at the top, and leaves Pictures.
         val albumKey = albumRoute?.let { "$it|$sort|${albumOrder?.seed}" }.orEmpty()
         val orderChanged = timelineOrderKey.isNotEmpty() && timelineOrderKey != orderKey
-        val albumOpened = albumRoute != null && timelineAlbumKey != albumKey
+        val pageChanged = !albumWaits && timelineAlbumKey != albumKey
+        val albumOpened = albumRoute != null && pageChanged
         timelineOrderKey = orderKey
-        timelineAlbumKey = albumKey
+        if (pageChanged) timelineAlbumKey = albumKey
+        // One plain grid for Pictures and albums, so the place of one is nothing to the other.
+        // Not scrollToItem: that waits until the plain grid is first shown, which with the timeline
+        // on is never, and an opened album kept the place of the last one (#1189).
+        if (orderChanged || pageChanged) photosGridState.requestScrollToItem(0)
         // One list for Pictures and albums. An album that was open a moment ago is back at once,
         // without the empty moment that takes the rows to their top.
         if (albumOpened) ratioListState.requestScrollToItem(0)
@@ -4809,8 +4812,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         // NAV-1: a row's grid replaces Settings → Insights on screen, but it is
         // a page on top of them: Back returns to Insights.
         vm.jumpNav()
-        if (insightsSortBefore == null) insightsSortBefore = "${pageSorts.pictures.key.name}|${pageSorts.pictures.direction.name}"
-        pageSorts.pictures = MediaSort(MediaSortKey.SIZE, SortDirection.DESCENDING)
+        pageSorts.openInsights()
         when (val scope = row.scope) {
             is InsightsScope.Folder -> {
                 album = scope.relativePath
@@ -4829,19 +4831,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         settingsOpen = false
         tab = 0
     }
-    // The size order a row asks for is for that grid only: restore on any exit.
-    LaunchedEffect(album) {
-        if (album == null) {
-            insightsReturn = false
-            insightsSortBefore?.let { saved ->
-                val parts = saved.split('|')
-                val key = MediaSortKey.entries.firstOrNull { it.name == parts.getOrNull(0) }
-                val direction = SortDirection.entries.firstOrNull { it.name == parts.getOrNull(1) }
-                if (key != null && direction != null) pageSorts.pictures = MediaSort(key, direction)
-                insightsSortBefore = null
-            }
-        }
-    }
+    // What opens after a row's grid is not one: its order and its Back are for that grid only.
+    LaunchedEffect(album) { if (album == null) insightsReturn = false }
     // This later, general BackHandler takes precedence over the earlier
     // Settings handler. Close the visible Settings (or Diagnostics) route
     // before modifying any of the originating tab's background state.
@@ -6573,6 +6564,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             // Settled on none: the last heart went. A library still being read is not empty yet.
             val favouritesEmpty = rememberFavouritesEmpty(favouritesOpen, selectedAlbum,
                 settled = media.isNotEmpty() || !busy, favourites.scope)
+            // The last heart can go in another app while photos are selected: nothing is left to select.
+            LaunchedEffect(favouritesEmpty) {
+                if (favouritesEmpty) {
+                    batchSelection = null
+                    pendingSelectionRestore = null
+                }
+            }
             // Read from the route again: this body already takes nearly all the values one method can.
             val listUid = collectionUidOfRoute(album, albumVolume)
             // BRAND-V16 (#802): one pass over the album per published list, not two
@@ -7647,7 +7645,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     tab = 0
                                 }
                             },
-                            favouritesState = favourites.state
+                            favouritesState = favourites.state, favouritesFailure = favourites.failure
                         ) { record, modifier ->
                             Box(modifier.clearAndSetSemantics {}) {
                                 MediaPreview(record, Modifier.fillMaxSize(), ContentScale.Fit, 512)

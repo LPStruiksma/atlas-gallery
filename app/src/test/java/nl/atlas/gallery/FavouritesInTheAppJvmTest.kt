@@ -125,6 +125,37 @@ class FavouritesInTheAppJvmTest {
         heartsGoUnderAPhotoOf(ROWS)
     }
 
+    @Test fun aSearchInTheWholeLibraryLeavesThePageWhereItWas() {
+        openFavourites()
+        scrollDown()
+        val before = tops(SQUARE)
+        compose.onNodeWithTag("atlas-search-expand").performClick()
+        waitFor("the search bar") { exists(hasTestTag("atlas-search-scope-library")) }
+        compose.onNodeWithTag("atlas-search-scope-library").performClick()
+        waitFor("the Search tab") { exists(hasTestTag("atlas-search-field")) && !exists(TITLE) }
+        systemBack()
+        waitFor("the page again") { exists(TITLE) && tops(SQUARE).isNotEmpty() }
+        frames(60)
+        assertEquals(before, tops(SQUARE))
+    }
+
+    /** Not from Atlas, which ends its own selection: another app takes the last hearts away. */
+    @Test fun aSelectionEndsWhenTheLastHeartGoesInAnotherApp() {
+        openFavourites()
+        compose.onNode(tile(1L, SQUARE)).performSemanticsAction(SemanticsActions.OnLongClick)
+        waitFor("a selection") { exists(SELECTION) }
+        library.setFavourite((2L..160L).toSet(), false)
+        waitFor("one favourite") { hearts() == 1 && tops(SQUARE).keys == setOf(1L) }
+        frames(60)
+        assertTrue("the photo that is left is still selected", exists(SELECTION))
+        library.setFavourite(setOf(1L), false)
+        waitFor("no favourites") { hearts() == 0 && exists(hasTestTag("atlas-favourites-empty")) }
+        frames(60)
+        assertTrue("nothing left to select", !exists(SELECTION))
+        assertTrue("the tab bar is back", exists(hasTestTag("atlas-nav-photos")))
+        assertTrue("and Back above the page", exists(TITLE))
+    }
+
     /** #177: Favourites sorts like every album, and Pictures stays as it was. */
     @Test fun anOrderOfItsOwnKeepsItsPlaceTooAndIsThereOnTheNextVisit() {
         openFavourites()
@@ -343,6 +374,7 @@ class FavouritesInTheAppJvmTest {
         const val RATIO_GRID = "atlas-ratio-gallery"
         const val FIELD = "atlas-scoped-search-field"
         val ROW = hasTestTag("atlas-collections-favourites")
+        val SELECTION = hasTestTag("atlas-selection-top-bar")
         val TITLE = hasTestTag("atlas-header-title") and hasText("Favourites")
         val COUNT = Regex("(\\d+) photos?")
         val SQUARE = Regex("atlas-timeline-media-(\\d+)")

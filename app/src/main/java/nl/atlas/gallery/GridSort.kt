@@ -107,10 +107,19 @@ internal fun rememberGridSort(sort: GridSort, search: String? = null): GridSortS
     }
 }
 
-/** The shared order line on a screen's own [sort]. */
+/**
+ * The shared order line on a screen's own [sort]. [toTop] runs when another order is picked, for a
+ * list that is empty until the new order is there (the others go to the top with the new order).
+ */
 @Composable
-internal fun PhotosOrderLine(sort: GridSortState, modifier: Modifier = Modifier) = PhotosOrderLine(
-    sort = sort.selection, onSort = sort::choose, onShuffle = sort::shuffle,
+internal fun PhotosOrderLine(
+    sort: GridSortState, modifier: Modifier = Modifier, toTop: () -> Unit = {}
+) = PhotosOrderLine(
+    sort = sort.selection, onSort = { chosen ->
+        val other = chosen != sort.selection
+        sort.choose(chosen)
+        if (other) toTop()
+    }, onShuffle = { sort.shuffle(); toTop() },
     options = sort.options, modifier = modifier)
 
 /** [items] by a media key, with the comparator Pictures uses on each item's [record]. */
