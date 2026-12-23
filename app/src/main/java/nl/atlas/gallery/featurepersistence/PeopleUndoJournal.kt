@@ -104,7 +104,8 @@ object PeopleUndoJournal {
     ): PeopleUndoDelta? {
         val old = before.clusters.reviews
         val new = after.clusters.reviews
-        val splitChanged = old.placed != new.placed || old.splitApart != new.splitApart
+        val splitChanged = old.placed != new.placed || old.unsure != new.unsure ||
+            old.splitApart != new.splitApart
         if (!supported(action) && !(splitChanged && supportedAfterSplit(action)) ||
             before.permissionEpoch != after.permissionEpoch) return null
         val a = PeopleReviewRecords.rows(before.clusters.reviews)
