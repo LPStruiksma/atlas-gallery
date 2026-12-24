@@ -8,6 +8,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
+import java.time.LocalDate
 import java.util.UUID
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -294,6 +295,7 @@ class FaceIndexStore(
             CROSS JOIN catalog c ON c.media_key=f.media_key AND c.state='processed'
                 AND c.revision=e.source_revision
             WHERE NOT EXISTS (SELECT 1 FROM people_hidden h WHERE h.person_key=n.person_key)
+                AND NOT EXISTS (SELECT 1 FROM people_ignored i WHERE i.person_key=n.person_key)
             GROUP BY n.person_key,n.name
             ORDER BY n.person_key"""
 
@@ -389,6 +391,7 @@ class FaceIndexStore(
         super.onOpen(db)
         createClusterGeneration(db)
         createPeopleHidden(db)
+        createPersonNotes(db)
         ensureVideoColumns(db)
         ensureQualityColumns(db)
         createPeopleHomeTables(db)
@@ -544,6 +547,84 @@ class FaceIndexStore(
     private fun createPeopleHidden(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE IF NOT EXISTS people_hidden(
             person_key TEXT PRIMARY KEY NOT NULL CHECK(length(person_key) BETWEEN 1 AND 256))""")
+    }
+
+    /**
+     * YEARS-1 (#586): what the owner said about a person besides the name: "Ignore this person",
+     * and the birth date they typed. ADDITIVE and created on every open without a
+     * [SCHEMA_VERSION] bump, as `people_hidden` is: a plain revert ignores both tables. Keyed by
+     * person, so a rescan or another model leaves them alone. A row may outlive its name (a merge
+     * takes a name away, and its Undo brings it back); [forgetPersonNotes] keeps a new person from
+     * inheriting it.
+     */
+    private fun createPersonNotes(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS people_ignored(
+            person_key TEXT PRIMARY KEY NOT NULL CHECK(length(person_key) BETWEEN 1 AND 256))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS people_birth_dates(
+            person_key TEXT PRIMARY KEY NOT NULL CHECK(length(person_key) BETWEEN 1 AND 256),
+            born TEXT NOT NULL CHECK(born GLOB '[1-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]'))""")
+    }
+
+    private fun ignoredPeople(db: SQLiteDatabase): Set<String> {
+        meteredStatements++
+        return db.rawQuery("SELECT person_key FROM people_ignored", null).use { c ->
+            buildSet { while (c.moveToNext()) { meteredRowsRead++; add(c.getString(0)) } }
+        }
+    }
+
+    private fun birthDates(db: SQLiteDatabase): Map<String, LocalDate> {
+        meteredStatements++
+        return db.rawQuery("SELECT person_key,born FROM people_birth_dates", null).use { c ->
+            buildMap { while (c.moveToNext()) { meteredRowsRead++; put(c.getString(0), LocalDate.parse(c.getString(1))) } }
+        }
+    }
+
+    private fun writeIgnored(db: SQLiteDatabase, person: String, ignored: Boolean) {
+        if (ignored) check(db.insertWithOnConflict("people_ignored", null,
+            ContentValues().apply { put("person_key", person) }, SQLiteDatabase.CONFLICT_REPLACE) != -1L)
+        else db.delete("people_ignored", "person_key=?", arrayOf(person))
+    }
+
+    private fun writeBirthDate(db: SQLiteDatabase, person: String, born: LocalDate?) {
+        if (born == null) db.delete("people_birth_dates", "person_key=?", arrayOf(person))
+        else check(db.insertWithOnConflict("people_birth_dates", null, ContentValues().apply {
+            put("person_key", person); put("born", PeopleReviewRecords.bornText(born))
+        }, SQLiteDatabase.CONFLICT_REPLACE) != -1L)
+    }
+
+    /** [person] is somebody new under a key that was used before. */
+    private fun forgetPersonNotes(db: SQLiteDatabase, person: String) {
+        writeIgnored(db, person, false)
+        writeBirthDate(db, person, null)
+    }
+
+    /** "Ignore this person" and "Stop ignoring this person". Null, with nothing written, as in [editPerson]. */
+    fun setPersonIgnored(epoch: String, person: PersonKey, ignored: Boolean): StoredPersonEdit? =
+        editPerson(epoch, person) { db -> writeIgnored(db, person.value, ignored) }
+
+    /** The birth date the owner typed, or null to clear it. */
+    fun setPersonBirthDate(epoch: String, person: PersonKey, born: LocalDate?): StoredPersonEdit? =
+        editPerson(epoch, person) { db -> writeBirthDate(db, person.value, born) }
+
+    /**
+     * One small edit to a named person, beside the review facts. It moves the review generation, as
+     * a cover edit does, so every reader follows. Null without a write for a replaced [epoch], a
+     * publication that is not readable, or somebody who has no name (any more).
+     */
+    private fun editPerson(epoch: String, person: PersonKey, edit: (SQLiteDatabase) -> Unit): StoredPersonEdit? {
+        validEpoch(epoch)
+        return write { db ->
+            val version = storedEmbedderVersion(db)
+            if (currentEpoch(db) != epoch || version == null || !servable(db)) return@write null
+            if (person !in personNames(db)) return@write null
+            val revision = reviewRevision(db)
+            edit(db)
+            bumpReviewRevision(db, revision)
+            refreshPeopleHome(db, version)
+            markMatchedCurrent(db)
+            StoredPersonEdit(PeopleReviewRecords.generation(revision),
+                PeopleReviewRecords.generation(reviewRevision(db)))
+        }
     }
 
     /**
@@ -949,10 +1030,15 @@ class FaceIndexStore(
      * in one authorized transaction, and never expose a visible person or an
      * unprocessed/stale member through this separate Hidden list projection.
      */
-    fun hiddenPersonCovers(epoch: String): Map<PersonKey, String> =
+    fun hiddenPersonCovers(epoch: String): Map<PersonKey, String> = leftOutCovers(epoch, ::hiddenPeople)
+
+    /** As [hiddenPersonCovers], for the Ignored people list (#586). */
+    fun ignoredPersonCovers(epoch: String): Map<PersonKey, String> = leftOutCovers(epoch, ::ignoredPeople)
+
+    private fun leftOutCovers(epoch: String, people: (SQLiteDatabase) -> Set<String>): Map<PersonKey, String> =
         authorizedEmbeddingRead(epoch, emptyMap<PersonKey, String>()) { db, version ->
             if (!servable(db)) emptyMap() else buildMap {
-                for (person in hiddenPeople(db)) {
+                for (person in people(db)) {
                     val cover = resolvedPersonCover(db, version, person)
                         ?: liveAutomaticCover(db, version, person)
                     if (cover != null) put(PersonKey(person), cover)
@@ -2826,7 +2912,8 @@ class FaceIndexStore(
                     // A name dropped outside a commit never leaves a dangling hide.
                     hiddenPeople(db).mapTo(HashSet()) { PersonKey(it) }.filterTo(HashSet()) {
                         it in names
-                    })
+                    }, ignoredPeople(db).mapTo(HashSet()) { PersonKey(it) },
+                    birthDates(db).mapKeys { PersonKey(it.key) })
             }
         }
 
@@ -2883,7 +2970,9 @@ class FaceIndexStore(
                     storedEmbedderVersion(db) ?: "", it) }.mapNotNull { (person, face) ->
                     face?.let { person to it }
                 }.toMap(),
-                pairs("SELECT anchor_uid,fingerprint FROM people_mixed_group"))
+                pairs("SELECT anchor_uid,fingerprint FROM people_mixed_group"),
+                ignored = ignoredPeople(db).filterTo(HashSet()) { it in names },
+                birthDates = birthDates(db).filterKeys { it in names })
         }
 
     /**
@@ -2925,8 +3014,10 @@ class FaceIndexStore(
             var applied = 0
             var skipped = 0
             var reGroup = false
+            val named = personNames(db)
             for ((key, name) in incoming.names) {
                 if (key !in people) { skipped++; continue }
+                if (PersonKey(key) !in named) forgetPersonNotes(db, key)
                 check(db.insertWithOnConflict("people_names", null,
                     ContentValues().apply { put("person_key", key); put("name", name) },
                     SQLiteDatabase.CONFLICT_REPLACE) != -1L)
@@ -2937,6 +3028,16 @@ class FaceIndexStore(
                 check(db.insertWithOnConflict("people_hidden", null,
                     ContentValues().apply { put("person_key", key) },
                     SQLiteDatabase.CONFLICT_REPLACE) != -1L)
+                applied++
+            }
+            for (key in incoming.ignored) {
+                if (key !in people) { skipped++; continue }
+                writeIgnored(db, key, true)
+                applied++
+            }
+            for ((key, born) in incoming.birthDates) {
+                if (key !in people) { skipped++; continue }
+                writeBirthDate(db, key, born)
                 applied++
             }
             val old = reviewRows(db)
@@ -3352,8 +3453,11 @@ class FaceIndexStore(
                 PeopleReviewRecords.mapDelta(old.placed, newRows.placed))
             pairDelta("people_split_apart", "face_a", "face_b",
                 PeopleReviewRecords.setDelta(old.splitApart, newRows.splitApart))
-            pairDelta("people_names", "person_key", "name", PeopleReviewRecords.mapDelta(
-                personNames(db).entries.associate { it.key.value to it.value }, nameRows))
+            val oldNames = personNames(db).entries.associate { it.key.value to it.value }
+            pairDelta("people_names", "person_key", "name", PeopleReviewRecords.mapDelta(oldNames, nameRows))
+            // An Undo brings a name back with what was said about that person.
+            if (requiredUndoId == null && tally?.tap != ReviewTap.UNDONE)
+                for (person in nameRows.keys - oldNames.keys) forgetPersonNotes(db, person)
             val hiddenDelta = PeopleReviewRecords.setDelta(hiddenPeople(db), hiddenRows)
             for (person in hiddenDelta.delete)
                 db.delete("people_hidden", "person_key=?", arrayOf(person))
@@ -3505,6 +3609,8 @@ class FaceIndexStore(
                                     AND c.state='processed' AND c.revision=e.source_revision
                                 WHERE NOT EXISTS (SELECT 1 FROM people_hidden h
                                         WHERE h.person_key=p.person_key)
+                                  AND NOT EXISTS (SELECT 1 FROM people_ignored i
+                                        WHERE i.person_key=p.person_key)
                                   AND NOT EXISTS (SELECT 1 FROM face_reviews r
                                         WHERE r.media_key=f.media_key AND r.ordinal=f.ordinal
                                             AND r.decision='NOT_A_FACE')
@@ -3521,6 +3627,8 @@ class FaceIndexStore(
                                     AND c.state='processed' AND c.revision=e.source_revision
                                 WHERE NOT EXISTS (SELECT 1 FROM people_hidden h
                                         WHERE h.person_key=pm.person_key)
+                                  AND NOT EXISTS (SELECT 1 FROM people_ignored i
+                                        WHERE i.person_key=pm.person_key)
                                   AND NOT EXISTS (SELECT 1 FROM people_confirmed pc
                                         WHERE pc.face_uid=pm.face_uid)
                                   AND NOT EXISTS (SELECT 1 FROM face_reviews r
@@ -3642,6 +3750,39 @@ class FaceIndexStore(
             }
         }
     }
+
+    /**
+     * YEARS-1 (#586): the faces of [person] in photos, with what picks and lines up the photos of
+     * "Through the years". The same published faces as [servedPersonMedia] (a "Same person?"
+     * question is not one of them), without video frames, and the birth date the owner typed.
+     * Null while [epoch] is not the served one.
+     */
+    internal fun servedPersonYears(epoch: String, person: PersonKey, limit: Int = 200_000): StoredPersonYears? =
+        authorizedEmbeddingRead<StoredPersonYears?>(epoch, null) { db, version ->
+            meteredStatements += 2
+            val born = db.rawQuery("SELECT born FROM people_birth_dates WHERE person_key=?",
+                arrayOf(person.value)).use { c -> if (c.moveToFirst()) LocalDate.parse(c.getString(0)) else null }
+            StoredPersonYears(born, db.rawQuery("""SELECT c.media_key,c.revision,p.confirmed,f.quality_score,
+                    f.quality_below_size_floor,f.l,f.t,f.r,f.b
+                FROM (SELECT face_uid,1 AS confirmed FROM people_confirmed WHERE person_key=?2
+                    UNION ALL SELECT face_uid,0 FROM people_matched WHERE person_key=?2) p
+                CROSS JOIN embeddings e ON e.face_uid=p.face_uid AND e.model_version=?1
+                CROSS JOIN faces f ON f.face_uid=p.face_uid AND f.frame_ms IS NULL
+                CROSS JOIN catalog c ON c.media_key=f.media_key AND c.state='processed'
+                    AND c.revision=e.source_revision
+                LIMIT ?3""", arrayOf(version, person.value, limit.toString())).use { c ->
+                buildList {
+                    while (c.moveToNext()) {
+                        meteredRowsRead++
+                        add(StoredYearsFace(IndexedMedia(c.getString(0), c.getString(1)),
+                            confirmed = c.getInt(2) == 1,
+                            quality = if (c.isNull(3)) null else c.getFloat(3),
+                            belowSizeFloor = c.getInt(4) == 1,
+                            box = IndexedFaceBox(c.getFloat(5), c.getFloat(6), c.getFloat(7), c.getFloat(8))))
+                    }
+                }
+            })
+        }
 
     /**
      * PERF-11: bounded keyset traversal of a person's published media.
