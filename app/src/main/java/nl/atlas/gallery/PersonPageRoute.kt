@@ -20,8 +20,10 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -115,6 +117,7 @@ internal data class NativePersonAlbumRequest(
 }
 
 private val personPageOpenings = java.util.concurrent.atomic.AtomicLong()
+private val personPageProcess = java.util.UUID.randomUUID().toString()
 private fun nextPersonPageOpening(): Long = personPageOpenings.incrementAndGet()
 
 /**
@@ -355,11 +358,21 @@ internal fun NativePersonAlbumRoute(
         mutableStateOf(selectionRotationState.value?.forOpening(request.opening).orEmpty())
     }
     var selected by remember(request) { mutableStateOf<Set<String>?>(null) }
-    var choosingCover by remember(request) { mutableStateOf(false) }
-    val chosenCover by produceState<String?>(null, galleryGrant, request.target, version, epoch) {
-        value = request.person?.let { person ->
-            withContext(Dispatchers.IO) { host.currentPersonCover(galleryGrant, person) }
-        }
+    // ONE-14A: the Cover photo page stays open when the phone turns. Saved with this opening and
+    // this process: Android also hands saved state to a restarted app, where no person page is open.
+    var coverPageOf by rememberSaveable { mutableStateOf<String?>(null) }
+    // And with this photo access: [galleryGrant] itself moves with every new photo.
+    val access = remember(host, version, galleryGrant) { host.photoAccess(galleryGrant) }
+    val coverPageHere = "$personPageProcess:${request.opening}:$access"
+    LaunchedEffect(coverPageHere) { if (access != null && coverPageOf != coverPageHere) coverPageOf = null }
+    val chosenCover = key(request.target, access) {
+        produceState<String?>(null, galleryGrant, version, epoch) {
+            // People cannot say while it still follows a newer library: what it said stays.
+            if (host.publishedAvatarEpoch(galleryGrant) == null && host.retainsPeopleDisplay()) return@produceState
+            value = request.person?.let { person ->
+                withContext(Dispatchers.IO) { host.currentPersonCover(galleryGrant, person) }
+            }
+        }.value
     }
     // People home intentionally excludes hidden people. Resolve their current
     // default from the store, with the same grant/model/member fences as home.
@@ -825,7 +838,7 @@ internal fun NativePersonAlbumRoute(
         },
         samePerson = samePersonCard,
         onChangePortrait = if (request.person != null && !facts?.faces.isNullOrEmpty())
-            ({ choosingCover = true }) else null,
+            ({ coverPageOf = coverPageHere }) else null,
         searchAction = {
             val pageName = facts?.name ?: request.name.takeIf { request.person != null } ?: "This person"
             AtlasSearch(query = searchText, onQueryChange = { searchText = it },
@@ -887,30 +900,50 @@ internal fun NativePersonAlbumRoute(
     }
     }
     val coverPerson = request.person
-    if (choosingCover && coverPerson != null && facts != null && epoch != null) {
+    // Why the last cover was not saved. The page covers the message line, so it says it itself.
+    var coverProblem by remember(coverPageOf) { mutableStateOf<String?>(null) }
+    // A new photo leaves this page without facts until People follows it: an open Cover photo page
+    // keeps the faces it shows, and with them the pick. It closes once People says the person is gone.
+    val coverFaces = remember(request, access) { CoverFaces() }
+    SideEffect { if (faces != null) { coverFaces.shown = faces; coverFaces.epoch = epoch } }
+    val coverChoice = faces ?: coverFaces.shown.takeIf { state == null }
+    if (coverPageOf == coverPageHere && coverPerson != null && coverChoice != null) {
+        val live = host.publishedAvatarEpoch(galleryGrant) ?: epoch ?: coverFaces.epoch
+        fun refused(code: String) {
+            val why = personRefusalText(code)
+            if (pageActive.get() && coverPageOf == coverPageHere) coverProblem = why else editFeedback?.show(why)
+        }
+        fun settled(refusal: PeopleReviewOutcome.Refused?) {
+            if (refusal != null) refused(refusal.code) else if (pageActive.get()) coverPageOf = null
+        }
+        fun cover(face: NativeFaceObservationId?) =
+            host.choosePersonCoverOrRefuse(galleryGrant, coverPerson, face?.localHex)
         PersonFaceCoverChooser(
-            faces = facts.faces,
+            faces = coverChoice,
             selectedUid = chosenCover,
-            portrait = { portrait(it) },
+            portrait = { PersonFaceImage(host, live, it) },
             onChoose = { face ->
-                userEdits.submit("Person cover", {
-                    host.choosePersonCover(galleryGrant, coverPerson, face.localHex)
-                }, completed = { saved ->
-                    if (saved) { if (pageActive.get()) choosingCover = false }
-                    else editFeedback?.show("Person cover wasn't saved: stale or rejected cover choice")
-                })
+                coverProblem = null
+                userEdits.submit("Person cover", { cover(face) }, completed = ::settled,
+                    failed = { refused("COMMIT_EXCEPTION") })
             },
             onAutomatic = if (chosenCover != null) ({
-                userEdits.submit("Automatic person cover", {
-                    host.choosePersonCover(galleryGrant, coverPerson, null)
-                }, completed = { cleared ->
-                    if (cleared) { if (pageActive.get()) choosingCover = false }
-                    else editFeedback?.show("Automatic person cover wasn't saved: stale or rejected cover choice")
-                })
+                coverProblem = null
+                userEdits.submit("Automatic person cover", { cover(null) }, completed = ::settled,
+                    failed = { refused("COMMIT_EXCEPTION") })
             }) else null,
-            onDismiss = { choosingCover = false }
+            opening = coverPageHere,
+            problem = coverProblem,
+            onDismiss = { coverPageOf = null },
+            personName = request.name
         )
     }
+}
+
+/** The faces the Cover photo page last had, and the People epoch they were read in. */
+private class CoverFaces {
+    var shown: List<NativeFaceObservationId>? = null
+    var epoch: String? = null
 }
 
 /**

@@ -29,12 +29,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PeopleOutline
 import androidx.compose.material.icons.filled.PersonOutline
-import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Card
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,7 +40,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -67,7 +64,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.peopleScanLine
 import nl.atlas.gallery.peopleStatusLine
 import nl.atlas.gallery.steadyNoMatchText
@@ -948,63 +944,4 @@ private fun RecentPersonStrip(
 private fun DefaultPortrait() {
     Icon(Icons.Filled.PersonOutline, "No verified portrait",
         Modifier.fillMaxSize(0.6f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-}
-
-/**
- * A real, reversible Lane P detection-review operation. There is NO
- * "Same person" button: locating a face is not identifying its owner.
- * I/P must supply a confirmed, grant-scoped observation and journal callbacks.
- */
-@Composable
-fun UnknownFaceReviewCard(
-    candidate: DetectedFaceReviewCandidate,
-    onDecide: (NativeFaceReviewCommand) -> Unit,
-    /** Current grant supplied by I; wrong epoch hides the entire review card. */
-    currentPermissionEpoch: String?,
-    modifier: Modifier = Modifier,
-    sourcePreview: @Composable () -> Unit = {
-        Icon(Icons.Filled.PhotoLibrary, "Photo preview not available",
-            Modifier.size(56.dp))
-    }
-) {
-    if (!candidate.key.validFor(currentPermissionEpoch)) return
-    // The source epoch and native UID are rechecked at click time; X checks
-    // current committed epoch + processed face UID atomically in SQLite.
-    fun sendDecision(decision: DetectionReviewChoice) {
-        nativeReviewCommandOrNull(candidate.key, decision, currentPermissionEpoch)
-            ?.let(onDecide)
-    }
-    // Stable, nonsensitive test tag. Never log a private MediaStore source key.
-    Card(modifier = modifier.fillMaxWidth().testTag("atlas-unknown-face-review"),
-        shape = RoundedCornerShape(AtlasTokens.Radii.PersonCard)) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.fillMaxWidth().height(168.dp)
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest,
-                    RoundedCornerShape(AtlasTokens.Radii.PersonCover)),
-                contentAlignment = Alignment.Center) { sourcePreview() }
-            Text(candidate.title, style = MaterialTheme.typography.titleMedium)
-            Text(candidate.explanation, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (candidate.decision == DetectionReviewChoice.UNREVIEWED) {
-                Row(Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { sendDecision(DetectionReviewChoice.LATER) }
-                    ) { Text("Later") }
-                    Button(onClick = {
-                        sendDecision(DetectionReviewChoice.NOT_A_FACE)
-                    }) { Text("Not a face") }
-                }
-            } else {
-                Text(
-                    if (candidate.decision == DetectionReviewChoice.LATER) "Postponed"
-                    else "Marked as not a face",
-                    style = MaterialTheme.typography.labelMedium
-                )
-                TextButton(onClick = {
-                    sendDecision(DetectionReviewChoice.UNREVIEWED)
-                }) { Text("Undo decision") }
-            }
-        }
-    }
 }
