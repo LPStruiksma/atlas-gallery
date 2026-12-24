@@ -171,6 +171,8 @@ class BatchOperationHostJvmTest {
     private var selection by mutableStateOf<GalleryBatchSelection?>(
         GalleryBatchSelection.of(photos, 1L, photos.map { it.uri }.toSet()), referentialEqualityPolicy())
     private val results = SelectionResultMessages()
+    private val viewerResults = SelectionResultMessages()
+    private var transferred: AlbumTransferPlan? = null
     private var undo: List<String>? = null
     private var undoAfterRestart: List<String>? = null
     /** What the screen has to show, and the copy of the selection MainActivity keeps for a rebuilt activity. */
@@ -220,8 +222,9 @@ class BatchOperationHostJvmTest {
             BatchOperationHost(operations, BatchScreen(results, { selection },
                 select = { selection = it; if (it == null) savedSelection = null },
                 shown = { list?.let { it to 1L } }, listReady = { listReady }, reselect = { selection = it },
-                onTransferred = { _, _, _ -> error("not a transfer") }, onLibraryChanged = {},
-                onUndo = { undo = it }, onTrashedBeforeRestart = { undoAfterRestart = it }, onOpenTrash = {}))
+                onTransferred = { plan, _, _ -> transferred = plan }, onLibraryChanged = {},
+                onUndo = { undo = it }, onTrashedBeforeRestart = { undoAfterRestart = it }, onOpenTrash = {},
+                viewerResults = { viewerResults }))
         }
     }
 
@@ -431,6 +434,39 @@ class BatchOperationHostJvmTest {
         assertEquals(setOf(photos[9].uri), selection!!.uris)
         assertFalse(operations.running)
         assertEquals("nothing is asked again by itself", 1, launches.size)
+    }
+
+    /** #1966: what the grid has selected, or that it has nothing selected, is not the open item's business. */
+    @Test fun theItemOpenInTheViewerNeverTouchesTheGridsSelection() {
+        operations.stores = library(ArrayList())
+        val open = photos[3]
+        val plan = planAlbumTransfer(AlbumTransferMode.MOVE,
+            AlbumTransferTarget(open.volumeName, "Pictures/Family/", "Family"), listOf(open), emptySet())
+            .copy(fromViewer = true)
+        compose.setContent { Content() }
+        val earlier = photos.take(10).map { it.uri }.toSet()
+        for (grid in listOf(earlier, null)) for (allowed in listOf(false, true)) {
+            trashed.clear()
+            transferred = null
+            compose.runOnIdle {
+                selection = grid?.let { GalleryBatchSelection.of(photos, 1L, it) }
+                results.show("An earlier line")
+                viewerResults.show("An earlier line above the photo")
+                operations.transfer(plan, grant)
+            }
+            val asked = launches.size
+            eventually { launches.size == asked + 1 }
+            assertTrue(operations.fromViewer)
+            assertNull("the panel takes the place of the earlier line", viewerResults.current)
+            if (allowed) trashed += open.uri
+            answer(if (allowed) Activity.RESULT_OK else Activity.RESULT_CANCELED)
+            eventually { !operations.running }
+            val at = "grid=${grid?.size} allowed=$allowed"
+            assertEquals(at, grid, selection?.uris)
+            assertNull("$at: not under the viewer", results.current)
+            if (allowed) assertEquals(at, plan, transferred)
+            else assertEquals(at, "Move canceled · your photos are unchanged", viewerResults.current?.text)
+        }
     }
 
     @Test fun aSecondTapAndALeftSelectionAreSafe() {
