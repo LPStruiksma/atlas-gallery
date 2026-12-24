@@ -3471,8 +3471,12 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         listOf(timelineGridState, photosGridState, personGridState).forEach { it.requestScrollToItem(0) }
         ratioListState.requestScrollToItem(0)
     }
-    val scopedVisible = pageSearch.shown
     val scopedPending = pageSearch.pending
+    // #2303: so does a search in an open folder: its matches stay until those in the changed library are known.
+    val folderSearch = if (albumRoute == null || albumRoute == FavouritesRoute.album || !scopedActive) null
+        else listOf(folderScope, overviewSearch, overviewSearch.query, overviewSearch.scope, overviewSearch.facets)
+    val scopedVisible = rememberLastLoaded(folderSearch,
+        pageSearch.shown.takeUnless { folderSearch != null && scopedPending }).orEmpty()
     val browsingPending = sortPending || albumSelectionPending || scopedPending || personAlbumPending
     val visible = when {
         // Face search results are the viewer's list while that route is open.

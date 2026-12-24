@@ -20,13 +20,27 @@ internal class KeptPhotos<P : Any>(first: GridPhotos) {
     var shown by mutableStateOf(first)
         private set
     private var layout: P? = null
+    private var steady: PlaceMark? = null
 
     /** The photos the host has now, while they still wait for their layout. */
     fun next(given: GridPhotos): GridPhotos? = given.takeIf { it.key != shown.key }
 
-    fun show(next: GridPhotos, layout: P) {
+    /** [marks] are the photos that [next] was placed by ([marksFor]); null when it was not. */
+    fun show(next: GridPhotos, layout: P, marks: List<PlaceMark>?) {
         this.layout = layout
+        steady = marks?.firstOrNull()
         shown = next
+    }
+
+    /**
+     * #576: what to place the next photos by, of those [onScreen] in reading order. The one that kept its height
+     * the last time comes first for as long as it stands there. Each photo that comes in above moves the others a
+     * column on; with every time another first photo the page would creep.
+     */
+    fun marksFor(onScreen: List<PlaceMark>): List<PlaceMark> {
+        val last = steady ?: return onScreen
+        val stands = onScreen.any { it.uri == last.uri && kotlin.math.abs(it.topPx - last.topPx) <= 1 }
+        return if (stands) listOf(last) + onScreen else onScreen
     }
 
     /** The layout [shown] came with, once: later the page may have another size or order. */

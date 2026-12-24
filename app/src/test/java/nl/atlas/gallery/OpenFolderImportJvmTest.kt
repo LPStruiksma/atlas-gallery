@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.printToString
 import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.runBlocking
@@ -99,6 +100,26 @@ class OpenFolderImportJvmTest {
         compose.runOnUiThread { runBlocking { model.listsAhead.prepare(shown, shown.take(1)) } }
         Thread.sleep(2_100)
         import(picture(LONG + 9_000, HARBOUR))
+        waitFor("the new photo") { first() == NEW }
+    }
+
+    /** #2266: with a search in the folder its matches stay, and the ones on screen where they are. */
+    @Test fun theSameWithASearchInTheFolder() {
+        openHarbour()
+        compose.onNodeWithTag("atlas-search-expand").performClick()
+        waitFor("the page's search field") { exists(hasTestTag("atlas-scoped-search-field")) }
+        compose.onNodeWithTag("atlas-scoped-search-field").performTextInput("img_2303")
+        frames(60)
+        waitFor("the matches") { first() == 1L }
+        compose.onNodeWithTag("atlas-timeline-grid").performScrollToIndex(60)
+        frames(20)
+        val photo = checkNotNull(first())
+        fun top() = tiles().firstOrNull { it.first == photo }?.second?.y
+        val before = top()
+        val seen = mutableListOf<Float?>()
+        import(picture(-1, HARBOUR)) { seen += top() }
+        assertEquals("where photo $photo was", listOf(before), seen.distinct())
+        compose.onNodeWithTag("atlas-timeline-grid").performScrollToIndex(0)
         waitFor("the new photo") { first() == NEW }
     }
 

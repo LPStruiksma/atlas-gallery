@@ -174,28 +174,30 @@ fun AtlasRatioGallery(
     val shownRows = remember { arrayOfNulls<Pair<RatioLayout, List<MediaRecord>>>(1) }
     val dayStopCurrent by rememberUpdatedState(dayStop)
     val keepPlaceCurrent by rememberUpdatedState(keepPlaceFor)
+    /** The photos on screen and how high each stands, or null when other rows are measured than the ones shown. */
+    fun marksOnScreen(): List<PlaceMark>? {
+        val (rows, photos) = shownRows[0] ?: return null
+        if (rows.rows.size != state.layoutInfo.totalItemsCount) return null
+        return state.layoutInfo.visibleItemsInfo.flatMap { visible ->
+            val row = rows.rows[visible.index]
+            (0 until row.mediaCount).mapNotNull { inRow ->
+                photos.getOrNull(row.firstMediaIndex + inRow)
+                    ?.let { PlaceMark(it.uri, visible.offset + row.headerPx) }
+            }
+        }
+    }
     DisposableEffect(state) {
         leftPlace[0] = GridPlaces.take(state, keepPlaceFor, dayStop,
             state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset)
         onDispose {
-            val shown = shownRows[0]
             val scope = keepPlaceCurrent
             GridPlaces.leave(state, when {
                 scope == null || !state.scrolledFromTop() -> null
                 // Left again before the changed library was laid out: still the same place.
                 leftPlace[0] != null -> leftPlace[0]
-                shown == null || shown.first.rows.size != state.layoutInfo.totalItemsCount -> null
-                else -> {
-                    val (rows, photos) = shown
-                    val marks = state.layoutInfo.visibleItemsInfo.flatMap { visible ->
-                        val row = rows.rows[visible.index]
-                        (0 until row.mediaCount).mapNotNull { inRow ->
-                            photos.getOrNull(row.firstMediaIndex + inRow)
-                                ?.let { PlaceMark(it.uri, visible.offset + row.headerPx) }
-                        }
-                    }
+                else -> marksOnScreen()?.let { marks ->
                     GridPlace(scope, dayStopCurrent, state.firstVisibleItemIndex,
-                        state.firstVisibleItemScrollOffset, marks, photos)
+                        state.firstVisibleItemScrollOffset, marks, checkNotNull(shownRows[0]).second)
                 }
             })
         }
@@ -222,7 +224,7 @@ fun AtlasRatioGallery(
     // #1681: one detector above the plan-ready branch and the keyed rows, so a
     // catalogue republish mid-pinch neither restarts nor removes it.
     val pinch = rememberGalleryPinchLadder()
-    val dragSelect = rememberDragSelectHold(items, enabled = onSelectionChange != null)
+    val dragSelect = rememberDragSelectHold(given.items, enabled = onSelectionChange != null)
     BoxWithConstraints(modifier.fillMaxSize()
         .then(if (onCompactGridRequested == null) Modifier else Modifier.galleryPinchLadder(pinch))
         .dragSelectHold(dragSelect, pinchScope)) {
@@ -353,11 +355,27 @@ fun AtlasRatioGallery(
             }
         }
         if (next != null) LaunchedEffect(next, planInputs, planZone) {
-            // With the shapes learned so far: the photos on screen do not change shape for a moment.
-            val rows = planRows(next.items, dayOptions, options, currentAspect, learned.toMap(), dateOfCurrent, planZone)
-            // Not under a pinch: its layers are drawn from the photos it began on.
-            snapshotFlow { dayCross == null && dayCommit == null && !pinching }.first { it }
-            kept.show(next, rows)
+            // As on the timeline: not under a finger, a fling or a pinch.
+            val resting = snapshotFlow {
+                dayCross == null && dayCommit == null && !pinching && !state.isScrollInProgress && !dragSelect.touched
+            }
+            while (kept.next(next) != null) {
+                resting.first { it }
+                val marks = if (keepPlaceCurrent != null && state.scrolledFromTop()) marksOnScreen()?.let(kept::marksFor) else null
+                val index = state.firstVisibleItemIndex
+                val offset = state.firstVisibleItemScrollOffset
+                // With the shapes learned so far: the photos on screen do not change shape for a moment.
+                val rows = planRows(next.items, dayOptions, options, currentAspect, learned.toMap(), dateOfCurrent, planZone)
+                val place = if (marks == null) null else withContext(Dispatchers.Default) {
+                    val worker = coroutineContext
+                    placeAnchorOrNull(marks, next.items.size, { next.items[it].uriHashCodeWithoutAllocation() },
+                        { next.items[it].uri }) { worker.ensureActive() }
+                }?.let { rows.placeMedia(it.mediaIndex, it.topPx) }
+                if (!resting.first() || index != state.firstVisibleItemIndex ||
+                    offset != state.firstVisibleItemScrollOffset) continue
+                kept.show(next, rows, marks)
+                if (place != null) state.requestScrollToItem(place.firstRowIndex, place.firstRowScrollOffsetPx)
+            }
         }
         // The host dropped the rows of the photos before: these are the ones on screen now.
         LaunchedEffect(next == null) { if (next == null) plan?.let(::layoutReady) }

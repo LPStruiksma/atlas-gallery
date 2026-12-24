@@ -561,7 +561,7 @@ fun AtlasTimelineGallery(
     // a new publication is planned), so a pinch in flight is never dropped.
     // #494: Initial-pass parent detector; tiles can't swallow it.
     val pinch = rememberGalleryPinchLadder()
-    val dragSelect = rememberDragSelectHold(items, enabled = onSelectionChange != null)
+    val dragSelect = rememberDragSelectHold(given.items, enabled = onSelectionChange != null)
     Box(modifier.then(if (header != null) Modifier.clipToBounds() else Modifier).then(atlasModifier)) {
         BoxWithConstraints(Modifier.fillMaxSize().galleryPinchLadder(pinch)
             .dragSelectHold(dragSelect, frameScope)) {
@@ -641,10 +641,22 @@ fun AtlasTimelineGallery(
                 latestPlan = computed
             }
             if (next != null) LaunchedEffect(next, sort, mediaSort, density, bounds, headerHeightPx, locale, zone, currentDay, relativeDayRevision) {
-                val plan = buildPlan(density, null, next)
-                // Not under a pinch: its layers are drawn from the photos it began on.
-                snapshotFlow { cross }.first { it == null }
-                kept.show(next, plan)
+                // Not under a finger, a fling or the date slider: the page goes on, and so does a selection that is growing.
+                // Not under a pinch either: its layers are drawn from the photos it began on.
+                val resting = snapshotFlow {
+                    cross == null && !gridState.isScrollInProgress && !dragSelect.touched && draggingState.value == null
+                }
+                while (kept.next(next) != null) {
+                    resting.first { it }
+                    // #2266: a search in a folder keeps the photos on screen where they are.
+                    val place = if (keepPlaceFor != null && gridState.scrolledFromTop())
+                        visibleMarks(displayedPlan)?.let(kept::marksFor) else null
+                    val index = gridState.firstVisibleItemIndex
+                    val offset = gridState.firstVisibleItemScrollOffset
+                    val plan = buildPlan(density, place, next)
+                    if (resting.first() && index == gridState.firstVisibleItemIndex &&
+                        offset == gridState.firstVisibleItemScrollOffset) kept.show(next, plan, place)
+                }
             }
             // A repeat density can show its cached layout on the very first
             // composition, instead of flashing "Arranging timeline…" while an

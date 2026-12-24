@@ -7,9 +7,11 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -152,6 +154,8 @@ internal class DragSelectHold {
     var grid: DragSelectGrid? = null
         private set
     var press: DragSelectPress? = null
+    /** A finger is on the page: other photos do not take the place of those under it (#576). */
+    var touched by mutableStateOf(false)
 
     @Composable fun Follow(items: List<MediaRecord>, enabled: Boolean) {
         SideEffect {
@@ -275,6 +279,14 @@ internal class DragRangeActivation(private val touchSlop: Float) {
  * under the finger nor delivers a tap to the tile on release.
  */
 internal fun Modifier.dragSelectHold(hold: DragSelectHold, frameScope: CoroutineScope): Modifier = pointerInput(hold) {
+    try {
+        awaitPointerEventScope {
+            while (true) hold.touched = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }
+        }
+    } finally {
+        hold.touched = false
+    }
+}.pointerInput(hold) {
     val edge = 28.dp.toPx()
     val maxStep = 10.dp.toPx()
     awaitEachGesture {

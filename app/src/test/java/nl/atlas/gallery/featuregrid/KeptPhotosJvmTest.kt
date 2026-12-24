@@ -8,17 +8,24 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import nl.atlas.gallery.JVM_SCREENSHOT_QUALIFIERS
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.displayAspectRatioOrNull
@@ -35,13 +42,18 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * #2303: photos that take over on an open page, on the squares, on day rows and on the original rows.
  * Under the same access, hidden photos and order the ones on screen stay until the new ones are laid
- * out; under another they are gone in the next frame.
+ * out; under another they are gone in the next frame. #2266: a page that keeps its place shows the
+ * photos that stay where they were, however many before them come or go.
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = JVM_SCREENSHOT_QUALIFIERS)
 class KeptPhotosJvmTest(private val view: View) {
-    enum class View { SQUARES, DAY_ROWS, ORIGINAL_ROWS }
+    enum class View(val tag: String) {
+        SQUARES("atlas-timeline-grid"), DAY_ROWS("atlas-ratio-gallery"), ORIGINAL_ROWS("atlas-ratio-gallery");
+
+        val rows get() = tag == "atlas-ratio-gallery"
+    }
 
     @get:Rule val compose = createComposeRule()
 
@@ -52,6 +64,8 @@ class KeptPhotosJvmTest(private val view: View) {
     private val grid = LazyGridState()
     private val rows = LazyListState()
     private var scope by mutableStateOf<Any?>("access")
+    private var search: Any? = null
+    private lateinit var glides: CoroutineScope
     /** Per list the page reported as its layout: how many photos that layout has. */
     private val reported = mutableListOf<Pair<List<MediaRecord>, Int>>()
 
@@ -61,7 +75,8 @@ class KeptPhotosJvmTest(private val view: View) {
     @Test fun theFormerPhotosStayUntilTheNewOnesAreLaidOut() {
         open()
         val seen = newestAfter { items = newer; epoch = 2L }
-        assertEquals("the photos before, then the new ones, and no empty page between", listOf(300L, 301L), seen.distinct())
+        assertEquals("the photos before, then the new ones, and no empty page between", listOf(300L, 301L),
+            seen.distinct())
         assertTrue("laid out on another thread, so they stayed a moment: $seen", seen.first() == 300L)
         assertEquals("a layout is only reported with its own photos", listOf(300 to 300, 301 to 301),
             reported.map { it.first.size to it.second }.distinct())
@@ -88,7 +103,7 @@ class KeptPhotosJvmTest(private val view: View) {
 
     /** The host of the rows forgets their layout with every other list, so it must hear of it again. */
     @Test fun photosThatComeBackBeforeTheOthersWereLaidOutAreReportedAgain() {
-        assumeTrue(view != View.SQUARES)
+        assumeTrue(view.rows)
         open()
         reported.clear()
         compose.mainClock.autoAdvance = false
@@ -105,7 +120,7 @@ class KeptPhotosJvmTest(private val view: View) {
 
     @Test fun nothingChangesUnderAPinch() {
         open()
-        val grid = compose.onNodeWithTag(if (view == View.SQUARES) "atlas-timeline-grid" else "atlas-ratio-gallery")
+        val grid = compose.onNodeWithTag(view.tag)
         val centre = grid.fetchSemanticsNode().size.let { Offset(it.width / 2f, it.height / 2f) }
         fun spread(by: Float) = Offset(0f, by)
         grid.performTouchInput { down(0, centre - spread(400f)); down(1, centre + spread(400f)) }
@@ -116,7 +131,39 @@ class KeptPhotosJvmTest(private val view: View) {
         assertEquals("while the fingers are down", listOf(300L), during.distinct())
         grid.performTouchInput { up(0); up(1) }
         newestAfter { }
-        assertEquals("once they are up", 301, reported.last().second)
+        // The pinch made the page longer and it stays at the photos it was on: the new one is above them.
+        grid.performScrollToIndex(0)
+        assertEquals("once they are up", 301L, newest())
+    }
+
+    @Test fun nothingChangesWhileItGlides() {
+        open()
+        lateinit var glide: Job
+        compose.runOnUiThread {
+            glide = glides.launch { (if (view.rows) rows else grid).scroll { awaitCancellation() } }
+        }
+        compose.waitForIdle()
+        val during = newestAfter { items = newer; epoch = 2L }
+        assertEquals("while it glides", listOf(300L), during.distinct())
+        compose.runOnUiThread { glide.cancel() }
+        newestAfter { }
+        assertEquals("once it lies still", 301L, newest())
+    }
+
+    @Test fun thePhotosThatStayKeepTheirHeight() {
+        search = "a search in the folder"
+        open()
+        compose.onNodeWithTag(view.tag).performScrollToIndex(if (view.rows) 30 else 90)
+        compose.waitForIdle()
+        fun heights() = tiles().associate { idOf(it) to it.positionInRoot.y }
+        val before = heights()
+        val first = checkNotNull(before.keys.maxOrNull())
+        assertTrue("away from the top: $first", first < 290L)
+        // Five of the newest leave, then nine come: no whole number of rows in any view.
+        for (now in listOf(former.drop(5), photos(1L..309L).filter { it.id !in 296L..300L })) {
+            newestAfter { items = now; epoch++ }
+            assertEquals("photo $first among ${now.size} photos", before[first], heights()[first])
+        }
     }
 
     private fun photos(ids: LongRange) = ids.reversed().map { id ->
@@ -134,12 +181,15 @@ class KeptPhotosJvmTest(private val view: View) {
         compose.setContent {
             MaterialTheme {
                 val shown = items
+                glides = rememberCoroutineScope()
                 if (view == View.SQUARES) AtlasTimelineGallery(shown, TimelineSort.NEWEST, grid, onOpen = {},
-                    modifier = Modifier.fillMaxSize(), viewKey = "kept-test", catalogueEpoch = epoch, keepShownFor = scope,
+                    modifier = Modifier.fillMaxSize(), viewKey = "kept-test", catalogueEpoch = epoch,
+                    keepPlaceFor = search, keepShownFor = scope,
                     onOriginalProportionsRequested = {},
                     onDisplayedSlots = { slots -> slots?.let { reported += it.source to it.timeline.mediaCount } })
                 else AtlasRatioGallery(shown, ::shapeOf, onOpen = {},
-                    modifier = Modifier.fillMaxSize(), state = rows, catalogueEpoch = epoch, keepShownFor = scope,
+                    modifier = Modifier.fillMaxSize(), state = rows, catalogueEpoch = epoch,
+                    keepPlaceFor = search, keepShownFor = scope,
                     onCompactGridRequested = {}, dateMillisOf = { it.takenAtMillis },
                     dayStop = GalleryZoomStop.MEDIUM.takeIf { view == View.DAY_ROWS }, onDayStopChange = {},
                     onLayoutReady = { reported += shown to it.mediaCount })
@@ -167,10 +217,13 @@ class KeptPhotosJvmTest(private val view: View) {
         Snapshot.sendApplyNotifications()
     }
 
-    private fun newest(): Long? = compose.onAllNodes(SemanticsMatcher("media tile") { node ->
+    private fun newest(): Long? = tiles().maxOfOrNull(::idOf)
+
+    private fun tiles() = compose.onAllNodes(SemanticsMatcher("media tile") { node ->
         TILE.containsMatchIn(node.config.getOrNull(SemanticsProperties.TestTag).orEmpty())
     }, useUnmergedTree = true).fetchSemanticsNodes(atLeastOneRootRequired = false)
-        .maxOfOrNull { TILE.find(it.config[SemanticsProperties.TestTag])!!.groupValues[1].toLong() }
+
+    private fun idOf(tile: SemanticsNode) = TILE.find(tile.config[SemanticsProperties.TestTag])!!.groupValues[1].toLong()
 
     companion object {
         private val TILE = Regex("^atlas-(?:timeline|ratio)-media-(\\d+)")
