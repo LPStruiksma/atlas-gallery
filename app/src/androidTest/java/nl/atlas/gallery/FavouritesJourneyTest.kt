@@ -158,10 +158,14 @@ abstract class FavouritesJourney(dark: Boolean, private val fontScale: Float) {
         val tile = hasTestTag("atlas-timeline-media-$id")
         compose.waitForNode(tile, WAIT_MS)
         compose.awaitScreenStill("opening photo $id")
-        compose.tap(tile, timeoutMs = WAIT_MS) { compose.exists(hasTestTag("atlas-viewer-favourite")) }
+        compose.tap(tile, timeoutMs = WAIT_MS) { compose.exists(hasTestTag("atlas-viewer")) }
     }
 
     private fun toggleHeartInViewer(id: Long, on: Boolean) {
+        // The heart is a row in More (#142).
+        compose.tap(hasTestTag("atlas-viewer-more"), timeoutMs = WAIT_MS) {
+            compose.exists(hasTestTag("atlas-viewer-favourite"))
+        }
         compose.tap(hasTestTag("atlas-viewer-favourite"))
         allowUntil(if (on) "Favourite" else "Unfavourite") { isFavourite(id) == on }
         compose.awaitThat("the library knows photo $id's heart is ${if (on) "on" else "off"}", WAIT_MS) {
@@ -171,7 +175,7 @@ abstract class FavouritesJourney(dark: Boolean, private val fontScale: Float) {
 
     private fun leaveViewer() {
         compose.tap(hasTestTag("atlas-back"), timeoutMs = WAIT_MS) {
-            !compose.exists(hasTestTag("atlas-viewer-favourite"))
+            !compose.exists(hasTestTag("atlas-viewer"))
         }
     }
 

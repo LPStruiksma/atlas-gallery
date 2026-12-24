@@ -21,6 +21,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.clearViewerMetadataCache
+import nl.atlas.gallery.decodedImageFence
 import nl.atlas.gallery.featureperf.GridFramePath
 import nl.atlas.gallery.presentationCacheKeyOrNull
 import java.io.ByteArrayOutputStream
@@ -68,6 +69,7 @@ internal object MicroThumbnails {
 
     fun install(context: Context) {
         if (store != null) return
+        decodedImageFence.emptyOnLoss { memory.clear() }
         resolver = context.applicationContext.contentResolver
         // Existing grant-correct reads are available immediately. Do not use the
         // provisional fallback to admit writes or evict entries before refinement.
@@ -87,6 +89,7 @@ internal object MicroThumbnails {
      * are deleted (once per transition) and nothing new is kept or shown.
      */
     fun applyGrant(images: Boolean, videos: Boolean, selected: Boolean) {
+        decodedImageFence.observe(nl.atlas.gallery.GalleryMediaGrant(images, videos, selected))
         // Permission rechecks also invalidate process-only Details EXIF cached
         // across media-grant epochs; never display stale metadata after revoke.
         clearViewerMetadataCache()
@@ -102,7 +105,9 @@ internal object MicroThumbnails {
         }
     }
 
-    val active: Boolean get() = ThumbnailPipeline.enabled && allowed && store != null
+    /** #1209: a live read that shows less access counts at once, before the screen's [applyGrant] follows. */
+    val active: Boolean get() = ThumbnailPipeline.enabled && allowed && store != null &&
+        decodedImageFence.lastGrant?.let { microThumbnailsAllowed(it.images, it.videos, it.selected) } != false
 
     /** The decoded micro thumbnail if it is already in memory (main-thread safe). */
     fun cached(memoryKey: String): Bitmap? = memory.get(memoryKey)
@@ -115,6 +120,19 @@ internal object MicroThumbnails {
     suspend fun load(media: MediaRecord, epoch: Long, generate: Boolean = true): Bitmap? {
         if (!active) return null
         val memoryKey = microThumbnailMemoryKey(media, epoch) ?: return null
+        return load(media, memoryKey, generate)
+    }
+
+    /** Keep the epoch-scoped key from the prefetch probe through the queued load. */
+    fun prefetchWork(media: MediaRecord, epoch: Long): (suspend () -> Unit)? {
+        val key = microThumbnailMemoryKey(media, epoch) ?: return null
+        if (cached(key) != null) return null
+        return { load(media, key, generate = true) }
+    }
+
+    private suspend fun load(media: MediaRecord, memoryKey: String, generate: Boolean): Bitmap? {
+        // Grant and memory can change between planning and execution.
+        if (!active) return null
         memory.get(memoryKey)?.let { return it }
         val diskKey = microThumbnailDiskKey(media) ?: return null
         val currentStore = store ?: return null
@@ -163,7 +181,7 @@ internal object MicroThumbnails {
 
     private fun readCached(store: MicroThumbnailStore, diskKey: String): Bitmap? {
         val bytes = store.read(diskKey) ?: return null
-        val bitmap = decodeMicro(bytes)
+        val bitmap = GridFramePath.measure(GridFramePath.DECODE) { decodeMicro(bytes) }
         if (bitmap == null) store.remove(diskKey) // corrupt: make it again
         return bitmap
     }
@@ -185,15 +203,16 @@ internal class MicroThumbnailMemory(maxBytes: Int) {
 }
 
 /**
- * Durable key of one photo revision: the presentation key without the
- * session's catalogue epoch (which changes on every re-read), so a copy
- * survives restarts but not an edit, rotation, resize or provider reset.
+ * Durable key of one photo revision: the presentation key without this
+ * process's grant generation, so a copy survives restarts but not an edit,
+ * rotation, resize or provider reset. The files themselves are deleted when
+ * full access ends ([MicroThumbnails.applyGrant]).
  */
 internal fun microThumbnailDiskKey(media: MediaRecord): String? =
-    media.presentationCacheKeyOrNull(ThumbnailPipeline.MICRO_PIXELS, catalogueEpoch = 0L)
+    media.presentationCacheKeyOrNull(ThumbnailPipeline.MICRO_PIXELS, grantGeneration = 0L)
         ?.let { "atlas-micro-v1|$it" }
 
-/** In-memory key: scoped to the current catalogue publication, like every tile. */
+/** In-memory key: scoped to the current media grant ([DecodedImageFence]), like every tile. */
 internal fun microThumbnailMemoryKey(media: MediaRecord, epoch: Long): String? =
     media.presentationCacheKeyOrNull(ThumbnailPipeline.MICRO_PIXELS, epoch)?.let { "atlas-micro|$it" }
 
@@ -213,7 +232,7 @@ internal fun makeAndStore(
     signal: CancellationSignal? = null
 ): Bitmap? {
     val bitmap = try {
-        makeMicroThumbnail(resolver, data.media, signal)
+        GridFramePath.measure(GridFramePath.DECODE) { makeMicroThumbnail(resolver, data.media, signal) }
     } catch (e: OperationCanceledException) {
         throw CancellationException("micro thumbnail cancelled")
     } catch (e: Exception) {

@@ -10,7 +10,7 @@ const join = workflow.split('  emulator-ui:\n')[1] ?? '';
 assert.match(suite, /shard: \$\{\{ fromJSON\(needs\.emulator-carry\.outputs\.shards \|\| '\[0,1,2,3\]'\) \}\}/);
 // #2005: 55 min; balanced shards run ~38 min and slow hosts add 15-20%.
 assert.match(suite, /timeout-minutes: 55/);
-assert.doesNotMatch(suite, /needs: build|path: upgrade-baseline/);
+assert.doesNotMatch(suite, /needs: (?:build|\[[^\]]*(?<!-)\bbuild\b)|path: upgrade-baseline/);
 assert.match(suite, /ATLAS_PHASES=suite.*ATLAS_SHARD_COUNT=4/);
 // #1760: suite shards need more AVD RAM than the pixel_6 default 2560 MB.
 assert.match(suite, /ram-size: 4096M/);
@@ -20,10 +20,10 @@ assert.match(script, /\[\[ -d retry-baseline \]\] && retry_baseline=retry-baseli
 assert.match(script, /connected \. "\$retry_baseline"\)/);
 assert.match(upgrade, /path: upgrade-baseline/);
 assert.match(upgrade, /ATLAS_PHASES=upgrade/);
-assert.match(join, /needs: \[build, emulator-upgrade, emulator-ui-shard, emulator-scope, emulator-carry\]/);
+assert.match(join, /needs: \[build, emulator-build, emulator-upgrade, emulator-ui-shard, emulator-scope, emulator-carry\]/);
 assert.match(join, /needs\.emulator-scope\.result/);
-assert.match(suite, /needs: \[emulator-scope, emulator-carry\]/);
-assert.match(upgrade, /needs: emulator-scope/);
+assert.match(suite, /needs: \[emulator-scope, emulator-carry, emulator-build\]/);
+assert.match(upgrade, /needs: \[emulator-scope, emulator-build\]/);
 assert.match(suite, /!cancelled\(\).*workflow_dispatch.*needs\.emulator-scope\.outputs\.ui != 'false'/);
 assert.match(upgrade, /!cancelled\(\).*workflow_dispatch.*needs\.emulator-scope\.outputs\.ui != 'false'/);
 assert.match(join, /needs\.build\.result/);

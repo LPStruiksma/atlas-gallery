@@ -208,4 +208,25 @@ class GrantScopedSearchSessionTest {
             "grant-A", "reviewed-people-1", "grant-A", "reviewed-people-1")
         assertEquals("nothing is left of it", "", person.enterScope("grant-A", "reviewed-people-2").searchId)
     }
+
+    /** A tab that comes back with the words of the Search key looks for their scenes again, and for no others. */
+    @Test fun theSearchKeysWordsAreRememberedUntilOthersAreTyped() {
+        fun GrantScopedSearchSession.type(text: String) = changeFacets(facets.copy(text = text),
+            "grant-A", "reviewed-people-1", "grant-A", "reviewed-people-1")
+        fun GrantScopedSearchSession.key(grant: String = "grant-A") = submit(facets.text,
+            grant, "reviewed-people-1", "grant-A", "reviewed-people-1")
+        val typed = active().type("beach at sunset")
+        assertEquals("only typed", 0, typed.asked)
+        val asked = typed.key()
+        assertEquals(1, asked.asked)
+        assertEquals("the key again looks again", 2, asked.key().asked)
+        assertEquals("a chip only narrows it", 1, asked.changeFacets(asked.facets.copy(kind = SearchMediaKind.PHOTOS),
+            "grant-A", "reviewed-people-1", "grant-A", "reviewed-people-1").asked)
+        assertEquals("a space is no other word", 1, asked.type("beach at sunset ").asked)
+        assertEquals("other words", 0, asked.type("beach").asked)
+        assertEquals("typed again, not asked again", 0, asked.type("beach").type("beach at sunset").asked)
+        assertEquals("another grant", 0, asked.enterScope("grant-B", "reviewed-people-1").asked)
+        assertEquals("a key of an old grant", 0, typed.key(grant = "grant-0").asked)
+        assertEquals("the key without words", 0, active().key().asked)
+    }
 }

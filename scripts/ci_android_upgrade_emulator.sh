@@ -491,6 +491,9 @@ if [[ -f scripts/ci-opt-in/thumbnail-fling && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !
   exit 0
 fi
 
+# The suite's own listener: it guards every test the script runs, also in a second try and a stress run.
+LISTENER=nl.atlas.gallery.testkit.AtlasRunListener
+
 # Opt-in stress run (docs/testing/EMULATOR_TESTS.md, "Stress a test"). A
 # head that commits scripts/ci-opt-in/stress-classes runs ONLY the tests it
 # lists, each as its own instrumentation run, on every shard: each shard is
@@ -516,12 +519,12 @@ if [[ -f scripts/ci-opt-in/stress-classes && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !=
     for ((stress_run = 1; stress_run <= stress_count; stress_run++)); do
       adb logcat -c || true
       # </dev/null: adb shell would otherwise read the rest of the list.
-      # #440: the listener self-test needs its opt-in flag and the listener itself.
-      stress_extra=()
+      # #440: the listener self-test needs its opt-in flag.
+      stress_extra=(-e listener "$LISTENER")
       if [[ "$stress_target" == nl.atlas.gallery.testkit.AtlasRunListenerSelfTest* ]]; then
-        stress_extra=(-e atlas_listener_selftest true -e listener nl.atlas.gallery.testkit.AtlasRunListener)
+        stress_extra+=(-e atlas_listener_selftest true)
       fi
-      adb shell am instrument -w -r ${stress_extra[@]+"${stress_extra[@]}"} -e class "$stress_target" "$RUNNER" \
+      adb shell am instrument -w -r "${stress_extra[@]}" -e class "$stress_target" "$RUNNER" \
         > "$stress_out" 2>&1 < /dev/null || true
       if grep -Eq '^OK \([0-9]+ tests?\)' "$stress_out"; then
         echo "STRESS $stress_target run $stress_run/$stress_count: PASS"
@@ -543,7 +546,6 @@ fi
 
 # #440: normal suite shards check the emulator keyboard and record baseline drift
 # without changing U4 discovery, isolated tests, or the screenshot evidence.
-LISTENER=nl.atlas.gallery.testkit.AtlasRunListener
 keyboard_health_440() {
   local health_out="ui-evidence/keyboard-health-shard${SHARD_INDEX}.txt"
   local health_log="ui-evidence/keyboard-health-log-shard${SHARD_INDEX}.txt"
@@ -1040,7 +1042,7 @@ strictmode_baseline_417() {
 lapis_cold_start_splash_986() {
   local pkg=nl.atlas.gallery remote=/data/local/tmp/atlas-ui-evidence
   local original density theme night launch frame start_out start_pid selected note
-  local diag_file diag_pid
+  local diag_file diag_pid frames capture_pid launched
   local launch_failed=0 splash_failed=0
 
   adb install -r "$NEW" >/dev/null
@@ -1049,20 +1051,29 @@ lapis_cold_start_splash_986() {
   density="$(adb shell wm density | tr -d '\r' | sed -n 's/.*Physical density: *//p' | tail -1)"
   [[ "$density" =~ ^[0-9]+$ ]] || { echo "::error::U2 splash could not read display density"; return 1; }
 
-  # Preserve #925's lifecycle boundary: start no task until Launcher owns a stable focus and no
-  # system ANR window is present. This keeps Quickstep transitions out of consecutive launches.
+  # The instrumentation before this phase leaves its own empty activity open in the test APK's
+  # process, sometimes still under its white starting window (#2086).
+  adb shell am force-stop "$pkg.test"
+
+  # Preserve #925's lifecycle boundary: start no task until Launcher owns a stable focus, no
+  # system ANR window is present and no starting window of an earlier launch is left (#2086: it
+  # covered the next splash). This keeps Quickstep transitions out of consecutive launches.
   await_launcher_idle_925() {
-    local previous= focus= stable=0 deadline=$((SECONDS + 15))
+    local previous= focus= windows= left= stable=0 deadline=$((SECONDS + 15))
     adb shell input keyevent KEYCODE_HOME
     while (( SECONDS < deadline )); do
       # `dumpsys window windows` carries no focus lines on API 35; plain `dumpsys window` does
-      # (same source as SystemWindows.kt).
-      focus="$(adb shell dumpsys window | tr -d '\r' | sed 's/^[[:space:]]*//' |
-        grep -E '^(mCurrentFocus|mFocusedApp)=' | sort -u | head -2 || true)"
+      # (same source as SystemWindows.kt). It opens with the windows at the moment of the last
+      # ANR, which Android keeps for two hours: those are not on the screen now.
+      windows="$(adb shell dumpsys window | tr -d '\r' | sed 's/^[[:space:]]*//' |
+        awk '/^WINDOW MANAGER LAST ANR/ { old = 1 } /^WINDOW MANAGER POLICY STATE/ { old = 0 } !old' || true)"
+      focus="$(grep -E '^(mCurrentFocus|mFocusedApp)=' <<<"$windows" | sort -u | head -2 || true)"
+      left="$(grep -oE 'Splash Screen [^ }]+' <<<"$windows" | sort -u | head -3 || true)"
       if grep -Eqi "isn't responding|Application Not Responding|Application Error" <<<"$focus"; then
         echo "::error::U2 splash found a system ANR: $focus"; return 1
       fi
-      if grep -Eq 'com[.]android[.](launcher3|quickstep)' <<<"$focus" && [[ "$focus" == "$previous" ]]; then
+      if grep -Eq 'com[.]android[.](launcher3|quickstep)' <<<"$focus" &&
+         [[ "$focus" == "$previous" && -z "$left" ]]; then
         stable=$((stable + 1))
         (( stable >= 2 )) && return 0
       else
@@ -1071,7 +1082,7 @@ lapis_cold_start_splash_986() {
       previous="$focus"
       sleep 0.5
     done
-    echo "::error::U2 splash Launcher did not become idle: $focus"
+    echo "::error::U2 splash Launcher did not become idle: $focus${left:+; still shown: $left}"
     return 1
   }
 
@@ -1152,6 +1163,21 @@ PY
     for launch in 1 2 3; do
       adb shell am force-stop "$pkg"
       start_out="/tmp/atlas-lapis-$theme-$launch-start.txt"
+      # Capture before and all through the launch, while the platform owns the window. On a busy
+      # emulator the first screencap can take longer than the whole cold start (#2086), so the
+      # app starts only once the first one is in.
+      frames="/tmp/atlas-lapis-$theme-$launch"
+      rm -rf "$frames"; mkdir -p "$frames"
+      (
+        for frame in $(seq 1 18); do
+          adb exec-out screencap -p > "$frames/$frame.part" || true
+          mv "$frames/$frame.part" "$frames/$frame.png"
+          echo "$frame $(date +%s%3N)" >> "$frames/times"
+        done
+      ) &
+      capture_pid=$!
+      while [[ ! -e "$frames/1.png" ]] && kill -0 "$capture_pid" 2>/dev/null; do sleep 0.05; done
+      launched="$(date +%s%3N)"
       adb shell am start -W -n "$pkg/.MainActivity" >"$start_out" 2>&1 &
       start_pid=$!
       # Capture window flags during the actual launch, not after Activity takeover.
@@ -1169,11 +1195,7 @@ PY
         diag_full_1110 "$diag_file" "Android API" adb shell getprop ro.build.version.sdk
       ) &
       diag_pid=$!
-      mkdir -p "/tmp/atlas-lapis-$theme-$launch"
-      # Capture immediately and concurrently with am start -W while the platform owns the window.
-      for frame in $(seq 1 16); do
-        adb exec-out screencap -p > "/tmp/atlas-lapis-$theme-$launch/$frame.png"
-      done
+      wait "$capture_pid" || true
       launch_failed=0
       wait "$start_pid" || launch_failed=1
       wait "$diag_pid" || true
@@ -1188,8 +1210,8 @@ PY
       frame_notes=
 
       if [[ "$launch_failed" == 0 ]]; then
-        for frame in $(seq 1 16); do
-          frame="/tmp/atlas-lapis-$theme-$launch/$frame.png"
+        for frame in $(seq 1 18); do
+          frame="$frames/$frame.png"
           if note="$(is_static_lapis_splash "$frame")"; then selected="$frame"; break; fi
           frame_notes+=" ${frame##*/}:[${note:-unreadable}]"
         done
@@ -1197,6 +1219,8 @@ PY
       {
         printf 'selected_frame=%s metrics=%s\n' "${selected:-none}" "${note:-none}"
         printf 'rejected_frames=%s\n' "${frame_notes:-none}"
+        printf 'captured_ms_after_launch=%s\n' \
+          "$(awk -v t="$launched" '{printf "%s%s:%d", s, $1, $2 - t; s=" "}' "$frames/times")"
       } >> "$diag_file"
       echo "U2 #997 raw window/navigation diagnostic: $diag_file"
       if [[ -n "$selected" ]]; then
@@ -1254,6 +1278,11 @@ if [[ "$connected_status" != "0" ]]; then
       echo "::warning::ATLAS_RETRY first failure $retry_method; one retry follows"
     done
     retry_capture="$RUNNER_TEMP/atlas-connected-retry-shard-${SHARD_INDEX}.txt"
+    # The replay needs the display the suite had. On the emulator's own 1080x2400 every
+    # test that photographs without S24DisplayRule failed again, on the size of the picture.
+    # Set before the installs, so the navigation bar is back before the test starts.
+    s24_display_968 set
+    wm_cutout_1635
     retry_install=0
     # connectedDebugAndroidTest uninstalled both APKs, so this is a fresh
     # install: -g grants the runtime permissions the first run had (AGP
@@ -1262,29 +1291,25 @@ if [[ "$connected_status" != "0" ]]; then
     if [[ "$retry_install" == "0" ]]; then
       adb install -r -g "$TEST" || retry_install=$?
     fi
-    replay_pass=0
+    : > "$retry_capture"
     if [[ "$retry_install" == "0" ]]; then
       retry_csv="$(IFS=,; echo "${retry_methods[*]}")"
       retry_exit=0
-      adb shell am instrument -w -r -e class "$retry_csv" "$RUNNER" \
+      # The suite's listener, so the watch for standing tests (#2223) runs here too.
+      timeout 900 adb shell am instrument -w -r -e listener "$LISTENER" -e class "$retry_csv" "$RUNNER" \
         > "$retry_capture" 2>&1 || retry_exit=$?
       cat "$retry_capture"
-      # Normalize adb CRLF and require the complete selected test count.
-      if [[ "$retry_exit" == "0" ]] &&
-        grep -Eq "^OK \\(${#retry_methods[@]} tests?\\)$" <(tr -d '\r' < "$retry_capture") &&
-        ! grep -Eq "^FAILURES!!!|^INSTRUMENTATION_FAILED:|^Error in " "$retry_capture"; then
-        replay_pass=1
-      fi
+      echo "ATLAS_RETRY replay exit $retry_exit" | tee -a "$retry_summary"
     else
       echo "ATLAS_RETRY reinstall failed (exit $retry_install)" | tee -a "$retry_summary"
     fi
-    for retry_method in "${retry_methods[@]}"; do
-      if [[ "$replay_pass" == "1" ]]; then
-        printf 'ATLAS_RETRY first-failure method=%s replay=pass\n' "$retry_method" | tee -a "$retry_summary"
-      else
-        printf 'ATLAS_RETRY first-failure method=%s replay=fail\n' "$retry_method" | tee -a "$retry_summary"
-      fi
-    done
+    s24_display_968 reset
+    # One verdict per method: a test that passed its second try is not red because another
+    # test in the same command failed again.
+    while read -r retry_method retry_verdict retry_why; do
+      printf 'ATLAS_RETRY first-failure method=%s replay=%s%s\n' "$retry_method" "$retry_verdict" \
+        "${retry_why:+ ($retry_why)}" | tee -a "$retry_summary"
+    done < <(python3 scripts/ci_android_replay_verdicts.py "$retry_capture" "${retry_methods[@]}")
   fi
 fi
 # Defer the connected-test failure until the PRIV-3 lifecycle evidence has run.

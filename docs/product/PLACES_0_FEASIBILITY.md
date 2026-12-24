@@ -90,7 +90,7 @@ Required attribution for any shipped GeoNames derivative: `GeoNames (CC BY 4.0) 
 Follow-up units, in order:
 1. Separate provenance fix: distinguish redacted/unavailable reads from genuine original `(0.0, 0.0)`, with failing tests first. No implementation here.
 2. Separate permission decision ([#1460](https://github.com/LPStruiksma/atlas-gallery/issues/1460)): `ACCESS_MEDIA_LOCATION` (manifest plus runtime prompt, protected path), original reads, and declined-permission behavior.
-3. Offline boundary-containment & spatial-index spike: evaluate lightweight country/admin1/admin2 polygon containment (e.g., GeoBoundaries / Natural Earth) paired with an Android-sized spatial index (R-tree / S2 / GeoHash) and explicit unknown/ambiguous border states, plus Kotlin/Android benchmark on emulator/device.
+3. Offline boundary-containment & spatial-index spike: evaluate lightweight country/admin1/admin2 polygon containment (e.g., GeoBoundaries / Natural Earth) paired with an Android-sized spatial index (R-tree / S2 / GeoHash) and explicit unknown/ambiguous border states, plus Kotlin/Android benchmark on emulator/device. **Done 2026-12-23, failed on Natural Earth** ([PLACES-1](PLACES_1_CONTAINMENT.md)): 11 of 15 points right, Baarle-Hertog wrong. geoBoundaries municipalities get all 15 right on the plain files; an index of them and any Android number are still to be measured.
 4. If containment and Android performance are favourable, design and build the per-media-key place index from section 3.
 
 ## Reproduction checklist
@@ -99,6 +99,7 @@ Follow-up units, in order:
 - [x] Emulator result recorded (API 35, hosted run link above).
 - [x] GeoNames provenance and reproducible Python scripts in `tools/places_geonames/` (expanded regression suite and multi-strategy comparison).
 - [x] Actual public NL and NL+BE archive hashes, size, desktop latency, memory, and 9-case NL + 15-case NL+BE outcomes recorded with raw failures preserved.
-- [ ] Boundary-polygon administrative containment, global scale, and Kotlin/Android performance: outstanding.
+- [x] Boundary-polygon administrative containment, size of a world index and Kotlin on a desktop JVM: measured with Natural Earth, which fails ([PLACES-1](PLACES_1_CONTAINMENT.md)).
+- [ ] The same with borders that pass, and any Android performance number: outstanding.
 - [x] `docs/product/ATLAS_VISION.md` Places row updated with only verified findings.
 - [x] Follow-up list, conditional go/no-go and unknowns written.

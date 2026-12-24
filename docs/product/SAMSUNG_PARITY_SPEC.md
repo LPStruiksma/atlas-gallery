@@ -78,6 +78,21 @@ Long-press + drag range selection with edge auto-scroll and header checkboxes (`
 ## 6. Video
 Video shares Quiet Frame's photo-viewer chrome; retain play/pause and seeking controls in the viewer, replacing the raw Media3 presentation. Preserve the frame-thumbnail seek strip when the centred video is held (`VIEW:V16-V18`). The Samsung-style play-button/seek-bar look is a reference, not a compulsory shape or placement. After the selection PR.
 
+| Samsung | Atlas (VIDEO-1 #580; rules in `docs/design/video-580-target/behavior.md`) |
+|---|---|
+| Holding the centred video opens its frames (`VIEW:V16-V17`) | Kept: the centred tile opens the frame strip after 180 ms and the same finger moves through it. Lying down, a held seek bar does the same where the strip has no room |
+| Double-tap left or right moves 10 seconds (`VIEW:V18`) | The same, on the outer 35 % of each side, stopping at the start and the end |
+| Double-tap zooms ×2.31 in 160 ms (`VIEW:V20`, found on photos) | On the middle 30 % of a video, and by pinching |
+| Hold for 2×: unknown | Exactly 2× until the finger is lifted, the item changes, a sheet opens, the video ends or the app leaves; never on the next video |
+| Playback speeds and their place: unknown | More, first row: 0.25× to 4×, pitch kept, for this video only |
+| Save the frame on screen | Done in #961: *Save frame* writes a new full-size photo beside the video |
+
+Proof: `ViewerVideoGesturesTest`, `ViewerVideoControlsJvmTest`, `ViewerVideoRenderJvmTest` and `ViewerSavedFrameJvmTest` on the JVM; `ViewerVideoControls580JourneyTest` on the emulator. Sound and smoothness at 3× and 4×, spoken TalkBack and the S24+'s own Back edges still need the phone.
+
+**Motion photos (MOTION-1 #583).** A photo with a clip in its file has a round button at the lower right, 12 dp above the strip, that plays the clip once. Holding the still plays it while the finger is down. Both play at normal speed, in the still's own place, and end on the still; nothing loops. The clip has sound, which it gives back when it ends; while other audio plays, or during a call, it is silent and the other audio goes on. Lifting the finger, a pinch, a swipe, Back, another photo, the editor or the app leaving stops it at once; the first Back or swipe down only stops the clip. A zoomed photo does not play. A photo without a clip has no button and keeps its long press as a slow tap. The file is read only for the photo on screen, after it has stood still for 180 ms, and the answer is kept until the file changes. A clip that cannot be played shows the reason and the player's error code for 6 seconds, and the full record is in the log (`AtlasMotionPhoto`). Google (`MotionPhoto`, `MicroVideo`) and Samsung (`MotionPhoto_Data`, `mpv2`) layouts, JPEG and HEIC.
+
+Proof: `ViewerVideoGesturesTest`, `ViewerMotionPhotoJvmTest` and `ViewerMotionPhotoRenderJvmTest` on the JVM; `ViewerMotionPhoto583JourneyTest` on the emulator, with invented files. Motion photos from a real camera still need the phone.
+
 ## 7. Access and loading
 No blocking "Updating your allowed photos" screen (#505): keep showing the last gallery while a changed grant is re-checked; an access problem shows inline, once.
 
@@ -109,6 +124,9 @@ No blocking "Updating your allowed photos" screen (#505): keep showing the last 
 - [ ] 4 People and Search
 - [ ] 5 Selection and menus
 - [ ] 6 Video
+  - [x] frame strip on holding the centred video, exact seeking, *Save frame* (#961)
+  - [x] speed, hold for 2×, 10 seconds back or on by double-tap, zoom (#580)
+  - [x] motion photo: button, play while held (#583)
 - [ ] 7 Access and loading (#505)
 
 FLOW-3 checkpoint A (#593): prepare the settled item's authorized grid and seek before the exit, measure its current tile rather than reusing the opening rectangle, and use a bounded no-target fallback. Checkpoint B1 adds focused below-fit pinch ownership and reversible focal scaling, with a provisional .90 fit commit threshold. This is implementation evidence only; B2a transfers the drawn down-drag pose into an eligible below-fit pinch and preserves centroid travel across pointer changes. B2b makes a cancelling down-drag interruptible at the current drawn pose and requires fresh downward intent before committing. B2c starts prepositioning the authorized grid after an idle settled URI, independently of commit; B2d makes the authorized, measured settled grid visible as drag/pinch scale decreases and restores backdrop/chrome opacity on reversal. B2e prevents release of an inherited pinch pose from closing without fresh net contraction; the provisional 2% gate needs runtime verification. B2f freezes an eligible returning pinch at its drawn pose on single-pointer regrab and prevents a competing parent drag; release without fresh two-pointer contraction cancels. B2g fades a non-grid return to the black viewer ground before restoring its existing route (no stale tile; immediate cut on revoked access or disabled motion). Runtime gesture arbitration and fallback appearance are not yet verified. B2h uses the gesture's decoded oriented fitted rectangle as the return overlay's starting frame and avoids a new black layer over a revealed grid; unknown geometry falls back to fade. B2i derives the committed gesture return clip from interpolated centered normalized crop and uniform scale. Preview alignment, one-copy handoff, Back/entry crop, paired runtime frames and timing comparison are still required.

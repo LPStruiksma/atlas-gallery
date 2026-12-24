@@ -265,17 +265,18 @@ abstract class DetailsPersonBackJourney(dark: Boolean, fontScale: Float) :
         compose.onNodeWithTag("atlas-timeline-grid")
             .performScrollToNode(hasTestTag("atlas-timeline-media-$first"))
         compose.onNodeWithTag("atlas-timeline-media-$first").performClick()
-        shown("viewer", hasTestTag("atlas-viewer-details-open"))
-        compose.onNodeWithTag("atlas-viewer-details-open").performClick()
-        shown("Details", hasTestTag("atlas-viewer-details"))
+        compose.openViewerDetails()
         shown("the named person in Details", hasText(PERSON_NAME))
         compose.onNodeWithTag("atlas-details-people").performScrollTo()
         compose.waitForIdle()
         saveUiEvidence("details-people-1802-$suffix-person-row.png")
 
         // Tap the person: their page opens ABOVE the photo.
+        freshPerformanceSamples()
         compose.onNodeWithTag("atlas-details-person-1").performClick()
         shown("person page layer", hasTestTag("atlas-details-layer-person"))
+        // #1020: every way to a person's page counts for the Performance page's person row.
+        compose.assertEntryIsCounted("action_a10_ms", "a person from Details")
         compose.waitForIdle()
         saveUiEvidence("details-people-1802-$suffix-person-page.png")
 
@@ -290,8 +291,7 @@ abstract class DetailsPersonBackJourney(dark: Boolean, fontScale: Float) :
         // REAL-USE-1 (#1925), autodev#2282 on the emulator (NAV-1 left it
         // JVM-only): Find this person → results → their album → Back →
         // results (→ Back → the photo it started from: #1935).
-        compose.backChain(BackStop("the photo without Details", hasTestTag("atlas-viewer")))
-        gone("Details", hasTestTag("atlas-viewer-details"))
+        // #142: it stays in the top row with the sheet open.
         shown("Find this person", hasTestTag("atlas-viewer-find-person"))
         compose.tap(hasTestTag("atlas-viewer-find-person"))
         // One face: Atlas asks to confirm it first (run 48887254449: "One face
@@ -302,8 +302,10 @@ abstract class DetailsPersonBackJourney(dark: Boolean, fontScale: Float) :
             compose.tap(hasTestTag("atlas-query-face-confirm"))
         }
         shown("face results", hasTestTag("atlas-face-results-grid"))
+        freshPerformanceSamples()
         compose.tap(hasTestTag("atlas-face-results-album"))
         gone("face results", hasTestTag("atlas-face-results-grid"))
+        compose.assertEntryIsCounted("action_a10_ms", "a person from Find this person")
         saveUiEvidence("real-use-1925-find-person-album-$suffix.png")
         // The next Back should land on the photo Find this person started from;
         // on main it lands on Pictures (#1935, red in every variant on PR #1930).

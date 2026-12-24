@@ -28,6 +28,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
+import nl.atlas.gallery.testkit.awaitInputBuffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -94,11 +95,11 @@ class ViewerVideoChromeJourneyTest {
                     .assertHasClickAction()
                     .assert(hasContentDescription("Play video"))
                 // VIDEO-V2/V3 (#961): the frame strip replaces the seek bar;
-                // Save frame sits left of the compact play pill.
+                // #142: Save frame is a named action in the slab under it.
                 compose.onNodeWithTag("atlas-video-frame-strip").assertIsDisplayed()
                 compose.onNodeWithTag("atlas-video-frame-run").assertIsDisplayed()
                 compose.onNodeWithTag("atlas-video-save-frame").assertHasClickAction()
-                    .assert(hasContentDescription("Save frame as photo"))
+                    .assert(hasText("Save frame"))
                 compose.onAllNodesWithTag("atlas-video-seek").assertCountEquals(0)
                 saveUiEvidence("viewer-video-$theme-still.png")
                 recorder.capture("video/short/$theme/portrait/still",
@@ -476,21 +477,13 @@ class ViewerVideoChromeJourneyTest {
             encoder.start()
             encoderStarted = true
             for (frame in 0 until frameCount) {
-                var slot = encoder.dequeueInputBuffer(100_000L)
-                while (slot < 0) {
-                    drain(false)
-                    slot = encoder.dequeueInputBuffer(100_000L)
-                }
+                val slot = encoder.awaitInputBuffer("frame $frame") { drain(false) }
                 requireNotNull(encoder.getInputImage(slot)).use { fillColour(it, frame < frameCount / 2) }
                 encoder.queueInputBuffer(slot, 0, width * height * 3 / 2,
                     frame.toLong() * 1_000_000L / fps, 0)
                 drain(false)
             }
-            var eos = encoder.dequeueInputBuffer(100_000L)
-            while (eos < 0) {
-                drain(false)
-                eos = encoder.dequeueInputBuffer(100_000L)
-            }
+            val eos = encoder.awaitInputBuffer("end of stream") { drain(false) }
             encoder.queueInputBuffer(eos, 0, 0, frameCount.toLong() * 1_000_000L / fps,
                 MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             drain(true)

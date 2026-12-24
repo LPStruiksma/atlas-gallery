@@ -99,7 +99,9 @@ abstract class Share1aLocationJourney(
 
     private fun sheetOpen() = compose.exists(hasTestTag("atlas-share-location-sheet"))
 
-    private fun openSheet() {
+    private fun openSheet(withMore: Boolean = true) {
+        // More joins the bar once MediaStore has answered for a PNG, and makes Share narrower.
+        if (withMore) compose.waitForNode(hasTestTag("atlas-viewer-more"))
         compose.tap(hasTestTag("atlas-share-media")) { sheetOpen() }
     }
 
@@ -215,7 +217,7 @@ abstract class Share1aLocationJourney(
         // A GIF: the sanitizer declines it, so no Share and nothing starts.
         start = records[2].uri
         compose.waitForNode(hasTestTag("atlas-viewer-top-chrome"))
-        openSheet()
+        openSheet(withMore = false) // a GIF is offered neither as wallpaper nor to copy
         shot("unsupported", "atlas-share-location-status-unsupported")
         assertFalse("no Share while unsupported", compose.exists(hasTestTag("atlas-share-location-share")))
         assertTrue("no chooser from Cancel", startsFrom("atlas-share-location-cancel", expect = 0).isEmpty())

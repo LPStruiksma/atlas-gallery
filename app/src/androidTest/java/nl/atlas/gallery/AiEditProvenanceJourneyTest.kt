@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.featureaiedit.save.AiEditLineage
@@ -89,11 +90,10 @@ class AiEditProvenanceJourneyTest {
 
         // Tapping the original from Photo DNA opens the actual viewer.
         compose.onNodeWithTag("photo-dna-provenance-original").performClick()
-        waitFor("original viewer", hasTestTag("atlas-viewer-details-open"))
-        compose.onNodeWithTag("atlas-viewer-details-open").performClick()
+        compose.openViewerDetails()
         waitFor("original details", hasText("AI versions (2)"))
-        compose.onNodeWithText("AI versions (2)").assertIsDisplayed()
-        compose.onNodeWithText("Saved AI edits").assertIsDisplayed()
+        compose.onNodeWithText("AI versions (2)").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Saved AI edits").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(AiEditProvenanceMediaFixtures.ORIGINAL).assertExists()
         compose.onNodeWithText("Edited from…").assertDoesNotExist()
         compose.onNodeWithTag("atlas-details-ai-edited").assertDoesNotExist()
@@ -111,14 +111,13 @@ class AiEditProvenanceJourneyTest {
         saveUiEvidence("aie-10-photo-dna-family-end.png")
 
         compose.onNodeWithTag(secondEditTag).performClick()
-        waitFor("edited viewer", hasTestTag("atlas-viewer-details-open"))
-        compose.onNodeWithTag("atlas-viewer-details-open").performClick()
+        compose.openViewerDetails()
         waitFor("edited details", hasText("Edited from…"))
-        compose.onNodeWithText("Edited from…").assertIsDisplayed()
-        compose.onNodeWithText("Original photo (AI edit)").assertIsDisplayed()
+        compose.onNodeWithText("Edited from…").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Original photo (AI edit)").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(AiEditProvenanceMediaFixtures.EDIT_TWO).assertExists()
         compose.onNodeWithText("AI versions (2)").assertDoesNotExist()
-        compose.onNodeWithText(AI_EDITED_LABEL).assertIsDisplayed()
+        compose.onNodeWithText(AI_EDITED_LABEL).performScrollTo().assertIsDisplayed()
         compose.waitForIdle()
         saveUiEvidence("aie-10-viewer-edited-details.png")
     }

@@ -16,6 +16,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,15 +84,11 @@ internal class MeasuredViewerReturn(val request: PendingViewerReturn) {
     var measured by mutableStateOf<SharedPhotoOrigin?>(null)
         private set
 
-    /**
-     * The tile offers its place after every layout. The same place again is not a new
-     * measurement: the app reads [measured] at its root, and a value that differs only in its
-     * time made it redraw, lay out and measure again on every frame while the photo was open.
-     */
     fun offer(media: MediaRecord, epoch: Long, bounds: Rect, nowMillis: Long) {
         if (media.uri != request.uri || epoch != request.accessEpoch) return
-        val known = measured
-        if (known != null && known.media === media && known.bounds == bounds) return
+        // The app reads this value, so a new one lays the grid out again, which reports the same
+        // place again: only another place is news, never the time alone (it never came to rest).
+        measured?.let { if (it.media === media && it.bounds == bounds) return }
         measured = if (!media.isVideo && bounds.width > 0f && bounds.height > 0f &&
             listOf(bounds.left, bounds.top, bounds.right, bounds.bottom).all { it.isFinite() })
             SharedPhotoOrigin(media, epoch, bounds, nowMillis) else null
@@ -108,6 +105,11 @@ internal suspend fun awaitMeasuredViewerReturn(
 
 internal val LocalMeasuredViewerReturn = compositionLocalOf<MeasuredViewerReturn?> { null }
 internal val LocalSharedPhotoViewerAlpha = compositionLocalOf { 1f }
+/**
+ * DESIGN-8 (#142): the viewer writes where its photo rests (viewer px) while its
+ * sheet is open; null means fitted in the whole viewer.
+ */
+internal val LocalSharedPhotoRestFrame = compositionLocalOf<MutableState<Rect?>?> { null }
 
 internal fun sharedPhotoViewerImageAlpha(frame: SharedPhotoCropFrame?): Float =
     if (frame == null) 1f else 0f
@@ -228,6 +230,7 @@ internal fun SharedPhotoMotionLayer(
     val progress = remember(origin) { Animatable(if (animated) 0f else 1f) }
     val currentOnExit = androidx.compose.runtime.rememberUpdatedState(onExitFinished)
     var windowRect by remember { mutableStateOf(Rect.Zero) }
+    val restFrame = remember { mutableStateOf<Rect?>(null) }
 
     LaunchedEffect(origin, exiting, animated) {
         if (exiting) {
@@ -249,10 +252,8 @@ internal fun SharedPhotoMotionLayer(
         windowRect.height > 0f && (progress.value < 1f || exiting)
     ) {
         val oriented = viewerOrientedSize(movingOrigin.media, IntSize.Zero)
-        val fitted = if (exiting && gestureFrame != null) Rect(
-            windowRect.left + gestureFrame.left, windowRect.top + gestureFrame.top,
-            windowRect.left + gestureFrame.right, windowRect.top + gestureFrame.bottom)
-        else sharedPhotoFittedFrame(windowRect, oriented.width, oriented.height)
+        val fitted = (gestureFrame?.takeIf { exiting } ?: restFrame.value)?.translate(windowRect.topLeft)
+            ?: sharedPhotoFittedFrame(windowRect, oriented.width, oriented.height)
         fitted?.let {
             sharedPhotoReturnCrop(it, movingOrigin.bounds, progress.value)
         }
@@ -269,7 +270,8 @@ internal fun SharedPhotoMotionLayer(
         Box(Modifier.fillMaxSize().graphicsLayer {
             alpha = if (animated || exiting) progress.value else 1f
         }) {
-            CompositionLocalProvider(LocalSharedPhotoViewerAlpha provides sharedPhotoViewerImageAlpha(cropFrame)) { content() }
+            CompositionLocalProvider(LocalSharedPhotoViewerAlpha provides sharedPhotoViewerImageAlpha(cropFrame),
+                LocalSharedPhotoRestFrame provides restFrame) { content() }
         }
 
         if (cropFrame != null && movingOrigin != null) {

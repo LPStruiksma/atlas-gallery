@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.performScrollTo
+import nl.atlas.gallery.testkit.awaitInputBuffer
 import nl.atlas.gallery.testkit.awaitWindowSettled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -26,8 +27,6 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.testkit.KeyboardAfter
@@ -81,8 +80,7 @@ class MainActivityRotationJourneyTest {
         compose.tap(hasTestTag("atlas-timeline-media-${fixtures.photoIds[1]}"))
         awaitViewerPhoto()
         // Swipe once so the settled item differs from the one opened.
-        compose.onNodeWithTag("atlas-viewer").performTouchInput { swipeLeft() }
-        compose.waitForIdle()
+        compose.swipeViewerPhoto()
         val name = settledPhotoName()
         assertTrue("a fixture photo is shown: $name", name.startsWith("ATLAS_ROT1_"))
 
@@ -111,10 +109,7 @@ class MainActivityRotationJourneyTest {
         awaitViewerPhoto()
         val original = settledPhotoName()
 
-        compose.tap(hasTestTag("atlas-viewer-details-open"))
-        compose.awaitThat("Details sheet is open", timeoutMs = 30_000L) {
-            compose.exists(hasTestTag("atlas-viewer-details"))
-        }
+        compose.openViewerDetails()
         compose.onNodeWithTag("atlas-details-open-folder").performScrollTo().performClick()
         compose.awaitThat("folder from Details", timeoutMs = 30_000L) {
             compose.exists(hasTestTag("atlas-details-folder-album"))
@@ -150,13 +145,7 @@ class MainActivityRotationJourneyTest {
                 compose.exists(hasTestTag("atlas-viewer-details"))
         }
         assertEquals("Details is on original photo", original, settledPhotoName())
-        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        compose.waitForIdle()
-        compose.awaitThat("Back closes Details only", timeoutMs = 30_000L) {
-            !compose.exists(hasTestTag("atlas-viewer-details")) &&
-                compose.exists(hasTestTag("atlas-viewer"))
-        }
-        assertEquals("original viewer item remains", original, settledPhotoName())
+        // #142: the sheet is part of the viewer, so one more Back leaves both.
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
         compose.awaitThat("Back reaches grid", timeoutMs = 30_000L) {
@@ -170,10 +159,7 @@ class MainActivityRotationJourneyTest {
         awaitTimeline()
         compose.tap(hasTestTag("atlas-timeline-media-${fixtures.photoIds[0]}"))
         awaitViewerPhoto()
-        compose.tap(hasTestTag("atlas-viewer-details-open"))
-        compose.awaitThat("Details", timeoutMs = 30_000L) {
-            compose.exists(hasTestTag("atlas-viewer-details"))
-        }
+        compose.openViewerDetails()
         compose.onNodeWithTag("atlas-details-open-day").performScrollTo().performClick()
         compose.awaitThat("day layer", timeoutMs = 30_000L) {
             compose.exists(hasTestTag("atlas-details-layer-day"))
@@ -623,21 +609,13 @@ class MainActivityRotationJourneyTest {
                 encoder.start()
                 encoderStarted = true
                 for (frame in 0 until frames) {
-                    var input = encoder.dequeueInputBuffer(100_000L)
-                    while (input < 0) {
-                        drain(false)
-                        input = encoder.dequeueInputBuffer(100_000L)
-                    }
+                    val input = encoder.awaitInputBuffer("frame $frame") { drain(false) }
                     requireNotNull(encoder.getInputImage(input)).use { fillYuv(it, frame < frames / 2) }
                     encoder.queueInputBuffer(input, 0, SIDE * SIDE * 3 / 2,
                         frame.toLong() * 1_000_000L / fps, 0)
                     drain(false)
                 }
-                var input = encoder.dequeueInputBuffer(100_000L)
-                while (input < 0) {
-                    drain(false)
-                    input = encoder.dequeueInputBuffer(100_000L)
-                }
+                val input = encoder.awaitInputBuffer("end of stream") { drain(false) }
                 encoder.queueInputBuffer(input, 0, 0, frames.toLong() * 1_000_000L / fps,
                     MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                 drain(true)

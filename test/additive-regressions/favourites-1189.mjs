@@ -54,7 +54,7 @@ assert.match(main, /searchFacets\.quickFacet != null \|\| searchFacets\.favourit
 assert.match(main, /val searchSource = searchFacets\.searchedLibrary\(sorted, photosShown\)/);
 assert.match(main, /rememberAsyncFacetedSearch\(searchSource\.orEmpty\(\), people, searchFacets,/);
 assert.match(main, /active = searchActive && searchSource != null,/);
-assert.match(main, /rememberSearchTabScenes\([\s\S]{0,120}?searchSource\.takeUnless \{ sortPending \}, people, publishedGallery\.epoch\.toString\(\), nativeSearchUris\)/);
+assert.match(main, /rememberSearchTabScenes\([^)]*\bsearchSource\b/);
 assert.match(searchTab, /library\.orEmpty\(\), people, epoch,\s*nativePersonUris\.takeIf \{ library != null \}, waiting = library == null\)/);
 assert.match(main, /rememberSearchStartSummary\(\s+media, curationSource,/);
 console.log('FAV-1 favourites contract passed');

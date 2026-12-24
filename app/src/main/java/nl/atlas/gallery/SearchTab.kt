@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -12,6 +13,7 @@ import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featureorganization.SelectionResultMessages
@@ -102,17 +104,35 @@ internal fun SearchEndedMessage(rotation: RotationRoutes, messages: SelectionRes
 }
 
 /** The scenes the Search key's words describe, and whether a tab that came back still waits for them. */
-internal class SearchTabScenes(val results: SceneSearchState.Results?, val awaited: Boolean)
+internal class SearchTabScenes(
+    val results: SceneSearchState.Results?,
+    private val awaited: Boolean,
+    /** Where the grid stood when the tab came back: its first visible item. */
+    private val place: Int
+) {
+    /**
+     * The photos the [words] find by themselves are not shown yet, however long the search for the scenes
+     * takes: without any, "No results" would not be true, and a list that is too short for the grid's
+     * place would lose it. At the top, or well within the words' own photos when the scenes stand after
+     * them ([scenesLast]), the scenes may just as well join later, as after the Search key.
+     */
+    fun awaitedBy(words: List<MediaRecord>, scenesLast: Boolean): Boolean = awaited &&
+        (words.isEmpty() || place > 0 && !(scenesLast && words.size - place >= FULL_SCREEN))
+}
+
+/** More photos than a phone shows at once, also zoomed out. */
+private const val FULL_SCREEN = 500
 
 /**
  * Looks for the scenes of the words the Search key took. A tab that comes back with those words, on a
- * phone that was turned or from another page, looks again, and they are [SearchTabScenes.awaited] until
- * they are there: "No results" would not be true, and a selection among them would have no photos.
+ * phone that was turned or from another page, looks again; until they are there the words may wait for
+ * them ([SearchTabScenes.awaitedBy]), and a selection among them keeps its photos.
  */
 @Composable
 internal fun rememberSearchTabScenes(
     host: SceneSearchHost,
     session: SearchTabSession,
+    grid: LazyGridState,
     /** The Search tab is the page on screen, or the one under an open photo. */
     active: Boolean,
     /** What is searched; null while that is being read or sorted, and the scenes on screen stay. */
@@ -121,15 +141,21 @@ internal fun rememberSearchTabScenes(
     epoch: String,
     nativePersonUris: Map<String, Set<String>>?
 ): SearchTabScenes {
-    var resuming by remember(host, active) { mutableStateOf(active && session.asked > 0) }
+    var resuming by remember(host, active) { mutableStateOf(active) }
+    val place = remember(host, active) { Snapshot.withoutReadObservation { grid.firstVisibleItemIndex } }
+    // Other words or another filter are a new question, which starts at the top. A new Activity that does
+    // not know the photo access yet shows no words; the kept ones are the question once it does.
+    val unknown = session.access == null
+    val restored = remember(host, active, unknown) { session.facets }
     val state by host.session.state.collectAsState()
     SceneSearchEffects(host, session.asked, active, session.facets, library.orEmpty(), people, epoch,
         nativePersonUris.takeIf { library != null }, waiting = library == null)
-    val awaited = resuming && session.asked > 0 &&
+    // Every search that was asked for ends: with scenes, or with the reason why there are none.
+    val awaited = resuming && session.asked > 0 && session.facets == restored &&
         (library == null || state == SceneSearchState.Idle || state is SceneSearchState.Searching)
-    SideEffect { if (!awaited) resuming = false }
+    SideEffect { if (!unknown && !awaited) resuming = false }
     return SearchTabScenes((state as? SceneSearchState.Results)
-        ?.takeIf { active && it.query == session.facets.text.trim() }, awaited)
+        ?.takeIf { active && it.query == session.facets.text.trim() }, awaited, place)
 }
 
 /** What the Search tab lists, and whether the library as it is now is still being searched. */
