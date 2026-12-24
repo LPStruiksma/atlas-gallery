@@ -137,6 +137,9 @@ internal class PageSearch(
     /** An empty grid is no answer yet: photos are looked for, or the card above says what is needed first. */
     val searching: Boolean get() = pending || asked && shown.isEmpty() && emptyTitle == null
 
+    /** Scenes answered the words, so a photo can be here for what it shows and not for its name. */
+    val byScenes: Boolean get() = active && scenes?.items != null
+
     /** What [shown] is sorted by: [page]'s own sort, or with scenes among the photos theirs. Null: Relevance, no date order. */
     fun sortOf(page: MediaSort): MediaSort? = if (active && scenes != null) scenes.sortOf(page) else page
 

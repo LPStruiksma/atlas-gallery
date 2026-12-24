@@ -4172,7 +4172,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             living = openListAlbum?.living?.takeIf { ofAlbums },
             searches = listOfNotNull(
                 searchFacets.takeIf { ofSearch }?.let { if (sceneResults == null) it else it.copy(text = "") },
-                overviewSearch.facets.takeIf { !byPicture && scopedActive }?.copy(text = overviewQuery))))
+                overviewSearch.facets.takeIf { !byPicture && scopedActive }
+                    ?.copy(text = if (pageSearch.byScenes) "" else overviewSearch.query))))
         if (left == null) closeViewer()
         else if (left.first !== current) {
             viewerItems = left.first
