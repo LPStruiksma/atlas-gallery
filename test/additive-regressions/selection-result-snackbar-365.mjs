@@ -37,7 +37,8 @@ test('selection batch flows report through the snackbar, not Toasts', () => {
   for (const header of flows) {
     const body = block(main, header);
     assert.doesNotMatch(body, /Toast\./, `${header} still shows a Toast`);
-    assert.match(body, /selectionResults\.show\(/, `${header} does not use the snackbar`);
+    // ALBUM-M1e (#1966): `results` is the viewer's own line for the item open there, else selectionResults.
+    assert.match(body, /\b(selectionResults|results(\(\))?)\.show\(/, `${header} does not use the snackbar`);
   }
   // Trash and Favourite hand over to the round runner and say nothing themselves.
   for (const [header, action] of [['fun trashBatch(', 'TRASH'], ['fun favouriteBatch(', 'FAVOURITE']]) {
@@ -47,7 +48,8 @@ test('selection batch flows report through the snackbar, not Toasts', () => {
   }
   assert.doesNotMatch(batch, /Toast/);
   const result = block(batch, 'fun showBatchResult(');
-  assert.match(result, /screen\.results\.show\(text, duration/);
+  assert.match(result, /val results = if \(done\.plan\?\.fromViewer == true\) screen\.viewerResults\(\) else screen\.results/);
+  assert.match(result, /\bresults\.show\(text, duration/);
   assert.match(result, /screen\.onTransferred\(plan, result/);
   assert.match(main, /BatchOperationHost\(batchOps, BatchScreen\(\s*results = selectionResults,/);
   assert.match(main, /onTransferred = ::finishAlbumTransfer/);
