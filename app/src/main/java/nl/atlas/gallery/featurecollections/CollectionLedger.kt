@@ -43,7 +43,17 @@ enum class CollectionKind(val code: Int) {
     }
 }
 
-data class StoredMediaRef(val id: Long, val ref: MediaRef, val state: MediaRefState, val reason: MediaRefReason?)
+data class StoredMediaRef(
+    val id: Long,
+    val ref: MediaRef,
+    val state: MediaRefState,
+    val reason: MediaRefReason?,
+    /** Shown in its albums until the update to schema 3, and not yet looked for since. */
+    val liveBeforeUpdate: Boolean = false
+) {
+    /** In its albums until this resolve: the older evidence of [MediaRefResolver] may still count. */
+    val wasLive: Boolean get() = state == MediaRefState.LIVE || liveBeforeUpdate
+}
 
 data class CollectionMember(val stored: StoredMediaRef, val addedAtMillis: Long)
 
@@ -211,6 +221,7 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
         db.execSQL("ALTER TABLE refs ADD COLUMN own_view TEXT")
         db.execSQL("ALTER TABLE refs ADD COLUMN own_size INTEGER")
         db.execSQL("ALTER TABLE refs ADD COLUMN own_sha256 TEXT")
+        db.execSQL("ALTER TABLE refs ADD COLUMN live_before_update INTEGER NOT NULL DEFAULT 0")
     }
 
     /** Schema 2 (ORG-LIVE #1788) only adds tables: every version-1 row keeps its meaning. */
@@ -241,8 +252,9 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
         if (oldVersion in 1..2 && newVersion == 3) {
             if (oldVersion == 1) createLivingTables(db)
             addBindingColumns(db)
-            // Free the partial unique index until each legacy row is independently proven.
-            db.execSQL("UPDATE refs SET state='MISSING', reason='NO_CANDIDATE' WHERE state='LIVE'")
+            // Free the partial unique index until each legacy row is independently proven. The mark
+            // lets the first look with full access know which photos were in their albums until now.
+            db.execSQL("UPDATE refs SET state='MISSING', reason='NO_CANDIDATE', live_before_update=1 WHERE state='LIVE'")
             return
         }
         throw SQLiteException("Unsupported collections schema $oldVersion -> $newVersion; saved albums are kept, not reset")
@@ -631,9 +643,13 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
             val resolution = resolutions[index]
             val record = resolution.record
             if (record == null) {
-                if (before.state != resolution.state || before.reason != resolution.reason || before.id in demoted) {
+                // Photo access or storage that cannot answer is not a look yet.
+                val stillUnseen = before.liveBeforeUpdate && resolution.state == MediaRefState.INACCESSIBLE
+                if (before.state != resolution.state || before.reason != resolution.reason || before.id in demoted ||
+                    before.liveBeforeUpdate != stillUnseen) {
                     db.update("refs", ContentValues().apply {
                         put("state", resolution.state.name); put("reason", resolution.reason?.name)
+                        put("live_before_update", if (stillUnseen) 1 else 0)
                         clearBinding()
                     }, "id=?", arrayOf(before.id.toString()))
                     changed++
@@ -813,6 +829,7 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
         if (fingerprint != null) put("fp_size", fingerprint.sizeBytes) else putNull("fp_size")
         put("fp_sha256", fingerprint?.sha256Hex)
         put("state", state.name); put("reason", reason?.name)
+        put("live_before_update", 0)
     }
 
     private fun insertExclusion(db: SQLiteDatabase, collectionId: Long, refId: Long, at: Long): Boolean =
@@ -851,7 +868,7 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
                 c.getString(23), MediaByteView.valueOf(c.getString(24)), c.getLong(25), c.getString(26))
         )
         val reason = if (c.isNull(19)) null else runCatching { MediaRefReason.valueOf(c.getString(19)) }.getOrNull()
-        return StoredMediaRef(c.getLong(0), ref, MediaRefState.valueOf(c.getString(18)), reason)
+        return StoredMediaRef(c.getLong(0), ref, MediaRefState.valueOf(c.getString(18)), reason, c.getInt(27) != 0)
     }
 
     private fun <T> transaction(block: (SQLiteDatabase) -> T): T {
@@ -880,12 +897,12 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
         /** "Added this week": a rolling seven days. */
         const val ADDED_WINDOW_MILLIS = 7L * 24 * 60 * 60 * 1000
         const val MAX_TITLE_CHARS = 100
-        private const val REF_COLUMN_COUNT = 27
+        private const val REF_COLUMN_COUNT = 28
         private const val REF_COLUMNS = "r.id, r.uid, r.is_video, r.volume, r.media_id, r.provider_version, " +
             "r.relative_path, r.display_name, r.size_bytes, r.taken_at, r.taken_is_capture, r.width, r.height, " +
             "r.fp_algorithm, r.fp_view, r.fp_size, r.fp_sha256, r.duration, r.state, r.reason, " +
             "r.installation, r.bound_generation, r.bound_modified, " +
-            "r.own_algorithm, r.own_view, r.own_size, r.own_sha256"
+            "r.own_algorithm, r.own_view, r.own_size, r.own_sha256, r.live_before_update"
 
         fun newUid(): String = UUID.randomUUID().toString()
     }

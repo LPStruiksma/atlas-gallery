@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featurecollections
 
+import nl.atlas.gallery.MediaDateSource
 import nl.atlas.gallery.MediaRecord
 
 /** What a reference currently points at. */
@@ -108,7 +109,7 @@ object MediaRefResolver {
         checkActive: () -> Unit = {},
         /** The view reads happen in now. A sample from the other view cannot be compared (see [heldRow]). */
         currentView: MediaByteView? = null,
-        /** Uids of the references that were LIVE after the previous resolve. */
+        /** Uids of the references that were in their albums until this resolve ([StoredMediaRef.wasLive]). */
         lastLive: Set<String> = emptySet()
     ): List<MediaRefResolution> {
         if (refs.isEmpty()) return emptyList()
@@ -277,8 +278,9 @@ object MediaRefResolver {
 
     /**
      * Nothing the catalogue shows about this row's file changed: same provider
-     * version, path and signature, and the same modified time. Without a stored
-     * modified time (a reference from an older ledger) a camera date is needed.
+     * version, path and signature, and the same modified time. A reference from an
+     * older ledger has no stored modified time: its signature then has to hold a
+     * camera date, or the modified time itself, which is the date of a photo without one.
      * Weaker than bytes, so it counts only for a reference that was live until
      * now and whose sample is from the other byte view.
      */
@@ -286,7 +288,8 @@ object MediaRefResolver {
         !row.providerVersion.isNullOrBlank() && row.providerVersion == ref.row.providerVersion &&
             row.relativePath == ref.path.relativePath && row.name == ref.path.displayName &&
             MediaSignature.of(row) == ref.signature &&
-            (ref.binding?.let { it.modifiedAtSeconds == row.modifiedAtSeconds } ?: ref.signature.isDiscriminating)
+            (ref.binding?.let { it.modifiedAtSeconds == row.modifiedAtSeconds } ?:
+                (ref.signature.isDiscriminating || row.dateSource == MediaDateSource.MODIFIED))
 
     private val STABLE: Comparator<MediaRecord> =
         compareBy<MediaRecord> { it.volumeName }.thenBy { it.id }

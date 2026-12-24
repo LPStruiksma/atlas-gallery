@@ -352,21 +352,87 @@ class CollectionsRuntimeTest {
         }
     }
 
-    /** A ledger from an older version has a sample but no binding, and the permission changed before the update. */
-    @Test
-    fun aMemberFromAnOlderLedgerSurvivesAnEarlierPermissionChange() {
+    /** Back to schema 2 as it was, then the app's own update. */
+    private fun updateFromSchema2() {
+        val db = environment.ledger.writableDatabase
+        for (column in listOf("installation", "bound_generation", "bound_modified", "own_algorithm", "own_view",
+            "own_size", "own_sha256", "live_before_update")) db.execSQL("ALTER TABLE refs DROP COLUMN $column")
+        environment.ledger.onUpgrade(db, 2, 3)
+    }
+
+    /** Photos 1 (camera date) and 2 (none) carry location, 3 does not; the permission changed before the update. */
+    private fun updatedAlbum(): Pair<Long, List<MediaRecord>> {
         blankLocation()
-        val records = listOf(photo(1), screenshot(2)).map { it.copy(sizeBytes = 600) }
+        val records = listOf(photo(1), screenshot(2), screenshot(3)).map { it.copy(sizeBytes = 600) }
         environment.files[1] = located(1)
-        environment.files[2] = ByteArray(600) { (it * 3).toByte() }.also { it[10] = 0 } // no location
+        environment.files[2] = located(2)
+        environment.files[3] = ByteArray(600) { (it * 3).toByte() }.also { it[10] = 0 }
         refresh(catalogue(records))
         val album = albumOf(records)
         refresh(catalogue(records))
-        environment.ledger.writableDatabase.execSQL(
-            "UPDATE refs SET installation=NULL, bound_generation=NULL, bound_modified=NULL")
+        updateFromSchema2()
         environment.view = MediaByteView.ORIGINAL
+        return album to records
+    }
+
+    private fun waiting() = environment.ledger.refs().filter { it.liveBeforeUpdate }.map { it.ref.row.mediaId }
+
+    @Test
+    fun anUpdatedLedgerSurvivesAnEarlierPermissionChange() {
+        val (album, records) = updatedAlbum()
+        assertEquals(listOf(1L, 2L, 3L), waiting())
+        repeat(2) {
+            refresh(catalogue(records))
+            assertEquals(listOf(1L, 2L, 3L), shownIn(album))
+            assertTrue(waiting().isEmpty())
+        }
+    }
+
+    @Test
+    fun anUpdateWaitsForAccessAndStorageBeforeItsOneLook() {
+        val (album, records) = updatedAlbum()
+        val none = MediaCatalogueScope(emptySet(), fullAccess = true)
+        val limited = MediaCatalogueScope(FULL.mountedVolumes, fullAccess = false)
+        for ((access, reason) in listOf(none to MediaRefReason.VOLUME_NOT_MOUNTED,
+            limited to MediaRefReason.ACCESS_LIMITED)) {
+            runBlocking { runtime.refresh(catalogue(emptyList(), access)); runtime.awaitBackground() }
+            assertTrue(shownIn(album).isEmpty())
+            assertEquals(setOf(reason), environment.ledger.refs().map { it.reason }.toSet())
+            assertEquals(listOf(1L, 2L, 3L), waiting())
+        }
         refresh(catalogue(records))
-        assertEquals(listOf(1L, 2L), shownIn(album))
+        assertEquals(listOf(1L, 2L, 3L), shownIn(album))
+    }
+
+    /** The mark is for the photo that was there, once: a file that changed is a choice, also when it looks right later. */
+    @Test
+    fun anUpdateHoldsNoChangedFileAndLooksOnlyOnce() {
+        val (album, records) = updatedAlbum()
+        environment.files[1] = located(8)
+        environment.files[2] = located(9)
+        val changed = listOf(records[0].copy(takenAtMillis = records[0].takenAtMillis + 5_000),
+            records[1].copy(takenAtMillis = records[1].takenAtMillis + 5_000), records[2])
+        refresh(catalogue(changed))
+        assertEquals(listOf(3L), shownIn(album))
+        assertTrue(waiting().isEmpty())
+        refresh(catalogue(records))
+        assertEquals(listOf(3L), shownIn(album))
+    }
+
+    /** A date read from the file name repeats the name: with location tags and no other date it stays a choice. */
+    @Test
+    fun anUpdateDoesNotHoldALocatedPhotoDatedOnlyByItsName() {
+        blankLocation()
+        val record = photo(1, source = nl.atlas.gallery.MediaDateSource.FILENAME_TIMESTAMP).copy(sizeBytes = 600)
+        environment.files[1] = located(1)
+        refresh(catalogue(listOf(record)))
+        val album = albumOf(listOf(record))
+        refresh(catalogue(listOf(record)))
+        updateFromSchema2()
+        environment.view = MediaByteView.ORIGINAL
+        refresh(catalogue(listOf(record)))
+        assertTrue(shownIn(album).isEmpty())
+        assertEquals(1, runtime.snapshot.value!!.views.getValue(album).total)
     }
 
     @Test

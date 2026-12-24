@@ -156,7 +156,7 @@ class CollectionsRuntime(
             },
             checkActive = { context.ensureActive() },
             currentView = view,
-            lastLive = stored.mapNotNullTo(HashSet()) { s -> s.ref.uid.takeIf { s.state == MediaRefState.LIVE } }
+            lastLive = stored.mapNotNullTo(HashSet()) { s -> s.ref.uid.takeIf { s.wasLive } }
         )
         context.ensureActive()
         ledger.applyResolutions(stored, resolutions)
