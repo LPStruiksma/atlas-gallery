@@ -107,14 +107,13 @@ class SceneSearchHost internal constructor(
 
     /**
      * The Search key: rank [text] inside the chips' set (lexical words left out). KEEP-2 (#2266):
-     * [again] is the same question to a newer library. It is asked in the background: the scenes
-     * found before stay on screen, with their notes, until the new answer replaces them.
+     * [again] is the same question to a newer library. It is asked in the background: the answer
+     * on screen stays, found scenes with their notes, until the new one replaces it.
      */
     fun submit(text: String, facets: LocalSearchFacets, media: List<MediaRecord>,
                people: List<PersonEntry>, epoch: String,
                nativePersonUris: Map<String, Set<String>>?, locale: Locale, again: Boolean = false) {
-        val shown = session.state.value as? SceneSearchState.Results
-        if (again && shown != null && shown.query == text.trim() && last?.facets == facets && last?.locale == locale) {
+        if (again && session.state.value.answers(text.trim()) && last?.facets == facets && last?.locale == locale) {
             // Photos or a chosen person that are still being read hold nothing to rank yet.
             if (media.isEmpty() || nativePersonUris == null || epoch.isBlank()) return
             val request = Request(text.trim(), facets, media, people, epoch, nativePersonUris, locale)

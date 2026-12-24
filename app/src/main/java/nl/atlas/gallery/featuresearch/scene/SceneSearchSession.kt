@@ -109,6 +109,10 @@ sealed interface SceneSearchState {
             is Failed -> query
             is Results -> query
         }
+
+    /** This is what a search for [query] ended with; another photo access ([Stopped]) is not an answer. */
+    fun answers(query: String): Boolean = queryOrNull == query &&
+        (this is Results || this is Unavailable || this is Failed || this is Rejected)
 }
 
 /**
@@ -129,11 +133,14 @@ class SceneSearchSession(
     private val mutableState = MutableStateFlow<SceneSearchState>(SceneSearchState.Idle)
     val state: StateFlow<SceneSearchState> get() = mutableState
 
-    /** [keepShown]: the scenes on screen stay until there are new ones, and for good when there are none. */
+    /**
+     * [keepShown], the same question to a newer library: the answer on screen stays until there is a new one,
+     * and found scenes stay for good when there are none. "Looking for" in its place moved the photos under it.
+     */
     suspend fun search(query: String, locale: Locale, allowed: List<MediaRecord>,
                        limit: Int = DEFAULT_LIMIT, keepShown: Boolean = false) {
         val request = generation.incrementAndGet()
-        val shown = (mutableState.value as? SceneSearchState.Results)?.takeIf { keepShown && it.query == query }
+        val shown = mutableState.value.takeIf { keepShown && it.answers(query) }
         if (shown == null) mutableState.value = SceneSearchState.Searching(query)
         val outcome = try {
             withContext(worker) {
@@ -152,7 +159,7 @@ class SceneSearchSession(
             SceneSearchState.Failed(query, broken)
         }
         if (generation.get() != request) return
-        if (shown == null || outcome is SceneSearchState.Results) mutableState.value = outcome
+        if (shown !is SceneSearchState.Results || outcome is SceneSearchState.Results) mutableState.value = outcome
         // Face discovery turned off is no answer either, but it does end the scenes on screen.
         else withContext(worker) { revalidate() }
     }
