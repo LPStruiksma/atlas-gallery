@@ -3,6 +3,7 @@ package nl.atlas.gallery.featurepersistence
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.security.MessageDigest
+import java.time.LocalDate
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -153,9 +154,35 @@ class NativePeopleNamesBackupTest {
             NativePeopleNamesBackupCodec.decode(legacy(3, *v2Sections()))
         }
         rejected { // a newer format is refused whole, never half-imported
-            NativePeopleNamesBackupCodec.decode(legacy(4, *v2Sections(), listOf(faceA to printA), emptyMap<String, String>()))
+            NativePeopleNamesBackupCodec.decode(legacy(5, *v2Sections(), listOf(faceA to printA), setOf(person),
+                mapOf(person to "2003-08-20"), emptyMap<String, String>()))
         }
         rejected { NativePeopleNamesBackupCodec.decode(legacy(0, *v2Sections().copyOf(7).requireNoNulls())) }
+    }
+
+    // YEARS-1 (#586): ignored people and birth dates, version 4.
+    private val born = LocalDate.of(2003, 8, 20)
+
+    @Test fun ignoredPeopleAndBirthDatesRoundTripAsVersion4() {
+        for (more in listOf(data.copy(ignored = setOf(person)), data.copy(birthDates = mapOf(person to born)),
+            mixed.copy(ignored = setOf(person), birthDates = mapOf(person to born))))
+            assertEquals(more, NativePeopleNamesBackupCodec.decode(NativePeopleNamesBackupCodec.encode(more)))
+        assertArrayEquals(legacy(4, *v2Sections(), listOf(faceA to printA), setOf(person), mapOf(person to "2003-08-20")),
+            NativePeopleNamesBackupCodec.encode(data.copy(mixedGroups = setOf(faceA to printA),
+                ignored = setOf(person), birthDates = mapOf(person to born))))
+    }
+
+    @Test fun malformedBirthDatesAndNotesWithoutANameFailClosed() {
+        fun v4(ignored: Set<String>, dates: Map<String, String>) =
+            legacy(4, *v2Sections(), emptyList<Pair<String, String>>(), ignored, dates)
+        assertEquals(data, NativePeopleNamesBackupCodec.decode(v4(emptySet(), emptyMap())))
+        for (bad in listOf("", "2003-8-20", "2003-02-30", "20-08-2003", "0003-08-20", "+12003-08-20"))
+            rejected { NativePeopleNamesBackupCodec.decode(v4(emptySet(), mapOf(person to bad))) }
+        val nobody = "native-" + faceB
+        rejected { NativePeopleNamesBackupCodec.decode(v4(setOf(nobody), emptyMap())) }
+        rejected { NativePeopleNamesBackupCodec.decode(v4(emptySet(), mapOf(nobody to "2003-08-20"))) }
+        rejected { NativePeopleNamesBackupCodec.encode(data.copy(ignored = setOf(nobody))) }
+        rejected { NativePeopleNamesBackupCodec.encode(data.copy(birthDates = mapOf(person to LocalDate.of(1899, 1, 1)))) }
     }
 
     private fun rejected(block: () -> Unit) {

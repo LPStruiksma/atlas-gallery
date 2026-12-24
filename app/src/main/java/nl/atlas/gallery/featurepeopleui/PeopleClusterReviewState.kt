@@ -564,7 +564,10 @@ fun reviewPeopleCluster(
             FaceClusterer.update(state.clusters, reviews = newFacts,
                 approvedUnknownGroups = approvedGroups))
     }
+    // #586: a new name is somebody new, also under a key that a merge has freed. The store does the same.
+    val new = names.keys - state.names.keys
     return state.copy(clusters = updated, names = names.toMap(), hidden = hidden.toSet(),
+        ignored = state.ignored - new, birthDates = state.birthDates - new,
         undoHistory = state.undoHistory +
             PeopleReviewCheckpoint(state.clusters, state.names, state.hidden,
                 reviewTally(state, action)))
