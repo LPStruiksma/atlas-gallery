@@ -113,6 +113,13 @@ data class LedgerCounts(val collections: Int, val refs: Int, val memberships: In
 class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
     SQLiteOpenHelper(context, name, null, SCHEMA_VERSION) {
 
+    /**
+     * Bounded sample of a photo a person just pointed at, taken inside the same
+     * transaction that stores its reference, so no reference is ever saved
+     * without the proof it needs. Null: not needed now, or unreadable.
+     */
+    @Volatile internal var sampleNewRef: (MediaRecord) -> MediaFingerprint? = { null }
+
     // Restoring the database on another installation must not restore its row authority.
     private val installation by lazy {
         synchronized(CollectionLedger::class.java) {
@@ -314,7 +321,7 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
         val pins = ArrayList<Pair<Long, Long>>()
         for (record in records) {
             val refId = refIdForRow(db, record.volumeName, record.id)
-                ?: insertRef(db, MediaRef.of(record, newUid()), MediaRefState.LIVE, null)
+                ?: insertNewRef(db, record)
             db.rawQuery("SELECT added_at FROM members WHERE collection_id=? AND ref_id=?",
                 arrayOf(collectionId.toString(), refId.toString())).use { c ->
                 if (c.moveToFirst()) pins.add(refId to c.getLong(0))
@@ -445,8 +452,9 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
     // Membership
 
     /**
-     * Adds current catalogue records to a collection. Writes rows only; the
-     * photos stay where they are. A photo already referenced reuses its row.
+     * Adds current catalogue records to a collection. Writes rows only (and
+     * reads what [sampleNewRef] asks for); the photos stay where they are. A
+     * photo already referenced reuses its row.
      */
     fun add(collectionId: Long, records: List<MediaRecord>, nowMillis: Long): AddToCollectionResult = transaction { db ->
         requireNotNull(collection(collectionId)) { "No such collection $collectionId" }
@@ -457,7 +465,7 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
         val cleared = ArrayList<Pair<Long, Long>>()
         for (record in records) {
             val refId = refIdForRow(db, record.volumeName, record.id)
-                ?: insertRef(db, MediaRef.of(record, newUid()), MediaRefState.LIVE, null)
+                ?: insertNewRef(db, record)
             ids.add(refId)
             // ORG-LIVE: adding by hand wins over an earlier removal.
             db.rawQuery("SELECT excluded_at FROM exclusions WHERE collection_id=? AND ref_id=?",
@@ -766,6 +774,10 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
     private fun refIdForRow(db: SQLiteDatabase, volume: String, mediaId: Long): Long? =
         db.rawQuery("SELECT id FROM refs WHERE volume=? AND media_id=? AND state='LIVE'", arrayOf(volume, mediaId.toString()))
             .use { c -> if (c.moveToFirst()) c.getLong(0) else null }
+
+    private fun insertNewRef(db: SQLiteDatabase, record: MediaRecord): Long =
+        insertRef(db, MediaRef.of(record, newUid(), sampleNewRef(record)?.takeIf { it.sizeBytes == record.sizeBytes }),
+            MediaRefState.LIVE, null)
 
     private fun insertRef(db: SQLiteDatabase, ref: MediaRef, state: MediaRefState, reason: MediaRefReason?): Long =
         db.insertOrThrow("refs", null, refValues(ref, state, reason).apply { put("uid", ref.uid) })

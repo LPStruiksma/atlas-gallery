@@ -39,6 +39,11 @@ enum class MediaRefReason {
     WEAK_MATCH_ONLY,
     /** A different file now sits at the reference's exact path. */
     REPLACED_AT_PATH,
+    /**
+     * Its own row, path and signature look the same, but this Android keeps no row
+     * generation and the photo's bytes could never be sampled, so nothing proves it.
+     */
+    NEVER_SAMPLED,
     /** More same-size files than the fingerprint budget allows. */
     TOO_MANY_CANDIDATES,
     /** The row id is present but now names a different kind of media or a file that disagrees. */
@@ -239,8 +244,10 @@ object MediaRefResolver {
         }
 
         atPath[pathKey(ref)]?.takeIf { it.isVideo == ref.isVideo }?.let {
-            return MediaRefResolution(ref, MediaRefState.AMBIGUOUS,
-                reason = MediaRefReason.REPLACED_AT_PATH, candidates = listOf(it))
+            val unsampled = stored == null && it === row && LocalRowBinding.of(it) == null &&
+                ref.row.providerVersion == it.providerVersion && ref.signature.agreesWith(MediaSignature.of(it))
+            return MediaRefResolution(ref, MediaRefState.AMBIGUOUS, candidates = listOf(it),
+                reason = if (unsampled) MediaRefReason.NEVER_SAMPLED else MediaRefReason.REPLACED_AT_PATH)
         }
         // Lookalikes that could not be read stay a choice even when another was ruled out by its bytes.
         if (agreeing.isNotEmpty())

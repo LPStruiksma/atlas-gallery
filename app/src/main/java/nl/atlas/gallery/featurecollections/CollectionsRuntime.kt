@@ -96,6 +96,8 @@ interface CollectionsEnvironment {
  *   exactly has its bytes checked before anything is published. A mismatch
  *   turns the reference into a choice, never a silent keep. An unchanged row
  *   is not read again.
+ * - A photo that is newly added without other lasting proof is sampled as part
+ *   of the add, while the person has just pointed at it (see [sampleWhenAdded]).
  * - Afterwards, in small batches: take the bounded fingerprint of references
  *   that have none.
  * No whole-library hashing: only album members are ever read.
@@ -120,6 +122,8 @@ class CollectionsRuntime(
     @Volatile private var background: Job? = null
     @Volatile private var following: Job? = null
     @Volatile private var closed = false
+    /** Bound photos without a camera date the running [edit] may still sample; used under [refreshing]. */
+    private var weakSamplesLeft = 0
     /** One refresh at a time: a resolution from an older catalogue is never applied after a newer one. */
     private val refreshing = Mutex()
 
@@ -173,11 +177,13 @@ class CollectionsRuntime(
      * ORG-2 (#1568): one album change. Opens the ledger (creating it on the
      * first album), runs [change], then republishes against the latest
      * catalogue so every screen sees the change. Writes rows only: no file is
-     * read, copied, moved or deleted. Null when the runtime is closed.
+     * copied, moved or deleted, and only newly added photos that need it are
+     * read ([sampleWhenAdded]). Null when the runtime is closed.
      */
     suspend fun <T> edit(change: (CollectionLedger) -> T): T? = withContext(dispatcher) {
         refreshing.withLock {
             val ledger = ledgerForWrite() ?: return@withLock null
+            weakSamplesLeft = batchSize
             val result = change(ledger)
             latest?.let { refreshLocked(it) }
             result
@@ -227,16 +233,38 @@ class CollectionsRuntime(
         }
     }
 
+    /**
+     * Without a row binding (Android 10 has no row generation) the bytes are the
+     * only proof of a photo without a camera date, and the first resolve comes
+     * before any background pass: such a photo is always sampled. With a binding,
+     * a photo without a camera date would be lost to a heart or rename made
+     * before its background sample, so the first [batchSize] of an edit are
+     * sampled too; the rest wait for the background.
+     */
+    private fun sampleWhenAdded(record: MediaRecord): MediaFingerprint? {
+        if (LocalRowBinding.of(record) != null) {
+            if (MediaSignature.of(record).isDiscriminating || weakSamplesLeft <= 0) return null
+            weakSamplesLeft--
+        }
+        val taken = environment.fingerprint(record, environment.currentView()) {}
+        if (taken == null) countFailure()
+        else diagnostics = diagnostics.copy(fingerprintsTaken = diagnostics.fingerprintsTaken + 1)
+        return taken
+    }
+
+    private fun openLedger(): CollectionLedger =
+        environment.openLedger().also { it.sampleNewRef = ::sampleWhenAdded; ledger = it }
+
     private fun ledgerForWrite(): CollectionLedger? = synchronized(lock) {
         if (closed) return null
-        ledger ?: environment.openLedger().also { ledger = it }
+        ledger ?: openLedger()
     }
 
     private suspend fun Job.cancelAndJoinQuietly() { cancel(); join() }
 
     private fun ledgerOrNull(): CollectionLedger? = synchronized(lock) {
         if (closed) return null
-        ledger ?: if (environment.ledgerExists()) environment.openLedger().also { ledger = it } else null
+        ledger ?: if (environment.ledgerExists()) openLedger() else null
     }
 
     /**

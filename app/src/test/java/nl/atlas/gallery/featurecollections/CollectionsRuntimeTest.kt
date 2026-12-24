@@ -244,6 +244,89 @@ class CollectionsRuntimeTest {
         }
     }
 
+    private fun screenshot(id: Long) = photo(id, source = nl.atlas.gallery.MediaDateSource.MODIFIED)
+
+    private fun albumOf(records: List<MediaRecord>): Long = runBlocking {
+        runtime.edit { ledger -> ledger.createList("Trip", 1).id.also { ledger.add(it, records, 2) } }
+            .also { runtime.awaitBackground() }
+    }!!
+
+    private fun shownIn(album: Long) = runtime.snapshot.value!!.views.getValue(album).records.map { it.id }
+
+    /** Android 10 has no row generation, so records carry 0 and the bytes are the only proof. */
+    @Test
+    fun onAndroid10AScreenshotAddedToAnAlbumStaysInIt() {
+        val records = (1L..20L).map { screenshot(it).copy(generationModified = 0) }
+        records.forEach { environment.bytes[it.id] = it.id }
+        environment.mayRead = false
+        refresh(catalogue(records))
+        val album = albumOf(records)
+        assertEquals(records.map { it.id }, shownIn(album))
+        refresh(catalogue(records))
+        assertEquals(records.map { it.id }, shownIn(album))
+        assertEquals(20, runtime.diagnostics().fingerprintsTaken)
+
+        // Another file in the same row is still not the photo.
+        environment.bytes[1L] = 99L
+        refresh(catalogue(records))
+        assertEquals(records.drop(1).map { it.id }, shownIn(album))
+    }
+
+    @Test
+    fun onAndroid10APhotoTakenOutOfALivingAlbumStaysOut() {
+        val record = screenshot(1).copy(generationModified = 0)
+        environment.bytes[1L] = 1L
+        refresh(catalogue(listOf(record)))
+        val album = runBlocking {
+            runtime.edit { ledger -> ledger.createLiving("Screens", LivingRule(), 1).id
+                .also { ledger.exclude(it, listOf(record), 2) } }
+        }!!
+        refresh(catalogue(listOf(record)))
+        assertEquals(listOf(1L),
+            runtime.snapshot.value!!.living.getValue(album).excluded.records.map { it.id })
+    }
+
+    @Test
+    fun aPhotoThatCannotBeSampledSaysSoInsteadOfReplaced() {
+        val record = screenshot(1).copy(generationModified = 0)
+        refresh(catalogue(listOf(record)))
+        val album = albumOf(listOf(record))
+        repeat(2) {
+            assertTrue(shownIn(album).isEmpty())
+            assertEquals(MediaRefReason.NEVER_SAMPLED, environment.ledger.refs().single().reason)
+            assertEquals(0, runtime.diagnostics().replacedFound)
+            refresh(catalogue(listOf(record)))
+        }
+        assertEquals(1, runtime.diagnostics().fingerprintFailures)
+    }
+
+    /** Android 11 and later: a heart moves the generation before the background took its sample. */
+    @Test
+    fun aHeartBeforeTheFirstBackgroundSampleKeepsAScreenshotInItsAlbum() {
+        val record = screenshot(1)
+        environment.bytes[1L] = 1L
+        environment.mayRead = false
+        refresh(catalogue(listOf(record)))
+        val album = albumOf(listOf(record))
+        val hearted = catalogue(listOf(record.copy(generationModified = 900)))
+        refresh(hearted)
+        assertEquals(listOf(1L), shownIn(album))
+    }
+
+    @Test
+    fun aLargeAddOfBoundPhotosReadsOneBatchAndLeavesTheRestToTheBackground() {
+        val records = (1L..10L).map { screenshot(it) } + photo(11)
+        records.forEach { environment.bytes[it.id] = it.id }
+        environment.mayRead = false
+        refresh(catalogue(records))
+        val album = albumOf(records)
+        assertEquals("batchSize of this test's runtime", (1L..4L).toList(), environment.reads)
+        assertEquals(records.map { it.id }, shownIn(album))
+        environment.mayRead = true
+        refresh(catalogue(records))
+        assertEquals((1L..11L).toList(), environment.reads.sorted())
+    }
+
     @Test
     fun afterCloseNothingIsOpenedAgain() {
         val ledger = environment.ledger

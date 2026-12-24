@@ -47,13 +47,19 @@ data class MediaRef(
             path = MediaPathHint(record.relativePath, record.name),
             signature = MediaSignature.of(record),
             fingerprint = fingerprint,
-            binding = if (record.providerVersion.isNullOrBlank() || record.generationModified <= 0) null
-                else LocalRowBinding(record.generationModified, record.modifiedAtSeconds)
+            binding = LocalRowBinding.of(record)
         )
     }
 }
 
-data class LocalRowBinding(val generationModified: Long, val modifiedAtSeconds: Long)
+data class LocalRowBinding(val generationModified: Long, val modifiedAtSeconds: Long) {
+    companion object {
+        /** Null when the provider gives no version or no row generation (Android 10): then only bytes prove a row. */
+        fun of(record: MediaRecord): LocalRowBinding? =
+            if (record.providerVersion.isNullOrBlank() || record.generationModified <= 0) null
+            else LocalRowBinding(record.generationModified, record.modifiedAtSeconds)
+    }
+}
 
 /** A locator only. A provider can recycle the id without changing its version. */
 data class MediaRowLocator(val volumeName: String, val mediaId: Long, val providerVersion: String?)
