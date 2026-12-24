@@ -42,7 +42,9 @@ class FaceAuthorizedMediaDirectory<T> private constructor(
      * #538: admitted rows that repeated an earlier row's canonical key and
      * revision (one MediaStore item listed twice), resolved through the first.
      */
-    val repeatedRows: Int = 0
+    val repeatedRows: Int = 0,
+    /** What [build] admitted and left out; null for an index made from another one. */
+    private val admission: FaceCatalogAdmission? = null
 ) {
     companion object {
         /** 20 bits: room for every admitted photo and video (600k). */
@@ -144,7 +146,7 @@ class FaceAuthorizedMediaDirectory<T> private constructor(
             return FaceAuthorizedMediaDirectory(
                 permissionEpoch, frozen ?: sourceRows, projection, sorted,
                 sourceOffsets?.copyOf(admittedCount), activeEpoch,
-                providerSnapshotCurrent, repeated
+                providerSnapshotCurrent, repeated, admission
             )
         }
 
@@ -238,6 +240,14 @@ class FaceAuthorizedMediaDirectory<T> private constructor(
         return FaceAuthorizedMediaDirectory(permissionEpoch, sources, projection, packedIndex,
             sourceOffsets, activeEpoch, providerSnapshotCurrent, repeatedRows)
     }
+
+    /**
+     * The counts [FaceCatalogPublisher.publish] reports for the same rows, for
+     * a catalogue that is served again without being published (#1211). Null for
+     * an index [update] or [forEpoch] made.
+     */
+    internal fun publication(detectorVersion: String): FaceCatalogPublication? =
+        admission?.publication(permissionEpoch, detectorVersion)
 
     /** Resolvable photos and videos (admitted rows only, each source once). */
     val mediaCount: Int get() = packedIndex.size
@@ -465,4 +475,9 @@ class FaceCatalogAdmission(
         videoRows++
         return key
     }
+
+    internal fun publication(permissionEpoch: String, detectorVersion: String) =
+        FaceCatalogPublication(permissionEpoch, detectorVersion, photoRows, ignoredVideoRows,
+            videoRows, deferredVideoRows, deferredPhotoRows, ignoredPhotoRows, weakPhotoRows,
+            observedPhotoRows, missingPhotoFields)
 }

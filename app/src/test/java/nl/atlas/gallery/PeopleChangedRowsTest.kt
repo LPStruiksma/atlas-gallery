@@ -384,6 +384,45 @@ class PeopleChangedRowsTest {
         }
     }
 
+    @Test fun peopleAreOnlyWorkedOutAgainWhenAFaceOrAChoiceIsLost() {
+        val context = RuntimeEnvironment.getApplication()
+        val rows = view(photo(1), photo(2), photo(3), photo(4))
+        FaceIndexStore(context).use { faces ->
+            fun key(id: Long) = requireNotNull(rows.single { it.id == id }.durableFaceKeyOrNull())
+            fun groups() = dump(faces.readableDatabase).getValue("cluster_generation")
+            publisher(faces).publish("one", detector, rows.asSequence())
+            while (true) {
+                val lease = faces.claim("one", 1_000L) ?: break
+                // A face in photos 1 and 2, none in 3 and 4.
+                val found = lease.media.key in setOf(key(1).canonicalMediaKey, key(2).canonicalMediaKey)
+                assertTrue(faces.completeEmbeddings(lease, if (found) listOf(box) else emptyList(),
+                    if (found) listOf(unit(Random(1))) else emptyList(), SFaceModel.EMBEDDER_VERSION))
+            }
+            assertTrue(faces.materializeClusters("one"))
+            // A photo without a face that a person was given as cover, by hand or by an older detector.
+            faces.writableDatabase.execSQL("""INSERT INTO people_model_carry(media_key,revision,
+                detector_version,ordinal,l,t,r,b,frame_ms,person_key)
+                VALUES(?,?,?,0,0.1,0.2,0.5,0.8,NULL,'person-1')""",
+                arrayOf(key(4).canonicalMediaKey, key(4).sourceRevision, detector))
+            val before = groups()
+            var step = 0
+            fun without(id: Long): List<String> {
+                val delta = requireNotNull(FaceInventoryDelta.between(rows, newestFirst(MediaRecordFaceView(
+                    listOf(photo(1), photo(2), photo(3), photo(4)).filter { it.id != id }))))
+                val next = "without-$id-${step++}"
+                val full = tried(faces) { publisher(faces).publish(next, detector, delta.after.asSequence()); groups() }
+                val partial = tried(faces) {
+                    assertEquals(CatalogueDeltaResult.Committed,
+                        publisher(faces).publishChanges("one", next, detector, delta, 3)); groups() }
+                assertSame(step, full.second, partial.second)
+                return partial.first
+            }
+            assertEquals("no face lost: the groups stand", before, without(3))
+            assertFalse("a face lost", before == without(1))
+            assertFalse("a choice lost", before == without(4))
+        }
+    }
+
     @Test fun aStoreThatHoldsAnotherCatalogueRefusesAndKeepsEverything() {
         val context = RuntimeEnvironment.getApplication()
         val before = view(photo(1), photo(2), photo(3))

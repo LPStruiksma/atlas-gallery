@@ -115,11 +115,7 @@ class FaceCatalogPublisher(
             // results visible if a post-commit verification fails.
             checkScope(permissionEpoch)
             published = true
-            return FaceCatalogPublication(permissionEpoch, detectorVersion,
-                admission.photoRows, admission.ignoredVideoRows, admission.videoRows,
-                admission.deferredVideoRows, admission.deferredPhotoRows,
-                admission.ignoredPhotoRows, admission.weakPhotoRows,
-                admission.observedPhotoRows, admission.missingPhotoFields)
+            return admission.publication(permissionEpoch, detectorVersion)
         } finally {
             // Never let an old cancelled publisher A revoke a newer valid B.
             // X checks the *active or staging* epoch atomically inside SQLite.
