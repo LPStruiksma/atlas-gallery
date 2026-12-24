@@ -51,7 +51,7 @@ class GridThumbnailPrefetchWorkTest {
         assertTrue(MicroThumbnails.active)
         val items = (1L..2_000L).map(::photo)
         val state = LazyGridState()
-        val asked = HashMap<Int, Int>()
+        val asked = java.util.concurrent.ConcurrentHashMap<Int, Int>() // asked on a worker thread (#2323)
         compose.setContent {
             CompositionLocalProvider(LocalGalleryPublicationEpoch provides 3L) {
                 LazyVerticalGrid(GridCells.Fixed(COLUMNS), state = state, modifier = Modifier.fillMaxSize()) {

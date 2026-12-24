@@ -17,8 +17,10 @@ import java.util.concurrent.atomic.AtomicLong
  * - Writes go to a temp file and are renamed, so a reader never sees half a
  *   thumbnail.
  * - A size budget: [bytesUsed] tracks the folder size once [scan] has run.
- *   What to delete at the budget is the warmer's call, by capture age
- *   ([fillMicroStore]); [retainOnly] clears copies of photos that are gone.
+ *   What to delete at the budget is the warmer's call: first the copies of
+ *   photos that are gone ([retainOnly]), then by capture age ([fillMicroStore]).
+ * - A thumbnail made for the screen is kept a little past the budget
+ *   ([keepsBrowsed], #2323), so the same scroll never has to make it twice.
  *
  * The folder is app-private (no other app can read it). Keys are not
  * permission: callers only ask for photos in the current authorized
@@ -98,6 +100,28 @@ internal class MicroThumbnailStore(
         return bytes >= 0L && bytes >= budgetBytes
     }
 
+    /**
+     * Whether a thumbnail made while the user looks at the photo may still be stored:
+     * up to a sixteenth past the budget (#2323). A full store used to drop it, so every
+     * fling through the same photos made them all again. The warmer brings the folder
+     * back to the budget once that reserve is used ([fillMicroStore]).
+     */
+    fun keepsBrowsed(): Boolean {
+        val bytes = used.get()
+        return bytes < 0L || bytes < budgetBytes + budgetBytes / 16
+    }
+
+    @Volatile private var lastSweepNs = 0L
+
+    /**
+     * Copies of photos that are gone are looked for at most once a day per process:
+     * it lists the whole folder, and a full store meets this with every new photo.
+     */
+    fun sweepDue(nowNs: Long = System.nanoTime()): Boolean =
+        lastSweepNs == 0L || nowNs - lastSweepNs > SWEEP_EVERY_NS
+
+    fun sweptNow(nowNs: Long = System.nanoTime()) { lastSweepNs = if (nowNs == 0L) 1L else nowNs }
+
     /** Walks the folder once to learn its size (background thread). */
     fun scan(): Long {
         var total = 0L
@@ -113,14 +137,23 @@ internal class MicroThumbnailStore(
      * copies of deleted photos or of old revisions. Returns the number deleted.
      */
     fun retainOnly(diskKeys: Iterable<String>): Int {
-        val keep = diskKeys.mapTo(HashSet()) { fileFor(it).path }
+        // Eight bytes of each name, not its path: 270,000 paths took some 45 MB of heap.
+        var keep = LongArray(1_024)
+        var count = 0
+        for (key in diskKeys) {
+            if (count == keep.size) keep = keep.copyOf(count * 2)
+            keep[count++] = namePrefix(sha1(key))
+        }
+        keep.sort(0, count)
         var total = 0L
         var deleted = 0
         root.listFiles()?.forEach { folder ->
             folder.listFiles()?.forEach {
                 if (!it.isFile) return@forEach
                 val length = it.length()
-                if (it.path !in keep && it.delete()) deleted++ else total += length
+                val name = storedNamePrefix(folder.name, it.name)
+                val kept = name != null && java.util.Arrays.binarySearch(keep, 0, count, name) >= 0
+                if (!kept && it.delete()) deleted++ else total += length
             }
         }
         used.set(total)
@@ -133,8 +166,26 @@ internal class MicroThumbnailStore(
     }
 
     private companion object {
+        const val SWEEP_EVERY_NS = 24L * 3_600L * 1_000_000_000L
+
+        fun sha1(text: String): ByteArray =
+            MessageDigest.getInstance("SHA-1").digest(text.toByteArray(Charsets.UTF_8))
+
+        /** The first eight bytes of a file's hash. */
+        fun namePrefix(digest: ByteArray): Long {
+            var out = 0L
+            for (i in 0 until 8) out = (out shl 8) or (digest[i].toLong() and 0xFF)
+            return out
+        }
+
+        /** [namePrefix] read back from `ab/cdef….jpg`; null for any other file. */
+        fun storedNamePrefix(folder: String, file: String): Long? {
+            if (folder.length != 2 || file.length != 42 || !file.endsWith(".jpg")) return null
+            return (folder + file.substring(0, 14)).toULongOrNull(16)?.toLong()
+        }
+
         fun sha1Hex(text: String): String {
-            val digest = MessageDigest.getInstance("SHA-1").digest(text.toByteArray(Charsets.UTF_8))
+            val digest = sha1(text)
             val out = CharArray(digest.size * 2)
             val hex = "0123456789abcdef"
             digest.forEachIndexed { i, b ->

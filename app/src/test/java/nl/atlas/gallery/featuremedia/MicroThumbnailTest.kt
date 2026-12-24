@@ -149,6 +149,70 @@ class MicroThumbnailTest {
         others.forEach { assertTrue(store.contains(microThumbnailDiskKey(it)!!)) }
     }
 
+    /** #2323: good copies used to go first, so stale files stayed while flings made thumbnails again. */
+    @Test fun staleFilesLeaveAFullStoreBeforeAnyGoodCopy() {
+        val store = MicroThumbnailStore(tmp.newFolder("micro"), budgetBytes = 100)
+        val items = library(9)
+        repeat(4) { store.write("stale-$it", ByteArray(10)) }
+        fill(store, items.take(6), ArrayList())
+        assertTrue(store.full())
+        val made = ArrayList<Long>()
+        fill(store, items, made)
+        assertEquals((1_008L downTo 1_006L).toList(), made)
+        repeat(4) { assertFalse(store.contains("stale-$it")) }
+        items.forEach { assertTrue(store.contains(microThumbnailDiskKey(it)!!)) }
+        // Not again the same day: the next new photo takes the place of the oldest.
+        store.write("stale-later", ByteArray(10))
+        fill(store, library(10), made)
+        assertTrue(store.contains("stale-later"))
+        assertFalse(store.contains(microThumbnailDiskKey(items.first())!!))
+    }
+
+    @Test fun filesOfTheOtherKindStayWhileAtlasMaySeeOnlyPhotos() {
+        val store = MicroThumbnailStore(tmp.newFolder("micro"), budgetBytes = 100)
+        repeat(5) { store.write("video-$it", ByteArray(10)) }
+        kotlinx.coroutines.runBlocking {
+            fillMicroStore(store, library(9), active = { true }, yieldWhile = { false }, complete = false) { _, key ->
+                store.write(key, ByteArray(10))
+            }
+        }
+        repeat(5) { assertTrue(store.contains("video-$it")) }
+        assertEquals(100L, store.bytesUsed)
+    }
+
+    /** #2323: a full store dropped what a fling had just made, so the next fling made it again. */
+    @Test fun whatAScrollMakesIsKeptPastTheBudgetUntilTheNextFill() {
+        val store = MicroThumbnailStore(tmp.newFolder("micro"), budgetBytes = 1_600)
+        val items = library(200)
+        fill(store, items, ArrayList())
+        assertTrue(store.full())
+        var kept = 0
+        while (store.keepsBrowsed()) store.write(microThumbnailDiskKey(items[kept++])!!, ByteArray(10))
+        assertEquals("a sixteenth of the budget", 10, kept)
+        // The next fill has nothing to make, and brings the folder back to the budget by age.
+        val made = ArrayList<Long>()
+        fill(store, items, made)
+        assertTrue(made.isEmpty())
+        assertTrue(store.bytesUsed < 1_600L)
+        assertTrue(store.keepsBrowsed())
+        items.takeLast(159).forEach { assertTrue(store.contains(microThumbnailDiskKey(it)!!)) }
+        items.take(41).forEach { assertFalse(store.contains(microThumbnailDiskKey(it)!!)) }
+    }
+
+    @Test fun twoRequestsForOnePhotoMakeItOnce() = kotlinx.coroutines.runBlocking {
+        val turns = OneAtATime()
+        val memory = java.util.concurrent.ConcurrentHashMap<String, Int>()
+        val made = java.util.concurrent.atomic.AtomicInteger()
+        suspend fun load(key: String) = turns.run(key) {
+            memory[key] ?: run { kotlinx.coroutines.delay(20); memory.getOrPut(key) { made.incrementAndGet() } }
+        }
+        val results = (1..8).map { async(kotlinx.coroutines.Dispatchers.Default) { load("a") } }.map { it.await() }
+        assertEquals(List(8) { 1 }, results)
+        assertEquals(1, made.get())
+        assertEquals(2, load("b"))
+        assertEquals("no key stays behind", 0, turns.waitingFor)
+    }
+
     @Test fun diskKeySurvivesRestartsButNotEditsMemoryKeyIsPerPublication() {
         val p = photo()
         val disk = microThumbnailDiskKey(p)!!

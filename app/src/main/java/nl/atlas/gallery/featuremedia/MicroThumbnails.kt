@@ -9,6 +9,7 @@ import android.graphics.Matrix
 import android.media.ExifInterface
 import android.os.CancellationSignal
 import android.os.OperationCanceledException
+import android.os.Process
 import android.os.StatFs
 import android.util.Size as AndroidSize
 import kotlinx.coroutines.CancellationException
@@ -16,8 +17,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.clearViewerMetadataCache
@@ -26,6 +28,7 @@ import nl.atlas.gallery.featureperf.GridFramePath
 import nl.atlas.gallery.presentationCacheKeyOrNull
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
 import kotlin.math.max
@@ -150,32 +153,56 @@ internal object MicroThumbnails {
             }
             if (!generate) return null
             val currentResolver = resolver ?: return null
-            val generatedAt = System.nanoTime()
-            val made = withContext(generateDispatcher) {
-                coroutineContext.ensureActive()
-                // Coroutine cancel (tile scrolled away) → CancellationSignal
-                // for the provider's video thumbnail call (Samsung T7).
-                val signal = CancellationSignal()
-                val handle = coroutineContext[Job]?.invokeOnCompletion { if (it != null) signal.cancel() }
-                try {
-                    GridFramePath.measure(GridFramePath.MICRO_MAKE) {
-                        makeAndStore(currentResolver, currentStore, MicroThumbnailData(media, diskKey), signal)
+            return withContext(generateDispatcher) {
+                makers.run(memoryKey) {
+                    // The tile and the prefetcher often want the same photo at once (#2323).
+                    memory.get(memoryKey)?.let { return@run it }
+                    coroutineContext.ensureActive()
+                    val generatedAt = System.nanoTime()
+                    // Coroutine cancel (tile scrolled away) → CancellationSignal for the
+                    // provider's video thumbnail call (Samsung T7). A job's completion
+                    // handler runs only after this block has ended, so it stopped nothing.
+                    val signal = CancellationSignal()
+                    val watch = watchMicroWarmCancellation { signal.cancel() }
+                    val made = try {
+                        belowFrameThreads {
+                            GridFramePath.measure(GridFramePath.MICRO_MAKE) {
+                                makeAndStore(currentResolver, currentStore, MicroThumbnailData(media, diskKey), signal)
+                            }
+                        }
+                    } finally {
+                        watch.cancel()
                     }
-                } finally {
-                    handle?.dispose()
+                    if (made == null) stats.failures.incrementAndGet()
+                    else {
+                        stats.generated.incrementAndGet()
+                        stats.generateNanos.addAndGet(System.nanoTime() - generatedAt)
+                        memory.put(memoryKey, made)
+                    }
+                    made
                 }
             }
-            if (made == null) {
-                stats.failures.incrementAndGet()
-                return null
-            }
-            stats.generated.incrementAndGet()
-            stats.generateNanos.addAndGet(System.nanoTime() - generatedAt)
-            memory.put(memoryKey, made)
-            return made
         } catch (e: CancellationException) {
             stats.cancels.incrementAndGet()
             throw e
+        }
+    }
+
+    private val makers = OneAtATime()
+
+    /**
+     * Making a thumbnail decodes a whole photo on a shared worker thread. During a fling that
+     * runs beside the threads that draw the frames, so it runs below them (#2323), but not in
+     * Android's background group, which would make the grey tile wait several times longer.
+     */
+    private inline fun <T> belowFrameThreads(block: () -> T): T {
+        val thread = Process.myTid()
+        val before = Process.getThreadPriority(thread)
+        Process.setThreadPriority(maxOf(before, MAKE_THREAD_PRIORITY))
+        try {
+            return block()
+        } finally {
+            Process.setThreadPriority(before)
         }
     }
 
@@ -186,8 +213,24 @@ internal object MicroThumbnails {
         return bitmap
     }
 
+    private const val MAKE_THREAD_PRIORITY =
+        Process.THREAD_PRIORITY_DEFAULT + 5 * Process.THREAD_PRIORITY_LESS_FAVORABLE
+
     /** ~1,000 micro thumbnails of ~44 KB (RGB_565): a few screens of a fast fling. */
     private const val MICRO_MEMORY_BYTES = 48 * 1024 * 1024
+}
+
+/** Work on the same key takes turns; whoever waited looks for the first one's result before repeating it. */
+internal class OneAtATime {
+    private val busy = ConcurrentHashMap<String, Mutex>()
+    val waitingFor: Int get() = busy.size
+
+    suspend fun <T> run(key: String, work: suspend () -> T): T {
+        val turn = busy.computeIfAbsent(key) { Mutex() }
+        return turn.withLock {
+            try { work() } finally { busy.remove(key, turn) }
+        }
+    }
 }
 
 /** Byte-bounded LRU of decoded micro thumbnails. */
@@ -223,7 +266,7 @@ private fun decodeMicro(bytes: ByteArray): Bitmap? = BitmapFactory.decodeByteArr
     BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 })
 
 /**
- * Makes one micro thumbnail and stores it while the budget allows. Shared by
+ * Makes one micro thumbnail and stores it while the store takes it. Shared by
  * the tile fetcher and the background warmer. Returns null if the photo
  * cannot be read (revoked, deleted, unsupported).
  */
@@ -238,11 +281,11 @@ internal fun makeAndStore(
     } catch (e: Exception) {
         null
     } ?: return null
-    if (store.budgetReady && !store.full()) {
+    if (store.budgetReady && store.keepsBrowsed()) {
         val bytes = ByteArrayOutputStream(4096).use { out ->
             if (bitmap.compress(Bitmap.CompressFormat.JPEG, MICRO_JPEG_QUALITY, out)) out.toByteArray() else null
         }
-        if (bytes != null) store.write(data.diskKey, bytes)
+        if (bytes != null && store.write(data.diskKey, bytes)) ThumbnailPipeline.stats.kept.incrementAndGet()
     }
     return bitmap
 }

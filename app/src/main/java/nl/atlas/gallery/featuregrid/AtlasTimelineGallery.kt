@@ -102,6 +102,7 @@ import nl.atlas.gallery.featuremedia.GridThumbnailPrefetch
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuremedia.AnimatedImageBadge
 import nl.atlas.gallery.featuremedia.isAnimatedMedia
+import nl.atlas.gallery.featuremedia.mayBeAnimated
 import nl.atlas.gallery.SharedPhotoOrigins
 import nl.atlas.gallery.measureViewerReturn
 import androidx.compose.ui.geometry.Rect
@@ -1268,11 +1269,14 @@ fun AtlasTimelineGallery(
                                     MediaPreview(media, Modifier.fillMaxSize(), ContentScale.Crop, previewPixels,
                                         gridTile = true, sharp = !scrubbing, mediaUri = mediaUri)
                                     if (media.isVideo) VideoTileMark(Modifier.align(Alignment.BottomEnd))
-                                    val animated by androidx.compose.runtime.produceState(false, mediaUri) {
-                                        value = isAnimatedMedia(warmContext, media)
+                                    // The name says most photos cannot move: no state and no coroutine for those (#2323).
+                                    if (mayBeAnimated(media)) {
+                                        val animated by androidx.compose.runtime.produceState(false, mediaUri) {
+                                            value = isAnimatedMedia(warmContext, media)
+                                        }
+                                        if (animated) AnimatedImageBadge(Modifier.align(Alignment.BottomEnd),
+                                            availableWidthDp = with(localDensity) { bounds.cellSidePx(columnsFor(ready.density)).toDp().value.toInt() })
                                     }
-                                    if (animated) AnimatedImageBadge(Modifier.align(Alignment.BottomEnd),
-                                        availableWidthDp = with(localDensity) { bounds.cellSidePx(columnsFor(ready.density)).toDp().value.toInt() })
                                     // Samsung: every tile shows its circle while selecting.
                                     if (selecting) SelectionCheckCircle(isSelected,
                                         Modifier.align(Alignment.TopStart).padding(5.dp))

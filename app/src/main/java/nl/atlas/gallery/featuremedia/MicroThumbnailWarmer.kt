@@ -111,11 +111,14 @@ internal object MicroThumbnailWarmer {
         items: List<MediaRecord>,
         yieldWhile: () -> Boolean = { ThumbnailPipeline.gridScrolling },
         limit: Int = Int.MAX_VALUE,
+        makeLimit: Int = Int.MAX_VALUE,
+        complete: Boolean = true,
         gate: () -> Boolean = { true }
     ): Report = withContext(dispatcher) {
         val store = MicroThumbnails.store
         if (store == null || !MicroThumbnails.active) return@withContext Report(0, 0, 0, 0)
-        fillMicroStore(store, items, { MicroThumbnails.active }, yieldWhile, limit = limit, gate = gate) { media, key ->
+        fillMicroStore(store, items, { MicroThumbnails.active }, yieldWhile, limit = limit,
+            makeLimit = makeLimit, complete = complete, gate = gate) { media, key ->
             val made = makeAndStore(resolver, store, MicroThumbnailData(media, key))
             made?.recycle()
             made != null
@@ -127,13 +130,18 @@ internal object MicroThumbnailWarmer {
  * The warmer's loop without Android: stores a micro thumbnail for every item,
  * newest-taken first, with [make] writing one (true when it did).
  *
- * At the budget, a missing item evicts the stored copies of the
- * oldest-taken items, from the end of the list towards it, until the store
- * has room; an item never evicts a newer one. Eviction follows capture age,
- * not file times: the files are written newest-first, so the newest photos
- * carry the oldest write times. Only if every older copy is gone and the
- * store is still full does it delete, once, the files that belong to no
- * current item (deleted photos, old revisions; [MicroThumbnailStore.retainOnly]).
+ * At the budget, a missing item first clears the files that belong to no
+ * current item (deleted photos, old revisions; [MicroThumbnailStore.retainOnly]),
+ * at most once a day, then evicts the stored copies of the oldest-taken items,
+ * from the end of the list towards it, until the store has room; an item never
+ * evicts a newer one. Until #2323 the order was the other way round, so stale
+ * files stayed while good copies went. Eviction follows capture age, not file
+ * times: the files are written newest-first, so the newest photos carry the
+ * oldest write times.
+ *
+ * [limit] counts the items looked at, [makeLimit] the thumbnails made or tried.
+ * [items] is not the [complete] library while Atlas may see only photos or only
+ * videos: files of the other kind are then not stale, and nothing is cleared.
  */
 internal suspend fun fillMicroStore(
     store: MicroThumbnailStore,
@@ -141,6 +149,8 @@ internal suspend fun fillMicroStore(
     active: () -> Boolean,
     yieldWhile: () -> Boolean,
     limit: Int = Int.MAX_VALUE,
+    makeLimit: Int = Int.MAX_VALUE,
+    complete: Boolean = true,
     gate: () -> Boolean = { true },
     make: (MediaRecord, String) -> Boolean
 ): MicroThumbnailWarmer.Report {
@@ -153,10 +163,25 @@ internal suspend fun fillMicroStore(
     var generated = 0
     var failed = 0
     var tail = ordered.size // items at index >= tail had their copies evicted
-    var swept = false
+    var swept = !complete
+    fun sweep() {
+        swept = true
+        store.sweptNow()
+        store.retainOnly(ordered.asSequence().mapNotNull(::microThumbnailDiskKey).asIterable())
+        tail = ordered.size // older items may fit again in the space freed
+    }
+    fun evictOldest(downTo: Int) {
+        while (store.full() && tail > downTo) microThumbnailDiskKey(ordered[--tail])?.let(store::remove)
+    }
+    // Browsing filled its reserve past the budget (#2323): bring the folder back to the budget.
+    // Stale files first, or the good copies would go for them.
+    if (!swept && !store.keepsBrowsed()) {
+        sweep()
+        evictOldest(downTo = 1)
+    }
     for ((index, media) in ordered.withIndex()) {
         coroutineContext.ensureActive()
-        if (!active() || !gate() || index >= tail || checked >= limit) break
+        if (!active() || !gate() || index >= tail || checked >= limit || generated + failed >= makeLimit) break
         while (yieldWhile()) {
             coroutineContext.ensureActive()
             if (!active() || !gate()) return MicroThumbnailWarmer.Report(checked, generated, failed,
@@ -168,14 +193,9 @@ internal suspend fun fillMicroStore(
         val key = microThumbnailDiskKey(media) ?: continue
         if (store.contains(key)) continue
         if (!active() || !gate()) break
-        while (store.full() && tail > index + 1) {
-            microThumbnailDiskKey(ordered[--tail])?.let(store::remove)
-        }
-        if (store.full() && !swept) {
-            swept = true
-            store.retainOnly(ordered.mapNotNull(::microThumbnailDiskKey))
-            tail = ordered.size // older items may fit again in the space freed
-        }
+        if (store.full() && !swept && store.sweepDue()) sweep()
+        evictOldest(downTo = index + 1)
+        if (store.full() && !swept) sweep()
         if (store.full()) break
         if (!active() || !gate()) break
         if (make(media, key)) generated++ else failed++
@@ -205,7 +225,7 @@ internal suspend fun <T> microWarmForCatalog(
     charging: Boolean,
     isMissing: (T) -> Boolean,
     authorized: () -> Boolean,
-    warm: suspend (Int) -> Unit,
+    warm: suspend (MicroWarmPlan) -> Unit,
     deferRemainder: () -> Unit,
     cancelDeferred: () -> Unit
 ) {
@@ -220,28 +240,40 @@ internal suspend fun <T> microWarmForCatalog(
         }
     coroutineContext.ensureActive()
     if (!authorized()) return
-    warm(plan.immediateLimit)
+    warm(plan)
     coroutineContext.ensureActive()
     if (!authorized()) return
     if (plan.deferRemainder) deferRemainder() else cancelDeferred()
 }
 
-/** A large first fill warms just the newest items on battery, then defers the rest. */
-internal data class MicroWarmPlan(val immediateLimit: Int, val deferRemainder: Boolean)
+/**
+ * What one publication warms at once: the newest [immediateLimit] catalogue entries, of which
+ * at most [makeLimit] are made. The rest waits for charging when [deferRemainder].
+ */
+internal data class MicroWarmPlan(
+    val immediateLimit: Int, val deferRemainder: Boolean, val makeLimit: Int = Int.MAX_VALUE
+)
 
 /**
- * The immediate limit is a count of catalogue entries visited, not a count
- * of cache misses. Small top-ups and charging must visit the whole catalogue.
+ * Small top-ups and charging visit the whole catalogue. With much missing on battery, the photos
+ * a fling from the top can reach are filled first (#2323). The limit used to be the newest 512
+ * entries looked at, so once those were stored no later start filled anything: in a library
+ * larger than the store "much is missing" never ends, and flings kept making thumbnails.
  */
 internal fun microWarmPlan(missing: Int, charging: Boolean): MicroWarmPlan =
     if (!charging && missing > MICRO_WARM_LARGE_MISSING) {
-        MicroWarmPlan(MICRO_WARM_BATTERY_LIMIT, true)
+        MicroWarmPlan(MICRO_WARM_BATTERY_REACH, true, MICRO_WARM_BATTERY_MAKES)
     } else {
         MicroWarmPlan(Int.MAX_VALUE, false)
     }
 
 internal const val MICRO_WARM_LARGE_MISSING = 3_000
-internal const val MICRO_WARM_BATTERY_LIMIT = 512
+
+/** Newest entries kept filled on battery: some dozens of full-speed flings from the top. */
+internal const val MICRO_WARM_BATTERY_REACH = 20_000
+
+/** Made per publication on battery: a few minutes on one background thread, then nothing is missing. */
+internal const val MICRO_WARM_BATTERY_MAKES = 2_000
 
 
 /** A bounded producer over one global, stable newest-first or oldest-first order. */
@@ -254,9 +286,9 @@ internal const val MICRO_WARM_PAGE_SIZE = 128
 
 /**
  * Streaming equivalent of [fillMicroStore]. The second reader starts at the
- * global oldest row, not at the end of a single page. A full cache sacrifices
- * only older captured entries; a complete-catalogue orphan sweep, when
- * supplied, is permitted ONCE after those entries are exhausted.
+ * global oldest row, not at the end of a single page. A full cache first clears
+ * files of no current photo (a complete-catalogue sweep, when supplied, ONCE),
+ * then sacrifices only older captured entries.
  *
  * Neither reader, the eviction queue, nor this loop holds the complete library
  * in heap. In particular, a page must NEVER be passed to retainOnly().
@@ -291,6 +323,19 @@ internal suspend fun fillMicroStorePaged(
     fun report() = MicroThumbnailWarmer.Report(checked, generated, failed,
         System.currentTimeMillis() - started)
 
+    /** Also restarts the *global* tail: fresh space may let older entries survive. */
+    fun sweep(): Boolean {
+        swept = true
+        if (sweepOrphans?.invoke() != true) return false
+        store.sweptNow()
+        tailReader?.close()
+        tailReader = null
+        tailPage = emptyList()
+        tailOffset = 0
+        tail = totalItems
+        return true
+    }
+
     fun nextOldest(): MediaRecord {
         if (tailReader == null) tailReader = oldest()
         if (tailOffset >= tailPage.size) {
@@ -324,6 +369,8 @@ internal suspend fun fillMicroStorePaged(
                 val key = microThumbnailDiskKey(media)
                 if (key != null && !store.contains(key)) {
                     if (!active() || !gate()) return report()
+                    if (store.full() && !swept && store.sweepDue()) sweep()
+                    if (!active() || !gate()) return report()
                     while (store.full() && tail > index + 1) {
                         coroutineContext.ensureActive()
                         if (!active() || !gate()) return report()
@@ -331,17 +378,8 @@ internal suspend fun fillMicroStorePaged(
                         tail--
                     }
                     if (store.full() && !swept) {
-                        swept = true
                         if (!active() || !gate()) return report()
-                        if (sweepOrphans?.invoke() == true) {
-                            // As in the list path, fresh space may let older
-                            // entries survive. Restart the *global* tail.
-                            tailReader?.close()
-                            tailReader = null
-                            tailPage = emptyList()
-                            tailOffset = 0
-                            tail = totalItems
-                        }
+                        sweep()
                     }
                     if (store.full()) return report()
                     if (!active() || !gate()) return report()
