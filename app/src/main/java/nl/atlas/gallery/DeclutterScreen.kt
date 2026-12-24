@@ -77,14 +77,16 @@ internal fun DeclutterScreen(
     /** TIDY-1C (#944): filing the current card into a folder; null hides File. */
     filing: DeclutterFilingHost? = null,
     /** TIPS-1 (#1650): a real swipe decision, never inferred. */
-    onSwipePerformed: (() -> Unit)? = null
+    onSwipePerformed: (() -> Unit)? = null,
+    /** TIDY-1D (#945): false below Android 11, which has no Trash request; Delete is then disabled. */
+    trashSupported: Boolean = true
 ) {
     if (scopeKey == null || keepStore == null) {
         DeclutterReviewScreen(folder, deck, onExit, onSearchWholeLibrary,
             onTrashRequest, verifying, validationError, 0, deck.size, null, null, null,
             completedBatch, onBatchConsumed, retention,
             DeclutterReviewRetention.Key(deck, scopeKey, false, 0),
-            compareSimilar, compareAdvisor, filing, onSwipePerformed)
+            compareSimilar, compareAdvisor, filing, onSwipePerformed, trashSupported)
         return
     }
     val sourceKey = CatalogSourceKey(deck)
@@ -178,7 +180,8 @@ internal fun DeclutterScreen(
         compareSimilar = compareSimilar,
         compareAdvisor = compareAdvisor,
         filing = filing,
-        onSwipePerformed = onSwipePerformed
+        onSwipePerformed = onSwipePerformed,
+        trashSupported = trashSupported
     )
 }
 
@@ -365,7 +368,8 @@ private fun DeclutterReviewScreen(
     compareSimilar: Boolean = false,
     compareAdvisor: CompareQualityAdvisor = UncalibratedQualityAdvisor,
     filing: DeclutterFilingHost? = null,
-    onSwipePerformed: (() -> Unit)? = null
+    onSwipePerformed: (() -> Unit)? = null,
+    trashSupported: Boolean = true
 ) {
     // ROT-1: the review kept across a rotation, for this very deck/choice only.
     val restored = remember(CatalogSourceKey(deck)) {
@@ -730,9 +734,14 @@ private fun DeclutterReviewScreen(
                     }
                 }
                 // The list yields available height to the counted Delete target.
+                if (!trashSupported) {
+                    Text("Moving to Trash needs Android 11 or newer. Keep and Skip still work.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 8.dp).testTag("atlas-declutter-trash-unsupported"))
+                }
                 Button(
                     onClick = { if (!verifying) onTrashRequest(batch) },
-                    enabled = !verifying && batch.isNotEmpty() &&
+                    enabled = trashSupported && !verifying && batch.isNotEmpty() &&
                         (pending.size <= maxTrashBatch || searchText.isBlank()),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                         .testTag("atlas-declutter-trash")

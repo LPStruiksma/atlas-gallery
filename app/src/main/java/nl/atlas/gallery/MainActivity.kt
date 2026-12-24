@@ -4834,6 +4834,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                     closeDeclutter()
                     tab = 3
                 },
+                trashSupported = Build.VERSION.SDK_INT >= 30,
                 onTrashRequest = { selected ->
                     val ownerDeck = itemsForReview ?: return@DeclutterRouteBody
                     declutterTrashError = null
@@ -4873,7 +4874,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 }
                                 if (!unchanged) {
                                     val reason = "Selected files changed or became inaccessible. " +
-                                        "Restart the folder review; nothing was trashed."
+                                        "Start this review again; nothing was trashed."
                                     declutterTrashError = reason
                                     Log.w("ATLAS_DECLUTTER", reason)
                                     Toast.makeText(context, reason, Toast.LENGTH_LONG).show()
