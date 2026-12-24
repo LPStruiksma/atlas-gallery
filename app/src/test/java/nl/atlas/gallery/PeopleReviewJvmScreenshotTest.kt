@@ -609,16 +609,8 @@ class PeopleReviewJvmScreenshotTest {
             insets(0)
             page.click("atlas-group-name")
             for (px in listOf(5, 200, keyboard)) { insets(px); page.settle(100) }
-            // The scroll moves on with every measure, and these windows get few of those: until it rests.
-            fun rest() {
-                val seen = mutableListOf<Float>()
-                while (seen.size < 60 && (seen.size < 4 || seen.takeLast(4).toSet().size > 1)) {
-                    page.settle()
-                    seen += page.node("atlas-group-name").positionInRoot.y
-                }
-            }
-            rest()
-            if (typed != null) { page.type("atlas-group-name", typed); rest() }
+            page.settle()
+            if (typed != null) page.type("atlas-group-name", typed)
             val list = page.node("atlas-unknown-face-review-screen")
             val field = page.node("atlas-group-name")
             val listTop = list.positionInRoot.y
