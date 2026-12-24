@@ -17,8 +17,10 @@ import nl.atlas.gallery.resolveMediaDate
 /**
  * TRASH-1 (#1188): Android's own MediaStore Trash, read under the access Atlas
  * already has. Atlas never moves, copies or deletes files itself: restore is
- * createTrashRequest(false) and permanent deletion is createDeleteRequest, both
- * Android consent dialogs. Nothing here empties Trash automatically.
+ * createTrashRequest(false) and permanent deletion is createDeleteRequest. Android
+ * asks about both in its own window, or answers yes at once when it lets Atlas
+ * manage media (#1648); the screen then asks first itself before it deletes for
+ * good. Nothing here empties Trash automatically.
  */
 data class TrashItem(
     val uri: String,
@@ -70,7 +72,7 @@ object TrashPlan {
     fun freeze(visible: List<String>): List<String> =
         visible.asSequence().filter(::isTrashItemUri).distinct().toList()
 
-    /** Bounded batches; every batch needs its own consent, nothing is dropped. */
+    /** Bounded batches; every batch is its own request to Android, nothing is dropped. */
     fun batches(frozen: List<String>, limit: Int = MAX_BATCH): List<List<String>> {
         require(limit in 1..MAX_BATCH)
         return frozen.chunked(limit)
@@ -113,7 +115,8 @@ object TrashPlan {
         /** The real reason the provider or Android gave, shown whole when items remain. */
         reason: String? = null
     ): String {
-        if (done == 0 && cancelled) return "Cancelled. Everything is still in Trash."
+        if (done == 0 && cancelled) return if (reason == null) "Cancelled. Everything is still in Trash."
+            else "Everything is still in Trash: $reason."
         val parts = mutableListOf<String>()
         parts += when {
             done == 0 -> "Nothing changed."
@@ -122,11 +125,14 @@ object TrashPlan {
         }
         if (skipped > 0) parts += "${items(skipped)} changed outside Atlas and " +
             (if (skipped == 1) "was" else "were") + " left alone."
-        if (cancelled) parts += "Cancelled."
+        if (cancelled && reason == null) parts += "Cancelled."
         if (remaining > 0) parts += "${items(remaining)} still in Trash" +
             (reason?.takeIf { it.isNotBlank() }?.let { ": $it." } ?: ".")
         return parts.joinToString(" ")
     }
+
+    /** #1648: Atlas's own question where Android doesn't ask one. */
+    fun foreverQuestion(count: Int) = "Delete ${items(count)} forever?"
 
     /** "Restore again, 2 items": retries only what this run left in Trash. */
     fun againLabel(op: TrashOp, count: Int) =
@@ -281,7 +287,10 @@ class TrashRepository(private val context: Context) {
         }
     }
 
-    /** Android consent for exactly [uris]; launching it changes nothing by itself. */
+    /**
+     * Android's request for exactly [uris]. Building it changes nothing. Launching it opens Android's
+     * question, or changes them at once when Android lets Atlas manage media (#1648).
+     */
     @RequiresApi(Build.VERSION_CODES.R)
     fun request(op: TrashOp, uris: List<String>) = uris.map(Uri::parse).let { list ->
         when (op) {

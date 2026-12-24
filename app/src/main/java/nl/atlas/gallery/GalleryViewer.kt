@@ -596,6 +596,7 @@ private fun GalleryViewerSnapshot(
         renamed(file, name)
     } })
 
+    val mediaManagement = currentMediaManagement()
     var pendingTrashUri by rememberSaveable { mutableStateOf<String?>(null) }
     val latestTrashed by rememberUpdatedState(onTrashed)
     val trashLauncher = rememberLauncherForActivityResult(
@@ -604,8 +605,13 @@ private fun GalleryViewerSnapshot(
         val uri = pendingTrashUri
         pendingTrashUri = null
         val gone = uri?.let { u -> items.firstOrNull { it.uri == u } }
-        if (result.resultCode == android.app.Activity.RESULT_OK && gone != null)
+        // Without Android's question nobody chose No: then say that the photo stayed.
+        if (result.resultCode == android.app.Activity.RESULT_OK && gone != null) {
+            mediaManagement.nextPhotoShown()
             latestTrashed?.invoke(gone)
+        } else mediaManagement.refusal(result.resultCode)?.let {
+            Toast.makeText(context, "Not moved to Trash. $it.", Toast.LENGTH_LONG).show()
+        }
     }
 
     // #509 scrub sync. While the user drags/flings the filmstrip the pager is
@@ -1489,9 +1495,11 @@ private fun GalleryViewerSnapshot(
                 Toast.makeText(context, "Couldn't change favourite", Toast.LENGTH_SHORT).show()
             }
         }
-        // Trash is always Android's own consent dialog (createTrashRequest);
+        // Trash is always a request to Android (createTrashRequest), which asks first unless it
+        // lets Atlas manage media (#1648); the message with Undo is then the way back.
         // ATLAS never deletes directly. Only RESULT_OK changes anything.
         fun moveToTrash() {
+            if (mediaManagement.meantForTheLastPhoto()) return
             try {
                 val request = MediaStore.createTrashRequest(
                     context.contentResolver, listOf(Uri.parse(current.uri)), true)
