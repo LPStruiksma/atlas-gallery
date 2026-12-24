@@ -4,6 +4,7 @@ import nl.atlas.gallery.featuredesign.AtlasBarIconsWhile
 import nl.atlas.gallery.featuredesign.AtlasConfirm
 import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.featuredesign.LocalAtlasDark
+import nl.atlas.gallery.featuredesign.restoreSoftInputMode
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -732,7 +733,7 @@ private fun AiEditResizeWindowForIme() {
             val resize = (previous and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or
                 WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
             window.setSoftInputMode(resize)
-            onDispose { window.setSoftInputMode(previous) }
+            onDispose { window.restoreSoftInputMode(previous) }
         }
     }
 }

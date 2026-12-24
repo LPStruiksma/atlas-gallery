@@ -101,6 +101,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -175,6 +176,7 @@ import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
 import nl.atlas.gallery.featuredesign.AtlasGalleryNavigation
 import nl.atlas.gallery.featuresearch.AtlasBottomSearchPanel
 import nl.atlas.gallery.featuresearch.LocalAtlasBottomSearch
+import nl.atlas.gallery.featuresearch.atlasBarSaysNoMatch
 import nl.atlas.gallery.featuredesign.AtlasCollectionsSection
 import nl.atlas.gallery.featuredesign.AtlasCollectionsSections
 import nl.atlas.gallery.featuredesign.CollectionsLanding
@@ -339,6 +341,7 @@ import nl.atlas.gallery.featuresearch.face.FaceSearchStep
 import nl.atlas.gallery.featuresearch.scene.Panel
 import nl.atlas.gallery.featuresearch.scene.SceneFeedbackUi
 import nl.atlas.gallery.featuresearch.scene.rememberSceneSearchHost
+import nl.atlas.gallery.featuresearch.scene.KeepNotNow
 import nl.atlas.gallery.featuresearch.visual.AppFindSimilarPort
 import nl.atlas.gallery.featuresearch.visual.FindSimilarReference
 import nl.atlas.gallery.featuresearch.visual.FindSimilarRoute
@@ -1680,6 +1683,14 @@ internal const val INSIGHTS_ROUTE_VOLUME = "\u0000insights"
 
 internal class InsightsHolder(val source: List<MediaRecord>, val insights: LibraryInsights)
 
+/**
+ * #2303: how far the photos of an open folder may stay on screen while the library changes: the same
+ * access, hidden photos and order. When only picked photos are allowed, no further than this publication.
+ */
+private fun folderPhotosScope(route: AlbumRoute?, grants: GalleryMediaGrant, hiddenKeys: Set<String>?,
+    sort: MediaSort, seed: Long?, published: GalleryPublishedInventory): List<Any?> =
+    listOf(route, grants, hiddenKeys, sort, seed, published.epoch.takeIf { grants.selectionScoped })
+
 /** Explicit scope prevents a same-named folder on another volume from leaking into Albums. */
 private class RoutedAlbumSnapshot(
     val source: List<MediaRecord>, val route: AlbumRoute, val selected: List<MediaRecord>,
@@ -2744,6 +2755,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     NavSessionRelease(navigation, faceSession::clear, similarSession::clear)
     // NLS-3C (#248): scene search in the Search tab, on the same visual index and scope.
     val sceneHost = rememberSceneSearchHost(context, facePort) { visualSearchSource(discoveryHost, it) }
+    KeepNotNow(sceneHost, vm.rotation)
     // Back from Find similar returns to the photo it started from, once the
     // browsing list is shown again (SearchOriginReturn).
     var searchReturn by remember {
@@ -2780,6 +2792,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     var detailsLayers by remember { mutableStateOf(restoredDetails?.layers ?: emptyList()) }
     var viewerDetailsOpen by remember { mutableStateOf(restoredDetails?.detailsOpen == true) }
+    // #2303: false when AI Edit or Swap person took over from a photo without its sheet; Back shows it so again.
+    var viewerSheetFirst by rememberSaveable { mutableStateOf(true) }
     // Each nested photo viewer has its own sheet; store its open state beside the
     // typed layer stack so Activity recreation restores the whole Back journey.
     var nestedDetailsOpen by remember {
@@ -3342,7 +3356,12 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     val albumOrder = pageSorts.album(albumRoute, insightsReturn)
     /** The order of the grid on screen: the open album's, or Pictures'. */
     val sort = albumOrder?.shownSort ?: pageSorts.pictures
-    val selectedAlbum = if (albumOrder == null) albumSelection?.selected else albumOrder.orderAlbum(albumSelection?.selected)
+    // #2303: while photos are imported the open folder keeps the ones it has until its new list is there.
+    val folderScope = folderPhotosScope(albumRoute, grants, hiddenKeys, sort, albumOrder?.seed, publishedGallery)
+    // A library that is still being sorted is no list of photos: its empty folder is not a new one either.
+    val selectedAlbum = rememberLastLoaded(folderScope,
+        (if (albumOrder == null) albumSelection?.selected else albumOrder.orderAlbum(albumSelection?.selected))
+            .takeUnless { sortPending })
     val albumItems = if (albumRoute == null) photosShown.orEmpty() else selectedAlbum.orEmpty()
     val albumSelectionPending =
         (albumRoute != null && sorted.isNotEmpty() && selectedAlbum == null) ||
@@ -3909,10 +3928,18 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         if (shown) reset.forEach { it.requestScrollToItem(0) }
     }
     vm.rotation.TopOfEachPlace("search", searchGridState, searchFacets)
+    // #2303: other words or chips are another list: the photos' own shapes start at its top too.
+    // Not for a search on People: Pictures keeps its place behind it.
+    if (tab == 0 && personFilter == null) LaunchedEffect(overviewSearch) {
+        snapshotFlow { overviewSearch.query to overviewSearch.facets }.drop(1)
+            .collect { ratioListState.requestScrollToItem(0) }
+    }
     vm.rotation.TopOfEachPlace("person", personGridState, personFilter to personBwFolderOnly)
 
     fun openViewer(items: List<MediaRecord>, uri: String, hiddenMode: Boolean = false,
         startPositions: Map<String, Long>? = null) {
+        // #2303: a photo that has just left the page can still be on screen. Another one is not opened for it.
+        if (items === visible && selectionIndex(items, uri) < 0) return
         // A click can be delivered while a scoped-grant refresh is pending.
         // Do not animate its decoded thumbnail across an access boundary.
         val actual = readGalleryMediaGrant(context)
@@ -3934,6 +3961,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         detailsLayers = emptyList()
         nestedDetailsOpen = emptyMap()
         viewerDetailsOpen = false
+        viewerSheetFirst = true
         viewerRoute = Any()
         viewerFocusedUri = uri
         viewerStartPositions = startPositions
@@ -4007,6 +4035,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     fun keepViewerPlace() {
         val focused = viewerFocusedUri
         if (viewerUri != null && focused != null) viewerUri = focused
+        viewerSheetFirst = viewerDetailsOpen
     }
     fun openAiEdit(photo: MediaRecord) {
         // The exact media item must still belong to this authorized publication.
@@ -5628,7 +5657,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             },
             swapPerson = viewerSwapPerson,
             rotationPlayback = vm.rotation.playback,
-            sheetFirst = true, messageArea = viewerMessages,
+            sheetFirst = viewerSheetFirst, messageArea = viewerMessages,
             restoredDetailsOpen = viewerDetailsOpen,
             onDetailsOpenChanged = {
                 viewerDetailsOpen = it
@@ -6935,7 +6964,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             visible = visible,
                             sort = pageSorts.importedPerson(personFilter),
                             gridState = personGridState,
-                            busy = busy || sortPending || personAlbumPending || scopedPending,
+                            busy = busy || sortPending || personAlbumPending || scopedPending ||
+                                visible.isEmpty() && scopedActive && atlasBarSaysNoMatch(),
                             catalogueEpoch = publishedGallery.epoch,
                             blackAndWhiteFolderOnly = personBwFolderOnly,
                             onBack = { personFilter = null },
@@ -6969,6 +6999,14 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             listOf(grants, order?.shownSort, order?.seed,
                                 overviewSearch, overviewSearch.query, overviewSearch.facets)
                         } else pictures.takeIf { albumRoute == null && !scopedActive }
+                        // #2303: an open folder keeps its photos until the ones that take over are laid out.
+                        val openFolder = albumRoute?.takeUnless { favouritesOpen }
+                        val keepShownFor = folderScope.takeIf { openFolder != null }
+                        // Their circles stay with them until the selection is on the new list; a tap waits for that.
+                        val selectedOnPage = batchSelection?.takeIf {
+                            it.isCurrentFor(visible, publishedGallery.epoch, galleryAccessCurrent()) ||
+                                (openFolder != null && selectionAlbumRoute == albumRoute && galleryAccessCurrent())
+                        }?.uris
                         // #1836: the leaving layout stays drawn until the arriving one can draw.
                         HoldLeavingScreen(
                             screen = if (originalProportions) 0 else if (timelineEnabled) 1 else 2,
@@ -6977,12 +7015,13 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         ) { shownScreen, leaving ->
                         // #1920: an emptied page says the search did it, not "No photos yet".
                         val noMatch = "No matching pictures".takeIf { scopedActive && !scopedPending }
+                        val barSays = noMatch != null && visible.isEmpty() && atlasBarSaysNoMatch()
                         if (shownScreen == 0) {
-                            if (noMatch != null && visible.isEmpty()) AtlasEmptyState(title = noMatch,
+                            if (noMatch != null && visible.isEmpty() && !barSays) AtlasEmptyState(title = noMatch,
                                 titleTag = "atlas-timeline-empty")
                             // Source-reference key avoids Compose's 150k List.equals
                             // inside G's remember(items)/LaunchedEffect(items).
-                            key(CatalogSourceKey(visible)) {
+                            key(openFolder ?: CatalogSourceKey(visible)) {
                                 AtlasRatioGallery(
                                     items = visible,
                                     relativeDayRevision = relativeDayRevision,
@@ -7032,10 +7071,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             originalProportions = false
                                         }
                                     },
-                                    selectedMediaUris = batchSelection?.takeIf {
-                                        it.isCurrentFor(visible, publishedGallery.epoch,
-                                            galleryAccessCurrent())
-                                    }?.uris,
+                                    selectedMediaUris = selectedOnPage,
                                     onSelectionChange = { uris ->
                                         val selection = batchSelection
                                         if (!batchOperating && galleryAccessCurrent()) {
@@ -7060,6 +7096,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         }
                                     },
                                     keepPlaceFor = keepPlaceFor,
+                                    keepShownFor = keepShownFor,
                                     onLayoutReady = { ready ->
                                         // No I/O or scrolling in G's callback.
                                         // The separate effect matches both the
@@ -7082,9 +7119,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             // FAV-1 (#1189): Favourites stays mounted too, until the photo grant changes,
                             // so the rest keeps its place when a photo leaves the page. #1920: a folder's
                             // search narrows the same page, as on Pictures: its header holds the field,
-                            // so it must not be rebuilt per letter.
-                            key(if (albumRoute == null) "photos-timeline" else if (favouritesOpen) grants
-                                else CatalogSourceKey(overviewBase)) {
+                            // so it must not be rebuilt per letter. #2303: nor per import.
+                            key(if (favouritesOpen) grants else openFolder ?: "photos-timeline") {
                                 val atlasEpoch = publishedGallery.epoch
                                 AtlasTimelineGallery(
                                     items = visible,
@@ -7111,11 +7147,12 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             sourceSort = "${sort.key.name}:${sort.direction.name}"
                                         )
                                     }) else null,
-                                    busy = busy || sortPending || albumSelectionPending || scopedPending,
+                                    busy = busy || sortPending || albumSelectionPending || scopedPending || barSays,
                                     catalogueEpoch = publishedGallery.epoch,
                                     preserveScrollOnIncremental = if (favouritesOpen) sort.key != MediaSortKey.RANDOM
                                         else publishedGallery.incremental && albumRoute == null,
                                     keepPlaceFor = keepPlaceFor,
+                                    keepShownFor = keepShownFor,
                                     picturesAtlasAccess = if (albumRoute == null && !scopedActive) ({
                                         galleryAccessCurrent() && publishedGallery.epoch == atlasEpoch &&
                                             readGalleryMediaGrant(context) == grants
@@ -7171,10 +7208,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         }
                                     },
                                     entryDensity = timelineEntryDensity,
-                                    selectedMediaUris = batchSelection?.takeIf {
-                                        it.isCurrentFor(visible, publishedGallery.epoch,
-                                            galleryAccessCurrent())
-                                    }?.uris,
+                                    selectedMediaUris = selectedOnPage,
                                     onSelectionChange = { uris ->
                                         val selection = batchSelection
                                         if (!batchOperating && galleryAccessCurrent()) {
@@ -7223,7 +7257,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             key(CatalogSourceKey(visible)) {
                                 AtlasFeatureGrid(
                                     items = visible, state = photosGridState,
-                                    busy = busy || sortPending || albumSelectionPending || scopedPending,
+                                    busy = busy || sortPending || albumSelectionPending || scopedPending || barSays,
                                     onOpen = { openViewer(visible, it.uri) },
                                     viewKey = "photos",
                                     emptyText = noMatch ?: "No photos yet",
@@ -7248,10 +7282,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     },
                                     entryDensity = timelineEntryDensity,
                                     // The plain grid selects like the timeline (Lukas 2026-11-22).
-                                    selectedMediaUris = batchSelection?.takeIf {
-                                        it.isCurrentFor(visible, publishedGallery.epoch,
-                                            galleryAccessCurrent())
-                                    }?.uris,
+                                    selectedMediaUris = selectedOnPage,
                                     onSelectionChange = { uris ->
                                         val selection = batchSelection
                                         if (!batchOperating && galleryAccessCurrent()) {

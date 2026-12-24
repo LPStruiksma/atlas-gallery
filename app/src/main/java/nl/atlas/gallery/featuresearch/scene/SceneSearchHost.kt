@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.PersonEntry
+import nl.atlas.gallery.RotationRoutes
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
 import nl.atlas.gallery.featuresearch.face.FaceSearchPort
 import nl.atlas.gallery.featuresearch.searchAuthorizedSnapshot
@@ -246,6 +247,13 @@ fun rememberSceneSearchHost(
     }
     DisposableEffect(host) { onDispose { host.clear() } }
     return host
+}
+
+/** #2303: "Not now" on the card that offers the language file stays when the phone is turned, which makes a new [host]. */
+@Composable
+internal fun KeepNotNow(host: SceneSearchHost, kept: RotationRoutes) = DisposableEffect(host) {
+    if (kept.scenesDeclined) host.notNow()
+    onDispose { kept.scenesDeclined = host.declined }
 }
 
 /**

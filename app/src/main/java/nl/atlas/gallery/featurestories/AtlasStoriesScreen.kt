@@ -94,6 +94,7 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
+import nl.atlas.gallery.featuresearch.atlasBarSaysNoMatch
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.scopedNamedMatches
 
@@ -457,7 +458,7 @@ fun AtlasStoriesScreen(
             StoriesPlanningPlaceholder()
         } else if (cards.isEmpty() && searchText.isNotBlank()) {
             // A search that hides every story is not an empty Stories page.
-            AtlasEmptyState(title = "No matching stories", icon = Icons.Outlined.AutoStories,
+            if (!atlasBarSaysNoMatch()) AtlasEmptyState(title = "No matching stories", icon = Icons.Outlined.AutoStories,
                 modifier = Modifier.testTag("atlas-stories-empty"))
         } else if (cards.isEmpty()) {
             // DESIGN-6 #136: the shared quiet state.

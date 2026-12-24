@@ -141,8 +141,16 @@ fun AtlasRatioGallery(
     /** Tests and screenshots: keep the fast-scroll handle shown and grabbable. */
     fastScrollAlwaysShown: Boolean = false,
     /** VIEW-R2 (#2241): as on the timeline; the rows open on the photos that were on screen. */
-    keepPlaceFor: Any? = null
+    keepPlaceFor: Any? = null,
+    /** #2303: as on the timeline; the rows on screen stay until the photos that take over are laid out. */
+    keepShownFor: Any? = null
 ) {
+    val given = rememberGridPhotos(items, catalogueEpoch)
+    val kept = rememberKeptPhotos<RatioLayout>(given, keepShownFor)
+    val shown = kept.shown
+    val next = kept.next(given)
+    @Suppress("NAME_SHADOWING") val items = shown.items
+    @Suppress("NAME_SHADOWING") val catalogueEpoch = shown.epoch
     val dayMode = dayStop != null && dayStop.isDayStop()
     val dayStopChangeCurrent by rememberUpdatedState(onDayStopChange)
     val dateOfCurrent by rememberUpdatedState(dateMillisOf)
@@ -156,6 +164,9 @@ fun AtlasRatioGallery(
     val currentOpen by rememberUpdatedState(onOpen)
     val currentAspect by rememberUpdatedState(aspectRatioOf)
     val currentLayoutReady by rememberUpdatedState(onLayoutReady)
+    val waiting by rememberUpdatedState(next != null)
+    /** The host reads a layout with the photos it has now: rows that only stay a moment are not theirs. */
+    fun layoutReady(rows: RatioLayout) { if (!waiting) currentLayoutReady(rows) }
     val compactCurrent by rememberUpdatedState(onCompactGridRequested)
     // VIEW-R2 (#2241): the rows leave the screen while a photo is open (and on a
     // republish, which mounts them anew); keep the photos, not a row number.
@@ -246,8 +257,9 @@ fun AtlasRatioGallery(
         // Never compare 150k MediaRecord values on every recomposition; new
         // immutable catalogue generations invalidate layout even if value-equal.
         val catalogEpoch = GridCatalogIdentity(items, catalogueEpoch)
+        val opened = remember(catalogEpoch, widthPx, density.density) { arrayOf(kept.takeLayout()) }
         var plan by remember(catalogEpoch, widthPx, density.density) {
-            mutableStateOf<RatioLayout?>(null)
+            mutableStateOf<RatioLayout?>(opened[0])
         }
         // #527: ratios learned from decoded previews, for media whose provider
         // WIDTH/HEIGHT is missing. Scoped to this publication: a new catalogue
@@ -276,24 +288,27 @@ fun AtlasRatioGallery(
         }
         LaunchedEffect(catalogEpoch, planInputs, learnedGeneration, planZone) {
             // #1912: a day stop a pinch already planned (and committed) is reused as is.
-            val cached = dayOptions?.let { o -> dayPlans[o.stop]?.takeIf { it.options == o.asRatioOptions() } }
+            // #2303: and so are rows that were laid out before these photos were shown.
+            val cached = opened[0]?.takeIf { it === plan && it.options == options }
+                ?: dayOptions?.let { o -> dayPlans[o.stop]?.takeIf { it.options == o.asRatioOptions() } }
+            opened[0] = null
             if (cached != null) {
+                if (dayOptions != null) dayPlans[dayOptions.stop] = cached
                 val pinched = stopAnchor[0]
                 stopAnchor[0] = null
                 if (plan !== cached) {
                     plan = cached
-                    currentLayoutReady(cached)
+                    layoutReady(cached)
                     if (pinched != null && pinched.mediaIndex < cached.mediaCount &&
                         items.getOrNull(pinched.mediaIndex)?.uri == pinched.mediaKey) {
                         val target = cached.scrollTarget(pinched.mediaIndex, pinched.fractionY, pinched.focusY)
                         state.requestScrollToItem(target.firstRowIndex, target.firstRowScrollOffsetPx)
                     }
-                } else currentLayoutReady(cached)
+                } else layoutReady(cached)
                 return@LaunchedEffect
             }
-            // Heavy 150k catalogue planning must never block gesture/UI composition.
             val capturedAspect = currentAspect
-            val capturedDate = if (dayOptions?.dayHeaderPx?.let { it > 0 } == true) dateOfCurrent else null
+            val capturedDate = dateOfCurrent
             val learnedNow = if (learnedGeneration == 0) emptyMap() else learned.toMap()
             // Also on the list the rows left: the shapes learned from decoded previews went with
             // them, so the same row number can hold other photos.
@@ -305,25 +320,7 @@ fun AtlasRatioGallery(
                     { items[it].uriHashCodeWithoutAllocation() }, { items[it].uri }) {
                     parentContext.ensureActive()
                 }
-                if (dayOptions != null) {
-                    val zone = planZone
-                    val projection = ArrayList<DayMedia>(items.size)
-                    items.forEachIndexed { index, media ->
-                        if ((index and 511) == 0) parentContext.ensureActive()
-                        projection.add(DayMedia(media.uri,
-                            capturedAspect(media) ?: learnedNow[media.uri],
-                            capturedDate?.let { epochDayOrNull(it(media), zone) }))
-                    }
-                    planDayRows(projection, dayOptions) { parentContext.ensureActive() }
-                } else {
-                    val projection = ArrayList<RatioMedia>(items.size)
-                    items.forEachIndexed { index, media ->
-                        if ((index and 511) == 0) parentContext.ensureActive()
-                        projection.add(RatioMedia(media.uri,
-                            capturedAspect(media) ?: learnedNow[media.uri]))
-                    }
-                    planRatioRows(projection, options) { parentContext.ensureActive() }
-                }
+                planRows(items, dayOptions, options, capturedAspect, learnedNow, capturedDate, planZone)
             }
             val previous = plan
             val pinched = stopAnchor[0]
@@ -338,7 +335,7 @@ fun AtlasRatioGallery(
             }
             plan = computed
             if (dayOptions != null) dayPlans[dayOptions.stop] = computed
-            currentLayoutReady(computed)
+            layoutReady(computed)
             if (pinched != null && pinched.mediaIndex < computed.mediaCount &&
                 items.getOrNull(pinched.mediaIndex)?.uri == pinched.mediaKey) {
                 // BRAND-L8: the pinched photo keeps its height under the fingers.
@@ -355,6 +352,15 @@ fun AtlasRatioGallery(
                 state.requestScrollToItem(target.firstRowIndex, target.firstRowScrollOffsetPx)
             }
         }
+        if (next != null) LaunchedEffect(next, planInputs, planZone) {
+            // With the shapes learned so far: the photos on screen do not change shape for a moment.
+            val rows = planRows(next.items, dayOptions, options, currentAspect, learned.toMap(), dateOfCurrent, planZone)
+            // Not under a pinch: its layers are drawn from the photos it began on.
+            snapshotFlow { dayCross == null && dayCommit == null && !pinching }.first { it }
+            kept.show(next, rows)
+        }
+        // The host dropped the rows of the photos before: these are the ones on screen now.
+        LaunchedEffect(next == null) { if (next == null) plan?.let(::layoutReady) }
         val ready = plan
         SideEffect {
             if (ready != null) {
@@ -909,6 +915,35 @@ fun AtlasRatioGallery(
             if (dayMode && ready.rows.size > 1) {
                 DayRowsFastScroll(items, ready, state, dateOfCurrent, fastScrollAlwaysShown)
             }
+        }
+    }
+}
+
+/**
+ * The rows of [items]: those of a day stop, or the original rows without one. Heavy 150k catalogue
+ * planning must never block gesture/UI composition; it stops when the caller's work is cancelled.
+ */
+private suspend fun planRows(
+    items: List<MediaRecord>,
+    dayOptions: DayLayoutOptions?,
+    options: RatioLayoutOptions,
+    aspectOf: (MediaRecord) -> Float?,
+    learned: Map<String, Float>,
+    dateOf: ((MediaRecord) -> Long)?,
+    zone: java.time.ZoneId
+): RatioLayout {
+    val caller = coroutineContext
+    return withContext(Dispatchers.Default) {
+        if (dayOptions != null) planDayRows(dayProjection(items, aspectOf, learned,
+            dateOf.takeIf { dayOptions.dayHeaderPx > 0 }, zone) { caller.ensureActive() }, dayOptions) {
+            caller.ensureActive()
+        } else {
+            val projection = ArrayList<RatioMedia>(items.size)
+            items.forEachIndexed { index, media ->
+                if ((index and 511) == 0) caller.ensureActive()
+                projection.add(RatioMedia(media.uri, aspectOf(media) ?: learned[media.uri]))
+            }
+            planRatioRows(projection, options) { caller.ensureActive() }
         }
     }
 }

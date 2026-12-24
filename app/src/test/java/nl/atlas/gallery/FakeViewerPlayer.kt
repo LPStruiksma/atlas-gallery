@@ -42,6 +42,8 @@ internal class FakeViewerPlayer(var durationMs: Long, private val size: VideoSiz
         log += if (on) "play" else "pause"
         tell { onPlayWhenReadyChanged(on, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) }
     }
+    /** The picture moves: Media3 says so apart from the wish to play. */
+    fun running() = tell { onIsPlayingChanged(true) }
     /** The video reaches its end. */
     fun end() { position = durationMs; enter(Player.STATE_ENDED) }
     /** Another app takes the sound for a moment. */

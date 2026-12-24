@@ -66,6 +66,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.restoreSoftInputMode
 import nl.atlas.gallery.featureface.MediaRecordFaceView
 import nl.atlas.gallery.featureface.FaceAuthorizedMediaDirectory
 import nl.atlas.gallery.featureface.FaceBatchResult
@@ -3698,7 +3699,7 @@ internal fun PeopleReviewRoute(
             val resize = (previous and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or
                 WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
             reviewWindow.setSoftInputMode(resize)
-            onDispose { reviewWindow.setSoftInputMode(previous) }
+            onDispose { reviewWindow.restoreSoftInputMode(previous) }
         }
     }
     val version by host.changes.collectAsState()

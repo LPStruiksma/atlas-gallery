@@ -324,6 +324,10 @@ class AtlasBottomSearchState(reopen: Boolean = false) {
 /** The host's bottom search, or null where there is no slab (tests, secondary hosts). */
 val LocalAtlasBottomSearch = staticCompositionLocalOf<AtlasBottomSearchState?> { null }
 
+/** #2303: the bar above the slab is open and says itself that nothing matches, so the page does not say it too. */
+@Composable
+fun atlasBarSaysNoMatch(): Boolean = LocalAtlasBottomSearch.current?.open == true
+
 /**
  * BRAND-L7: offers one [AtlasSearch] to [state] while it is composed. The
  * caller keeps the query, scope and history; this only draws them in the bar.

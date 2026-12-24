@@ -25,8 +25,8 @@ assert.match(main, /settled = media\.isNotEmpty\(\) \|\| !busy, favourites\.scop
 assert.match(collection, /scope != null && counted\.scope == scope/);
 assert.match(collection, /if \(!enabled\) completed = null/);
 // The page stays mounted and keeps its place when photos leave it, except in Shuffle.
-// A folder's timeline is keyed on the page before its search, so its header field outlives a letter (#1920).
-assert.match(main, /key\(if \(albumRoute == null\) "photos-timeline" else if \(favouritesOpen\) grants\s+else CatalogSourceKey\(overviewBase\)\)/);
+// A folder's timeline stays the same one through a search in it (#1920) and an import (#2303).
+assert.match(main, /key\(if \(favouritesOpen\) grants else openFolder \?: "photos-timeline"\)/);
 assert.match(main, /preserveScrollOnIncremental = if \(favouritesOpen\) sort\.key != MediaSortKey\.RANDOM\s+else publishedGallery\.incremental && albumRoute == null,/);
 // In every layout, within one visit, one search and one order of its own (#177).
 assert.match(main, /val keepPlaceFor = if \(favouritesOpen\) \{\s+val order = pageSorts\.album\(albumRoute\)\s+listOf\(grants, order\?\.shownSort, order\?\.seed,\s+overviewSearch, overviewSearch\.query, overviewSearch\.facets\)\s+\} else pictures\.takeIf \{ albumRoute == null && !scopedActive \}/);

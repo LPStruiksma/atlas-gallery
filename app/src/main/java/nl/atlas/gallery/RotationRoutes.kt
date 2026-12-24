@@ -125,6 +125,9 @@ internal class RotationRoutes {
     private var generationFor: Any? = null
     private var generation: String? = null
 
+    /** #2303: "Not now" on the card that offers the language file for scenes: a new Activity does not offer it again. */
+    var scenesDeclined = false
+
     /** Same People list object (by identity) keeps the same generation token across a recreation. */
     fun peopleGeneration(people: Any): String {
         val kept = generation

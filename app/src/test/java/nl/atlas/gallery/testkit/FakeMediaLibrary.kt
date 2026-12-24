@@ -23,6 +23,9 @@ import java.io.File
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.runBlocking
+import nl.atlas.gallery.featureplaces.SameSpotService
 import org.junit.rules.ExternalResource
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -54,6 +57,13 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
             ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, library.rows.size.toLong()), null)
     }
 
+    /** Another app deletes the photo that was added last. */
+    fun removeLastAdded() {
+        library.removeLastAdded()
+        RuntimeEnvironment.getApplication().contentResolver.notifyChange(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI, null)
+    }
+
     /** Android's own hearts on the pictures with these [ids] go on or off, as after its question or by another app. */
     fun setFavourite(ids: Set<Long>, on: Boolean) {
         library.setFavourite(ids, on)
@@ -72,6 +82,11 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
 
         fun add(picture: FakePicture) {
             rows = rows + (picture to generation + 1)
+            generation++
+        }
+
+        fun removeLastAdded() {
+            rows = rows.dropLast(1)
             generation++
         }
 
@@ -125,9 +140,24 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
         clock?.interrupt()
         clock?.join()
         clock = null
+        stopReadingPlaces()
         // The activity is closed by now. What its page still posted must run (DrainMainLooperRule),
         // or later screenshots in this process wait for a frame that never comes.
         shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    /**
+     * The app reads where every photo was taken, one by one, and goes on when its activity has closed.
+     * For a long library that is still busy now; without an app it crashes, and the test process with it.
+     */
+    private fun stopReadingPlaces() {
+        val places = SameSpotService.create(RuntimeEnvironment.getApplication())
+        val reading = SameSpotService::class.java.getDeclaredField("fill").run {
+            isAccessible = true
+            get(places) as Job?
+        }
+        places.forget()
+        runBlocking { reading?.join() }
     }
 
     private class Provider(private val app: Application, private val library: Library) : ContentProvider() {

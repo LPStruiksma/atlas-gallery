@@ -79,6 +79,7 @@ import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
 import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
 import nl.atlas.gallery.featuredesign.AtlasSpace
+import nl.atlas.gallery.featuredesign.aboveResultCards
 import nl.atlas.gallery.featureorganization.SelectionCheckCircle
 
 /** One user-confirmed scope, frozen at the tap and walked one consent per batch. */
@@ -334,14 +335,16 @@ fun TrashScreen(
                         .testTag("atlas-trash-retry")) { Text("Retry") }
             }
             is TrashLoad.Items -> {
+                val overBar = PaddingValues(start = AtlasSpace.Gutter, end = AtlasSpace.Gutter,
+                    bottom = LocalAtlasBottomChrome.current + 8.dp).aboveResultCards()
                 // Reopened (also after a rotation) in a media key: the first order is still being worked
                 // out. A grid drawn without its tiles would forget the place it is reopened at.
                 if (sections == null) Box(Modifier.weight(1f)) { AtlasGalleryLoading("Loading Trash…") }
                 else LazyVerticalStaggeredGrid(
                     state = gridState,
                     columns = StaggeredGridCells.Fixed(3),
-                    contentPadding = PaddingValues(start = AtlasSpace.Gutter, end = AtlasSpace.Gutter,
-                        bottom = if (selecting) 8.dp else LocalAtlasBottomChrome.current + 8.dp),
+                    contentPadding = if (selecting) PaddingValues(start = AtlasSpace.Gutter, end = AtlasSpace.Gutter,
+                        bottom = 8.dp) else overBar,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalItemSpacing = 2.dp,
                     modifier = Modifier.weight(1f).testTag("atlas-trash-grid")
@@ -503,7 +506,8 @@ private fun ActionBar(count: Int, disabled: Boolean, onRestore: () -> Unit, onDe
             Text("Delete forever, $count")
         }
     }
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
+        .padding(PaddingValues().aboveResultCards())) {
         HorizontalDivider()
         if (stack) Column(Modifier.fillMaxWidth().navigationBarsPadding()
             .padding(horizontal = AtlasSpace.Gutter, vertical = 8.dp)
@@ -536,7 +540,7 @@ private fun TrashPreview(
         Box(Modifier.weight(1f).fillMaxWidth()) {
             renderer(item, Modifier.fillMaxSize())
         }
-        Row(Modifier.fillMaxWidth().navigationBarsPadding()
+        Row(Modifier.fillMaxWidth().padding(PaddingValues().aboveResultCards()).navigationBarsPadding()
             .padding(horizontal = AtlasSpace.Gutter, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(onClick = onRestore, enabled = !busy,
