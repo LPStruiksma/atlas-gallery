@@ -73,7 +73,7 @@ async function fixture(t) {
   const env = { ...process.env, ADB: adb, FAKE_ROOT: root, ANDROID_SERIAL: '' };
   const run = action => exec('bash', [observer, action, out], { env, timeout: 20000 });
   t.after(async () => {
-    try { await run('stop'); } finally { await rm(root, { recursive: true, force: true }); }
+    try { await run('stop'); } finally { if (!(await read(join(out, 'observer.log'))).includes('deadline exceeded')) await rm(root, { recursive: true, force: true }); }
   });
   const status = () => read(join(out, 'observer.log'));
   const raw = () => read(join(out, 'logcat.raw'));

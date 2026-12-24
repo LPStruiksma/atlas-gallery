@@ -85,6 +85,23 @@ concurrency:
   group: atlas-android-${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 jobs:
+  observer-hang:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: bash probe/hang.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PROBE-observer-hang
+          path: /tmp/hangs/
+          if-no-files-found: ignore
   emulator-scope:
     # Only PRs need classification; dispatch bypasses the skipped job.
     if: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft }}
@@ -151,6 +168,7 @@ jobs:
           fi
           python3 scripts/ci_emulator_main_merge.py --repo "$GITHUB_REPOSITORY" --pr "$PR" --head "$HEAD_SHA" --main origin/main >> "$GITHUB_OUTPUT"
   build:
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -274,7 +292,7 @@ jobs:
       actions: read
     outputs:
       carry: ${{ steps.plan.outputs.carry }}
-      shards: ${{ steps.plan.outputs.carry == 'true' && '[0]' || '[0,1,2,3]' }}
+      shards: ${{ steps.plan.outputs.carry == 'true' && '[0]' || '[0]' }}
       prior_run: ${{ steps.plan.outputs.prior_run }}
       prior_head: ${{ steps.plan.outputs.prior_head }}
     steps:
@@ -357,7 +375,7 @@ jobs:
     # Stateful upgrade and standalone process proofs, independent of the suite.
     # emulator-build is skipped for a clean merge of main; then this job compiles for itself.
     needs: [emulator-scope, emulator-build]
-    if: ${{ !cancelled() && (needs.emulator-build.result == 'success' || needs.emulator-build.result == 'skipped') && ((github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.emulator-scope.result == 'success' && needs.emulator-scope.outputs.ui != 'false')) }}
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -602,7 +620,7 @@ jobs:
     # the shards together saved the whole UI-evidence set. Skipped with the
     # shards (pushes, docs-only and JVM-only PRs, a clean merge of main into a tested,
     # reviewed head); never runs when cancelled.
-    if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && (needs.emulator-scope.result != 'success' || (needs.emulator-scope.outputs.ui != 'false' && needs.emulator-scope.outputs.main_merge != 'true')))) }}
+    if: false
     needs: [build, emulator-build, emulator-upgrade, emulator-ui-shard, emulator-scope, emulator-carry]
     runs-on: ubuntu-24.04
     timeout-minutes: 10

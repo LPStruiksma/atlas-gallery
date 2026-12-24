@@ -297,6 +297,7 @@ case "$action" in
         # Bounded cleanup, never signal a group whose leader no longer matches.
         if identity_matches "$worker_pid" "$worker_start"; then
             record "gap: stop deadline exceeded; sending KILL to owned group pid=$worker_pid"
+            { ps -eo pid,ppid,pgid,stat,wchan:30,etimes,args | awk -v g="$worker_pid" 'NR==1 || $3==g'; for p in $(ps -eo pid,pgid | awk -v g="$worker_pid" '$2==g{print $1}'); do echo "== $p"; grep -E "^(Sig|Shd)" /proc/$p/status; done; } >> "$out/hang.txt" 2>&1
             kill -KILL -- "-$worker_pid" 2>> "$out/observer.log" || :
             record "forced worker termination; individual exits unavailable"
         fi
