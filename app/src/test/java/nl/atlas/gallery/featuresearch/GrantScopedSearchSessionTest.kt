@@ -1,6 +1,7 @@
 package nl.atlas.gallery.featuresearch
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -142,5 +143,42 @@ class GrantScopedSearchSessionTest {
         assertEquals(LocalSearchFacets(), rejected.facets)
         assertTrue(rejected.recent.terms.isEmpty())
         assertNull(rejected.currentOrNull(null, null))
+    }
+
+    /** SORT-1S (#177): the chosen order belongs to one search, and [GrantScopedSearchSession.searchId] names it. */
+    @Test fun otherWordsAreAnotherSearchAndAChipIsNot() {
+        fun GrantScopedSearchSession.to(facets: LocalSearchFacets) = changeFacets(facets,
+            "grant-A", "reviewed-people-1", "grant-A", "reviewed-people-1")
+        val beach = active().to(LocalSearchFacets(text = "beach"))
+        val narrowed = beach.to(beach.facets.copy(kind = SearchMediaKind.PHOTOS))
+        assertEquals("a chip", beach.searchId, narrowed.searchId)
+        assertEquals("a space", beach.searchId, narrowed.to(narrowed.facets.copy(text = "beach ")).searchId)
+        assertNotEquals("other words", beach.searchId, narrowed.to(narrowed.facets.copy(text = "beaches")).searchId)
+        val empty = narrowed.to(LocalSearchFacets())
+        val chipOnly = empty.to(LocalSearchFacets(kind = SearchMediaKind.PHOTOS))
+        assertNotEquals("the same words after an empty field", beach.searchId, empty.to(beach.facets).searchId)
+        assertNotEquals("a search by chip only", empty.searchId, chipOnly.searchId)
+        assertEquals(chipOnly.searchId, chipOnly.to(chipOnly.facets.copy(onlyTheseIndexedFaces = true)).searchId)
+    }
+
+    /** A tab that comes back with the words of the Search key looks for their scenes again, and for no others. */
+    @Test fun theSearchKeysWordsAreRememberedUntilOthersAreTyped() {
+        fun GrantScopedSearchSession.type(text: String) = changeFacets(facets.copy(text = text),
+            "grant-A", "reviewed-people-1", "grant-A", "reviewed-people-1")
+        fun GrantScopedSearchSession.key(grant: String = "grant-A") = submit(facets.text,
+            grant, "reviewed-people-1", "grant-A", "reviewed-people-1")
+        val typed = active().type("beach at sunset")
+        assertEquals("only typed", 0, typed.asked)
+        val asked = typed.key()
+        assertEquals(1, asked.asked)
+        assertEquals("the key again looks again", 2, asked.key().asked)
+        assertEquals("a chip only narrows it", 1, asked.changeFacets(asked.facets.copy(kind = SearchMediaKind.PHOTOS),
+            "grant-A", "reviewed-people-1", "grant-A", "reviewed-people-1").asked)
+        assertEquals("a space is no other word", 1, asked.type("beach at sunset ").asked)
+        assertEquals("other words", 0, asked.type("beach").asked)
+        assertEquals("typed again, not asked again", 0, asked.type("beach").type("beach at sunset").asked)
+        assertEquals("another grant", 0, asked.enterScope("grant-B", "reviewed-people-1").asked)
+        assertEquals("a key of an old grant", 0, typed.key(grant = "grant-0").asked)
+        assertEquals("the key without words", 0, active().key().asked)
     }
 }

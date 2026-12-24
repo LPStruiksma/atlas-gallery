@@ -42,6 +42,7 @@ import nl.atlas.gallery.testkit.KeyboardAfter
 import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
+import nl.atlas.gallery.testkit.keyboardInsetPx
 import nl.atlas.gallery.testkit.tap
 import nl.atlas.gallery.testkit.typeText
 import org.junit.Rule
@@ -74,8 +75,13 @@ class AcceptanceM2JourneyTest : AcceptanceJourney(traces = true) {
                 val open = if (compose.exists(fieldHere)) fieldHere else field
                 val middle = compose.onNode(open).fetchSemanticsNode().boundsInWindow.center.y
                 val height = compose.activity.window.decorView.height
-                check(middle >= height * 2 / 3f) {
-                    "The search field is at $middle px of $height px: not in the lower third of the screen"
+                // The keyboard is up now: the field stands in the part of the window it leaves free.
+                val keyboard = compose.keyboardInsetPx()
+                val free = height - keyboard
+                check(keyboard > 0) { "The keyboard is not up: its inset is $keyboard px, the window is $height px" }
+                check(middle >= free * 2 / 3f) {
+                    "The search field is at $middle px; the keyboard's top is at $free px of a window of " +
+                        "$height px: not in the lower third of the part the keyboard leaves free"
                 }
                 compose.typeText(open, "Beach", KeyboardAfter.Hidden)
                 awaitTiles("photos from $BEACH only") { it.isNotEmpty() && inFolder(BEACH).containsAll(it) }

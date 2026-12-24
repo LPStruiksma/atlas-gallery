@@ -227,10 +227,26 @@ internal object LastCrashRecorder {
     }
 
     fun install(context: Context) {
-        val previous = Thread.getDefaultUncaughtExceptionHandler()
         val appContext = context.applicationContext
-        val version = version(appContext)
-        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+        Thread.setDefaultUncaughtExceptionHandler(
+            Recorder(appContext, version(appContext), Thread.getDefaultUncaughtExceptionHandler()))
+    }
+
+    /**
+     * Puts the handler from before [install] back. Android never ends an application object this way on a
+     * phone. The JVM tests do after every test, and all of them share one process: without this each
+     * finished test's application stayed in memory behind the next one, until the last tests ran out of it.
+     */
+    fun uninstall() {
+        (Thread.getDefaultUncaughtExceptionHandler() as? Recorder)
+            ?.let { Thread.setDefaultUncaughtExceptionHandler(it.previous) }
+    }
+
+    /** Writes one redacted trace, then hands the crash to [previous], Android's own handler. */
+    private class Recorder(
+        private val appContext: Context, private val version: String, val previous: Thread.UncaughtExceptionHandler?
+    ) : Thread.UncaughtExceptionHandler {
+        override fun uncaughtException(thread: Thread, throwable: Throwable) {
             try {
                 val kind = if (thread === Looper.getMainLooper().thread) "main" else "background"
                 val heap = runCatching { heapUseLogFields() }.getOrNull()

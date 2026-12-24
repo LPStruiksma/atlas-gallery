@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoStories
@@ -80,7 +81,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import nl.atlas.gallery.PhotosOrderLine
 import nl.atlas.gallery.PlaybackKeepScreenOn
+import nl.atlas.gallery.order
+import nl.atlas.gallery.rememberGridSort
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -89,6 +93,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import nl.atlas.gallery.featuresearch.AtlasSearch
+import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.scopedNamedMatches
 
@@ -334,12 +339,22 @@ fun AtlasStoriesScreen(
     modifier: Modifier = Modifier,
     playback: StoryPlaybackState = rememberStoryPlaybackState(deck),
     /** Optional observer invoked after Media3 release (useful for lifecycle diagnostics). */
-    onVideoPlayerReleased: () -> Unit = {}
+    onVideoPlayerReleased: () -> Unit = {},
+    /**
+     * BRAND-L7 (#660, #824 B5): Whole library leaves Stories for the existing
+     * Search tab with a blank query. Stories clears its own query and closes
+     * playback first; the host routes.
+     */
+    onSearchWholeLibrary: (() -> Unit)? = null
 ) {
     var searchText by remember(currentGrantEpoch, currentCatalogRevision) { mutableStateOf("") }
     val cards = scopedNamedMatches(
         currentStoryCardsOrEmpty(deck, currentGrantEpoch, currentCatalogRevision), searchText
     ) { it.title + " " + it.caption }
+    // SORT-1R (#177): only the overview is sorted; a story plays its own moments in their order.
+    val sort = rememberGridSort(storySort)
+    val gridState = rememberLazyGridState()
+    val order = sort.order(cards, toTop = { gridState.requestScrollToItem(0) }) { it.asSortRecord() }
     // A position restored after a recreate (#451) settles once a live deck arrives.
     LaunchedEffect(playback, playback.restored, deck, currentGrantEpoch, currentCatalogRevision) {
         playback.settleRestored(deck, currentGrantEpoch, currentCatalogRevision)
@@ -421,29 +436,46 @@ fun AtlasStoriesScreen(
             onBack = close,
             backDescription = "Back to gallery",
             backTag = "atlas-stories-back",
+            orderLine = if (cards.isNotEmpty()) ({ PhotosOrderLine(sort) }) else null,
             actions = {
                 AtlasSearch(query = searchText, onQueryChange = { searchText = it },
-                    historyScope = SearchHistoryScope.STORIES)
+                    historyScope = SearchHistoryScope.STORIES,
+                    barNoMatchText = if (searchText.isNotBlank() && cards.isEmpty())
+                        "No stories match “${searchText.trim()}”" else null,
+                    onScopeChange = { scope ->
+                        if (scope == AtlasSearchScope.LIBRARY && onSearchWholeLibrary != null) {
+                            searchText = ""
+                            playback.close()
+                            onSearchWholeLibrary()
+                        }
+                    })
             }
         )
         if (cards.isEmpty() &&
             playback.awaitingDeck(deck, currentGrantEpoch, currentCatalogRevision)) {
             // #457: a restored slideshow waits for the re-planned deck.
             StoriesPlanningPlaceholder()
+        } else if (cards.isEmpty() && searchText.isNotBlank()) {
+            // A search that hides every story is not an empty Stories page.
+            AtlasEmptyState(title = "No matching stories", icon = Icons.Outlined.AutoStories,
+                modifier = Modifier.testTag("atlas-stories-empty"))
         } else if (cards.isEmpty()) {
             // DESIGN-6 #136: the shared quiet state.
             AtlasEmptyState(title = "Your stories will appear here",
                 icon = Icons.Outlined.AutoStories,
                 modifier = Modifier.testTag("atlas-stories-empty"))
+        } else if (order == null) {
+            StoriesPlanningPlaceholder()
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
+                state = gridState,
                 modifier = Modifier.fillMaxSize().testTag("atlas-stories-grid"),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                items(cards, key = { it.key }) { story ->
+                items(order.items, key = { it.key }) { story ->
                     StoryTile(story, onClick = {
                         if (currentGrantEpoch != null && currentCatalogRevision != null) {
                             if (story.route != null) {
@@ -463,8 +495,9 @@ fun AtlasStoriesScreen(
 }
 
 /**
- * Shown while a restored slideshow waits for its re-planned deck (#457). A
- * load like any other (DESIGN-6 #136 state 7): quiet for 300 ms, then one line.
+ * Shown while a restored slideshow waits for its re-planned deck (#457), and
+ * while the overview's kept order is worked out again (#177). A load like any
+ * other (DESIGN-6 #136 state 7): quiet for 300 ms, then one line.
  */
 @Composable
 private fun StoriesPlanningPlaceholder() {

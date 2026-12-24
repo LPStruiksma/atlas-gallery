@@ -165,7 +165,7 @@ class AcceptanceDailyJourneyTest : AcceptanceJourney() {
             // The place is the album folder name the photos sit in.
             val beachIds = ids("%$BEACH%")
             check(beachIds.isNotEmpty()) { "the fixture library has no $BEACH photos" }
-            compose.tap(hasTestTag("atlas-nav-search"))
+            compose.openGlobalSearch()
             compose.typeText(hasTestTag("atlas-search-field"), "Beach", KeyboardAfter.Hidden)
             compose.awaitThat("search results that are all from the $BEACH folder", 30_000L) {
                 val seen = tiles()

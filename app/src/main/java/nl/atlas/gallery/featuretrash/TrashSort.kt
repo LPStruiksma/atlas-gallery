@@ -1,14 +1,13 @@
 package nl.atlas.gallery.featuretrash
 
-import android.content.SharedPreferences
+import nl.atlas.gallery.GridSort
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.MediaSort
 import nl.atlas.gallery.MediaSortOption
 import nl.atlas.gallery.MediaSortSelection
 import nl.atlas.gallery.SortDirection
-import nl.atlas.gallery.decodeMediaSort
 import nl.atlas.gallery.featuredesign.AtlasOrderDirection
-import nl.atlas.gallery.sortMedia
+import nl.atlas.gallery.sortedByMedia
 import nl.atlas.gallery.standardMediaSortOptions
 
 /**
@@ -25,22 +24,11 @@ internal val trashSortOptions: List<MediaSortOption> =
     listOf(MediaSortOption(TRASH_DAYS_LEFT, "Days left", direction = AtlasOrderDirection.COUNT)) +
         standardMediaSortOptions
 
-/** Stored beside Pictures' own `pictures.*` in the `atlas_media_sort` file. */
-private const val TRASH_SORT_PREFIX = "trash"
+/** Kept as `trash.*`; an unknown or missing stored key opens on Days left. */
+internal val trashSort = GridSort("trash", trashSortOptions, trashDefaultSort)
 
-/** An unknown or missing stored key falls back to Days left, as Trash opens by default. */
-internal fun decodeTrashSort(key: String?, direction: String?): MediaSortSelection {
-    val option = trashSortOptions.firstOrNull { it.key.uppercase() == key } ?: return trashDefaultSort
-    return MediaSortSelection(option.key, decodeMediaSort(key, direction).direction)
-}
-
-internal fun SharedPreferences.readTrashSort(): MediaSortSelection = decodeTrashSort(
-    getString("$TRASH_SORT_PREFIX.key", null), getString("$TRASH_SORT_PREFIX.direction", null))
-
-internal fun SharedPreferences.writeTrashSort(sort: MediaSortSelection) {
-    edit().putString("$TRASH_SORT_PREFIX.key", sort.key.uppercase())
-        .putString("$TRASH_SORT_PREFIX.direction", sort.direction.name).apply()
-}
+internal fun decodeTrashSort(key: String?, direction: String?): MediaSortSelection =
+    trashSort.decode(key, direction)
 
 /** The Days left sections. The provider lists the most days left first; the other direction turns that around. */
 internal fun trashSections(
@@ -52,11 +40,7 @@ internal fun trashSections(
 /** [items] in a media key's order, by the comparator Pictures uses. */
 internal fun trashOrder(
     items: List<TrashItem>, sort: MediaSort, seed: Long, cancellationCheckpoint: (() -> Unit)? = null
-): List<TrashItem> {
-    val byUri = items.associateBy { it.uri }
-    return sortMedia(items.map { it.asSortRecord() }, sort, seed,
-        cancellationCheckpoint = cancellationCheckpoint).map { byUri.getValue(it.uri) }
-}
+): List<TrashItem> = sortedByMedia(items, sort, seed, cancellationCheckpoint) { it.asSortRecord() }
 
 /** Only the fields the shared comparator reads; never fed into restore or delete. */
 internal fun TrashItem.asSortRecord() = MediaRecord(

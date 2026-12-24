@@ -258,7 +258,8 @@ fun SceneSearchHost.Panel(
     epoch: Long,
     indexProgress: Pair<Int, Int>?,
     onOpenLibraryStatus: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    ranked: Boolean = true
 ) {
     val state by session.state.collectAsState()
     val file by languageFileState.collectAsState()
@@ -281,7 +282,7 @@ fun SceneSearchHost.Panel(
                 onRetry = host::retry,
                 onFeedback = { host.openFeedback(granted, epoch) }
             ),
-            indexProgress = indexProgress, setupDeclined = declined)
+            indexProgress = indexProgress, setupDeclined = declined, ranked = ranked)
         SceneFeedbackPanel(feedback, SceneFeedbackActions(
             onAgree = { host.agree(granted, epoch) },
             onClose = host::closeFeedback,

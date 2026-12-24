@@ -74,7 +74,7 @@ class PerformanceHooksJourneyTest {
 
         // Search results.
         freshPerformanceSamples()
-        compose.tap(hasTestTag("atlas-nav-search")) { compose.exists(hasTestTag("atlas-search-field")) }
+        compose.openGlobalSearch()
         compose.assertEntryIsCounted("action_a11_ms", "the Search tab")
         compose.typeText(hasTestTag("atlas-search-field"), FOLDER, KeyboardAfter.Hidden)
         compose.waitForNode(hasTestTag(PLAIN))

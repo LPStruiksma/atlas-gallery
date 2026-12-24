@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featuresearch
 
+import nl.atlas.gallery.MediaRecord
 import java.text.Normalizer
 import java.util.Locale
 
@@ -12,15 +13,17 @@ data class SearchSuggestionSource(
     val title: String,
     val personId: Long? = null,
     val albumRelativePath: String? = null,
-    val albumVolume: String? = null
+    val albumVolume: String? = null,
+    /** #1920: a person named in Atlas itself (opaque key), instead of an imported [personId]. */
+    val personKey: String? = null
 ) {
     init {
         require(title.isNotBlank())
         when (kind) {
             SearchSuggestionKind.CONFIRMED_PERSON ->
-                require(personId != null && albumRelativePath == null)
+                require((personId != null) != (personKey != null) && albumRelativePath == null)
             SearchSuggestionKind.ALBUM ->
-                require(personId == null && albumRelativePath != null)
+                require(personId == null && personKey == null && albumRelativePath != null)
         }
     }
 }
@@ -28,7 +31,19 @@ data class SearchSuggestionSource(
 /** Exact path/volume or stable person ID, not a fuzzy lookup or inferred identity. */
 data class SearchSuggestion(
     val source: SearchSuggestionSource,
-    val subtitle: String
+    val subtitle: String,
+    /** #1920: what the screen holds of it; null when the caller did not count. */
+    val inside: SuggestionInside? = null
+)
+
+/** #1920: what one suggestion has inside the current screen, counted from the screen's own list. */
+data class SuggestionInside(
+    val photos: Int = 0,
+    val videos: Int = 0,
+    /** On the People tab an album is counted in people, not photos. */
+    val people: Int? = null,
+    /** The first photo of it on this screen, for the row's picture. */
+    val cover: MediaRecord? = null
 )
 
 private val searchCombiningMarks = Regex("\\p{M}+")
@@ -77,7 +92,8 @@ class IndexedSearchSuggestions(sources: List<SearchSuggestionSource>) {
         val kind: SearchSuggestionKind,
         val personId: Long?,
         val volume: String?,
-        val relativePath: String?
+        val relativePath: String?,
+        val personKey: String?
     )
     private data class Candidate(val item: SearchSuggestionSource, val normalized: String)
     private val entries: List<Candidate>
@@ -87,7 +103,7 @@ class IndexedSearchSuggestions(sources: List<SearchSuggestionSource>) {
         val distinct = LinkedHashMap<Identity, Candidate>()
         sources.forEach { item ->
             distinct.putIfAbsent(
-                Identity(item.kind, item.personId, item.albumVolume, item.albumRelativePath),
+                Identity(item.kind, item.personId, item.albumVolume, item.albumRelativePath, item.personKey),
                 Candidate(item, plainSearchText(item.title))
             )
         }
@@ -122,6 +138,7 @@ class IndexedSearchSuggestions(sources: List<SearchSuggestionSource>) {
             .thenBy { it.item.kind != SearchSuggestionKind.CONFIRMED_PERSON }
             .thenBy { it.normalized }
             .thenBy { it.item.personId ?: Long.MAX_VALUE }
+            .thenBy { it.item.personKey.orEmpty() }
             .thenBy { it.item.albumVolume.orEmpty() }
             .thenBy { it.item.albumRelativePath.orEmpty() })
             .take(limit)
@@ -157,12 +174,13 @@ fun planLocalSearchSuggestions(
         val kind: SearchSuggestionKind,
         val personId: Long?,
         val volume: String?,
-        val relativePath: String?
+        val relativePath: String?,
+        val personKey: String?
     )
     val distinct = LinkedHashMap<Identity, Candidate>()
     sources.forEach { item ->
         val identity = Identity(
-            item.kind, item.personId, item.albumVolume, item.albumRelativePath
+            item.kind, item.personId, item.albumVolume, item.albumRelativePath, item.personKey
         )
         // Keep first source for repeated exact IDs; never collapse homonyms.
         distinct.putIfAbsent(identity, Candidate(item, plainSearchText(item.title)))
@@ -175,6 +193,7 @@ fun planLocalSearchSuggestions(
             .thenBy { it.item.kind != SearchSuggestionKind.CONFIRMED_PERSON }
             .thenBy { it.normalized }
             .thenBy { it.item.personId ?: Long.MAX_VALUE }
+            .thenBy { it.item.personKey.orEmpty() }
             .thenBy { it.item.albumVolume.orEmpty() }
             .thenBy { it.item.albumRelativePath.orEmpty() })
         .take(limit)
