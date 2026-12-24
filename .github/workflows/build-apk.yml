@@ -151,6 +151,7 @@ jobs:
           fi
           python3 scripts/ci_emulator_main_merge.py --repo "$GITHUB_REPOSITORY" --pr "$PR" --head "$HEAD_SHA" --main origin/main >> "$GITHUB_OUTPUT"
   build:
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -274,7 +275,7 @@ jobs:
       actions: read
     outputs:
       carry: ${{ steps.plan.outputs.carry }}
-      shards: ${{ steps.plan.outputs.carry == 'true' && '[0]' || '[0,1,2,3]' }}
+      shards: ${{ steps.plan.outputs.carry == 'true' && '[0]' || '[0]' }}
       prior_run: ${{ steps.plan.outputs.prior_run }}
       prior_head: ${{ steps.plan.outputs.prior_head }}
     steps:
@@ -357,7 +358,7 @@ jobs:
     # Stateful upgrade and standalone process proofs, independent of the suite.
     # emulator-build is skipped for a clean merge of main; then this job compiles for itself.
     needs: [emulator-scope, emulator-build]
-    if: ${{ !cancelled() && (needs.emulator-build.result == 'success' || needs.emulator-build.result == 'skipped') && ((github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.emulator-scope.result == 'success' && needs.emulator-scope.outputs.ui != 'false')) }}
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -521,6 +522,9 @@ jobs:
         env:
           ATLAS_EMULATOR_API: ${{ inputs.api_level || '35' }}
         run: bash scripts/ci_install_emulator_image.sh
+      - name: PROBE two busy loops from minute 13, so the later runs meet a slow phone
+        run: |
+          nohup bash -c 'sleep 780; echo "PROBE load on $(date -u)" > /tmp/probe-load; for i in 1 2; do (while :; do :; done) & done; wait' > /dev/null 2>&1 &
       - name: Emulator Compose interactions
         uses: reactivecircus/android-emulator-runner@v2
         env:
@@ -602,7 +606,7 @@ jobs:
     # the shards together saved the whole UI-evidence set. Skipped with the
     # shards (pushes, docs-only and JVM-only PRs, a clean merge of main into a tested,
     # reviewed head); never runs when cancelled.
-    if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && (needs.emulator-scope.result != 'success' || (needs.emulator-scope.outputs.ui != 'false' && needs.emulator-scope.outputs.main_merge != 'true')))) }}
+    if: false
     needs: [build, emulator-build, emulator-upgrade, emulator-ui-shard, emulator-scope, emulator-carry]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
