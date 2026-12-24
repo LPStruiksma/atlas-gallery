@@ -11,9 +11,9 @@ import androidx.compose.runtime.withFrameNanos
  * Main thread only, like the composition that waits here.
  */
 internal object SharpTurns {
-    /** At least this many tiles per frame; more when many wait, so a full screen takes [FRAMES] frames. */
+    /** At least this many tiles per frame, and an eighth of those that wait: a full screen takes 9 to 17 frames. */
     private const val PER_FRAME = 4
-    private const val FRAMES = 8
+    private const val PART = 8
 
     private var frame = Long.MIN_VALUE
     private var left = 0
@@ -39,5 +39,5 @@ internal object SharpTurns {
         }
     }
 
-    internal fun turnsPerFrame(waiting: Int): Int = maxOf(PER_FRAME, (waiting + FRAMES - 1) / FRAMES)
+    internal fun turnsPerFrame(waiting: Int): Int = maxOf(PER_FRAME, (waiting + PART - 1) / PART)
 }

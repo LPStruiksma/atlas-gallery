@@ -163,7 +163,7 @@ internal object MicroThumbnails {
                     // provider's video thumbnail call (Samsung T7). A job's completion
                     // handler runs only after this block has ended, so it stopped nothing.
                     val signal = CancellationSignal()
-                    val watch = watchMicroWarmCancellation { signal.cancel() }
+                    val watch = watchMicroWarmCancellation(Dispatchers.IO) { signal.cancel() }
                     val made = try {
                         belowFrameThreads {
                             GridFramePath.measure(GridFramePath.MICRO_MAKE) {
@@ -173,6 +173,7 @@ internal object MicroThumbnails {
                     } finally {
                         watch.cancel()
                     }
+                    // Also when nobody waits any more: the tile that replaces a load ahead does.
                     if (made == null) stats.failures.incrementAndGet()
                     else {
                         stats.generated.incrementAndGet()
@@ -268,11 +269,15 @@ private fun decodeMicro(bytes: ByteArray): Bitmap? = BitmapFactory.decodeByteArr
 /**
  * Makes one micro thumbnail and stores it while the store takes it. Shared by
  * the tile fetcher and the background warmer. Returns null if the photo
- * cannot be read (revoked, deleted, unsupported).
+ * cannot be read (revoked, deleted, unsupported) or access ended meanwhile.
+ *
+ * [signal] stops it before a photo is decoded, or during a provider call. A photo
+ * that is decoded is kept: rows change from "ahead" to "on screen" while their
+ * thumbnails are made, and dropping them there made every one twice (#2323).
  */
 internal fun makeAndStore(
     resolver: ContentResolver, store: MicroThumbnailStore, data: MicroThumbnailData,
-    signal: CancellationSignal? = null
+    signal: CancellationSignal? = null, allowed: () -> Boolean = { MicroThumbnails.active }
 ): Bitmap? {
     val bitmap = try {
         GridFramePath.measure(GridFramePath.DECODE) { makeMicroThumbnail(resolver, data.media, signal) }
@@ -281,11 +286,19 @@ internal fun makeAndStore(
     } catch (e: Exception) {
         null
     } ?: return null
+    if (!allowed()) return null
     if (store.budgetReady && store.keepsBrowsed()) {
         val bytes = ByteArrayOutputStream(4096).use { out ->
             if (bitmap.compress(Bitmap.CompressFormat.JPEG, MICRO_JPEG_QUALITY, out)) out.toByteArray() else null
         }
-        if (bytes != null && store.write(data.diskKey, bytes)) ThumbnailPipeline.stats.kept.incrementAndGet()
+        if (bytes != null && store.write(data.diskKey, bytes)) {
+            // Access that ends turns [allowed] off first and then empties the folder.
+            if (!allowed()) {
+                store.remove(data.diskKey)
+                return null
+            }
+            ThumbnailPipeline.stats.kept.incrementAndGet()
+        }
     }
     return bitmap
 }
@@ -308,7 +321,6 @@ private fun makeMicroThumbnail(resolver: ContentResolver, media: MediaRecord, si
             }
         }
     }
-    signal?.throwIfCanceled()
     return scaleToMicro(raw, micro)
 }
 

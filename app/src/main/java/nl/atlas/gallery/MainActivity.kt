@@ -2154,8 +2154,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 authorized = authorized,
                 warm = { plan ->
                     MicroThumbnailWarmer.warm(context.contentResolver, media,
-                        limit = plan.immediateLimit, makeLimit = plan.makeLimit,
-                        complete = grants.images && grants.videos, gate = authorized)
+                        limit = plan.immediateLimit, makeLimit = plan.makeLimit, library = allMedia,
+                        complete = grants.images && grants.videos &&
+                            publishedGallery.matchesGrantedScope(grants), gate = authorized)
                 },
                 deferRemainder = { MicroThumbnailWarmScheduler.enqueue(context) },
                 cancelDeferred = { MicroThumbnailWarmScheduler.cancel(context) }

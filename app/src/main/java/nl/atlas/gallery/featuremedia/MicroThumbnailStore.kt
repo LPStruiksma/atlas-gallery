@@ -58,6 +58,9 @@ internal class MicroThumbnailStore(
 
     fun contains(diskKey: String): Boolean = fileFor(diskKey).isFile
 
+    /** Bytes of the stored copy, 0 when there is none. */
+    fun sizeOf(diskKey: String): Long = fileFor(diskKey).length()
+
     /** The stored bytes, or null. */
     fun read(diskKey: String): ByteArray? = try {
         fileFor(diskKey).readBytes()
@@ -91,7 +94,11 @@ internal class MicroThumbnailStore(
     fun remove(diskKey: String) {
         val file = fileFor(diskKey)
         val length = if (file.isFile) file.length() else 0L
-        if (file.delete()) used.getAndUpdate { if (it < 0L) it else (it - length).coerceAtLeast(0L) }
+        if (file.delete()) freed(length)
+    }
+
+    private fun freed(bytes: Long) {
+        used.getAndUpdate { if (it < 0L) it else (it - bytes).coerceAtLeast(0L) }
     }
 
     /** True once the folder is known to be at or over the budget. */
@@ -103,8 +110,8 @@ internal class MicroThumbnailStore(
     /**
      * Whether a thumbnail made while the user looks at the photo may still be stored:
      * up to a sixteenth past the budget (#2323). A full store used to drop it, so every
-     * fling through the same photos made them all again. The warmer brings the folder
-     * back to the budget once that reserve is used ([fillMicroStore]).
+     * fling through the same photos made them all again. The warmer leaves that reserve
+     * alone and brings the folder back to the budget once it is used ([fillMicroStore]).
      */
     fun keepsBrowsed(): Boolean {
         val bytes = used.get()
@@ -135,28 +142,41 @@ internal class MicroThumbnailStore(
     /**
      * Deletes every stored file that belongs to none of [diskKeys], e.g. the
      * copies of deleted photos or of old revisions. Returns the number deleted.
+     * This takes seconds in a full folder: [goOn] is asked all along, may wait there
+     * (the user scrolls), and false ends the work early.
      */
-    fun retainOnly(diskKeys: Iterable<String>): Int {
+    suspend fun retainOnly(diskKeys: Iterable<String>, goOn: suspend () -> Boolean = { true }): Int {
         // Eight bytes of each name, not its path: 270,000 paths took some 45 MB of heap.
         var keep = LongArray(1_024)
         var count = 0
+        val sha1 = MessageDigest.getInstance("SHA-1")
         for (key in diskKeys) {
+            if (count % 1_024 == 0 && !goOn()) return 0
             if (count == keep.size) keep = keep.copyOf(count * 2)
-            keep[count++] = namePrefix(sha1(key))
+            keep[count++] = namePrefix(sha1.digest(key.toByteArray(Charsets.UTF_8)))
         }
         keep.sort(0, count)
         var total = 0L
         var deleted = 0
-        root.listFiles()?.forEach { folder ->
-            folder.listFiles()?.forEach {
-                if (!it.isFile) return@forEach
-                val length = it.length()
-                val name = storedNamePrefix(folder.name, it.name)
+        for (folder in root.listFiles().orEmpty()) {
+            if (!goOn()) return deleted
+            for (file in folder.listFiles().orEmpty()) {
+                if (!file.isFile) continue
+                // Being written right now, or left behind by a process that ended.
+                if (file.name.endsWith(".tmp")) {
+                    if (System.currentTimeMillis() - file.lastModified() > TEMP_LIFE_MS) file.delete()
+                    continue
+                }
+                val length = file.length()
+                val name = storedNamePrefix(folder.name, file.name)
                 val kept = name != null && java.util.Arrays.binarySearch(keep, 0, count, name) >= 0
-                if (!kept && it.delete()) deleted++ else total += length
+                if (!kept && file.delete()) {
+                    deleted++
+                    freed(length)
+                } else total += length
             }
         }
-        used.set(total)
+        used.compareAndSet(-1L, total)
         return deleted
     }
 
@@ -167,6 +187,7 @@ internal class MicroThumbnailStore(
 
     private companion object {
         const val SWEEP_EVERY_NS = 24L * 3_600L * 1_000_000_000L
+        const val TEMP_LIFE_MS = 3_600_000L
 
         fun sha1(text: String): ByteArray =
             MessageDigest.getInstance("SHA-1").digest(text.toByteArray(Charsets.UTF_8))
