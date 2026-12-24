@@ -2152,9 +2152,11 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                     microThumbnailDiskKey(item)?.let { !store.contains(it) } ?: false
                 },
                 authorized = authorized,
-                warm = { limit ->
+                warm = { plan ->
                     MicroThumbnailWarmer.warm(context.contentResolver, media,
-                        limit = limit, gate = authorized)
+                        limit = plan.immediateLimit, makeLimit = plan.makeLimit, library = allMedia,
+                        complete = grants.images && grants.videos &&
+                            publishedGallery.matchesGrantedScope(grants), gate = authorized)
                 },
                 deferRemainder = { MicroThumbnailWarmScheduler.enqueue(context) },
                 cancelDeferred = { MicroThumbnailWarmScheduler.cancel(context) }
@@ -8538,7 +8540,13 @@ private fun GridTilePreview(
         if (sharpCached || fallback != null || !MicroThumbnails.active) null
         else gridTileMicroMemoryKey(cacheKeyPrefix)
     }
-    var micro by remember(microKey) { mutableStateOf(microKey?.let { MicroThumbnails.cached(it) }) }
+    var micro by remember(microKey) {
+        mutableStateOf(microKey?.let { key ->
+            MicroThumbnails.cached(key).also {
+                (if (it != null) ThumbnailPipeline.stats.tilesReady else ThumbnailPipeline.stats.tilesWaited).incrementAndGet()
+            }
+        })
+    }
     // Once asked for, a tile keeps its sharp layer: a fling starting again
     // must never swap a sharp photo back to its micro thumbnail. Reading the
     // initial fastScroll state outside snapshot observation prevents already-
