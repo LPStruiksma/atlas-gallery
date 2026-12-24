@@ -108,6 +108,7 @@ class ViewerSheetJvmTest {
     private var entry by mutableStateOf("")
     private var hostSheetOpen by mutableStateOf(false)
     private var committed: Pair<String, Rect?>? = null
+    private val exitDrags = mutableListOf<Boolean>()
     private val restFrame = mutableStateOf<Rect?>(null)
     private val hidden = HiddenUndoMessages()
     private val albumResults = SelectionResultMessages()
@@ -177,6 +178,7 @@ class ViewerSheetJvmTest {
                                 sheetFirst = sheetFirst, restoredDetailsOpen = hostSheetOpen,
                                 onDetailsOpenChanged = { sheetOpen = it; hostSheetOpen = it },
                                 onCommitGestureFrame = { uri, frame -> committed = uri to frame },
+                                onExitDrag = { exitDrags += it },
                                 messageArea = messageArea, onBack = { closed++ })
                             layerDark?.let { AtlasPhoneThemeLayer(phoneDark, darkBars = it) {} }
                         }
@@ -415,6 +417,23 @@ class ViewerSheetJvmTest {
         rule.waitForIdle()
         assertEquals(1, closed)
         assertTrue("closing is not hiding", sheetIsOpen())
+    }
+
+    /** VIEW-R4 (#2310): the host holds its grid from the first pixel of a drag until the photo is back. */
+    @Test fun theHostKnowsHowLongThePhotoHangsFromTheFinger() {
+        show()
+        assertEquals(listOf(false), exitDrags.distinct())
+        exitDrags.clear()
+        val photo = rule.onNodeWithTag("atlas-viewer")
+        photo.performTouchInput { down(Offset(centerX, height * .2f)); repeat(4) { moveBy(Offset(0f, height * .02f)) } }
+        rule.waitForIdle()
+        assertEquals("from the first move", listOf(true), exitDrags)
+        photo.performTouchInput { repeat(4) { moveBy(Offset(0f, -height * .02f)) }; up() }
+        rule.waitForIdle()
+        assertEquals("until it is back", listOf(true, false), exitDrags)
+        dragPhoto(.35f, .05f)
+        assertEquals("the sheet is no way out", listOf(true, false), exitDrags)
+        assertEquals(0, closed)
     }
 
     @Test fun backClosesTheViewerWithTheSheetOpen() {
