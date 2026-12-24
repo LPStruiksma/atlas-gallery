@@ -162,8 +162,10 @@ class SearchTabLayoutJvmTest {
     @Test fun theControlsScrollAwayWhereTheWindowHoldsLittleText() {
         assertTrue("on its side", searchControlsFold(360, 1f))
         assertTrue("upright at 200%", searchControlsFold(780, 2f))
+        assertTrue("upright at 150%", searchControlsFold(780, 1.5f))
+        assertFalse("upright at 130%", searchControlsFold(780, 1.3f))
         assertFalse("upright", searchControlsFold(780, 1f))
-        assertFalse("upright at 150%", searchControlsFold(780, 1.5f))
+        assertFalse("not measured yet", searchControlsFold(0, 1f))
         assertFalse("a tablet at 200%", searchControlsFold(1_280, 2f))
     }
 

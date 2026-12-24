@@ -121,7 +121,8 @@ class ResultPagesSelectionJvmTest {
         app.awaitSelection("${ADA.size - 2} selected")
         app.waitFor("the results without the two") { app.tiles(FACE).size == ADA.size - 2 }
         assertEquals("all that is left", app.tiles(FACE).keys, app.chosen(FACE))
-        assertTrue("and Atlas says so", app.exists(hasText("4 couldn't be moved", substring = true)))
+        // The library may be read again before Atlas has checked with Android what became of the six.
+        app.waitFor("and Atlas says so") { app.exists(hasText("4 couldn't be moved", substring = true)) }
     }
 
     // Find similar

@@ -79,10 +79,14 @@ class SearchTabOnItsSideJvmTest {
     /** What of this photo is on the page, of its whole height. */
     private fun inSight(id: Long): Float = app.photo(id).fetchSemanticsNode().let { it.boundsInRoot.height / it.size.height }
 
+    /** Where a photo stands, also when an edge of the page cuts it off. */
+    private fun at(id: Long): Offset = app.photo(id).fetchSemanticsNode().positionInRoot
+    private fun placesInSight(): Map<Long, Offset> = app.photos().filter { inSight(it) > 0f }.associateWith(::at)
+
     private fun selectsAmongWholePhotos(name: String) {
         app.frame("select-1187-search-$name-before")
         val first = harbour.first()
-        val before = app.places()
+        val before = placesInSight()
         assertTrue("a photo to select: $before", inSight(first) > 0f)
         // The middle of what can be seen of it.
         val finger = app.photo(first).fetchSemanticsNode().let { it.boundsInRoot.center - it.positionInRoot }
@@ -93,12 +97,12 @@ class SearchTabOnItsSideJvmTest {
         }
         app.waitFor("selected under the finger") { app.selectionTitle() == "1 selected" }
         app.frames(30)
-        assertEquals("the photos do not move under the finger", before, app.places())
+        assertEquals("the photos do not move under the finger", before, before.mapValues { at(it.key) })
         app.photo(first).performTouchInput { up() }
         app.awaitStill("atlas-feature-grid")
         val bar = bounds("atlas-selection-top-bar")
         assertEquals("the bar is at the top", bounds(PAGE).top, bar.top, 1f)
-        assertEquals("the photos start right under it", bar.bottom, app.places().getValue(first).y, 1f)
+        assertEquals("the photos start right under it", bar.bottom, at(first).y, 1f)
         assertEquals("a whole row in sight", 1f, inSight(first), 0.01f)
         app.tapPhoto(harbour[2])
         app.awaitSelection("2 selected")
@@ -106,13 +110,13 @@ class SearchTabOnItsSideJvmTest {
         app.back()
         app.awaitSelection(null)
         app.awaitStill("atlas-feature-grid")
-        assertEquals("the controls are back where they were", before, app.places())
+        assertEquals("the controls are back where they were", before, placesInSight())
         app.node(FIELD).assertTextContains("Harbour")
     }
 
     @Test fun selectingShowsThePhotosInsteadOfTheControls() {
         search("Harbour", font = 1f)
-        assertEquals("every control is there at first", bounds(PAGE).top, bounds("atlas-local-search").top, 1f)
+        assertEquals("every control is there at first", bounds(PAGE).top, bounds("atlas-search-shared").top, 1f)
         selectsAmongWholePhotos("land")
     }
 
@@ -127,7 +131,7 @@ class SearchTabOnItsSideJvmTest {
     @Test fun uprightWith200PercentTextTheControlsScrollAwayToo() {
         search("Harbour", font = 2f, window = "+w360dp-h780dp-port")
         app.frame("select-1187-search-upright-font200-opened")
-        scrollDown(400)
+        scrollDown(200)
         selectsAmongWholePhotos("upright-font200")
     }
 
@@ -151,6 +155,8 @@ class SearchTabOnItsSideJvmTest {
         app.waitFor("the scenes") { app.photos().size == 7 }
         app.tap("atlas-scene-feedback")
         app.waitFor("Atlas asks first") { app.exists("atlas-scene-feedback-consent") }
+        // The question is below the line that was tapped, partly under the end of the window.
+        scrollDown(120)
         compose.onNode(hasText("Turn on")).performClick()
         app.tap("atlas-scene-mark-wrong")
         app.waitFor("marking") { app.exists("atlas-scene-marking") }
