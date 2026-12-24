@@ -55,7 +55,10 @@ class SpeedTestSmoothnessJourneyTest {
         // Enough tiles that a fling travels (the journey needs 40), mixed shapes for the ratio rows.
         sizes = List(90) { if (it % 3 == 0) 120 to 90 else if (it % 3 == 1) 90 to 120 else 100 to 100 },
         folderOf = { "ATLAS-Feel-1861" },
-        nameOf = { step, _ -> "IMG_FEEL_1861_$step.png" }
+        nameOf = { step, _ -> "IMG_FEEL_1861_$step.png" },
+        // Newer than the clip also when Atlas reads the taken date, not only the time of insertion:
+        // the default is days ago, which made the clip the first tile again (#2316).
+        takenOf = { step, now -> now + (91 - step) * 1_000L }
     )
     private val compose = createAndroidComposeRule<MainActivity>()
 
