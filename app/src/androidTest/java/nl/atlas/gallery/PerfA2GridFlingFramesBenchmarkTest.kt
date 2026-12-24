@@ -264,7 +264,7 @@ class PerfA2GridFlingFramesBenchmarkTest {
         val display = context.resources.displayMetrics
         fun report(kind: String, json: JSONObject) {
             val line = "PERF-A2A " + json.put("kind", kind).put("columns", columns)
-            Log.i("ATLAS_SCALE", line)
+            Log.i("ATLAS_PERF602", line)
             println("ATLAS_SCALE $line")
         }
         report("setup", JSONObject().put("unit", "PERF-A2A-547").put("schema", 3)
