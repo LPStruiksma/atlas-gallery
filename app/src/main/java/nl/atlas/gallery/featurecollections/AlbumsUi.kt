@@ -198,7 +198,8 @@ fun AddToAlbumSheet(
     onCreate: (String) -> Unit,
     onMoveToFolder: (() -> Unit)?,
     onCopyToFolder: (() -> Unit)?,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    copyNote: String = "Makes a second file"
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
@@ -240,7 +241,7 @@ fun AddToAlbumSheet(
                             "atlas-add-sheet-move-to-folder", onClick = onMoveToFolder)
                     }
                     if (onCopyToFolder != null) item(key = "copy") {
-                        SheetRow("Copy to folder", "Makes a second file", Icons.Outlined.ContentCopy,
+                        SheetRow("Copy to folder", copyNote, Icons.Outlined.ContentCopy,
                             "atlas-add-sheet-copy-to-folder", onClick = onCopyToFolder)
                     }
                 }

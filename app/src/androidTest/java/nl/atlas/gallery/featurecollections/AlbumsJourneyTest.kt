@@ -160,9 +160,10 @@ class AlbumsJourneyDarkTest : AlbumsJourneyBase("dark")
 /**
  * Three invented squares in one folder dated three days ahead (top of Newest
  * first). The app's album ledger starts empty and is removed afterwards with
- * the fixture rows.
+ * the fixture rows. [otherFolder] gets one square more, an hour older, and every
+ * row in it is removed afterwards too.
  */
-internal class AlbumFixtures : TestRule {
+internal class AlbumFixtures(private val otherFolder: String? = null) : TestRule {
     private val uris = mutableListOf<Uri>()
     val ids: List<Long> get() = uris.map { ContentUris.parseId(it) }
     private lateinit var context: Context
@@ -198,22 +199,31 @@ internal class AlbumFixtures : TestRule {
         return rows to bytes
     }
 
+    /** The names in [folder] by row id, as MediaStore has them now. */
+    fun filesIn(folder: String): Map<Long, String> = buildMap {
+        context.contentResolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME),
+            "${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(folder), null)?.use {
+            while (it.moveToNext()) put(it.getLong(0), it.getString(1))
+        }
+    }
+
     private fun deleteRows() {
-        runCatching {
+        for (folder in listOfNotNull(PATH, otherFolder)) runCatching {
             context.contentResolver.delete(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                "${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(PATH))
+                "${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(folder))
         }
     }
 
     private fun insertAll() {
         val noon = java.time.LocalDate.now().plusDays(3).atTime(12, 0)
             .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-        repeat(3) { i ->
-            val taken = noon - i * 60_000L
+        repeat(if (otherFolder == null) 3 else 4) { i ->
+            val taken = noon - i * 60_000L - if (i == 3) 3_600_000L else 0L
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, "org2-$i.png")
                 put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                put(MediaStore.Images.Media.RELATIVE_PATH, PATH)
+                put(MediaStore.Images.Media.RELATIVE_PATH, if (i == 3) otherFolder else PATH)
                 put(MediaStore.Images.Media.DATE_TAKEN, taken)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
@@ -234,5 +244,5 @@ internal class AlbumFixtures : TestRule {
         }
     }
 
-    private companion object { const val PATH = "Pictures/ATLAS-ORG2-Fixture/" }
+    companion object { const val PATH = "Pictures/ATLAS-ORG2-Fixture/" }
 }

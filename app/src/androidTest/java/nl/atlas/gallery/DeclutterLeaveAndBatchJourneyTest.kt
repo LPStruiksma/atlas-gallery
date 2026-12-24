@@ -13,7 +13,9 @@ import android.provider.MediaStore
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.material3.Text
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.testkit.awaitThat
 import org.junit.rules.TestRule
@@ -369,13 +371,13 @@ class DeclutterActualTrashJourneyTest {
         saveUiEvidence("declutter-1195-real-B-201.png")
 
         val first = order.take(200).toSet()
-        requestConsent(allow = false, frame = "declutter-1195-real-C-android-first.png")
+        rule.answerTrashConsent(allow = false, frame = "declutter-1195-real-C-android-first.png")
         rule.onNodeWithTag("atlas-declutter-trash").assertTextContains("Delete 200 of 201")
             .assertIsEnabled()
         fixtures.assertTrashed(emptySet())
         saveUiEvidence("declutter-1195-real-E-first-cancel.png")
 
-        requestConsent(allow = true)
+        rule.answerTrashConsent(allow = true)
         rule.awaitThat("one remaining staged row", timeoutMs = 30_000L) {
             rule.exists(hasTestTag("atlas-declutter-trash") and hasText("Delete 1"))
         }
@@ -383,62 +385,14 @@ class DeclutterActualTrashJourneyTest {
         rule.onNodeWithText("1 set aside").assertExists()
         saveUiEvidence("declutter-1195-real-D-between-rounds.png")
 
-        requestConsent(allow = false)
+        rule.answerTrashConsent(allow = false)
         rule.onNodeWithTag("atlas-declutter-trash").assertTextContains("Delete 1").assertIsEnabled()
         fixtures.assertTrashed(first)
-        requestConsent(allow = true)
+        rule.answerTrashConsent(allow = true)
         rule.awaitThat("final round exits", timeoutMs = 30_000L) {
             !rule.exists(hasTestTag("atlas-declutter-surface"))
         }
         fixtures.assertTrashed(fixtures.ids)
-    }
-
-    private fun requestConsent(allow: Boolean, frame: String? = null) {
-        rule.awaitWindowSettled()
-        rule.onNodeWithTag("atlas-declutter-trash").performClick()
-        val automation = interactiveUiAutomation()
-        var consent: AccessibilityNodeInfo? = null
-        rule.awaitThat("MediaProvider Trash consent", timeoutMs = 60_000L) {
-            val roots = automation.windows.mapNotNull { it.root } +
-                listOfNotNull(automation.rootInActiveWindow)
-            consent = roots.firstOrNull {
-                it.packageName?.toString()?.startsWith("com.android.providers.media") == true &&
-                    findButton(it) { label -> label.equals("Allow", true) ||
-                        label.startsWith("Allow ", true) } != null
-            }
-            consent != null
-        }
-        val root = requireNotNull(consent)
-        frame?.let { saveUiEvidence(it) }
-        if (allow) {
-            val button = requireNotNull(findButton(root) {
-                it.equals("Allow", true) || it.startsWith("Allow ", true)
-            }) { "MediaProvider consent lost its Allow button" }
-            check(button.performAction(AccessibilityNodeInfo.ACTION_CLICK))
-        } else {
-            val button = findButton(root) { it.equals("Deny", true) || it.equals("Cancel", true) }
-            if (button == null || !button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                check(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
-            }
-        }
-        rule.awaitThat("Activity resumed after Android consent", timeoutMs = 30_000L) {
-            rule.activityRule.scenario.state == androidx.lifecycle.Lifecycle.State.RESUMED
-        }
-        rule.waitForIdle()
-    }
-
-    private fun findButton(root: AccessibilityNodeInfo, accept: (String) -> Boolean): AccessibilityNodeInfo? {
-        fun walk(node: AccessibilityNodeInfo?, depth: Int): AccessibilityNodeInfo? {
-            if (node == null || depth > 30) return null
-            if (node.text?.toString()?.trim()?.let(accept) == true) {
-                generateSequence(node) { it.parent }.take(4).firstOrNull { it.isClickable }
-                    ?.let { return it }
-            }
-            return (0 until node.childCount).firstNotNullOfOrNull {
-                walk(node.getChild(it), depth + 1)
-            }
-        }
-        return walk(root, 0)
     }
 }
 
@@ -470,7 +424,8 @@ class DeclutterValidationError1195Test {
             rule.exists(hasTestTag("atlas-declutter-validation-error"))
         }
         rule.onNodeWithTag("atlas-declutter-validation-error")
-            .assertTextContains("Selected files changed or became inaccessible", substring = true)
+            .assertTextEquals("Selected files changed or became inaccessible. " +
+                "Start this review again; nothing was trashed.")
         saveUiEvidence("declutter-1195-validation-error-light.png")
         rule.onNodeWithTag("atlas-declutter-trash").assertTextContains("Delete 1").assertIsEnabled()
         rule.onNodeWithText("1 set aside").assertExists()
@@ -522,25 +477,80 @@ private class DeclutterBatchFixtures(private val count: Int = 201) : TestRule {
             }
         }
 
-    fun assertTrashed(expected: Set<Long>) {
-        val resolver = InstrumentationRegistry.getInstrumentation().targetContext.contentResolver
-        val args = Bundle().apply {
-            putString(ContentResolver.QUERY_ARG_SQL_SELECTION,
-                "${MediaStore.MediaColumns._ID} IN (${ids.joinToString(",") { "?" }})")
-            putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, ids.map { it.toString() }.toTypedArray())
-            putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
+    fun assertTrashed(expected: Set<Long>) = assertTrashedRows(ids, expected)
+}
+
+/** Presses the counted Delete and answers Android's own Trash dialog. */
+internal fun AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity>.answerTrashConsent(
+    allow: Boolean, frame: String? = null
+) {
+    val rule = this
+    rule.awaitWindowSettled()
+    rule.onNodeWithTag("atlas-declutter-trash").performClick()
+    val automation = interactiveUiAutomation()
+    var consent: AccessibilityNodeInfo? = null
+    rule.awaitThat("MediaProvider Trash consent", timeoutMs = 60_000L) {
+        val roots = automation.windows.mapNotNull { it.root } +
+            listOfNotNull(automation.rootInActiveWindow)
+        consent = roots.firstOrNull {
+            it.packageName?.toString()?.startsWith("com.android.providers.media") == true &&
+                findButton(it) { label -> label.equals("Allow", true) ||
+                    label.startsWith("Allow ", true) } != null
         }
-        val seen = mutableSetOf<Long>()
-        val trashed = mutableSetOf<Long>()
-        requireNotNull(resolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-            arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.IS_TRASHED), args, null)).use {
-            while (it.moveToNext()) {
-                val id = it.getLong(0)
-                seen.add(id)
-                if (it.getInt(1) != 0) trashed.add(id)
-            }
-        }
-        assertEquals(ids, seen)
-        assertEquals(expected, trashed)
+        consent != null
     }
+    val root = requireNotNull(consent)
+    frame?.let { saveUiEvidence(it) }
+    if (allow) {
+        val button = requireNotNull(findButton(root) {
+            it.equals("Allow", true) || it.startsWith("Allow ", true)
+        }) { "MediaProvider consent lost its Allow button" }
+        check(button.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+    } else {
+        val button = findButton(root) { it.equals("Deny", true) || it.equals("Cancel", true) }
+        if (button == null || !button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            check(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+        }
+    }
+    rule.awaitThat("Activity resumed after Android consent", timeoutMs = 30_000L) {
+        rule.activityRule.scenario.state == androidx.lifecycle.Lifecycle.State.RESUMED
+    }
+    rule.waitForIdle()
+}
+
+private fun findButton(root: AccessibilityNodeInfo, accept: (String) -> Boolean): AccessibilityNodeInfo? {
+    fun walk(node: AccessibilityNodeInfo?, depth: Int): AccessibilityNodeInfo? {
+        if (node == null || depth > 30) return null
+        if (node.text?.toString()?.trim()?.let(accept) == true) {
+            generateSequence(node) { it.parent }.take(4).firstOrNull { it.isClickable }
+                ?.let { return it }
+        }
+        return (0 until node.childCount).firstNotNullOfOrNull {
+            walk(node.getChild(it), depth + 1)
+        }
+    }
+    return walk(root, 0)
+}
+
+/** Of the rows [ids], exactly [expected] are in Trash and none is gone. */
+internal fun assertTrashedRows(ids: Set<Long>, expected: Set<Long>) {
+    val resolver = InstrumentationRegistry.getInstrumentation().targetContext.contentResolver
+    val args = Bundle().apply {
+        putString(ContentResolver.QUERY_ARG_SQL_SELECTION,
+            "${MediaStore.MediaColumns._ID} IN (${ids.joinToString(",") { "?" }})")
+        putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, ids.map { it.toString() }.toTypedArray())
+        putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
+    }
+    val seen = mutableSetOf<Long>()
+    val trashed = mutableSetOf<Long>()
+    requireNotNull(resolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+        arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.IS_TRASHED), args, null)).use {
+        while (it.moveToNext()) {
+            val id = it.getLong(0)
+            seen.add(id)
+            if (it.getInt(1) != 0) trashed.add(id)
+        }
+    }
+    assertEquals(ids, seen)
+    assertEquals(expected, trashed)
 }
