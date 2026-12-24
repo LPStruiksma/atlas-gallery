@@ -119,6 +119,9 @@ internal class OpenWindows(content: @Composable () -> Unit) : Closeable {
     /** What the keyboard does with a letter: it replaces the selection. */
     fun type(tag: String, words: String) = act(tag, SemanticsActions.InsertTextAtCursor) { it(AnnotatedString(words)) }
 
+    /** A finger moves the list [tag] on by [px]. */
+    fun scroll(tag: String, px: Float) = act(tag, SemanticsActions.ScrollBy) { it(0f, px) }
+
     fun select(tag: String, range: TextRange) =
         act(tag, SemanticsActions.SetSelection) { it(range.start, range.end, false) }
 

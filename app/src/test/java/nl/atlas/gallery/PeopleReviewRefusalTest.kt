@@ -479,6 +479,16 @@ class PeopleReviewRefusalTest {
         host.start("gallery-1", (1L..3L).map(::photo))
     }
 
+    /** The same with ATLAS in the background: nothing was drawn while the access was gone. */
+    @Test fun photoAccessGivenBackUnseenStartsWithNothing() = assertStartsWithNothing {
+        compose.runOnUiThread {
+            granted = false
+            host.onGalleryPublication("gallery-2") { error("no photos without access") }
+            granted = true
+            host.start("gallery-1", (1L..3L).map(::photo))
+        }
+    }
+
     /** With hand-picked photos nothing tells another choice from a new photo, so nothing is kept. */
     @Test fun anotherChoiceOfPhotosStartsWithNothing() {
         token = null

@@ -976,7 +976,7 @@ private fun UnknownIdentityGroupCard(
                 // field itself, so the request stays shorter than the viewport and
                 // never overflows to a whole-window pan (the 87 px landscape shift).
                 val top = if (headerPx > 0) minOf(0f, nameFieldTop - headerPx) else nameFieldTop
-                // No more than the list can show: a longer request shows its end and cuts the field off.
+                // No more than the list can show: a longer request moves nothing once the field is scrolled partly away.
                 nameFormView.bringIntoView(Rect(0f, top, nameFormSize.width.toFloat(),
                     minOf(nameFormSize.height + margin, top + listPx())))
                 onShown()

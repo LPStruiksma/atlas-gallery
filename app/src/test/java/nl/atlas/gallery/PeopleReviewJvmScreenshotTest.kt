@@ -600,7 +600,8 @@ class PeopleReviewJvmScreenshotTest {
     @Config(qualifiers = LANDSCAPE)
     @Test fun theNameFieldStaysWholeOverALandscapeKeyboard() {
         val group = review(NOOR to 12, people = listOf(MILA to "Mila Verbeek", ADA to "Ada"), near = 0)
-        for (typed in listOf(null, "ada")) for (keyboard in listOf(420, 480, 540)) OpenWindows {
+        // Scrolled on a little, the line of text is still in sight, so typing alone moves nothing back.
+        for ((typed, away) in listOf(null to 0f, "ada" to 0f, "ada" to 50f)) for (keyboard in listOf(420, 480, 540)) OpenWindows {
             AtlasGalleryTheme(dark = false) {
                 view = LocalView.current
                 Surface(Modifier.fillMaxSize()) { Review(group, Modifier.statusBarsPadding()) }
@@ -610,13 +611,18 @@ class PeopleReviewJvmScreenshotTest {
             page.click("atlas-group-name")
             for (px in listOf(5, 200, keyboard)) { insets(px); page.settle(100) }
             page.settle()
+            if (away > 0f) {
+                page.scroll("atlas-unknown-face-review-screen", away)
+                assertEquals("the field is cut off first", page.node("atlas-unknown-face-review-screen").positionInRoot.y - away,
+                    page.node("atlas-group-name").positionInRoot.y, 1f)
+            }
             if (typed != null) page.type("atlas-group-name", typed)
             val list = page.node("atlas-unknown-face-review-screen")
             val field = page.node("atlas-group-name")
             val listTop = list.positionInRoot.y
             val top = field.positionInRoot.y
-            assertTrue("typed $typed, keyboard $keyboard: the field starts at $top, the list at $listTop", top >= listTop)
-            assertTrue("typed $typed, keyboard $keyboard: the field ends under the keyboard",
+            assertTrue("typed $typed, scrolled $away, keyboard $keyboard: the field starts at $top, the list at $listTop", top >= listTop)
+            assertTrue("typed $typed, scrolled $away, keyboard $keyboard: the field ends under the keyboard",
                 top + field.size.height <= listTop + list.size.height)
         }
     }
