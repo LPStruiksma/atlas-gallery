@@ -262,6 +262,9 @@ class BatchOperations(application: Application) : AndroidViewModel(application) 
     /** The progress panel waits for [PANEL_AFTER_MILLIS] of work, so a small batch never flashes it. */
     var panelShown by mutableStateOf(false)
         private set
+    /** #1966: the last batch is the item open in the viewer, so its panel is drawn there too. */
+    var fromViewer by mutableStateOf(false)
+        private set
     /** Set while MediaStore could not be read: nothing may change before Check results or Close. */
     internal var unchecked by mutableStateOf<BatchOutcome?>(null)
         private set
@@ -319,6 +322,7 @@ class BatchOperations(application: Application) : AndroidViewModel(application) 
     private fun begin(action: BatchRoundAction, plan: AlbumTransferPlan?, work: suspend () -> BatchSettled?) {
         if (running) return
         running = true
+        fromViewer = plan?.fromViewer == true
         latest.value = null
         showPanelLater()
         viewModelScope.launch {
@@ -549,7 +553,9 @@ class BatchScreen(
     val onUndo: (List<String>) -> Unit,
     /** Android ended Atlas while its Trash question was open, and the answer was yes for exactly these. */
     val onTrashedBeforeRestart: (List<String>) -> Unit,
-    val onOpenTrash: () -> Unit
+    val onOpenTrash: () -> Unit,
+    /** #1966: the message line for the item open in the viewer. */
+    val viewerResults: () -> SelectionResultMessages = { results }
 )
 
 /**
@@ -623,7 +629,8 @@ fun BatchOperationHost(operations: BatchOperations, screen: BatchScreen) {
     }
     // The panel takes the place of the previous result.
     LaunchedEffect(operations.running) {
-        if (operations.running) live.results.current?.let { live.results.dismiss(it.generation) }
+        if (operations.running) for (line in setOf(live.results, live.viewerResults()))
+            line.current?.let { line.dismiss(it.generation) }
     }
     // The user left selection mode while the batch ran: its rest is not selected again.
     val selecting = live.selection() != null
@@ -639,9 +646,11 @@ fun BatchOperationHost(operations: BatchOperations, screen: BatchScreen) {
         if (settled == null) return@LaunchedEffect
         val outcome = settled.outcome
         val lost = live.selection() == null
-        val decided = outcome?.let(::selectionAfterBatch)
+        // #1966: the item open in the viewer was never selected, so what the grid has selected stays as it is.
+        val selected = outcome?.takeIf { settled.plan?.fromViewer != true }
+        val decided = selected?.let(::selectionAfterBatch)
         // Nothing changed, but the selection went with its activity: all of it is still to do.
-        val keep = decided ?: outcome?.remaining?.takeIf { lost && it.isNotEmpty() }
+        val keep = decided ?: selected?.remaining?.takeIf { lost && it.isNotEmpty() }
         if (keep != null && lost) {
             // The saved copy is the whole old selection, items that are done included.
             if (decided != null) live.select(null)
@@ -680,8 +689,9 @@ private fun notSentReason(data: Intent?): Exception? = data?.let {
 
 private fun showBatchResult(done: BatchSettled, screen: BatchScreen) {
     val outcome = done.outcome
+    val results = if (done.plan?.fromViewer == true) screen.viewerResults() else screen.results
     if (outcome == null) {
-        screen.results.show(when (done.action) {
+        results.show(when (done.action) {
             BatchRoundAction.TRASH -> "Couldn't verify selected files. Nothing was trashed."
             BatchRoundAction.FAVOURITE -> "Couldn't change favourites."
             BatchRoundAction.COPY -> "Couldn't copy the selection."
@@ -712,5 +722,5 @@ private fun showBatchResult(done: BatchSettled, screen: BatchScreen) {
             SelectionResultAction("Undo", "atlas-trash-undo") { screen.onUndo(outcome.confirmed) }
         else -> SelectionResultAction("Open Trash", "atlas-batch-open-trash") { screen.onOpenTrash() }
     }
-    screen.results.show(text, duration, action = way, movedToTrash = way != null && outcome.remaining.isEmpty())
+    results.show(text, duration, action = way, movedToTrash = way != null && outcome.remaining.isEmpty())
 }
