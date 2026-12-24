@@ -1,7 +1,13 @@
 package nl.atlas.gallery
 
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.SaverScope
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.GrantScopedSearchSession
+import nl.atlas.gallery.featuresearch.ScopedSearchState
 
 /**
  * ROT-1 (#1192): what a configuration change (rotation) keeps of the open routes.
@@ -23,19 +29,55 @@ internal class RotationRoutes {
         val focusedUri: String,
         val hidden: Boolean,
         val grants: GalleryMediaGrant,
-        val epoch: Long
+        val epoch: Long,
+        /** Where each video of a Find similar list starts: its best moment. Null for any other list. */
+        val startPositions: Map<String, Long>? = null
     )
 
-    /** Overview search text and scope, valid only for the route string it was typed on. */
+    /** One overview page's search (words, scope, chips), valid only for its route string and photo access. */
     class SearchRoute(
         val route: String,
-        val query: String,
-        val scope: AtlasSearchScope,
+        query: String,
+        scope: AtlasSearchScope,
         val grants: GalleryMediaGrant
-    )
+    ) : ScopedSearchState(query, scope)
 
     var viewer: ViewerRoute? = null
-    var search: SearchRoute? = null
+
+    /** Hidden's grid while Hidden is open, its viewer included; null from the moment it closes. */
+    var hiddenGrid: LazyStaggeredGridState? = null
+
+    /** #1920: the searches of the pages on the back stack, by the depth each was opened at. */
+    private var searches: List<Pair<Int, SearchRoute>> = emptyList()
+
+    /**
+     * #1920: the search of the page at [depth] of the back stack. Back to a page
+     * under this one and a recreated Activity find the search they left; a page
+     * opened on top starts with its own. Settings, a result list or a deck over
+     * a page has the same [route] and does not end that page's search.
+     *
+     * Without photo access nothing is shown, so nothing is searched: the kept
+     * searches wait, and only return on the very access they were typed on.
+     */
+    fun searchAt(depth: Int, route: String, grants: GalleryMediaGrant, scope: AtlasSearchScope): SearchRoute {
+        if (!grants.hasAny) return SearchRoute(route, "", scope, grants)
+        val open = searches.filter { (at, search) -> at <= depth && search.grants == grants }
+        open.lastOrNull()?.second?.takeIf { it.route == route }?.let { return it.also { searches = open } }
+        val fresh = SearchRoute(route, "", scope, grants)
+        searches = open.filter { (at, _) -> at < depth } + (depth to fresh)
+        return fresh
+    }
+
+    /** NAV-1: a slab tap that leaves an open page starts over: no page returns, nor its search. */
+    fun forgetSearches() {
+        searches = emptyList()
+    }
+
+    /** BRAND-L7 (#660): the search bar was open above the slab, so the kept text stays visible. */
+    var bottomSearchOpen = false
+
+    /** #177: the search or person each grid last stood at the top for ([TopOfEachPlace]). */
+    val gridPlaces = HashMap<String, Any>()
 
     /**
      * Activity-only Details overlays are children of one exact viewer route.
@@ -277,4 +319,20 @@ internal class DeclutterReviewRetention {
         resumeChoice = null
         review = null
     }
+}
+
+/**
+ * The scroll place of Hidden (#177). It outlives the viewer and a rotation in memory only, and is
+ * dropped once Hidden closes: the grid's layout holds the addresses of the photos it drew.
+ */
+@Composable
+internal fun rememberHiddenGrid(rotation: RotationRoutes, open: Boolean): LazyStaggeredGridState {
+    val grid = remember(rotation, open) {
+        // A new Activity takes over the place, not the layout objects of the one that is gone.
+        rotation.hiddenGrid?.takeIf { open }?.let { kept ->
+            with(LazyStaggeredGridState.Saver) { SaverScope { true }.save(kept)?.let(::restore) }
+        } ?: LazyStaggeredGridState()
+    }
+    SideEffect { rotation.hiddenGrid = grid.takeIf { open } }
+    return grid
 }

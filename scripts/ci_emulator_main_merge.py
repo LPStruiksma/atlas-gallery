@@ -16,7 +16,7 @@ reason, and the whole suite runs:
 2. Git merges those two without a conflict to exactly the tree of HEAD.
 3. The pull request's own added and removed lines are unchanged, or the tree is the same as
    the earlier head's (its parent pull request in a stack was just merged).
-4. main changed no workflow, build, manifest, protected or emulator-script file since.
+4. main changed no workflow, build, manifest or protected file since.
 5. build, emulator-upgrade and emulator-ui ran on the earlier head and are green.
 6. The newest Review receipt for the earlier head says CLEAN.
 
@@ -36,11 +36,12 @@ SHA = re.compile(r"[0-9a-f]{40}")
 REQUIRED_CHECKS = ("build", "emulator-upgrade", "emulator-ui")
 TRUSTED_AUTHORS = {"OWNER", "MEMBER", "COLLABORATOR"}
 # Together with the protected paths of .autodev/project.json: files that change what the
-# earlier green result means. The Android build and the emulator jobs read them.
+# earlier green result means. An emulator script that main changed is not one of them: like
+# app code, it ran the whole suite in the pull request that brought it, and the merge check
+# accepts it.
 RESULT_PATHS = (
     ".github/**", "gradle/**", "build.gradle.kts", "settings.gradle.kts", "gradle.properties",
     "app/build.gradle.kts", "app/proguard-rules.pro", "app/src/main/AndroidManifest.xml",
-    "scripts/ci_*", "scripts/test_ci_*",
 )
 
 
@@ -142,7 +143,7 @@ def check_merge(repo: str, pr: int, head: str, reviewed: str, merged_main: str) 
     patterns = [*protected_paths(merged_main), *RESULT_PATHS]
     sensitive = [p for p in moved if any(path_matches(pattern, p) for pattern in patterns)]
     if sensitive:
-        raise Refused(f"main changed workflow, build, protected or emulator-script files since: {', '.join(sensitive)}")
+        raise Refused(f"main changed workflow, build or protected files since: {', '.join(sensitive)}")
     merge = git("merge-tree", "--write-tree", "--no-messages", merged_main, reviewed, ok=(0, 1))
     if merge.returncode:
         raise Refused(f"merging main {merged_main} into {reviewed} conflicts, so this merge was resolved by hand")

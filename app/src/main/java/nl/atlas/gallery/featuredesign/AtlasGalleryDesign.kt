@@ -457,8 +457,18 @@ fun navigationSelection(destination: AtlasDestination): AtlasDestination =
 fun AtlasGalleryNavigation(
     selected: AtlasDestination,
     onSelect: (AtlasDestination) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** BRAND-L7 (#660): the sphere has grown into the search bar above the slab. */
+    searchOpen: Boolean = false,
+    /** BRAND-L7: the current screen's search bar, drawn right above the slab. */
+    searchBar: (@Composable () -> Unit)? = null
 ) {
+    if (searchBar != null) {
+        AtlasSearchBarOverSlab(searchOpen, searchBar) {
+            AtlasGalleryNavigation(selected, onSelect, modifier, searchOpen)
+        }
+        return
+    }
     val current = navigationSelection(selected)
     Box(
         modifier
@@ -490,7 +500,8 @@ fun AtlasGalleryNavigation(
                         onClick = { onSelect(destination) }
                     )
                 }
-                AtlasSearchSphere(
+                // BRAND-L7: the sphere becomes the bar, so it leaves the slab.
+                if (!searchOpen) AtlasSearchSphere(
                     selected = current == AtlasDestination.SEARCH,
                     onClick = { onSelect(AtlasDestination.SEARCH) }
                 )
@@ -810,6 +821,8 @@ fun AtlasGalleryHeader(
      * scrolled.
      */
     orderLine: (@Composable () -> Unit)? = null,
+    /** SORT-1S (#177): the order line under an open header search, for a page whose results stand in it. */
+    searchOrderLine: (@Composable () -> Unit)? = null,
     headline: AtlasHeadline = AtlasHeadline.Slim,
     /** EDITORIAL.md §1: the year or count set on the headline's baseline, e.g. "2026". */
     secondary: String? = null,
@@ -896,7 +909,10 @@ fun AtlasGalleryHeader(
     ) { orderLine() }
     if (searchBar == null && hasBlock && !collapsed && !slim) AtlasHeadlineRule()
     }
-    searchBar?.invoke()
+    if (searchBar != null) {
+        searchBar()
+        if (searchOrderLine != null && !scrolled) searchOrderLine()
+    }
     }
 }
 

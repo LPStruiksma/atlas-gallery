@@ -1,5 +1,7 @@
 package nl.atlas.gallery.featuresearch.visual
 
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import java.util.UUID
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineDispatcher
@@ -8,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featuresearch.ResultsFilter
 import nl.atlas.gallery.featurevisual.search.VisualHit
 import nl.atlas.gallery.featurevisual.search.VisualPoseState
 import nl.atlas.gallery.featurevisual.search.VisualQuery
@@ -92,7 +95,7 @@ sealed interface FindSimilarState {
     data class Results(
         val scope: String,
         val reference: FindSimilarReference,
-        /** Resolved tiles in the shown order (semantic, or pose re-ranked). */
+        /** Resolved tiles in the shown order (semantic, pose re-ranked, or the sort of [arrange]). */
         val hits: List<SimilarHit>,
         /** The semantic result over exactly [hits]' rows, in semantic order. */
         val semantic: VisualQueryResult,
@@ -109,6 +112,11 @@ sealed interface FindSimilarState {
 
         fun hitFor(media: VisualMedia): SimilarHit? =
             hits.firstOrNull { it.hit.media == media }
+
+        private val uris: Set<String> = records.mapTo(HashSet()) { it.uri }
+
+        /** Whether [items] are all results, as in a sorted or narrowed viewer list. One lookup per item. */
+        fun holds(items: List<MediaRecord>) = items.isNotEmpty() && items.all { it.uri in uris }
     }
 
     /** The stateless VisualSearchResultsScreen's state, or null for a typed problem. */
@@ -142,8 +150,32 @@ class FindSimilarSession(
     private val mutableState = MutableStateFlow<FindSimilarState>(FindSimilarState.Idle)
     val state: StateFlow<FindSimilarState> get() = mutableState
 
+    /** Scroll place of the results grid, kept while a photo covers it (as for face results, #1884). */
+    var resultsGrid = LazyGridState()
+        private set
+
+    /** What narrows these results; it goes with them. */
+    var filter = ResultsFilter()
+        private set
+
+    /** A new Activity draws the results: the same place, without the old Activity's layout objects. */
+    fun rehostResultsGrid() {
+        resultsGrid = LazyGridState(resultsGrid.firstVisibleItemIndex, resultsGrid.firstVisibleItemScrollOffset)
+    }
+
+    /**
+     * The search these results belong to (SORT-1R #177): another reference is another search, and
+     * its results open on Relevance. The pose switch re-ranks the same search. Unique across
+     * processes, because the chosen order is kept on disk.
+     */
+    var searchId = UUID.randomUUID().toString()
+        private set
+
     suspend fun search(reference: FindSimilarReference, limit: Int = VisualQuery.DEFAULT_LIMIT) {
         val request = generation.incrementAndGet()
+        resultsGrid = LazyGridState()
+        filter = ResultsFilter()
+        searchId = UUID.randomUUID().toString()
         mutableState.value = FindSimilarState.Searching
         val outcome = guarded(request) { run(reference, limit) }
         if (generation.get() == request) mutableState.value = outcome
@@ -180,6 +212,17 @@ class FindSimilarSession(
     }
 
     /**
+     * [from]'s tiles in the order the grid shows them (SORT-1R #177). They become the session's
+     * results, so [FindSimilarState.Results.records] is the viewer's list in every order and each
+     * video still starts at its best moment. Null when [from] is no longer what is shown.
+     */
+    fun arrange(from: FindSimilarState.Results, hits: List<SimilarHit>): FindSimilarState.Results? {
+        if (from.hits == hits) return from.takeIf { mutableState.value === from }
+        val arranged = from.copy(hits = hits)
+        return arranged.takeIf { mutableState.compareAndSet(from, arranged) }
+    }
+
+    /**
      * Blocking (call on a worker): drop results whose scope is gone. Called on
      * every host change and gallery publication, and before opening a result.
      */
@@ -197,6 +240,8 @@ class FindSimilarSession(
     /** Closed route or revoke: forget results and free the models; a late search cannot publish. */
     fun clear() {
         generation.incrementAndGet()
+        resultsGrid = LazyGridState()
+        filter = ResultsFilter()
         mutableState.value = FindSimilarState.Idle
         try { port.release() } catch (_: RuntimeException) { }
     }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ripple
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
@@ -29,11 +30,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -109,6 +112,7 @@ import nl.atlas.gallery.featurepeopleui.NativePersonAlbum
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
+import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featuresearch.scopedNamedMatches
 
 /**
@@ -144,7 +148,9 @@ internal class PersonPageScene(
     val marked: Set<String>? = null,
     val onMark: (MediaRecord) -> Unit = {},
     /** The words, once words and scenes are both done and found nothing; else null. */
-    val noResultsFor: String? = null
+    val noResultsFor: String? = null,
+    /** #177: the order of a list with scene matches in it. The page's line then shows and sets this one. */
+    val order: GridSortState? = null
 )
 
 /**
@@ -271,7 +277,9 @@ internal fun PersonPageScreen(
                 // SORT-UI #1797: the same order line as Pictures, under the
                 // person's name and count (no separate sort popup).
                 if (!selecting && onSort != null && items != null && (items.isNotEmpty() || narrowed)) {
-                    PhotosOrderLine(sort = sort, onSort = onSort, onShuffle = onShuffle)
+                    if (scene?.order != null) PhotosOrderLine(scene.order,
+                        toTop = { gridState.requestScrollToItem(0) })
+                    else PhotosOrderLine(sort = sort, onSort = onSort, onShuffle = onShuffle)
                 }
                 if (!selecting && scene != null) {
                     // The line or card sits right above its matches; the "Same
@@ -313,6 +321,8 @@ internal fun PersonPageScreen(
                         items = items,
                         aspectRatioOf = { it.displayAspectRatioOrNull() },
                         onOpen = onOpen,
+                        // #1018: these rows have their own scroll state, not the square grid's.
+                        state = rememberLazyListState().also { ObserveGridScrollFrames(it, UsageAction.A10) },
                         catalogueEpoch = catalogueEpoch,
                         // SELECT-P1 (#1747): real-ratio rows select like Photos' rows.
                         selectedMediaUris = marked ?: if (hostedSelection) selectedUris else null,
@@ -900,9 +910,15 @@ internal fun HiddenPeopleScreen(
     onOpen: (NativePersonAlbum) -> Unit,
     onSearchWholeLibrary: (() -> Unit)? = null,
     onOpenNeedsSplitting: (() -> Unit)? = null,
-    needsSplittingCount: Int = 0
+    needsSplittingCount: Int = 0,
+    /** #1646: the scroll place, held by the host while a person page covers the list. */
+    listState: LazyListState = rememberLazyListState(),
+    /** #1646: this list's own search when the host keeps it across Back and rotation, as on People. */
+    search: ScopedSearchState? = null
 ) {
-    var searchText by remember { mutableStateOf("") }
+    val ownSearch = remember { ScopedSearchState() }
+    val listSearch = search ?: ownSearch
+    var searchText by listSearch.queryState
     val visiblePeople = scopedNamedMatches(people, searchText) { it.name }
     // AtlasGalleryHeader already clears the status bar here (People's own inset).
     Column(Modifier.fillMaxSize().background(DeepBg).testTag("atlas-people-hidden")) {
@@ -910,6 +926,9 @@ internal fun HiddenPeopleScreen(
             actions = {
             AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                 historyScope = SearchHistoryScope.PEOPLE,
+                barNoMatchText = if (visiblePeople.isEmpty() && people.isNotEmpty())
+                    "No people match “${searchText.trim()}”" else null,
+                kept = search,
                 onScopeChange = { scope ->
                     if (scope == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                 })
@@ -929,7 +948,7 @@ internal fun HiddenPeopleScreen(
             }
             return@Column
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize().testTag("atlas-people-hidden-list"), state = listState) {
             items(visiblePeople, key = { it.person.value }) { person ->
                 Row(
                     Modifier.fillMaxWidth().clickable { onOpen(person) }

@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.performScrollTo
+import nl.atlas.gallery.testkit.awaitInputBuffer
 import nl.atlas.gallery.testkit.awaitWindowSettled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -231,7 +232,7 @@ class MainActivityRotationJourneyTest {
     /** 4: an active search keeps its text through both rotations. */
     @Test fun searchTextSurvivesBothRotations() {
         awaitTimeline()
-        compose.tap(hasTestTag("atlas-nav-search"))
+        compose.openGlobalSearch()
         compose.awaitThat("search field", timeoutMs = 60_000L) {
             compose.exists(hasTestTag("atlas-search-field"))
         }
@@ -608,21 +609,13 @@ class MainActivityRotationJourneyTest {
                 encoder.start()
                 encoderStarted = true
                 for (frame in 0 until frames) {
-                    var input = encoder.dequeueInputBuffer(100_000L)
-                    while (input < 0) {
-                        drain(false)
-                        input = encoder.dequeueInputBuffer(100_000L)
-                    }
+                    val input = encoder.awaitInputBuffer("frame $frame") { drain(false) }
                     requireNotNull(encoder.getInputImage(input)).use { fillYuv(it, frame < frames / 2) }
                     encoder.queueInputBuffer(input, 0, SIDE * SIDE * 3 / 2,
                         frame.toLong() * 1_000_000L / fps, 0)
                     drain(false)
                 }
-                var input = encoder.dequeueInputBuffer(100_000L)
-                while (input < 0) {
-                    drain(false)
-                    input = encoder.dequeueInputBuffer(100_000L)
-                }
+                val input = encoder.awaitInputBuffer("end of stream") { drain(false) }
                 encoder.queueInputBuffer(input, 0, 0, frames.toLong() * 1_000_000L / fps,
                     MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                 drain(true)

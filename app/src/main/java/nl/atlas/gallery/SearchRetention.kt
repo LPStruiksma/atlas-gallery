@@ -39,6 +39,12 @@ internal class RetainedSearch(
         similar.revalidate()
     }
 
+    /** A new Activity draws the kept results at the place they had. */
+    fun rehostGrids() {
+        face.rehostResultsGrid()
+        similar.rehostResultsGrid()
+    }
+
     fun clear() {
         face.clear()
         similar.clear()
@@ -72,6 +78,16 @@ internal fun GalleryViewModel.retainedSearch(host: PeopleDiscoveryHost): Retaine
     return RetainedSearch(host, facePort, FaceSearchSession(facePort, records),
         FindSimilarSession(similarPort, records)).also { rotation.results = it }
 }
+
+/**
+ * A tap on [record] in found photos may open the viewer on [items], the list as its grid shows it: they
+ * are still the results ([holds]) and none was hidden since. It runs on the main thread, so it goes
+ * through the list and never compares photos with each other (#177: 5,000 results froze that tap).
+ */
+internal fun mayOpenResults(
+    items: List<MediaRecord>, record: MediaRecord, hidden: Set<String>, holds: (List<MediaRecord>) -> Boolean
+): Boolean = items.any { it.uri == record.uri } &&
+    items.all { HiddenMedia.isVisibleToAtlas(it, hidden) } && holds(items)
 
 /** Why an open search ended by itself: what it was opened on against what is there now. */
 internal fun RotationRoutes.logSearchClosed(

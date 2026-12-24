@@ -18,7 +18,8 @@ import kotlinx.coroutines.withContext
 /**
  * Keeps the last 128 answers that follow from a file's own bytes: a clip, no clip, or a malformed
  * trailer. An error while opening or reading is returned with its original cause but not kept, so
- * the next lookup tries again.
+ * the next lookup tries again. Nor is an answer kept for a file that nobody can say has changed: the
+ * null mediaKey of a photo that another app opened here.
  */
 internal class MotionPhotoLookup(
     private val capacity: Int = 128,
@@ -46,17 +47,18 @@ internal class MotionPhotoLookup(
         }
     })
 
-    /** One file is read at a time; a kept answer does not wait for it. */
-    private val reading = Mutex()
+    /** A file is read by one lookup at a time. Another file does not wait: a cloud provider can be slow to open one. */
+    private class Turn { val lock = Mutex(); var users = 0 }
+    private val reading = HashMap<String, Turn>()
     private val cache = LinkedHashMap<Pair<String, Long>, MotionPhotoDetectionResult>(16, 0.75f, true)
 
-    suspend fun lookup(uri: Uri, mediaKey: String, modifiedMillis: Long): MotionPhotoDetectionResult =
+    suspend fun lookup(uri: Uri, mediaKey: String?, modifiedMillis: Long): MotionPhotoDetectionResult =
         lookup(uri.toString(), mediaKey, modifiedMillis)
 
-    suspend fun lookup(uri: String, mediaKey: String, modifiedMillis: Long): MotionPhotoDetectionResult =
+    suspend fun lookup(uri: String, mediaKey: String?, modifiedMillis: Long): MotionPhotoDetectionResult =
         withContext(Dispatchers.IO) {
-            val key = mediaKey to modifiedMillis
-            kept(key) ?: reading.withLock {
+            val key = mediaKey?.let { it to modifiedMillis }
+            kept(key) ?: inTurn(uri) {
                 // The lookup this one waited for may have been for the same photo.
                 kept(key) ?: try {
                     read(uri).also { keep(key, it) }
@@ -68,9 +70,19 @@ internal class MotionPhotoLookup(
             }
         }
 
-    private fun kept(key: Pair<String, Long>) = synchronized(cache) { cache[key] }
+    private suspend fun <T> inTurn(uri: String, block: () -> T): T {
+        val turn = synchronized(reading) { reading.getOrPut(uri) { Turn() }.also { it.users++ } }
+        try {
+            return turn.lock.withLock { block() }
+        } finally {
+            synchronized(reading) { if (--turn.users == 0) reading.remove(uri) }
+        }
+    }
 
-    private fun keep(key: Pair<String, Long>, result: MotionPhotoDetectionResult) {
+    private fun kept(key: Pair<String, Long>?) = key?.let { synchronized(cache) { cache[it] } }
+
+    private fun keep(key: Pair<String, Long>?, result: MotionPhotoDetectionResult) {
+        if (key == null) return
         synchronized(cache) {
             cache[key] = result
             if (cache.size > capacity) cache.remove(cache.keys.first())
@@ -84,29 +96,47 @@ private const val MARKER = "MotionPhoto_Data"
 
 /**
  * Finds the clip with at most six reads and 576 KiB + 28 bytes, whatever the file claims:
- * 1. the first 256 KiB, for the XMP (the largest head in MotionPhotoDetectorTest);
- * 2. without XMP, Samsung's directory at the end of the file, see [samsungDirectory];
- * 3. without a usable directory, the marker in the first and then the last 256 KiB. A marker
- *    between those two windows is not found.
+ * 1. the first 256 KiB, for the XMP (the largest head in MotionPhotoDetectorTest), and eight
+ *    bytes to see that a clip begins where the XMP says;
+ * 2. without such a clip, Samsung's directory at the end of the file, see [samsungDirectory];
+ * 3. with neither XMP nor a usable directory, the marker in the first and then the last 256 KiB.
+ *    A marker between those two windows is not found.
  *
- * What [read] throws passes through. A malformed directory is a Failure that names the bad value,
- * unless step 3 still finds the clip.
+ * What [read] throws passes through. XMP without its clip and a malformed directory are Failures
+ * that name the bad value, unless a later step still finds the clip.
  */
 internal fun detectMotionPhoto(length: Long, read: (Long, Int) -> ByteArray): MotionPhotoDetectionResult {
     val head = read(0, minOf(length, WINDOW.toLong()).toInt())
     val marker = head.toString(Charsets.ISO_8859_1).indexOf(MARKER)
-    // The trailer follows the still, so the bytes before the marker hold all of the XMP.
-    val xmp = MotionPhotoDetector.detectWithDiagnostics(if (marker < 0) head else head.copyOf(marker), length)
-    if (xmp != MotionPhotoDetectionResult.NotFound) return xmp
-
-    val directory = samsungDirectory(length) { offset, size ->
+    val at = { offset: Long, size: Int ->
         if (offset + size <= head.size) head.copyOfRange(offset.toInt(), offset.toInt() + size) else read(offset, size)
     }
-    if (directory != null && directory !is MotionPhotoDetectionResult.Failure) return directory
+    // The trailer follows the still, so the bytes before the marker hold all of the XMP.
+    val xmp = MotionPhotoDetector.detectWithDiagnostics(if (marker < 0) head else head.copyOf(marker), length)
+    if (xmp is MotionPhotoDetectionResult.Failure) return xmp
+    val noClip = (xmp as? MotionPhotoDetectionResult.Found)?.let { notAClip(it.range, length, at) ?: return xmp }
+
+    val directory = samsungDirectory(length, at)
+    if (directory is MotionPhotoDetectionResult.Found) return directory
+    val malformed = directory as? MotionPhotoDetectionResult.Failure
+    if (noClip != null) return noClip.also { gone -> malformed?.let { gone.cause.addSuppressed(it.cause) } }
+    if (directory != null && malformed == null) return directory
 
     var searched = if (marker < 0) xmp else MotionPhotoDetector.detectWithDiagnostics(head, length)
     if (searched == MotionPhotoDetectionResult.NotFound && length > WINDOW) searched = searchTail(length, head, read)
-    return if (searched == MotionPhotoDetectionResult.NotFound && directory != null) directory else searched
+    return if (searched == MotionPhotoDetectionResult.NotFound && malformed != null) malformed else searched
+}
+
+/**
+ * Null when an MP4 begins where the XMP says. The XMP counts from the end of the file and outlives
+ * the clip: it stays when an app rewrites the photo or the file was cut off, and it points beside
+ * the clip when Samsung's trailer follows it.
+ */
+private fun notAClip(range: MotionVideoRange, length: Long, read: (Long, Int) -> ByteArray): MotionPhotoDetectionResult.Failure? {
+    val start = read(range.offset, minOf(range.length, 8).toInt())
+    if (start.size == 8 && start.ascii(4) == "ftyp") return null
+    return MotionPhotoDetectionResult.Failure(IOException("No clip where the XMP names one: " +
+        "${start.hex(8)} at ${range.offset}, ${range.length} bytes, in a file of $length bytes"))
 }
 
 /**

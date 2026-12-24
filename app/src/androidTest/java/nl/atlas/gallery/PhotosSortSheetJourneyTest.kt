@@ -165,18 +165,12 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
 
     /**
      * Waits up to 10 s for an ATLAS window to hold focus, pressing Wait on a
-     * launcher ANR dialog meanwhile. As before, a timeout is not a failure
-     * here: the Back assertions that follow decide.
+     * launcher ANR dialog meanwhile. Without that focus the Back would go to
+     * another window, so a timeout fails here and names the window that has it.
      */
-    private fun awaitAppFocus() {
-        try {
-            compose.awaitThat("an ATLAS window to hold focus", timeoutMs = 10_000L) {
-                APP_FOCUS.containsMatchIn(describeFocus()) ||
-                    clearSystemAnrDialogs(attempts = 1).let { false }
-            }
-        } catch (timeout: AssertionError) {
-            android.util.Log.w("ATLAS_SORT_BACK", "no ATLAS focus after 10 s: ${timeout.message}")
-        }
+    private fun awaitAppFocus() = compose.awaitThat("an ATLAS window to hold focus", timeoutMs = 10_000L) {
+        APP_FOCUS.containsMatchIn(describeFocus()) ||
+            clearSystemAnrDialogs(attempts = 1).let { false }
     }
 
     private fun MediaSortKey.tag() = "atlas-media-sort-${name.lowercase()}"
@@ -205,5 +199,10 @@ private class PhotosSortNightModeRule(private val dark: Boolean) : TestRule {
     }
 }
 
-/** `dumpsys window` focus line naming an ATLAS window (see [describeFocus]). */
-private val APP_FOCUS = Regex("""mCurrentFocus=Window\{\S+ u\d+ nl\.atlas\.gallery/""")
+/**
+ * An ATLAS window holds focus (see [describeFocus]): the main window, by its name in
+ * `dumpsys window`, or the open dropdown. Android calls that one "Pop-Up Window" without
+ * naming the app, so it is known by its package in the accessibility window list.
+ */
+private val APP_FOCUS =
+    Regex("""mCurrentFocus=Window\{\S+ u\d+ nl\.atlas\.gallery/|app '[^']*' nl\.atlas\.gallery focused""")

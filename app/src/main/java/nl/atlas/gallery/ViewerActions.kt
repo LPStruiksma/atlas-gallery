@@ -2,6 +2,7 @@ package nl.atlas.gallery
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -58,7 +59,11 @@ internal class ViewerActionBar(
     val moreOpen: Boolean,
     val moreFocus: FocusRequester,
     val onMore: () -> Unit,
-    val moreMenu: @Composable () -> Unit
+    val moreMenu: @Composable () -> Unit,
+    /** #580: every row of More, for the sheet a video shows instead of the menu. */
+    val moreRows: List<ViewerMoreRow> = emptyList(),
+    /** #580: a screen reader is on, so its focus can be put back here after that sheet. */
+    val moreTakesFocus: Boolean = false
 ) {
     val isEmpty: Boolean get() = actions.isEmpty() && !hasMore
     val count: Int get() = actions.size + if (hasMore) 1 else 0
@@ -165,7 +170,7 @@ private fun ViewerActionBar.cells(): List<ActionCell> {
         .clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick)
     return actions.map { ActionCell(it.icon ?: Icons.Filled.MoreHoriz, it.label, button(it.tag, it.onActivate)) } +
         if (hasMore) listOf(ActionCell(Icons.Filled.MoreHoriz, MORE_LABEL,
-            Modifier.focusRequester(moreFocus)
+            Modifier.focusRequester(moreFocus).focusable(enabled = moreTakesFocus)
                 .semantics { stateDescription = if (moreOpen) "Expanded" else "Collapsed" }
                 .then(button("atlas-viewer-more", onMore)), moreMenu))
         else emptyList()

@@ -177,8 +177,12 @@ class MainMergeTest(unittest.TestCase):
         self.on_main({MAIN_ACTIVITY: lines((2, "mine"), (30, "theirs"))})
         self.assertRuns(self.merge_main(), "own changes differ from the reviewed head at: " + MAIN_ACTIVITY)
 
-    def test_a_changed_workflow_build_or_emulator_script_on_main_runs(self):
-        for path in (".github/workflows/build-apk.yml", "app/build.gradle.kts", "scripts/ci_ui_evidence.sh",
+    def test_a_changed_emulator_script_on_main_skips_like_changed_app_code(self):
+        self.on_main({"scripts/ci_ui_evidence.sh": "one more recording to copy\n", "scripts/ci_suite_weights.json": "{}\n"})
+        self.assertSkips(self.merge_main())
+
+    def test_a_changed_workflow_or_build_on_main_runs(self):
+        for path in (".github/workflows/build-apk.yml", "app/build.gradle.kts",
                      "gradle/libs.versions.toml", ".autodev/x.json", "AGENTS.md"):
             with self.subTest(path=path):
                 self.git("switch", "-q", "work")

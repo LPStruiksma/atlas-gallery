@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featurealbums
 
+import nl.atlas.gallery.ObserveGridScrollFrames
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
 import nl.atlas.gallery.featuredesign.LocalAtlasResultClearance
 import nl.atlas.gallery.featuredesign.aboveResultCards
@@ -449,6 +450,9 @@ fun AtlasAlbumsScreen(
                 AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                     historyScope = SearchHistoryScope.ALBUMS,
                     noMatchText = if (displayedAlbums.isEmpty()) "No albums match “${searchText.trim()}”" else null,
+                    // Not while albums load: an empty library has nothing to match yet.
+                    barNoMatchText = if (displayedAlbums.isEmpty() && albums.isNotEmpty())
+                        "No albums match “${searchText.trim()}”" else null,
                     onScopeChange = { scope ->
                         if (scope == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                     })
@@ -458,6 +462,7 @@ fun AtlasAlbumsScreen(
     }
     // One grid state for every size, so the View sheet can anchor on the top album.
     val gridState = rememberLazyGridState()
+    ObserveGridScrollFrames(gridState, usage = null)
     var holding by remember { mutableStateOf(false) }
     // Leading albums (lists) anchor like folders; headings and the New album
     // card are keyed TileDensitySkip so they never do.
