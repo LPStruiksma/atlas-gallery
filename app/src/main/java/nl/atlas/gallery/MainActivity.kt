@@ -5302,7 +5302,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         ViewerAlbums(
             inAlbums = { record -> viewerAlbumLinks(currentListAlbums, record) },
             onAddToAlbum = { record -> viewerAlbumUri = record.uri },
-            onOpenAlbum = { link -> openDetailsLayer(DetailsLayer.ListAlbum(link.uid)) })
+            onOpenAlbum = { link -> openDetailsLayer(DetailsLayer.ListAlbum(link.uid)) },
+            ownWrites = vm.collections)
     }
     // Leaving the viewer closes its Add sheet with no change.
     LaunchedEffect(viewerUri == null) { if (viewerUri == null) viewerAlbumUri = null }

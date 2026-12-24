@@ -19,6 +19,9 @@ class AndroidCollectionsEnvironment(
     override fun fingerprint(record: MediaRecord, view: MediaByteView, checkActive: () -> Unit): MediaFingerprint? =
         AndroidMediaFingerprints.of(app, record, view, checkActive)
 
+    override fun fingerprint(uri: String, view: MediaByteView): MediaFingerprint? =
+        AndroidMediaFingerprints.ofUri(app, uri, view)
+
     override fun mayReadInBackground(): Boolean {
         val state = ActivityManager.RunningAppProcessInfo()
         ActivityManager.getMyMemoryState(state)
