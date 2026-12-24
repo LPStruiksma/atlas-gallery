@@ -1,5 +1,9 @@
 # ATLAS Declutter Studio — first native implementation
 
+Where `docs/design/TIDY1_PREFLIGHT_REV2.md` differs on the Delete step (an ATLAS
+confirmation, a halt on changed rows, a choice of group above 200), this page wins
+([TIDY-1D, #945](https://github.com/LPStruiksma/atlas-gallery/issues/945)).
+
 ## Goal
 
 Review the biggest space consumers inside **one exact physical folder**
@@ -26,7 +30,10 @@ without sacrificing the gallery's read-only browsing model.
    rows on a background thread to check ID, name, physical folder, size,
    nonzero DATE_MODIFIED and not-already-trashed status. A changed grant,
    stale deck, missing/changed row, duplicate or Android 10 cannot launch
-   consent. Nothing is deleted during this check.
+   consent. Nothing is deleted during this check. After a changed or missing
+   row the choices stay and the page reads *Selected files changed or became
+   inaccessible. Start this review again; nothing was trashed.*, whichever
+   page the review came from.
 6. Android owns the only Trash confirmation (MediaStore.createTrashRequest).
    The counted action is locked from verification through the matching
    terminal result, bound to the original deck identity and grant at submission.
@@ -45,7 +52,8 @@ without sacrificing the gallery's read-only browsing model.
 - An OS trash request uses 1..200 staged distinct URIs in this MVP. Larger queues remain reviewable in deliberate successive rounds. This is
   a conservative prompt/batch cap, **not** a claim about the Android API.
 - Android 10 cannot use `createTrashRequest`; review/keep still work, but
-  final trash is disabled with clear feedback.
+  the counted Delete is disabled and the line above it reads *Moving to Trash
+  needs Android 11 or newer. Keep and Skip still work.*
 - Reviewer state is **in-memory only**. An Android process restart or
   a confirmed user-directed exit discards pending choices, not photo originals. Forced permission/source invalidation also ends the session.
 - The OS may refuse some images due to scoped/partial permissions, or

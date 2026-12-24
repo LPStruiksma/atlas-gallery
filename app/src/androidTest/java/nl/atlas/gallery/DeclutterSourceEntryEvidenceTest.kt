@@ -28,8 +28,12 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -44,6 +48,8 @@ import nl.atlas.gallery.featuregrid.GridDensity
 import nl.atlas.gallery.featuregrid.TimelineSort
 import nl.atlas.gallery.testkit.KeyboardRule
 import nl.atlas.gallery.testkit.TestKeyboard
+import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.awaitWindowSettled
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.typeText
 import nl.atlas.gallery.testkit.tap
@@ -226,12 +232,89 @@ class DeclutterSourceEntryJourneyTest {
         compose.waitForNode(hasTestTag("photo-dna-declutter-group"))
         assertTrue("no owned file was trashed", fixtures.allStillPresent())
     }
+
+    /** Sets aside the first [count] own photos of the open review and keeps every other card before them. */
+    private fun setAsideOwnPhotos(count: Int): Set<Long> {
+        val own = hasText("${EntryFixtures.WORD}_", substring = true)
+        val chosen = mutableSetOf<Long>()
+        var cards = 0
+        while (chosen.size < count) {
+            check(cards++ < 300) { "Only ${chosen.size} own photos in the first 300 cards" }
+            compose.awaitWindowSettled()
+            if (!compose.exists(own)) {
+                compose.onNodeWithTag("atlas-declutter-keep").performClick()
+                compose.waitForIdle()
+                continue
+            }
+            val text = compose.onNode(own).fetchSemanticsNode()
+                .config[SemanticsProperties.Text].joinToString(" ") { it.text }
+            chosen += fixtures.ids.entries.single { text.startsWith(it.key) }.value
+            compose.tap(hasTestTag("atlas-declutter-discard")) {
+                compose.exists(hasText("Review staged (${chosen.size})"))
+            }
+        }
+        compose.tap(hasTestTag("atlas-declutter-review")) { compose.exists(hasTestTag("atlas-declutter-trash")) }
+        compose.onNodeWithTag("atlas-declutter-trash").assertTextContains("Delete $count")
+        assertTrashedRows(fixtures.ids.values.toSet(), emptySet())
+        return chosen
+    }
+
+    /** Approves the batch: exactly [chosen] is in Trash and the review closes onto [origin], the page it came from. */
+    private fun approve(chosen: Set<Long>, origin: SemanticsMatcher) {
+        compose.answerTrashConsent(allow = true)
+        compose.awaitThat("the review closes after its last batch", timeoutMs = 30_000L) {
+            !compose.exists(hasTestTag("atlas-declutter-surface"))
+        }
+        compose.waitForNode(origin)
+        assertTrashedRows(fixtures.ids.values.toSet(), chosen)
+    }
+
+    @Test fun trashFromAMonthReviewReturnsToPictures() {
+        val review = tagStartsWith("atlas-timeline-declutter-header:MONTH:")
+        compose.waitForNode(review)
+        compose.tap(review) { compose.exists(hasTestTag("atlas-declutter-progress")) }
+        approve(setAsideOwnPhotos(2), hasTestTag("atlas-nav-photos") and isSelected())
+    }
+
+    @Test fun trashFromASearchReviewKeepsEverythingOnCancelAndReturnsToTheSearch() {
+        compose.waitForNode(hasTestTag("atlas-nav-photos"))
+        compose.openGlobalSearch()
+        compose.waitForNode(hasTestTag("atlas-search-field"))
+        compose.typeText(hasTestTag("atlas-search-field"), EntryFixtures.WORD)
+        compose.waitForNode(hasTestTag("atlas-search-declutter"))
+        compose.tap(hasTestTag("atlas-search-declutter")) { compose.exists(hasTestTag("atlas-declutter-progress")) }
+        val chosen = setAsideOwnPhotos(2)
+
+        compose.answerTrashConsent(allow = false)
+        compose.onNodeWithTag("atlas-declutter-trash").assertTextContains("Delete 2").assertIsEnabled()
+        compose.onNodeWithText("2 set aside").assertExists()
+        assertTrashedRows(fixtures.ids.values.toSet(), emptySet())
+
+        approve(chosen, hasTestTag("atlas-search-field") and hasText(EntryFixtures.WORD))
+    }
+
+    @Test fun trashFromAPhotoDnaReviewReturnsToPhotoDna() {
+        compose.waitForNode(hasTestTag("atlas-nav-albums"))
+        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        compose.waitForNode(hasTestTag("atlas-header-more"))
+        compose.onNodeWithTag("atlas-header-more").performClick()
+        compose.waitForNode(hasTestTag("atlas-albums-menu-photo-dna"))
+        compose.onNodeWithTag("atlas-albums-menu-photo-dna").performClick()
+        compose.waitForNode(hasText("3 copies", substring = true))
+        compose.waitForNode(hasTestTag("photo-dna-declutter-group"))
+        compose.tap(hasTestTag("photo-dna-declutter-group")) {
+            compose.exists(hasTestTag("atlas-declutter-progress"))
+        }
+        approve(setAsideOwnPhotos(1), hasTestTag("atlas-photo-dna-back"))
+    }
 }
 
 /** Invented, locally drawn PNGs only; Pictures opens at Small thumbnails (month rows). */
 private class EntryFixtures : TestRule {
     companion object { const val WORD = "ATLASDECLNINEFOURTWO" }
     private val inserted = mutableListOf<Uri>()
+    /** MediaStore row of each inserted file, by name. */
+    val ids = linkedMapOf<String, Long>()
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val densityPrefs get() =
         context.getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE)
@@ -322,6 +405,7 @@ private class EntryFixtures : TestRule {
             "Could not create synthetic Declutter fixture $name"
         }
         inserted += uri
+        ids[name] = android.content.ContentUris.parseId(uri)
         requireNotNull(context.contentResolver.openOutputStream(uri)).use { it.write(bytes) }
         context.contentResolver.update(uri, ContentValues().apply {
             put(MediaStore.MediaColumns.IS_PENDING, 0)
