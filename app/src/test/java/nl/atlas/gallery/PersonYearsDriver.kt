@@ -50,7 +50,7 @@ internal abstract class PersonYearsDriver(
     /** People, with a group of each of these many faces named so. */
     protected fun openPeople(names: Map<Int, String> = mapOf(MILAS.toInt() to "Mila", DAANS to "Daan")) {
         waitFor("the slab") { exists("atlas-nav-albums") }
-        waitFor("People follows the library") { people.ready }
+        waitFor("People follows the library") { people.follows(library.pictures.size) }
         people.scanPhotos(library.pictures.associate { it.id to facesOf(it.id) })
         names.forEach { (faces, name) -> people.nameGroup(faces, name) }
         click("atlas-nav-albums")
