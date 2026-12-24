@@ -196,3 +196,24 @@ Emulator, the real Pictures screen of 24 drawn photos, one photo added (`Library
 |---|---|---|
 | Unchanged photos read again | yes, the test fails ([run 51231179596](https://github.com/LPStruiksma/atlas-gallery/actions/runs/51231179596)) | 0 on four of four emulators ([run 51231176623](https://github.com/LPStruiksma/atlas-gallery/actions/runs/51231176623)) |
 | Picture memory, before and after the change (`ATLAS_PINCH`) | 22.2 MB → 44.8 MB: every picture decoded a second time | 22.2 MB → 23.1 MB: the new photo at two sizes |
+
+## PERF-PUB-2 (#1211): one new photo no longer writes the whole People and visual catalogue
+
+After every library change Atlas compared all photos with the People catalogue and, when anything differed, staged and wrote every row again in both databases. Now it compares the new library with the one the catalogue was made from, and writes only the rows that differ.
+
+JVM on a cloud computer, `PeoplePublicationCostTest`, 250,000 invented photos and videos, no faces scanned:
+
+| | Before (b2aa565e9) | After |
+|---|---:|---:|
+| One photo added | 18,736 ms, 1,000,504 rows written | 411 ms, 6 rows |
+| One photo removed | 19,017 ms, 1,000,501 rows | 402 ms, 6 rows |
+| Library read again, nothing changed | 1,585 ms, 0 rows | 108 ms, 0 rows |
+| Whole catalogue written (first time, changed models, see below) | 18,988 ms | 15,688 ms |
+
+Rows are SQLite's own count of changed rows in the face and the visual database together. About 250 of the 411 ms is the hash of the whole library that the app keeps to recognise it after a restart.
+
+The whole catalogue is still written when the process has not seen the library the catalogue was made from (a start that finds no saved library, or another one), after a change of access, detector or model, when more than 10,000 rows changed, when a cap is reached, when one item is listed twice, and whenever a store finds that it holds something else than expected. The log then says why: `publication_update refused reason=…`.
+
+`PeopleChangedRowsTest` makes 360 random library changes both ways, with scans, names, covers, moments and open leases in between, and compares every table of both databases.
+
+On the phone: 48,495 ms for 0.40.1 (`DEVICE_BASELINE.md`, last step `restage`). To compare, read `publication_update … rows=… ms=…` in the log, or "last step `update`" in the next speed test.
