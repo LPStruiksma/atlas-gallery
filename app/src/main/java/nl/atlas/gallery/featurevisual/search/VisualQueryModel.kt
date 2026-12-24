@@ -78,6 +78,15 @@ interface VisualVectorSource {
 }
 
 /**
+ * #2322: a source that also hands out its rows as stored int8 codes, so a scan
+ * over every row decodes only the rows it keeps. [codePage] returns the same
+ * rows, order and fences as [page].
+ */
+interface VisualVectorCodeSource : VisualVectorSource {
+    fun codePage(after: VisualVectorCursor?, limit: Int): List<nl.atlas.gallery.featurevisual.store.VisualVectorCode>
+}
+
+/**
  * The reference to search from. [media] is set when the reference is a library
  * item: its stored vector is reused when indexed at the same revision, and the
  * item itself is excluded from the results. [embed] computes a fresh vector

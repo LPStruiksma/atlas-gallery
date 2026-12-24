@@ -56,6 +56,19 @@ data class VisualIndexedVector(
 )
 
 /**
+ * #2322: one stored row as the store keeps it, int8 codes plus their scale,
+ * without decoding. A scan that ranks every row reads these and decodes only
+ * its top rows, with [VisualVectorCodec.decode] as [VisualIndexedVector] does.
+ * The caller must not change [codes].
+ */
+class VisualVectorCode(
+    val media: VisualMedia, val modelVersion: String,
+    val codes: ByteArray, val scale: Float, val cursor: VisualVectorCursor
+) {
+    fun decode(): FloatArray = VisualVectorCodec.decode(codes, scale, codes.size)
+}
+
+/**
  * App-private semantic index. Caller owns Android grant checking and provides
  * fresh, single-use permission epochs; a database reopen keeps the previous
  * epoch dormant, never readable until the host independently authorizes it. All public APIs are serialised against synchronous revocation.
@@ -83,6 +96,34 @@ class VisualIndexStore(context: Context) :
          * v4 (#67): a previously active visual epoch is reopened dormant.
          */
         const val SCHEMA_VERSION = 4
+
+        /**
+         * #2322: the keyset continuation is a row-value comparison, so SQLite
+         * seeks straight to the next (key, frame) in `catalog_queue` and in
+         * the moments key. The earlier `key>? OR (key=? AND frame>?)` form
+         * could only use `state=?`, so every page walked all processed rows
+         * from the start again: about 11.8 million index steps for 110k
+         * vectors on the owner's phone (24 s of a 30 s scene search).
+         * CROSS JOIN fixes the outer table, so each page walks its own index in
+         * (key, frame) order and stops at LIMIT: without it SQLite may drive
+         * the moments page from `catalog`, read every later row and sort them.
+         */
+        internal fun activePhotoPageSql(continued: Boolean): String =
+            """SELECT c.media_key,c.revision,c.frame_ms,v.vector,v.scale
+            FROM catalog c CROSS JOIN vectors v ON c.media_key=v.media_key
+                AND c.frame_ms=v.frame_ms
+            WHERE c.state='processed' AND c.revision=v.revision
+                AND v.model_version=? AND v.dimension=?""" +
+                (if (continued) " AND (c.media_key,c.frame_ms)>(?,?)" else "") +
+                " ORDER BY c.media_key,c.frame_ms LIMIT ?"
+
+        internal fun activeMomentPageSql(continued: Boolean): String =
+            """SELECT m.media_key,m.revision,m.frame_ms,m.vector,m.scale
+            FROM moments m CROSS JOIN catalog c ON c.media_key=m.media_key AND c.frame_ms=-1
+            WHERE c.state='processed' AND c.revision=m.revision
+                AND m.model_version=? AND m.dimension=?""" +
+                (if (continued) " AND (m.media_key,m.frame_ms)>(?,?)" else "") +
+                " ORDER BY m.media_key,m.frame_ms LIMIT ?"
         const val MAX_MEDIA = 500_000
         const val MAX_BATCH = 1024
         const val DEFAULT_DIMENSION = 768
@@ -668,7 +709,19 @@ class VisualIndexStore(context: Context) :
     @Synchronized fun loadActiveVectors(
         epoch: String, modelVersion: String,
         after: VisualVectorCursor? = null, limit: Int = 256
-    ): List<VisualIndexedVector> {
+    ): List<VisualIndexedVector> = loadActiveVectorCodes(epoch, modelVersion, after, limit).map {
+        VisualIndexedVector(it.media, it.modelVersion, it.decode(), it.cursor)
+    }
+
+    /**
+     * [loadActiveVectors] without the decode: the same rows, order, fences and
+     * limits, as stored int8 codes (#2322). Decoding every row of a 110k scan
+     * cost two float arrays per row; a ranking scan needs only the codes.
+     */
+    @Synchronized fun loadActiveVectorCodes(
+        epoch: String, modelVersion: String,
+        after: VisualVectorCursor? = null, limit: Int = 256
+    ): List<VisualVectorCode> {
         validToken(epoch); validToken(modelVersion)
         require(limit in 1..512)
         require(after == null || (after.permissionEpoch == epoch &&
@@ -677,43 +730,36 @@ class VisualIndexStore(context: Context) :
         val active = activeModel(db, epoch)
         if (active == null || active.first != modelVersion) return emptyList()
         val params = mutableListOf(modelVersion, active.second.toString())
-        val continuation = if (after == null) "" else {
-            params += after.mediaKey
+        if (after != null) {
             params += after.mediaKey
             params += (after.frameMs ?: IMAGE_FRAME).toString()
-            " AND (c.media_key>? OR (c.media_key=? AND c.frame_ms>?))"
         }
         params += limit.toString()
-        fun read(sql: String): List<VisualIndexedVector> =
+        val dimension = active.second
+        fun read(sql: String): List<VisualVectorCode> =
             db.rawQuery(sql, params.toTypedArray()).use { cursor ->
-                val result = ArrayList<VisualIndexedVector>()
+                val result = ArrayList<VisualVectorCode>()
                 while (cursor.moveToNext()) {
                     val key = cursor.getString(0)
                     val rev = cursor.getString(1)
                     val frame = cursor.getLong(2).takeUnless { it == IMAGE_FRAME }
-                    val vector = VisualVectorCodec.decode(cursor.getBlob(3),
-                        cursor.getFloat(4), active.second)
-                    result += VisualIndexedVector(VisualMedia(key, rev, frame), modelVersion,
-                        vector, VisualVectorCursor(epoch, modelVersion, key, frame))
+                    val codes = cursor.getBlob(3)
+                    val scale = cursor.getFloat(4)
+                    // The same checks decode() makes, so a bad row fails here as before.
+                    require(codes.size == dimension) { "Wrong visual dimension" }
+                    require(scale.isFinite() && scale > 0f) { "Invalid visual scale" }
+                    result += VisualVectorCode(VisualMedia(key, rev, frame), modelVersion,
+                        codes, scale, VisualVectorCursor(epoch, modelVersion, key, frame))
                 }
                 result
             }
-        val photos = read("""SELECT c.media_key,c.revision,c.frame_ms,v.vector,v.scale
-            FROM catalog c JOIN vectors v ON c.media_key=v.media_key
-                AND c.frame_ms=v.frame_ms
-            WHERE c.state='processed' AND c.revision=v.revision
-                AND v.model_version=? AND v.dimension=? $continuation
-            ORDER BY c.media_key,c.frame_ms LIMIT ?""")
+        val photos = read(activePhotoPageSql(after != null))
         // VS-V2: a processed video's moments, in the same (key, frame) order.
-        val moments = read("""SELECT m.media_key,m.revision,m.frame_ms,m.vector,m.scale
-            FROM moments m JOIN catalog c ON c.media_key=m.media_key AND c.frame_ms=-1
-            WHERE c.state='processed' AND c.revision=m.revision
-                AND m.model_version=? AND m.dimension=? ${continuation.replace("c.", "m.")}
-            ORDER BY m.media_key,m.frame_ms LIMIT ?""")
+        val moments = read(activeMomentPageSql(after != null))
         if (moments.isEmpty()) return photos
         if (photos.isEmpty()) return moments
         // Two keyset pages in the same order: merge and keep the first [limit].
-        val merged = ArrayList<VisualIndexedVector>(minOf(limit, photos.size + moments.size))
+        val merged = ArrayList<VisualVectorCode>(minOf(limit, photos.size + moments.size))
         var i = 0
         var j = 0
         while (merged.size < limit && (i < photos.size || j < moments.size)) {
