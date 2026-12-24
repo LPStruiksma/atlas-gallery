@@ -59,7 +59,9 @@ data class MediaRefResolution(
     val reason: MediaRefReason? = null,
     val drift: Set<MediaRefDrift> = emptySet(),
     /** For AMBIGUOUS: the files a person could choose from. Never attached automatically. */
-    val candidates: List<MediaRecord> = emptyList()
+    val candidates: List<MediaRecord> = emptyList(),
+    /** Set when the row holds exactly the bytes Atlas wrote there: the reference's new fingerprint. */
+    val ownWrite: MediaFingerprint? = null
 ) {
     val isResolved: Boolean get() = record != null
 }
@@ -178,6 +180,11 @@ object MediaRefResolver {
     ): MediaRefResolution {
         if (ref.row.volumeName !in scope.mountedVolumes)
             return MediaRefResolution(ref, MediaRefState.INACCESSIBLE, reason = MediaRefReason.VOLUME_NOT_MOUNTED)
+        // Atlas wrote these bytes over the proven photo. Only the same row counts, never another file.
+        val own = ref.ownWrite
+        if (own != null && row != null && row.isVideo == ref.isVideo && row.sizeBytes == own.sizeBytes &&
+            fingerprintOf(row, own.view)?.let(own::sameContentAs) == true)
+            return live(ref, row, MediaRefEvidence.FINGERPRINT).copy(ownWrite = own)
         val sameKind = bySize[ref.signature.sizeBytes].orEmpty().filter {
             it.isVideo == ref.isVideo && it.volumeName in scope.mountedVolumes
         }

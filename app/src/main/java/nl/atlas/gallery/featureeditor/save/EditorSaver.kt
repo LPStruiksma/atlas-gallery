@@ -2,6 +2,7 @@ package nl.atlas.gallery.featureeditor.save
 
 import android.app.RecoverableSecurityException
 import android.content.ContentResolver
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.IntentSender
@@ -10,6 +11,7 @@ import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -17,6 +19,7 @@ import kotlinx.coroutines.withContext
 import nl.atlas.gallery.clearViewerMetadataCache
 import nl.atlas.gallery.featureaiedit.save.AiEditImageFormat
 import nl.atlas.gallery.featureaiedit.save.AiEditXmp
+import nl.atlas.gallery.featurecollections.OwnPhotoWrites
 import nl.atlas.gallery.featureeditor.engine.EditHistory
 import nl.atlas.gallery.featureeditor.engine.EditRecipe
 import nl.atlas.gallery.featureeditor.engine.RecipeJson
@@ -129,6 +132,8 @@ internal class EditorSaver(
     private val afterCopyPublish: (Uri) -> Unit = {},
     private val beforeRead: (Uri) -> Unit = {},
     private val afterCopyDelete: (Uri) -> Unit = {},
+    /** Albums hear about a write over an existing photo, so it stays in them (#1584). */
+    private val ownWrites: OwnPhotoWrites? = null,
 ) {
     private val resolver: ContentResolver = context.contentResolver
 
@@ -289,6 +294,8 @@ internal class EditorSaver(
                     EditorSaveStore.sha256(readWritable(uri)) != observedSha)
                     return@withLock RecoveryResolution.ChangedAgain
                 writeVerified(uri, bytes)
+                // The interrupted attempt already announced these bytes.
+                announceWritten(uri, bytes)
                 if (e.state == EditorSaveStore.State.WRITING) store.commitInPlace(e.uri)
                 else store.clear(e.uri)
                 RecoveryResolution.Resolved
@@ -383,7 +390,7 @@ internal class EditorSaver(
         check(mediaIdentity(uri) == facts.identity && readWritable(uri).contentEquals(current)) {
             "Media changed before Save; journal retained"
         }
-        writeVerified(uri, encoded.bytes)
+        overwrite(uri, current, encoded.bytes)
         store.commitInPlace(key)
         return EditorSaveResult.Saved(uri, facts.name, SaveMode.IN_PLACE, format,
             encoded.clip, encoded.hdr, encoded.xmpCarried)
@@ -661,7 +668,7 @@ internal class EditorSaver(
         check(mediaIdentity(uri) == e.identity && readWritable(uri).contentEquals(current)) {
             "Media changed before Revert; journal retained"
         }
-        writeVerified(uri, bytes)
+        overwrite(uri, current, bytes)
         store.clear(key)
         return RevertResult.Reverted
     }
@@ -705,7 +712,7 @@ internal class EditorSaver(
                         store.originalBytes(e)
                         store.verifyNext(e)
                         when (sha) {
-                            e.pendingSha -> store.commitInPlace(e.uri)
+                            e.pendingSha -> { announceWritten(uri, current); store.commitInPlace(e.uri) }
                             e.beforeWriteSha -> store.abortPending(e.uri)
                             else -> error("Interrupted or externally changed Save; explicit resolution required")
                         }
@@ -713,7 +720,7 @@ internal class EditorSaver(
                     EditorSaveStore.State.REVERTING -> {
                         store.originalBytes(e)
                         when (sha) {
-                            e.originalSha -> store.clear(e.uri)
+                            e.originalSha -> { announceWritten(uri, current); store.clear(e.uri) }
                             e.beforeWriteSha -> store.abortRevert(e.uri)
                             else -> error("Interrupted or externally changed Revert; explicit resolution required")
                         }
@@ -871,6 +878,28 @@ internal class EditorSaver(
             resolver.openInputStream(MediaStore.setRequireOriginal(uri))?.use { return it.readBytes() }
         }
         return resolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Cannot read $uri")
+    }
+
+    /** Replaces the bytes of an existing photo; its albums know before and after. */
+    private fun overwrite(uri: Uri, current: ByteArray, next: ByteArray) {
+        announce(uri) { volume, id -> beforeWrite(volume, id, uri.toString(), current, next) }
+        writeVerified(uri, next)
+        announceWritten(uri, next)
+    }
+
+    private fun announceWritten(uri: Uri, written: ByteArray) =
+        announce(uri) { volume, id -> afterWrite(volume, id, uri.toString(), written) }
+
+    /** Album bookkeeping never fails a Save; the album then keeps the photo as a choice. */
+    private fun announce(uri: Uri, block: OwnPhotoWrites.(volume: String, id: Long) -> Unit) {
+        val albums = ownWrites ?: return
+        try {
+            val volume = resolver.query(uri, arrayOf(MediaStore.Images.Media.VOLUME_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: error("No volume for $uri")
+            albums.block(volume, ContentUris.parseId(uri))
+        } catch (failure: Exception) {
+            Log.w("ATLAS_COLLECTIONS", "Albums could not record the editor's write to $uri", failure)
+        }
     }
 
     /** Truncate-and-write, then read back: the item must hold exactly [bytes]. */

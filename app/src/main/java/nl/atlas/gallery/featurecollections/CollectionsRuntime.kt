@@ -78,6 +78,8 @@ interface CollectionsEnvironment {
     fun currentView(): MediaByteView
     /** Bounded sample read; null when unreadable now (reason logged by the implementation). */
     fun fingerprint(record: MediaRecord, view: MediaByteView, checkActive: () -> Unit): MediaFingerprint?
+    /** The same sample for a photo no catalogue record describes yet; null when unreadable (reason logged). */
+    fun fingerprint(uri: String, view: MediaByteView): MediaFingerprint?
     /** Background byte reads are allowed: app in the foreground, or charging. */
     fun mayReadInBackground(): Boolean
     fun elapsedMillis(): Long
@@ -105,7 +107,7 @@ class CollectionsRuntime(
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val batchSize: Int = FINGERPRINT_BATCH,
     private val pauseMillis: Long = FINGERPRINT_PAUSE_MS
-) {
+) : OwnPhotoWrites {
     private val _snapshot = MutableStateFlow<CollectionsSnapshot?>(null)
     val snapshot: StateFlow<CollectionsSnapshot?> = _snapshot.asStateFlow()
 
@@ -189,6 +191,40 @@ class CollectionsRuntime(
      */
     suspend fun <T> write(change: (CollectionLedger) -> T): T? = withContext(dispatcher) {
         refreshing.withLock { ledgerOrNull()?.let(change) }
+    }
+
+    /**
+     * Stores what the editor will write, before it writes, next to the old
+     * proof. A crash or a failed write leaves both, and the bytes decide.
+     */
+    override fun beforeWrite(volumeName: String, mediaId: Long, uri: String, current: ByteArray, next: ByteArray) {
+        val ledger = ledgerOrNull() ?: return
+        if (ledger.refsAt(volumeName, mediaId).isEmpty()) return
+        val original = MediaFingerprinter.of(current, MediaByteView.ORIGINAL)
+        val view = environment.currentView()
+        val readable = if (view == MediaByteView.ORIGINAL) original else environment.fingerprint(uri, view)
+        ledger.expectOwnWrite(volumeName, mediaId, listOfNotNull(readable, original),
+            MediaFingerprinter.of(next, MediaByteView.ORIGINAL) ?: return)
+    }
+
+    /**
+     * Later checks read in this process's view, which can blank location tags,
+     * so the stored bytes are sampled again in that view. An album that was
+     * refreshed while the write ran is resolved once more.
+     */
+    override fun afterWrite(volumeName: String, mediaId: Long, uri: String, written: ByteArray) {
+        val ledger = ledgerOrNull() ?: return
+        val view = environment.currentView()
+        val original = MediaFingerprinter.of(written, MediaByteView.ORIGINAL) ?: return
+        if (ledger.refsAt(volumeName, mediaId).none { it.ref.ownWrite != null }) return
+        if (view != MediaByteView.ORIGINAL)
+            environment.fingerprint(uri, view)?.let { ledger.replaceOwnWrite(volumeName, mediaId, original, it) }
+        scope.launch(dispatcher) {
+            refreshing.withLock {
+                val open = ledgerOrNull()?.refsAt(volumeName, mediaId).orEmpty()
+                if (open.any { it.ref.ownWrite != null && it.state != MediaRefState.LIVE }) latest?.let { refreshLocked(it) }
+            }
+        }
     }
 
     private fun ledgerForWrite(): CollectionLedger? = synchronized(lock) {

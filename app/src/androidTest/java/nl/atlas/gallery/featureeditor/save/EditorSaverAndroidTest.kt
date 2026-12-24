@@ -16,9 +16,20 @@ import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import nl.atlas.gallery.EditorReturnState
+import nl.atlas.gallery.GalleryProviderSnapshotChanged
+import nl.atlas.gallery.GalleryRepository
 import nl.atlas.gallery.featureaiedit.save.AiEditImageFormat
+import nl.atlas.gallery.featurecollections.AndroidCollectionsEnvironment
+import nl.atlas.gallery.featurecollections.CollectionsCatalogue
+import nl.atlas.gallery.featurecollections.CollectionsRuntime
+import nl.atlas.gallery.featurecollections.MediaCatalogueScope
+import nl.atlas.gallery.featurecollections.mountedMediaVolumes
 import nl.atlas.gallery.featureeditor.engine.AdjustParam
 import nl.atlas.gallery.featureeditor.engine.EditOperation
 import nl.atlas.gallery.featureeditor.engine.EditRecipe
@@ -254,6 +265,62 @@ class EditorSaverAndroidTest {
         assertNull("Revert clears the stored recipe", saver().reopen(uri))
         assertFalse(saver().canRevert(uri))
         assertEquals(RevertResult.NothingToRevert, saver().revert(uri))
+    }
+
+    /** #1584: albums check bytes, so the editor's own Save and Revert must not drop the photo from them. */
+    @Test fun anAlbumKeepsAPhotoSavedInPlaceAndReverted() = runBlocking {
+        for (permission in listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)) {
+            if (context.checkSelfPermission(permission) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                instrumentation.uiAutomation.grantRuntimePermission(context.packageName, permission)
+        }
+        val src = card(64, 48)
+        val uri = insert("album-" + UUID.randomUUID() + ".jpg", "image/jpeg", jpegBytes(src))
+        val name = column(uri, MediaStore.Images.Media.DISPLAY_NAME)
+        val ledgerName = "atlas_collections_edit_${UUID.randomUUID()}.db"
+        val environment = AndroidCollectionsEnvironment(context, ledgerName)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val runtime = CollectionsRuntime(environment, scope, pauseMillis = 0)
+        val repository = GalleryRepository(context)
+        suspend fun scan() = run {
+            // The provider may still be settling after a write; it then refuses the scan with its reason.
+            repeat(8) { attempt ->
+                try { return@run repository.load() } catch (changed: GalleryProviderSnapshotChanged) {
+                    android.util.Log.i("ATLAS_COLLECTIONS", "scan refused attempt=${attempt + 1}: $changed", changed)
+                }
+            }
+            repository.load()
+        }
+        try {
+            val start = scan()
+            val album = runtime.edit { ledger ->
+                ledger.createList("Edited", 1).also { ledger.add(it.id, listOf(start.single { row -> row.name == name }), 2) }
+            }!!
+            suspend fun shownAfterScan(step: String) {
+                val records = scan()
+                runtime.refresh(CollectionsCatalogue(records, 1, records,
+                    MediaCatalogueScope(mountedMediaVolumes(context), fullAccess = true)))
+                runtime.awaitBackground()
+                assertEquals("$step ${runtime.diagnostics()}", listOf(name),
+                    runtime.snapshot.value!!.views.getValue(album.id).records.map { it.name })
+            }
+            shownAfterScan("start")
+            fun stored() = environment.openLedger().use { it.refs().single().ref.fingerprint }
+            val first = stored()
+            assertNotNull(first)
+
+            val albumSaver = EditorSaver(context, store, ownWrites = runtime)
+            val recipe = rotate(64, 48)
+            albumSaver.save(albumSaver.openSource(uri), render(src, recipe), recipe, SaveMode.IN_PLACE) as EditorSaveResult.Saved
+            shownAfterScan("saved")
+            assertNotEquals("the written bytes are the proof now", first, stored())
+            assertEquals(RevertResult.Reverted, albumSaver.revert(uri))
+            shownAfterScan("reverted")
+            assertEquals(first, stored())
+        } finally {
+            runtime.close()
+            scope.cancel()
+            context.deleteDatabase(ledgerName)
+        }
     }
 
     @Test fun saveAsCopyWritesANewItemNextToTheSourceAndLeavesItUntouched() = runBlocking {

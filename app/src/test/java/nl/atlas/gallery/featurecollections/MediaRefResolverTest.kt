@@ -426,4 +426,18 @@ class MediaRefResolverTest {
         assertTrue("live pass took $liveMillis ms", liveMillis < 5_000)
         assertTrue("reset pass took $resetMillis ms", resetMillis < 10_000)
     }
+
+    @Test
+    fun bytesAtlasWroteProveOnlyTheRowTheyWereWrittenTo() {
+        val own = fingerprint(5, 777_777L)
+        val ref = MediaRef.of(photo(1), "ref-00001", fingerprint(1, photo(1).sizeBytes)).copy(ownWrite = own)
+        fun resolve(vararg rows: MediaRecord) = MediaRefResolver.resolve(listOf(ref), rows.toList(), FULL,
+            { row, view -> fingerprint(5, row.sizeBytes, view) }).single()
+        val saved = resolve(photo(1, size = 777_777L))
+        assertEquals(MediaRefState.LIVE, saved.state)
+        assertEquals(own, saved.ownWrite)
+        // The same bytes in another file are not the member.
+        assertNull(resolve(photo(2, size = 777_777L)).record)
+        assertNull(resolve(photo(1, size = 777_777L, video = true)).record)
+    }
 }

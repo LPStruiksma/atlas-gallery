@@ -298,6 +298,49 @@ class CollectionLedgerTest {
     }
 
     @Test
+    fun anEmptyOrDamagedInstallationFileIsReplacedAndTheAlbumSurvives() {
+        val context = RuntimeEnvironment.getApplication()
+        val file = java.io.File(context.noBackupFilesDir, "collections-installation")
+        val name = "damaged-${CollectionLedger.newUid()}.db"
+        val record = photo(7)
+        try {
+            CollectionLedger(context, name).use { it.add(it.createList("Trip", 1).id, listOf(record), 2) }
+            for (damaged in listOf("", "1-1-1-1-1", "\u0000\u0000\u0000")) {
+                file.writeText(damaged)
+                CollectionLedger(context, name).use { reopened ->
+                    val stored = reopened.refs()
+                    assertNull(stored.single().ref.binding)
+                    val resolved = MediaRefResolver.resolve(stored.map { it.ref }, listOf(record), FULL)
+                    reopened.applyResolutions(stored, resolved)
+                    assertEquals(MediaRefState.LIVE, reopened.refs().single().state)
+                }
+                val written = file.readText()
+                assertEquals(written, java.util.UUID.fromString(written).toString())
+                // The new ID holds: the next open keeps the binding.
+                CollectionLedger(context, name).use { assertNotNull(it.refs().single().ref.binding) }
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun anOwnWriteIsKeptLocallyAndNeverExported() {
+        val record = photo(8)
+        val before = fingerprint(1, record.sizeBytes)
+        val next = fingerprint(2, 500)
+        ledger.add(ledger.createList("Trip", 1).id, listOf(record), 2)
+        assertEquals(0, ledger.expectOwnWrite(record.volumeName, 9, listOf(before), next))
+        assertEquals(1, ledger.expectOwnWrite(record.volumeName, 8, listOf(before), next))
+        val stored = ledger.refs().single().ref
+        assertEquals(before, stored.fingerprint)
+        assertEquals(next, stored.ownWrite)
+        assertNull(ledger.exportManifest(3).refs.single().ownWrite)
+        // Different bytes in the row take no part.
+        assertEquals(0, ledger.expectOwnWrite(record.volumeName, 8, listOf(fingerprint(3, record.sizeBytes)), next))
+    }
+
+    @Test
     fun transplantCannotCarryLocalBindingEvenWithIdenticalRowVersionAndGeneration() {
         val record = photo(8, source = nl.atlas.gallery.MediaDateSource.MODIFIED)
         ledger.add(ledger.createList("Trip", 1).id, listOf(record), 2)

@@ -27,7 +27,12 @@ data class MediaRef(
     /** Null until the background fingerprint pass has read the file. */
     val fingerprint: MediaFingerprint? = null,
     /** Local only. The ledger verifies the installation before restoring this binding. */
-    val binding: LocalRowBinding? = null
+    val binding: LocalRowBinding? = null,
+    /**
+     * Local only, never exported. The bytes Atlas itself put in this row over the
+     * proven photo (Save or Revert in the editor), until a catalogue shows them.
+     */
+    val ownWrite: MediaFingerprint? = null
 ) {
     init {
         require(uid.length in 8..64 && uid.all { it.isLetterOrDigit() || it == '-' }) { "Invalid reference uid" }

@@ -6,6 +6,7 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
+import android.util.Log
 import nl.atlas.gallery.MediaRecord
 import java.io.File
 import java.util.UUID
@@ -116,22 +117,32 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
     private val installation by lazy {
         synchronized(CollectionLedger::class.java) {
             val file = File(context.noBackupFilesDir, "collections-installation")
-            if (!file.exists()) {
+            val stored = if (file.exists()) file.readText() else null
+            if (stored != null && isInstallationId(stored)) stored else {
+                // An empty or damaged file must not keep every album closed. A new ID only unbinds
+                // the rows, so each photo is proven again.
+                if (stored != null) Log.w("ATLAS_COLLECTIONS",
+                    "Collections installation ID is not a UUID (${stored.length} characters: '$stored'); writing a new one")
+                val fresh = newUid()
                 val temporary = File.createTempFile("installation", ".tmp", context.noBackupFilesDir)
                 try {
-                    temporary.writeText(newUid())
+                    temporary.outputStream().use { it.write(fresh.toByteArray()); it.fd.sync() }
                     check(temporary.renameTo(file)) { "Cannot persist collections installation in $file" }
                 } finally {
                     temporary.delete()
                 }
+                fresh
             }
-            UUID.fromString(file.readText()).toString()
         }
     }
+
+    private fun isInstallationId(text: String): Boolean =
+        runCatching { UUID.fromString(text).toString() }.getOrNull() == text
 
     override fun onOpen(db: SQLiteDatabase) {
         super.onOpen(db)
         db.execSQL("UPDATE refs SET installation=NULL, bound_generation=NULL, bound_modified=NULL, " +
+            "own_algorithm=NULL, own_view=NULL, own_size=NULL, own_sha256=NULL, " +
             "state='MISSING', reason='NO_CANDIDATE' WHERE installation IS NOT NULL AND installation<>?",
             arrayOf(installation))
     }
@@ -188,6 +199,11 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
         db.execSQL("ALTER TABLE refs ADD COLUMN installation TEXT")
         db.execSQL("ALTER TABLE refs ADD COLUMN bound_generation INTEGER")
         db.execSQL("ALTER TABLE refs ADD COLUMN bound_modified INTEGER")
+        // What Atlas's own editor wrote over a proven photo, until a catalogue shows it.
+        db.execSQL("ALTER TABLE refs ADD COLUMN own_algorithm TEXT")
+        db.execSQL("ALTER TABLE refs ADD COLUMN own_view TEXT")
+        db.execSQL("ALTER TABLE refs ADD COLUMN own_size INTEGER")
+        db.execSQL("ALTER TABLE refs ADD COLUMN own_sha256 TEXT")
     }
 
     /** Schema 2 (ORG-LIVE #1788) only adds tables: every version-1 row keeps its meaning. */
@@ -527,14 +543,58 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
     /** Stores a fingerprint only while the reference still describes a file of that size. */
     fun setFingerprint(refId: Long, fingerprint: MediaFingerprint): Boolean =
         writableDatabase.update("refs", ContentValues().apply {
-            put("fp_algorithm", fingerprint.algorithm); put("fp_view", fingerprint.view.name)
-            put("fp_size", fingerprint.sizeBytes); put("fp_sha256", fingerprint.sha256Hex)
+            putFingerprint("fp", fingerprint)
         }, "id=? AND size_bytes=?", arrayOf(refId.toString(), fingerprint.sizeBytes.toString())) == 1
+
+    /** Every reference, resolved or not, whose last known row is this one. */
+    fun refsAt(volumeName: String, mediaId: Long): List<StoredMediaRef> =
+        readableDatabase.rawQuery("SELECT $REF_COLUMNS FROM refs r WHERE r.volume=? AND r.media_id=? ORDER BY r.id",
+            arrayOf(volumeName, mediaId.toString())).use { c ->
+            buildList(c.count) { while (c.moveToNext()) add(storedRef(c)) }
+        }
+
+    /**
+     * Atlas is about to write [next] over the photo in this row, which holds
+     * [current] now (one sample per byte view). Only a reference proven to be
+     * those bytes takes part: by its fingerprint, by an earlier own write no
+     * catalogue has shown yet, or, before its first fingerprint, as the live
+     * reference of the row at that size. Returns how many did.
+     */
+    fun expectOwnWrite(volumeName: String, mediaId: Long, current: List<MediaFingerprint>, next: MediaFingerprint): Int =
+        transaction { db ->
+            refsAt(volumeName, mediaId).count { stored ->
+                fun MediaFingerprint?.isCurrent() = this != null && current.any { sameContentAs(it) == true }
+                val known = stored.ref.fingerprint
+                val proof = when {
+                    known.isCurrent() -> known
+                    stored.ref.ownWrite.isCurrent() -> stored.ref.ownWrite
+                    known == null && stored.state == MediaRefState.LIVE ->
+                        current.firstOrNull { it.sizeBytes == stored.ref.signature.sizeBytes }
+                    else -> null
+                } ?: return@count false
+                db.update("refs", ContentValues().apply {
+                    putFingerprint("fp", proof); put("size_bytes", proof.sizeBytes)
+                    putFingerprint("own", next)
+                }, "id=?", arrayOf(stored.id.toString())) == 1
+            }
+        }
+
+    /** The bytes of an own write [from], sampled again in the view this process reads in. */
+    fun replaceOwnWrite(volumeName: String, mediaId: Long, from: MediaFingerprint, to: MediaFingerprint): Int =
+        writableDatabase.update("refs", ContentValues().apply { putFingerprint("own", to) },
+            "volume=? AND media_id=? AND own_algorithm=? AND own_view=? AND own_sha256=?",
+            arrayOf(volumeName, mediaId.toString(), from.algorithm, from.view.name, from.sha256Hex))
+
+    private fun ContentValues.putFingerprint(prefix: String, value: MediaFingerprint) {
+        put("${prefix}_algorithm", value.algorithm); put("${prefix}_view", value.view.name)
+        put("${prefix}_size", value.sizeBytes); put("${prefix}_sha256", value.sha256Hex)
+    }
 
     /**
      * Records what [MediaRefResolver] found. A resolved reference takes the
      * record's current row, path and signature; a file whose bytes changed
-     * loses its now stale fingerprint. An unresolved one keeps every stored
+     * loses its now stale fingerprint, except when Atlas wrote those bytes: then
+     * their fingerprint replaces the old one. An unresolved one keeps every stored
      * hint and only changes state, so a later catalogue can still find it.
      *
      * When two references in this batch are proven to be the same file (a
@@ -589,12 +649,17 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
                 demoted.add(owner)
                 changed++
             }
-            val now = MediaRef.of(record, before.ref.uid, before.ref.fingerprint)
-            val staleFingerprint = MediaRefDrift.CONTENT_CHANGED in resolution.drift ||
-                before.ref.fingerprint?.sizeBytes?.let { it != record.sizeBytes } == true
+            val own = resolution.ownWrite
+            val now = MediaRef.of(record, before.ref.uid, own ?: before.ref.fingerprint)
+                .copy(ownWrite = if (own == null) before.ref.ownWrite else null)
+            val staleFingerprint = own == null && (MediaRefDrift.CONTENT_CHANGED in resolution.drift ||
+                before.ref.fingerprint?.sizeBytes?.let { it != record.sizeBytes } == true)
             if (now != before.ref || before.state != MediaRefState.LIVE || staleFingerprint || before.id in demoted) {
                 db.update("refs", refValues(if (staleFingerprint) now.copy(fingerprint = null) else now,
                     MediaRefState.LIVE, null), "id=?", arrayOf(before.id.toString()))
+                // Only the write that was seen; the editor may have announced a newer one meanwhile.
+                if (own != null) db.execSQL("UPDATE refs SET own_algorithm=NULL, own_view=NULL, own_size=NULL, " +
+                    "own_sha256=NULL WHERE id=? AND own_sha256=?", arrayOf<Any>(before.id, own.sha256Hex))
                 changed++
             }
             confirmed[rowKey] = before.id
@@ -643,7 +708,7 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
             ManifestCollection(collection.uid, collection.kind, collection.title,
                 collection.createdAtMillis, collection.updatedAtMillis, items, living)
         }
-        return CollectionManifest(nowMillis, collections, refs.map { it.ref.copy(binding = null) })
+        return CollectionManifest(nowMillis, collections, refs.map { it.ref.copy(binding = null, ownWrite = null) })
     }
 
     /**
@@ -764,7 +829,9 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
                 c.getInt(11), c.getInt(12), c.getLong(17)),
             fingerprint = fingerprint,
             binding = if (c.isNull(20) || c.getString(20) != installation) null
-                else LocalRowBinding(c.getLong(21), c.getLong(22))
+                else LocalRowBinding(c.getLong(21), c.getLong(22)),
+            ownWrite = if (c.isNull(26)) null else MediaFingerprint(
+                c.getString(23), MediaByteView.valueOf(c.getString(24)), c.getLong(25), c.getString(26))
         )
         val reason = if (c.isNull(19)) null else runCatching { MediaRefReason.valueOf(c.getString(19)) }.getOrNull()
         return StoredMediaRef(c.getLong(0), ref, MediaRefState.valueOf(c.getString(18)), reason)
@@ -796,11 +863,12 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
         /** "Added this week": a rolling seven days. */
         const val ADDED_WINDOW_MILLIS = 7L * 24 * 60 * 60 * 1000
         const val MAX_TITLE_CHARS = 100
-        private const val REF_COLUMN_COUNT = 23
+        private const val REF_COLUMN_COUNT = 27
         private const val REF_COLUMNS = "r.id, r.uid, r.is_video, r.volume, r.media_id, r.provider_version, " +
             "r.relative_path, r.display_name, r.size_bytes, r.taken_at, r.taken_is_capture, r.width, r.height, " +
             "r.fp_algorithm, r.fp_view, r.fp_size, r.fp_sha256, r.duration, r.state, r.reason, " +
-            "r.installation, r.bound_generation, r.bound_modified"
+            "r.installation, r.bound_generation, r.bound_modified, " +
+            "r.own_algorithm, r.own_view, r.own_size, r.own_sha256"
 
         fun newUid(): String = UUID.randomUUID().toString()
     }

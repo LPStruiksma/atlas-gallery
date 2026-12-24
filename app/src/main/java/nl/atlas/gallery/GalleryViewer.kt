@@ -1961,6 +1961,7 @@ private fun GalleryViewerSnapshot(
                         EditorExit.Cancelled -> Unit
                     }
                 },
+                ownWrites = albums?.ownWrites,
             )
         }
     }

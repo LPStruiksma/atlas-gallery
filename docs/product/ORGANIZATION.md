@@ -126,7 +126,8 @@ Schema 3 upgrades populated v1 and v2 ledgers in place. Albums, reference UIDs, 
 | Event | Result |
 |---|---|
 | Renamed or moved, same row | Update the hints after proof |
-| Edited or replaced in place | Keep the membership and original evidence when the check fails |
+| Saved over or reverted in Atlas's editor | Stays in its albums; the written bytes become the new fingerprint |
+| Edited or replaced in place by another app | Keep the membership and original evidence when the check fails |
 | Provider reset or new phone | Require matching bytes or discriminating capture evidence. Path, name and size alone leave a choice |
 | Moved to a new row, renamed | Relinked by fingerprint |
 | Original deleted, byte-identical copy remains | Relinked to the copy: the same photo |
@@ -186,6 +187,8 @@ ORG-1 as built (`CollectionsRuntime`):
 - Idle until the album file exists: no file is opened or read for a person who never made an album. The cold-start disk cache is never resolved against; only a catalogue from a real scan, bound to the grant it was read under.
 - One resolve per published catalogue, off the main thread; a newer catalogue cancels the older pass. Every album's view comes from that one pass. A snapshot carries the exact catalogue object it was computed from and is never shown for another.
 - Before publishing: a member that has a stored fingerprint and whose row no longer matches its local binding exactly has its bytes checked. Other bytes at that spot make the member a choice ("replaced at its old place") and clear its binding, so later passes check its bytes until it is found by proof. A member whose installation, provider version, row generation, modified time, path and signature are all unchanged is not read again, so an unchanged library or an album edit costs no reads for existing members. Android 10 has no row generation, so there every member with a fingerprint is checked each time.
+- Atlas's editor announces a Save or Revert (`OwnPhotoWrites`) before it writes: a member proven to be the old bytes stores the sample of the new ones beside its old proof. The next resolve reads the same row and accepts exactly those bytes, never the same bytes elsewhere. A write that failed or was cut off leaves both samples, and the file decides. If the album cannot be updated, the Save still succeeds and the raw reason is logged; the member then becomes a choice.
+- An empty or damaged installation file is replaced by a new ID with the old text logged. Members lose their row binding and are proven again; albums stay.
 - Background, in batches of 16 with a pause, only while Atlas is in the foreground or charging: the bounded fingerprint of album members that have none. Only album members and same-size candidates for them are ever read.
 - Diagnostics are aggregate counts only (albums, references, memberships, unresolved by state and reason, without fingerprint, fingerprints taken, read failures, replaced found, last resolve time and catalogue size). Wiring them into the diagnostics export waits for that shared file to be free.
 

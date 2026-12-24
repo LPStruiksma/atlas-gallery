@@ -38,14 +38,24 @@ class CollectionsRuntimeTest {
         /** Record id to content seed; absent = unreadable. */
         val bytes = HashMap<Long, Long>()
         val reads = ArrayList<Long>()
+        /** Real bytes by record id, for tests that write over a photo; wins over [bytes]. */
+        val files = HashMap<Long, ByteArray>()
+        var view = MediaByteView.REDACTED
+        /** What a redacted read of a file hands out. */
+        var redact: (ByteArray) -> ByteArray = { it }
+        private fun sample(id: Long, view: MediaByteView) = files[id]?.let {
+            MediaFingerprinter.of(if (view == MediaByteView.REDACTED) redact(it) else it, view)
+        }
         val ledger by lazy { CollectionLedger(RuntimeEnvironment.getApplication(), name = null) }
         override fun ledgerExists() = exists
         override fun openLedger(): CollectionLedger { opened++; return ledger }
-        override fun currentView() = MediaByteView.REDACTED
+        override fun currentView() = view
         override fun fingerprint(record: MediaRecord, view: MediaByteView, checkActive: () -> Unit): MediaFingerprint? {
             reads.add(record.id)
-            return bytes[record.id]?.let { fingerprint(it, record.sizeBytes, view) }
+            return sample(record.id, view)?.takeIf { it.sizeBytes == record.sizeBytes }
+                ?: bytes[record.id]?.let { fingerprint(it, record.sizeBytes, view) }
         }
+        override fun fingerprint(uri: String, view: MediaByteView) = sample(uri.substringAfterLast('/').toLong(), view)
         override fun mayReadInBackground() = mayRead
         override fun elapsedMillis() = 0L
     }
@@ -305,5 +315,138 @@ class CollectionsRuntimeTest {
         assertEquals(5L, ledger.collection(album.id)!!.updatedAtMillis)
         ledger.remove(album.id, second.newMembers, 6)
         assertEquals(listOf(1L), ledger.members(album.id).map { it.stored.ref.row.mediaId })
+    }
+
+    // ORG-FIX-a (#1584): a photo the editor saved over stays in its albums.
+
+    private fun content(seed: Int, size: Int) = ByteArray(size) { (it * 31 + seed).toByte() }
+
+    /** The catalogue row of photo 1 after write number [write]. */
+    private fun row(write: Int) = photo(1, size = environment.files.getValue(1).size.toLong())
+        .copy(generationModified = 100L + write, modifiedAtSeconds = 100L + write)
+
+    private fun savedAlbum(first: ByteArray, fingerprinted: Boolean = true): Long {
+        environment.files[1] = first
+        val album = environment.ledger.createList("Trip", 1)
+        environment.ledger.add(album.id, listOf(row(0)), 2)
+        environment.mayRead = fingerprinted
+        refresh(catalogue(listOf(row(0))))
+        assertEquals(fingerprinted, environment.ledger.refs().single().ref.fingerprint != null)
+        return album.id
+    }
+
+    private fun saveOver(next: ByteArray, duringWrite: () -> Unit = {}) {
+        runtime.beforeWrite(PRIMARY, 1, row(0).uri, environment.files.getValue(1), next)
+        environment.files[1] = next
+        duringWrite()
+        runtime.afterWrite(PRIMARY, 1, row(0).uri, next)
+    }
+
+    private fun shown(album: Long) = runtime.snapshot.value!!.views.getValue(album).records.map { it.id }
+
+    private fun assertProvenAs(bytes: ByteArray) {
+        val stored = environment.ledger.refs().single()
+        val read = if (environment.view == MediaByteView.REDACTED) environment.redact(bytes) else bytes
+        assertEquals(MediaRefState.LIVE, stored.state)
+        assertEquals(MediaFingerprinter.of(read, environment.view), stored.ref.fingerprint)
+        assertEquals(bytes.size.toLong(), stored.ref.signature.sizeBytes)
+        assertNull(stored.ref.ownWrite)
+    }
+
+    @Test
+    fun aMemberSavedInPlaceStaysInItsAlbumWithTheNewFingerprint() {
+        for (view in MediaByteView.entries) {
+            tearDown(); setUp()
+            environment.view = view
+            environment.redact = { bytes -> bytes.copyOf().also { it[10] = 0 } }
+            val original = content(1, 500)
+            val album = savedAlbum(original)
+
+            // Two Saves and a Revert, each followed by the scan that shows it.
+            for ((write, next) in listOf(content(2, 420), content(3, 420), original).withIndex()) {
+                saveOver(next)
+                refresh(catalogue(listOf(row(write + 1))))
+                assertEquals("$view write $write", listOf(1L), shown(album))
+                assertProvenAs(next)
+            }
+            assertEquals(0, runtime.diagnostics().replacedFound)
+            // Bound to the new row: nothing is read again.
+            environment.reads.clear()
+            refresh(catalogue(listOf(row(3))))
+            assertTrue(environment.reads.isEmpty())
+        }
+    }
+
+    @Test
+    fun aScanDuringTheWriteOrASecondSaveBeforeAnyScanKeepsTheMember() {
+        for (view in MediaByteView.entries) {
+            tearDown(); setUp()
+            environment.view = view
+            environment.redact = { bytes -> bytes.copyOf().also { it[10] = 0 } }
+            val album = savedAlbum(content(1, 500))
+            val second = content(2, 420)
+            saveOver(second) { refresh(catalogue(listOf(row(1)))) }
+            runBlocking { runtime.awaitBackground() }
+            assertEquals("$view", listOf(1L), shown(album))
+            assertProvenAs(second)
+
+            saveOver(content(3, 430))
+            val last = content(4, 440)
+            saveOver(last)
+            refresh(catalogue(listOf(row(3))))
+            assertEquals("$view", listOf(1L), shown(album))
+            assertProvenAs(last)
+        }
+    }
+
+    @Test
+    fun aMemberSavedBeforeItsFirstFingerprintStays() {
+        val album = savedAlbum(content(1, 500), fingerprinted = false)
+        val next = content(2, 420)
+        saveOver(next)
+        refresh(catalogue(listOf(row(1))))
+        assertEquals(listOf(1L), shown(album))
+        assertProvenAs(next)
+    }
+
+    @Test
+    fun aSaveThatNeverReachedTheFileKeepsTheOldProof() {
+        val original = content(1, 500)
+        val album = savedAlbum(original)
+        runtime.beforeWrite(PRIMARY, 1, row(0).uri, original, content(2, 420))
+        refresh(catalogue(listOf(row(1))))
+        assertEquals(listOf(1L), shown(album))
+        assertEquals(MediaFingerprinter.of(original, MediaByteView.REDACTED),
+            environment.ledger.refs().single().ref.fingerprint)
+    }
+
+    @Test
+    fun bytesAtlasDidNotWriteAreStillSetAside() {
+        // Another app edits the photo.
+        val album = savedAlbum(content(1, 500))
+        environment.files[1] = content(9, 420)
+        refresh(catalogue(listOf(row(1))))
+        assertTrue(shown(album).isEmpty())
+        // Atlas saving over that other photo does not make it the member.
+        saveOver(content(10, 430))
+        refresh(catalogue(listOf(row(2))))
+        assertTrue(shown(album).isEmpty())
+        assertEquals(MediaRefReason.REPLACED_AT_PATH, environment.ledger.refs().single().reason)
+
+        // Another app replaces what Atlas announced.
+        tearDown(); setUp()
+        val other = savedAlbum(content(1, 500))
+        runtime.beforeWrite(PRIMARY, 1, row(0).uri, content(1, 500), content(2, 420))
+        environment.files[1] = content(9, 420)
+        refresh(catalogue(listOf(row(1))))
+        assertTrue(shown(other).isEmpty())
+    }
+
+    @Test
+    fun withoutAnAlbumAnEditorSaveOpensNothing() {
+        environment.exists = false
+        environment.files[1] = content(1, 500)
+        saveOver(content(2, 420))
+        assertEquals(0, environment.opened)
     }
 }
