@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nl.atlas.gallery.featureface.onnx.SyntheticFace
@@ -58,6 +59,9 @@ abstract class SearchInsideJourney(dark: Boolean, fontScale: Float) :
         compose.openAlbumsSection()
         val card = hasTestTag("atlas-album-card") and hasText(HARBOUR, substring = true)
         compose.awaitThat("the folder's card") { compose.exists(card) }
+        // At 200% the card's middle lies under the slab, which would take the tap.
+        compose.onNodeWithTag("atlas-album-grid").performScrollToNode(card)
+        compose.liftAboveNavPill(card, "atlas-album-grid")
         compose.tap(card) { compose.exists(hasTestTag("atlas-header-back")) }
         // The page's own order, which on the emulator is not the order of the dates they were made with.
         compose.awaitThat("the folder's four photos") { onThePage().size == 4 }
@@ -98,7 +102,8 @@ abstract class SearchInsideJourney(dark: Boolean, fontScale: Float) :
         awaitResults("the person in this folder", theirs.toSet())
         compose.awaitScreenStill("find-2-181-results")
         saveUiEvidence("find-2-181-results-$suffix.png")
-        compose.onNodeWithTag(GRID).performScrollToNode(hasTestTag("atlas-search-inside-result-0"))
+        // The order is in the header, which scrolls away with the photos.
+        compose.onNodeWithTag(GRID).performScrollToIndex(0)
         pickOrder("atlas-media-sort-page")
         awaitResults("the same photos in the folder's order", theirs.toSet())
         assertEquals("newest first, as the folder shows them", theirs.first(), nameOf(0))
