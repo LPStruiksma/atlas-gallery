@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.Lifecycle
 import java.util.Locale
 import nl.atlas.gallery.featuremedia.video.VideoScrubMath
+import nl.atlas.gallery.featureorganization.AlbumTransferMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -49,6 +50,52 @@ internal class ViewerVideoControlsJvmTest : ViewerVideoStage() {
         rule.onNodeWithTag("atlas-video-speed-$value").performClick(); after(700) }
     private fun nextItem() { rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.PageRight))
         .performSemanticsAction(SemanticsActions.PageRight) { it() }; rule.waitForIdle() }
+
+    // ---- under the folder picker (#1966) --------------------------------------------
+
+    private fun picker(open: Boolean) {
+        rule.runOnIdle {
+            if (open) folders.pick(AlbumTransferMode.COPY, library()[2].uri) else folders.closePicker()
+        }
+        after(300)
+    }
+
+    @Test fun aVideoWaitsUnderTheFolderPickerAndThenGoesOn() {
+        show()
+        picker(open = true)
+        assertFalse("silent under the picker", fake.playWhenReady)
+        assertEquals("and where it was", 30_000L, fake.position)
+        picker(open = false)
+        assertTrue("it goes on", fake.playWhenReady)
+    }
+
+    @Test fun aPausedVideoStaysPausedAfterTheFolderPicker() {
+        show(playing = false)
+        fake.log.clear()
+        picker(open = true)
+        picker(open = false)
+        assertFalse(fake.playWhenReady)
+        assertFalse("not even for a moment", "play" in fake.log)
+    }
+
+    /** A turn under the picker makes a new viewer, which starts the video that was playing. */
+    @Test fun aVideoStillWaitsAfterATurnUnderTheFolderPicker() {
+        val memory = ViewerRotationPlayback()
+        turned = memory
+        val restoration = StateRestorationTester(rule)
+        show(restoration = restoration)
+        picker(open = true)
+        rule.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        memory.armAutoPlay()
+        fake.log.clear()
+        restoration.emulateSavedInstanceStateRestore()
+        after(700)
+        assertTrue("the new viewer has loaded it", fake.log.any { it.startsWith("load") })
+        assertFalse("silent under the picker", "play" in fake.log)
+        picker(open = false)
+        assertTrue("it goes on", fake.playWhenReady)
+    }
 
     // ---- 2x while held -------------------------------------------------------------
 

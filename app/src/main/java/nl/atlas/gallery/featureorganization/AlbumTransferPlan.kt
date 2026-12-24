@@ -20,14 +20,16 @@ data class AlbumTransferStep(val source: MediaRecord, val targetName: String)
  * What a copy or move will do before anything is written. [alreadyThere] are
  * items a move leaves alone because they already live in the target album;
  * [otherVolume] are items a move cannot reach (MediaStore moves stay on one
- * storage volume, so they are reported, never silently copied).
+ * storage volume, so they are reported, never silently copied). [fromViewer] is
+ * the one item open in the viewer (#1966): a grid selection is not touched by it.
  */
 data class AlbumTransferPlan(
     val mode: AlbumTransferMode,
     val target: AlbumTransferTarget,
     val steps: List<AlbumTransferStep>,
     val alreadyThere: List<MediaRecord>,
-    val otherVolume: List<MediaRecord>
+    val otherVolume: List<MediaRecord>,
+    val fromViewer: Boolean = false
 )
 
 /** Samsung's default new-album parent, under the primary Pictures folder. */
