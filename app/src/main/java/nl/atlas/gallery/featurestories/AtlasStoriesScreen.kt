@@ -113,7 +113,12 @@ data class StoryPlaybackPosition(
     val catalogRevision: String,
     val storyKey: String,
     val index: Int,
-    val playing: Boolean = true
+    val playing: Boolean = true,
+    /**
+     * YEARS-1 (#586): the photo on screen in a person's years. That Story lasts as long as the
+     * person has one: a new photo in the library, or one deleted elsewhere, does not close it.
+     */
+    val uri: String? = null
 )
 
 /**
@@ -210,13 +215,24 @@ class StoryPlaybackState {
         catalogRevision: String?
     ): StoryPlaybackPosition? {
         currentOrNull(grantEpoch, catalogRevision)?.let { return it }
-        val saved = restored ?: return null
         if (!deckIsLive(deck, grantEpoch, catalogRevision)) return null
+        live?.takeIf { it.uri != null }?.let { was ->
+            val card = deck!!.cards.firstOrNull { it.key == was.storyKey && it.years != null } ?: return null
+            // The photo that was on screen, or the one that took its place.
+            val index = card.items.indexOfFirst { it.uri == was.uri }.takeIf { it >= 0 }
+                ?: was.index.coerceIn(card.items.indices)
+            return was.copy(grantEpoch = grantEpoch!!, catalogRevision = catalogRevision!!,
+                index = index, uri = card.items[index].uri)
+        }
+        val saved = restored ?: return null
         val card = deck!!.cards.firstOrNull { it.key == saved.storyKey } ?: return null
-        if (storyFingerprint(card) != saved.fingerprint) return null
-        return StoryPlaybackPosition(grantEpoch!!, catalogRevision!!, card.key,
+        if (saved.fingerprint != ANY_ITEMS && storyFingerprint(card) != saved.fingerprint) return null
+        return card.positionAt(grantEpoch!!, catalogRevision!!,
             saved.index.coerceIn(card.items.indices), saved.playing)
     }
+
+    /** YEARS-1 (#586): opens [storyKey] at its start once a live deck holds it; it may be in one already. */
+    fun openWhenReady(storyKey: String) = restore(RestoredStoryPosition(storyKey, ANY_ITEMS, 0, true))
 
     /**
      * Commit a pending restore once a live deck is known: re-bind it, or drop
@@ -226,8 +242,17 @@ class StoryPlaybackState {
     fun settleRestored(deck: StoryDeck?, grantEpoch: String?, catalogRevision: String?) {
         if (!deckIsLive(deck, grantEpoch, catalogRevision)) return
         if (restoredRoute != null) route = resolvedRouteOrNull(deck, grantEpoch, catalogRevision)
-        if (restored != null) position = resolvedOrNull(deck, grantEpoch, catalogRevision)
+        if (restored != null || movedOn(grantEpoch, catalogRevision))
+            position = resolvedOrNull(deck, grantEpoch, catalogRevision)
     }
+
+    /** A person's years are open, and the library has changed under them. */
+    private fun movedOn(grantEpoch: String?, catalogRevision: String?): Boolean =
+        live?.uri != null && currentOrNull(grantEpoch, catalogRevision) == null
+
+    /** The story whose place still has to be found in a live deck. */
+    internal fun waitingFor(grantEpoch: String?, catalogRevision: String?): String? = restored?.storyKey
+        ?: live?.takeIf { movedOn(grantEpoch, catalogRevision) }?.storyKey
 
     /**
      * #457: true while a restored position waits for a deck planned for the
@@ -235,8 +260,8 @@ class StoryPlaybackState {
      * false and the screen shows its normal empty state instead of waiting.
      */
     fun awaitingDeck(deck: StoryDeck?, grantEpoch: String?, catalogRevision: String?): Boolean =
-        (restored != null || restoredRoute != null) && grantEpoch != null && catalogRevision != null &&
-            !deckIsLive(deck, grantEpoch, catalogRevision)
+        (restored != null || restoredRoute != null || live?.uri != null) &&
+            grantEpoch != null && catalogRevision != null && !deckIsLive(deck, grantEpoch, catalogRevision)
 
     /** #457: closing Stories by any route forgets the open story and a pending restore. */
     fun close() {
@@ -278,6 +303,14 @@ class StoryPlaybackState {
         deck != null && grantEpoch != null && catalogRevision != null &&
             deck.grantEpoch == grantEpoch && deck.catalogRevision == catalogRevision
 }
+
+/** Where a tap on [this] story, or a step in it, leaves the player. */
+internal fun StoryCard.positionAt(grantEpoch: String, catalogRevision: String, index: Int,
+                                  playing: Boolean = true) = StoryPlaybackPosition(
+    grantEpoch, catalogRevision, key, index, playing, uri = if (years != null) items[index].uri else null)
+
+/** For [RestoredStoryPosition.fingerprint]: the story as it is now, whatever it holds. */
+private const val ANY_ITEMS = "any"
 
 /** The saved form of an open slideshow (#451): no grant or catalogue token. */
 @Immutable
@@ -357,7 +390,12 @@ internal fun AtlasStoriesScreen(
     scenes: PageScenes? = null,
     /** Draws the header with the scene line or card under it; it gets the line's words. */
     sceneHeader: @Composable (found: (Int) -> String, header: @Composable () -> Unit) -> Unit =
-        { _, header -> header() }
+        { _, header -> header() },
+    /**
+     * YEARS-1 (#586): one Story, opened from a page of its own ([StoryPlaybackState.openWhenReady]).
+     * Closing it, or its end, is [onBack]; the overview never shows.
+     */
+    alone: Boolean = false
 ) {
     var searchText by search.queryState
     val allCards = currentStoryCardsOrEmpty(deck, currentGrantEpoch, currentCatalogRevision)
@@ -383,22 +421,26 @@ internal fun AtlasStoriesScreen(
             .firstOrNull { it.key == p.storyKey }
     }
     if (position != null && opened != null) {
+        // A person's photos can change while they play, as the grouping goes on: the photo stays.
+        val index = position.uri?.let { uri -> opened.items.indexOfFirst { it.uri == uri } }?.takeIf { it >= 0 }
+            ?: position.index.coerceIn(opened.items.indices)
         StoryPlayback(
             story = opened,
-            index = position.index.coerceIn(opened.items.indices),
+            index = index,
             playing = position.playing,
-            onPositionChange = { index, playing ->
-                playback.position = position.copy(index = index, playing = playing)
+            onPositionChange = { to, playing ->
+                playback.position = opened.positionAt(position.grantEpoch, position.catalogRevision, to, playing)
             },
             onClose = {
                 // TRIP-ROUTE (#1786): closing "Play the trip" returns to the route
                 // with the last day played selected (frame 02).
                 val route = playback.route
                 if (route != null && route.storyKey == opened.key) {
-                    val day = opened.items.getOrNull(position.index)?.let { opened.route?.dayOf(it.uri) }
+                    val day = opened.items.getOrNull(index)?.let { opened.route?.dayOf(it.uri) }
                     playback.route = route.copy(selectedDay = day?.number ?: route.selectedDay)
                 }
                 playback.position = null
+                if (alone) onBack()
             },
             onOpenMedia = onOpenMedia,
             onVideoPlayerReleased = onVideoPlayerReleased,
@@ -439,11 +481,22 @@ internal fun AtlasStoriesScreen(
         onBack()
     }
     BackHandler(onBack = close)
+    val waiting = playback.awaitingDeck(deck, currentGrantEpoch, currentCatalogRevision)
+    if (alone) {
+        // Without tokens the photo list is still being read, as just after a turn of the phone.
+        val open = playback.waitingFor(currentGrantEpoch, currentCatalogRevision) != null
+        // Its person no longer has this Story.
+        if (!open || currentGrantEpoch != null && !waiting) LaunchedEffect(Unit) { close() }
+    }
     Surface(
         modifier = modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground
     ) {
+      if (alone) {
+          StoriesPlanningPlaceholder()
+          return@Surface
+      }
       Column(Modifier.fillMaxSize()) {
         sceneHeader({ storiesFound(cards.size, bestFirst) }) {
         // EDITORIAL-0B (#2044): the shared header, Stories as a collection's
@@ -479,8 +532,7 @@ internal fun AtlasStoriesScreen(
             }
         )
         }
-        if (scenes?.awaited == true || cards.isEmpty() &&
-            playback.awaitingDeck(deck, currentGrantEpoch, currentCatalogRevision)) {
+        if (scenes?.awaited == true || cards.isEmpty() && waiting) {
             // #457: a restored slideshow waits for the re-planned deck, and a search for its scenes.
             StoriesPlanningPlaceholder()
         } else if (cards.isEmpty() && searchText.isNotBlank()) {
@@ -519,8 +571,8 @@ internal fun AtlasStoriesScreen(
                                 playback.route = TripRoutePosition(
                                     currentGrantEpoch, currentCatalogRevision, story.key)
                             } else {
-                                playback.position = StoryPlaybackPosition(
-                                    currentGrantEpoch, currentCatalogRevision, story.key, 0)
+                                playback.position =
+                                    story.positionAt(currentGrantEpoch, currentCatalogRevision, 0)
                             }
                         }
                     })
@@ -667,6 +719,19 @@ private fun StoryPlayback(
             delay(5_000L)
             complete()
         }
+    }
+    if (story.years != null) {
+        // YEARS-1 (#586): the same position, timer and steps, on the person's own page.
+        PlaybackKeepScreenOn(LocalView.current, playing)
+        YearsPlayer(story.years, index, playing, onPrevious = previous, onNext = next,
+            onJump = { to -> generation.commit { latestPositionChange(to, playing) } },
+            onPlaying = { on -> generation.commit { latestPositionChange(index, on) } },
+            onOpenPhoto = {
+                val open = { latestPositionChange(index, false); latestOpenMedia(item.uri) }
+                if (playing) generation.commit(open) else generation.whileCurrent(open)
+            },
+            onClose = close, modifier = modifier.testTag("atlas-story-player"))
+        return
     }
     var topBarHeight by remember { mutableStateOf(0) }
     var bottomBarHeight by remember { mutableStateOf(0) }

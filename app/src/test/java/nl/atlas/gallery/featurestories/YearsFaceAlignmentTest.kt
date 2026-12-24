@@ -70,6 +70,16 @@ class YearsFaceAlignmentTest {
         assertCovers(at)
     }
 
+    /** A photo exactly as wide as its frame comes out a rounding error narrower: no reason to stop. */
+    @Test fun everyWindowSizeAndShapeOfPhotoGetsAPlace() {
+        for (w in 48..240) for (aspect in listOf(0.5625f, 0.75f, 0.92f, 1.3333f, 1.7778f)) for (h in listOf(w * 1f, w * 1.3f)) {
+            val close = photo(aspect, 0.5f, 0.45f, 0.5f)
+            val at = YearsFaceAlignment.place(close, YearsFaceAlignment.faceSize(listOf(close), w * 1f, h), w * 1f, h)
+            assertTrue("$w x $h, $aspect: $at", at.left <= 0f && at.top <= 0f &&
+                at.left + at.width >= w - 0.01f && at.top + at.height >= h - 0.01f)
+        }
+    }
+
     @Test fun theFaceSizeStaysBetweenItsLimits() {
         val corner = List(4) { photo(1.5f, 0.08f, 0.1f, 0.1f) }
         val small = List(4) { photo(0.76f, 0.5f, 0.42f, 0.05f) }
