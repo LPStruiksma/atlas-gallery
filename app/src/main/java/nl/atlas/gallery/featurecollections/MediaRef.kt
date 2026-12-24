@@ -7,8 +7,8 @@ import nl.atlas.gallery.MediaRecord
  * ORG-0 (#1565): a lasting way to say "this photo" that does not depend on one
  * MediaStore row number alone.
  *
- * A MediaStore row id is exact and cheap while the provider database lives, but
- * it dies when the provider is reset or the library moves to another phone, and
+ * A MediaStore row id is a cheap locator that can be reused even before
+ * the provider is reset or the library moves to another phone, and
  * after a reset the same number can name a different photo. A reference
  * therefore keeps four independent kinds of evidence, from cheapest to
  * strongest: the row, where the file was, what its metadata said and a small
@@ -25,7 +25,14 @@ data class MediaRef(
     val path: MediaPathHint,
     val signature: MediaSignature,
     /** Null until the background fingerprint pass has read the file. */
-    val fingerprint: MediaFingerprint? = null
+    val fingerprint: MediaFingerprint? = null,
+    /** Local only. The ledger verifies the installation before restoring this binding. */
+    val binding: LocalRowBinding? = null,
+    /**
+     * Local only, never exported. The bytes Atlas itself put in this row over the
+     * proven photo (Save or Revert in the editor), until a catalogue shows them.
+     */
+    val ownWrite: MediaFingerprint? = null
 ) {
     init {
         require(uid.length in 8..64 && uid.all { it.isLetterOrDigit() || it == '-' }) { "Invalid reference uid" }
@@ -39,16 +46,25 @@ data class MediaRef(
             row = MediaRowLocator(record.volumeName, record.id, record.providerVersion),
             path = MediaPathHint(record.relativePath, record.name),
             signature = MediaSignature.of(record),
-            fingerprint = fingerprint
+            fingerprint = fingerprint,
+            binding = LocalRowBinding.of(record)
         )
     }
 }
 
-/**
- * The MediaStore row. Trusted on its own only while [providerVersion] is
- * known and unchanged: MediaStore documents that a changed version means its
- * numbers were reset.
- */
+data class LocalRowBinding(val generationModified: Long, val modifiedAtSeconds: Long) {
+    /** False without a row generation (Android 10): an unchanged row then says nothing about the bytes. */
+    val provesRow: Boolean get() = generationModified > 0
+
+    companion object {
+        /** Null when the provider gives no version. */
+        fun of(record: MediaRecord): LocalRowBinding? =
+            if (record.providerVersion.isNullOrBlank()) null
+            else LocalRowBinding(record.generationModified, record.modifiedAtSeconds)
+    }
+}
+
+/** A locator only. A provider can recycle the id without changing its version. */
 data class MediaRowLocator(val volumeName: String, val mediaId: Long, val providerVersion: String?)
 
 /** Where the file was. A hint: files get renamed and moved. */
@@ -56,7 +72,7 @@ data class MediaPathHint(val relativePath: String, val displayName: String)
 
 /**
  * Cheap metadata that survives a move. [takenAtMillis] counts as evidence only
- * when it came from the capture date or a dated filename; a date that fell
+ * when it came from the capture date; a date that fell
  * back to "modified" or "added" changes when a file is copied.
  */
 data class MediaSignature(
@@ -100,7 +116,7 @@ data class MediaSignature(
 
     /** True when this signature can tell two different files apart by more than size. */
     val isDiscriminating: Boolean
-        get() = sizeBytes > 0L && takenIsCaptureEvidence
+        get() = sizeBytes > 0L && takenIsCaptureEvidence && takenAtMillis > 0L
 
     /**
      * Stronger than [agreesWith]: both sides carry a camera-written capture
@@ -116,7 +132,7 @@ data class MediaSignature(
  * Which bytes a fingerprint was computed from. Android hands an app without
  * the media-location permission a copy with the location tags blanked, so the
  * same file can read differently before and after that permission is granted.
- * Fingerprints from different views are never compared.
+ * Different digests from different views therefore say nothing; equal ones are the same bytes.
  */
 enum class MediaByteView { REDACTED, ORIGINAL }
 
@@ -142,4 +158,12 @@ data class MediaFingerprint(
     fun sameContentAs(other: MediaFingerprint): Boolean? =
         if (algorithm != other.algorithm || view != other.view) null
         else sizeBytes == other.sizeBytes && sha256Hex == other.sha256Hex
+
+    /**
+     * True when the sampled bytes are equal whatever view they were read in: a
+     * photo without location tags reads the same in both. False proves nothing
+     * when the views differ.
+     */
+    fun sameSampleAs(other: MediaFingerprint): Boolean =
+        algorithm == other.algorithm && sizeBytes == other.sizeBytes && sha256Hex == other.sha256Hex
 }

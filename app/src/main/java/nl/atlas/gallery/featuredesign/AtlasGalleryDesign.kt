@@ -278,6 +278,13 @@ internal fun editorialHeadline(size: TextUnit, lineHeight: TextUnit, ink: Color)
  */
 val LocalAtlasDark = staticCompositionLocalOf { true }
 
+/**
+ * DESIGN-8 (#142): the phone's own light/dark setting inside an [AtlasDarkRoute],
+ * for a surface there that follows the phone (the viewer's details sheet).
+ * Null outside one, where [LocalAtlasDark] already is that setting.
+ */
+val LocalAtlasPhoneDark = staticCompositionLocalOf<Boolean?> { null }
+
 /** The page behind every gallery screen: black in dark, paper in light (EDITORIAL-0 #2027). */
 val AtlasPageColor: Color
     @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.surfaceContainerLowest
@@ -325,7 +332,8 @@ fun AtlasDarkRoute(
         setSystemBarIcons(view, dark = true)
         onDispose { setSystemBarIcons(view, outerDark) }
     }
-    AtlasGalleryTheme(dark = true) {
+    val phoneDark = LocalAtlasPhoneDark.current ?: outerDark
+    CompositionLocalProvider(LocalAtlasPhoneDark provides phoneDark) { AtlasGalleryTheme(dark = true) {
         // Its own full-screen dark page. The app draws edge to edge, so the
         // system bars show whatever is behind them: without this the light
         // theme's white root page showed through a route that pads itself
@@ -339,14 +347,14 @@ fun AtlasDarkRoute(
             contentColor = MaterialTheme.colorScheme.onBackground,
             content = content
         )
-    }
+    } }
 }
 
 /**
  * DETAILS-TAPS (#1653): an album page opened from inside [AtlasDarkRoute] (the
  * viewer's Details) follows the phone's light/dark setting again, as every other
  * album page does. [darkBars] keeps the bars dark while a viewer is shown above
- * it. Leaving it restores the surrounding route's bar icons.
+ * it. Leaving it gives the bars back as they were ([AtlasBarIconsWhile]).
  */
 @Composable
 fun AtlasPhoneThemeLayer(
@@ -354,12 +362,7 @@ fun AtlasPhoneThemeLayer(
     darkBars: Boolean = phoneDark,
     content: @Composable () -> Unit
 ) {
-    val outerDark = LocalAtlasDark.current
-    val view = LocalView.current
-    DisposableEffect(view, darkBars, outerDark) {
-        setSystemBarIcons(view, darkBars)
-        onDispose { setSystemBarIcons(view, outerDark) }
-    }
+    AtlasBarIconsWhile(darkBars)
     AtlasGalleryTheme(dark = phoneDark) {
         Surface(
             Modifier.fillMaxSize(),
@@ -372,16 +375,28 @@ fun AtlasPhoneThemeLayer(
 
 /**
  * EDIT-4 (#634): a full-screen layer with its own theme over a route (Atlas Editor over the
- * dark viewer). Bar icons follow [dark] while it is shown and return to the surrounding
- * theme's when it leaves.
+ * dark viewer). Bar icons follow [dark] while it is shown. Leaving gives the bars back as they
+ * were, not the surrounding theme's: the viewer's light sheet (#142) has its own.
  */
+@Suppress("DEPRECATION") // Bar colours only matter below Android 15 (edge-to-edge).
 @Composable
 fun AtlasBarIconsWhile(dark: Boolean) {
-    val outerDark = LocalAtlasDark.current
     val view = LocalView.current
-    DisposableEffect(view, dark, outerDark) {
+    // The phone's setting is a key too: when it changes, the route below sets the bars again first.
+    DisposableEffect(view, dark, LocalAtlasPhoneDark.current) {
+        val window = view.context.findActivity()?.window?.takeUnless { view.isInEditMode }
+        val bars = window?.let { WindowCompat.getInsetsController(it, view) }
+        val statusColor = window?.statusBarColor
+        val navigationColor = window?.navigationBarColor
+        val lightStatus = bars?.isAppearanceLightStatusBars
+        val lightNavigation = bars?.isAppearanceLightNavigationBars
         setSystemBarIcons(view, dark)
-        onDispose { setSystemBarIcons(view, outerDark) }
+        onDispose {
+            statusColor?.let { window.statusBarColor = it }
+            navigationColor?.let { window.navigationBarColor = it }
+            lightStatus?.let { bars.isAppearanceLightStatusBars = it }
+            lightNavigation?.let { bars.isAppearanceLightNavigationBars = it }
+        }
     }
 }
 
@@ -442,8 +457,18 @@ fun navigationSelection(destination: AtlasDestination): AtlasDestination =
 fun AtlasGalleryNavigation(
     selected: AtlasDestination,
     onSelect: (AtlasDestination) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** BRAND-L7 (#660): the sphere has grown into the search bar above the slab. */
+    searchOpen: Boolean = false,
+    /** BRAND-L7: the current screen's search bar, drawn right above the slab. */
+    searchBar: (@Composable () -> Unit)? = null
 ) {
+    if (searchBar != null) {
+        AtlasSearchBarOverSlab(searchOpen, searchBar) {
+            AtlasGalleryNavigation(selected, onSelect, modifier, searchOpen)
+        }
+        return
+    }
     val current = navigationSelection(selected)
     Box(
         modifier
@@ -475,7 +500,8 @@ fun AtlasGalleryNavigation(
                         onClick = { onSelect(destination) }
                     )
                 }
-                AtlasSearchSphere(
+                // BRAND-L7: the sphere becomes the bar, so it leaves the slab.
+                if (!searchOpen) AtlasSearchSphere(
                     selected = current == AtlasDestination.SEARCH,
                     onClick = { onSelect(AtlasDestination.SEARCH) }
                 )
@@ -797,6 +823,8 @@ fun AtlasGalleryHeader(
      * scrolled.
      */
     orderLine: (@Composable () -> Unit)? = null,
+    /** SORT-1S (#177): the order line under an open header search, for a page whose results stand in it. */
+    searchOrderLine: (@Composable () -> Unit)? = null,
     headline: AtlasHeadline = AtlasHeadline.Slim,
     /** EDITORIAL.md §1: the year or count set on the headline's baseline, e.g. "2026". */
     secondary: String? = null,
@@ -886,7 +914,10 @@ fun AtlasGalleryHeader(
     ) { orderLine() }
     if (searchBar == null && hasBlock && !collapsed && !slim) AtlasHeadlineRule()
     }
-    searchBar?.invoke()
+    if (searchBar != null) {
+        searchBar()
+        if (searchOrderLine != null && !scrolled) searchOrderLine()
+    }
     }
 }
 

@@ -193,7 +193,7 @@ class DeclutterSourceEntryJourneyTest {
         compose.waitForNode(review)
 
         // 2. Search results: exactly the five owned files, a fresh source (no resume).
-        compose.onNodeWithTag("atlas-nav-search").performClick()
+        compose.openGlobalSearch()
         compose.waitForNode(hasTestTag("atlas-search-field"))
         compose.typeText(hasTestTag("atlas-search-field"), EntryFixtures.WORD)
         compose.waitForNode(hasTestTag("atlas-search-declutter"))

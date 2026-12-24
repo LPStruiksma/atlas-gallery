@@ -189,8 +189,11 @@ fun AtlasFeatureGrid(
     // distinguishes equal-looking catalogs published under different grants.
     val sourceEpoch = GridCatalogIdentity(items, catalogueEpoch)
     // The logical density survives rotation; only the measured physical grid changes.
+    // #177: a landscape tile takes its size from the height. What a page's controls leave over is
+    // sometimes one row high; the photos in it stay photos then, and never shrink to dots.
+    val leastHeightPx = with(LocalDensity.current) { 240.dp.roundToPx() }
     fun columnsFor(level: GridDensity, widthPx: Int, heightPx: Int): Int = landscapeGridColumns(
-        widthPx.coerceAtLeast(1), heightPx.coerceAtLeast(1), level.columns, gapPx)
+        widthPx.coerceAtLeast(1), heightPx.coerceAtLeast(leastHeightPx), level.columns, gapPx)
 
     var pendingAnchor by remember { mutableStateOf<GridAnchorCommit?>(null) }
     val currentOpen by rememberUpdatedState(onOpen)
@@ -690,8 +693,7 @@ fun AtlasFeatureGrid(
                     // while the user is changing density.
                     MediaPreview(media, Modifier.fillMaxSize(), ContentScale.Crop, previewPixels,
                         gridTile = true, mediaUri = mediaUri)
-                    if (media.isVideo) Text("▶", Modifier.align(Alignment.BottomEnd)
-                        .padding(6.dp), style = MaterialTheme.typography.titleMedium)
+                    if (media.isVideo) VideoTileMark(Modifier.align(Alignment.BottomEnd))
                     val animated by androidx.compose.runtime.produceState(false, mediaUri) {
                         value = isAnimatedMedia(context, media)
                     }

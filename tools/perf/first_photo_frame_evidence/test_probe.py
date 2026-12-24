@@ -4,10 +4,33 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
-from run import Recorder, report
+from run import Recorder, probe, report
 
 
 class ProbeContract(unittest.TestCase):
+    @patch("run.emulator_processes", return_value=[])
+    @patch("run.subprocess.run")
+    def test_trace_uses_saved_config_on_stdin(self, execute, _processes):
+        execute.return_value.returncode = 0
+        with tempfile.TemporaryDirectory() as root:
+            out = Path(root)
+            sdk = out / "sdk"
+            adb = str(sdk / "platform-tools/adb")
+            rec = Recorder(out)
+            probe(rec, sdk)
+            calls = {row["name"]: call for row, call in zip(rec.records, execute.call_args_list)}
+            self.assertNotIn("trace-config-push", calls)
+            trace = calls["trace-probe"]
+            remote = "/data/misc/perfetto-traces/atlas-host-frame-probe.pftrace"
+            self.assertEqual([adb, "shell", "perfetto", "--txt", "-c", "-", "-o", remote],
+                             trace.args[0])
+            config = (out / "probe-trace.pbtxt").read_bytes()
+            self.assertEqual(config, trace.kwargs["input"])
+            self.assertIn(b"android.surfaceflinger.frametimeline", config)
+            self.assertEqual(config.count(b"{"), config.count(b"}"))
+            self.assertEqual([adb, "pull", remote, str(out / "probe.pftrace")],
+                             calls["trace-pull"].args[0])
+
     def test_failed_command_retains_full_stdout_stderr_and_exit(self):
         with tempfile.TemporaryDirectory() as root:
             rec = Recorder(root)

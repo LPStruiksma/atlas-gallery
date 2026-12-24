@@ -25,15 +25,25 @@ class MotionPhotoLookupTest {
         val lookup = MotionPhotoLookup {
             detectMotionPhoto(1_000_000L) { offset, size ->
                 reads.add(offset)
-                xmp.copyOf(size)
+                if (offset == 0L) xmp.copyOf(size) else mp4(size)
             }
         }
         val found = lookup.lookup(uri, "a", 1)
         assertEquals(MotionPhotoDetectionResult.Found(MotionVideoRange(999_760, 240)), found)
         assertSame(found, lookup.lookup(uri, "a", 1))
-        assertEquals(listOf(0L), reads)
+        assertEquals(listOf(0L, 999_760L), reads)
         lookup.lookup(uri, "a", 2)
-        assertEquals(listOf(0L, 0L), reads)
+        assertEquals(listOf(0L, 999_760L, 0L, 999_760L), reads)
+    }
+
+    /** The same address, another file: an app that opens its photos here gives no date with them. */
+    @Test fun answerWithoutADateOfChangeIsNotKept() = runBlocking {
+        val clip = MotionPhotoDetectionResult.Found(MotionVideoRange(100, 50))
+        var now: MotionPhotoDetectionResult = MotionPhotoDetectionResult.NotFound
+        val lookup = MotionPhotoLookup { now }
+        assertEquals(MotionPhotoDetectionResult.NotFound, lookup.lookup(uri, null, 0))
+        now = clip
+        assertEquals(clip, lookup.lookup(uri, null, 0))
     }
 
     @Test fun hitRefreshesLeastRecentlyUsedOrder() = runBlocking {
@@ -107,6 +117,83 @@ class MotionPhotoLookupTest {
             release.countDown()
         }
         assertEquals(MotionPhotoDetectionResult.NotFound, slow.await())
+    }
+
+    @Test fun aFileThatDoesNotOpenHoldsUpNoOtherAndIsReadOnce() = runBlocking {
+        val clip = MotionPhotoDetectionResult.Found(MotionVideoRange(100, 50))
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val opened = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val lookup = MotionPhotoLookup {
+            opened += it
+            if (it == "cloud") {
+                started.countDown()
+                check(release.await(30, TimeUnit.SECONDS)) { "the slow read was never released" }
+            }
+            clip
+        }
+        val slow = async { lookup.lookup("cloud", "a", 1) }
+        try {
+            while (started.count > 0) delay(1)
+            // Swiped away and back: it waits for the read that is under way.
+            val again = async { lookup.lookup("cloud", "a", 1) }
+            assertEquals("another photo", clip, withTimeout(10_000) { lookup.lookup(uri, "b", 1) })
+            assertTrue(slow.isActive && again.isActive)
+            release.countDown()
+            assertEquals(clip, slow.await())
+            assertSame(clip, again.await())
+        } finally {
+            release.countDown()
+        }
+        assertEquals(listOf("cloud", uri), opened)
+    }
+
+    /** An app that rewrites a photo keeps the XMP and drops the clip: there is nothing to play. */
+    @Test fun xmpOfAClipThatIsGoneIsNoClipAndSaysWhatIsThere() {
+        for ((name, xmp) in listOf("container" to containerXmp(3_000_000), "MicroVideo" to microVideoXmp(3_000_000))) {
+            // Still longer than the clip was, so the range fits the file.
+            val file = FakeFile(5_000_000, mapOf(4L to xmp, 2_000_000L to byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8)))
+            val result = file.detect()
+            assertTrue("$name: $result", result is MotionPhotoDetectionResult.Failure)
+            assertEquals(name, "No clip where the XMP names one: 0102030405060708 at 2000000, 3000000 bytes, " +
+                "in a file of 5000000 bytes", (result as MotionPhotoDetectionResult.Failure).cause.message)
+            assertEquals(name, listOf(0L to window, 2_000_000L to 8, 4_999_992L to 8), file.reads)
+        }
+    }
+
+    /** Counted from the end, a clip that lost its last bytes would begin inside the still. */
+    @Test fun xmpOfAClipThatIsCutOffIsNoClip() {
+        val file = FakeFile(5_000_000, mapOf(4L to containerXmp(3_000_000), 2_000_000L to mp4(3_000_000)))
+        assertEquals(MotionPhotoDetectionResult.Found(MotionVideoRange(2_000_000, 3_000_000)), file.detect())
+        assertEquals(listOf(0L to window, 2_000_000L to 8), file.reads)
+        for (cut in listOf(1, 4, 8, 1_000, 1_900_000)) {
+            val result = file.truncated(cut).detect()
+            assertTrue("cut $cut: $result", result is MotionPhotoDetectionResult.Failure)
+        }
+        // Less than the clip's own length is left: the XMP names no range at all.
+        assertEquals(MotionPhotoDetectionResult.NotFound, file.truncated(2_500_000).detect())
+        // Nor is there room for a clip in fewer than eight bytes, at the very end of the file.
+        val tiny = FakeFile(1_000, mapOf(4L to microVideoXmp(5)))
+        assertTrue("${tiny.detect()}", tiny.detect() is MotionPhotoDetectionResult.Failure)
+    }
+
+    /** With both, the trailer stands between the clip and the end that the XMP counts from. */
+    @Test fun aSamsungPhotoWithXmpTooIsFoundThroughItsDirectory() {
+        for (still in listOf(1_500_000, 100_000)) {
+            val file = samsungFile(still = still, clip = mp4(3_000_000), xmp = containerXmp(3_000_000))
+            assertEquals("still $still", MotionPhotoDetectionResult.Found(file.clip), file.detect())
+        }
+        // Cut off with its directory: what is left of the clip is not offered.
+        val cut = samsungFile(still = 100_000, clip = mp4(3_000_000), xmp = containerXmp(2_000_000)).truncated(1_000)
+        assertTrue("${cut.detect()}", cut.detect() is MotionPhotoDetectionResult.Failure)
+        // A directory without a clip in it is as good as no directory.
+        val none = samsungFile(clip = mp4(3_000_000), type = 0x0a01, xmp = containerXmp(2_000_000))
+        assertTrue("${none.detect()}", none.detect() is MotionPhotoDetectionResult.Failure)
+        // Both are wrong: the log gets both reasons.
+        val both = samsungFile(clip = mp4(3_000_000), directoryLength = 11, xmp = containerXmp(2_000_000))
+            .without("MotionPhoto_Data").detect() as MotionPhotoDetectionResult.Failure
+        assertTrue("${both.cause}", "No clip where the XMP names one" in both.cause.message.orEmpty())
+        assertTrue("directory length 11" in both.cause.suppressed.single().message.orEmpty())
     }
 
     @Test fun samsungClipLargerThanTheWindowIsFoundThroughTheDirectory() {
@@ -294,6 +381,7 @@ class MotionPhotoLookupTest {
         magic: String = "SEFH",
         count: Int = 2,
         directoryLength: Int? = null,
+        xmp: ByteArray = ByteArray(0),
     ): SamsungFile {
         val name = "MotionPhoto_Data"
         val version = le(0x0a31 shl 16, 19) + "MotionPhoto_Version".toByteArray() + "mpv3".toByteArray()
@@ -310,12 +398,21 @@ class MotionPhotoLookupTest {
         val end = le(directoryLength ?: directory.size) + "SEFT".toByteArray()
         return SamsungFile(
             directoryStart + directory.size + end.size,
-            mapOf(block to header, clipStart to clip, versionStart to version, directoryStart to directory + end),
+            mapOf(4L to xmp, block to header, clipStart to clip, versionStart to version, directoryStart to directory + end),
             block,
             MotionVideoRange(clipStart, clip.size.toLong()),
             directoryStart to directory.size,
         )
     }
+
+    private fun microVideoXmp(clip: Int) = """<x:xmpmeta xmlns:c="http://ns.google.com/photos/1.0/camera/"
+        c:MicroVideo="1" c:MicroVideoOffset="$clip"></x:xmpmeta>""".toByteArray()
+
+    private fun containerXmp(clip: Int) = """<x:xmpmeta xmlns:d="http://ns.google.com/photos/1.0/container/"
+        xmlns:i="http://ns.google.com/photos/1.0/container/item/"><d:Directory>
+        <d:Item i:Mime="image/jpeg" i:Semantic="Primary"/>
+        <d:Item i:Mime="video/mp4" i:Semantic="MotionPhoto" i:Length="$clip"/>
+        </d:Directory></x:xmpmeta>""".toByteArray()
 
     private fun mp4(size: Int) = (byteArrayOf(0, 0, 0, 24) + "ftypisom".toByteArray()).copyOf(size)
 

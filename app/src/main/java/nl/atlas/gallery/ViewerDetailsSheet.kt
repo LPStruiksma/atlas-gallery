@@ -20,13 +20,17 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
@@ -39,8 +43,11 @@ import java.util.Date
 import nl.atlas.gallery.featureaiedit.save.AiEditLineageStore
 import nl.atlas.gallery.featureaiedit.save.AiEditDetails
 import nl.atlas.gallery.featureaiedit.save.aiEditDetailsFor
-import nl.atlas.gallery.featuredesign.darkGalleryColors
+import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
+import nl.atlas.gallery.featuredesign.AtlasPageColor
 import nl.atlas.gallery.featuredesign.AtlasTokens
+import nl.atlas.gallery.featuredesign.LocalAtlasDark
+import nl.atlas.gallery.featuredesign.LocalAtlasPhoneDark
 import nl.atlas.gallery.featuredesign.AtlasLoadingArc
 
 internal data class ViewerDimensions(val width: Int, val height: Int)
@@ -151,7 +158,12 @@ internal fun ViewerDetailsContent(
     onOpenSameSpotVisit: ((nl.atlas.gallery.featureplaces.SameSpotResult, MediaRecord) -> Unit)? = null,
     /** ORG-2 (#1568): the albums (lists) this item is in; empty hides "In albums". */
     inAlbums: List<ViewerAlbumLink> = emptyList(),
-    onOpenAlbum: ((ViewerAlbumLink) -> Unit)? = null
+    onOpenAlbum: ((ViewerAlbumLink) -> Unit)? = null,
+    /** DESIGN-8 (#142): a known place name; null leaves the headline to the date. */
+    place: String? = null,
+    /** DESIGN-8 (#142): the named actions and "More from this evening", between People and the facts. */
+    actions: (@Composable () -> Unit)? = null,
+    sameTime: (@Composable () -> Unit)? = null
 ) {
     val context = LocalContext.current
     val dimensionsReader = LocalViewerDimensionsReader.current
@@ -217,44 +229,42 @@ internal fun ViewerDetailsContent(
     } else emptyList()
     Column(
         modifier.fillMaxSize().verticalScroll(scrollState)
-            .padding(horizontal = 24.dp)
+            .padding(horizontal = VIEWER_SHEET_MARGIN)
             .then(if (fullScreen) Modifier.windowInsetsPadding(
                 WindowInsets.statusBars.union(WindowInsets.displayCutout)
                     .only(WindowInsetsSides.Top)) else Modifier)
-            .padding(top = 20.dp, bottom = 36.dp)
+            .padding(top = if (fullScreen) 20.dp else 0.dp, bottom = 36.dp)
     ) {
-            Text("Details", color = AtlasTokens.Colors.Dark.BrandText,
-                style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(12.dp))
-            capture?.let {
-                val headline = remember(it) {
-                    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-                        .format(Date(it))
-                }
-                // #1653 rev 2: the day opens only when Pictures files this
-                // item under a day (a capture time), never for "modified".
-                val openDay = if (actionsEnabled && onOpenDay != null &&
-                    media.takenAtMillis > 0L) { { onOpenDay(media) } } else null
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        headline,
-                        style = MaterialTheme.typography.headlineSmall,
-                        // Copies exactly the text on screen.
-                        modifier = Modifier.weight(1f, fill = false)
-                            .testTag("atlas-details-capture-date")
-                            .copyOnLongPress(actionsEnabled, headline, ::copyValue, onTap = openDay)
-                    )
-                    if (openDay != null) {
-                        DetailsOpenChevron("Open this day", "atlas-details-open-day", openDay)
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
+            // #1653 rev 2: the day opens only when Pictures files this
+            // item under a day (a capture time), never for "modified".
+            val openDay = if (actionsEnabled && onOpenDay != null && capture != null &&
+                media.takenAtMillis > 0L) { { onOpenDay(media) } } else null
+            ViewerSheetHeader(
+                remember(place, capture, facts.filename) { viewerSheetTitle(place, capture, facts.filename) },
+                // Copies exactly the text on screen.
+                lineModifier = { line, isDate -> copyOnLongPress(actionsEnabled, line, ::copyValue,
+                    onTap = openDay.takeIf { isDate }) },
+                openDay = openDay?.let { { DetailsOpenChevron("Open this day", "atlas-details-open-day", it) } })
+            // #553 preserved: the same interactive People section and callbacks.
+            val people = photoPeople?.let { rememberViewerPhotoPeople(media, it) }
+            if (photoPeople != null && people != null && people.found.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                ViewerPhotoPeopleSection(media, people.found, photoPeople)
             }
-            // SAME-SPOT (#1774): straight under the date, above the file rows.
+            Spacer(Modifier.height(16.dp))
+            actions?.let { it(); Spacer(Modifier.height(20.dp)) }
+            sameTime?.let { it(); Spacer(Modifier.height(24.dp)) }
+            // SAME-SPOT (#1774): above the file rows; it may arrive late, so nothing
+            // a finger is heading for sits under it.
             if (sameSpot != null && sameSpot.currentUri == media.uri && onOpenSameSpotVisit != null) {
                 SameSpotDetailsSection(sameSpot, { visit -> onOpenSameSpotVisit(sameSpot, visit) },
                     enabled = actionsEnabled)
+                Spacer(Modifier.height(24.dp))
             }
+            Text("Details", color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() })
+            Spacer(Modifier.height(4.dp))
             ViewerDetailRow("Name", facts.filename, actionsEnabled, ::copyValue,
                 onOpen = if (actionsEnabled && onRename != null) { { onRename(media) } } else null,
                 openLabel = "Rename file", openTag = "atlas-details-rename-file")
@@ -293,8 +303,7 @@ internal fun ViewerDetailsContent(
                 leading = resolutionLoading)
             viewerMegapixels(displayedDimensions)?.let { ViewerDetailRow("Megapixels", it, actionsEnabled, ::copyValue) }
 
-            // #553 preserved: the same interactive People section and callbacks.
-            photoPeople?.let { ViewerPhotoPeopleSection(media, it) }
+            if (people?.notChecked == true) PhotoPeopleNotChecked()
 
             if (cameraRows.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
@@ -330,14 +339,14 @@ internal fun ViewerDetailsContent(
 }
 
 /**
- * The details surface itself: the viewer's black ground, continuing below
- * the photo (Quiet Frame: viewer ground #000000), with the Details rows on
- * it. No sheet window, scrim, handle or corner shape that could change
- * between the drag and the settled state. The rows' scroll viewport ends
+ * The details surface itself: the Editorial page (paper or black, whichever
+ * the phone uses) with a grab bar and the Details content, under the photo or,
+ * in landscape, beside it (DESIGN-8 #142). The rows' scroll viewport ends
  * above the navigation bar while the ground runs to the screen edge (#680).
  * [contentAlpha] is read in the draw phase only, so a drag never recomposes
  * the rows (Samsung fades its rows in over the second half of the slide).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ViewerDetailsSurface(
     media: MediaRecord,
@@ -353,27 +362,53 @@ internal fun ViewerDetailsSurface(
     sameSpot: nl.atlas.gallery.featureplaces.SameSpotResult? = null,
     onOpenSameSpotVisit: ((nl.atlas.gallery.featureplaces.SameSpotResult, MediaRecord) -> Unit)? = null,
     inAlbums: List<ViewerAlbumLink> = emptyList(),
-    onOpenAlbum: ((ViewerAlbumLink) -> Unit)? = null
+    onOpenAlbum: ((ViewerAlbumLink) -> Unit)? = null,
+    place: String? = null,
+    actions: (@Composable () -> Unit)? = null,
+    sameTime: (@Composable () -> Unit)? = null,
+    /** Null (a surface that cannot be hidden) draws no grab bar. */
+    onHide: (() -> Unit)? = null,
+    /** The drag of the grab bar; the rows only scroll. */
+    handleModifier: Modifier = Modifier,
+    /** Landscape: the sheet stands at the right edge, so its left side has no window inset. */
+    beside: Boolean = false
 ) {
-    MaterialTheme(colorScheme = darkGalleryColors, typography = MaterialTheme.typography,
-        shapes = MaterialTheme.shapes) {
+    AtlasGalleryTheme(dark = LocalAtlasPhoneDark.current ?: LocalAtlasDark.current) {
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-            Box(modifier.background(VIEWER_DETAILS_GROUND)
-                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))) {
-                ViewerDetailsContent(media, photoPeople, loadMetadata,
-                    modifier = Modifier.graphicsLayer { alpha = contentAlpha() }
-                        .testTag("atlas-details-content"),
-                    actionsEnabled = actionsEnabled, onOpenFolder = onOpenFolder,
-                    fullScreen = fullScreen, onOpenDay = onOpenDay, onRename = onRename,
-                    sameSpot = sameSpot, onOpenSameSpotVisit = onOpenSameSpotVisit,
-                    inAlbums = inAlbums, onOpenAlbum = onOpenAlbum)
+            val ground = AtlasPageColor
+            // Counted while hidden too, so toggling the bars never moves a row.
+            val edges = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout).only(
+                WindowInsetsSides.Bottom +
+                    if (beside) WindowInsetsSides.Right else WindowInsetsSides.Horizontal)
+            Column(modifier
+                // The navigation band under the rows is the sheet's too: a touch there never reaches the photo.
+                .pointerInput(Unit) {}
+                // Past the bottom edge as well: the sheet's top follows a page swipe.
+                .drawBehind { drawRoundRect(ground, size = Size(size.width, size.height * 2f),
+                    cornerRadius = CornerRadius(AtlasTokens.Radii.Slab.toPx())) }
+                .windowInsetsPadding(edges)) {
+                if (onHide != null) ViewerSheetHandle(onHide, handleModifier)
+                // One photo's facts, people and scroll position never show under the next.
+                key(media.uri) {
+                    val scroll = rememberScrollState()
+                    Box(Modifier.weight(1f).graphicsLayer { alpha = contentAlpha() }) {
+                        ViewerDetailsContent(media, photoPeople, loadMetadata, scroll,
+                            modifier = Modifier.testTag("atlas-details-content"),
+                            actionsEnabled = actionsEnabled, onOpenFolder = onOpenFolder,
+                            fullScreen = fullScreen, onOpenDay = onOpenDay, onRename = onRename,
+                            sameSpot = sameSpot, onOpenSameSpotVisit = onOpenSameSpotVisit,
+                            inAlbums = inAlbums, onOpenAlbum = onOpenAlbum,
+                            place = place, actions = actions, sameTime = sameTime)
+                        // More below: the last rows fade into the page.
+                        if (scroll.canScrollForward) Box(Modifier.align(Alignment.BottomCenter)
+                            .fillMaxWidth().height(28.dp)
+                            .background(Brush.verticalGradient(listOf(ground.copy(alpha = 0f), ground))))
+                    }
+                }
             }
         }
     }
 }
-
-/** Quiet Frame viewer ground: the details continue the viewer's black. */
-internal val VIEWER_DETAILS_GROUND = Color.Black
 
 /**
  * Long-press copy that leaves the value plain text: no click action, so TalkBack

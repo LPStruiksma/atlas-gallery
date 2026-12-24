@@ -59,7 +59,7 @@ Flings keep the platform spline decay (`rememberSplineBasedDecay`), as Samsung's
 | Original-ratio rows: pinch spring-back | `AtlasRatioGallery.kt` | Elastic | MediumLow no-bounce spring → `elastic()` |
 | Original-ratio rows: spreading past the largest level | `AtlasRatioGallery.kt` | Elastic | grew freely to 2.5× then snapped back → gives with resistance up to 12 %, then springs back |
 | Square grid's entry from a pinch | `ZoomEntryHandoff.kt` | Elastic | MediumLow spring → `elastic()` |
-| Details sheet settle | `ViewerDetailsMotion.kt` | Elastic | same values, now a token |
+| Details sheet settle | `ViewerDetailsMotion.kt` | Elastic | same values, now a token. #142: the photo's upward drag drives it in both states (up hides the open sheet, up shows the hidden one), 1:1 with the finger; so does the sheet's handle. The rows only scroll |
 | Viewer drag-to-close cancelled | `GalleryViewer.kt` | Elastic | 200 ms tween → `elastic(0.5f)` spring from where the finger let go (from rest; ends at 0.5 px) |
 | Pinch-to-close cancelled | `GalleryViewer.kt` | Elastic | 200 ms tween → `elastic()` |
 | Filmstrip fling landing | `GalleryViewer.kt` | Elastic | MediumLow spring → `elasticSnap()` |
@@ -72,6 +72,7 @@ Flings keep the platform spline decay (`rememberSplineBasedDecay`), as Samsung's
 | Viewer chrome show/hide | `GalleryViewer.kt` | Quick | 200 ms both ways → 150 in / 120 out |
 | Fast-scroll handle and date bubble | `TimelineScrubHandle.kt` | Quick | 200 in / 300 out → 150 in / 120 out |
 | Header count line fold | `AtlasGalleryDesign.kt` | Quick fade + Rigid fold | 200 ms → 150/120 fade, 200 ms fold |
+| Search bar above the slab (BRAND-L7 #660) | `AtlasBottomSearch.kt` | Rigid | new: grows from the sphere and folds back into it in 200 ms (`RIGID_MS`); a cut with "remove animations" |
 | Album reorder neighbours | `AtlasAlbumsScreen.kt` | Rigid | 250 ms FastOutSlowIn → 250 ms sine in-out |
 | Swap person sheet, tile select, crossfade | `featureidentity/ui/*` | Rigid | same lengths, tokens, `orCut` for reduced motion |
 | Loading arc, shimmers, pulse | `AtlasHeldSphere.kt`, `featureidentity/ui/*` | loop | same lengths |
@@ -80,4 +81,4 @@ Not in this PR (their own units keep their scopes): page transitions and predict
 
 ## Frame-time budget
 
-Every journey keeps **≤5 % janky frames** (a frame whose total time passes its own deadline). [`Feel1FrameBudgetTest`](../../app/src/androidTest/java/nl/atlas/gallery/Feel1FrameBudgetTest.kt) measures the five journeys (grid fling, grid pinch, viewer swipe, details open/close, filmstrip scrub) with animations on, writes `feel1-frame-budget.json` and a screen recording per journey to the UI-evidence artifact. It never fails on a number: a journey over budget gets its own perf unit under #119. The hosted emulator renders in software (about 30 fps), so its numbers compare runs with each other, not with a phone.
+Every journey keeps **≤5 % janky frames** (a frame whose total time passes its own deadline). [`Feel1FrameBudgetTest`](../../app/src/androidTest/java/nl/atlas/gallery/Feel1FrameBudgetTest.kt) measures the five journeys (grid fling, grid pinch, viewer swipe, details open/close, filmstrip scrub) and a photo opened and swiped with its details (#142), with animations on, writes `feel1-frame-budget.json` and a screen recording per journey to the UI-evidence artifact. It never fails on a number: a journey over budget gets its own perf unit under #119. The hosted emulator renders in software (about 30 fps), so its numbers compare runs with each other, not with a phone.

@@ -3,6 +3,7 @@ package nl.atlas.gallery.testkit
 import android.Manifest
 import android.app.Application
 import android.content.ContentProvider
+import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.pm.ProviderInfo
@@ -29,13 +30,14 @@ import org.robolectric.shadows.StorageVolumeBuilder
 
 /** One synthetic picture of a [ChangingMediaLibrary]; its [id] is its MediaStore row. */
 data class ChangingPicture(val id: Long, val name: String, val folder: String, val takenAtMillis: Long,
-    val favourite: Boolean = false)
+    val favourite: Boolean = false, val generation: Long = 1L)
 
 /**
  * The real MainActivity in a JVM test, over a library that can change while the app is open: a
  * MediaStore with synthetic pictures and full photo access. Use it as the outer rule around
  * `createAndroidComposeRule<MainActivity>()`; assign [pictures] and call `refresh()` on the
- * view model to publish a changed library at the moment the test wants.
+ * view model to publish a changed library at the moment the test wants, or let a photo [arrive] the
+ * way the camera adds one: the app hears of it and reads only the change.
  *
  * It answers only the calls the app makes for its catalogue and thumbnails; Robolectric draws no
  * system windows, so consent dialogs, bars and pixels still belong to the emulator journeys.
@@ -44,7 +46,15 @@ class ChangingMediaLibrary(start: List<ChangingPicture>) : ExternalResource() {
     /** What a scan finds from now on. */
     @Volatile var pictures: List<ChangingPicture> = start
 
+    @Volatile private var generation = 1L
     private var clock: Thread? = null
+
+    fun arrive(picture: ChangingPicture) {
+        generation++
+        pictures = listOf(picture.copy(generation = generation)) + pictures
+        RuntimeEnvironment.getApplication().contentResolver.notifyChange(ContentUris.withAppendedId(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI, picture.id), null, ContentResolver.NOTIFY_INSERT)
+    }
 
     override fun before() {
         val app = RuntimeEnvironment.getApplication()
@@ -60,7 +70,7 @@ class ChangingMediaLibrary(start: List<ChangingPicture>) : ExternalResource() {
         shadowOf(app.getSystemService(StorageManager::class.java)).addStorageVolume(
             StorageVolumeBuilder("primary", Environment.getExternalStorageDirectory(), "Internal storage",
                 UserHandle.getUserHandleForUid(0), Environment.MEDIA_MOUNTED).setIsPrimary(true).build())
-        ContentProviderController.of(Provider(app) { pictures }).create(ProviderInfo().apply {
+        ContentProviderController.of(Provider(app, { pictures }) { generation }).create(ProviderInfo().apply {
             authority = MediaStore.AUTHORITY
             name = Provider::class.java.name
             exported = true
@@ -84,14 +94,35 @@ class ChangingMediaLibrary(start: List<ChangingPicture>) : ExternalResource() {
         clock?.interrupt()
         clock?.join()
         clock = null
+        awaitAppThreads()
+        // A read the app left open keeps this library reachable for the rest of the test run.
+        pictures = emptyList()
     }
 
-    private class Provider(private val app: Application, private val pictures: () -> List<ChangingPicture>) : ContentProvider() {
+    /**
+     * Closing the app cancels its background work, but a step that is running still ends. After
+     * this rule Robolectric takes the application and its files away, and that step would fail in
+     * the next test ("There were uncaught exceptions before the test started").
+     */
+    private fun awaitAppThreads() {
+        val until = System.nanoTime() + 20_000_000_000L
+        var quiet = 0
+        while (quiet < 3 && System.nanoTime() < until) {
+            val busy = Thread.getAllStackTraces().any { (thread, stack) -> thread !== Thread.currentThread() &&
+                stack.any { it.className.startsWith("nl.atlas.gallery.") } }
+            quiet = if (busy) 0 else quiet + 1
+            Thread.sleep(10)
+        }
+    }
+
+    private class Provider(
+        private val app: Application, private val pictures: () -> List<ChangingPicture>, private val generation: () -> Long
+    ) : ContentProvider() {
         override fun onCreate() = true
 
         override fun call(method: String, arg: String?, extras: Bundle?): Bundle? = when (method) {
             "get_version" -> Bundle().apply { putString(Intent_EXTRA_TEXT, "atlas-test:1") }
-            "get_generation" -> Bundle().apply { putLong(Intent_EXTRA_INDEX, 1L) }
+            "get_generation" -> Bundle().apply { putLong(Intent_EXTRA_INDEX, generation()) }
             else -> null
         }
 
@@ -100,10 +131,10 @@ class ChangingMediaLibrary(start: List<ChangingPicture>) : ExternalResource() {
             val columns = projection ?: arrayOf(MediaStore.MediaColumns._ID)
             val cursor = MatrixCursor(columns)
             if ("images" !in uri.pathSegments && "file" !in uri.pathSegments) return cursor
-            // The app is told to look again by its own refresh, never by a generation.
-            if (selection.orEmpty().contains(MediaStore.MediaColumns.GENERATION_MODIFIED)) return cursor
+            val since = if (MediaStore.MediaColumns.GENERATION_MODIFIED in selection.orEmpty())
+                selectionArgs.orEmpty().first().toLong() else 0L
             val only = uri.lastPathSegment?.toLongOrNull()
-            pictures().filter { only == null || it.id == only }.forEach { picture ->
+            pictures().filter { (only == null || it.id == only) && it.generation > since }.forEach { picture ->
                 cursor.addRow(columns.map { column -> value(column, picture) })
             }
             return cursor
@@ -120,7 +151,7 @@ class ChangingMediaLibrary(start: List<ChangingPicture>) : ExternalResource() {
             MediaStore.MediaColumns.WIDTH -> WIDTH
             MediaStore.MediaColumns.HEIGHT -> HEIGHT
             MediaStore.MediaColumns.ORIENTATION -> 0
-            MediaStore.MediaColumns.GENERATION_MODIFIED, MediaStore.MediaColumns.GENERATION_ADDED -> 1L
+            MediaStore.MediaColumns.GENERATION_MODIFIED, MediaStore.MediaColumns.GENERATION_ADDED -> picture.generation
             MediaStore.MediaColumns.IS_FAVORITE -> if (picture.favourite) 1 else 0
             MediaStore.MediaColumns.IS_TRASHED, MediaStore.MediaColumns.IS_PENDING -> 0
             MediaStore.MediaColumns.MIME_TYPE -> "image/png"

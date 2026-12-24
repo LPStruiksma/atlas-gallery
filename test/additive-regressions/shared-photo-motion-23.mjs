@@ -63,7 +63,7 @@ test("below-fit pinch uses the focused photo transform loop and settled return",
   const viewer = readFileSync(new URL("../../app/src/main/java/nl/atlas/gallery/GalleryViewer.kt", import.meta.url), "utf8");
   assert.match(viewer, /viewerMayOwnPinchExit\(pinchOwned, latestCanPinchDismiss\(\)/);
   assert.match(viewer, /viewerPinchExitCommits\(pinchPose, latestCanPinchDismiss\(\),/);
-  assert.match(viewer, /onPinchDismiss = \{\s*recordGestureFrame\(pinchExitPose\.value\)\s*returnToGallery\(\)/);
+  assert.match(viewer, /onPinchDismiss = \{\s*recordGestureFrame\(settledSheetPose\(\)\.around\(pinchExitPose\.value\)\)\s*returnToGallery\(\)/);
   assert.match(viewer, /scaleX = zoomPose\.scale \* pinchPose\.scale/);
 });
 
@@ -137,7 +137,9 @@ test("gesture return freezes the oriented fitted frame and does not repaint the 
   assert.match(viewer, /latestCommitGestureFrame\?\.invoke\(uri, sharedPhotoGestureFrame\(/);
   assert.match(main, /onCommitGestureFrame = \{ uri, frame ->/);
   assert.match(main, /committedGestureFrame\?\.first == it\.media\.uri/);
-  assert.match(motion, /if \(exiting && gestureFrame != null\) Rect\(/);
+  // #142: above an open sheet the photo rests in, and leaves from, the sheet's own place for it.
+  assert.match(motion, /gestureFrame\?\.takeIf \{ exiting \} \?: restFrame\.value/);
+  assert.match(viewer, /\.around\(settledSheetPose\(\)\)\)/);
   assert.match(motion, /else if \(exiting && !allowUnderlay\) drawRect/);
 });
 

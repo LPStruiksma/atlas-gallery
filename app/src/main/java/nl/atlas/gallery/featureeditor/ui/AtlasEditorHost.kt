@@ -57,6 +57,7 @@ import nl.atlas.gallery.featureeditor.render.FilterEditorAssets
 import nl.atlas.gallery.featureeditor.render.Lut3D
 import nl.atlas.gallery.featureeditor.render.PlacedRaster
 import nl.atlas.gallery.featureeditor.engine.OverlayLayer
+import nl.atlas.gallery.featurecollections.OwnPhotoWrites
 import nl.atlas.gallery.featureeditor.save.EditorSaveResult
 import nl.atlas.gallery.featureeditor.save.EditorSaver
 import nl.atlas.gallery.featureeditor.save.RevertConfirmation
@@ -106,11 +107,12 @@ internal fun AtlasEditorHost(
     onLibraryChanged: () -> Unit = {},
     dark: Boolean = isSystemInDarkTheme(),
     onReady: ((edit: (EditOperation) -> Unit) -> Unit)? = null,
+    ownWrites: OwnPhotoWrites? = null,
 ) {
     val context = LocalContext.current
     val appContext = context.applicationContext
     val scope = rememberCoroutineScope()
-    val saver = remember { EditorSaver(appContext) }
+    val saver = remember { EditorSaver(appContext, ownWrites = ownWrites) }
     // EDIT-15 (#916): the verified Atlas looks and the user's saved looks render on the stage and
     // in the export; one lock because PlanRenderer's assets are single-threaded and a preview
     // render can overlap an export.

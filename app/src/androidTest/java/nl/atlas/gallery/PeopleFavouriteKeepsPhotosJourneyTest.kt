@@ -224,9 +224,7 @@ abstract class PeopleFavouriteKeepsPhotosJourney(private val dark: Boolean, priv
         compose.onNodeWithTag("atlas-timeline-grid")
             .performScrollToNode(hasTestTag("atlas-timeline-media-$first"))
         compose.onNodeWithTag("atlas-timeline-media-$first").performClick()
-        shown("viewer", hasTestTag("atlas-viewer-details-open"))
-        compose.onNodeWithTag("atlas-viewer-details-open").performClick()
-        shown("Details", hasTestTag("atlas-viewer-details"))
+        compose.openViewerDetails()
         shown("the named person in Details", hasText(PERSON_NAME))
         compose.onNodeWithTag("atlas-details-people").performScrollTo()
         compose.onNodeWithTag("atlas-details-person-1").performClick()
@@ -239,7 +237,7 @@ abstract class PeopleFavouriteKeepsPhotosJourney(private val dark: Boolean, priv
         // its Details opens nothing (#2181). Close it, one Back per open layer,
         // each waited for, and open the photo again.
         compose.waitForIdle()
-        for (layer in listOf("atlas-details-layer-person", "atlas-viewer-details", "atlas-viewer")) {
+        for (layer in listOf("atlas-details-layer-person", "atlas-viewer")) {
             if (!compose.exists(hasTestTag(layer))) continue
             compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
             gone(layer, hasTestTag(layer))

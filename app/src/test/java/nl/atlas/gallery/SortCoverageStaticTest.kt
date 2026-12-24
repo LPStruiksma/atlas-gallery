@@ -101,7 +101,7 @@ class SortCoverageStaticTest {
     fun everyOverviewHasAnOrderLineOrAnOpenIssue() {
         val root = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }
         val uncovered = root.walkTopDown().filter { it.extension == "kt" }
-            .flatMap { missing(it.name, it.readText()) }.toSortedSet()
+            .flatMap { file -> missing(file.name, file.readText()) }.toSortedSet()
 
         // Verified open on GitHub for SORT-1C. Keep JVM tests offline and shrink this
         // set as the parent (#177) lands.

@@ -9,8 +9,6 @@ app = read('app/build.gradle.kts')
 manifest = read('app/src/main/AndroidManifest.xml')
 viewer = read('app/src/main/java/nl/atlas/gallery/GalleryViewer.kt')
 # #682: the viewer's swipe-up details surface lives in its own file.
-_details = root / 'app/src/main/java/nl/atlas/gallery/ViewerDetailsSheet.kt'
-viewerDetails = _details.read_text() if _details.exists() else ''
 activity = read('app/src/main/java/nl/atlas/gallery/MainActivity.kt')
 workflow = read('.github/workflows/build-apk.yml')
 tests = read('app/src/androidTest/java/nl/atlas/gallery/ViewerInteractionTest.kt')
@@ -31,12 +29,15 @@ checks = {
     # #1220: observe the Boolean boundary, not the live scale, in composition.
     'filmstrip and zoom do not contest swipes': (
         'val zoomAllowsPaging by remember { derivedStateOf { currentZoom.floatValue <= 1.01f } }' in viewer and
-        re.search(r'userScrollEnabled = zoomAllowsPaging && !stripState\.isScrollInProgress &&\s*!detailsShown', viewer) is not None),
+        # #142: the details sheet is the photo's resting state, so it no longer stops paging.
+        'userScrollEnabled = zoomAllowsPaging && !stripState.isScrollInProgress,' in viewer),
     # targetSdk 36 => edge-to-edge on Android 15+; the full-screen viewer is
     # outside the Scaffold and must inset its own chrome.
     'viewer chrome clears system bars': (
         'WindowInsets.safeDrawing.only(' in viewer and
-        'WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)' in viewer + viewerDetails),
+        # #142: the sheet under the photo keeps clear of hidden system bars and the cutout too.
+        'WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)' in viewer and
+        'bottom = sheetInsets.getBottom(density)' in viewer),
     'back restores folder context': re.search(
         r'tab == 0 && album != null -> \{\s*album = null\s*albumVolume = null\s*'
         r'if \(albumReturnToAlbums\) tab = 1\s*albumReturnToAlbums = false\s*\}',

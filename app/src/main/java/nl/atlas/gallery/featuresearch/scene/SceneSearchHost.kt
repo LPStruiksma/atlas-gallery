@@ -1,6 +1,7 @@
 package nl.atlas.gallery.featuresearch.scene
 
 import android.content.Context
+import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -225,6 +226,11 @@ class SceneSearchHost internal constructor(
     val languageFileState get() = device.tokenizer.state
 }
 
+/** An instrumented test puts a made-up index and text model around the app's port; app code never sets it. */
+@VisibleForTesting
+@Volatile
+internal var sceneSearchPortForTest: ((SceneSearchPort) -> SceneSearchPort)? = null
+
 @Composable
 fun rememberSceneSearchHost(
     context: Context,
@@ -235,8 +241,8 @@ fun rememberSceneSearchHost(
     val app = context.applicationContext
     val host = remember(faces) {
         val device = SceneSearchDevice.of(app)
-        SceneSearchHost(scope,
-            SceneSearchSession(AppSceneSearchPort(app, faces, device.tokenizer, visualSource)), device)
+        val port = AppSceneSearchPort(app, faces, device.tokenizer, visualSource)
+        SceneSearchHost(scope, SceneSearchSession(sceneSearchPortForTest?.invoke(port) ?: port), device)
     }
     DisposableEffect(host) { onDispose { host.clear() } }
     return host
@@ -252,7 +258,8 @@ fun SceneSearchHost.Panel(
     epoch: Long,
     indexProgress: Pair<Int, Int>?,
     onOpenLibraryStatus: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    ranked: Boolean = true
 ) {
     val state by session.state.collectAsState()
     val file by languageFileState.collectAsState()
@@ -275,7 +282,7 @@ fun SceneSearchHost.Panel(
                 onRetry = host::retry,
                 onFeedback = { host.openFeedback(granted, epoch) }
             ),
-            indexProgress = indexProgress, setupDeclined = declined)
+            indexProgress = indexProgress, setupDeclined = declined, ranked = ranked)
         SceneFeedbackPanel(feedback, SceneFeedbackActions(
             onAgree = { host.agree(granted, epoch) },
             onClose = host::closeFeedback,

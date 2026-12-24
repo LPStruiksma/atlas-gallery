@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
@@ -34,7 +35,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import nl.atlas.gallery.GridSort
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.MediaSort
+import nl.atlas.gallery.PhotosOrderLine
+import nl.atlas.gallery.asSelection
+import nl.atlas.gallery.order
+import nl.atlas.gallery.rememberGridSort
+import nl.atlas.gallery.standardMediaSortOptions
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.AtlasHeadline
 import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
@@ -42,6 +50,9 @@ import nl.atlas.gallery.featuredesign.AtlasSpace
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
 import nl.atlas.gallery.featuredesign.aboveResultCards
 import nl.atlas.gallery.featureorganization.SelectionCheckCircle
+
+/** SORT-1R (#177): Pictures' five keys. The host lists the newest first, which stays the default. */
+internal val hiddenSort = GridSort("hidden", standardMediaSortOptions, MediaSort.default.asSelection())
 
 /**
  * HIDE-1 (#585): the Hidden collection. Entered in one tap from the Hidden row on Albums,
@@ -59,11 +70,23 @@ fun HiddenMediaScreen(
     onUnhide: (List<MediaRecord>, onDone: (Boolean) -> Unit) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * SORT-1R (#177): opens a photo in the viewer on the list as the grid shows it. The screen
+     * can only be sorted when the host passes this: [onOpen] opens the host's own list, and the
+     * viewer would then page in another order than the grid.
+     */
+    onOpenIn: ((List<MediaRecord>, MediaRecord) -> Unit)? = null,
+    /** The host's, so the place outlives the viewer ([rememberHiddenGrid]). Never one that is saved. */
+    gridState: LazyStaggeredGridState = remember { LazyStaggeredGridState() },
     tileRenderer: (@Composable (MediaRecord, Modifier) -> Unit)? = null
 ) {
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     var submitting by remember { mutableStateOf(false) }
     val selecting = selected.isNotEmpty()
+    val sort = rememberGridSort(hiddenSort)
+    val order = if (onOpenIn == null) null
+        else sort.order(items.orEmpty(), toTop = gridState::showFromTop) { it }
+    val shown = if (onOpenIn == null) items else order?.items
     // Back leaves selection first, then the screen.
     BackHandler { if (selecting) selected = emptySet() else onClose() }
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
@@ -71,6 +94,8 @@ fun HiddenMediaScreen(
         AtlasGalleryHeader(
             title = if (selecting) "${selected.size} selected" else "Hidden",
             headline = AtlasHeadline.Sub,
+            orderLine = if (onOpenIn != null && !selecting && !items.isNullOrEmpty())
+                ({ PhotosOrderLine(sort) }) else null,
             onBack = { if (selecting) selected = emptySet() else onClose() })
         when {
             items == null -> AtlasGalleryLoading("Loading hidden items…", bottomInset = 0.dp)
@@ -87,6 +112,7 @@ fun HiddenMediaScreen(
                     Text("Back to Albums")
                 }
             }
+            shown == null -> AtlasGalleryLoading("Loading hidden items…", bottomInset = 0.dp)
             else -> {
                 // #2200: this page draws under the bar, so what ends it stays above the bar and
                 // above a result card: the last row, or the Unhide row while selecting.
@@ -95,12 +121,13 @@ fun HiddenMediaScreen(
                 // aspect ratio, never a square crop.
                 LazyVerticalStaggeredGrid(
                     columns = StaggeredGridCells.Fixed(3),
+                    state = gridState,
                     contentPadding = if (selecting) PaddingValues(bottom = 8.dp) else overBar,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalItemSpacing = 2.dp,
                     modifier = Modifier.weight(1f).testTag("atlas-hidden-grid")
                 ) {
-                    items(items, key = { it.uri }) { record ->
+                    items(shown, key = { it.uri }) { record ->
                         val isSelected = record.uri in selected
                         Box(
                             Modifier.fillMaxWidth().aspectRatio(tileRatio(record))
@@ -109,6 +136,7 @@ fun HiddenMediaScreen(
                                     onClick = {
                                         if (selecting) selected =
                                             if (isSelected) selected - record.uri else selected + record.uri
+                                        else if (onOpenIn != null) onOpenIn(shown, record)
                                         else onOpen(record)
                                     },
                                     onLongClick = { selected = selected + record.uri },
@@ -156,6 +184,13 @@ fun HiddenMediaScreen(
         }
     }
 }
+
+/**
+ * The next frame starts at the first item. While that item is still partly on screen the first
+ * request only corrects the scroll offset, and the grid then follows its old first item to wherever
+ * the new order put it. The second request finds nothing to correct and lets go of that item.
+ */
+private fun LazyStaggeredGridState.showFromTop() = repeat(2) { requestScrollToItem(0) }
 
 /** Width over height of the displayed media; square when the provider gave no size. */
 private fun tileRatio(record: MediaRecord): Float {

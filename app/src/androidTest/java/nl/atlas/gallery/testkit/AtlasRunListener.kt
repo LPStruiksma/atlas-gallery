@@ -29,7 +29,9 @@ const val DIAG_LOG_TAG = "ATLAS_DIAG"
  * whole suite with the runner argument
  * `listener=nl.atlas.gallery.testkit.AtlasRunListener`; no Gradle change.
  *
- * - At the start of the run it records the baseline: keyboard hidden, display
+ * - At the start of the run it takes the launcher's place with an empty home screen ([QuietHome],
+ *   #1368), and gives it back at the end.
+ * - Then it records the baseline: keyboard hidden, display
  *   size and density, animator scale, night mode and the app on top.
  * - Before each test it compares the device with that baseline. Anything
  *   different is logged as one `ATLAS_BASELINE drift <what> left by <previous test>`
@@ -40,6 +42,7 @@ const val DIAG_LOG_TAG = "ATLAS_DIAG"
  *   and that is logged once (#2187: the wait repeated before 250 tests, 14 min).
  * - For each failing test it logs one `ATLAS_DIAG <test> <describeDevice()>` line.
  * - At the end it logs how often each test class left drift behind.
+ * - Around each test it runs a [SuiteHangWatch], so no test can hold the shard (#2223).
  *
  * On API 35 display 0, the normal path uses one window-displays snapshot
  * for focus and explicit IME source visibility. A contextual fallback is bounded.
@@ -56,8 +59,10 @@ class AtlasRunListener : RunListener() {
     private val driftByClass = linkedMapOf<String, Int>()
     private var checkedTests = 0
     private var checkMillis = 0L
+    private val hangWatch = SuiteHangWatch()
 
     override fun testRunStarted(description: Description?) = guarded("testRunStarted") {
+        guarded("home screen") { QuietHome.start() }
         DeviceBaseline.resetImeCounters()
         baseline = DeviceBaseline.baseline()
         Log.i(BASELINE_LOG_TAG, "baseline ${baseline?.describe()}")
@@ -70,6 +75,7 @@ class AtlasRunListener : RunListener() {
         } finally {
             checkedTests++
             checkMillis += SystemClock.uptimeMillis() - started
+            hangWatch.testStarted(description.name())
         }
     }
 
@@ -109,6 +115,7 @@ class AtlasRunListener : RunListener() {
     }
 
     override fun testFinished(description: Description) = guarded("testFinished") {
+        hangWatch.testFinished()
         previousTest = description.name()
     }
 
@@ -119,6 +126,8 @@ class AtlasRunListener : RunListener() {
     }
 
     override fun testRunFinished(result: Result?) = guarded("testRunFinished") {
+        hangWatch.close()
+        guarded("home screen") { QuietHome.stop() }
         Log.i(BASELINE_LOG_TAG, "checked $checkedTests test(s) in $checkMillis ms")
         Log.i(BASELINE_LOG_TAG, "IME fallback reads=${DeviceBaseline.fallbackReads}, unknown reads=${DeviceBaseline.unknownReads}")
         if (driftByClass.isEmpty()) {

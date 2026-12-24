@@ -70,6 +70,8 @@ class FindSimilarAppJourneyTest {
         compose.onNodeWithTag("atlas-nav-photos").performClick()
         waitFor(gridPhoto)
         compose.onAllNodes(gridPhoto, useUnmergedTree = true)[0].performClick()
+        waitFor(hasTestTag("atlas-viewer-more"))
+        compose.onNodeWithTag("atlas-viewer-more").performClick()
         waitFor(hasTestTag("atlas-viewer-find-similar"))
         compose.onNodeWithTag("atlas-viewer-find-similar").performClick()
 
@@ -81,12 +83,12 @@ class FindSimilarAppJourneyTest {
 
         // Back returns to the photo Find similar started from.
         compose.onNodeWithTag("atlas-find-similar-back").performClick()
-        waitFor(hasTestTag("atlas-viewer-find-similar"))
+        waitFor(hasTestTag("atlas-viewer-more"))
 
         // From Search: the chip opens the reference chooser.
         compose.onNodeWithTag("atlas-back").performClick()
         waitFor(hasTestTag("atlas-nav-search"))
-        compose.onNodeWithTag("atlas-nav-search").performClick()
+        compose.openGlobalSearch()
         waitFor(hasTestTag("atlas-search-find-similar"))
         compose.onNodeWithTag("atlas-search-find-similar").performClick()
         waitFor(hasTestTag("atlas-face-reference-chooser"))
