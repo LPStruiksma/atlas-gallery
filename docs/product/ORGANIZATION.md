@@ -117,8 +117,8 @@ The [#1566 probe](https://github.com/LPStruiksma/atlas-gallery/pull/1573) above 
 
 | Proof | Meaning | Reads a file? |
 |---|---|---|
-| Fingerprint | Whenever a sample is stored, the same algorithm, byte view, size and digest must match. A mismatch vetoes that candidate. An unreadable or incompatible sample leaves it unproven. | First, middle and last 64 KiB, at most 16 candidates per reference |
-| Local row without a fingerprint | Same installation, volume, ID, known provider version, positive row generation, modification time, media kind and unchanged signature | No |
+| Exact local row | Same installation, volume, ID, known provider version, positive row generation, modification time, media kind and unchanged signature. With a stored fingerprint the path must also be unchanged. Any difference moves on to the proofs below. | No |
+| Fingerprint | When a sample is stored and the row is not exactly bound, the same algorithm, byte view, size and digest must match. A mismatch vetoes that candidate. An unreadable or incompatible sample leaves it unproven. | First, middle and last 64 KiB, at most 16 candidates per reference |
 | Capture without a fingerprint | Matching name, size and camera-written capture time on both sides, with compatible dimensions and duration. Filename and fallback dates do not count. | No |
 
 Schema 3 upgrades populated v1 and v2 ledgers in place. Albums, reference UIDs, memberships, timestamps and living album data survive. Legacy rows start unbound. Atlas stores the installation ID outside Android backup and checks it against the ledger. Local bindings stay out of v1 exports. Every newly imported reference starts unbound even if the row and provider version coincide. Independent proof can establish a new local binding.
@@ -134,7 +134,7 @@ Schema 3 upgrades populated v1 and v2 ledgers in place. Albums, reference UIDs, 
 | Two lookalikes without proof | Needs a choice |
 | Trashed | Missing until proven again |
 | Original volume unmounted | Inaccessible even if a copy is visible |
-| Selected photos only | Inaccessible unless a visible copy passes the byte check with the original volume mounted |
+| Selected photos only | Inaccessible unless the original volume is mounted and a visible member with a stored fingerprint is still exactly bound, or a visible copy passes the byte check |
 
 Without proof, `VOLUME_NOT_MOUNTED` takes precedence over `ACCESS_LIMITED`. With full access, lookalikes and replacements remain ambiguous. Otherwise a conflicting row gives `ROW_NOW_DIFFERENT` and an absent row gives `NO_CANDIDATE`. Neither outcome drops membership or fingerprints a suspected replacement as the original.
 
@@ -185,7 +185,8 @@ ORG-1 as built (`CollectionsRuntime`):
 
 - Idle until the album file exists: no file is opened or read for a person who never made an album. The cold-start disk cache is never resolved against; only a catalogue from a real scan, bound to the grant it was read under.
 - One resolve per published catalogue, off the main thread; a newer catalogue cancels the older pass. Every album's view comes from that one pass. A snapshot carries the exact catalogue object it was computed from and is never shown for another.
-- Background, in batches of 16 with a pause, only while Atlas is in the foreground or charging: the bounded fingerprint of album members that have none, then one byte check for members accepted only by folder, name and signature after a provider change. Other bytes at that spot make the member a choice ("replaced at its old place"), its provider version is dropped so the row alone never proves it again, and later passes check its bytes until it is found by proof. Only album members are ever read.
+- Before publishing: a member that has a stored fingerprint and whose row no longer matches its local binding exactly has its bytes checked. Other bytes at that spot make the member a choice ("replaced at its old place") and clear its binding, so later passes check its bytes until it is found by proof. A member whose installation, provider version, row generation, modified time, path and signature are all unchanged is not read again, so an unchanged library or an album edit costs no reads for existing members. Android 10 has no row generation, so there every member with a fingerprint is checked each time.
+- Background, in batches of 16 with a pause, only while Atlas is in the foreground or charging: the bounded fingerprint of album members that have none. Only album members and same-size candidates for them are ever read.
 - Diagnostics are aggregate counts only (albums, references, memberships, unresolved by state and reason, without fingerprint, fingerprints taken, read failures, replaced found, last resolve time and catalogue size). Wiring them into the diagnostics export waits for that shared file to be free.
 
 Earliest safe vertical slice: ORG-0, then ORG-1 and ORG-2. After ORG-2 the first journey works on the phone: one photo in three albums, no copies, folders untouched.

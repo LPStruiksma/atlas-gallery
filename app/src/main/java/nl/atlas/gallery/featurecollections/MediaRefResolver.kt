@@ -18,7 +18,7 @@ enum class MediaRefState {
 
 /** The proof behind a [MediaRefState.LIVE] or [MediaRefState.RELINKED] answer. */
 enum class MediaRefEvidence {
-    /** Local binding and unchanged metadata. */
+    /** Exact local binding: same installation, provider version, row generation, modified time and signature. */
     ROW,
     /** Same row confirmed by path and camera capture signature. */
     ROW_CONFIRMED,
@@ -78,8 +78,8 @@ data class MediaCatalogueScope(
  *
  * Cost: one pass over the catalogue for rows, and one more only when some
  * reference needs a byte check or a search. No per-library index is built or kept, and no file
- * is read unless a reference with a stored fingerprint needs a same-size
- * candidate confirmed; that read is the bounded [MediaFingerprinter] sample.
+ * is read unless a reference with a stored fingerprint has lost its exact
+ * local binding and needs a same-size candidate confirmed; that read is the bounded [MediaFingerprinter] sample.
  *
  * A wrong photo is the failure this class exists to prevent. Every automatic
  * relink needs one of the proofs in [MediaRefEvidence]; anything less is
@@ -95,10 +95,7 @@ object MediaRefResolver {
         scope: MediaCatalogueScope,
         /** Bounded fingerprint of a current record in the given view, or null when unreadable. */
         fingerprintOf: (MediaRecord, MediaByteView) -> MediaFingerprint? = { _, _ -> null },
-        checkActive: () -> Unit = {},
-        // Kept for callers tracking prior replacements. All stored fingerprints are checked now.
-        @Suppress("UNUSED_PARAMETER")
-        byteChecked: Set<Int> = emptySet()
+        checkActive: () -> Unit = {}
     ): List<MediaRefResolution> {
         if (refs.isEmpty()) return emptyList()
         val results = arrayOfNulls<MediaRefResolution>(refs.size)
@@ -117,8 +114,12 @@ object MediaRefResolver {
         }
         refs.forEachIndexed { index, ref ->
             val record = rowHit[index] ?: return@forEachIndexed
-            if (ref.row.volumeName !in scope.mountedVolumes || !scope.fullAccess ||
-                ref.fingerprint != null || record.isVideo != ref.isVideo) return@forEachIndexed
+            if (ref.row.volumeName !in scope.mountedVolumes || record.isVideo != ref.isVideo) return@forEachIndexed
+            // Limited access: only a photo whose bytes were once sampled may stay attached.
+            if (!scope.fullAccess && ref.fingerprint == null) return@forEachIndexed
+            // The binding was written after proof on this installation. While the row's provider
+            // version, generation, modified time and signature are all unchanged, nothing has
+            // touched the file, so its bytes are not read again. Any difference goes to pass 2.
             val current = MediaSignature.of(record)
             val binding = ref.binding
             val samePath = record.relativePath == ref.path.relativePath && record.name == ref.path.displayName
@@ -126,7 +127,7 @@ object MediaRefResolver {
                 ref.row.providerVersion == record.providerVersion && record.generationModified > 0 &&
                 binding.generationModified == record.generationModified &&
                 binding.modifiedAtSeconds == record.modifiedAtSeconds && current == ref.signature &&
-                (samePath || current.isDiscriminating)) {
+                (samePath || ref.fingerprint == null && current.isDiscriminating)) {
                 results[index] = live(ref, record, MediaRefEvidence.ROW)
             }
         }

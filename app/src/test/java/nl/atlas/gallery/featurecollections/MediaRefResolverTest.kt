@@ -58,10 +58,30 @@ class MediaRefResolverTest {
     }
 
     @Test
-    fun storedBytesDecideBeforeSameRowOrPathEvenWhenAllMetadataAgrees() {
+    fun anExactLocalBindingKeepsAStoredSampleWithoutReadingAgain() {
         val original = photo(1)
         val ref = MediaRef.of(original, "ref-00001", fingerprint(11, original.sizeBytes))
-        for (candidate in listOf(original, original.copy(id = 9, providerVersion = VERSION_B))) {
+        fun reads(ref: MediaRef, record: MediaRecord, scope: MediaCatalogueScope = FULL): Pair<MediaRefEvidence?, Int> {
+            var reads = 0
+            val result = MediaRefResolver.resolve(listOf(ref), listOf(record), scope,
+                { row, view -> reads++; fingerprint(11, row.sizeBytes, view) }).single()
+            return result.evidence to reads
+        }
+        assertEquals(MediaRefEvidence.ROW to 0, reads(ref, original))
+        assertEquals(MediaRefEvidence.ROW to 0, reads(ref, original, FULL.copy(fullAccess = false)))
+        // Any difference, and any reference without a local binding, is proven by its bytes.
+        assertEquals(MediaRefEvidence.FINGERPRINT to 1, reads(ref.copy(binding = null), original))
+        for (changed in listOf(original.copy(generationModified = 2), original.copy(modifiedAtSeconds = 1),
+            original.copy(providerVersion = VERSION_B), original.copy(name = "other.jpg"),
+            original.copy(relativePath = "Pictures/")))
+            assertEquals(MediaRefEvidence.FINGERPRINT to 1, reads(ref, changed))
+    }
+
+    @Test
+    fun storedBytesDecideBeforeSameRowOrPathWhenTheRowChangedOrIsNew() {
+        val original = photo(1)
+        val ref = MediaRef.of(original, "ref-00001", fingerprint(11, original.sizeBytes))
+        for (candidate in listOf(original.copy(generationModified = 2), original.copy(id = 9, providerVersion = VERSION_B))) {
             val rows = listOf(candidate)
             assertEquals(MediaRefReason.REPLACED_AT_PATH, one(ref, rows, bytes = mapOf(candidate.id to 99L)).reason)
             assertNull(one(ref, rows).record)

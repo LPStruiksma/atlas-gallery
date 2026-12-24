@@ -127,10 +127,23 @@ class CollectionsRuntimeTest {
         assertEquals(6, runtime.diagnostics().fingerprintsTaken)
         assertEquals(0, runtime.diagnostics().withoutFingerprint)
 
-        // Stored samples must be checked before publishing even on unchanged rows.
+        // Second publication of the same library: nothing left to read.
         environment.reads.clear()
         refresh(catalogue(library))
-        assertEquals((1L..6L).toList(), environment.reads.sorted())
+        assertTrue(environment.reads.isEmpty())
+
+        // An album change reads only the photo it adds, not the members already there.
+        runBlocking { runtime.edit { it.add(album.id, listOf(library[6]), 3) } }
+        runBlocking { runtime.awaitBackground() }
+        assertEquals(listOf(7L), environment.reads)
+
+        // One member's row changed: only that photo is checked, before it is shown.
+        environment.reads.clear()
+        environment.mayRead = false
+        refresh(catalogue(library.map { if (it.id == 3L) it.copy(generationModified = 900) else it }))
+        assertEquals(listOf(3L), environment.reads)
+        assertEquals(7, runtime.snapshot.value!!.views.getValue(album.id).records.size)
+        assertEquals(0, runtime.diagnostics().replacedFound)
     }
 
     @Test
@@ -175,12 +188,14 @@ class CollectionsRuntimeTest {
         assertTrue(view.records.isEmpty())
         assertEquals(1, view.needsChoice)
         assertEquals(listOf(5L), environment.reads)
+        assertEquals(1, runtime.diagnostics().replacedFound)
         environment.mayRead = true
         assertEquals(MediaRefReason.REPLACED_AT_PATH, ledger.ref(refId)!!.reason)
 
         // Next publication: still not shown, the impostor's row and path are byte-checked.
         refresh(catalogue(listOf(impostor)))
         assertTrue(runtime.snapshot.value!!.views.getValue(album.id).records.isEmpty())
+        assertEquals("counted once", 1, runtime.diagnostics().replacedFound)
 
         // The real photo turns up elsewhere: found by its bytes.
         val real = photo(40, name = "IMG_5.jpg", folder = "Pictures/Kept/", size = original.sizeBytes,

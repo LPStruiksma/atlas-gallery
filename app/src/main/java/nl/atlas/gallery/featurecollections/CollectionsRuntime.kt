@@ -90,10 +90,12 @@ interface CollectionsEnvironment {
  * - On each published catalogue: resolve every reference off the main
  *   thread, store what was proven, publish an immutable snapshot tied to that
  *   catalogue. A newer catalogue cancels the work for an older one.
+ * - A reference with a stored fingerprint whose local binding no longer matches
+ *   exactly has its bytes checked before anything is published. A mismatch
+ *   turns the reference into a choice, never a silent keep. An unchanged row
+ *   is not read again.
  * - Afterwards, in small batches: take the bounded fingerprint of references
- *   that have none, and check once the bytes of references that were accepted
- *   only by folder, name and signature after a provider change. A mismatch
- *   turns the reference into a choice, never a silent keep.
+ *   that have none.
  * No whole-library hashing: only album members are ever read.
  */
 class CollectionsRuntime(
@@ -138,7 +140,6 @@ class CollectionsRuntime(
         val context = coroutineContext
         val started = environment.elapsedMillis()
         val stored = ledger.refs()
-        val checked = stored.indices.filterTo(HashSet()) { stored[it].isSetAsideAsReplaced }
         val view = environment.currentView()
         val resolutions = MediaRefResolver.resolve(
             refs = stored.map { it.ref },
@@ -147,26 +148,23 @@ class CollectionsRuntime(
             fingerprintOf = { record, wanted ->
                 if (wanted != view) null else environment.fingerprint(record, wanted) { context.ensureActive() }
             },
-            checkActive = { context.ensureActive() },
-            byteChecked = checked
+            checkActive = { context.ensureActive() }
         )
         context.ensureActive()
         ledger.applyResolutions(stored, resolutions)
         val byRef = HashMap<Long, MediaRefResolution>(stored.size * 2)
-        val rowChecks = ArrayList<Long>()
+        var replaced = 0
         for (index in stored.indices) {
             val resolution = resolutions[index]
             byRef[stored[index].id] = resolution
-            val acceptedWithoutBytes = resolution.evidence == MediaRefEvidence.ROW_CONFIRMED ||
-                resolution.evidence == MediaRefEvidence.PATH_AND_SIGNATURE
-            if (acceptedWithoutBytes && stored[index].ref.fingerprint != null && index !in checked)
-                rowChecks.add(stored[index].id)
+            if (resolution.reason == MediaRefReason.REPLACED_AT_PATH && !stored[index].isSetAsideAsReplaced) replaced++
         }
         val resolveMillis = environment.elapsedMillis() - started
         diagnostics = diagnostics.copy(resolves = diagnostics.resolves + 1,
+            replacedFound = diagnostics.replacedFound + replaced,
             lastResolveMillis = resolveMillis, lastCatalogueSize = catalogue.records.size)
         publish(ledger, catalogue, byRef, resolveMillis)
-        background = scope.launch(dispatcher) { backgroundPass(ledger, catalogue, rowChecks, byRef) }
+        background = scope.launch(dispatcher) { backgroundPass(ledger, catalogue, byRef) }
     }
 
     /**
@@ -253,35 +251,17 @@ class CollectionsRuntime(
     }
 
     /**
-     * Byte checks, then missing fingerprints, a small batch at a time. Stops
+     * Takes missing fingerprints, a small batch at a time. Stops
      * when reads are not allowed (background on battery) or a newer catalogue
      * arrives; the next publication starts it again.
      */
     internal suspend fun backgroundPass(
         ledger: CollectionLedger,
         catalogue: CollectionsCatalogue,
-        rowChecks: List<Long>,
         byRef: Map<Long, MediaRefResolution>
     ) {
         val context = coroutineContext
         val view = environment.currentView()
-        var replaced = 0
-        for ((position, refId) in rowChecks.withIndex()) {
-            if (position % batchSize == 0 && position > 0) pause()
-            if (!stillCurrent(catalogue)) return
-            context.ensureActive()
-            val stored = ledger.ref(refId) ?: continue
-            val fingerprint = stored.ref.fingerprint ?: continue
-            if (fingerprint.view != view) continue
-            val record = byRef[refId]?.record ?: continue
-            val now = environment.fingerprint(record, view) { context.ensureActive() }
-            if (now == null) { countFailure(); continue }
-            if (fingerprint.sameContentAs(now) == false && ledger.markReplaced(refId)) replaced++
-        }
-        if (replaced > 0) {
-            diagnostics = diagnostics.copy(replacedFound = diagnostics.replacedFound + replaced)
-            publish(ledger, catalogue, byRef, diagnostics.lastResolveMillis ?: 0L)
-        }
         val tried = HashSet<Long>()
         while (true) {
             if (!stillCurrent(catalogue)) return
