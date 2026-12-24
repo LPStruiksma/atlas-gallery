@@ -29,6 +29,8 @@ internal class AtlasAppState {
     var nativeFailed by mutableStateOf(false)
     /** CREATE-1 (#1596): the photos the Create sheet is open for. */
     var createSheetUris by mutableStateOf<List<String>?>(null)
+    /** YEARS-1 (#586): "Through the years" on a person's page and in Stories. */
+    val years = YearsStories()
     /** #568 selection More: which picker is open. */
     var albumPicker by mutableStateOf<AlbumTransferMode?>(null)
 
