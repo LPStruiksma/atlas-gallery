@@ -59,8 +59,13 @@ abstract class SearchInsideJourney(dark: Boolean, fontScale: Float) :
         val card = hasTestTag("atlas-album-card") and hasText(HARBOUR, substring = true)
         compose.awaitThat("the folder's card") { compose.exists(card) }
         compose.tap(card) { compose.exists(hasTestTag("atlas-header-back")) }
-        val folder = ids.filterIndexed { index, _ -> index % 2 == 0 }
-        val theirs = folder.take(3).map(names::getValue).toSet()
+        // The page's own order, which on the emulator is not the order of the dates they were made with.
+        compose.awaitThat("the folder's four photos") { onThePage().size == 4 }
+        val folder = onThePage()
+        val plain = folder.indexOf(ids[6])
+        assertTrue("$folder has the plain picture ${ids[6]} of $ids", plain >= 0)
+        val withFace = folder.indices.first { it != plain }
+        val theirs = (folder - ids[6]).map(names::getValue)
 
         // The chooser: the folder's four photos, nothing picked, nothing searched.
         compose.tap(hasTestTag("atlas-nav-search")) { compose.exists(BAR) }
@@ -73,13 +78,14 @@ abstract class SearchInsideJourney(dark: Boolean, fontScale: Float) :
         assertTrue("only this folder's photos", !compose.exists(hasTestTag("atlas-search-inside-photo-4")))
 
         // A photo without a face says so and cannot be searched with; one with a face can.
-        compose.tap(hasTestTag("atlas-search-inside-photo-3"))
+        scrollChooserTo("atlas-search-inside-photo-$plain")
+        compose.tap(hasTestTag("atlas-search-inside-photo-$plain"))
         compose.awaitThat("no face on the plain picture", 60_000L) {
             compose.exists(hasTestTag("atlas-search-inside-no-face"))
         }
         compose.onNodeWithTag(FIND).assertIsNotEnabled()
-        scrollChooserTo("atlas-search-inside-photo-0")
-        compose.tap(hasTestTag("atlas-search-inside-photo-0"))
+        scrollChooserTo("atlas-search-inside-photo-$withFace")
+        compose.tap(hasTestTag("atlas-search-inside-photo-$withFace"))
         compose.awaitThat("the one face on the photo, picked", 60_000L) {
             compose.exists(hasTestTag("atlas-search-inside-face-0"))
         }
@@ -89,13 +95,13 @@ abstract class SearchInsideJourney(dark: Boolean, fontScale: Float) :
 
         // The matches: this folder's three, in the engine's order and in the folder's own.
         compose.tap(hasTestTag(FIND)) { compose.exists(hasTestTag("atlas-search-inside-results")) }
-        awaitResults("the person in this folder", theirs)
+        awaitResults("the person in this folder", theirs.toSet())
         compose.awaitScreenStill("find-2-181-results")
         saveUiEvidence("find-2-181-results-$suffix.png")
         compose.onNodeWithTag(GRID).performScrollToNode(hasTestTag("atlas-search-inside-result-0"))
         pickOrder("atlas-media-sort-page")
-        awaitResults("the same photos in the folder's order", theirs)
-        assertEquals("newest first, as the folder shows them", names.getValue(folder.first()), nameOf(0))
+        awaitResults("the same photos in the folder's order", theirs.toSet())
+        assertEquals("newest first, as the folder shows them", theirs.first(), nameOf(0))
         compose.awaitScreenStill("find-2-181-folder-order")
         saveUiEvidence("find-2-181-folder-order-$suffix.png")
 
@@ -104,9 +110,9 @@ abstract class SearchInsideJourney(dark: Boolean, fontScale: Float) :
         compose.tap(hasTestTag("atlas-search-inside-result-1")) { compose.exists(hasTestTag("atlas-viewer")) }
         compose.backChain(BackStop("the results", hasTestTag(GRID)))
         gone("viewer", hasTestTag("atlas-viewer"))
-        awaitResults("the results after a photo", theirs)
+        awaitResults("the results after a photo", theirs.toSet())
         compose.recreateMidTask(Recreate.ROTATION)
-        awaitResults("the results after a rotation", theirs)
+        awaitResults("the results after a rotation", theirs.toSet())
         compose.backChain(
             BackStop("the chooser with the picked photo", CHOOSER, hasTestTag("atlas-search-inside-face-0")),
             BackStop("the folder with its bar", BAR), timeoutMs = 60_000L)
@@ -147,6 +153,14 @@ abstract class SearchInsideJourney(dark: Boolean, fontScale: Float) :
         assertTrue("$what: and no more", !compose.exists(hasTestTag("atlas-search-inside-result-${expected.size}")))
     }
 
+    /** The photos of the open folder, in the order its page shows them. */
+    private fun onThePage(): List<Long> = compose.onAllNodes(SemanticsMatcher("a photo of the page") { node ->
+        node.config.getOrNull(SemanticsProperties.TestTag)?.let(TILE::matchEntire) != null
+    }, useUnmergedTree = true).fetchSemanticsNodes()
+        .sortedWith(compareBy({ it.positionInRoot.y }, { it.positionInRoot.x }))
+        .map { node -> checkNotNull(TILE.matchEntire(node.config[SemanticsProperties.TestTag])).groupValues.drop(1).first(String::isNotEmpty).toLong() }
+        .distinct()
+
     private fun nameOf(index: Int): String? =
         compose.onAllNodes(hasTestTag("atlas-search-inside-result-$index")).fetchSemanticsNodes().firstOrNull()
             ?.config?.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()?.substringAfterLast(", ")
@@ -156,6 +170,7 @@ abstract class SearchInsideJourney(dark: Boolean, fontScale: Float) :
         const val HILLS = "ATLAS-Inside-Hills"
         const val FIND = "atlas-search-inside-find"
         const val GRID = "atlas-search-inside-grid"
+        val TILE = Regex("atlas-timeline-media-(\\d+)|atlas-grid-media-(\\d+)-photo")
         val BAR: SemanticsMatcher = hasTestTag("atlas-bottom-search")
         val CHOOSER: SemanticsMatcher = hasTestTag("atlas-search-inside")
     }
