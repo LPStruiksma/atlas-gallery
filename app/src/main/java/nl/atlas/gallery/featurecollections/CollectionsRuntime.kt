@@ -99,7 +99,7 @@ interface CollectionsEnvironment {
  * - A photo that is newly added without other lasting proof is sampled as part
  *   of the add, while the person has just pointed at it (see [sampleWhenAdded]).
  * - Afterwards, in small batches: take the bounded fingerprint of references
- *   that have none.
+ *   that have none, or one from before the media-location permission changed.
  * No whole-library hashing: only album members are ever read.
  */
 class CollectionsRuntime(
@@ -154,7 +154,9 @@ class CollectionsRuntime(
             fingerprintOf = { record, wanted ->
                 if (wanted != view) null else environment.fingerprint(record, wanted) { context.ensureActive() }
             },
-            checkActive = { context.ensureActive() }
+            checkActive = { context.ensureActive() },
+            currentView = view,
+            lastLive = stored.mapNotNullTo(HashSet()) { s -> s.ref.uid.takeIf { s.state == MediaRefState.LIVE } }
         )
         context.ensureActive()
         ledger.applyResolutions(stored, resolutions)
@@ -242,7 +244,7 @@ class CollectionsRuntime(
      * sampled too; the rest wait for the background.
      */
     private fun sampleWhenAdded(record: MediaRecord): MediaFingerprint? {
-        if (LocalRowBinding.of(record) != null) {
+        if (LocalRowBinding.of(record)?.provesRow == true) {
             if (MediaSignature.of(record).isDiscriminating || weakSamplesLeft <= 0) return null
             weakSamplesLeft--
         }
@@ -315,7 +317,8 @@ class CollectionsRuntime(
     }
 
     /**
-     * Takes missing fingerprints, a small batch at a time. Stops
+     * Takes missing fingerprints, and new ones for samples from the other byte
+     * view (the media-location permission changed), a small batch at a time. Stops
      * when reads are not allowed (background on battery) or a newer catalogue
      * arrives; the next publication starts it again.
      */
@@ -329,7 +332,7 @@ class CollectionsRuntime(
         val tried = HashSet<Long>()
         while (true) {
             if (!stillCurrent(catalogue)) return
-            val batch = ledger.refsWithoutFingerprint(batchSize + tried.size)
+            val batch = ledger.refsToSample(view, batchSize + tried.size)
                 .filter { it.id !in tried }.take(batchSize)
             if (batch.isEmpty()) break
             for (stored in batch) {

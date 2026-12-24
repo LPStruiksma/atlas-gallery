@@ -20,7 +20,10 @@ enum class MediaRefState {
 enum class MediaRefEvidence {
     /** Exact local binding: same installation, provider version, row generation, modified time and signature. */
     ROW,
-    /** Same row confirmed by path and camera capture signature. */
+    /**
+     * Same row confirmed by path and camera capture signature, or, right after the
+     * media-location permission changed, by everything the catalogue shows about it.
+     */
     ROW_CONFIRMED,
     /** Same folder, same name, matching camera capture signature. */
     PATH_AND_SIGNATURE,
@@ -102,7 +105,11 @@ object MediaRefResolver {
         scope: MediaCatalogueScope,
         /** Bounded fingerprint of a current record in the given view, or null when unreadable. */
         fingerprintOf: (MediaRecord, MediaByteView) -> MediaFingerprint? = { _, _ -> null },
-        checkActive: () -> Unit = {}
+        checkActive: () -> Unit = {},
+        /** The view reads happen in now. A sample from the other view cannot be compared (see [heldRow]). */
+        currentView: MediaByteView? = null,
+        /** Uids of the references that were LIVE after the previous resolve. */
+        lastLive: Set<String> = emptySet()
     ): List<MediaRefResolution> {
         if (refs.isEmpty()) return emptyList()
         val results = arrayOfNulls<MediaRefResolution>(refs.size)
@@ -164,7 +171,8 @@ object MediaRefResolver {
         }
         for (index in open) {
             checkActive()
-            results[index] = relink(refs[index], rowHit[index], bySize, atPath, scope, fingerprintOf)
+            results[index] = relink(refs[index], rowHit[index], bySize, atPath, scope, fingerprintOf,
+                currentView, refs[index].uid in lastLive)
         }
         return results.map { it!! }
     }
@@ -181,19 +189,28 @@ object MediaRefResolver {
         bySize: Map<Long, List<MediaRecord>>,
         atPath: Map<String, MediaRecord>,
         scope: MediaCatalogueScope,
-        fingerprintOf: (MediaRecord, MediaByteView) -> MediaFingerprint?
+        fingerprintOf: (MediaRecord, MediaByteView) -> MediaFingerprint?,
+        currentView: MediaByteView?,
+        wasLive: Boolean
     ): MediaRefResolution {
         if (ref.row.volumeName !in scope.mountedVolumes)
             return MediaRefResolution(ref, MediaRefState.INACCESSIBLE, reason = MediaRefReason.VOLUME_NOT_MOUNTED)
         // Atlas wrote these bytes over the proven photo. Only the same row counts, never another file.
         val own = ref.ownWrite
         if (own != null && row != null && row.isVideo == ref.isVideo && row.sizeBytes == own.sizeBytes &&
-            fingerprintOf(row, own.view)?.let(own::sameContentAs) == true)
+            fingerprintOf(row, currentView ?: own.view)?.let(own::sameSampleAs) == true)
             return live(ref, row, MediaRefEvidence.FINGERPRINT).copy(ownWrite = own)
         val sameKind = bySize[ref.signature.sizeBytes].orEmpty().filter {
             it.isVideo == ref.isVideo && it.volumeName in scope.mountedVolumes
         }
         val stored = ref.fingerprint
+        // The media-location permission changed since the sample was taken. For this photo's own row only:
+        // a copy elsewhere whose tags were blanked could equal the old sample without being the photo.
+        if (stored != null && currentView != null && stored.view != currentView && row != null && row.isVideo == ref.isVideo) {
+            if (scope.fullAccess && wasLive && heldRow(ref, row)) return live(ref, row, MediaRefEvidence.ROW_CONFIRMED)
+            if (row.sizeBytes == stored.sizeBytes && fingerprintOf(row, currentView)?.let(stored::sameSampleAs) == true)
+                return live(ref, row, MediaRefEvidence.FINGERPRINT)
+        }
         val disproven = HashSet<MediaRecord>()
         val crowded = sameKind.size > FINGERPRINT_BUDGET_PER_REF
         if (stored != null) {
@@ -244,7 +261,7 @@ object MediaRefResolver {
         }
 
         atPath[pathKey(ref)]?.takeIf { it.isVideo == ref.isVideo }?.let {
-            val unsampled = stored == null && it === row && LocalRowBinding.of(it) == null &&
+            val unsampled = stored == null && it === row && LocalRowBinding.of(it)?.provesRow != true &&
                 ref.row.providerVersion == it.providerVersion && ref.signature.agreesWith(MediaSignature.of(it))
             return MediaRefResolution(ref, MediaRefState.AMBIGUOUS, candidates = listOf(it),
                 reason = if (unsampled) MediaRefReason.NEVER_SAMPLED else MediaRefReason.REPLACED_AT_PATH)
@@ -257,6 +274,19 @@ object MediaRefResolver {
             return MediaRefResolution(ref, MediaRefState.MISSING, reason = MediaRefReason.ROW_NOW_DIFFERENT)
         return MediaRefResolution(ref, MediaRefState.MISSING, reason = MediaRefReason.NO_CANDIDATE)
     }
+
+    /**
+     * Nothing the catalogue shows about this row's file changed: same provider
+     * version, path and signature, and the same modified time. Without a stored
+     * modified time (a reference from an older ledger) a camera date is needed.
+     * Weaker than bytes, so it counts only for a reference that was live until
+     * now and whose sample is from the other byte view.
+     */
+    private fun heldRow(ref: MediaRef, row: MediaRecord): Boolean =
+        !row.providerVersion.isNullOrBlank() && row.providerVersion == ref.row.providerVersion &&
+            row.relativePath == ref.path.relativePath && row.name == ref.path.displayName &&
+            MediaSignature.of(row) == ref.signature &&
+            (ref.binding?.let { it.modifiedAtSeconds == row.modifiedAtSeconds } ?: ref.signature.isDiscriminating)
 
     private val STABLE: Comparator<MediaRecord> =
         compareBy<MediaRecord> { it.volumeName }.thenBy { it.id }

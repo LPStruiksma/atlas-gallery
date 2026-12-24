@@ -60,7 +60,10 @@ object AndroidMediaFingerprints {
                             position += read
                         }
                         length - target.remaining()
-                    }, checkActive)
+                    }, checkActive).also {
+                        if (it == null) Log.w("ATLAS_COLLECTIONS", "Fingerprint sample of a $kind came back short: " +
+                            "catalogue ${knownSize ?: "unknown"} bytes, file ${channel.size()} bytes")
+                    }
                 }
             }
         } catch (failure: Exception) {

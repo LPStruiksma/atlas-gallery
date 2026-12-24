@@ -541,10 +541,15 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
             if (c.moveToFirst()) storedRef(c) else null
         }
 
-    /** References still waiting for their background fingerprint, oldest first. */
-    fun refsWithoutFingerprint(limit: Int): List<StoredMediaRef> =
-        readableDatabase.rawQuery("SELECT $REF_COLUMNS FROM refs r WHERE r.fp_sha256 IS NULL AND r.state='LIVE' " +
-            "ORDER BY r.id LIMIT ?", arrayOf(limit.coerceIn(1, 10_000).toString())).use { c ->
+    /**
+     * The references a background pass reads: without a fingerprint, or with one
+     * from another view than [view], oldest first. A photo the editor is writing
+     * over keeps its old proof until a catalogue shows the write.
+     */
+    fun refsToSample(view: MediaByteView, limit: Int): List<StoredMediaRef> =
+        readableDatabase.rawQuery("SELECT $REF_COLUMNS FROM refs r WHERE r.state='LIVE' AND (r.fp_sha256 IS NULL " +
+            "OR (r.fp_view<>? AND r.own_sha256 IS NULL)) ORDER BY r.id LIMIT ?",
+            arrayOf(view.name, limit.coerceIn(1, 10_000).toString())).use { c ->
             buildList(c.count) { while (c.moveToNext()) add(storedRef(c)) }
         }
 
@@ -565,18 +570,18 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
      * Atlas is about to write [next] over the photo in this row, which holds
      * [current] now (one sample per byte view). Only a reference proven to be
      * those bytes takes part: by its fingerprint, by an earlier own write no
-     * catalogue has shown yet, or, before its first fingerprint, as the live
-     * reference of the row at that size. Returns how many did.
+     * catalogue has shown yet, or, without a fingerprint in a view of [current],
+     * as the live reference of the row at that size. Returns how many did.
      */
     fun expectOwnWrite(volumeName: String, mediaId: Long, current: List<MediaFingerprint>, next: MediaFingerprint): Int =
         transaction { db ->
             refsAt(volumeName, mediaId).count { stored ->
-                fun MediaFingerprint?.isCurrent() = this != null && current.any { sameContentAs(it) == true }
+                fun MediaFingerprint?.isCurrent() = this != null && current.any { sameSampleAs(it) }
                 val known = stored.ref.fingerprint
                 val proof = when {
                     known.isCurrent() -> known
                     stored.ref.ownWrite.isCurrent() -> stored.ref.ownWrite
-                    known == null && stored.state == MediaRefState.LIVE ->
+                    (known == null || current.none { it.view == known.view }) && stored.state == MediaRefState.LIVE ->
                         current.firstOrNull { it.sizeBytes == stored.ref.signature.sizeBytes }
                     else -> null
                 } ?: return@count false

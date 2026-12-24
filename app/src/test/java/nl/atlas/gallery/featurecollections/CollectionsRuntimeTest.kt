@@ -133,7 +133,7 @@ class CollectionsRuntimeTest {
         library.forEach { environment.bytes[it.id] = it.id }
         refresh(catalogue(library))
         assertEquals((1L..6L).toList(), environment.reads.sorted())
-        assertTrue(ledger.refsWithoutFingerprint(10).isEmpty())
+        assertTrue(ledger.refsToSample(MediaByteView.REDACTED, 10).isEmpty())
         assertEquals(6, runtime.diagnostics().fingerprintsTaken)
         assertEquals(0, runtime.diagnostics().withoutFingerprint)
 
@@ -313,6 +313,91 @@ class CollectionsRuntimeTest {
         assertEquals(listOf(1L), shownIn(album))
     }
 
+    /** What Android hands out without the media-location permission: the tag byte of a photo with a location is blank. */
+    private fun located(id: Long) = ByteArray(600) { (it * 7 + id).toByte() }.also { it[10] = 1 }
+    private fun blankLocation() { environment.redact = { bytes -> bytes.copyOf().also { it[10] = 0 } } }
+
+    @Test
+    fun theLocationPermissionNeverTakesPhotosOutOfAnAlbum() {
+        for (generation in listOf(0L, 5L)) for (weakDate in listOf(false, true)) for (granted in listOf(true, false)) {
+            tearDown(); setUp()
+            blankLocation()
+            val case = "generation $generation weakDate $weakDate granted $granted"
+            val (before, after) = if (granted) MediaByteView.REDACTED to MediaByteView.ORIGINAL
+                else MediaByteView.ORIGINAL to MediaByteView.REDACTED
+            environment.view = before
+            environment.files[1] = located(1)
+            val record = (if (weakDate) screenshot(1) else photo(1)).copy(sizeBytes = 600, generationModified = generation)
+            refresh(catalogue(listOf(record)))
+            val album = albumOf(listOf(record))
+            refresh(catalogue(listOf(record)))
+            assertEquals(case, before, environment.ledger.refs().single().ref.fingerprint!!.view)
+
+            environment.view = after
+            environment.mayRead = false
+            refresh(catalogue(listOf(record)))
+            assertEquals(case, listOf(1L), shownIn(album))
+            // A heart moves only the generation, here before any new sample was taken.
+            val hearted = record.copy(generationModified = if (generation == 0L) 0 else 900)
+            refresh(catalogue(listOf(hearted)))
+            assertEquals("$case, heart", listOf(1L), shownIn(album))
+
+            // The background takes the new sample, and that one tells a replacement apart again.
+            environment.mayRead = true
+            refresh(catalogue(listOf(hearted)))
+            assertEquals(case, after, environment.ledger.refs().single().ref.fingerprint!!.view)
+            environment.files[1] = located(2)
+            refresh(catalogue(listOf(hearted.copy(generationModified = if (generation == 0L) 0 else 901))))
+            assertTrue("$case, replaced", shownIn(album).isEmpty())
+        }
+    }
+
+    /** A ledger from an older version has a sample but no binding, and the permission changed before the update. */
+    @Test
+    fun aMemberFromAnOlderLedgerSurvivesAnEarlierPermissionChange() {
+        blankLocation()
+        val records = listOf(photo(1), screenshot(2)).map { it.copy(sizeBytes = 600) }
+        environment.files[1] = located(1)
+        environment.files[2] = ByteArray(600) { (it * 3).toByte() }.also { it[10] = 0 } // no location
+        refresh(catalogue(records))
+        val album = albumOf(records)
+        refresh(catalogue(records))
+        environment.ledger.writableDatabase.execSQL(
+            "UPDATE refs SET installation=NULL, bound_generation=NULL, bound_modified=NULL")
+        environment.view = MediaByteView.ORIGINAL
+        refresh(catalogue(records))
+        assertEquals(listOf(1L, 2L), shownIn(album))
+    }
+
+    @Test
+    fun aPermissionChangeProvesNothingForAChangedFileACopyOrAReplacedMember() {
+        blankLocation()
+        environment.files[1] = located(1)
+        val record = photo(1).copy(sizeBytes = 600)
+        refresh(catalogue(listOf(record)))
+        val album = albumOf(listOf(record))
+        refresh(catalogue(listOf(record)))
+
+        // Same size and date, but the file was written again.
+        environment.view = MediaByteView.ORIGINAL
+        environment.mayRead = false
+        environment.files[1] = located(2)
+        refresh(catalogue(listOf(record.copy(generationModified = 900, modifiedAtSeconds = record.modifiedAtSeconds + 5))))
+        assertTrue(shownIn(album).isEmpty())
+        // Being set aside is not undone by the catalogue looking right again.
+        refresh(catalogue(listOf(record)))
+        assertTrue(shownIn(album).isEmpty())
+        // A copy with blanked tags equals the old sample and is still not the photo.
+        environment.files[2] = environment.redact(located(1))
+        refresh(catalogue(listOf(photo(2).copy(sizeBytes = 600))))
+        assertTrue(shownIn(album).isEmpty())
+        // The original bytes in the original view are proof once the permission is gone again.
+        environment.files[1] = located(1)
+        environment.view = MediaByteView.REDACTED
+        refresh(catalogue(listOf(record)))
+        assertEquals(listOf(1L), shownIn(album))
+    }
+
     @Test
     fun aLargeAddOfBoundPhotosReadsOneBatchAndLeavesTheRestToTheBackground() {
         val records = (1L..10L).map { screenshot(it) } + photo(11)
@@ -485,6 +570,19 @@ class CollectionsRuntimeTest {
     @Test
     fun aMemberSavedBeforeItsFirstFingerprintStays() {
         val album = savedAlbum(content(1, 500), fingerprinted = false)
+        val next = content(2, 420)
+        saveOver(next)
+        refresh(catalogue(listOf(row(1))))
+        assertEquals(listOf(1L), shown(album))
+        assertProvenAs(next)
+    }
+
+    @Test
+    fun aSaveRightAfterThePermissionChangeKeepsTheMember() {
+        environment.redact = { bytes -> bytes.copyOf().also { it[10] = 0 } }
+        val album = savedAlbum(content(1, 500))
+        environment.view = MediaByteView.ORIGINAL
+        environment.mayRead = false
         val next = content(2, 420)
         saveOver(next)
         refresh(catalogue(listOf(row(1))))

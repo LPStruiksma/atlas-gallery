@@ -53,10 +53,13 @@ data class MediaRef(
 }
 
 data class LocalRowBinding(val generationModified: Long, val modifiedAtSeconds: Long) {
+    /** False without a row generation (Android 10): an unchanged row then says nothing about the bytes. */
+    val provesRow: Boolean get() = generationModified > 0
+
     companion object {
-        /** Null when the provider gives no version or no row generation (Android 10): then only bytes prove a row. */
+        /** Null when the provider gives no version. */
         fun of(record: MediaRecord): LocalRowBinding? =
-            if (record.providerVersion.isNullOrBlank() || record.generationModified <= 0) null
+            if (record.providerVersion.isNullOrBlank()) null
             else LocalRowBinding(record.generationModified, record.modifiedAtSeconds)
     }
 }
@@ -129,7 +132,7 @@ data class MediaSignature(
  * Which bytes a fingerprint was computed from. Android hands an app without
  * the media-location permission a copy with the location tags blanked, so the
  * same file can read differently before and after that permission is granted.
- * Fingerprints from different views are never compared.
+ * Different digests from different views therefore say nothing; equal ones are the same bytes.
  */
 enum class MediaByteView { REDACTED, ORIGINAL }
 
@@ -155,4 +158,12 @@ data class MediaFingerprint(
     fun sameContentAs(other: MediaFingerprint): Boolean? =
         if (algorithm != other.algorithm || view != other.view) null
         else sizeBytes == other.sizeBytes && sha256Hex == other.sha256Hex
+
+    /**
+     * True when the sampled bytes are equal whatever view they were read in: a
+     * photo without location tags reads the same in both. False proves nothing
+     * when the views differ.
+     */
+    fun sameSampleAs(other: MediaFingerprint): Boolean =
+        algorithm == other.algorithm && sizeBytes == other.sizeBytes && sha256Hex == other.sha256Hex
 }

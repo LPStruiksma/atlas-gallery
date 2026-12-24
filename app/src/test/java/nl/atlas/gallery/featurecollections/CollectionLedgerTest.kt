@@ -128,7 +128,7 @@ class CollectionLedgerTest {
         val a = ledger.createList("A", 1)
         val refId = ledger.add(a.id, listOf(original), 5).refIds.single()
         assertTrue(ledger.setFingerprint(refId, fingerprint(1, original.sizeBytes)))
-        assertTrue(ledger.refsWithoutFingerprint(10).isEmpty())
+        assertTrue(ledger.refsToSample(MediaByteView.REDACTED, 10).isEmpty())
 
         val edited = listOf(photo(1, size = 123L))
         val stored = ledger.refs()
@@ -139,7 +139,7 @@ class CollectionLedgerTest {
         assertEquals(stored.single().ref.fingerprint, retained.ref.fingerprint)
         assertEquals(original.sizeBytes, retained.ref.signature.sizeBytes)
         assertNull(retained.ref.binding)
-        assertTrue(ledger.refsWithoutFingerprint(10).isEmpty())
+        assertTrue(ledger.refsToSample(MediaByteView.REDACTED, 10).isEmpty())
     }
 
     @Test
