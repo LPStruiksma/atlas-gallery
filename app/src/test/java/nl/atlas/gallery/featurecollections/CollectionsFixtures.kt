@@ -27,7 +27,7 @@ internal object CollectionsFixtures {
         uri = "content://media/$volume/${if (video) "video" else "images"}/media/$id",
         name = name, relativePath = folder, sizeBytes = size, takenAtMillis = taken,
         isVideo = video, durationMillis = if (video) 12_000L else 0L,
-        volumeName = volume, providerVersion = version,
+        volumeName = volume, providerVersion = version, generationModified = id,
         widthPixels = width, heightPixels = height, dateSource = source
     )
 

@@ -23,6 +23,7 @@ import nl.atlas.gallery.featurealbums.HiddenAlbums
 import nl.atlas.gallery.featurecollections.AlbumEntry
 import nl.atlas.gallery.featurecollections.LivingAlbumState
 import nl.atlas.gallery.featurecollections.MediaKey
+import nl.atlas.gallery.featurecollections.OwnPhotoWrites
 import nl.atlas.gallery.featureorganization.AlbumTransferMode
 import nl.atlas.gallery.featureorganization.AlbumTransferPlan
 import nl.atlas.gallery.featureorganization.GalleryBatchSelection
@@ -44,7 +45,9 @@ internal class ViewerAlbums(
     val onAddToAlbum: (MediaRecord) -> Unit,
     val onOpenAlbum: (ViewerAlbumLink) -> Unit,
     /** Move and Copy to folder of the item on screen (#1966). */
-    val folders: ViewerFolders? = null
+    val folders: ViewerFolders? = null,
+    /** Told when the editor replaces a photo's bytes, so the photo stays in its albums (#1584). */
+    val ownWrites: OwnPhotoWrites? = null
 )
 
 /** The item with the folder and name it has now: the viewer's list is older than a move or a new name. */
