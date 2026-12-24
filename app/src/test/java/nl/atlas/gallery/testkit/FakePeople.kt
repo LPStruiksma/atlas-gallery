@@ -2,6 +2,7 @@ package nl.atlas.gallery.testkit
 
 import android.graphics.Bitmap
 import android.os.Looper
+import android.provider.MediaStore
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -19,12 +20,16 @@ import nl.atlas.gallery.featureface.FaceEmbeddingReservation
 import nl.atlas.gallery.featureface.FaceFrameReader
 import nl.atlas.gallery.featureface.FaceInferenceReservation
 import nl.atlas.gallery.featureface.FacePixelBounds
+import nl.atlas.gallery.featureface.FaceMediaSourceKey
+import nl.atlas.gallery.featureface.FaceQuality
 import nl.atlas.gallery.featureface.OnDeviceFaceLocator
 import nl.atlas.gallery.featureface.onnx.SFaceModel
 import nl.atlas.gallery.featureface.onnx.YuNetModel
 import nl.atlas.gallery.featureface.work.PeopleScanWorkRuntime
+import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeople.cluster.UnknownFaceCluster
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
+import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
@@ -40,6 +45,10 @@ import org.robolectric.shadows.ShadowLog
  * the grouping and the host are the app's own. Synthetic people only.
  */
 internal class FakePeople : ExternalResource() {
+    /** One face on a photo: whose it is, where, and how good the picture of it is. */
+    class FakeFace(val identity: Int, val box: IndexedFaceBox = IndexedFaceBox(0.2f, 0.2f, 0.8f, 0.8f),
+                   val quality: FaceQuality? = null)
+
     private lateinit var store: FaceIndexStore
     lateinit var host: PeopleDiscoveryHost
         private set
@@ -86,15 +95,29 @@ internal class FakePeople : ExternalResource() {
 
     /** Scans what People has not read yet and groups it: [identityOf] a position (0 is the newest) is who is on it. */
     fun scan(identityOf: (Int) -> Int?) {
-        val epoch = checkNotNull(epoch) { "People has no catalogue yet" }
         var position = 0
+        scanKeys { listOfNotNull(identityOf(position++)?.let { FakeFace(it) }) }
+    }
+
+    /** Scans what is not scanned yet: who is on the photos with these MediaStore ids, and where. */
+    fun scanPhotos(faces: Map<Long, List<FakeFace>>) {
+        val byKey = faces.flatMap { (id, shown) ->
+            FaceMediaSourceKey.canonicalKeysForMediaStoreRow(MediaStore.VOLUME_EXTERNAL_PRIMARY, id).map { it to shown }
+        }.toMap()
+        scanKeys { byKey[it].orEmpty() }
+    }
+
+    private fun scanKeys(facesOf: (String) -> List<FakeFace>) {
+        val epoch = checkNotNull(epoch) { "People has no catalogue yet" }
         while (true) {
             val lease = store.claim(epoch, 1_000) ?: break
             scanned += lease.media.key
-            val shown = listOfNotNull(identityOf(position++))
-            check(store.completeEmbeddings(lease, shown.map { IndexedFaceBox(0.2f, 0.2f, 0.8f, 0.8f) },
-                shown.map { identity -> FloatArray(SFaceModel.DIMENSION) { axis -> if (axis == identity) 1f else 0f } },
-                SFaceModel.EMBEDDER_VERSION)) { "photo ${position - 1} refused; ${following(epoch)}" }
+            val shown = facesOf(lease.media.key)
+            check(store.completeEmbeddings(lease, shown.map { it.box },
+                shown.map { face -> FloatArray(SFaceModel.DIMENSION) { axis -> if (axis == face.identity) 1f else 0f } },
+                SFaceModel.EMBEDDER_VERSION, qualityScores = shown.map { it.quality })) {
+                "${lease.media.key} refused; ${following(epoch)}"
+            }
         }
         check(store.materializeClusters(epoch)) { "no groups; ${following(epoch)}" }
     }
@@ -106,6 +129,19 @@ internal class FakePeople : ExternalResource() {
     fun readyForFaceSearch() {
         checkNotNull(PeopleScanWorkRuntime.acquire(RuntimeEnvironment.getApplication())) { "no scan can start" }.close()
     }
+
+    /** Names the group nobody has named yet that has [faces] faces. */
+    fun nameGroup(faces: Int, person: String) {
+        val epoch = checkNotNull(epoch)
+        val anchor = unknown().single { it.members.size == faces }.id.anchor.localHex
+        check(host.nameUnknownCluster(PhotoPerson.Unnamed(epoch, anchor, anchor), person))
+    }
+
+    /** Ignores somebody on another way than the page that is open, or no longer. */
+    fun ignore(person: PersonKey, on: Boolean = true) = check(host.setPersonIgnored(person, on) == null) { "refused" }
+
+    /** What the review knows now. */
+    fun review(): PeopleClusterReviewState = checkNotNull(host.reviewState(checkNotNull(epoch)))
 
     /** The groups nobody has named, as the review knows them. */
     fun unknown(): List<UnknownFaceCluster> = checkNotNull(host.reviewState(checkNotNull(epoch))).clusters.unknownClusters
