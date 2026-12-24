@@ -2477,13 +2477,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         authorized = searchGrant != null && hiddenKeys != null && curationSource != null,
         catalogRevision = storyRevision,
         epochDay = java.time.LocalDate.now().toEpochDay())
-    val storyDeck = rememberStoryDeck(curationRecords, storyTokens, enabled = tab == 1)
-    // The open slideshow lives above the viewer route (#444): Back from a
-    // photo opened in a story returns to that story at the same moment, and
-    // it is saved across rotation and process death (#451).
-    val storyPlayback = rememberStoryPlaybackState(storyDeck)
-    // #457: Stories closed by any route never resumes a pending restore later.
-    ClearStoryPlaybackWhenHidden(shown = tab == 1 && storiesOpen, playback = storyPlayback)
+    val plannedStories = rememberStoryDeck(curationRecords, storyTokens, enabled = tab == 1)
     // Photo DNA (#442) hashes same-size files only while it is open, once per
     // grant/catalogue publication; a grant change mid-read yields Unknown.
     val photoDnaTokens = photoDnaTokensOrNull(grants, publishedGallery.epoch,
@@ -2524,6 +2518,16 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     val latestPeopleHiddenGeneration = rememberUpdatedState(peopleHiddenGeneration)
     val discovery = discoveryRaw.gatedForHidden(peopleHiddenGeneration)
+    // YEARS-1 (#586): with the cards of people through the years.
+    val storyDeck = years.deck(plannedStories, discoveryHost, searchGrant, curationRecords, storyTokens,
+        discovery.status?.people, navigation, overview = tab == 1)
+    // The open slideshow lives above the viewer route (#444): Back from a
+    // photo opened in a story returns to that story at the same moment, and
+    // it is saved across rotation and process death (#451).
+    val storyPlayback = rememberStoryPlaybackState(storyDeck)
+    // #457: Stories closed by any route never resumes a pending restore later.
+    ClearStoryPlaybackWhenHidden(shown = tab == 1 && storiesOpen, playback = storyPlayback)
+    SideEffect { years.playback = storyPlayback }
     // A delayed action can precede recomposition after a membership or catalogue
     // change. Check the live inputs as well as the latest composed token.
     fun peopleHiddenCurrent(): Boolean =
@@ -6435,9 +6439,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             // clears the playback position, restoring the slab on the Stories grid.
             // Use the live/restored position so rotation doesn't flash the slab.
             if (!settingsOpen && !statusOpen &&
-                !(tab == 1 && storiesOpen &&
+                !(tab == 1 && storiesOpen && (storyOfPersonPage(navigation) != null ||
                     storyPlayback.resolvedOrNull(storyDeck,
-                        storyTokens?.grantEpoch, storyTokens?.catalogRevision) != null)) {
+                        storyTokens?.grantEpoch, storyTokens?.catalogRevision) != null))) {
             val photosSelection = batchSelection?.takeIf {
                 ((tab == 0 && personFilter == null) ||
                     (selectionHere.hosted && selectionHome == selectionHere)) && !statusOpen
@@ -7543,8 +7547,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             deck = storyDeck,
                             currentGrantEpoch = storyTokens?.grantEpoch,
                             currentCatalogRevision = storyTokens?.catalogRevision,
-                            onBack = { storiesOpen = false },
+                            onBack = { if (storyOfPersonPage(navigation) != null) vm.popNav() else storiesOpen = false },
                             playback = storyPlayback,
+                            alone = storyOfPersonPage(navigation) != null,
                             // #824 B5: Stories leaves for the blank Search tab.
                             onSearchWholeLibrary = {
                                 vm.jumpNav()
@@ -8080,6 +8085,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 onSearchWholeLibrary = { vm.jumpNav(); nativePersonAlbum = null; tab = 3 },
                                 // #551: a merge or first name follows the surviving person.
                                 onRetarget = { nativePersonAlbum = it },
+                                years = years.of(nativeAlbum.person),
+                                onOpenYears = { vm.openYears(storyPlayback, it) },
                                 // SELECT-P1 (#1747): the same selection, bar and actions as Photos.
                                 hostedSelection = PersonPageHostedSelection(
                                     selectedUris = batchSelection?.takeIf {
@@ -8171,7 +8178,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 onBack = { hiddenPeopleOpen = false },
                                 onOpen = { nativePersonAlbum = it },
                                 onSearchWholeLibrary = { vm.jumpNav(); hiddenPeopleOpen = false; tab = 3 },
-                                onOpenNeedsSplitting = { hiddenNeedsSplittingOpen = true }
+                                onOpenNeedsSplitting = { hiddenNeedsSplittingOpen = true },
+                                ignored = navigation.state.ignoredPeople
                             )
                         } else if (people.isNotEmpty() && permittedCovers == null && shownRoster == null) {
                             Text("Matching your reviewed People to accessible photos…",
@@ -8201,7 +8209,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 // #584: Samsung's People ⋮ → Hidden; Show this person
                                 // on a hidden person's page brings it back.
                                 AtlasHeaderMenuItem("Hidden", "atlas-people-hidden-open",
-                                    onClick = { hiddenPeopleOpen = true }))
+                                    onClick = { hiddenPeopleOpen = true }),
+                                AtlasHeaderMenuItem("Ignored people", "atlas-people-ignored-open",
+                                    onClick = { vm.openIgnoredPeople() }))
                             // The review queues are the help card's rows (#580
                             // Same person?, #212 Mixed-up groups, #579 New faces
                             // to name). Same person? is scored only when it opens,

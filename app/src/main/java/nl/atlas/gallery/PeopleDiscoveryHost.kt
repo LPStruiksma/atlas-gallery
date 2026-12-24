@@ -50,6 +50,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import java.io.IOException
+import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicLong
@@ -175,6 +176,8 @@ import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.featurepersistence.IndexedFacePageCursor
 import nl.atlas.gallery.featurepersistence.IndexedMedia
 import nl.atlas.gallery.featurepersistence.PublishedPeopleCounts
+import nl.atlas.gallery.featurepersistence.StoredPersonEdit
+import nl.atlas.gallery.featurepersistence.StoredYearsFace
 import nl.atlas.gallery.featurepeople.splitcommit.SplitCommitResult
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceFailure
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceGraph
@@ -339,6 +342,12 @@ internal data class VisualIndexStatus(
     val mayDelete: Boolean = false,
     val failure: String? = null
 )
+
+/**
+ * YEARS-1 (#586): the faces of one person in photos, each with the photo's URI under the current
+ * grant ([uris], in the order of [faces]; null for a photo that is not in it).
+ */
+internal class PersonYearsFaces(val born: LocalDate?, val faces: List<StoredYearsFace>, val uris: List<String?>)
 
 /** One page of the unknown-face review route, read in one host call. */
 internal class PeopleReviewPage(
@@ -2879,7 +2888,8 @@ internal class PeopleDiscoveryHost(
         val stored = store.peopleReview(epoch)
             ?: return if (live || held) heldReview(epoch) else null
         LiveReview(PeopleClusterReviewState(epoch, "$epoch|${stored.generation}",
-            stored.clusters, stored.names, hidden = stored.hidden), stored.generation)
+            stored.clusters, stored.names, hidden = stored.hidden,
+            ignored = stored.ignored, birthDates = stored.birthDates), stored.generation)
             .also { liveReview = it; reviewServedAt = signalled; if (live) servedReview = it }
     }
 
@@ -3146,6 +3156,69 @@ internal class PeopleDiscoveryHost(
         return refused
     }
 
+    /** YEARS-1 (#586): "Ignore this person", or no longer. Null when saved, else why it was not. IO only. */
+    fun setPersonIgnored(person: PersonKey, ignored: Boolean): PeopleReviewOutcome.Refused? =
+        editPerson("Ignore", { store.setPersonIgnored(it, person, ignored) }) {
+            it.copy(ignored = if (ignored) it.ignored + person else it.ignored - person)
+        }
+
+    /** YEARS-1 (#586): the birth date the owner typed, or null to clear it. As [setPersonIgnored]. */
+    fun setPersonBirthDate(person: PersonKey, born: LocalDate?): PeopleReviewOutcome.Refused? =
+        editPerson("Birth date", { store.setPersonBirthDate(it, person, born) }) {
+            it.copy(birthDates = if (born != null) it.birthDates + (person to born) else it.birthDates - person)
+        }
+
+    /**
+     * One edit to a person beside the review facts. It is about the person, not about the photo
+     * list it was made on, so it (and its Undo) still counts after a new photo arrived: it goes to
+     * the catalogue People serves now. The review snapshot in memory gets the same [change], so
+     * nothing reads the whole library's faces again for it.
+     */
+    private fun editPerson(
+        what: String, write: (epoch: String) -> StoredPersonEdit?,
+        change: (PeopleClusterReviewState) -> PeopleClusterReviewState
+    ): PeopleReviewOutcome.Refused? {
+        val refused = synchronized(reviewLock) {
+            val epoch = liveEpoch?.takeIf(::scopeCurrent)
+                ?: return@synchronized if (retainsPeopleDisplay()) PeopleReviewOutcome.Refused(
+                    "NOT_LOADED", "People still follows a newer library: no live epoch")
+                else PeopleReviewOutcome.Refused("SCOPE_REPLACED", "People is off, or photo access is not granted now")
+            try {
+                val edit = write(epoch) ?: stagingEpoch?.takeIf(::committedBehind)?.let(write)
+                    ?: return@synchronized PeopleReviewOutcome.Refused("STALE_SNAPSHOT",
+                        "Store refused at epoch $epoch: a replaced catalogue, no readable groups, or nobody with this name")
+                liveReview = liveReview?.takeIf {
+                    it.state.permissionEpoch == epoch && it.storeGeneration == edit.previous
+                }?.let {
+                    LiveReview(change(it.state).copy(sourceGeneration = "$epoch|${edit.generation}"), edit.generation)
+                }?.also { servedReview = it }
+                liveHome = null
+                null
+            } catch (error: SQLException) {
+                PeopleReviewOutcome.Refused("COMMIT_EXCEPTION", error.toString(), error)
+            } catch (error: IllegalArgumentException) {
+                PeopleReviewOutcome.Refused("COMMIT_EXCEPTION", error.toString(), error)
+            }
+        }
+        if (refused == null) changed()
+        else Log.w("PeopleDiscoveryHost", "$what refused ${refused.code}: ${refused.detail}", refused.error)
+        return refused
+    }
+
+    /**
+     * YEARS-1 (#586): where [person] is in the photos of the current grant, and the birth date the
+     * owner typed. A photo outside the grant or at another revision is left out. Null while People
+     * cannot answer ([readServed]). Blocking; IO only.
+     */
+    internal fun personYears(galleryGrant: String?, person: PersonKey): PersonYearsFaces? =
+        readServed(galleryGrant) { s, storeEpoch ->
+            store.servedPersonYears(storeEpoch, person)?.let { stored ->
+                try { s.directory.authorizedUris(stored.faces.map { FaceMediaKey(it.media.key, it.media.revision) }) }
+                catch (_: SecurityException) { null }
+                    ?.let { uris -> PersonYearsFaces(stored.born, stored.faces, uris) }
+            }
+        }
+
     /** Read through the same active permission and model fence as face crops. IO only. */
     fun currentPersonCover(galleryGrant: String?, person: PersonKey): String? {
         val epoch = displayEpoch(galleryGrant) ?: return null
@@ -3168,11 +3241,12 @@ internal class PeopleDiscoveryHost(
         }
     }
 
-    /** One authorized batch of effective portraits for the Hidden list. IO only. */
-    fun currentHiddenPersonCovers(epoch: String?): Map<PersonKey, String> {
+    /** One authorized batch of effective portraits for the Hidden or the Ignored people list. IO only. */
+    fun currentLeftOutPersonCovers(epoch: String?, ignored: Boolean): Map<PersonKey, String> {
         if (epoch == null) return emptyMap()
         return synchronized(reviewLock) {
             if (!scopeCurrent(epoch) || !photoGrantCurrent()) emptyMap()
+            else if (ignored) store.ignoredPersonCovers(epoch)
             else store.hiddenPersonCovers(epoch)
         }
     }
