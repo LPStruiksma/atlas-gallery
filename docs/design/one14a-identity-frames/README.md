@@ -10,6 +10,7 @@ Surfaces: 01 See all faces, 02 Cover photo, 03 Same person?, 04 Rename (inline o
 - Rev 2 (review 7667176347): 12-of-12 cap frame now shows 12 chosen and the rest dimmed; face crops re-centred on the face; text-action target boxes centred on their text. At 200% the inline-rename field uses the 22 sp input style (44 sp rendered) so long tokens fit.
 - Keyboard-open frames collapse the 32 sp headline to a 22 sp top-bar title so face strip, name field, shortlist and primary stay above the IME.
 - Shortlist = the existing "Looks like someone you know?" match list; with no matches the page shows the existing person search, never an invented ranking.
+- `build-renders/` are JVM renders of the built pages with drawn stand-in faces, given to the page as the app gives them (56 dp previews). The large face there is a 228 dp square, not the frame's full-width box: a face crop is square, so a wide box would cut off forehead and chin, and its 640 px crop is sharp at that size.
 - New copy (not existing strings): "Cover photo" (decided name, ONE_ATLAS 3A), "Use as cover photo", "Rename and keep both", "Merge with <name>", "People with this name", "2 can't load right now", "Question N of M", "Retry" on failed faces.
 
 ## Reproduce

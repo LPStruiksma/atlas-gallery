@@ -150,6 +150,13 @@ class VideoFaceCropAndroidTest {
         // scenes are not, so this proves the crop came from the right frame.
         assertTrue("crop centre ${Integer.toHexString(centre)} is the face",
             Color.red(centre) > Color.blue(centre) + 40)
+        // #1898: the one large face of the Faces page comes from the same frame, not smaller.
+        val large = requireNotNull(host.faceCrop(epoch, uid, large = true))
+        assertTrue("large crop ${large.width}x${large.height}", large.width >= crop.width &&
+            maxOf(large.width, large.height) <= FaceCropGeometry.LARGE_EDGE + 2)
+        val largeCentre = large.getPixel(large.width / 2, large.height / 2)
+        assertTrue("large crop centre ${Integer.toHexString(largeCentre)} is the face",
+            Color.red(largeCentre) > Color.blue(largeCentre) + 40)
 
         // Fail closed: no frame time for a video, a frame time for a photo,
         // and an undecodable video all give the neutral icon.
