@@ -84,6 +84,9 @@ internal class MeasuredViewerReturn(val request: PendingViewerReturn) {
     var measured by mutableStateOf<SharedPhotoOrigin?>(null)
         private set
 
+    /** VIEW-R4 (#2310): the republished grid has no tile for this photo; see [ViewerReturnMemory]. */
+    var lacksTile by mutableStateOf(false)
+
     fun offer(media: MediaRecord, epoch: Long, bounds: Rect, nowMillis: Long) {
         if (media.uri != request.uri || epoch != request.accessEpoch) return
         // The app reads this value, so a new one lays the grid out again, which reports the same

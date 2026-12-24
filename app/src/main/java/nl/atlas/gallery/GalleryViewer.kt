@@ -225,6 +225,8 @@ internal fun GalleryViewer(
     onPrepareSettledUri: ((String) -> Unit)? = null,
     returnRevealUri: String? = null,
     onCommitGestureFrame: ((String, Rect?) -> Unit)? = null,
+    /** VIEW-R4 (#2310): true while the photo is dragged or pinched toward the grid, or springs back. */
+    onExitDrag: ((Boolean) -> Unit)? = null,
     onViewerTimingUpdated: (() -> Unit)? = null,
     onFocusedUriChanged: ((String) -> Unit)? = null,
     onOpenDetailsFolder: ((MediaRecord) -> Unit)? = null,
@@ -281,7 +283,7 @@ internal fun GalleryViewer(
         GalleryViewerSnapshot(items, startUri, timingProbe, onEdit, onAiEdit, onPrint, onExitSettledUri,
             faceSearch, faceHighlights, findSimilar, videoStartPositions, onTrashed,
             favouriteOverrides, photoPeople, swapPerson, access, onHideToggle, hiddenMode, motionProbe,
-            onPrepareSettledUri, returnRevealUri, onCommitGestureFrame, onViewerTimingUpdated,
+            onPrepareSettledUri, returnRevealUri, onCommitGestureFrame, onExitDrag, onViewerTimingUpdated,
             onFocusedUriChanged, onOpenDetailsFolder, onOpenDetailsDay, onFileRenamed, sameSpot, topLabel,
             rotationPlayback, albums, onLibraryChanged, videoAutoplay, autoplayActivatedPage, onGesturePerformed, tipOverlay,
             restoredDetailsOpen && restoredSource == CatalogSourceKey(items), onDetailsOpenChanged, photoSheet,
@@ -314,6 +316,7 @@ private fun GalleryViewerSnapshot(
     onPrepareSettledUri: ((String) -> Unit)?,
     returnRevealUri: String?,
     onCommitGestureFrame: ((String, Rect?) -> Unit)?,
+    onExitDrag: ((Boolean) -> Unit)?,
     onViewerTimingUpdated: (() -> Unit)?,
     onFocusedUriChanged: ((String) -> Unit)?,
     onOpenDetailsFolder: ((MediaRecord) -> Unit)?,
@@ -1069,6 +1072,15 @@ private fun GalleryViewerSnapshot(
     // reads keep pointer-frequency changes out of the catalogue composition.
     val pinchExitPose = remember(pagerState.currentPage, editorReturn.revision) {
         mutableStateOf(ViewerPinchExitPose())
+    }
+    val latestExitDrag by rememberUpdatedState(onExitDrag)
+    LaunchedEffect(pinchExitPose) {
+        try {
+            snapshotFlow { dragOffset.floatValue != 0f || pinchExitPose.value != ViewerPinchExitPose() }
+                .collect { latestExitDrag?.invoke(it) }
+        } finally {
+            latestExitDrag?.invoke(false)
+        }
     }
     val sharedPhotoViewerAlpha = LocalSharedPhotoViewerAlpha.current
     fun exitBackdropAlpha(): Float {

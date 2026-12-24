@@ -2044,7 +2044,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     // The source list and successful grant epoch MUST be collected together.
     // Collecting two StateFlows separately can expose an obsolete album for
     // a frame after the grant-completion signal arrives ahead of its list.
-    val publishedGallery by vm.publishedInventory.collectAsIdentityState()
+    // VIEW-R4 (#2310): news waits while the open photo is on its way back to the grid.
+    val shownInventory = rememberShownInventory(vm.publishedInventory)
+    val publishedGallery by shownInventory
     val people by vm.people.collectAsIdentityState()
     val v4SyncState by vm.v4SyncState.collectAsState()
     val busy by vm.busy.collectAsState()
@@ -2889,8 +2891,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     // admits the viewer's Details layers; a library change alone never rejects them.
     // VIEW-R1 (#1840): with the semantic route scope, it also admits the viewer's return.
     var viewerGrantAtOpen by remember { mutableStateOf(restoredViewer?.grants) }
-    // VIEW-R2 (#2241): the photo that was tapped, unlike one swiped to, was on screen.
-    val viewerOpenedUri = remember { arrayOfNulls<String>(1) }
+    val viewerReturn = remember { ViewerReturnMemory() }
     // ROT-1: keep the open viewer route in the Activity-retained ViewModel.
     SideEffect {
         val items = viewerItems
@@ -3678,10 +3679,11 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 request, visible, 0, liveGrant, returnAuthorized, viewerReturnScope
             ) { worker.ensureActive() }
         }
+        if (viewerReturn.lacksTile(request, visible, found, returnPreparation)) return@LaunchedEffect
         // VIEW-R2 (#2241): as on the timeline, only seek when the photo the user
         // ended on is off screen; otherwise the rows stay where they were.
         if (pendingRatioReturn === request && found != null &&
-            !ratioListState.showsMediaOnceLaidOut(found, opened = visible[found].uri == viewerOpenedUri[0]) {
+            !ratioListState.showsMediaOnceLaidOut(found, opened = visible[found].uri == viewerReturn.openedUri) {
                 ratioLayout.takeIf { ratioCatalog === visible && ratioEpoch == publishedGallery.epoch }
             } && pendingRatioReturn === request &&
             viewerReturnGrantLive(readGalleryMediaGrant(context)) &&
@@ -3764,6 +3766,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 request, visible, route, liveGrant, returnAuthorized, viewerReturnScope
             ) { worker.ensureActive() }
         }
+        if (viewerReturn.lacksTile(request, visible, index, returnPreparation)) return@LaunchedEffect
         if (index == null) {
             // No target or surviving neighbour: preserve the grid's prior position.
             end("photo_gone")
@@ -3934,7 +3937,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         viewerRoute = Any()
         viewerFocusedUri = uri
         viewerStartPositions = startPositions
-        viewerOpenedUri[0] = uri
+        viewerReturn.opened(uri, fromGrid = items === visible)
         hiddenViewer = hiddenMode
         viewerItems = items
         viewerAccessEpoch = publishedGallery.epoch
@@ -3963,6 +3966,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         viewerAccessEpoch = -1L
         viewerGrantAtOpen = null
         viewerReturnScopeAtOpen = null
+        shownInventory.release()
         sharedPhotoOrigin = null
         lastSettledViewerUri = null
         viewerExitShared = false
@@ -5078,23 +5082,25 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         tab == 3 -> 1
         else -> 0
     }
-    val returnAuthorized = preparation != null && viewerAllowed &&
-        viewerAccessEpoch == publishedGallery.epoch && tab != 1 &&
+    val returnAuthorized = preparation != null && viewerAllowed && !preparation.lacksTile && tab != 1 &&
         faceStep == null && similarStep == null &&
         viewerReturnMatchesSamePublication(preparation.request, visible, returnRoute, grants,
             grants.hasAny && publishedGallery.showable(grants), viewerReturnScope, publishedGallery.epoch)
+    // VIEW-R4 (#2310): the grid of the library as it is now can stand under the open photo.
+    val returnGridReady = tab == 0 && viewerReturnGrantLive(grants) &&
+        !(busy || sortPending || scopedPending || albumSelectionPending)
     // A speculative preparation is never a close. Reuse it only for the same
     // settled URI, source reference, route and epoch; a new settled item gets
     // its own measured target and cancels the old seek.
     fun prepareViewerReturn(uri: String) {
         if (returnCommitted || viewerExitShared) return
+        viewerReturn.settledUri = uri
         val existing = returnPreparation?.request
         if (existing != null && existing.uri == uri &&
             viewerReturnMatchesSamePublication(existing, visible, returnRoute, grants,
                 grants.hasAny && publishedGallery.showable(grants), viewerReturnScope,
                 publishedGallery.epoch) &&
-            viewerAllowed && viewerAccessEpoch == publishedGallery.epoch &&
-            contextItems === visible && tab != 1 && faceStep == null && similarStep == null) return
+            viewerAllowed && tab != 1 && faceStep == null && similarStep == null) return
         pendingViewerReturn = null
         pendingRatioReturn = null
         pendingRatioAnchor = null
@@ -5110,18 +5116,19 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             nativePersonReturn = NativePersonViewerReturn(uri, contextItems)
             return
         }
-        if (viewerAccessEpoch != publishedGallery.epoch ||
-            !grants.hasAny || !publishedGallery.showable(grants) || contextItems !== visible) {
-            // VIEW-R1: the catalogue was republished under the viewer. No measured
-            // tile animation; the plain URI return runs once the viewer closes and
-            // falls back to the nearest surviving neighbour.
-            val plain = PendingViewerReturn(contextItems, uri, returnRoute, grantAtOpen, scopeAtOpen)
+        val plain = PendingViewerReturn(contextItems, uri, returnRoute, grantAtOpen, scopeAtOpen)
+        if (!grants.hasAny || !publishedGallery.showable(grants) ||
+            (viewerAccessEpoch != publishedGallery.epoch || contextItems !== visible) &&
+            !viewerReturn.follows(plain, visible, returnGridReady, returnRoute, grants, true, viewerReturnScope)) {
+            // VIEW-R1: the catalogue was republished under the viewer, or this is not a
+            // grid's own list. No measured tile animation; the plain URI return runs once
+            // the viewer closes and falls back to the nearest surviving neighbour.
             if (tab == 0 && originalProportions) pendingRatioReturn = plain
             else pendingViewerReturn = plain
             return
         }
         val request = PendingViewerReturn(contextItems, uri, returnRoute, grantAtOpen, scopeAtOpen,
-            publishedGallery.epoch)
+            publishedGallery.epoch).on(visible)
         if (tab == 0 && originalProportions) pendingRatioReturn = request
         else pendingViewerReturn = request
         returnPreparation = MeasuredViewerReturn(request)
@@ -5140,7 +5147,6 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     fun canKeepReturnAnchor(): Boolean {
         val request = returnPreparation?.request ?: return false
         return request.uri == lastSettledViewerUri && viewerAllowed &&
-            viewerAccessEpoch == publishedGallery.epoch && contextItems === visible &&
             tab != 1 && faceStep == null && similarStep == null &&
             readGalleryMediaGrant(context) == grants &&
             vm.publishedInventory.value.epoch == request.accessEpoch &&
@@ -5156,12 +5162,26 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         if (request == null || canKeepReturnAnchor()) closeViewer(keepReturnAnchor = true)
         else closeViewerWithPlainReturn(request)
     }
+    fun finishViewerReturn() {
+        val request = returnPreparation?.request
+        if (request != null && viewerReturnPlaceIsOpen(request, shownInventory.behind, measuredReturnOrigin != null))
+            closeViewerWithPlainReturn(request)
+        else closeViewer()
+    }
+    SideEffect { shownInventory.returning = returnCommitted }
+    // The library was published again under the open photo: once its grid can stand there, the
+    // return of the photo on screen is prepared on it. The viewer asks only when the photo changes.
+    LaunchedEffect(CatalogSourceKey(visible), publishedGallery.epoch, returnGridReady) {
+        val uri = viewerReturn.settledUri
+        if (returnGridReady && viewerUri != null && uri != null && uri == viewerFocusedUri) prepareViewerReturn(uri)
+    }
     // Await both the existing URI seek and the actual requested tile layout.
     // One overall deadline bounds missing tiles and slow projection/measurement.
     LaunchedEffect(preparation, returnAuthorized, returnCommitted, viewerExitShared) {
         // #2301: Back may have replaced the preparation since this was composed; its return stands.
         if (preparation == null || returnPreparation !== preparation) return@LaunchedEffect
-        if (!returnAuthorized || readGalleryMediaGrant(context) != grants ||
+        // VIEW-R4 (#2310): once Back is committed a newer library waits for the travel to end.
+        if (!returnAuthorized || readGalleryMediaGrant(context) != grants || !returnCommitted &&
             vm.publishedInventory.value.epoch != preparation.request.accessEpoch) {
             pendingViewerReturn = null
             pendingRatioReturn = null
@@ -5186,8 +5206,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             pendingViewerReturn = null
             pendingRatioReturn = null
             pendingRatioAnchor = null
-            if (readGalleryMediaGrant(context) != grants ||
-                vm.publishedInventory.value.epoch != preparation.request.accessEpoch) {
+            if (readGalleryMediaGrant(context) != grants) {
                 closeViewerWithPlainReturn(preparation.request)
             } else {
                 measuredReturnOrigin = target
@@ -5542,7 +5561,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         (committedGestureFrame?.first == it.media.uri && committedGestureFrame?.second != null))
             },
             gestureFrame = committedGestureFrame?.second,
-            onExitFinished = { if (viewerRoute === renderedRoute && viewerUri != null) closeViewer() }
+            onExitFinished = { if (viewerRoute === renderedRoute && viewerUri != null) finishViewerReturn() }
         ) {
         Box(Modifier.fillMaxSize()) {
         GalleryViewer(
@@ -5640,6 +5659,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             onCommitGestureFrame = { uri, frame ->
                 if (!returnCommitted && !viewerExitShared) committedGestureFrame = uri to frame
             },
+            onExitDrag = { shownInventory.dragged = it },
             onExitSettledUri = { lastViewedUri ->
                 if (!returnCommitted && !viewerExitShared) {
                     // Back during an unsettled scrub still uses the last settled item.
