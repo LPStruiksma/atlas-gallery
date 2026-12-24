@@ -23,6 +23,13 @@ object FaceMediaSourceKey {
     private const val UNKNOWN = "unknown"
     private const val WEAK_REV_VERSION = "atlas-face-revision-weak-v1"
     private const val CONTENT_SIG_VERSION = "atlas-face-content-sig-v1"
+    /**
+     * #1211: how a catalogue row is made from a gallery row. A stored catalogue
+     * is only trusted row for row while this is what wrote it, so a change to
+     * any rule above makes the next publication write every row once.
+     */
+    internal const val ROW_FORMAT =
+        "$KEY_VERSION|$REV_VERSION|$VIDEO_REV_VERSION|$WEAK_REV_VERSION|$CONTENT_SIG_VERSION"
     private val VOLUME_NAME = Regex("[A-Za-z0-9_-]{1,120}")
     private const val HEX = "0123456789abcdef"
 

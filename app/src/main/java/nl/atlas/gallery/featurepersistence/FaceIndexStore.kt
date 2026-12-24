@@ -11,6 +11,7 @@ import android.util.Log
 import java.util.UUID
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import nl.atlas.gallery.featureface.CatalogueDeltaResult
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featureface.FaceQuality
 import nl.atlas.gallery.featureface.FaceMediaKey
@@ -342,6 +343,11 @@ class FaceIndexStore(
     private var meteredRowsRead = 0L
     private fun totalChanges(db: SQLiteDatabase): Long =
         db.rawQuery("SELECT total_changes()", null).use { c ->
+            check(c.moveToFirst()); c.getLong(0)
+        }
+    /** Rows the last statement itself changed, without what it cascaded to. */
+    private fun lastChanges(db: SQLiteDatabase): Long =
+        db.rawQuery("SELECT changes()", null).use { c ->
             check(c.moveToFirst()); c.getLong(0)
         }
     private inline fun <T> metered(db: SQLiteDatabase, record: (Work) -> Unit, block: () -> T): T {
@@ -1448,10 +1454,11 @@ class FaceIndexStore(
                 "SELECT embedder_version FROM control WHERE singleton=1", null
             ).use { c -> check(c.moveToFirst()); c.getString(0) }
             carryMetadataOnlyRevisions(db)
-            // #543: rows the pruning statements below change. Their cascades
-            // (embeddings, memberships, facts) always come with a counted
-            // parent row, so zero means membership is exactly as published.
+            // #543, #1211: rows the pruning statements below change in any
+            // table but the catalogue itself. SQLite counts cascaded rows too,
+            // so zero means no face went and membership is exactly as published.
             val beforePrune = totalChanges(db)
+            var catalogueChanges = 0L
             val modelChanged = FaceEmbeddingVersionFence.changed(priorModel, embedderVersion)
             if (modelChanged) {
                 // #48: journal only completed prior-model confirmations before
@@ -1468,6 +1475,7 @@ class FaceIndexStore(
             }
             db.execSQL("""DELETE FROM catalog WHERE NOT EXISTS
                 (SELECT 1 FROM stage WHERE stage.media_key=catalog.media_key)""")
+            catalogueChanges += lastChanges(db)
             // Only a detector transition needs a carry journal. An unchanged
             // grant must leave the published review generation stable (#39/#543).
             if (!modelChanged) {
@@ -1488,6 +1496,7 @@ class FaceIndexStore(
                 AND (revision != (SELECT revision FROM stage
                       WHERE stage.media_key=catalog.media_key) OR detector_version != ?)""",
                 arrayOf(detectorVersion, detectorVersion))
+            catalogueChanges += lastChanges(db)
             db.execSQL("""DELETE FROM faces WHERE media_key IN
                 (SELECT media_key FROM catalog WHERE state!='processed')""")
             // A new detector may recover the exact same face geometry and person;
@@ -1498,7 +1507,7 @@ class FaceIndexStore(
             db.execSQL("""DELETE FROM people_cover_override WHERE NOT EXISTS
                 (SELECT 1 FROM catalog c WHERE c.media_key=people_cover_override.media_key
                     AND c.revision=people_cover_override.source_revision)""")
-            val pruned = modelChanged || totalChanges(db) != beforePrune
+            val pruned = modelChanged || totalChanges(db) - beforePrune != catalogueChanges
             // Even identical media may have an in-flight old-epoch lease.
             db.execSQL("""UPDATE catalog SET state='queued',
                 attempts=MAX(0, attempts-1),
@@ -1514,11 +1523,12 @@ class FaceIndexStore(
                     WHERE s.media_key=catalog.media_key)""")
             // Snapshot reconciliation can cascade-delete embedding rows. Never
             // publish an old membership generation after a source/model change:
-            // any prune (removed photo, changed revision or detector, model
-            // bump, dropped faces) invalidates the generation. A reconciliation
-            // that changed none of those keeps it as it was (#543): new photos
-            // are only queued, and a restart's fresh epoch then shows People
-            // at once instead of waiting for a full cluster rebuild.
+            // any prune that dropped a face or a decision on one (removed
+            // photo, changed revision or detector, model bump) invalidates the
+            // generation. A reconciliation that dropped none keeps it as it was
+            // (#543): new photos are only queued, a photo without faces takes
+            // nothing with it (#1211), and a restart's fresh epoch then shows
+            // People at once instead of waiting for a full cluster rebuild.
             // #39: the last publication stays readable while dirty, minus the
             // pruned faces, under a new review revision (see [servable]).
             if (pruned) {
@@ -1565,6 +1575,171 @@ class FaceIndexStore(
                 arrayOf(epoch,detectorVersion,embedderVersion))
         }
     }
+
+    /** Rolls [commitChanges] back; the message is the raw condition that did not hold. */
+    private class ChangesRefused(reason: String) : RuntimeException(reason)
+
+    /**
+     * #1211: publishes [epoch] by writing only what differs from the catalogue
+     * [previousEpoch] holds: [changed] media (new, or with another revision or
+     * capture time, parallel to [takenAtMillis]) and [goneKeys]. The result is
+     * the catalogue [beginSnapshot], [stageBatch] and [commitSnapshot] would
+     * make of the whole inventory, in one transaction, without staging it.
+     * Every other row must already be right, so this refuses, and writes
+     * nothing, unless [previousEpoch] is the readable catalogue, was made by
+     * the same detector and embedder, and ends up with [catalogueRows] rows.
+     */
+    internal fun commitChanges(
+        previousEpoch: String, epoch: String, detectorVersion: String,
+        changed: List<IndexedMedia>, takenAtMillis: LongArray, goneKeys: List<String>,
+        catalogueRows: Int, embedderVersion: String = SFaceModel.EMBEDDER_VERSION
+    ): CatalogueDeltaResult {
+        validEpoch(previousEpoch); validEpoch(epoch)
+        validVersion(detectorVersion); validVersion(embedderVersion)
+        require(changed.size == takenAtMillis.size) { "Capture times do not match the changed media" }
+        invalidatePublicationSeed()
+        return try {
+            write { db ->
+                changeRefusal(db, previousEpoch, epoch, detectorVersion, embedderVersion,
+                    changed, catalogueRows)?.let { throw ChangesRefused(it) }
+                val beforePrune = totalChanges(db)
+                var catalogueChanges = 0L
+                // One statement per row, so a trigger that swallows a change is seen here.
+                fun one(sql: String, vararg args: Any?) {
+                    val rows = db.compileStatement(sql).use { statement ->
+                        bind(statement, args); statement.executeUpdateDelete()
+                    }
+                    if (rows != 1) throw ChangesRefused("$rows rows changed instead of 1: $sql")
+                    catalogueChanges++
+                }
+                for (key in goneKeys) {
+                    one("DELETE FROM catalog WHERE media_key=?", key)
+                    dropFaceDecisions(db, key, null)
+                }
+                val added = ArrayList<Int>()
+                val redated = ArrayList<Int>()
+                for ((index, media) in changed.withIndex()) {
+                    val stored = db.rawQuery("""SELECT revision,detector_version,content_sig,taken_ms
+                        FROM catalog WHERE media_key=?""", arrayOf(media.key)).use { c ->
+                        if (!c.moveToFirst()) null
+                        else StoredRow(c.getString(0), c.getString(1), c.getString(2),
+                            if (c.isNull(3)) null else c.getLong(3))
+                    }
+                    if (stored == null) { added += index; continue }
+                    if (stored.detector != detectorVersion)
+                        throw ChangesRefused("a stored row was made by detector ${stored.detector}")
+                    when {
+                        stored.revision == media.revision ->
+                            // Verified unchanged: as in [carryMetadataOnlyRevisions].
+                            if (stored.contentSig == null && media.contentSig != null) one(
+                                "UPDATE catalog SET content_sig=? WHERE media_key=?",
+                                media.contentSig, media.key)
+                        stored.contentSig != null && stored.contentSig == media.contentSig -> {
+                            // #1765: the same pixels under a new MediaStore generation.
+                            val args = arrayOf(media.revision, media.key, stored.revision)
+                            val before = totalChanges(db)
+                            db.execSQL("""UPDATE embeddings SET source_revision=? WHERE face_uid IN
+                                (SELECT face_uid FROM faces WHERE media_key=?) AND source_revision=?""", args)
+                            db.execSQL("""UPDATE people_model_carry SET revision=?
+                                WHERE media_key=? AND revision=?""", args)
+                            db.execSQL("""UPDATE people_cover_override SET source_revision=?
+                                WHERE media_key=? AND source_revision=?""", args)
+                            // Carried, not pruned: the faces stay as they were published.
+                            catalogueChanges += totalChanges(db) - before
+                            one("UPDATE catalog SET revision=? WHERE media_key=?",
+                                media.revision, media.key)
+                        }
+                        else -> {
+                            one("""UPDATE catalog SET revision=?, content_sig=?, state='queued',
+                                attempts=0, skip_reason=NULL, lease=NULL, lease_epoch=NULL,
+                                lease_deadline=NULL WHERE media_key=?""",
+                                media.revision, media.contentSig, media.key)
+                            db.delete("faces", "media_key=?", arrayOf(media.key))
+                            dropFaceDecisions(db, media.key, media.revision)
+                        }
+                    }
+                    if (stored.takenMs != takenAtMillis[index]) redated += index
+                }
+                val pruned = totalChanges(db) - beforePrune != catalogueChanges
+                // Even identical media may have an in-flight old-epoch lease.
+                db.execSQL("""UPDATE catalog SET state='queued', attempts=MAX(0, attempts-1),
+                    lease=NULL, lease_epoch=NULL, lease_deadline=NULL WHERE state='running'""")
+                for (index in redated) one("UPDATE catalog SET taken_ms=? WHERE media_key=?",
+                    takenAtMillis[index], changed[index].key)
+                if (added.isNotEmpty()) db.compileStatement("""INSERT INTO catalog(media_key,revision,
+                    detector_version,state,taken_ms,content_sig) VALUES(?,?,?,'queued',?,?)""").use { insert ->
+                    for (index in added) {
+                        val media = changed[index]
+                        bind(insert, arrayOf<Any?>(media.key, media.revision, detectorVersion,
+                            takenAtMillis[index], media.contentSig))
+                        if (insert.executeInsert() == -1L) throw ChangesRefused("a new row was not inserted")
+                    }
+                }
+                if (pruned) {
+                    db.execSQL("UPDATE cluster_generation SET dirty=1 WHERE singleton=1")
+                    retirePublishedRevision(db)
+                }
+                // The rows this did not touch are only right if the catalogue was
+                // the one the caller compared with: the count must come out equal.
+                val rows = db.compileStatement("SELECT COUNT(*) FROM catalog").use { it.simpleQueryForLong() }
+                if (rows != catalogueRows.toLong())
+                    throw ChangesRefused("the catalogue holds $rows rows, not $catalogueRows")
+                val leased = db.compileStatement("SELECT EXISTS(SELECT 1 FROM catalog WHERE state='running')")
+                    .use { it.simpleQueryForLong() }
+                if (leased != 0L) throw ChangesRefused("an old lease was not released")
+                db.insertOrThrow("epoch_history", null, ContentValues().apply { put("epoch", epoch) })
+                db.execSQL("""UPDATE control SET active_epoch=?, dormant_epoch=NULL
+                    WHERE singleton=1""", arrayOf(epoch))
+                check(currentEpoch(db) == epoch) { "Changed face catalogue was not published" }
+            }
+            CatalogueDeltaResult.Committed
+        } catch (refused: ChangesRefused) {
+            CatalogueDeltaResult.Refused(refused.message.orEmpty())
+        }
+    }
+
+    private class StoredRow(
+        val revision: String, val detector: String, val contentSig: String?, val takenMs: Long?)
+
+    /** Why [commitChanges] may not build on what the store holds; null when it may. */
+    private fun changeRefusal(
+        db: SQLiteDatabase, previousEpoch: String, epoch: String, detectorVersion: String,
+        embedderVersion: String, changed: List<IndexedMedia>, catalogueRows: Int
+    ): String? {
+        val control = db.rawQuery("""SELECT active_epoch,staging_epoch,detector_version,embedder_version
+            FROM control WHERE singleton=1""", null).use { c ->
+            check(c.moveToFirst()); List(4) { c.getString(it) }
+        }
+        val used = db.rawQuery("SELECT 1 FROM epoch_history WHERE epoch=?", arrayOf(epoch))
+            .use { it.moveToFirst() }
+        return when {
+            control[0] != previousEpoch -> "the readable epoch is ${control[0]}, not $previousEpoch"
+            control[1] != null -> "epoch ${control[1]} is staging"
+            control[2] != detectorVersion -> "the catalogue was made by detector ${control[2]}"
+            control[3] != embedderVersion -> "the catalogue was made by embedder ${control[3]}"
+            used -> "epoch $epoch was used before"
+            catalogueRows > maxCatalogMedia -> "$catalogueRows rows is above the limit of $maxCatalogMedia"
+            else -> try { changed.forEach(::validMedia); null }
+                catch (invalid: IllegalArgumentException) { "a changed row is not valid: ${invalid.message}" }
+        }
+    }
+
+    /** Journalled and chosen faces of a source that is gone (null), or no longer at [revision]. */
+    private fun dropFaceDecisions(db: SQLiteDatabase, key: String, revision: String?) {
+        val args = if (revision == null) arrayOf(key) else arrayOf(key, revision)
+        fun other(column: String) = "media_key=?" + if (revision == null) "" else " AND $column!=?"
+        db.delete("people_model_carry", other("revision"), args)
+        db.delete("people_cover_override", other("source_revision"), args)
+    }
+
+    private fun bind(statement: android.database.sqlite.SQLiteStatement, args: Array<out Any?>) =
+        args.forEachIndexed { i, value ->
+            when (value) {
+                null -> statement.bindNull(i + 1)
+                is Long -> statement.bindLong(i + 1, value)
+                else -> statement.bindString(i + 1, value.toString())
+            }
+        }
 
     /**
      * #1765: a favourite, rename or move rewrites the MediaStore row and so
