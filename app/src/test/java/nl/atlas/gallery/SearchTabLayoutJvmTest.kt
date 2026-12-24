@@ -25,6 +25,7 @@ import nl.atlas.gallery.featuregrid.AtlasFeatureGrid
 import nl.atlas.gallery.featuregrid.GridDensity
 import nl.atlas.gallery.featureorganization.GalleryBatchSelection
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -60,6 +61,8 @@ class SearchTabLayoutJvmTest {
                             orderLine = { panel, _ -> panel() }, panel = {}) {
                             AtlasFeatureGrid(photos, grid, busy = false, onOpen = {}, modifier = Modifier.fillMaxSize(),
                                 viewKey = "fold", catalogueEpoch = 1L, entryDensity = GridDensity.MEDIUM,
+                                // As on the Search tab: no "View as" row above the photos.
+                                showViewAs = false,
                                 selectedMediaUris = selection.uris, onSelectionChange = selection::select, cover = fold)
                         }
                     }
@@ -154,6 +157,14 @@ class SearchTabLayoutJvmTest {
         assertEquals("photo $inSight", at, topOf(inSight), 0f)
         repeat(3) { drag(from = 20f, to = 350f) }
         assertEquals("the controls are above the first photo", 250f, topOf(0), 0f)
+    }
+
+    @Test fun theControlsScrollAwayWhereTheWindowHoldsLittleText() {
+        assertTrue("on its side", searchControlsFold(360, 1f))
+        assertTrue("upright at 200%", searchControlsFold(780, 2f))
+        assertFalse("upright", searchControlsFold(780, 1f))
+        assertFalse("upright at 150%", searchControlsFold(780, 1.5f))
+        assertFalse("a tablet at 200%", searchControlsFold(1_280, 2f))
     }
 
     @Test fun anotherSearchStartsWithItsControlsInSight() {

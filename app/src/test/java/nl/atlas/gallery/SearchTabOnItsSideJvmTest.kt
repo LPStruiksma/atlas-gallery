@@ -29,7 +29,7 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * SELECT-2 (#1187) on a phone on its side, in the real MainActivity. Before, the field, the suggestions and the
  * chips stayed, grey, above a strip of 13 dp of the photos that were being selected, and with 200% text there
- * was no photo at all.
+ * was no photo at all, also upright.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -49,7 +49,7 @@ class SearchTabOnItsSideJvmTest {
 
     private val harbour = (1L..60L).filter { it % 3 != 0L }
 
-    private fun search(words: String, font: Float, key: Boolean = false) {
+    private fun search(words: String, font: Float, key: Boolean = false, window: String = "+w780dp-h360dp-land") {
         app.waitFor("Pictures") { app.photos().isNotEmpty() }
         app.waitFor("People follows the library") { people.ready }
         app.tap("atlas-nav-search")
@@ -59,7 +59,7 @@ class SearchTabOnItsSideJvmTest {
         if (key) app.node(FIELD).performImeAction()
         app.waitFor("the results") { app.photos().isNotEmpty() }
         app.recreate {
-            RuntimeEnvironment.setQualifiers("+w780dp-h360dp-land")
+            RuntimeEnvironment.setQualifiers(window)
             RuntimeEnvironment.setFontScale(font)
         }
         app.awaitStill("atlas-local-search")
@@ -121,6 +121,14 @@ class SearchTabOnItsSideJvmTest {
         app.frame("select-1187-search-land-font200-opened")
         scrollDown(160)
         selectsAmongWholePhotos("land-font200")
+    }
+
+    /** Upright the card about Visual search took what the field and the chips left: the grid was 0 dp high. */
+    @Test fun uprightWith200PercentTextTheControlsScrollAwayToo() {
+        search("Harbour", font = 2f, window = "+w360dp-h780dp-port")
+        app.frame("select-1187-search-upright-font200-opened")
+        scrollDown(400)
+        selectsAmongWholePhotos("upright-font200")
     }
 
     /** The photo is where it was, not under the end of the window, also when the viewer went on to another one. */

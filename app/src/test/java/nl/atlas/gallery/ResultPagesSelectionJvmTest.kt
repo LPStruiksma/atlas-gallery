@@ -195,7 +195,11 @@ class ResultPagesSelectionJvmTest {
         app.awaitPhotos("Bea's photos", BEA)
         app.awaitSelection("2 selected")
         assertEquals(setOf(5L, 8L), app.chosen())
+        // The row with her back button rests, greyed and unread, while photos are selected.
+        app.back()
+        app.awaitSelection(null)
         assertTrue("her page", app.exists("atlas-person-album-back"))
+        assertEquals(BEA, app.photos())
     }
 
     /** What is chosen on her page belongs to it: the search under it starts with nothing chosen. */

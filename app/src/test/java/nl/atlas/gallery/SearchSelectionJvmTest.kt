@@ -138,10 +138,10 @@ class SearchSelectionJvmTest {
         app.waitFor("Pictures") { app.photos() == (1L..18L).toList() }
     }
 
-    /** Upright the bar takes the row above the photos, which with large text is as high as the bar. */
+    /** Upright the bar takes the row above the photos; with 200% text see [SearchTabOnItsSideJvmTest]. */
     @Test fun noPhotoMovesUnderTheFingerThatSelectsIt() {
         search()
-        for (font in listOf(1f, 2f)) {
+        for (font in listOf(1f, 1.5f)) {
             app.recreate { RuntimeEnvironment.setFontScale(font) }
             app.waitFor("the results") { app.photos().isNotEmpty() }
             app.awaitStill("atlas-feature-grid")

@@ -49,10 +49,10 @@ import nl.atlas.gallery.featuregrid.GridCover
 /**
  * The Search tab: its [controls], the [orderLine] with the scene [panel], and the [photos].
  *
- * On a phone on its side the controls alone are as high as the window, and higher with large text. There they
- * scroll away with the photos, and while photos are selected, or marked for "Not right?", only the bar with
- * that count stays ([SearchFold]). SELECT-2 (#1187): the photo under the finger that starts a selection does
- * not move; the controls go once the finger is up.
+ * On a phone on its side the controls alone are as high as the window, and so they are upright with the largest
+ * text ([searchControlsFold]). There they scroll away with the photos, and while photos are selected, or marked
+ * for "Not right?", only the bar with that count stays ([SearchFold]). SELECT-2 (#1187): the photo under the
+ * finger that starts a selection does not move; the controls go once the finger is up.
  */
 @Composable
 internal fun SearchTabLayout(
@@ -73,7 +73,7 @@ internal fun SearchTabLayout(
 ) {
     val selecting = selection.selecting
     KeyboardLeavesForSelection(selecting)
-    if (!atlasShortWindow(LocalConfiguration.current.screenHeightDp)) {
+    if (!LocalConfiguration.current.let { searchControlsFold(it.screenHeightDp, it.fontScale) }) {
         // SELECT-2 (#1187): the query stays readable, and at rest, while selecting.
         Column(Modifier.restsWhileSelecting(selecting)) { controls() }
         if (photoCount != null) {
@@ -154,6 +154,13 @@ internal fun SearchTabLayout(
         }
     }
 }
+
+/**
+ * The controls are mostly text, so what counts is how much text the window holds: 780 dp with 200% text is as
+ * short as a phone on its side. Fixed there, they left the photos no height at all.
+ */
+internal fun searchControlsFold(screenHeightDp: Int, fontScale: Float): Boolean =
+    atlasShortWindow((screenHeightDp / fontScale.coerceAtLeast(1f)).toInt())
 
 /**
  * How far the controls of the Search tab are scrolled away in a short window. It is kept with the search
