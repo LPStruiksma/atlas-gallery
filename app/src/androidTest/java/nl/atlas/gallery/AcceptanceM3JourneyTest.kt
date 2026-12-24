@@ -249,7 +249,8 @@ class AcceptanceM3JourneyTest : AcceptanceJourney(traces = true) {
     /** The photo without the details that may open with it. */
     private fun photoAlone() {
         compose.awaitScreenStill("the photo")
-        if (compose.exists(details)) compose.tap(hasTestTag(JourneyTags.SHEET_HANDLE)) { !compose.exists(details) }
+        // Not tap(): with animations off the sheet is gone in the frame the finger lifts.
+        if (compose.exists(details)) compose.showViewerFullScreen()
         compose.awaitScreenStill("the photo alone")
     }
 
