@@ -78,6 +78,8 @@ interface CollectionsEnvironment {
     fun currentView(): MediaByteView
     /** Bounded sample read; null when unreadable now (reason logged by the implementation). */
     fun fingerprint(record: MediaRecord, view: MediaByteView, checkActive: () -> Unit): MediaFingerprint?
+    /** The same sample for a photo no catalogue record describes yet; null when unreadable (reason logged). */
+    fun fingerprint(uri: String, view: MediaByteView): MediaFingerprint?
     /** Background byte reads are allowed: app in the foreground, or charging. */
     fun mayReadInBackground(): Boolean
     fun elapsedMillis(): Long
@@ -90,10 +92,14 @@ interface CollectionsEnvironment {
  * - On each published catalogue: resolve every reference off the main
  *   thread, store what was proven, publish an immutable snapshot tied to that
  *   catalogue. A newer catalogue cancels the work for an older one.
+ * - A reference with a stored fingerprint whose local binding no longer matches
+ *   exactly has its bytes checked before anything is published. A mismatch
+ *   turns the reference into a choice, never a silent keep. An unchanged row
+ *   is not read again.
+ * - A photo that is newly added without other lasting proof is sampled as part
+ *   of the add, while the person has just pointed at it (see [sampleWhenAdded]).
  * - Afterwards, in small batches: take the bounded fingerprint of references
- *   that have none, and check once the bytes of references that were accepted
- *   only by folder, name and signature after a provider change. A mismatch
- *   turns the reference into a choice, never a silent keep.
+ *   that have none, or one from before the media-location permission changed.
  * No whole-library hashing: only album members are ever read.
  */
 class CollectionsRuntime(
@@ -103,7 +109,7 @@ class CollectionsRuntime(
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val batchSize: Int = FINGERPRINT_BATCH,
     private val pauseMillis: Long = FINGERPRINT_PAUSE_MS
-) {
+) : OwnPhotoWrites {
     private val _snapshot = MutableStateFlow<CollectionsSnapshot?>(null)
     val snapshot: StateFlow<CollectionsSnapshot?> = _snapshot.asStateFlow()
 
@@ -116,6 +122,8 @@ class CollectionsRuntime(
     @Volatile private var background: Job? = null
     @Volatile private var following: Job? = null
     @Volatile private var closed = false
+    /** Bound photos without a camera date the running [edit] may still sample; used under [refreshing]. */
+    private var weakSamplesLeft = 0
     /** One refresh at a time: a resolution from an older catalogue is never applied after a newer one. */
     private val refreshing = Mutex()
 
@@ -138,7 +146,6 @@ class CollectionsRuntime(
         val context = coroutineContext
         val started = environment.elapsedMillis()
         val stored = ledger.refs()
-        val checked = stored.indices.filterTo(HashSet()) { stored[it].isSetAsideAsReplaced }
         val view = environment.currentView()
         val resolutions = MediaRefResolver.resolve(
             refs = stored.map { it.ref },
@@ -148,36 +155,37 @@ class CollectionsRuntime(
                 if (wanted != view) null else environment.fingerprint(record, wanted) { context.ensureActive() }
             },
             checkActive = { context.ensureActive() },
-            byteChecked = checked
+            currentView = view,
+            lastLive = stored.mapNotNullTo(HashSet()) { s -> s.ref.uid.takeIf { s.wasLive } }
         )
         context.ensureActive()
         ledger.applyResolutions(stored, resolutions)
         val byRef = HashMap<Long, MediaRefResolution>(stored.size * 2)
-        val rowChecks = ArrayList<Long>()
+        var replaced = 0
         for (index in stored.indices) {
             val resolution = resolutions[index]
             byRef[stored[index].id] = resolution
-            val acceptedWithoutBytes = resolution.evidence == MediaRefEvidence.ROW_CONFIRMED ||
-                resolution.evidence == MediaRefEvidence.PATH_AND_SIGNATURE
-            if (acceptedWithoutBytes && stored[index].ref.fingerprint != null && index !in checked)
-                rowChecks.add(stored[index].id)
+            if (resolution.reason == MediaRefReason.REPLACED_AT_PATH && !stored[index].isSetAsideAsReplaced) replaced++
         }
         val resolveMillis = environment.elapsedMillis() - started
         diagnostics = diagnostics.copy(resolves = diagnostics.resolves + 1,
+            replacedFound = diagnostics.replacedFound + replaced,
             lastResolveMillis = resolveMillis, lastCatalogueSize = catalogue.records.size)
         publish(ledger, catalogue, byRef, resolveMillis)
-        background = scope.launch(dispatcher) { backgroundPass(ledger, catalogue, rowChecks, byRef) }
+        background = scope.launch(dispatcher) { backgroundPass(ledger, catalogue, byRef) }
     }
 
     /**
      * ORG-2 (#1568): one album change. Opens the ledger (creating it on the
      * first album), runs [change], then republishes against the latest
      * catalogue so every screen sees the change. Writes rows only: no file is
-     * read, copied, moved or deleted. Null when the runtime is closed.
+     * copied, moved or deleted, and only newly added photos that need it are
+     * read ([sampleWhenAdded]). Null when the runtime is closed.
      */
     suspend fun <T> edit(change: (CollectionLedger) -> T): T? = withContext(dispatcher) {
         refreshing.withLock {
             val ledger = ledgerForWrite() ?: return@withLock null
+            weakSamplesLeft = batchSize
             val result = change(ledger)
             latest?.let { refreshLocked(it) }
             result
@@ -193,16 +201,72 @@ class CollectionsRuntime(
         refreshing.withLock { ledgerOrNull()?.let(change) }
     }
 
+    /**
+     * Stores what the editor will write, before it writes, next to the old
+     * proof. A crash or a failed write leaves both, and the bytes decide.
+     */
+    override fun beforeWrite(volumeName: String, mediaId: Long, uri: String, current: ByteArray, next: ByteArray) {
+        val ledger = ledgerOrNull() ?: return
+        if (ledger.refsAt(volumeName, mediaId).isEmpty()) return
+        val original = MediaFingerprinter.of(current, MediaByteView.ORIGINAL)
+        val view = environment.currentView()
+        val readable = if (view == MediaByteView.ORIGINAL) original else environment.fingerprint(uri, view)
+        ledger.expectOwnWrite(volumeName, mediaId, listOfNotNull(readable, original),
+            MediaFingerprinter.of(next, MediaByteView.ORIGINAL) ?: return)
+    }
+
+    /**
+     * Later checks read in this process's view, which can blank location tags,
+     * so the stored bytes are sampled again in that view. An album that was
+     * refreshed while the write ran is resolved once more.
+     */
+    override fun afterWrite(volumeName: String, mediaId: Long, uri: String, written: ByteArray) {
+        val ledger = ledgerOrNull() ?: return
+        val view = environment.currentView()
+        val original = MediaFingerprinter.of(written, MediaByteView.ORIGINAL) ?: return
+        if (ledger.refsAt(volumeName, mediaId).none { it.ref.ownWrite != null }) return
+        if (view != MediaByteView.ORIGINAL)
+            environment.fingerprint(uri, view)?.let { ledger.replaceOwnWrite(volumeName, mediaId, original, it) }
+        scope.launch(dispatcher) {
+            refreshing.withLock {
+                val open = ledgerOrNull()?.refsAt(volumeName, mediaId).orEmpty()
+                if (open.any { it.ref.ownWrite != null && it.state != MediaRefState.LIVE }) latest?.let { refreshLocked(it) }
+            }
+        }
+    }
+
+    /**
+     * Without a row binding (Android 10 has no row generation) the bytes are the
+     * only proof of a photo without a camera date, and the first resolve comes
+     * before any background pass: such a photo is always sampled. With a binding,
+     * a photo without a camera date would be lost to a heart or rename made
+     * before its background sample, so the first [batchSize] of an edit are
+     * sampled too; the rest wait for the background.
+     */
+    private fun sampleWhenAdded(record: MediaRecord): MediaFingerprint? {
+        if (LocalRowBinding.of(record)?.provesRow == true) {
+            if (MediaSignature.of(record).isDiscriminating || weakSamplesLeft <= 0) return null
+            weakSamplesLeft--
+        }
+        val taken = environment.fingerprint(record, environment.currentView()) {}
+        if (taken == null) countFailure()
+        else diagnostics = diagnostics.copy(fingerprintsTaken = diagnostics.fingerprintsTaken + 1)
+        return taken
+    }
+
+    private fun openLedger(): CollectionLedger =
+        environment.openLedger().also { it.sampleNewRef = ::sampleWhenAdded; ledger = it }
+
     private fun ledgerForWrite(): CollectionLedger? = synchronized(lock) {
         if (closed) return null
-        ledger ?: environment.openLedger().also { ledger = it }
+        ledger ?: openLedger()
     }
 
     private suspend fun Job.cancelAndJoinQuietly() { cancel(); join() }
 
     private fun ledgerOrNull(): CollectionLedger? = synchronized(lock) {
         if (closed) return null
-        ledger ?: if (environment.ledgerExists()) environment.openLedger().also { ledger = it } else null
+        ledger ?: if (environment.ledgerExists()) openLedger() else null
     }
 
     /**
@@ -253,39 +317,22 @@ class CollectionsRuntime(
     }
 
     /**
-     * Byte checks, then missing fingerprints, a small batch at a time. Stops
+     * Takes missing fingerprints, and new ones for samples from the other byte
+     * view (the media-location permission changed), a small batch at a time. Stops
      * when reads are not allowed (background on battery) or a newer catalogue
      * arrives; the next publication starts it again.
      */
     internal suspend fun backgroundPass(
         ledger: CollectionLedger,
         catalogue: CollectionsCatalogue,
-        rowChecks: List<Long>,
         byRef: Map<Long, MediaRefResolution>
     ) {
         val context = coroutineContext
         val view = environment.currentView()
-        var replaced = 0
-        for ((position, refId) in rowChecks.withIndex()) {
-            if (position % batchSize == 0 && position > 0) pause()
-            if (!stillCurrent(catalogue)) return
-            context.ensureActive()
-            val stored = ledger.ref(refId) ?: continue
-            val fingerprint = stored.ref.fingerprint ?: continue
-            if (fingerprint.view != view) continue
-            val record = byRef[refId]?.record ?: continue
-            val now = environment.fingerprint(record, view) { context.ensureActive() }
-            if (now == null) { countFailure(); continue }
-            if (fingerprint.sameContentAs(now) == false && ledger.markReplaced(refId)) replaced++
-        }
-        if (replaced > 0) {
-            diagnostics = diagnostics.copy(replacedFound = diagnostics.replacedFound + replaced)
-            publish(ledger, catalogue, byRef, diagnostics.lastResolveMillis ?: 0L)
-        }
         val tried = HashSet<Long>()
         while (true) {
             if (!stillCurrent(catalogue)) return
-            val batch = ledger.refsWithoutFingerprint(batchSize + tried.size)
+            val batch = ledger.refsToSample(view, batchSize + tried.size)
                 .filter { it.id !in tried }.take(batchSize)
             if (batch.isEmpty()) break
             for (stored in batch) {

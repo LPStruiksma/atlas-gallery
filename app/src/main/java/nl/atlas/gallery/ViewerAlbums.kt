@@ -2,6 +2,7 @@ package nl.atlas.gallery
 
 import nl.atlas.gallery.featurecollections.AlbumEntry
 import nl.atlas.gallery.featurecollections.MediaKey
+import nl.atlas.gallery.featurecollections.OwnPhotoWrites
 
 /**
  * ORG-2 (#1568): the viewer's album hooks. Albums are lists of references,
@@ -15,7 +16,9 @@ internal class ViewerAlbums(
     /** The albums [MediaRecord] is in, most recently used first; empty hides the row. */
     val inAlbums: (MediaRecord) -> List<ViewerAlbumLink>,
     val onAddToAlbum: (MediaRecord) -> Unit,
-    val onOpenAlbum: (ViewerAlbumLink) -> Unit
+    val onOpenAlbum: (ViewerAlbumLink) -> Unit,
+    /** Told when the editor replaces a photo's bytes, so the photo stays in its albums (#1584). */
+    val ownWrites: OwnPhotoWrites? = null
 )
 
 /** One album name in Details. [uid] is the stable album id, never a row id. */

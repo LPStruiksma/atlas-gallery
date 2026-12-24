@@ -53,6 +53,10 @@ Android has no HEIF encoder in `Bitmap.compress`, and a new Gradle dependency is
 - **Ultra HDR:** the gainmap is re-encoded with the base (`Bitmap.compress` on Android 14+). Colour steps change the SDR base only, so the HDR boost per pixel stays as captured. PNG/WebP cannot hold a gainmap: `HdrOutcome.DROPPED_FORMAT`.
 - **Motion photos** (Google Motion Photo format and legacy MicroVideo): geometry-only recipes (rotate, flip, straighten, perspective, crop) keep the embedded clip, re-attached unchanged with a fresh descriptor (`ClipOutcome.KEPT`); the clip itself is not cropped. Any colour, filter, overlay or patch step drops it (`DROPPED_EDITED`), because the still would no longer match the clip. A Samsung-only trailer or a clip this code cannot place safely is dropped (`DROPPED_UNSUPPORTED`). EDIT-4 must tell the user before a Save drops a clip (`PARITY.md` state matrix: motion-clip warning).
 
+## Albums
+
+Albums recognise a photo by its bytes, so a write over an existing photo is announced to them (`OwnPhotoWrites`, [ORG-FIX-a #1584](https://github.com/LPStruiksma/atlas-gallery/issues/1584)): once before the write with the old and new bytes, once after the read-back. Save, Revert, an explicit resolve and recovery of an interrupted write all do this. Save as copy makes a new item and announces nothing. A failure there is logged and never fails the Save.
+
 ## Cache refresh
 
 `save`/`revert` clear the viewer metadata cache and call `onRefresh` and `onSaved`/`onReverted` on the main thread. The viewer passes the URI to `EditorReturnState.savedInPlace(uri)`, which gives only that photo a new `editedPhotoMemoryKey` revision, exactly like a return from the system editor. A copy is a new item: the gallery refresh shows it.
