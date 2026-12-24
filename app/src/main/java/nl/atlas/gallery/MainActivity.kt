@@ -8341,6 +8341,17 @@ fun MediaPreview(
     val cacheKeyPrefix = remember(media, resolvedUri, publicationEpoch, imageRevision) {
         media.presentationCacheKeyPrefixOrNull(publicationEpoch, imageRevision, resolvedUri)
     }
+    if (gridTile && !observeLoaded && !forceFresh && !nl.atlas.gallery.featuremedia.FlingAb.has(2)) {
+        val oldRequest = remember(media, resolvedUri, pixels, publicationEpoch, forceFresh, imageRevision) {
+            mediaPreviewRequest(
+                context, media, pixels, publicationEpoch, forceFresh, imageRevision,
+                mediaUri = resolvedUri, cacheKeyPrefix = cacheKeyPrefix
+            )
+        }
+        GridTilePreviewOld(media, resolvedUri, cacheKeyPrefix, oldRequest, modifier, scale, pixels,
+            publicationEpoch, onImageSize, sharp)
+        return
+    }
     if (gridTile && !observeLoaded && !forceFresh) {
         GridTilePreview(
             media, resolvedUri, cacheKeyPrefix, modifier, scale, pixels,
@@ -8520,6 +8531,109 @@ private fun GridTilePreview(
                 mediaPreviewRequest(context, media, pixels, publicationEpoch,
                     mediaUri = mediaUri, cacheKeyPrefix = cacheKeyPrefix)
             }
+            AsyncImage(model = request, contentDescription = media.name,
+                contentScale = scale, modifier = Modifier.matchParentSize(),
+                onState = { state ->
+                    probe?.record(mediaUri, isMicroLayer = false, hasImage = state.painter != null)
+                    if (state is AsyncImagePainter.State.Success) {
+                        drawSignal?.drawn()
+                        val image = state.result.image
+                        if (image.width > 0 && image.height > 0) currentOnImageSize?.invoke(image.width, image.height)
+                    }
+                })
+        } else if (probe != null) {
+            SideEffect { probe.record(mediaUri, isMicroLayer = false, hasImage = false) }
+        }
+    }
+}
+
+@Composable
+private fun FastScrollSharpWaiterOld(onFastScrollEnded: () -> Unit) {
+    if (!ThumbnailPipeline.fastScroll.value) {
+        SideEffect { onFastScrollEnded() }
+    }
+}
+
+@Composable
+private fun GridTilePreviewOld(
+    media: MediaRecord, mediaUri: String, cacheKeyPrefix: String?, request: ImageRequest, modifier: Modifier, scale: ContentScale,
+    pixels: Int, publicationEpoch: Long,
+    onImageSize: ((width: Int, height: Int) -> Unit)?, sharp: Boolean
+) {
+    val recomposeProbe = LocalGridTileRecompositionProbe.current
+    recomposeProbe?.onGridTilePreviewComposed?.invoke(media.id)
+    if (recomposeProbe?.legacyFastScrollRead == true) {
+        // Test-only baseline arm reproducing the pre-#1216 unconditional fastScroll read.
+        ThumbnailPipeline.fastScroll.value
+    }
+    val context = LocalContext.current
+    val probe = ThumbnailPipeline.probe
+    val sharpCached = remember(request) {
+        request.memoryCacheKey?.let { key ->
+            SingletonImageLoader.get(context).memoryCache?.get(MemoryCache.Key(key)) != null
+        } == true
+    }
+    // FLOW-1 (#711): while this level's own size decodes, show a copy the
+    // other pinch level already decoded, so a level change never blinks grey.
+    val fallbackPixels = nl.atlas.gallery.featuregrid.LocalGridTileFallbackPixels.current
+    val fallback = remember(cacheKeyPrefix, pixels, sharpCached, fallbackPixels) {
+        if (sharpCached || fallbackPixels == null) null
+        else nl.atlas.gallery.featuregrid.cachedGridTileBitmap(context, cacheKeyPrefix,
+            fallbackPixels.filter { it != pixels }.toIntArray())
+    }
+    val microKey = remember(request, media, publicationEpoch, sharpCached, fallback) {
+        if (sharpCached || fallback != null || !MicroThumbnails.active) null
+        else gridTileMicroMemoryKey(cacheKeyPrefix)
+    }
+    var micro by remember(microKey) {
+        mutableStateOf(microKey?.let { key ->
+            MicroThumbnails.cached(key).also {
+                (if (it != null) ThumbnailPipeline.stats.tilesReady else ThumbnailPipeline.stats.tilesWaited).incrementAndGet()
+            }
+        })
+    }
+    // Once asked for, a tile keeps its sharp layer: a fling starting again
+    // must never swap a sharp photo back to its micro thumbnail. Reading the
+    // initial fastScroll state outside snapshot observation prevents already-
+    // sharp tiles from recomposing when a fling starts or ends (#1216).
+    var sharpUnlocked by remember(request) { mutableStateOf(false) }
+    val sharpRequested = remember(request) { BooleanArray(1) }
+    if (!sharpRequested[0] && (sharpCached || microKey == null ||
+            (sharp && (sharpUnlocked || !androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+                ThumbnailPipeline.fastScroll.value
+            })))) {
+        sharpRequested[0] = true
+    }
+    val showSharp = sharpRequested[0]
+    if (!showSharp && sharp) {
+        FastScrollSharpWaiterOld {
+            sharpUnlocked = true
+        }
+    }
+    if (microKey != null && micro == null) {
+        // A stored micro copy is a cheap first frame. Making a new one is only
+        // worth it while the sharp tile waits (fast fling, scrub); otherwise
+        // it would decode the photo twice and take CPU from layout work.
+        LaunchedEffect(microKey, showSharp) {
+            micro = runCatching { MicroThumbnails.load(media, publicationEpoch, generate = !showSharp) }
+                .getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it else null }
+        }
+    }
+    val currentOnImageSize by rememberUpdatedState(onImageSize)
+    if (probe != null) {
+        SideEffect { probe.record(mediaUri, isMicroLayer = true, hasImage = micro != null) }
+    }
+    val drawSignal = nl.atlas.gallery.featuregrid.LocalPhotoDrawSignal.current
+    Box(modifier) {
+        val shown = fallback ?: micro
+        if (shown != null) {
+            // Once per tile instance when its picture first exists (not per recomposition).
+            LaunchedEffect(shown) { drawSignal?.drawn() }
+            val image = remember(shown) { shown.asImageBitmap() }
+            Image(image, contentDescription = null, contentScale = scale,
+                modifier = Modifier.matchParentSize())
+        }
+        if (showSharp) {
             AsyncImage(model = request, contentDescription = media.name,
                 contentScale = scale, modifier = Modifier.matchParentSize(),
                 onState = { state ->

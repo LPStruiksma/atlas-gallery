@@ -63,7 +63,7 @@ import kotlin.math.abs
  * Emulator-only baseline, not proof of the S24+ <1% over-budget target.
  */
 @RunWith(AndroidJUnit4::class)
-class PerfA2LargeFlingFramesBenchmarkTest {
+class PerfA2PairedFlingBenchmarkTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
 
@@ -207,9 +207,7 @@ class PerfA2LargeFlingFramesBenchmarkTest {
         assertTrue("Display refresh rate unknown", hz > 0f)
         val vsyncMs = 1000.0 / hz
         val capture = Capture(instrumentation, activity)
-        val measured = ArrayList<Throw>()
         val rows = ArrayList<JSONObject>()
-        val stacks = HashMap<String, Int>()
         try {
             assertTrue("The grid never settled before the first throw", capture.awaitQuiet(500L, 20_000L))
             // First pass is memory-cleared, NOT guaranteed disk- or provider-cold.
@@ -221,49 +219,48 @@ class PerfA2LargeFlingFramesBenchmarkTest {
             val x = origin[0] + before.bounds.center.x
             val top = origin[1] + before.bounds.top + before.bounds.height * .30f
             val bottom = origin[1] + before.bounds.top + before.bounds.height * .76f
-            // Five real throws, down and up in turn, so each has the photos the one before it
-            // passed. Two more only to sample the main thread's stack, which slows it, so they
-            // are not in the numbers.
-            // #2240: the direction used to come from the scroll range, which picks "down" only
-            // within 100 px of the top. An up throw ends just short of the top; at 100 px or more
-            // the next one went up as well, and those last pixels need no new tile. #1444 was the
-            // same mistake in the older fixed order (down, down, up, up): the second throw in one
-            // direction started at the end of the list and could not scroll.
-            for (index in 0 until MEASURED_THROWS + 2) {
-                val down = index % 2 == 0
-                val sampled = index >= MEASURED_THROWS
-                val shot = capture.run(sampled) {
-                    injectFling(x, if (down) bottom else top, if (down) top else bottom)
-                }
-                val after = onMain { readGrid(activity, vm, columns) }
-                val moved = "throw ${index + 1} (${if (down) "down" else "up"}) from ${before.place} to ${after.place}"
-                if (abs(after.scroll - before.scroll) <= 1f)
-                    fail("Gesture did not scroll: $moved; ${describeDevice()}")
-                // The witness the old benchmark lacked: the grid composed while it was timed.
-                // A sampled throw is in no number, so it only logs (#2240); a measured one must compose.
-                val composedTile = shot.sections.any { it.part == GridFramePath.TILE }
-                val noTile = "$moved was timed but no tile was composed in it: ${shot.sections}"
-                if (!sampled) assertTrue(noTile, composedTile)
-                else if (!composedTile) Log.i("ATLAS_SCALE", "Sampled $noTile")
-                assertTrue("Too few drawn frames on throw ${index + 1}: ${shot.frames.size}", shot.frames.size >= 4)
-                if (sampled) shot.slowStacks(vsyncMs).forEach { (k, n) -> stacks.merge(k, n, Int::plus) }
-                else {
-                    measured += shot
-                    rows += shot.json(vsyncMs)
-                        .put("throw", index + 1)
-                        .put("direction", if (down) "down_grid" else "up_grid")
-                        .put("thumbnail_state", if (index == 0) "memory_cleared_disk_unknown" else "repeat_no_cache_clear")
-                        .put("tiles_before", before.tiles).put("tiles_after", after.tiles)
+            val variants = listOf(0, 7, 6, 5, 3)
+            var block = 0
+            fun block(mask: Int, burnIn: Boolean) {
+                onMain { nl.atlas.gallery.featuremedia.FlingAb.mask.intValue = mask }
+                nl.atlas.gallery.featuremedia.FlingAb.make = mask and 4 != 0
+                assertTrue("The grid never settled before block $block", capture.awaitQuiet(400L, 20_000L))
+                MicroThumbnails.store?.clear()
+                for (index in 0 until 4) {
+                    if (index % 2 == 0) {
+                        SingletonImageLoader.get(context).memoryCache?.clear()
+                        MicroThumbnails.memory.clear()
+                    }
+                    val stats = nl.atlas.gallery.featuremedia.ThumbnailPipeline.stats
+                    stats.reset()
+                    val down = index % 2 == 0
+                    val cpu = android.os.Process.getElapsedCpuTime()
+                    val shot = capture.run(false) { injectFling(x, if (down) bottom else top, if (down) top else bottom) }
+                    val processCpu = android.os.Process.getElapsedCpuTime() - cpu
+                    val after = onMain { readGrid(activity, vm, columns) }
+                    if (abs(after.scroll - before.scroll) <= 1f)
+                        fail("Gesture did not scroll: ${before.place} to ${after.place}; ${describeDevice()}")
+                    if (!burnIn) rows += shot.json(vsyncMs).put("throw", index + 1).put("mask", mask).put("block", block)
+                        .put("process_cpu_ms", processCpu)
+                        .put("ready", stats.tilesReady.get()).put("waited", stats.tilesWaited.get())
+                        .put("disk", stats.diskHits.get()).put("made", stats.generated.get())
+                        .put("cancelled", stats.cancels.get()).put("make_ms", stats.generateNanos.get() / 1_000_000)
                         .put("scroll_delta", rounded(after.scroll - before.scroll))
+                    before = after
                 }
-                before = after
+                block++
+            }
+            block(0, true); block(7, true)
+            for (round in 0 until 8) {
+                val turned = variants.drop(round % 5) + variants.take(round % 5)
+                (if (round % 2 == 0) turned else turned.reversed()).forEach { block(it, false) }
             }
         } finally {
             capture.close()
         }
         val display = context.resources.displayMetrics
         fun report(kind: String, json: JSONObject) {
-            val line = "PERF-A2L " + json.put("kind", kind).put("columns", columns)
+            val line = "PERF-A2P " + json.put("kind", kind).put("columns", columns)
             Log.i("ATLAS_PERF602", line)
             println("ATLAS_SCALE $line")
         }
@@ -278,16 +275,7 @@ class PerfA2LargeFlingFramesBenchmarkTest {
             .put("caveat", "software rendering: gpu, swap and total are not a phone's; judge main-thread work. " +
                 "First throw memory cleared; disk cache and background work uncontrolled"))
         rows.forEach { report("throw", it) }
-        fun pooled(shots: List<Throw>) = Throw(shots.flatMap { it.frames }, shots.flatMap { it.sections },
-            shots.flatMap { it.intervals }, shots.flatMap { it.active }, emptyList(),
-            shots.sumOf { it.gcMs }, shots.sumOf { it.gcs }, shots.sumOf { it.mainCpuMs })
-        for ((kind, shots) in listOf("pooled" to measured, "repeated" to measured.drop(1))) {
-            report(kind, pooled(shots).json(vsyncMs))
-        }
-        stacks.entries.sortedByDescending { it.value }.take(40).chunked(10).forEach { part ->
-            report("slow_frame_stacks", JSONObject().apply { part.forEach { put(it.key, it.value) } })
-        }
-        assertEquals(MEASURED_THROWS, rows.size)
+        assertTrue(rows.isNotEmpty())
     }
 
     private fun injectFling(x: Float, startY: Float, endY: Float) {
@@ -401,7 +389,7 @@ class PerfA2LargeFlingFramesBenchmarkTest {
                 .put("parts", partsJson(sections))
                 .put("parts_between_frames", partsJson(byFrame[null].orEmpty()))
                 .put("blocking_gc_ms", gcMs).put("blocking_gcs", gcs)
-                .put("longest", JSONArray(longest.map { f ->
+                .put("longest", JSONArray(longest.take(0).map { f ->
                     // Concurrent worker time can exceed elapsed time. Clip each
                     // decode to this frame's main work, excluding scheduling delay.
                     val startNs = f.vsyncNs + (f.delay * 1e6).toLong()

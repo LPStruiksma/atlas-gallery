@@ -1270,7 +1270,7 @@ fun AtlasTimelineGallery(
                                         gridTile = true, sharp = !scrubbing, mediaUri = mediaUri)
                                     if (media.isVideo) VideoTileMark(Modifier.align(Alignment.BottomEnd))
                                     // The name says most photos cannot move: no state and no coroutine for those (#2323).
-                                    if (mayBeAnimated(media)) {
+                                    if (!nl.atlas.gallery.featuremedia.FlingAb.has(2) || mayBeAnimated(media)) {
                                         val animated by androidx.compose.runtime.produceState(false, mediaUri) {
                                             value = isAnimatedMedia(warmContext, media)
                                         }

@@ -153,6 +153,31 @@ internal object MicroThumbnails {
             }
             if (!generate) return null
             val currentResolver = resolver ?: return null
+            if (!FlingAb.make) {
+            val generatedAt = System.nanoTime()
+            val made = withContext(generateDispatcher) {
+                coroutineContext.ensureActive()
+                // Coroutine cancel (tile scrolled away) → CancellationSignal
+                // for the provider's video thumbnail call (Samsung T7).
+                val signal = CancellationSignal()
+                val handle = coroutineContext[kotlinx.coroutines.Job]?.invokeOnCompletion { if (it != null) signal.cancel() }
+                try {
+                    GridFramePath.measure(GridFramePath.MICRO_MAKE) {
+                        makeAndStoreOld(currentResolver, currentStore, MicroThumbnailData(media, diskKey), signal)
+                    }
+                } finally {
+                    handle?.dispose()
+                }
+            }
+            if (made == null) {
+                stats.failures.incrementAndGet()
+                return null
+            }
+            stats.generated.incrementAndGet()
+            stats.generateNanos.addAndGet(System.nanoTime() - generatedAt)
+            memory.put(memoryKey, made)
+            return made
+            }
             return withContext(generateDispatcher) {
                 makers.run(memoryKey) {
                     // The tile and the prefetcher often want the same photo at once (#2323).
@@ -410,4 +435,44 @@ private fun applyExifOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
     val out = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
     if (out !== bitmap) bitmap.recycle()
     return out
+}
+
+internal fun makeAndStoreOld(
+    resolver: ContentResolver, store: MicroThumbnailStore, data: MicroThumbnailData,
+    signal: CancellationSignal? = null
+): Bitmap? {
+    val bitmap = try {
+        GridFramePath.measure(GridFramePath.DECODE) { makeMicroThumbnailOld(resolver, data.media, signal) }
+    } catch (e: OperationCanceledException) {
+        throw CancellationException("micro thumbnail cancelled")
+    } catch (e: Exception) {
+        null
+    } ?: return null
+    if (store.budgetReady && !store.full()) {
+        val bytes = ByteArrayOutputStream(4096).use { out ->
+            if (bitmap.compress(Bitmap.CompressFormat.JPEG, MICRO_JPEG_QUALITY, out)) out.toByteArray() else null
+        }
+        if (bytes != null) store.write(data.diskKey, bytes)
+    }
+    return bitmap
+}
+
+private fun makeMicroThumbnailOld(resolver: ContentResolver, media: MediaRecord, signal: CancellationSignal?): Bitmap? {
+    val uri = android.net.Uri.parse(media.uri)
+    val micro = ThumbnailPipeline.MICRO_PIXELS
+    val raw = if (media.isVideo) {
+        resolver.loadThumbnail(uri, AndroidSize(micro * 2, micro * 2), signal)
+    } else {
+        exifPreviewOrNull(resolver, uri, media) ?: run {
+            signal?.throwIfCanceled()
+            val source = ImageDecoder.createSource(resolver, uri)
+            ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.memorySizePolicy = ImageDecoder.MEMORY_POLICY_LOW_RAM
+                decoder.setTargetSampleSize(microSampleSize(info.size.width, info.size.height, micro))
+            }
+        }
+    }
+    signal?.throwIfCanceled()
+    return scaleToMicro(raw, micro)
 }

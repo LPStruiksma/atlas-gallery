@@ -55,6 +55,10 @@ internal fun GridThumbnailPrefetch(
     scrubbing: Boolean = false,
     mediaAtSlot: (Int) -> MediaRecord?
 ) {
+    if (!FlingAb.has(1)) {
+        GridThumbnailPrefetchOld(gridState, columns, pixels, layoutKey, scrubbing, mediaAtSlot)
+        return
+    }
     DisposableEffect(gridState) {
         onDispose {
             ThumbnailPipeline.gridScrolling = false
