@@ -366,6 +366,24 @@ class PeopleChangedRowsTest {
             delta, "newer", { live }, { granted }))
     }
 
+    @Test fun accessLostBeforeOrDuringTheWriteLeavesNothingReadable() {
+        val context = RuntimeEnvironment.getApplication()
+        val before = view(photo(1), photo(2))
+        val delta = requireNotNull(FaceInventoryDelta.between(before, view(photo(2), photo(3))))
+        FaceIndexStore(context).use { faces ->
+            for (lostAt in 1..2) {
+                publisher(faces).publish("one-$lostAt", detector, before.asSequence())
+                var asked = 0
+                val losing = FaceCatalogPublisher(faces, { ++asked < lostAt }, { true }, keepActiveReadable = true)
+                org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+                    losing.publishChanges("one-$lostAt", "two-$lostAt", detector, delta, 2)
+                }
+                assertEquals(lostAt, asked)
+                assertNull("lost at check $lostAt", faces.activeEpoch())
+            }
+        }
+    }
+
     @Test fun aStoreThatHoldsAnotherCatalogueRefusesAndKeepsEverything() {
         val context = RuntimeEnvironment.getApplication()
         val before = view(photo(1), photo(2), photo(3))
