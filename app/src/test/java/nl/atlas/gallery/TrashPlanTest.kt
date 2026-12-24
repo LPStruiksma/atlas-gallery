@@ -68,6 +68,11 @@ class TrashPlanTest {
             TrashPlan.outcome(TrashOp.DELETE_FOREVER, cancelled = true, done = 0, remaining = 5, skipped = 0))
         assertEquals("2 restored. Cancelled. 3 items still in Trash.",
             TrashPlan.outcome(TrashOp.RESTORE, cancelled = true, done = 2, remaining = 3, skipped = 0))
+        // #1648: Android said no without asking anybody.
+        assertEquals("Everything is still in Trash: Android returned result code 0.", TrashPlan.outcome(
+            TrashOp.DELETE_FOREVER, cancelled = true, done = 0, remaining = 5, skipped = 0, "Android returned result code 0"))
+        assertEquals("2 restored. 3 items still in Trash: Android returned result code 0.", TrashPlan.outcome(
+            TrashOp.RESTORE, cancelled = true, done = 2, remaining = 3, skipped = 0, "Android returned result code 0"))
         assertEquals("1 deleted forever. 1 item changed outside Atlas and was left alone.",
             TrashPlan.outcome(TrashOp.DELETE_FOREVER, false, done = 1, remaining = 0, skipped = 1))
         assertEquals("2000 restored. 500 items still in Trash.",

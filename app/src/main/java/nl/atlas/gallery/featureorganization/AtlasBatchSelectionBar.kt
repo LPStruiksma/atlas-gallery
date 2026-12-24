@@ -22,6 +22,8 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import nl.atlas.gallery.MediaManagementState
+import nl.atlas.gallery.currentMediaManagement
 import nl.atlas.gallery.featuredesign.AtlasHeldSphere
 import nl.atlas.gallery.featuredesign.AtlasLoadingArc
 import nl.atlas.gallery.featuredesign.AtlasTokens
@@ -152,9 +154,13 @@ fun AtlasBatchSelectionBar(
 fun BatchOperationPanelHost(operations: BatchOperations, modifier: Modifier = Modifier) {
     if (!operations.panelShown) return
     val progress by operations.progress.collectAsState()
-    BatchOperationPanel(progress ?: return, operations.unchecked,
+    val now = progress ?: return
+    BatchOperationPanel(now, operations.unchecked,
         onCancel = operations::cancelRemaining, onCheck = operations::checkResults,
-        onClose = operations::closeUnchecked, modifier = modifier)
+        onClose = operations::closeUnchecked, modifier = modifier,
+        // The permission says nothing about hearts.
+        silent = now.action != BatchRoundAction.FAVOURITE &&
+            currentMediaManagement().state == MediaManagementState.ON)
 }
 
 /**
@@ -171,7 +177,8 @@ fun BatchOperationPanel(
     onCancel: () -> Unit,
     onCheck: () -> Unit,
     onClose: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    silent: Boolean = false
 ) {
     Box(modifier.fillMaxWidth().padding(start = AtlasTokens.Spacing.Gutter,
         end = AtlasTokens.Spacing.Gutter, bottom = SelectionResultBarClearance),
@@ -185,13 +192,13 @@ fun BatchOperationPanel(
             shadowElevation = 3.dp
         ) {
             if (unchecked != null) UncheckedBatch(unchecked, onCheck, onClose)
-            else RunningBatch(progress, onCancel)
+            else RunningBatch(progress, silent, onCancel)
         }
     }
 }
 
 @Composable
-private fun RunningBatch(progress: BatchProgress, onCancel: () -> Unit) {
+private fun RunningBatch(progress: BatchProgress, silent: Boolean, onCancel: () -> Unit) {
     val fraction = batchProgressFraction(progress)
     // The panel has the colour of the usual track, so its own is the hairline one.
     val track = MaterialTheme.colorScheme.outlineVariant
@@ -203,7 +210,7 @@ private fun RunningBatch(progress: BatchProgress, onCancel: () -> Unit) {
                 Text(batchProgressTitle(progress), Modifier.testTag("atlas-batch-count"),
                     style = MaterialTheme.typography.bodyLarge)
                 // TalkBack hears each step, not every single item.
-                Text(batchProgressDetail(progress), Modifier.testTag("atlas-batch-detail")
+                Text(batchProgressDetail(progress, silent), Modifier.testTag("atlas-batch-detail")
                     .semantics { liveRegion = LiveRegionMode.Polite },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)

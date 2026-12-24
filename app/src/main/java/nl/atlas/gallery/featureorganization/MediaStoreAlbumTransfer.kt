@@ -21,7 +21,7 @@ import kotlinx.coroutines.withContext
  * bytes into it, checks the byte count, then publishes it; the original is
  * never opened for writing. A failed or cancelled copy deletes its own
  * half-written row. Move only changes RELATIVE_PATH (and DISPLAY_NAME on a
- * name clash) after Android's own write-consent dialog, so bytes never move
+ * name clash) after Android's own write consent, so bytes never move
  * through ATLAS. Call everything off the main thread.
  */
 object MediaStoreAlbumTransfer {
