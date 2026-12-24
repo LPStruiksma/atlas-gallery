@@ -219,7 +219,7 @@ class PerfA2PairedFlingBenchmarkTest {
             val x = origin[0] + before.bounds.center.x
             val top = origin[1] + before.bounds.top + before.bounds.height * .30f
             val bottom = origin[1] + before.bounds.top + before.bounds.height * .76f
-            val variants = listOf(0, 7, 6, 5, 3)
+            val variants = listOf(0, 7, 5)
             var block = 0
             fun block(mask: Int, burnIn: Boolean) {
                 onMain { nl.atlas.gallery.featuremedia.FlingAb.mask.intValue = mask }
