@@ -2,9 +2,11 @@ package nl.atlas.gallery.testkit
 
 import android.Manifest
 import android.app.Application
+import android.app.PendingIntent
 import android.content.ContentProvider
 import android.content.ContentUris
 import android.content.ContentValues
+import android.content.Intent
 import android.content.pm.ProviderInfo
 import android.database.Cursor
 import android.database.MatrixCursor
@@ -30,28 +32,45 @@ import org.robolectric.android.controller.ContentProviderController
 import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.shadows.StorageVolumeBuilder
 
-/** One synthetic picture of a [FakeMediaLibrary]. */
+/** One synthetic picture of a [FakeMediaLibrary], or with [isVideo] a video that nothing can play. */
 data class FakePicture(val name: String, val folder: String, val takenAtMillis: Long, val color: Int = 0xFF2F7F86.toInt(),
     /** Has Android's own heart. */
-    val favourite: Boolean = false)
+    val favourite: Boolean = false,
+    val isVideo: Boolean = false)
 
 /**
  * The real MainActivity in a JVM test: a MediaStore with synthetic pictures and full photo
  * access, so a journey that otherwise needs the emulator (an hour in CI) can be repeated in
  * seconds. Use it as the outer rule around `createAndroidComposeRule<MainActivity>()`.
  *
- * It answers only the calls the app makes for its catalogue and thumbnails; Robolectric draws no
- * system windows, so keyboard, bars and pixels still belong to the emulator journeys.
+ * It answers only the calls the app makes for its catalogue and thumbnails, and for a copy or move
+ * (#1966); Robolectric draws no system windows, so keyboard, bars, Android's own questions and
+ * pixels still belong to the emulator journeys.
  */
 class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
     private val library = Library(pictures)
     private var clock: Thread? = null
 
     /** A photo taken while the app is open: MediaStore has one more row and says so. */
-    fun add(picture: FakePicture) {
-        library.add(picture)
-        RuntimeEnvironment.getApplication().contentResolver.notifyChange(
-            ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, library.rows.size.toLong()), null)
+    fun add(picture: FakePicture) = changed(library.add(picture))
+
+    /** Another app moved the item with this [id], renamed it or, with null, deleted it; the app hears of it with [notify]. */
+    fun change(id: Long, notify: Boolean = true, to: (FakePicture) -> FakePicture?) {
+        val row = library.change(id, to)
+        if (notify) changed(row)
+    }
+
+    /** Every file MediaStore has now, by id. */
+    val files: Map<Long, FakePicture> get() = library.rows.filter { !it.pending }.associate { it.id to it.picture }
+
+    /** The items of each change Android was asked to allow, as ids, oldest first. */
+    val asked: List<List<Long>> get() = library.asked
+
+    private fun changed(row: Row) = RuntimeEnvironment.getApplication().contentResolver.notifyChange(row.uri, null)
+
+    private data class Row(val id: Long, val picture: FakePicture, val generation: Long, val pending: Boolean = false) {
+        val uri: Uri get() = ContentUris.withAppendedId(if (picture.isVideo) MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            else MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
     }
 
     /** Android's own hearts on the pictures with these [ids] go on or off, as after its question or by another app. */
@@ -67,17 +86,29 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
         val version = "atlas-test:${libraries.incrementAndGet()}"
         @Volatile var generation = 1L
             private set
-        @Volatile var rows: List<Pair<FakePicture, Long>> = pictures.map { it to 1L }
+        @Volatile var rows: List<Row> = pictures.mapIndexed { index, picture -> Row(index + 1L, picture, 1L) }
             private set
+        @Volatile var asked: List<List<Long>> = emptyList()
+        private var lastId = pictures.size.toLong()
 
-        fun add(picture: FakePicture) {
-            rows = rows + (picture to generation + 1)
+        @Synchronized fun add(picture: FakePicture, pending: Boolean = false): Row =
+            Row(++lastId, picture, generation + 1, pending).also {
+                rows = rows + it
+                generation++
+            }
+
+        @Synchronized fun change(id: Long, to: (FakePicture) -> FakePicture?): Row {
+            val row = rows.single { it.id == id }
+            val now = to(row.picture)
+            rows = if (now == null) rows - row
+                else rows.map { if (it === row) Row(id, now, generation + 1) else it }
             generation++
+            return row
         }
 
-        fun setFavourite(ids: Set<Long>, on: Boolean) {
-            rows = rows.mapIndexed { index, row ->
-                if (index + 1L in ids) row.first.copy(favourite = on) to generation + 1 else row
+        @Synchronized fun setFavourite(ids: Set<Long>, on: Boolean) {
+            rows = rows.map { row ->
+                if (row.id in ids) row.copy(picture = row.picture.copy(favourite = on), generation = generation + 1) else row
             }
             generation++
         }
@@ -136,6 +167,12 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
         override fun call(method: String, arg: String?, extras: Bundle?): Bundle? = when (method) {
             "get_version" -> Bundle().apply { putString(Intent_EXTRA_TEXT, library.version) }
             "get_generation" -> Bundle().apply { putLong(Intent_EXTRA_INDEX, library.generation) }
+            // MediaStore.createWriteRequest: the test itself is Android's question.
+            "create_write_request" -> Bundle().apply {
+                library.asked = library.asked + listOf(checkNotNull(extras?.getParcelable<android.content.ClipData>("clip_data"))
+                    .let { items -> List(items.itemCount) { ContentUris.parseId(items.getItemAt(it).uri) } })
+                putParcelable("result", PendingIntent.getActivity(app, 0, Intent(ASK), PendingIntent.FLAG_IMMUTABLE))
+            }
             else -> null
         }
 
@@ -143,60 +180,97 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
             selectionArgs: Array<String>?, sortOrder: String?): Cursor {
             val columns = projection ?: arrayOf(MediaStore.MediaColumns._ID)
             val cursor = MatrixCursor(columns)
-            if ("images" !in uri.pathSegments && "file" !in uri.pathSegments) return cursor
-            // Changes since a generation: only what was added or changed after it.
+            // Changes since a generation: only what was added or changed after it. Or the files of one folder.
             val since = if (selection.orEmpty().contains(MediaStore.MediaColumns.GENERATION_MODIFIED))
                 selectionArgs.orEmpty().firstOrNull()?.toLongOrNull() ?: 0L else 0L
+            val folder = if (selection == "${MediaStore.MediaColumns.RELATIVE_PATH} = ?") selectionArgs?.single() else null
             val only = uri.lastPathSegment?.toLongOrNull()
-            library.rows.forEachIndexed { index, (picture, generation) ->
-                val id = index + 1L
-                if (only != null && only != id || generation <= since) return@forEachIndexed
-                cursor.addRow(columns.map { column -> value(column, id, picture, generation) })
+            for (row in library.rows) {
+                if (!holds(uri, row) || only != null && only != row.id || row.pending && only == null ||
+                    row.generation <= since || folder != null && folder != row.picture.folder) continue
+                cursor.addRow(columns.map { column -> value(column, row) })
             }
             return cursor
         }
 
-        private fun value(column: String, id: Long, picture: FakePicture, generation: Long): Any? = when (column) {
-            MediaStore.MediaColumns._ID -> id
-            MediaStore.MediaColumns.DISPLAY_NAME -> picture.name
-            MediaStore.MediaColumns.RELATIVE_PATH -> picture.folder
-            MediaStore.MediaColumns.SIZE -> 1_000L + id
-            MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns.DATE_ADDED -> picture.takenAtMillis / 1000L
-            "datetaken" -> picture.takenAtMillis
+        private fun holds(uri: Uri, row: Row) = "file" in uri.pathSegments ||
+            (if (row.picture.isVideo) "video" else "images") in uri.pathSegments
+
+        private fun value(column: String, row: Row): Any? = when (column) {
+            MediaStore.MediaColumns._ID -> row.id
+            MediaStore.MediaColumns.DISPLAY_NAME -> row.picture.name
+            MediaStore.MediaColumns.RELATIVE_PATH -> row.picture.folder
+            MediaStore.MediaColumns.SIZE -> file(row).length()
+            MediaStore.MediaColumns.DATA -> file(row).path
+            MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns.DATE_ADDED -> row.picture.takenAtMillis / 1000L
+            "datetaken" -> row.picture.takenAtMillis
             MediaStore.MediaColumns.VOLUME_NAME -> MediaStore.VOLUME_EXTERNAL_PRIMARY
             MediaStore.MediaColumns.WIDTH -> WIDTH
             MediaStore.MediaColumns.HEIGHT -> HEIGHT
             MediaStore.MediaColumns.ORIENTATION -> 0
-            MediaStore.MediaColumns.GENERATION_MODIFIED, MediaStore.MediaColumns.GENERATION_ADDED -> generation
-            MediaStore.MediaColumns.IS_FAVORITE -> if (picture.favourite) 1 else 0
-            MediaStore.MediaColumns.IS_TRASHED, MediaStore.MediaColumns.IS_PENDING -> 0
-            MediaStore.MediaColumns.MIME_TYPE -> "image/png"
+            MediaStore.MediaColumns.GENERATION_MODIFIED, MediaStore.MediaColumns.GENERATION_ADDED -> row.generation
+            MediaStore.MediaColumns.IS_FAVORITE -> if (row.picture.favourite) 1 else 0
+            MediaStore.MediaColumns.IS_TRASHED -> 0
+            MediaStore.MediaColumns.IS_PENDING -> if (row.pending) 1 else 0
+            MediaStore.MediaColumns.MIME_TYPE -> type(row)
+            MediaStore.Files.FileColumns.MEDIA_TYPE -> if (row.picture.isVideo) MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
+                else MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE
             else -> null
         }
 
-        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
-            val id = ContentUris.parseId(uri)
-            val file = File(app.cacheDir, "fake-media-$id.png")
-            synchronized(this) {
-                if (!file.exists()) Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888).run {
-                    eraseColor(library.rows[(id - 1).toInt()].first.color)
-                    file.outputStream().use { compress(Bitmap.CompressFormat.PNG, 100, it) }
+        private fun row(uri: Uri) = ContentUris.parseId(uri).let { id -> library.rows.firstOrNull { it.id == id } }
+
+        /**
+         * A finished picture's file is made at its first use; a pending one waits for its copied bytes.
+         * Every picture is one byte larger than the one before it, for the pages that sort by size.
+         */
+        private fun file(row: Row): File = synchronized(this) {
+            File(app.cacheDir, "fake-media-${row.id}.png").also { file ->
+                if (!file.exists() && !row.pending) Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888).run {
+                    eraseColor(row.picture.color)
+                    val png = java.io.ByteArrayOutputStream().also { compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+                    file.writeBytes(png.copyOf(maxOf(png.size, 1_000 + row.id.toInt())))
                 }
             }
-            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
         }
 
-        override fun getType(uri: Uri) = "image/png"
-        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
-        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<String>?) = 0
-        override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<String>?) = 0
+        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+            val row = row(uri) ?: throw java.io.FileNotFoundException("no row for $uri")
+            return ParcelFileDescriptor.open(file(row), ParcelFileDescriptor.parseMode(mode))
+        }
+
+        private fun type(row: Row?) = if (row?.picture?.isVideo == true) "video/mp4" else "image/png"
+        override fun getType(uri: Uri) = type(row(uri))
+
+        override fun insert(uri: Uri, values: ContentValues?): Uri {
+            val row = library.add(FakePicture(checkNotNull(values).getAsString(MediaStore.MediaColumns.DISPLAY_NAME),
+                values.getAsString(MediaStore.MediaColumns.RELATIVE_PATH), values.getAsLong("datetaken") ?: 0L,
+                isVideo = "video" in uri.pathSegments), pending = true)
+            return ContentUris.withAppendedId(uri, row.id)
+        }
+
+        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<String>?): Int = change(uri) { null }
+
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<String>?): Int =
+            change(uri) { picture -> picture.copy(
+                name = values?.getAsString(MediaStore.MediaColumns.DISPLAY_NAME) ?: picture.name,
+                folder = values?.getAsString(MediaStore.MediaColumns.RELATIVE_PATH) ?: picture.folder) }
+
+        private fun change(uri: Uri, to: (FakePicture) -> FakePicture?): Int {
+            val row = row(uri) ?: return 0
+            library.change(row.id, to)
+            app.contentResolver.notifyChange(row.uri, null)
+            return 1
+        }
     }
 
-    private companion object {
-        val libraries = AtomicInteger()
-        const val WIDTH = 120
-        const val HEIGHT = 90
-        const val Intent_EXTRA_TEXT = "android.intent.extra.TEXT"
-        const val Intent_EXTRA_INDEX = "android.intent.extra.INDEX"
+    companion object {
+        /** What Atlas starts for Android's own question; answer it with a RESULT_OK or RESULT_CANCELED. */
+        const val ASK = "nl.atlas.gallery.testkit.ASK"
+        private val libraries = AtomicInteger()
+        private const val WIDTH = 120
+        private const val HEIGHT = 90
+        private const val Intent_EXTRA_TEXT = "android.intent.extra.TEXT"
+        private const val Intent_EXTRA_INDEX = "android.intent.extra.INDEX"
     }
 }

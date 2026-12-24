@@ -51,11 +51,17 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class SpeedTestSmoothnessJourneyTest {
-    private val fixtures = SyntheticHeaderFixtures(
-        // Enough tiles that a fling travels (the journey needs 40), mixed shapes for the ratio rows.
-        sizes = List(90) { if (it % 3 == 0) 120 to 90 else if (it % 3 == 1) 90 to 120 else 100 to 100 },
+    // Enough tiles that a fling travels (the journey needs 40), mixed shapes for the ratio rows.
+    // The one clip lies in the middle: the fling and pinch journeys leave the grid near one of its
+    // ends, the next journeys open the first tile there, and a video opens without details (#2316).
+    private val olderPhotos = photos("A") { step, now -> now - step * 86_400_000L }
+    private val newerPhotos = photos("B") { step, now -> now + (46 - step) * 1_000L }
+
+    private fun photos(batch: String, takenOf: (Int, Long) -> Long) = SyntheticHeaderFixtures(
+        sizes = List(45) { if (it % 3 == 0) 120 to 90 else if (it % 3 == 1) 90 to 120 else 100 to 100 },
         folderOf = { "ATLAS-Feel-1861" },
-        nameOf = { step, _ -> "IMG_FEEL_1861_$step.png" }
+        nameOf = { step, _ -> "IMG_FEEL_1861_$batch$step.png" },
+        takenOf = takenOf
     )
     private val compose = createAndroidComposeRule<MainActivity>()
 
@@ -74,10 +80,9 @@ class SpeedTestSmoothnessJourneyTest {
 
     private val video = SyntheticVideo()
 
-    // The clip is made before the photos, so it is the oldest item. As the newest it was the first tile
-    // whenever the filmstrip scrub ended on it, and a video opens without the details one journey needs.
+    // Made in the order of their dates, so the clip stays in the middle when the scanner drops the dates.
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(freshPicturesPrefs)
-        .around(video).around(fixtures).around(compose)
+        .around(olderPhotos).around(video).around(newerPhotos).around(compose)
 
     @Test fun speedTestReportsFiveSmoothnessRows() = withAnimatorScale("1") {
         compose.runOnIdle { SpeedTestSession.resetForTest() }
