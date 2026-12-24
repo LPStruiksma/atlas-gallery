@@ -8,6 +8,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import java.util.concurrent.CountDownLatch
 import nl.atlas.gallery.testkit.AppDriver
 import nl.atlas.gallery.testkit.FakeMediaLibrary
 import nl.atlas.gallery.testkit.FakePeople
@@ -132,11 +133,33 @@ class DescribedSearchJvmTest {
         app.awaitSelection("1 selected")
         app.tapPhoto(both.last())
         app.awaitSelection("2 selected")
+        // A slow phone: the words' own photos are found long before the scenes.
+        val answer = CountDownLatch(1)
+        scenes.held = answer
         app.recreate()
+        app.frames(60)
+        answer.countDown()
         app.awaitPhotos("the same", both)
         app.awaitSelection("2 selected")
         assertEquals(setOf(both.first(), both.last()), app.chosen())
     }
+
+    /** A page that comes back looks for its scenes again; that is no reason to offer the language file again. */
+    private fun notNowHoldsThroughARotation(open: () -> String) {
+        scenes.languageFile = false
+        ask(open(), "IMG")
+        app.waitFor("the offer") { app.exists(OFFER) }
+        compose.onNode(hasText("Not now")).performClick()
+        app.waitFor("the offer is gone") { !app.exists(OFFER) }
+        app.recreate()
+        app.waitFor("the results") { app.photos().isNotEmpty() }
+        app.frames(60)
+        assertFalse("it was said once", app.exists(OFFER))
+    }
+
+    @Test fun notNowHoldsOnTheSearchTab() = notNowHoldsThroughARotation(::openSearchTab)
+    @Test fun notNowHoldsInAnAlbum() = notNowHoldsThroughARotation(::openHarbour)
+    @Test fun notNowHoldsOnAPersonsPage() = notNowHoldsThroughARotation(::openAda)
 
     @Test fun aPhotoOpenedOnTheSearchTabAndTurnedLeadsBackToItsScenes() {
         describe(openSearchTab(), RANKING)
@@ -235,6 +258,7 @@ class DescribedSearchJvmTest {
         const val HARBOUR = "ATLAS-Harbour"
         const val PAGE_FIELD = "atlas-scoped-search-field"
         const val LIBRARY_FIELD = "atlas-search-field"
+        const val OFFER = "atlas-scene-language-file"
         /** What the whole library looks like the description, best first. */
         val RANKING = listOf(4L, 9L, 2L, 1L, 7L, 12L, 5L)
         val HARBOUR_IDS = listOf(1L, 3L, 5L, 7L, 9L, 11L)

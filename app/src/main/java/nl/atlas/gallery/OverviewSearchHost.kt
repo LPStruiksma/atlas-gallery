@@ -195,7 +195,7 @@ internal fun rememberPageSearch(
     named: ScopedNamedPeople,
     roster: Any?,
     host: PeopleDiscoveryHost,
-    sceneSearch: @Composable () -> SceneSearchHost = { rememberPersonSceneSearch(host, galleryGrant) },
+    sceneSearch: @Composable () -> SceneSearchHost = { rememberPageSceneSearch(host, galleryGrant, search) },
     /** Another order is drawn: the page's grids go to their top. */
     toTop: () -> Unit
 ): PageSearch {

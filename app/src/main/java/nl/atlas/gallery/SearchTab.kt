@@ -17,6 +17,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featureorganization.SelectionResultMessages
+import nl.atlas.gallery.featureorganization.SelectionRotationState
 import nl.atlas.gallery.featurepersistence.HiddenMedia
 import nl.atlas.gallery.featuresearch.EphemeralSearchHistory
 import nl.atlas.gallery.featuresearch.GrantScopedSearchSession
@@ -108,16 +109,20 @@ internal class SearchTabScenes(
     val results: SceneSearchState.Results?,
     private val awaited: Boolean,
     /** Where the grid stood when the tab came back: its first visible item. */
-    private val place: Int
+    private val place: Int,
+    /** The photos that were selected here when the tab left. */
+    private val chosen: Set<String> = emptySet()
 ) {
     /**
      * The photos the [words] find by themselves are not shown yet, however long the search for the scenes
      * takes: without any, "No results" would not be true, and a list that is too short for the grid's
-     * place would lose it. At the top, or well within the words' own photos when the scenes stand after
+     * place would lose it, and a selection would lose the photos that only the scenes have. At the top,
+     * or well within the words' own photos when the scenes stand after
      * them ([scenesLast]), the scenes may just as well join later, as after the Search key.
      */
     fun awaitedBy(words: List<MediaRecord>, scenesLast: Boolean): Boolean = awaited &&
-        (words.isEmpty() || place > 0 && !(scenesLast && words.size - place >= FULL_SCREEN))
+        (words.isEmpty() || place > 0 && !(scenesLast && words.size - place >= FULL_SCREEN) ||
+            chosen.isNotEmpty() && words.count { it.uri in chosen } < chosen.size)
 }
 
 /** More photos than a phone shows at once, also zoomed out. */
@@ -139,7 +144,9 @@ internal fun rememberSearchTabScenes(
     library: List<MediaRecord>?,
     people: List<PersonEntry>,
     epoch: String,
-    nativePersonUris: Map<String, Set<String>>?
+    nativePersonUris: Map<String, Set<String>>?,
+    /** The app's saved selection, of whatever page it is. */
+    selected: SelectionRotationState?
 ): SearchTabScenes {
     var resuming by remember(host, active) { mutableStateOf(active) }
     val place = remember(host, active) { Snapshot.withoutReadObservation { grid.firstVisibleItemIndex } }
@@ -155,7 +162,8 @@ internal fun rememberSearchTabScenes(
         (library == null || state == SceneSearchState.Idle || state is SceneSearchState.Searching)
     SideEffect { if (!unknown && !awaited) resuming = false }
     return SearchTabScenes((state as? SceneSearchState.Results)
-        ?.takeIf { active && it.query == session.facets.text.trim() }, awaited, place)
+        ?.takeIf { active && it.query == session.facets.text.trim() }, awaited, place,
+        selected?.takeIf { it.albumPath == ResultsPlace.scopePath(ResultsPlace.SEARCH) }?.keys.orEmpty())
 }
 
 /** What the Search tab lists, and whether the library as it is now is still being searched. */

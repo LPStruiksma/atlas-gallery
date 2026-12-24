@@ -250,10 +250,10 @@ internal fun NativePersonAlbumRoute(
     /** VIEW-R1 (review on #1840): the viewer closed on a photo opened from this album. */
     returnTarget: NativePersonViewerReturn? = null,
     onReturnApplied: (NativePersonViewerReturn) -> Unit = {},
-    /** FIND-1A (#2098): the scene search behind the Search key; called from the first one on. */
-    sceneSearch: @Composable () -> SceneSearchHost = { rememberPersonSceneSearch(host, galleryGrant) },
     /** #2266: this opening's words and chips. The app keeps them ([RotationRoutes.personSearch]). */
-    search: ScopedSearchState = remember(request.opening) { ScopedSearchState() }
+    search: ScopedSearchState = remember(request.opening) { ScopedSearchState() },
+    /** FIND-1A (#2098): the scene search behind the Search key; called from the first one on. */
+    sceneSearch: @Composable () -> SceneSearchHost = { rememberPageSceneSearch(host, galleryGrant, search) }
 ) {
     val version by host.changes.collectAsState()
     val close by rememberUpdatedState(onGone)
@@ -884,19 +884,21 @@ internal fun NativePersonAlbumRoute(
 }
 
 /**
- * FIND-1A (#2098): this page's scene search, on the same visual index, language
+ * FIND-1A (#2098): the scene search of a page with its own [search], on the same visual index, language
  * file, feedback notes and grant as the Search tab's. Built with the first search,
  * not with the page.
  */
 @Composable
-internal fun rememberPersonSceneSearch(host: PeopleDiscoveryHost, galleryGrant: String?): SceneSearchHost {
+internal fun rememberPageSceneSearch(
+    host: PeopleDiscoveryHost, galleryGrant: String?, search: ScopedSearchState
+): SceneSearchHost {
     val grant = rememberUpdatedState(galleryGrant)
     val app = LocalContext.current.applicationContext
     // KEEP-2 (#2266): scenes on screen stay while the library changes, and go with the photo access.
     val faces = remember(host, app) {
         host.faceSearchPort({ readGalleryMediaGrant(app).takeIf { it.hasAny && grant.value != null } }) { grant.value }
     }
-    return rememberSceneSearchHost(app, faces, host::visualSearchSource)
+    return rememberSceneSearchHost(app, faces, search.sceneFileDeclined, host::visualSearchSource)
 }
 
 /**

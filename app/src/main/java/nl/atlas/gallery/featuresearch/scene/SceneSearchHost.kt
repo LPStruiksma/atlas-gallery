@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -86,8 +87,9 @@ class SceneSearchHost internal constructor(
         this(scope, session, SceneSearchDevice(tokenizer, ledger, scope))
 
     private val ledger get() = device.ledger
-    var declined by mutableStateOf(false)
-        private set
+    /** "Not now", kept with the search it was said in: a turned phone asks for the scenes again, not for the file. */
+    internal var declinedIn: MutableState<Boolean> by mutableStateOf(mutableStateOf(false))
+    val declined: Boolean get() = declinedIn.value
     var feedback by mutableStateOf<SceneFeedbackUi>(SceneFeedbackUi.Closed)
         private set
     private var search: Job? = null
@@ -153,7 +155,7 @@ class SceneSearchHost internal constructor(
     fun retry() { last?.let { run(it) } }
 
     fun download() {
-        declined = false
+        declinedIn.value = false
         if (download?.isActive == true) return
         download = scope.launch {
             if (device.setUpLanguageFile() == TokenizerSetupState.Ready) retry()
@@ -165,7 +167,7 @@ class SceneSearchHost internal constructor(
         download?.cancel()
     }
 
-    fun notNow() { declined = true }
+    fun notNow() { declinedIn.value = true }
 
     // Feedback (#231): explicit, opt-in, on-device, fenced to the current grant.
     private fun permission(granted: Boolean, epoch: Long) =
@@ -249,6 +251,8 @@ internal var sceneSearchPortForTest: ((SceneSearchPort) -> SceneSearchPort)? = n
 fun rememberSceneSearchHost(
     context: Context,
     faces: FaceSearchPort,
+    /** Where "Not now" is kept: with the page's own search, which outlives a rotation. */
+    declinedIn: MutableState<Boolean>,
     visualSource: (faceEpoch: String) -> VisualVectorSource?
 ): SceneSearchHost {
     val scope = rememberCoroutineScope()
@@ -258,6 +262,7 @@ fun rememberSceneSearchHost(
         val port = AppSceneSearchPort(app, faces, device.tokenizer, visualSource)
         SceneSearchHost(scope, SceneSearchSession(sceneSearchPortForTest?.invoke(port) ?: port), device)
     }
+    if (host.declinedIn !== declinedIn) host.declinedIn = declinedIn
     DisposableEffect(host) { onDispose { host.clear() } }
     return host
 }

@@ -15,7 +15,7 @@ import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featuresearch.scene.SceneSearchHost
 import nl.atlas.gallery.featuresearch.scene.SceneTile
 import nl.atlas.gallery.rememberPageScenes
-import nl.atlas.gallery.rememberPersonSceneSearch
+import nl.atlas.gallery.rememberPageSceneSearch
 
 /** One story a search shows, and for a described scene the moment that looks most like it. */
 internal data class StoryMatch(val story: StoryCard, val momentUri: String? = null) {
@@ -65,7 +65,7 @@ internal fun rememberStoryScenes(
     library: List<MediaRecord>,
     galleryGrant: String?,
     host: PeopleDiscoveryHost,
-    sceneSearch: @Composable () -> SceneSearchHost = { rememberPersonSceneSearch(host, galleryGrant) }
+    sceneSearch: @Composable () -> SceneSearchHost = { rememberPageSceneSearch(host, galleryGrant, search) }
 ): PageScenes? {
     if (galleryGrant == null || search.submits == 0) return null
     // While a changed library's stories are being planned, the ones before keep what was found.

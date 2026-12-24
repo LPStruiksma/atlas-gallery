@@ -96,6 +96,9 @@ open class ScopedSearchState(query: String = "", scope: AtlasSearchScope = Atlas
         submits++
     }
 
+    /** "Not now" to the language file of the scene search, for as long as this search. */
+    internal val sceneFileDeclined: MutableState<Boolean> = mutableStateOf(false)
+
     /** Other words are typed: the earlier ones, typed once more, are only words until the Search key takes them. */
     internal fun forgetOtherWords() {
         if (submitted != null && submitted?.words != query.trim()) submitted = null
@@ -105,6 +108,7 @@ open class ScopedSearchState(query: String = "", scope: AtlasSearchScope = Atlas
         query = ""
         submitted = null
         submits = 0
+        sceneFileDeclined.value = false
         facets = LocalSearchFacets()
         personNames = emptyMap()
     }

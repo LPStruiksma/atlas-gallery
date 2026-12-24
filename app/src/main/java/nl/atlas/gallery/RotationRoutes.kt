@@ -159,6 +159,9 @@ internal class RotationRoutes {
     /** How far the Search tab's controls are scrolled away on a phone on its side. */
     val searchFold = SearchFold()
 
+    /** "Not now" to the language file of the scene search, on the Search tab. */
+    val sceneFileDeclined = mutableStateOf(false)
+
     /** Another photo access ended a search; the page says so once ([SearchEndedMessage]). */
     var searchEnded by mutableStateOf(false)
     private var generationFor: Any? = null

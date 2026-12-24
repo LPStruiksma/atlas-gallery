@@ -2728,7 +2728,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     NavSessionRelease(navigation, faceSession::clear, similarSession::clear)
     // NLS-3C (#248): scene search in the Search tab, on the same visual index and scope.
-    val sceneHost = rememberSceneSearchHost(context, facePort) { visualSearchSource(discoveryHost, it) }
+    val sceneHost = rememberSceneSearchHost(context, facePort, vm.rotation.sceneFileDeclined) { visualSearchSource(discoveryHost, it) }
     // Back from Find similar returns to the photo it started from, once the
     // browsing list is shown again (SearchOriginReturn).
     var searchReturn by remember {
@@ -3394,7 +3394,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         nativePersonUris = nativeSearchUris,
         largestFileFloorBytes = searchQuickSummary?.largestFileFloorBytes)
     val searchScenes = rememberSearchTabScenes(sceneHost, searchTab, searchGridState, tab == 3 && personFilter == null,
-        searchSource.takeUnless { sortPending }, people, publishedGallery.epoch.toString(), nativeSearchUris)
+        searchSource.takeUnless { sortPending }, people, publishedGallery.epoch.toString(), nativeSearchUris,
+        selected = pendingSelectionRestore)
     val sceneResults = searchScenes.results
     val searchOrder = pageSorts.search(searchTab.searchId)
     val searchResults = rememberSearchTabResults(searchActive, searchFacets to searchTab.access,

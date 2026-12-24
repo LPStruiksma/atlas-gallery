@@ -70,7 +70,7 @@ internal class AppDriver(private val compose: AndroidComposeTestRule<ActivitySce
         node(tag).performClick()
     }
 
-    /** The ids of the photos in the grid on screen, in reading order. */
+    /** The ids of the photos that the grid on screen has laid out, in reading order; the last may lie below the window. */
     fun photos(): List<Long> = tiles().map { it.first }
     /** Where each photo of the grid is on screen, by its id. */
     fun places(): Map<Long, Offset> = compose.onAllNodes(PHOTO, useUnmergedTree = true).fetchSemanticsNodes()
@@ -79,7 +79,7 @@ internal class AppDriver(private val compose: AndroidComposeTestRule<ActivitySce
     fun chosen(): Set<Long> = tiles().filter { it.second }.mapTo(HashSet()) { it.first }
 
     private fun tiles(): List<Pair<Long, Boolean>> = compose.onAllNodes(PHOTO, useUnmergedTree = true).fetchSemanticsNodes()
-        .sortedWith(compareBy({ it.boundsInRoot.top }, { it.boundsInRoot.left }))
+        .sortedWith(compareBy({ it.positionInRoot.y }, { it.positionInRoot.x }))
         .map { node -> idOf(node.config[SemanticsProperties.TestTag])!! to isSelected(node) }
 
     /**
