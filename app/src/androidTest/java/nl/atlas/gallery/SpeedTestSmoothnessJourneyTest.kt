@@ -52,8 +52,8 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class SpeedTestSmoothnessJourneyTest {
     // Enough tiles that a fling travels (the journey needs 40), mixed shapes for the ratio rows.
-    // The one clip lies in the middle: the fling and pinch journeys leave the grid near one of its
-    // ends, the next journeys open the first tile there, and a video opens without details (#2316).
+    // The one clip lies in the middle, away from both ends of the grid: the journeys that open a
+    // photo start at the top of Pictures, and a video opens without details (#2316).
     private val olderPhotos = photos("A") { step, now -> now - step * 86_400_000L }
     private val newerPhotos = photos("B") { step, now -> now + (46 - step) * 1_000L }
 

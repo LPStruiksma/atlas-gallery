@@ -31,6 +31,15 @@ const fake = [
   '      trap \'echo "capture interrupted fast raw" >&2; exit 73\' TERM',
   '      sleep 60 & wait $!',
   '    fi',
+  '    if [[ $mode == miss-first-term ]]; then',
+  // Stands for a process whose first TERM got lost (#1740).
+  '      heard=0; trap \'(( heard += 1 ))\' TERM',
+  '      while (( heard < 2 )); do sleep 0.1; done',
+  '      echo "capture heard TERM twice" >&2; exit 75',
+  '    fi',
+  '    if [[ $mode == deaf ]]; then',
+  '      trap "" TERM; while :; do sleep 0.1; done',
+  '    fi',
   '    if [[ $mode == slow-term ]]; then',
   // Outlives the TERM: the supervisor's wait is interrupted first.
   '      trap \'sleep 0.5; echo "capture interrupted slow raw" >&2; exit 74\' TERM',
@@ -71,7 +80,8 @@ async function fixture(t) {
   const mode = value => writeFile(join(root, 'mode'), value);
   await mode('offline');
   const env = { ...process.env, ADB: adb, FAKE_ROOT: root, ANDROID_SERIAL: '' };
-  const run = action => exec('bash', [observer, action, out], { env, timeout: 20000 });
+  const run = (action, more = {}) =>
+    exec('bash', [observer, action, out], { env: { ...env, ...more }, timeout: 20000 });
   t.after(async () => {
     try { await run('stop'); } finally { await rm(root, { recursive: true, force: true }); }
   });
@@ -146,9 +156,9 @@ test('stale PID identity is never signalled; stop leaves prior shell exit intact
 // #1430: Bash loses a background child's status when a trapped TERM interrupts
 // wait (the job stays Running and the next wait gives 127 or -1). The observer
 // must still record the exact adb exit, keep each raw wait result, never invent one.
-async function stopWhileCapturing(f, mode) {
+async function stopWhileCapturing(f, mode, env) {
   await f.mode(mode);
-  await f.run('start');
+  await f.run('start', env);
   await eventually(async () => /adb logcat wrapper pid=/.test(await f.status()), 'capture running');
   await eventually(async () => (await f.raw()).includes('EARLY BUFFERED'), 'adb logcat running');
   await f.run('stop');
@@ -159,7 +169,18 @@ function assertExactStop(log, exit) {
   assert.deepEqual(exits, ['logcat exit=' + exit], log);
   assert.match(log, /logcat wait exit=\S+ attempt=1 pid=\d+ completed=\S+ stopping=1/, log);
   assert.doesNotMatch(log, /gap: logcat exit unavailable/, log);
+  // 143 = the worker's own wait was interrupted: that is not the exit of the loop it waited for.
+  assert.doesNotMatch(log, /supervisors exit .*=143/, log);
   assert.match(log, /worker exit=0/, log);
+}
+// Runs `name` through a script of ours first, for the observer only: it acts on
+// the call that has `when` in its arguments and then does the real work.
+async function shim(f, name, when, lines) {
+  const bin = join(f.root, 'bin');
+  await mkdir(bin);
+  await writeFile(join(bin, name), ['#!/usr/bin/env bash', 'if [[ "$*" == *' + when + '* ]]; then', ...lines, 'fi',
+    'PATH=${PATH#*:} exec ' + name + ' "$@"', ''].join('\n'), { mode: 0o700 });
+  return { PATH: bin + ':' + process.env.PATH };
 }
 
 test('child completes during stop: exact exit kept under parallel load, never 127', { timeout: 40000 }, async t => {
@@ -195,4 +216,58 @@ test('child completes before stop: a genuine 127 is recorded as such, then recon
   const log = await f.status();
   assert.match(log, /logcat exit=73 attempt=[2-9]/, log);
   assert.doesNotMatch(log, /gap: logcat exit unavailable/, log);
+});
+
+// #1740: under load `stop` sometimes ran into its 10 s deadline. A signal sent to a
+// group reaches only the processes that exist and listen at that moment.
+test('a capture that missed the first TERM gets it again and stop succeeds', { timeout: 20000 }, async t => {
+  const f = await fixture(t);
+  const log = await stopWhileCapturing(f, 'miss-first-term');
+  assertExactStop(log, 75);
+  assert.match(log, /still running after 1 s; TERM again/, log);
+  assert.match(await f.errors(), /capture heard TERM twice/);
+});
+
+test('a second TERM while the exit of adb is written: the exit is kept', { timeout: 20000 }, async t => {
+  const f = await fixture(t);
+  // This mv puts the exit in place; it takes until the second TERM has gone out.
+  const env = await shim(f, 'mv', 'logcat.exit.1', [
+    '  until grep -q "TERM again" "$FAKE_ROOT/job output/observer.log"; do sleep 0.05; done',
+    '  sleep 0.3',
+  ]);
+  assertExactStop(await stopWhileCapturing(f, 'fast-term', env), 73);
+});
+
+test('stop between the last check and the start of a capture: no capture is left behind', { timeout: 20000 }, async t => {
+  const f = await fixture(t);
+  // The observer runs this rm in exactly that gap. It holds the gap open until
+  // the TERM of stop has gone out, then does its work.
+  const env = await shim(f, 'rm', 'logcat.exit.1', [
+    '  trap "" TERM',
+    '  : > "$FAKE_ROOT/in-the-gap"',
+    '  until grep -q "stop requested" "$FAKE_ROOT/job output/observer.log"; do sleep 0.05; done',
+    '  sleep 0.3',
+  ]);
+  await f.mode('online');
+  await f.run('start', env);
+  await eventually(async () => (await readdir(f.root)).includes('in-the-gap'), 'observer in the gap');
+  await f.run('stop');
+  const log = await f.status();
+  assert.match(log, /stop arrived before logcat attempt=1 started/, log);
+  assert.match(log, /worker exit=0/, log);
+  assert.equal(await f.raw(), '', 'no capture may start after the stop');
+});
+
+test('a stop that fails says why: the record and the processes that kept running', { timeout: 30000 }, async t => {
+  const f = await fixture(t);
+  await f.mode('deaf');
+  await f.run('start');
+  await eventually(async () => (await f.raw()).includes('EARLY BUFFERED'), 'adb logcat running');
+  const failed = await f.run('stop').then(() => null, e => e);
+  assert.equal(failed?.code, 1);
+  assert.match(failed.stderr, /stop deadline exceeded/);
+  assert.match(failed.stderr, /fake adb -e logcat -b all/);
+  assert.doesNotMatch(failed.stderr, /start requested/);
+  // Killed: nothing is left for the stop at the end of the test.
+  await rm(join(f.out, 'observer.pid'));
 });
