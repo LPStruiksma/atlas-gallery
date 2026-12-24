@@ -72,7 +72,7 @@ internal fun GridThumbnailPrefetchOld(
             // unreadable photo was tried again for as long as it stayed in the window.
             var next = 0
             val settled = HashSet<Long>()
-            var lastSignature: Signature? = null
+            var lastSignature: SignatureOld? = null
 
             /** The work to warm one slot, or null if it is already in memory. */
             fun workFor(slot: Int, sharp: Boolean): (suspend () -> Unit)? {
@@ -112,7 +112,7 @@ internal fun GridThumbnailPrefetchOld(
                     val rowPx = (firstCell.size.height + info.mainAxisItemSpacing).coerceAtLeast(1)
                     val position = gridState.firstVisibleItemIndex +
                         columns * gridState.firstVisibleItemScrollOffset.toFloat() / rowPx
-                    Window(firstCell.index, visible.last().index, info.totalItemsCount,
+                    WindowOld(firstCell.index, visible.last().index, info.totalItemsCount,
                         position, gridState.isScrollInProgress)
                 }
             }.collect { window ->
@@ -124,7 +124,7 @@ internal fun GridThumbnailPrefetchOld(
                 val fast = nextFastScroll(ThumbnailPipeline.fastScroll.value, rowsPerSecond, window.scrolling)
                 if (fast != ThumbnailPipeline.fastScroll.value) ThumbnailPipeline.fastScroll.value = fast
                 val scrub = scrubbingNow || fast
-                val signature = Signature(window.first, window.last, window.count, direction,
+                val signature = SignatureOld(window.first, window.last, window.count, direction,
                     ThumbnailPrefetchPlan.rowsAhead(rowsPerSecond), scrub)
                 if (signature == lastSignature) return@collect
                 lastSignature = signature
@@ -153,12 +153,12 @@ internal fun GridThumbnailPrefetchOld(
     }
 }
 
-private data class Window(
+private data class WindowOld(
     val first: Int, val last: Int, val count: Int,
     val position: Float, val scrolling: Boolean
 )
 
-private data class Signature(
+private data class SignatureOld(
     val first: Int, val last: Int, val count: Int, val direction: Int,
     val rowsAhead: Int, val scrubbing: Boolean
 )
