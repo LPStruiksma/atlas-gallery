@@ -741,7 +741,11 @@ class FaceIndexStoreIdentityReviewTest {
         db.execSQL("INSERT OR REPLACE INTO people_matched(face_uid,person_key) VALUES(?,?)",
             arrayOf(matchedOnlyPhoto, ada.value))
         assertTrue(count(store, "people_matched") >= 2)
+        // Written behind the store's back, so its counted rows (#1805) lack them: counted live, then filled.
+        db.execSQL("UPDATE people_face_generation SET revision=NULL WHERE singleton=1")
         val home = requireNotNull(store.peopleHome("sort-A"))
+        assertTrue(store.fillPeopleFaces("sort-A"))
+        assertEquals(home, store.peopleHome("sort-A"))
         assertEquals(setOf(ada, ben), home.people.keys)
         assertEquals(4, home.people.getValue(ada).mediaCount)
         assertEquals(3, home.people.getValue(ada).photoCount)

@@ -44,7 +44,12 @@ class PeoplePublicationCostTest {
         override fun loadVisual() = visual
         override fun saveVisual(enabled: Boolean) { visual = enabled }
         override fun loadPublished() = published
-        override fun savePublished(value: PublishedFaceScope?) { published = value }
+        /** Runs just before a published scope is remembered. */
+        var onRemember: () -> Unit = {}
+        override fun savePublished(value: PublishedFaceScope?) {
+            if (value != null) onRemember()
+            published = value
+        }
         override fun loadPublishedVisual() = publishedVisual
         override fun savePublishedVisual(value: PublishedVisualScope?) { publishedVisual = value }
         override fun saveStep(value: PeopleStepRecord) { steps += value }
@@ -248,6 +253,23 @@ class PeoplePublicationCostTest {
         assertEquals(1, count("SELECT COUNT(*) FROM catalog WHERE state='queued'"))
     }
 
+    @Test fun peopleOfAnOlderAppGetTheirCountedRowsAtTheFirstPublication() {
+        fun current() = count("""SELECT EXISTS(SELECT 1 FROM people_face_generation f
+            JOIN people_review_generation r ON r.revision=f.revision)""") == 1
+        val rows = List(12) { record(it + 1L) }
+        host.start("gallery-0", MediaRecordFaceView(rows))
+        scanAll()
+        assertTrue(faces.materializeClusters(requireNotNull(faces.activeEpoch())))
+        assertTrue(current())
+        // Carried unchanged after a restart, and staged again because a photo was added.
+        for (next in listOf(rows, rows + record(13))) {
+            faces.writableDatabase.execSQL("UPDATE people_face_generation SET revision=NULL")
+            relaunch()
+            publish(next)
+            assertTrue("rows=${next.size}", current())
+        }
+    }
+
     @Test fun whatAndroidDidNotTellAboutPhotosIsCountedTheSameAfterARelaunch() {
         val rows = List(12) { record(it + 1L) }.map {
             when (it.id) {
@@ -318,6 +340,25 @@ class PeoplePublicationCostTest {
                 "SELECT COUNT(*) FROM control WHERE active_epoch IS NOT NULL", null)
                 .use { check(it.moveToFirst()); it.getInt(0) })
             // And on again: served in full, and the next change is compared as before.
+            host.start("gallery-$publications", MediaRecordFaceView(next))
+            assertTrue(host.setVisualIndex(true))
+            assertServes(next)
+        }
+        // Off while the finished publication is being remembered, after all looks at the permission.
+        var remembers = 0
+        memory.onRemember = { remembers++ }
+        next = if (next.size > 12) rows else rows + record(13)
+        publish(next)
+        val writes = remembers
+        assertTrue("writes=$writes", writes >= 1)
+        for (at in 1..writes) {
+            next = if (next.size > 12) rows else rows + record(13)
+            remembers = 0
+            memory.onRemember = { if (++remembers == at) host.revoke() }
+            publish(next)
+            memory.onRemember = {}
+            assertTrue(remembers >= at)
+            assertNull("off at write $at of $writes", memory.published)
             host.start("gallery-$publications", MediaRecordFaceView(next))
             assertTrue(host.setVisualIndex(true))
             assertServes(next)
