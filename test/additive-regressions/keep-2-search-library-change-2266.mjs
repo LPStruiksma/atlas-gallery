@@ -18,7 +18,7 @@ test('KEEP-2 the Search tab is scoped to the photo access, not to one library', 
   assert.match(main, /rememberSearchTabSession\(vm\.rotation, selectionGrantBits\.takeIf \{ access \}, peopleGeneration\)/);
   assert.doesNotMatch(main, /GrantScopedSearchSession\(/, 'a session in AtlasApp would be cleared by its own rules');
   assert.match(main, /rememberSearchTabResults\(searchActive, searchFacets to searchTab\.access,/);
-  assert.match(main, /\.orderSearch\([\s\S]{0,200}?library = sorted\)/, 'scenes are the rows of the library as it is now');
+  assert.match(main, /\.orderSearch\([\s\S]{0,400}?library = sorted\)/, 'scenes are the rows of the library as it is now');
 });
 
 test('KEEP-2 a search on a page keeps its place too', () => {

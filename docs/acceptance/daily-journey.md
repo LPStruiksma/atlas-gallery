@@ -63,7 +63,7 @@ The emulator writes `acceptance-m1-journey.jsonl` in the same format as the dail
 
 | # | What the person does | Observable success |
 |---|---|---|
-| 1 | Open Search and type a folder name | The field is in the lower third of the screen, and only photos from that folder are shown. |
+| 1 | Open Search and type a folder name | With the keyboard up, the field is in the lower third of the part of the window the keyboard leaves free, and only photos from that folder are shown. |
 | 2 | Add a filter, open a result and press Back | The field, the words, the filter and the same photos are still on screen. |
 | 3 | Sort the results oldest first | The oldest photo of the folder is first. |
 | 4 | Select two results and favourite them | Both photos are favourites, for Android and in Atlas. |
@@ -90,7 +90,7 @@ The emulator writes `acceptance-m2-journey.jsonl` in the same format. Look for t
 | 4 | Choose 2x under More, pause and play | The video still plays at twice the speed. |
 | 5 | Save the current frame | A new photo is in Pictures and the video file is unchanged. |
 | 6 | Open a motion photo | Its round button is in the viewer. |
-| 7 | Hold the motion photo, then let go | Its clip plays from red to blue under the finger, and the photo is back afterwards. |
+| 7 | Hold the motion photo (details closed first, as `showViewerFullScreen` does), then let go | Its clip plays from red to blue under the finger, and the photo is back afterwards. |
 | 8 | Open a photo, drag it up and press Back; open a video, pull its details up and press Back | The details stand under the picture, which stays visible above them. Dragging the photo up shows it full screen. One Back leaves the viewer, with the grid where it was. |
 
 The emulator writes `acceptance-m3-journey.jsonl` in the same format. Look for the eight lines and `journey: atlas-m3 passed N/8` in the shard's `ATLAS_DIAG` log. In M2 and M3 the `reason` of a failed step is its whole stack trace, so the log shows a long line in pieces. M3 adds no required renders or pass threshold.

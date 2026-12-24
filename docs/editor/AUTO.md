@@ -13,18 +13,21 @@ Status: **pure Kotlin suggestion algorithms implemented**. Render/export and UI 
 ## Algorithms
 
 `AutoStraighten` accepts a row-major, stride-free unsigned 8-bit luminance plane. It applies a
-Sobel filter, separates approximately horizontal and vertical evidence, and performs a bounded
-`-20..20` degree Hough projection vote at 0.25 degree resolution. A peak must have both absolute
-line concentration and separation from the next non-neighbouring peak; otherwise the result is
-`null`. The reported angle is the correction (clockwise positive in `EditOperation`), rather than
-the detected source tilt. Ceiling-divided stride keeps **at most 8,000 uniformly selected edge points** in the vote,
-including dense high-contrast 512 px inputs. This prevents a previously unbounded 8,001–15,999
-edge case from overrunning the intended sampling budget. A primitive direction plane and primitive sampled coordinates preserve row-major selection, horizontal tie-breaking, the 80-unit gradient threshold (compared as squared integers), and the full 161-angle vote while eliminating boxed edge lists and per-angle coordinate division.
+Sobel filter, separates approximately horizontal and vertical evidence, and votes in a Hough accumulator.
+The search covers −60° through +60° in 1° steps and refines the strongest peak at 0.25°
+intervals between its neighbours. Refinement averages scores from two projection grids offset
+by half a pixel to reduce rounding bias. The overlap beyond 45° handles near-diagonal edges
+whose Sobel components tie. The correction rotates the line to the nearer axis, clockwise positive, within ±45°.
+A peak needs both line concentration and separation from its strongest distant competitor.
+Otherwise the result is `null`. Ceiling-divided stride keeps the vote to 8,000 points or fewer.
+Pass `history.nextId()` to `suggestion.asOperation` before applying an accepted correction.
 
 `ToneStatistics` owns defensive copies of three 256-bin RGB histograms with equal, non-zero sample
 counts. `AutoAdjust` derives mean and 5th/95th percentiles, applies documented neutral targets
-(middle grey and a 5–95% range), and uses channel means for grey-world temperature/tint. It always
-returns the same six stable operation IDs in renderer order and clamps every finite value to its
+(middle grey and a 5–95% range), and uses channel means for grey-world temperature/tint. When the 5th–95th
+percentile span falls below 10% of full scale, contrast, highlights and shadows taper linearly
+to zero to avoid stretching noise in flat fields. Exposure and white balance remain active.
+It always returns the same six stable operation IDs in renderer order and clamps every finite value to its
 `AdjustParam` range.
 
 ## Measurement record
@@ -112,6 +115,28 @@ remains for provenance. This is **hosted synthetic JVM evidence only**; not an e
 Samsung S24+ or UI-parity measurement. A new EDIT-6 code change requires new matched-source
 benchmark evidence; a main merge with these seven blobs unchanged does not change this measured
 algorithm, but still requires new exact-head CI.
+
+### Full-range search on the local JVM
+
+Linux x86_64, Intel Xeon (Skylake), OpenJDK 17.0.2, Kotlin 1.9.23, JUnit 4.13.
+The local run used the same `AutoBenchmarkTest` directly with JUnitCore, 512×384 inputs,
+20 warmups and 200 samples per case. Tone timing starts with the histogram already built.
+During concurrent repository tests, the initial half-degree scan took 32.825 ms at p95
+on dense stripes. The final coarse search with quarter-degree refinement met the 30 ms p95
+target both during the repository tests and in a separate benchmark-only run.
+
+| Case | Median (ms) | p95 (ms) | Max (ms) |
+| --- | ---: | ---: | ---: |
+| straighten (concurrent) | 8.022 | 13.740 | 23.226 |
+| straighten-dense (concurrent) | 9.099 | 17.221 | 26.326 |
+| tone (concurrent) | 0.087 | 0.224 | 3.724 |
+| straighten (isolated) | 7.538 | 8.526 | 9.561 |
+| straighten-dense (isolated) | 8.788 | 11.541 | 17.082 |
+| tone (isolated) | 0.030 | 0.203 | 1.593 |
+
+A local sweep of the 320×240 synthetic grid at 0.5° increments from −44.5° to +44.5°
+in both orientations recovered all 358 corrections within 0.5°. Hosted CI and device
+measurements for this revision remain separate checks.
 
 ## Parity
 

@@ -2,6 +2,7 @@ package nl.atlas.gallery.featurecollections
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.database.sqlite.SQLiteDatabase
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.media.ExifInterface
@@ -41,6 +42,74 @@ class CollectionsRuntimeJourneyTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
 
+    @Test fun populatedV1KeepsMembershipsOnUpgrade() = upgrade(1)
+
+    @Test fun populatedV2KeepsLivingAlbumDataOnUpgrade() = upgrade(2)
+
+    private fun upgrade(version: Int) {
+        val name = "org-fix-$version-${UUID.randomUUID()}.db"
+        try {
+            context.openOrCreateDatabase(name, 0, null).use { db ->
+                db.execSQL("""CREATE TABLE collections(id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT NOT NULL UNIQUE,
+                    kind INTEGER NOT NULL, title TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)""")
+                db.execSQL("""CREATE TABLE refs(id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT NOT NULL UNIQUE,
+                    is_video INTEGER NOT NULL, volume TEXT NOT NULL, media_id INTEGER NOT NULL, provider_version TEXT,
+                    relative_path TEXT NOT NULL, display_name TEXT NOT NULL, size_bytes INTEGER NOT NULL,
+                    taken_at INTEGER NOT NULL, taken_is_capture INTEGER NOT NULL, width INTEGER NOT NULL,
+                    height INTEGER NOT NULL, duration INTEGER NOT NULL, fp_algorithm TEXT, fp_view TEXT, fp_size INTEGER,
+                    fp_sha256 TEXT, state TEXT NOT NULL, reason TEXT)""")
+                db.execSQL("CREATE UNIQUE INDEX refs_row ON refs(volume, media_id) WHERE state='LIVE'")
+                db.execSQL("""CREATE TABLE members(collection_id INTEGER REFERENCES collections(id) ON DELETE CASCADE,
+                    ref_id INTEGER REFERENCES refs(id) ON DELETE CASCADE, added_at INTEGER NOT NULL,
+                    PRIMARY KEY(collection_id, ref_id)) WITHOUT ROWID""")
+                db.execSQL("INSERT INTO collections VALUES(3,'album-003',1,'Trip',11,22),(4,'album-004',1,'Best',12,23)")
+                db.execSQL("""INSERT INTO refs VALUES(7,'photo-007',0,'external_primary',9,'provider-a','Pictures/',
+                    'test.jpg',1024,44,0,48,32,0,NULL,NULL,NULL,NULL,'LIVE',NULL)""")
+                db.execSQL("INSERT INTO members VALUES(3,7,18),(4,7,19)")
+                if (version == 2) seedLiving(db)
+                db.version = version
+            }
+            CollectionLedger(context, name).use { ledger ->
+                assertEquals(3, ledger.readableDatabase.version)
+                assertEquals(listOf(
+                    AtlasCollection(3, "album-003", CollectionKind.LIST, "Trip", 11, 22),
+                    AtlasCollection(4, "album-004", CollectionKind.LIST, "Best", 12, 23)
+                ), ledger.collections().sortedBy { it.id }.take(2))
+                val ref = ledger.refs().single()
+                assertEquals(7L, ref.id)
+                assertEquals("photo-007", ref.ref.uid)
+                assertEquals(44L, ref.ref.signature.takenAtMillis)
+                assertEquals("provider-a", ref.ref.row.providerVersion)
+                assertEquals(MediaRefState.MISSING, ref.state)
+                assertTrue(ref.ref.binding == null)
+                assertEquals(listOf(CollectionMember(ref, 18)), ledger.members(3))
+                assertEquals(listOf(CollectionMember(ref, 19)), ledger.members(4))
+                if (version == 2) {
+                    assertEquals("living-005", ledger.collection(5)!!.uid)
+                    assertEquals(31L, ledger.livingRule(5)!!.changedAtMillis)
+                    assertEquals(listOf(CollectionMember(ref, 32)), ledger.exclusions(5))
+                    ledger.readableDatabase.rawQuery("SELECT first_seen_at FROM living_seen", null).use {
+                        assertTrue(it.moveToFirst())
+                        assertEquals(33L, it.getLong(0))
+                    }
+                } else assertTrue(ledger.livingRules().isEmpty())
+                Log.i("ATLAS_COLLECTIONS", "upgrade=$version->3 counts=${ledger.counts()} reason=${ref.reason}")
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    private fun seedLiving(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE living_rules(collection_id INTEGER PRIMARY KEY, rule TEXT, changed_at INTEGER, baseline_pending INTEGER)")
+        db.execSQL("CREATE TABLE exclusions(collection_id INTEGER, ref_id INTEGER, excluded_at INTEGER, PRIMARY KEY(collection_id,ref_id)) WITHOUT ROWID")
+        db.execSQL("CREATE TABLE living_seen(collection_id INTEGER, volume TEXT, media_id INTEGER, first_seen_at INTEGER, baseline INTEGER, PRIMARY KEY(collection_id,volume,media_id)) WITHOUT ROWID")
+        db.execSQL("INSERT INTO collections VALUES(5,'living-005',2,'Living',13,24)")
+        db.execSQL("INSERT INTO living_rules VALUES(5,'{}',31,0)")
+        db.execSQL("INSERT INTO exclusions VALUES(5,7,32)")
+        db.execSQL("INSERT INTO living_seen VALUES(5,'external_primary',9,33,1)")
+    }
+
     @Test fun anAlbumFollowsAMoveAndADeleteAndRestore() = runBlocking {
         for (permission in listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)) {
             if (context.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED)
@@ -77,6 +146,21 @@ class CollectionsRuntimeJourneyTest {
             runtime.awaitBackground()
             assertEquals("both members fingerprinted in the background", 0, runtime.diagnostics().withoutFingerprint)
             evidence("start", start, runtime)
+
+            // Simulate a reset and selected-photo catalogue over real, readable generated URIs.
+            val selected = listOf(a.copy(providerVersion = "reset"))
+            val limited = scope1.copy(fullAccess = false)
+            for ((access, unavailable) in listOf(
+                limited.copy(mountedVolumes = emptySet()) to 2, limited to 1
+            )) {
+                runtime.refresh(CollectionsCatalogue(selected, 1, selected, access))
+                val immediate = runtime.snapshot.value!!.views.values.single()
+                assertEquals(unavailable, immediate.inaccessible)
+                assertEquals(2 - unavailable, immediate.records.size)
+                runtime.awaitBackground()
+                assertEquals(immediate, runtime.snapshot.value!!.views.values.single())
+                evidence("synthetic-reset-selected-$unavailable", selected, runtime)
+            }
 
             shell("mv $first $firstMoved")
             shell("rm -f $second")

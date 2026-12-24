@@ -7,6 +7,8 @@ import nl.atlas.gallery.featurepeopleui.FaceDiscoveryPhase
  * Strings arriving from Android, SQLite or media code are UNTRUSTED. This formatter
  * emits only explicit labels, nonnegative numbers, booleans and fixed vocabularies.
  * It must never append a URI, path, media name, error message or identity.
+ * One exception (#2324): Android's description and thread dump of an ANR are copied line by line
+ * through [withoutPrivateText], because no fixed vocabulary can say which code froze.
  */
 internal data class AtlasScanDiagnostic(
     val durationMs: Long,
@@ -35,7 +37,16 @@ internal data class AtlasWorkDiagnostic(
 internal data class AtlasProcessExitDiagnostic(
     val reason: Int,
     val pssKb: Long,
-    val rssKb: Long
+    val rssKb: Long,
+    val timestampMillis: Long? = null,
+    /** The version that was running, which the process noted itself; null for an older process. */
+    val version: String? = null,
+    val importance: Int? = null,
+    /** Android's own words and thread dump, only for an ANR. */
+    val description: String? = null,
+    val trace: String? = null,
+    /** Why there is no [trace]. */
+    val traceMissing: String? = null
 )
 
 internal data class AtlasDiagnosticsSnapshot(
@@ -90,6 +101,8 @@ internal data class AtlasDiagnosticsSnapshot(
     val logLines: List<String> = emptyList()
 )
 
+/** `ApplicationExitInfo.REASON_ANR`. */
+internal const val ANR_EXIT = 6
 private val VERSION = Regex("[0-9]+(?:\\.[0-9]+){1,5}(?:-[0-9]+)?")
 private val DEVICE = Regex("(?:SM-[A-Z0-9]{3,12}|Pixel [0-9]{1,2}[a-z]?(?: Pro| XL)?|sdk_gphone[0-9]{1,2}(?:_[a-z0-9]+)*)")
 private val PHASES = FaceDiscoveryPhase.entries.mapTo(HashSet()) { it.name }
@@ -237,10 +250,21 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
         ?.takeIf(VERSION::matches) ?: "unavailable")
     line("Crash exception", s.lastCrash?.let { CRASH_EXCEPTION.find(it)?.groupValues?.get(1) }
         ?: "unavailable")
-    for (exit in s.exits.takeLast(5)) {
+    for (exit in s.exits) {
         append("Process exit: reason=").append(count(exit.reason))
+            .append(" (").append(processExitReasonName(exit.reason)).append(')')
+            .append(" time=").append(exit.timestampMillis?.let(java.time.Instant::ofEpochMilli) ?: "unavailable")
+            .append(" version=").append(exit.version?.takeIf(VERSION::matches) ?: "not_recorded")
+            .append(" importance=").append(count(exit.importance))
             .append(" pss_kb=").append(count(exit.pssKb))
             .append(" rss_kb=").append(count(exit.rssKb)).append('\n')
+        if (exit.reason != ANR_EXIT) continue
+        line("  Description", exit.description?.lines()?.joinToString(" / ", transform = ::withoutPrivateText)
+            ?: "none from Android")
+        val trace = exit.trace?.let(::anrTraceLines)
+        line("  Threads", if (trace == null) exit.traceMissing ?: "unavailable"
+            else "main in full, others by their first frames and every Atlas frame")
+        trace?.forEach { append("    ").append(it).append('\n') }
     }
     if (s.scans.isEmpty()) line("Scan history", "unavailable")
     for (scan in s.scans.takeLast(20)) {
