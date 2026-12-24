@@ -1,0 +1,17 @@
+# PEOPLE-NAV (#1646): the People and Hidden lists keep their place and search across a person page and Back, and an "Add name" row opens its own group; light and dark, invented people.
+1646-people-nav-scrolled-light
+1646-people-nav-scrolled-dark
+1646-people-nav-after-back-light
+1646-people-nav-after-back-dark
+1646-people-nav-search-light
+1646-people-nav-search-dark
+1646-people-nav-search-back-light
+1646-people-nav-search-back-dark
+1646-people-nav-add-name-light
+1646-people-nav-add-name-dark
+1646-people-nav-group-page-light
+1646-people-nav-group-page-dark
+1646-people-nav-hidden-light
+1646-people-nav-hidden-dark
+1646-people-nav-hidden-back-light
+1646-people-nav-hidden-back-dark

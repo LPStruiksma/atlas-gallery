@@ -232,7 +232,7 @@ class MainActivityRotationJourneyTest {
     /** 4: an active search keeps its text through both rotations. */
     @Test fun searchTextSurvivesBothRotations() {
         awaitTimeline()
-        compose.tap(hasTestTag("atlas-nav-search"))
+        compose.openGlobalSearch()
         compose.awaitThat("search field", timeoutMs = 60_000L) {
             compose.exists(hasTestTag("atlas-search-field"))
         }

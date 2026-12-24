@@ -115,6 +115,22 @@ class ViewerReturnAdmissionTest {
         assertTrue(target.measured == null)
     }
 
+    /** #1174: the tile offers its place after every layout; only a new place is a new measurement. */
+    @Test fun theSamePlaceMeasuredLaterIsNotANewMeasurement() {
+        val item = media(2)
+        val target = MeasuredViewerReturn(PendingViewerReturn(listOf(item), item.uri, 0, grant, "photos", 42L))
+        val place = androidx.compose.ui.geometry.Rect(10f, 20f, 100f, 110f)
+        target.offer(item, 42L, place, 1L)
+        val first = target.measured
+        target.offer(item, 42L, place, 2L)
+        assertTrue(target.measured === first)
+        target.offer(item, 42L, place.translate(0f, 5f), 3L)
+        assertEquals(place.translate(0f, 5f), target.measured?.bounds)
+        target.clear()
+        target.offer(item, 42L, place, 4L)
+        assertEquals(place, target.measured?.bounds)
+    }
+
     @Test fun measuredTileReturnNeedsTheSameListAndPublicationButPlainReturnDoesNot() {
         val opened = listOf(media(1), media(2))
         val republished = opened.toList()

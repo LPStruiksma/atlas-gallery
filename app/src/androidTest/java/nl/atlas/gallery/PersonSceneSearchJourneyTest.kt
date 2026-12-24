@@ -36,6 +36,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -458,7 +459,8 @@ class PersonSceneSearchJourneyTest {
         compose.runOnIdle { dark = true }
         evidence("results-dark")
         compose.runOnIdle { dark = false; fontScale = 2f }
-        compose.onNodeWithTag("atlas-scene-results-line").assertFullyVisible()
+        // At this size the header with the search bar and its chips fills the screen; the page scrolls.
+        compose.onNodeWithTag("atlas-scene-results-line").performScrollTo().assertFullyVisible()
         evidence("results-font200")
         compose.runOnIdle { fontScale = 1f }
 

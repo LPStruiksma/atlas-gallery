@@ -638,7 +638,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     /** The writes that follow go to another place: Back comes back here. */
     internal fun jumpNav() { settleNav(); noteNavMove(); navHow.value = NavCommit.JUMP; navDraft.value = navBase.value.state }
     /** The writes that follow start over at a slab root. */
-    internal fun resetNav() { settleNav(); navResets++; navHow.value = NavCommit.RESET; navDraft.value = navBase.value.state }
+    internal fun resetNav() { settleNav(); if (navBase.value.depth > 0) rotation.forgetSearches(); navResets++; navHow.value = NavCommit.RESET; navDraft.value = navBase.value.state }
     /**
      * A new Activity took over (rotation). What used to live in its
      * `remember` (a person filter) still ends with it; the person page, as
@@ -659,7 +659,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             navBase.value = navBase.value.mapEntries {
                 it.withoutComposeOnly(keepDeclutter = true, keepSearch = keepSearch)
             }
-            if (keepSearch) rotation.results?.face?.rehostResultsGrid() else rotation.clearResults()
+            if (keepSearch) rotation.results?.rehostGrids() else rotation.clearResults()
         }
         navHost = host
         navRestoreChecked = true

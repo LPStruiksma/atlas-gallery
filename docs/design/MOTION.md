@@ -72,6 +72,7 @@ Flings keep the platform spline decay (`rememberSplineBasedDecay`), as Samsung's
 | Viewer chrome show/hide | `GalleryViewer.kt` | Quick | 200 ms both ways → 150 in / 120 out |
 | Fast-scroll handle and date bubble | `TimelineScrubHandle.kt` | Quick | 200 in / 300 out → 150 in / 120 out |
 | Header count line fold | `AtlasGalleryDesign.kt` | Quick fade + Rigid fold | 200 ms → 150/120 fade, 200 ms fold |
+| Search bar above the slab (BRAND-L7 #660) | `AtlasBottomSearch.kt` | Rigid | new: grows from the sphere and folds back into it in 200 ms (`RIGID_MS`); a cut with "remove animations" |
 | Album reorder neighbours | `AtlasAlbumsScreen.kt` | Rigid | 250 ms FastOutSlowIn → 250 ms sine in-out |
 | Swap person sheet, tile select, crossfade | `featureidentity/ui/*` | Rigid | same lengths, tokens, `orCut` for reduced motion |
 | Loading arc, shimmers, pulse | `AtlasHeldSphere.kt`, `featureidentity/ui/*` | loop | same lengths |

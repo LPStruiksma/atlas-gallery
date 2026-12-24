@@ -1,6 +1,7 @@
 package nl.atlas.gallery.featuresearch.face
 
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import java.util.UUID
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineDispatcher
@@ -17,6 +18,7 @@ import nl.atlas.gallery.featureface.search.FaceSearchCorpus
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.featurepersistence.IndexedMedia
+import nl.atlas.gallery.featuresearch.ResultsFilter
 
 /**
  * VS-F2b (#468): what search by face needs from the app's face-discovery
@@ -92,6 +94,12 @@ sealed interface FaceSearchState {
         val possible: List<FaceSearchHit> get() = hits.filter { it.tier == FaceMatchTier.PROBABLE }
         /** Face boxes per result URI, for the viewer's highlight. */
         val boxesByUri: Map<String, List<IndexedFaceBox>> = hits.associate { it.record.uri to it.boxes }
+
+        /**
+         * Whether [items] are all results, as in a sorted or narrowed viewer list. One lookup per
+         * item: the host asks this while composing, and there can be thousands of results.
+         */
+        fun holds(items: List<MediaRecord>) = items.isNotEmpty() && items.all { it.uri in boxesByUri }
     }
 }
 
@@ -120,6 +128,17 @@ class FaceSearchSession(
     var resultsGrid = LazyGridState()
         private set
 
+    /** What narrows these results; it goes with them. */
+    var filter = ResultsFilter()
+        private set
+
+    /**
+     * The search these results belong to (SORT-1R #177): another face is another search, and its
+     * results open on Relevance. Unique across processes, because the chosen order is kept on disk.
+     */
+    var searchId = UUID.randomUUID().toString()
+        private set
+
     /**
      * A new Activity draws the results (rotation, #1944): the same scroll place, without the
      * layout objects of the Activity that is gone.
@@ -131,6 +150,8 @@ class FaceSearchSession(
     suspend fun search(query: QueryFace, mediaLimit: Int = MEDIA_LIMIT) {
         val request = generation.incrementAndGet()
         resultsGrid = LazyGridState()
+        filter = ResultsFilter()
+        searchId = UUID.randomUUID().toString()
         mutableState.value = FaceSearchState.Searching
         val outcome = try {
             withContext(io) { run(query, mediaLimit) }
@@ -177,6 +198,7 @@ class FaceSearchSession(
     fun clear() {
         generation.incrementAndGet()
         resultsGrid = LazyGridState()
+        filter = ResultsFilter()
         mutableState.value = FaceSearchState.Idle
     }
 

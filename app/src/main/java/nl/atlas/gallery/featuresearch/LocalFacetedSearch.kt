@@ -1,6 +1,7 @@
 package nl.atlas.gallery.featuresearch
 
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featurealbums.isKnownFavourite
 import nl.atlas.gallery.PersonEntry
 import nl.atlas.gallery.featurepeopleui.IndexedFaceCount
 import java.util.TimeZone
@@ -71,7 +72,9 @@ data class LocalSearchFacets(
      * EITHER keeps the picks in those same sets (so callers resolve native
      * URIs exactly as before) and the engine reads them as alternatives.
      */
-    val peopleMode: SearchPeopleMode = SearchPeopleMode.TOGETHER
+    val peopleMode: SearchPeopleMode = SearchPeopleMode.TOGETHER,
+    /** Explicit AND facet; only provider-known marked records qualify. */
+    val favouritesOnly: Boolean = false
 )
 
 /** Every picked person, both catalogs, both modes. */
@@ -121,7 +124,7 @@ fun LocalSearchFacets.hasActiveFilterFacets(): Boolean =
         albumPaths.isNotEmpty() || albumLocations.isNotEmpty() ||
         onlyTheseIndexedFaces || dateWindow != null || nativePersonKeys.isNotEmpty() ||
         anyConfirmedPersonIds.isNotEmpty() || anyNativePersonKeys.isNotEmpty() ||
-        groupIds.isNotEmpty() || categoryIds.isNotEmpty() || quickFacet != null
+        groupIds.isNotEmpty() || categoryIds.isNotEmpty() || quickFacet != null || favouritesOnly
 
 /** Explicit date clear must keep the query and every other chosen facet. */
 fun LocalSearchFacets.clearDateFilter(): LocalSearchFacets = copy(dateWindow = null)
@@ -292,8 +295,9 @@ fun searchWithFacets(
     val currentMonth = today.get(java.util.Calendar.MONTH)
     media.forEachIndexed { index, item ->
         if ((index and 511) == 0) cancellationCheckpoint()
+        if (filters.favouritesOnly && !item.isKnownFavourite()) return@forEachIndexed
         when (filters.quickFacet) {
-            SearchQuickFacet.FAVOURITES -> if (!item.favoriteKnown || !item.isFavorite) return@forEachIndexed
+            SearchQuickFacet.FAVOURITES -> if (!item.isKnownFavourite()) return@forEachIndexed
             SearchQuickFacet.SCREENSHOTS -> if (!isScreenshotLocation(item.relativePath)) return@forEachIndexed
             SearchQuickFacet.THIS_MONTH_EARLIER_YEARS -> {
                 if (item.takenAtMillis <= 0L) return@forEachIndexed
