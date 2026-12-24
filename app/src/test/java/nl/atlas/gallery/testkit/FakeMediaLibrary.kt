@@ -23,15 +23,15 @@ import android.os.UserHandle
 import android.os.storage.StorageManager
 import android.provider.MediaStore
 import android.provider.Settings
-import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
 import java.io.File
-import java.lang.reflect.Modifier
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
-import nl.atlas.gallery.GALLERY_INVENTORY_CACHE_FILE
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.runBlocking
+import nl.atlas.gallery.featureplaces.SameSpotService
 import org.junit.rules.ExternalResource
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -39,10 +39,11 @@ import org.robolectric.android.controller.ContentProviderController
 import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.shadows.StorageVolumeBuilder
 
-/** One synthetic picture of a [FakeMediaLibrary]. */
+/** One synthetic picture of a [FakeMediaLibrary], or with [isVideo] a video that nothing can play. */
 data class FakePicture(val name: String, val folder: String, val takenAtMillis: Long, val color: Int = 0xFF2F7F86.toInt(),
     /** Has Android's own heart. */
-    val favourite: Boolean = false)
+    val favourite: Boolean = false,
+    val isVideo: Boolean = false)
 
 /** What the app asked Android to do in Android's own dialog: MediaStore's method and exactly which photos. */
 data class FakeChangeRequest(val method: String, val ids: List<Long>)
@@ -52,15 +53,39 @@ data class FakeChangeRequest(val method: String, val ids: List<Long>)
  * access, so a journey that otherwise needs the emulator (an hour in CI) can be repeated in
  * seconds. Use it as the outer rule around `createAndroidComposeRule<MainActivity>()`.
  *
- * It answers only the calls the app makes for its catalogue and thumbnails; Robolectric draws no
- * system windows, so keyboard, bars and pixels still belong to the emulator journeys.
+ * It answers only the calls the app makes for its catalogue and thumbnails, for a copy or move
+ * (#1966) and for the trash and hearts; Robolectric draws no system windows, so keyboard, bars, Android's own questions and
+ * pixels still belong to the emulator journeys.
  */
 class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
     private val library = Library(pictures)
     private var clock: Thread? = null
 
     /** A photo taken while the app is open: MediaStore has one more row and says so. */
-    fun add(picture: FakePicture) = library.add(picture)
+    fun add(picture: FakePicture) = tell(library.add(picture))
+
+    /** Another app moved the item with this [id], renamed it or, with null, deleted it; the app hears of it with [notify]. */
+    fun change(id: Long, notify: Boolean = true, to: (FakePicture) -> FakePicture?) {
+        val row = library.rows.single { it.id == id }
+        val now = to(row.picture)
+        if (now == null) library.remove(id) else library.change(listOf(id)) { it.copy(picture = now) }
+        if (notify) tell(row)
+    }
+
+    /** Another app deletes the photo that was added last. */
+    fun removeLastAdded() = change(library.rows.last().id) { null }
+
+    /** Android's own hearts on the pictures with these [ids] go on or off, as after its question or by another app. */
+    fun setFavourite(ids: Set<Long>, on: Boolean) = changeAll(ids) { it.copy(picture = it.picture.copy(favourite = on)) }
+
+    /** Another app took these photos out of the trash again, or put them in it. */
+    fun trash(vararg ids: Long, trashed: Boolean = true) = changeAll(ids.toSet()) { it.copy(trashed = trashed) }
+
+    /** Another app saved these photos with other pixels, under the same name. */
+    fun edit(vararg ids: Long) = changeAll(ids.toSet()) { it.copy(edits = it.edits + 1) }
+
+    /** Every file MediaStore has now outside the trash, by id. */
+    val files: Map<Long, FakePicture> get() = library.rows.filter { !it.pending && !it.trashed }.associate { it.id to it.picture }
 
     /**
      * The trash, favourite and move dialogs the app opened, oldest first. Nobody presses their
@@ -68,23 +93,17 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
      */
     val requests: List<FakeChangeRequest> get() = library.requests.map { it.first }
 
+    /** The items of each change Android was asked to allow for the app to make itself, as ids, oldest first. */
+    val asked: List<List<Long>> get() = requests.filter { it.method == WRITE }.map { it.ids }
+
     /**
      * Android's part of the last dialog when the user allows it: the photos are favourites or in the
      * trash now. For a move Android only gives consent; the app then changes the rows itself.
      */
     fun allow() {
         val (request, values) = library.requests.last()
-        library.change(request.ids) { it.with(values ?: return@change it) }
+        if (values != null) changeAll(request.ids.toSet()) { it.with(values) }
     }
-
-    /** Android's own hearts on the pictures with these [ids] go on or off, as after its question or by another app. */
-    fun setFavourite(ids: Set<Long>, on: Boolean) = library.change(ids.toList()) { it.copy(favourite = on) }
-
-    /** Another app took these photos out of the trash again, or put them in it. */
-    fun trash(vararg ids: Long, trashed: Boolean = true) = library.change(ids.toList()) { it.copy(trashed = trashed) }
-
-    /** Another app saved these photos with other pixels, under the same name. */
-    fun edit(vararg ids: Long) = library.change(ids.toList()) { it.copy(edits = it.edits + 1) }
 
     /** What Android lets the app read from now on, as after a visit to Settings; Android tells nobody. */
     fun access(images: Boolean, videos: Boolean, selected: Boolean) {
@@ -96,20 +115,24 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
         }
     }
 
-    /** One MediaStore row: the picture as it was added, and what happened to it since. */
-    private data class Row(
-        val id: Long, val picture: FakePicture, val added: Long, val modified: Long = added,
-        val folder: String = picture.folder, val name: String = picture.name,
-        val favourite: Boolean = picture.favourite, val trashed: Boolean = false, val edits: Int = 0
-    ) {
+    private fun changeAll(ids: Set<Long>, to: (Row) -> Row) = library.change(ids, to).forEach(::tell)
+
+    /** One MediaStore row, with the provider generation it was added and last changed at. */
+    private data class Row(val id: Long, val picture: FakePicture, val added: Long, val modified: Long = added,
+        val pending: Boolean = false, val trashed: Boolean = false, val edits: Int = 0) {
+        val uri: Uri get() = ContentUris.withAppendedId(if (picture.isVideo) MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            else MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+
         fun with(values: ContentValues): Row = copy(
-            folder = values.getAsString(MediaStore.MediaColumns.RELATIVE_PATH) ?: folder,
-            name = values.getAsString(MediaStore.MediaColumns.DISPLAY_NAME) ?: name,
-            favourite = values.getAsInteger(MediaStore.MediaColumns.IS_FAVORITE)?.let { it != 0 } ?: favourite,
+            picture = picture.copy(
+                name = values.getAsString(MediaStore.MediaColumns.DISPLAY_NAME) ?: picture.name,
+                folder = values.getAsString(MediaStore.MediaColumns.RELATIVE_PATH) ?: picture.folder,
+                favourite = values.getAsInteger(MediaStore.MediaColumns.IS_FAVORITE)?.let { it != 0 } ?: picture.favourite),
+            pending = values.getAsInteger(MediaStore.MediaColumns.IS_PENDING)?.let { it != 0 } ?: pending,
             trashed = values.getAsInteger(MediaStore.MediaColumns.IS_TRASHED)?.let { it != 0 } ?: trashed)
     }
 
-    /** The rows, their ids 1, 2, 3… and the provider generation each was added and last changed at. */
+    /** The rows, their ids 1, 2, 3… and the provider's own generation. */
     private class Library(pictures: List<FakePicture>) {
         /** Another library is another MediaStore: the app may not know its rows from the last test. */
         val version = "atlas-test:${libraries.incrementAndGet()}"
@@ -119,36 +142,36 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
             private set
         /** Each dialog, with what it changes; a move's dialog changes nothing itself. */
         val requests = CopyOnWriteArrayList<Pair<FakeChangeRequest, ContentValues?>>()
+        private var lastId = pictures.size.toLong()
 
-        @Synchronized fun add(picture: FakePicture) {
-            val row = Row(rows.size + 1L, picture, generation + 1)
-            rows = rows + row
+        @Synchronized fun add(picture: FakePicture, pending: Boolean = false): Row =
+            Row(++lastId, picture, generation + 1, pending = pending).also {
+                rows = rows + it
+                generation++
+            }
+
+        @Synchronized fun remove(id: Long) {
+            rows = rows.filter { it.id != id }
             generation++
-            tell(row.id)
         }
 
-        /** As MediaStore: each changed row gets a new generation, and whoever listens hears of it. */
-        @Synchronized fun change(ids: List<Long>, to: (Row) -> Row): Int {
+        /** As MediaStore: each changed row gets a new generation. The answer is the rows as they are now. */
+        @Synchronized fun change(ids: Collection<Long>, to: (Row) -> Row): List<Row> {
             rows = rows.map { if (it.id in ids) to(it).copy(modified = generation + 1) else it }
             generation++
-            ids.forEach(::tell)
-            return ids.size
+            return rows.filter { it.id in ids }
         }
-
-        private fun tell(id: Long) = RuntimeEnvironment.getApplication().contentResolver.notifyChange(
-            ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id), null)
     }
 
     override fun before() {
         val app = RuntimeEnvironment.getApplication()
-        forgetTheLastTestsApplication()
+        // AndroidX keeps the first Application of the process for every view model. Without this the
+        // app starts from the library and the lists that an earlier test class left in its files.
+        ViewModelProvider.AndroidViewModelFactory::class.java.getDeclaredField("_instance")
+            .apply { isAccessible = true }.set(null, null)
         // Robolectric's native buffers must be set up from the test thread: first used from one of
         // the app's own threads, they abort the test process ("Class not found: java/nio/FloatBuffer").
         Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.ByteBuffer.allocate(4))
-        // AndroidX gives every view model in this process the first test's Application, and with it
-        // that test's files. A phone opens on its own last library, never on another MediaStore's.
-        val kept = ViewModelProvider.AndroidViewModelFactory.getInstance(app).create(Keeper::class.java)
-        File(kept.getApplication<Application>().noBackupFilesDir, GALLERY_INVENTORY_CACHE_FILE).delete()
         // As on the emulator: animations are off.
         for (scale in listOf(Settings.Global.ANIMATOR_DURATION_SCALE, Settings.Global.TRANSITION_ANIMATION_SCALE,
             Settings.Global.WINDOW_ANIMATION_SCALE)) Settings.Global.putFloat(app.contentResolver, scale, 0f)
@@ -178,20 +201,11 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
         }
     }
 
-    /**
-     * AndroidX makes view models with one factory per process, which keeps the application of the
-     * first test. Every later test's page would read that test's databases and settings.
-     */
-    private fun forgetTheLastTestsApplication() {
-        val factory = ViewModelProvider.AndroidViewModelFactory::class.java
-        factory.declaredFields.single { Modifier.isStatic(it.modifiers) && it.type == factory }
-            .apply { isAccessible = true }.set(null, null)
-    }
-
     override fun after() {
         clock?.interrupt()
         clock?.join()
         clock = null
+        stopReadingPlaces()
         // The activity is closed by now. What its page still posted must run (DrainMainLooperRule),
         // or later screenshots in this process wait for a frame that never comes.
         shadowOf(Looper.getMainLooper()).idle()
@@ -220,8 +234,19 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
         }
     }
 
-    /** Shows which Application the app's view models get. */
-    class Keeper(app: Application) : AndroidViewModel(app)
+    /**
+     * The app reads where every photo was taken, one by one, and goes on when its activity has closed.
+     * For a long library that is still busy now; without an app it crashes, and the test process with it.
+     */
+    private fun stopReadingPlaces() {
+        val places = SameSpotService.create(RuntimeEnvironment.getApplication())
+        val reading = SameSpotService::class.java.getDeclaredField("fill").run {
+            isAccessible = true
+            get(places) as Job?
+        }
+        places.forget()
+        runBlocking { reading?.join() }
+    }
 
     private class Provider(private val app: Application, private val library: Library) : ContentProvider() {
         override fun onCreate() = true
@@ -229,14 +254,15 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
         override fun call(method: String, arg: String?, extras: Bundle?): Bundle? = when (method) {
             "get_version" -> Bundle().apply { putString(Intent_EXTRA_TEXT, library.version) }
             "get_generation" -> Bundle().apply { putLong(Intent_EXTRA_INDEX, library.generation) }
-            "create_trash_request", "create_favorite_request", "create_write_request" -> {
+            // MediaStore's own questions: the test itself is who answers them.
+            "create_trash_request", "create_favorite_request", WRITE -> {
                 val photos = checkNotNull(extras?.getParcelable("clip_data", ClipData::class.java)) { "$method without photos" }
                 library.requests += FakeChangeRequest(method,
                     List(photos.itemCount) { ContentUris.parseId(photos.getItemAt(it).uri) }) to
                     extras.getParcelable("content_values", ContentValues::class.java)
                 Bundle().apply {
-                    putParcelable("result", PendingIntent.getActivity(app, library.requests.size,
-                        Intent("nl.atlas.test.DIALOG"), PendingIntent.FLAG_IMMUTABLE))
+                    putParcelable("result", PendingIntent.getActivity(app, library.requests.size, Intent(ASK),
+                        PendingIntent.FLAG_IMMUTABLE))
                 }
             }
             else -> null
@@ -257,27 +283,29 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
             selectionArgs: Array<String>?, withTrash: Boolean): Cursor {
             val columns = projection ?: arrayOf(MediaStore.MediaColumns._ID)
             val cursor = MatrixCursor(columns)
-            if ("images" !in uri.pathSegments && "file" !in uri.pathSegments) return cursor
-            // Changes since a generation: only what was added or changed after it.
+            // Changes since a generation: only what was added or changed after it. Or the files of one folder.
             val since = if (selection.orEmpty().contains(MediaStore.MediaColumns.GENERATION_MODIFIED))
                 selectionArgs.orEmpty().firstOrNull()?.toLongOrNull() ?: 0L else 0L
-            val folder = if (selection.orEmpty().startsWith(MediaStore.MediaColumns.RELATIVE_PATH + " ="))
-                selectionArgs.orEmpty().firstOrNull() else null
+            val folder = if (selection == "${MediaStore.MediaColumns.RELATIVE_PATH} = ?") selectionArgs?.single() else null
             val only = uri.lastPathSegment?.toLongOrNull()
             for (row in library.rows) {
                 // As MediaStore: what is in the trash is not there unless it is asked for by name.
-                if (only != null && only != row.id || row.modified <= since || row.trashed && !withTrash ||
-                    folder != null && folder != row.folder) continue
+                if (!holds(uri, row) || only != null && only != row.id || row.pending && only == null ||
+                    row.trashed && !withTrash || row.modified <= since || folder != null && folder != row.picture.folder) continue
                 cursor.addRow(columns.map { column -> value(column, row) })
             }
             return cursor
         }
 
+        private fun holds(uri: Uri, row: Row) = "file" in uri.pathSegments ||
+            (if (row.picture.isVideo) "video" else "images") in uri.pathSegments
+
         private fun value(column: String, row: Row): Any? = when (column) {
             MediaStore.MediaColumns._ID -> row.id
-            MediaStore.MediaColumns.DISPLAY_NAME -> row.name
-            MediaStore.MediaColumns.RELATIVE_PATH -> row.folder
-            MediaStore.MediaColumns.SIZE -> 1_000L + row.id + row.edits
+            MediaStore.MediaColumns.DISPLAY_NAME -> row.picture.name
+            MediaStore.MediaColumns.RELATIVE_PATH -> row.picture.folder
+            MediaStore.MediaColumns.SIZE -> file(row).length() + row.edits
+            MediaStore.MediaColumns.DATA -> file(row).path
             MediaStore.MediaColumns.DATE_ADDED -> row.picture.takenAtMillis / 1000L
             MediaStore.MediaColumns.DATE_MODIFIED -> row.picture.takenAtMillis / 1000L + row.edits
             "datetaken" -> row.picture.takenAtMillis
@@ -287,41 +315,73 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
             MediaStore.MediaColumns.ORIENTATION -> 0
             MediaStore.MediaColumns.GENERATION_ADDED -> row.added
             MediaStore.MediaColumns.GENERATION_MODIFIED -> row.modified
-            MediaStore.MediaColumns.IS_FAVORITE -> if (row.favourite) 1 else 0
+            MediaStore.MediaColumns.IS_FAVORITE -> if (row.picture.favourite) 1 else 0
             MediaStore.MediaColumns.IS_TRASHED -> if (row.trashed) 1 else 0
-            MediaStore.MediaColumns.IS_PENDING -> 0
-            MediaStore.MediaColumns.MIME_TYPE -> "image/png"
-            MediaStore.Files.FileColumns.MEDIA_TYPE -> MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE
+            MediaStore.MediaColumns.IS_PENDING -> if (row.pending) 1 else 0
+            MediaStore.MediaColumns.MIME_TYPE -> type(row)
+            MediaStore.Files.FileColumns.MEDIA_TYPE -> if (row.picture.isVideo) MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
+                else MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE
             else -> null
         }
 
-        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
-            val id = ContentUris.parseId(uri)
-            val file = File(app.cacheDir, "fake-media-$id.png")
-            synchronized(this) {
-                if (!file.exists()) Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888).run {
-                    eraseColor(library.rows[(id - 1).toInt()].picture.color)
-                    file.outputStream().use { compress(Bitmap.CompressFormat.PNG, 100, it) }
+        private fun row(uri: Uri) = ContentUris.parseId(uri).let { id -> library.rows.firstOrNull { it.id == id } }
+
+        /**
+         * A finished picture's file is made at its first use; a pending one waits for its copied bytes.
+         * Every picture is one byte larger than the one before it, for the pages that sort by size.
+         */
+        private fun file(row: Row): File = synchronized(this) {
+            File(app.cacheDir, "fake-media-${row.id}.png").also { file ->
+                if (!file.exists() && !row.pending) Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888).run {
+                    eraseColor(row.picture.color)
+                    val png = java.io.ByteArrayOutputStream().also { compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+                    file.writeBytes(png.copyOf(maxOf(png.size, 1_000 + row.id.toInt())))
                 }
             }
-            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
         }
 
-        override fun getType(uri: Uri) = "image/png"
-        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
-        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<String>?) = 0
-        /** The app moves or renames one photo it got consent for. */
+        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+            val row = row(uri) ?: throw java.io.FileNotFoundException("no row for $uri")
+            return ParcelFileDescriptor.open(file(row), ParcelFileDescriptor.parseMode(mode))
+        }
+
+        private fun type(row: Row?) = if (row?.picture?.isVideo == true) "video/mp4" else "image/png"
+        override fun getType(uri: Uri) = type(row(uri))
+
+        override fun insert(uri: Uri, values: ContentValues?): Uri {
+            val row = library.add(FakePicture(checkNotNull(values).getAsString(MediaStore.MediaColumns.DISPLAY_NAME),
+                values.getAsString(MediaStore.MediaColumns.RELATIVE_PATH), values.getAsLong("datetaken") ?: 0L,
+                isVideo = "video" in uri.pathSegments), pending = true)
+            return ContentUris.withAppendedId(uri, row.id)
+        }
+
+        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<String>?): Int {
+            val row = row(uri) ?: return 0
+            library.remove(row.id)
+            tell(row)
+            return 1
+        }
+
+        /** The app changes one photo it got consent for, or finishes one it made. */
         override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<String>?): Int {
-            val id = uri.lastPathSegment?.toLongOrNull() ?: return 0
-            return library.change(listOf(id)) { it.with(values ?: return@change it) }
+            val row = row(uri) ?: return 0
+            library.change(listOf(row.id)) { it.with(values ?: return@change it) }.forEach(::tell)
+            return 1
         }
     }
 
-    private companion object {
-        val libraries = AtomicInteger()
-        const val WIDTH = 120
-        const val HEIGHT = 90
-        const val Intent_EXTRA_TEXT = "android.intent.extra.TEXT"
-        const val Intent_EXTRA_INDEX = "android.intent.extra.INDEX"
+    companion object {
+        /** What Atlas starts for Android's own question; answer it with a RESULT_OK or RESULT_CANCELED. */
+        const val ASK = "nl.atlas.gallery.testkit.ASK"
+        /** MediaStore.createWriteRequest: consent for a change the app then makes itself. */
+        private const val WRITE = "create_write_request"
+        private val libraries = AtomicInteger()
+        private const val WIDTH = 120
+        private const val HEIGHT = 90
+        private const val Intent_EXTRA_TEXT = "android.intent.extra.TEXT"
+        private const val Intent_EXTRA_INDEX = "android.intent.extra.INDEX"
+
+        /** Whoever listens to MediaStore hears of this row. */
+        private fun tell(row: Row) = RuntimeEnvironment.getApplication().contentResolver.notifyChange(row.uri, null)
     }
 }

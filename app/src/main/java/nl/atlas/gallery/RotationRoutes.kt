@@ -47,6 +47,9 @@ internal class RotationRoutes {
 
     var viewer: ViewerRoute? = null
 
+    /** #1966: the open viewer's folder picker, and what was moved from that viewer. */
+    val viewerFolders = ViewerFolders()
+
     /** Hidden's grid while Hidden is open, its viewer included; null from the moment it closes. */
     var hiddenGrid: LazyStaggeredGridState? = null
 

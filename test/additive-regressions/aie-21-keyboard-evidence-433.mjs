@@ -7,7 +7,7 @@ const manifest = readFileSync('scripts/ui-evidence.d/aie-21-433.txt', 'utf8');
 test('AI Edit scopes adjustResize to its window and consumes safe drawing insets once', () => {
   assert.match(screen, /SOFT_INPUT_MASK_ADJUST/);
   assert.match(screen, /SOFT_INPUT_ADJUST_RESIZE/);
-  assert.match(screen, /onDispose \{ window\.setSoftInputMode\(previous\) \}/);
+  assert.match(screen, /onDispose \{ window\.restoreSoftInputMode\(previous\) \}/);
   assert.match(screen, /windowInsetsPadding\(WindowInsets\.safeDrawing\)/);
   assert.doesNotMatch(screen, /\.imePadding\(\)/);
 });

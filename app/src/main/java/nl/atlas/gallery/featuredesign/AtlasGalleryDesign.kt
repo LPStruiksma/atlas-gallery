@@ -70,6 +70,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.core.view.WindowCompat
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -809,6 +810,8 @@ fun AtlasGalleryHeader(
     backIcon: androidx.compose.ui.graphics.vector.ImageVector = Icons.AutoMirrored.Filled.ArrowBack,
     onOpenLibraryStatus: (() -> Unit)? = null,
     menuItems: List<AtlasHeaderMenuItem> = emptyList(),
+    /** #2303: a page that draws its header above its loading sign and later in its list owns this, so ⋮ stays open. */
+    menuOpen: MutableState<Boolean> = remember { mutableStateOf(false) },
     /** EDITORIAL-0B (#2044): a screen that adopted the shared header keeps its own Back tag. */
     backTag: String = "atlas-header-back",
     /** A long task title (Declutter) may wrap to three lines at the [AtlasHeadline.Sub] size. */
@@ -887,7 +890,7 @@ fun AtlasGalleryHeader(
             }
         }
         actions()
-        if (overflow.isNotEmpty()) AtlasHeaderOverflow(overflow)
+        if (overflow.isNotEmpty()) AtlasHeaderOverflow(overflow, menuOpen)
     }
     // The headline block folds and returns in one frame, never through an
     // animated height: the scroll-away hosts take their top padding from the
@@ -1128,8 +1131,8 @@ private fun Modifier.atlasHeaderRowHidden(): Modifier = this
     }
 
 @Composable
-private fun AtlasHeaderOverflow(items: List<AtlasHeaderMenuItem>) {
-    var expanded by remember { mutableStateOf(false) }
+private fun AtlasHeaderOverflow(items: List<AtlasHeaderMenuItem>, open: MutableState<Boolean>) {
+    var expanded by open
     Box {
         IconButton(
             onClick = { expanded = true },

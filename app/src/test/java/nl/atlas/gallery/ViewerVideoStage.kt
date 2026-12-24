@@ -7,6 +7,7 @@ import android.view.ViewConfiguration
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -83,6 +84,10 @@ internal abstract class ViewerVideoStage {
     protected var edition by mutableStateOf(0)
     protected var changedAt = 1_760_000_000L
     protected val asked = mutableListOf<String>()
+    /** #1966: the folder picker over the viewer. */
+    protected val folders = ViewerFolders()
+    /** What a turned phone remembers of the video. */
+    protected var turned: ViewerRotationPlayback? = null
     private val oldLocale = Locale.getDefault()
 
     protected val longPressMs = ViewConfiguration.getLongPressTimeout().toLong()
@@ -144,10 +149,13 @@ internal abstract class ViewerVideoStage {
     protected fun show(start: Int = 2, playing: Boolean = true, at: Long = 30_000L,
         access: ViewerAccess = ViewerAccess.LIBRARY, restoration: StateRestorationTester? = null,
         /** A photo opens with its details under it, as on a phone. */
-        sheetFirst: Boolean = true, tip: (@Composable (Modifier) -> Unit)? = null) {
+        sheetFirst: Boolean = true, tip: (@Composable (Modifier) -> Unit)? = null,
+        /** What the app draws over the viewer, such as a message. */
+        over: @Composable BoxScope.(ViewerMessageArea) -> Unit = {}) {
         insets()
         val content: @Composable () -> Unit = {
             val items = remember(edition) { library() }
+            val messageArea = remember { ViewerMessageArea() }
             AtlasGalleryTheme(dark = phoneDark) {
                 val density = LocalDensity.current
                 CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale),
@@ -161,10 +169,13 @@ internal abstract class ViewerVideoStage {
                         Box(Modifier.fillMaxSize().background(Color.Black)) {
                             GalleryViewer(items, items[start].uri, onTrashed = {}, access = access,
                                 findSimilar = ViewerFindSimilar { _, _ -> asked += "find similar" },
-                                albums = ViewerAlbums({ emptyList() }, { asked += "album ${it.id}" }, {}),
+                                albums = ViewerAlbums({ emptyList() }, { asked += "album ${it.id}" }, {}, folders),
+                                rotationPlayback = turned,
                                 // Only photos print, so only a photo's More has this row.
                                 onPrint = { asked += "print" },
-                                sheetFirst = sheetFirst, tipOverlay = tip, onBack = { closed++ })
+                                sheetFirst = sheetFirst, tipOverlay = tip, messageArea = messageArea,
+                                onBack = { closed++ })
+                            over(messageArea)
                         }
                     }
                 }

@@ -12,6 +12,7 @@ import nl.atlas.gallery.featuredesign.LocalAtlasHeaderCollapsed
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.snapshotFlow
 import nl.atlas.gallery.LocalGalleryPublicationEpoch
 import nl.atlas.gallery.featuremedia.ThumbnailPipeline
@@ -286,8 +287,19 @@ fun AtlasTimelineGallery(
     /** Only the Pictures host opts in; checked again on publication and jump. */
     picturesAtlasAccess: (() -> Boolean)? = null,
     /** #1920: what an empty page says when a search emptied it; null says there are no photos yet. */
-    emptyTitle: String? = null
+    emptyTitle: String? = null,
+    /**
+     * #2303: the access, hidden photos and order under which the photos on screen stay until the ones
+     * that take over are laid out (see [KeptPhotos]). For a page that keeps its row, as an album does.
+     */
+    keepShownFor: Any? = null
 ) {
+    val given = rememberGridPhotos(items, catalogueEpoch)
+    val kept = rememberKeptPhotos<TimelinePlan>(given, keepShownFor)
+    val shown = kept.shown
+    val next = kept.next(given)
+    @Suppress("NAME_SHADOWING") val items = shown.items
+    @Suppress("NAME_SHADOWING") val catalogueEpoch = shown.epoch
     val context = LocalContext.current
     // #435: application context reuses the file StartupPreferenceWarmup loaded off Main.
     val prefs = remember(context) {
@@ -558,9 +570,8 @@ fun AtlasTimelineGallery(
             fun columnsFor(level: GridDensity): Int = landscapeGridColumns(
                 widthPx, heightPx, level.columns, gapPx)
             if (widthPx < 64 || heightPx <= 0) return@BoxWithConstraints
-            val bounds = remember(sourceKey, widthPx, heightPx, gapPx) {
-                GridViewportGeometry(widthPx, heightPx, gapPx, gapPx, items.size)
-            }
+            fun boundsOf(count: Int) = GridViewportGeometry(widthPx, heightPx, gapPx, gapPx, count)
+            val bounds = remember(sourceKey, widthPx, heightPx, gapPx) { boundsOf(items.size) }
             // Seven-column thumbnails should never request the same decode
             // footprint as three-column tiles; stay near measured physical cells.
             val sidePx = bounds.cellSidePx(columnsFor(density))
@@ -574,13 +585,18 @@ fun AtlasTimelineGallery(
             // entire bounded cache on a new catalogue/grant or layout geometry.
             val recentPlans = remember(sourceKey, sort, mediaSort, bounds, headerHeightPx, locale, zone, currentDay, relativeDayRevision) {
                 // FLOW-1: the shown level plus the two a pinch can enter.
-                RecentGridDensityPlans<TimelinePlan>(capacity = 3)
+                RecentGridDensityPlans<TimelinePlan>(capacity = 3).apply {
+                    kept.takeLayout()?.takeIf { it.bounds == bounds }?.let { putCompleted(it.density, it) }
+                }
             }
             val grouping = listOf(mediaSort, headerHeightPx, locale, zone)
             // One level's complete plan. Neighbouring levels (FLOW-1) are planned
             // the same way, without the incremental re-anchor target.
-            suspend fun buildPlan(level: GridDensity, place: List<PlaceMark>?): TimelinePlan {
+            suspend fun buildPlan(level: GridDensity, place: List<PlaceMark>?,
+                photos: GridPhotos = shown): TimelinePlan {
                 val parent = coroutineContext
+                val items = photos.items
+                val bounds = boundsOf(items.size)
                 return withContext(Dispatchers.Default) {
                     // PERF-6 (#127): no TimelineMedia projection and no URI
                     // string per row. Slots read keys from `items` on demand.
@@ -602,7 +618,7 @@ fun AtlasTimelineGallery(
                     val geometry = planTimelineVisualRows(index, columnsFor(level), bounds,
                         headerHeightPx) { parent.ensureActive() }
                     val scrollTarget = anchor?.let { geometry.placeMedia(it.mediaIndex, it.topPx) }
-                    TimelinePlan(items, sourceKey, sort, level, bounds, geometry, grouping, scrollTarget)
+                    TimelinePlan(items, photos.key, sort, level, bounds, geometry, grouping, scrollTarget)
                 }
             }
             fun matchingPlanFor(plan: TimelinePlan, level: GridDensity): Boolean =
@@ -623,6 +639,12 @@ fun AtlasTimelineGallery(
                 val computed = buildPlan(density, incrementalFocus ?: leftPlace[0]?.marksFor(items))
                 recentPlans.putCompleted(density, computed)
                 latestPlan = computed
+            }
+            if (next != null) LaunchedEffect(next, sort, mediaSort, density, bounds, headerHeightPx, locale, zone, currentDay, relativeDayRevision) {
+                val plan = buildPlan(density, null, next)
+                // Not under a pinch: its layers are drawn from the photos it began on.
+                snapshotFlow { cross }.first { it == null }
+                kept.show(next, plan)
             }
             // A repeat density can show its cached layout on the very first
             // composition, instead of flashing "Arranging timeline…" while an

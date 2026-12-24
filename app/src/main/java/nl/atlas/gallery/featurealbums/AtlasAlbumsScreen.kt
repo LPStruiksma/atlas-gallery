@@ -430,12 +430,14 @@ fun AtlasAlbumsScreen(
         scopedNamedMatches(albums, searchText) { it.title }
     }
     // One compact header: secondary destinations share its sole overflow.
+    val menuOpen = remember { mutableStateOf(false) }
     val header: @Composable () -> Unit = {
         AtlasGalleryHeader(
             title = "Albums",
             headline = AtlasHeadline.Page,
             modifier = Modifier.background(MaterialTheme.colorScheme.background),
             onOpenLibraryStatus = onOpenLibraryStatus,
+            menuOpen = menuOpen,
             menuItems = buildList {
                 if (onNewAlbum != null) add(AtlasHeaderMenuItem(
                     "New album", "atlas-albums-menu-new-album", onClick = onNewAlbum))

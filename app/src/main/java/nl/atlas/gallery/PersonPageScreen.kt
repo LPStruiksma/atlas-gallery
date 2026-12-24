@@ -118,6 +118,7 @@ import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.ScopedSearchState
+import nl.atlas.gallery.featuresearch.atlasBarSaysNoMatch
 import nl.atlas.gallery.featuresearch.scopedNamedMatches
 
 /**
@@ -248,6 +249,7 @@ internal fun PersonPageScreen(
     // Real-ratio rows (#527) are a zoom stop of this page, not a separate route.
     var originalProportions by rememberSaveable(opening) { mutableStateOf(false) }
     var returnDensity by remember(opening) { mutableStateOf<GridDensity?>(null) }
+    val menuOpen = remember(opening) { mutableStateOf(false) }
     val ratioRows = originalProportions && (hostedSelection || !selecting)
     val marked = scene?.marked?.takeIf { !selecting }
     // #584: the app root colour, like Photos and People (one dark theme).
@@ -275,7 +277,7 @@ internal fun PersonPageScreen(
                 } else if (selecting) {
                     SelectionBar(selectedUris.orEmpty().size) { onSelectionChange(null) }
                 } else {
-                    AtlasGalleryHeader(title = "", onBack = onBack, menuItems = menu,
+                    AtlasGalleryHeader(title = "", onBack = onBack, menuItems = menu, menuOpen = menuOpen,
                         actions = { searchAction?.invoke() })
                 }
                 PersonHeader(ui, title, items, portrait,
@@ -384,7 +386,8 @@ internal fun PersonPageScreen(
                 gridState = gridState,
                 onOpen = onOpen,
                 // Under a scene panel an empty list is still a search, never "No photos yet".
-                busy = searching || (scene != null && items.isEmpty()),
+                busy = searching || (items.isEmpty() && (scene != null || narrowed && atlasBarSaysNoMatch())),
+                emptyTitle = if (narrowed) "No matching pictures" else null,
                 onDisplayedSlots = { displayed = it },
                 viewKey = "people",
                 catalogueEpoch = catalogueEpoch,
@@ -972,7 +975,9 @@ internal fun HiddenPeopleScreen(
         }
         if (visiblePeople.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(if (searchText.isBlank()) "No hidden people" else "No matching people",
+                // Without hidden people the bar has nothing to say about a word.
+                if (searchText.isBlank() || people.isEmpty() || !atlasBarSaysNoMatch()) Text(
+                    if (searchText.isBlank()) "No hidden people" else "No matching people",
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             return@Column

@@ -98,6 +98,7 @@ import nl.atlas.gallery.PageScenes
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.ScopedSearchState
+import nl.atlas.gallery.featuresearch.atlasBarSaysNoMatch
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.scopedNamedMatches
 
@@ -485,7 +486,7 @@ internal fun AtlasStoriesScreen(
         } else if (cards.isEmpty() && searchText.isNotBlank()) {
             // A search that hides every story is not an empty Stories page.
             // While a scene is looked for, or its card asks for something first, nothing is certain yet.
-            val title = if (scenes?.answers != true) "No matching stories"
+            val title = if (scenes?.answers != true) "No matching stories".takeUnless { atlasBarSaysNoMatch() }
                 else scenes.nothingFor?.let { "No results for “$it”" }
             if (title != null) AtlasEmptyState(title = title, icon = Icons.Outlined.AutoStories,
                 modifier = Modifier.testTag("atlas-stories-empty"))

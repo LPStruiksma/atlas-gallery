@@ -119,6 +119,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import nl.atlas.gallery.featuredesign.restoreSoftInputMode
 
 /*
  * EDIT-16 (#917): the M4 Decorate panel. It owns no history and no Save: every user action is
@@ -1010,7 +1011,7 @@ private fun DecorateResizeWindowForIme() {
                 (previous and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or
                     WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
             )
-            onDispose { window.setSoftInputMode(previous) }
+            onDispose { window.restoreSoftInputMode(previous) }
         }
     }
 }

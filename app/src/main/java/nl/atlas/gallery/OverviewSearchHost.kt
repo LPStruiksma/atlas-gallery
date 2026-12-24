@@ -38,6 +38,7 @@ import nl.atlas.gallery.featuresearch.ScopedOwn
 import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featuresearch.SearchAlbumLocation
 import nl.atlas.gallery.featuresearch.SearchPerson
+import nl.atlas.gallery.featuresearch.atlasBarSaysNoMatch
 import nl.atlas.gallery.featuresearch.currentScopedMediaSearchOrNull
 import nl.atlas.gallery.featuresearch.rememberScopedFacetSuggestions
 import nl.atlas.gallery.featuresearch.scopedMediaMatches
@@ -165,6 +166,10 @@ internal class PageSearch(
     fun barNoMatchText(): String? = steadyNoMatchText(
         if (active && !pending && !asked && shown.isEmpty()) "No pictures match ${search.described}" else null,
         pending = pending, page = search)
+
+    /** The bar says [barNoMatchText]: the page does not repeat it (#2303). */
+    @Composable
+    fun barSays(): Boolean = active && !pending && !asked && shown.isEmpty() && atlasBarSaysNoMatch()
 
     /** The order line: the scenes' own while they are among the photos, else the [page]'s. */
     @Composable

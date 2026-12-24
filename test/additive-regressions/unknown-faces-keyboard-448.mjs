@@ -169,7 +169,7 @@ test('People review uses scoped resize for oversized suggestion bringIntoView', 
   assert.match(body, /SOFT_INPUT_ADJUST_RESIZE/);
   assert.match(body, /SOFT_INPUT_MASK_ADJUST\.inv\(\)/);
   assert.match(body, /DisposableEffect\(reviewWindow\)/);
-  assert.match(body, /onDispose \{ reviewWindow\.setSoftInputMode\(previous\) \}/);
+  assert.match(body, /onDispose \{ reviewWindow\.restoreSoftInputMode\(previous\) \}/);
   const journey = read('app/src/androidTest/java/nl/atlas/gallery/UnknownFacesKeyboardInsetsTest.kt');
   assert.match(journey, /softInputMode/);
   assert.match(journey, /abs\(list\.bottom - keyboardTop\) <= 2f/);
