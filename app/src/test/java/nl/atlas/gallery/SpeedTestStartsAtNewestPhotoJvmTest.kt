@@ -1,6 +1,9 @@
 package nl.atlas.gallery
 
 import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.Window
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -84,12 +87,24 @@ class SpeedTestStartsAtNewestPhotoJvmTest {
         val pill = compose.onNodeWithTag("atlas-nav-pill").fetchSemanticsNode().boundsInWindow
         assertTrue("${tile.bounds}: the tap would land on $pill", tile.bounds.center.y < pill.top)
 
+        // On a phone that stutters, half a swipe arrives at once: still no fling past the first photo.
+        val callback = compose.activity.window.callback
+        compose.activity.window.callback = object : Window.Callback by callback {
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                SystemClock.setCurrentTimeMillis(SystemClock.uptimeMillis() + 1)
+                return callback.dispatchTouchEvent(event)
+            }
+        }
+        assertEquals(photo, firstTile(stutterMs = 150).tag)
+        compose.activity.window.callback = callback
+
         // Back at the top when too little follows that photo.
         assertEquals(clip, firstTile(mediaCount = 10 + NEW_CLIPS).tag)
         assertFalse(photo in tiles())
     }
 
-    private fun firstTile(mediaCount: Int = PICTURES + NEW_CLIPS + 1): FrameBudgetJourneys.Node {
+    /** With [stutterMs] the main thread stands still that long before every frame. */
+    private fun firstTile(mediaCount: Int = PICTURES + NEW_CLIPS + 1, stutterMs: Long = 0): FrameBudgetJourneys.Node {
         val scope = CoroutineScope(Dispatchers.Main)
         // While a grid scrolls the app asks for frame after frame (GridScrollFrameCounter), so nothing
         // here waits for rest: one frame at a time, by both clocks.
@@ -101,16 +116,23 @@ class SpeedTestStartsAtNewestPhotoJvmTest {
             }
             repeat(5_000) {
                 if (found.isCompleted) return@repeat
-                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
-                compose.mainClock.advanceTimeByFrame()
+                frame(stutterMs)
             }
             assertTrue("no tile after 80 s", found.isCompleted)
             @Suppress("OPT_IN_USAGE", "OPT_IN_USAGE_ERROR")
             return found.getCompleted()
         } finally {
-            ShadowChoreographer.setPaused(false)
             scope.cancel()
+            // A grid that still moves would keep the test from ever ending.
+            repeat(300) { frame() }
+            ShadowChoreographer.setPaused(false)
         }
+    }
+
+    private fun frame(stutterMs: Long = 0) {
+        if (stutterMs > 0) SystemClock.setCurrentTimeMillis(SystemClock.uptimeMillis() + stutterMs)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+        compose.mainClock.advanceTimeBy(stutterMs + 16)
     }
 
     private fun tiles(): List<String> = compose.onAllNodes(SemanticsMatcher("a tile") {

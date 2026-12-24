@@ -524,7 +524,7 @@ internal class FrameBudgetJourneys(
             // Enough items must follow the photo to swipe to.
             if (videos.size > mediaCount - 1 - VIEWER_SWIPES) break
             if (photo != null) return photo
-            swipe(grid, from = .65f, to = .35f, vertical = true, durationMs = 400L)
+            swipe(grid, from = .65f, to = .35f, vertical = true, durationMs = 400L, holdMs = HOLD_MS)
             quiet()
             grid = nodeOf(GRID_TAGS) ?: grid
         }
@@ -690,14 +690,18 @@ internal class FrameBudgetJourneys(
         delay(250L)
     }
 
-    /** One finger from [from] to [to] (fractions of the node) along its width or height, [across] the other. */
+    /**
+     * One finger from [from] to [to] (fractions of the node) along its width or height, [across] the other.
+     * Resting there for [holdMs] before it lifts, it moves the grid without a fling. Without that rest a
+     * phone that stutters sends the last part of the swipe at once, and the grid flies on for seconds.
+     */
     private suspend fun swipe(
-        n: Node, from: Float, to: Float, vertical: Boolean, durationMs: Long, across: Float = .5f
+        n: Node, from: Float, to: Float, vertical: Boolean, durationMs: Long, across: Float = .5f, holdMs: Long = 0L
     ) {
         val b = n.bounds
         fun at(f: Float) = if (vertical) Offset(b.left + b.width * across, b.top + b.height * f)
             else Offset(b.left + b.width * f, b.top + b.height * across)
-        move(n.root, listOf(at(from) to at(to)), durationMs)
+        move(n.root, listOf(at(from) to at(to)), durationMs, holdMs)
     }
 
     /** Two fingers on the node's middle row: together ([inward]) or apart. */
@@ -713,7 +717,7 @@ internal class FrameBudgetJourneys(
     }
 
     /** Pointers move in a straight line over [durationMs], one event every [EVENT_MS], in real time. */
-    private suspend fun move(root: View, paths: List<Pair<Offset, Offset>>, durationMs: Long) {
+    private suspend fun move(root: View, paths: List<Pair<Offset, Offset>>, durationMs: Long, holdMs: Long = 0L) {
         val down = SystemClock.uptimeMillis()
         val starts = paths.map { it.first }
         send(root, down, MotionEvent.ACTION_DOWN, starts.take(1))
@@ -726,6 +730,10 @@ internal class FrameBudgetJourneys(
             if (wait > 0) delay(wait)
             val t = i.toFloat() / steps
             last = paths.map { (a, b) -> Offset(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t) }
+            send(root, down, MotionEvent.ACTION_MOVE, last)
+        }
+        if (holdMs > 0) {
+            delay(holdMs)
             send(root, down, MotionEvent.ACTION_MOVE, last)
         }
         if (paths.size > 1) send(root, down, pointerAction(MotionEvent.ACTION_POINTER_UP, 1), last)
@@ -945,6 +953,8 @@ internal class FrameBudgetJourneys(
         private const val TO_TOP_TRIES = 6
         /** Three screens of videos. */
         private const val TO_PHOTO_SCROLLS = 10
+        /** Compose takes a finger for still after 40 ms without a move. */
+        private const val HOLD_MS = 120L
         private const val POLL_MS = 50L
         /** LIFE-2: wait up to 10 min for the owner to return to Atlas for on-screen steps. */
         internal const val DEFAULT_FOREGROUND_WAIT_MS = 600_000L
