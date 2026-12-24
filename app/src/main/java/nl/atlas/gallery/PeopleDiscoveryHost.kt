@@ -67,7 +67,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.restoreSoftInputMode
+import nl.atlas.gallery.featureface.FaceInventoryDelta
 import nl.atlas.gallery.featureface.MediaRecordFaceView
+import nl.atlas.gallery.featureface.CatalogueDeltaResult
 import nl.atlas.gallery.featureface.FaceAuthorizedMediaDirectory
 import nl.atlas.gallery.featureface.FaceBatchResult
 import nl.atlas.gallery.featureface.FaceBatchStop
@@ -439,7 +441,7 @@ internal data class PeopleStepRecord(
         const val STARTED = "STARTED"
         const val DONE = "DONE"
         const val FAILED = "FAILED"
-        val STEPS = setOf("restage", "regroup", "publication_part")
+        val STEPS = setOf("restage", "update", "regroup", "publication_part")
         val STATES = setOf(STARTED, DONE, FAILED)
         fun failureOf(e: Throwable): String = e.javaClass.name + (e.message?.let { ": $it" } ?: "")
     }
@@ -882,9 +884,25 @@ internal class PeopleDiscoveryHost(
         val directory: FaceAuthorizedMediaDirectory<FaceVisibleMedia>,
         /** The same list the directory holds, for a later visual publication. */
         val inventory: List<FaceVisibleMedia>,
-        /** Null for a catalogue revived from a previous process (#31). */
         val provenance: FaceCatalogPublication?
     )
+
+    /**
+     * #1211: the media list a catalogue in one of the stores was made from,
+     * while this process knows it, so the next publication can write only what
+     * changed since. A hint, never authority: the store compares [epoch] with
+     * its own readable epoch, and refuses when anything else happened to it.
+     * Set and cleared under [lock] with the scope it belongs to, so opting out
+     * lets go of the list at once.
+     */
+    private class Catalogued(
+        val epoch: String,
+        val inventory: List<FaceVisibleMedia>,
+        /** The face directory of [inventory]; null for the visual catalogue. */
+        val directory: FaceAuthorizedMediaDirectory<FaceVisibleMedia>? = null
+    )
+    @Volatile private var catalogued: Catalogued? = null
+    @Volatile private var visualCatalogued: Catalogued? = null
 
     /**
      * A visual catalogue published for one face scope, under its own epoch.
@@ -1372,6 +1390,7 @@ internal class PeopleDiscoveryHost(
         synchronized(lock) { optedIn = false }
         stopManualForeground()
         synchronized(lock) {
+            catalogued = null
             optedIn = false
             pausedByUser = false
             scope = null
@@ -1414,6 +1433,7 @@ internal class PeopleDiscoveryHost(
         if (!keepOptIn) optInMemory.saveVisual(false)
         optInMemory.savePublishedVisual(null)
         visualScope = null
+        synchronized(lock) { visualCatalogued = null }
         try { visualStore?.invalidatePermissionScope() } catch (_: SQLException) { }
         closeEmbedder()
     }
@@ -1508,14 +1528,24 @@ internal class PeopleDiscoveryHost(
             return false
         }
         visualScope = VisualScope(faceEpoch, revived, saved.leftOutPhotos)
+        rememberVisual(Catalogued(revived, inventory))
         return true
     }
 
+    /** Not after an opt-out: [stopVisual] already let go of the list. */
+    private fun rememberVisual(value: Catalogued) = synchronized(lock) {
+        if (optedIn && visualOptedIn) visualCatalogued = value
+    }
+
     private fun publishVisual(faceEpoch: String, inventory: List<FaceVisibleMedia>,
-                              keepReadable: Boolean = false): Boolean {
+                              keepReadable: Boolean = false,
+                              delta: FaceInventoryDelta? = null, catalogueRows: Int = 0): Boolean {
         val store = visualStore ?: return false
         if (!synchronized(lock) { visualOptedIn }) return false
         val epoch = "atlas-visual-" + UUID.randomUUID()
+        val started = clockElapsedMs()
+        val base = visualCatalogued
+        visualCatalogued = null
         val current = {
             liveEpoch == faceEpoch && synchronized(lock) { optedIn && visualOptedIn } &&
                 photoGrantCurrent()
@@ -1523,41 +1553,44 @@ internal class PeopleDiscoveryHost(
         var begun = false
         var done = false
         try {
-            store.beginSnapshot(epoch, keepActiveReadable = keepReadable)
-            begun = true
-            val batch = ArrayList<VisualMedia>(VisualIndexStore.MAX_BATCH)
-            val withVideos = visualVideoFramesFor != null
-            var videos = 0
             var leftOutPhotos = 0
-            for (row in inventory) {
-                // VS-V2: videos spend their own budget and never fail the photos.
-                // #631: neither does a photo without a fixed ID; it is counted.
-                val key = if (!row.isVideo) {
-                    val photo = row.durableFaceKeyOrNull()
-                    if (photo == null) { leftOutPhotos++; continue }
-                    photo
-                } else if (!withVideos || videos >= VisualVideoBudget.MAX_CATALOG_VIDEOS) continue
-                    else row.durableFaceKeyOrNull()?.also { videos++ } ?: continue
-                batch += VisualMedia(key.canonicalMediaKey, key.sourceRevision)
-                if (batch.size == VisualIndexStore.MAX_BATCH) {
+            // #1211: only over a catalogue that stayed readable, and only of the
+            // same rows as the face catalogue (every photo, every complete video).
+            val leftOutBefore = visualScope?.takeIf {
+                keepReadable && it.staging && it.faceEpoch == faceEpoch && it.epoch == base?.epoch
+            }?.leftOutPhotos
+            val changedOnly = delta != null && base != null && leftOutBefore != null &&
+                visualVideoFramesFor != null && delta.before === base.inventory &&
+                delta.mostVideos <= VisualVideoBudget.MAX_CATALOG_VIDEOS && run {
+                    begun = true
                     check(current()) { "Visual catalogue scope changed" }
-                    store.stageBatch(epoch, batch)
-                    batch.clear()
+                    leftOutPhotos = delta.leftOutPhotos(leftOutBefore)
+                    committingVisual = VisualScope(faceEpoch, epoch, leftOutPhotos)
+                    val result = store.commitChanges(base.epoch, epoch, visualModelVersion,
+                        visualDimension, delta.changedMedia.map { VisualMedia(it.key, it.revision) },
+                        delta.goneKeys, catalogueRows)
+                    if (result is CatalogueDeltaResult.Refused)
+                        Log.w("ATLAS_VISUAL", "visual_update refused reason=${result.reason}")
+                    result is CatalogueDeltaResult.Committed
                 }
-            }
-            check(current()) { "Visual catalogue scope changed" }
-            if (batch.isNotEmpty()) store.stageBatch(epoch, batch)
-            committingVisual = VisualScope(faceEpoch, epoch, leftOutPhotos)
-            store.commitSnapshot(epoch, visualModelVersion, visualDimension)
+            begun = true
+            if (!changedOnly) leftOutPhotos = stageVisual(store, epoch, faceEpoch, inventory,
+                keepReadable, current)
             // #684: the committed catalogue is the only readable one now, so
             // the scope follows it at once (a lost race clears it below).
             visualScope = VisualScope(faceEpoch, epoch, leftOutPhotos)
             check(current()) { "Visual catalogue scope changed" }
+            rememberVisual(Catalogued(epoch, inventory))
+            Log.i("ATLAS_VISUAL", "visual_published mode=${if (changedOnly) "update" else "restage"} " +
+                "items=${inventory.size} rows=${if (changedOnly) delta!!.changedRows else inventory.size} " +
+                "ms=${clockElapsedMs() - started}")
             val token = photoGrantToken()
             optInMemory.savePublishedVisual(
                 if (token != null && current()) PublishedVisualScope(faceEpoch, epoch, token,
                     faceInventoryDigest(inventory, visualCatalogueSalt()), leftOutPhotos)
                 else null)
+            // Opted out while this was saved: the opt-out's own clearing may have come first.
+            if (!synchronized(lock) { optedIn && visualOptedIn }) optInMemory.savePublishedVisual(null)
             if (leftOutPhotos > 0) {
                 Log.i("ATLAS_VISUAL", "Visual catalogue left out $leftOutPhotos photos without a fixed ID")
             }
@@ -1585,13 +1618,50 @@ internal class PeopleDiscoveryHost(
         } finally {
             committingVisual = null
             if (begun && !done) {
-                try { store.invalidateSnapshotIfCurrent(epoch) } catch (_: SQLException) { }
+                // A scope that is in doubt leaves nothing readable, the catalogue
+                // the changes would have gone into (#1211) included.
+                try {
+                    if (!store.invalidateSnapshotIfCurrent(epoch) && base != null)
+                        store.invalidateSnapshotIfCurrent(base.epoch)
+                } catch (_: SQLException) { }
             }
             // #684: a failed or superseded staging leaves no stale scope.
             if (!done && visualScope?.let {
                     it.faceEpoch == faceEpoch && (it.staging || it.epoch == epoch)
                 } == true) visualScope = null
         }
+    }
+
+    /** Stages and commits the whole visual catalogue; returns the photos it left out. */
+    private fun stageVisual(store: VisualIndexStore, epoch: String, faceEpoch: String,
+                            inventory: List<FaceVisibleMedia>, keepReadable: Boolean,
+                            current: () -> Boolean): Int {
+        store.beginSnapshot(epoch, keepActiveReadable = keepReadable)
+        val batch = ArrayList<VisualMedia>(VisualIndexStore.MAX_BATCH)
+        val withVideos = visualVideoFramesFor != null
+        var videos = 0
+        var leftOutPhotos = 0
+        for (row in inventory) {
+            // VS-V2: videos spend their own budget and never fail the photos.
+            // #631: neither does a photo without a fixed ID; it is counted.
+            val key = if (!row.isVideo) {
+                val photo = row.durableFaceKeyOrNull()
+                if (photo == null) { leftOutPhotos++; continue }
+                photo
+            } else if (!withVideos || videos >= VisualVideoBudget.MAX_CATALOG_VIDEOS) continue
+                else row.durableFaceKeyOrNull()?.also { videos++ } ?: continue
+            batch += VisualMedia(key.canonicalMediaKey, key.sourceRevision)
+            if (batch.size == VisualIndexStore.MAX_BATCH) {
+                check(current()) { "Visual catalogue scope changed" }
+                store.stageBatch(epoch, batch)
+                batch.clear()
+            }
+        }
+        check(current()) { "Visual catalogue scope changed" }
+        if (batch.isNotEmpty()) store.stageBatch(epoch, batch)
+        committingVisual = VisualScope(faceEpoch, epoch, leftOutPhotos)
+        store.commitSnapshot(epoch, visualModelVersion, visualDimension)
+        return leftOutPhotos
     }
 
     private fun failVisual(message: String) {
@@ -1680,9 +1750,19 @@ internal class PeopleDiscoveryHost(
             val sorted = newestFirst(inventory())
             items = sorted.size
             val token = photoGrantToken()
-            val digest = token?.let { faceInventoryDigest(sorted, catalogueSalt()) }
+            // #1211: what changed since the catalogue this process published.
+            // Nothing: its saved digest is this inventory's, so no row is hashed.
+            val base = catalogued
+            val saved = if (base == null) null else optInMemory.loadPublished()
+                ?.takeIf { it.epoch == base.epoch && it.grant == token }
+            val delta = if (base == null || saved == null) null
+                else FaceInventoryDelta.between(base.inventory, sorted, maxCatalogPhotos)
+            val digest = token?.let {
+                if (delta?.unchanged == true) saved?.inventory
+                else faceInventoryDigest(sorted, catalogueSalt())
+            }
             val carry = if (token != null && digest != null)
-                carryOver(galleryGrant, token, digest, sorted) else Carry.NONE
+                carryOver(galleryGrant, token, digest, sorted, delta) else Carry.NONE
             when (carry) {
                 Carry.UNCHANGED -> {
                     mode = "carried"
@@ -1732,7 +1812,7 @@ internal class PeopleDiscoveryHost(
                     }
                     changed() // the carried catalogue shows now; the restage follows
                     publish(galleryGrant, sorted, keepReadable = true,
-                        known = token!! to digest!!)
+                        known = token!! to digest!!, delta = delta)
                 }
                 Carry.NONE -> publish(galleryGrant, sorted,
                     known = if (token != null && digest != null) token to digest else null)
@@ -1792,10 +1872,16 @@ internal class PeopleDiscoveryHost(
 
     private enum class Carry { NONE, UNCHANGED, STAGE_BEHIND }
 
-    /** Versions a stored catalogue was built with; any change forces a restage. */
+    /**
+     * Versions a stored catalogue was built with; any change forces a restage.
+     * #1211: with the row format, because changed rows are only written over a
+     * catalogue whose other rows are the ones this build would write. One from
+     * before the content signature (#1765) would lose the faces and names of
+     * the next photo that is made a favourite.
+     */
     private fun catalogueSalt(): String =
         "$detectorVersion|${nl.atlas.gallery.featureface.onnx.SFaceModel.EMBEDDER_VERSION}|" +
-            "$maxCatalogPhotos"
+            "$maxCatalogPhotos|${FaceMediaSourceKey.ROW_FORMAT}"
 
     /**
      * #31: serve [galleryGrant] from the catalogue already published under the
@@ -1808,7 +1894,8 @@ internal class PeopleDiscoveryHost(
      * token changed. Caller holds [publishLock].
      */
     private fun carryOver(
-        galleryGrant: String, token: String, digest: String, sorted: List<FaceVisibleMedia>
+        galleryGrant: String, token: String, digest: String, sorted: List<FaceVisibleMedia>,
+        delta: FaceInventoryDelta?
     ): Carry {
         var saved = optInMemory.loadPublished() ?: return Carry.NONE
         if (saved.grant != token || stagingEpoch != null) return Carry.NONE
@@ -1844,23 +1931,39 @@ internal class PeopleDiscoveryHost(
         // The directory validates its epoch while it builds, before this
         // carry-over makes it live; afterwards it follows liveEpoch as usual.
         var building = true
-        val directory = FaceAuthorizedMediaDirectory.build(epoch, sorted, { it },
-            activeEpoch = { if (building) epoch else liveEpoch },
+        val live = { if (building) epoch else liveEpoch }
+        val base = catalogued?.takeIf { it.epoch == epoch }
+        val directory = (if (delta == null) null else base?.directory?.let {
+            FaceAuthorizedMediaDirectory.update(it, delta, epoch, live, photoGrantCurrent)
+        }) ?: FaceAuthorizedMediaDirectory.build(epoch, sorted, { it },
+            activeEpoch = live,
             providerSnapshotCurrent = photoGrantCurrent,
             maxPhotoRows = maxCatalogPhotos)
         building = false
+        val unchanged = digest == saved.inventory
+        // After a relaunch the counts come from the directory just built (#1211):
+        // the changes published after this one only adjust them.
+        val provenance = existing?.provenance ?: directory.publication(detectorVersion)
         val carried = photoGrantCurrent() && photoGrantToken() == token && synchronized(lock) {
             if (!optedIn) return@synchronized false
-            scope = Scope(epoch, galleryGrant, directory, sorted, existing?.provenance)
+            scope = Scope(epoch, galleryGrant, directory, sorted, provenance)
             liveEpoch = epoch
+            if (unchanged) {
+                // The catalogue is exactly what [sorted] would stage. Compare the next
+                // publication with this list, and let go of the one before it.
+                visualCatalogued = visualCatalogued?.let {
+                    if (delta != null && it.inventory === delta.before) Catalogued(it.epoch, sorted) else it
+                }
+                catalogued = Catalogued(epoch, sorted, directory)
+            }
             true
         }
         if (!carried) {
             if (revived) try { store.invalidateSnapshotIfCurrent(epoch) } catch (_: SQLException) { }
             return Carry.NONE
         }
-        Log.i("ATLAS_FACE", "publication_carry revived=$revived unchanged=${digest == saved.inventory}")
-        return if (digest == saved.inventory) Carry.UNCHANGED else Carry.STAGE_BEHIND
+        Log.i("ATLAS_FACE", "publication_carry revived=$revived unchanged=$unchanged")
+        return if (unchanged) Carry.UNCHANGED else Carry.STAGE_BEHIND
     }
 
     /** Stop the worker and make every engine hold, keeping the opt-in and pause. */
@@ -1878,6 +1981,7 @@ internal class PeopleDiscoveryHost(
         synchronized(lock) {
             failure = message
             failedGrant = grant
+            catalogued = null
             optedIn = false
             scope = null
             liveEpoch = null
@@ -1901,16 +2005,25 @@ internal class PeopleDiscoveryHost(
      * over under an unchanged full grant, so it stays readable (and
      * [liveEpoch] stays) until this one commits; the worker holds meanwhile.
      * [known] is the grant token and inventory digest the caller computed.
+     * [delta] (#1211) is what changed since [catalogued]: then only those rows
+     * are written, unless the store finds that its catalogue is another one.
      */
     private fun publish(
         galleryGrant: String,
         unordered: List<FaceVisibleMedia>,
         keepReadable: Boolean = false,
-        known: Pair<String, String>? = null
+        known: Pair<String, String>? = null,
+        delta: FaceInventoryDelta? = null
     ): Boolean {
+        // The directory just carried over for this same list, if any: it serves
+        // the new epoch too, instead of being built from every row again.
+        val carried = synchronized(lock) { scope }
+            ?.takeIf { keepReadable && it.inventory === unordered }?.directory
         // #508: newest first, so the photo cap keeps the newest photos and
         // the publisher, directory and visual catalogue all see one order.
-        val inventory = newestFirst(unordered)
+        val inventory = if (carried != null) unordered else newestFirst(unordered)
+        val base = catalogued
+        catalogued = null
         val epoch = "atlas-face-" + UUID.randomUUID()
         val token = known?.first ?: photoGrantToken()
         val digest = known?.second ?: token?.let { faceInventoryDigest(inventory, catalogueSalt()) }
@@ -1926,10 +2039,15 @@ internal class PeopleDiscoveryHost(
                 optInMemory.savePublished(it.copy(stagedEpoch = epoch, stagedInventory = digest))
             }
         }
-        val stepAt = stepStarted("restage")
+        val changes = delta?.takeIf {
+            keepReadable && carried != null && carried.repeatedRows == 0 &&
+                base?.directory?.repeatedRows == 0 && it.before === base.inventory
+        }
+        var step = if (changes == null) "restage" else "update"
+        var stepAt = stepStarted(step)
         val restageStarted = clockElapsedMs()
         return try {
-            val publication = FaceCatalogPublisher(store,
+            val publisher = FaceCatalogPublisher(store,
                 scopeCurrent = {
                     stillWanted(it) && photoGrantCurrent() &&
                         (!keepReadable || photoGrantToken() == token)
@@ -1937,15 +2055,31 @@ internal class PeopleDiscoveryHost(
                 providerSnapshotCurrent = { true },
                 maxPhotoRows = maxCatalogPhotos,
                 keepActiveReadable = keepReadable
-            ).publish(epoch, detectorVersion, inventory.asSequence())
-            logPhotoProvenance(publication)
+            )
+            val refused = changes?.let {
+                publisher.publishChanges(base!!.epoch, epoch, detectorVersion, it, carried!!.mediaCount)
+            } as? CatalogueDeltaResult.Refused
+            if (refused != null) {
+                // Nothing was written: the whole catalogue is staged instead.
+                Log.w("ATLAS_FACE", "publication_update refused reason=${refused.reason}")
+                stepEnded(step, stepAt, IllegalStateException("refused: ${refused.reason}"))
+                step = "restage"
+                stepAt = stepStarted(step)
+            }
+            val updated = changes != null && refused == null
+            val publication = if (updated)
+                synchronized(lock) { scope }?.provenance?.let { changes!!.publicationAfter(epoch, it) }
+            else publisher.publish(epoch, detectorVersion, inventory.asSequence())
+            publication?.let(::logPhotoProvenance)
             // Staged behind (#31), the new epoch is committed in the store but
             // not yet live here: validate against it until the swap below.
             var building = keepReadable
-            val directory = FaceAuthorizedMediaDirectory.build(epoch, inventory, { it },
-                activeEpoch = { if (building) epoch else liveEpoch },
-                providerSnapshotCurrent = photoGrantCurrent,
-                maxPhotoRows = maxCatalogPhotos)
+            val live = { if (building) epoch else liveEpoch }
+            val directory = carried?.forEpoch(epoch, live, photoGrantCurrent)
+                ?: FaceAuthorizedMediaDirectory.build(epoch, inventory, { it },
+                    activeEpoch = live,
+                    providerSnapshotCurrent = photoGrantCurrent,
+                    maxPhotoRows = maxCatalogPhotos)
             building = false
             val published = synchronized(lock) {
                 if (!owns(epoch) || !optedIn) return@synchronized false
@@ -1962,15 +2096,19 @@ internal class PeopleDiscoveryHost(
                 liveEpoch = epoch
                 stagingEpoch = null
                 scope = Scope(epoch, galleryGrant, directory, inventory, publication)
+                catalogued = Catalogued(epoch, inventory, directory)
                 true
             }
             if (published) {
                 optInMemory.savePublished(
                     if (token != null && digest != null) PublishedFaceScope(epoch, token, digest)
                     else null)
+                // Opted out meanwhile: the opt-out's own clearing may have come first.
+                if (!synchronized(lock) { optedIn }) optInMemory.savePublished(null)
             }
-            stepEnded("restage", stepAt)
-            Log.i("ATLAS_FACE", "publication_restage items=${inventory.size} " +
+            stepEnded(step, stepAt)
+            Log.i("ATLAS_FACE", "publication_$step items=${inventory.size} " +
+                "rows=${if (updated) changes!!.changedRows else inventory.size} " +
                 "readable=$keepReadable ms=${clockElapsedMs() - restageStarted}")
             // The visual catalogue follows every face publication, so both
             // stages always share one grant snapshot (and resume together).
@@ -1982,7 +2120,8 @@ internal class PeopleDiscoveryHost(
                     visualScope?.let { it.staging && it.faceEpoch == epoch } == true
                 if (!keptVisual) visualScope = null
                 if (synchronized(lock) { visualOptedIn })
-                    publishVisual(epoch, inventory, keepReadable = keptVisual)
+                    publishVisual(epoch, inventory, keepReadable = keptVisual,
+                        delta = changes, catalogueRows = directory.mediaCount)
                 else visualScope = null
             }
             published
@@ -1990,13 +2129,13 @@ internal class PeopleDiscoveryHost(
             // A failed staged-behind publication also hid the carried catalogue
             // (the store fails closed), so nothing stays readable.
             if (owns(epoch)) { liveEpoch = null; stagingEpoch = null }
-            stepEnded("restage", stepAt, e)
+            stepEnded(step, stepAt, e)
             false // permission or newer publication won the race; no failure to show
         } catch (e: IllegalArgumentException) {
             // A newer publication or a revoke replaced this epoch mid-stage:
             // the store refuses the stale snapshot. That is a lost race, not
             // a broken index (#658).
-            stepEnded("restage", stepAt, e)
+            stepEnded(step, stepAt, e)
             if (!owns(epoch)) return false
             Log.e("ATLAS_FACE", "Face catalogue invariant failed", e)
             fail("The private face index could not be prepared. No photo was changed.",
@@ -2005,7 +2144,7 @@ internal class PeopleDiscoveryHost(
         } catch (e: SQLException) {
             // Raw reason (#1546 work item 4): a full disk is SQLiteFullException.
             Log.e("ATLAS_FACE", "Face catalogue write failed", e)
-            stepEnded("restage", stepAt, e)
+            stepEnded(step, stepAt, e)
             fail("The private face index could not be written. No photo was changed.",
                 galleryGrant)
             false
