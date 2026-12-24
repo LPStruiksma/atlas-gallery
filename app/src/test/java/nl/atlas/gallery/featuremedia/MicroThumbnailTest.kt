@@ -83,7 +83,7 @@ class MicroThumbnailTest {
         assertEquals(30L, store.bytesUsed)
     }
 
-    @Test fun retainOnlyDeletesCopiesOfPhotosThatAreGone() {
+    @Test fun retainOnlyDeletesCopiesOfPhotosThatAreGone() = kotlinx.coroutines.runBlocking {
         val store = MicroThumbnailStore(tmp.newFolder("micro"), budgetBytes = 100)
         for (i in 0 until 4) store.write("k$i", ByteArray(20))
         assertEquals(2, store.retainOnly(listOf("k1", "k3", "missing")))
@@ -92,6 +92,28 @@ class MicroThumbnailTest {
         assertFalse(store.contains("k2"))
         assertTrue(store.contains("k3"))
         assertEquals(40L, store.bytesUsed)
+        // A thumbnail that is being written right now is no stale file; one left behind long ago is.
+        val folder = store.fileFor("k1").parentFile!!
+        val writing = java.io.File(folder, "a.jpg.7.tmp").apply { writeBytes(ByteArray(5)) }
+        val left = java.io.File(folder, "b.jpg.7.tmp").apply { writeBytes(ByteArray(5)) }
+        assertTrue(left.setLastModified(System.currentTimeMillis() - 7_200_000L))
+        assertEquals(0, store.retainOnly(listOf("k1", "k3")))
+        assertTrue(writing.exists())
+        assertFalse(left.exists())
+        assertEquals(40L, store.bytesUsed)
+    }
+
+    /** It takes seconds in a full folder, so it waits for a scroll and ends when access does. */
+    @Test fun theSweepAsksAllAlongAndStopsWhenTold() = kotlinx.coroutines.runBlocking {
+        val store = MicroThumbnailStore(tmp.newFolder("micro"), budgetBytes = 100_000)
+        store.scan()
+        repeat(300) { store.write("k$it", ByteArray(20)) }
+        var asked = 0
+        val deleted = store.retainOnly(emptyList()) { ++asked < 40 }
+        assertEquals("nothing is asked again after the no", 40, asked)
+        assertTrue("some folders only: $deleted", deleted in 1..299)
+        assertEquals("what went is accounted for", (300L - deleted) * 20, store.bytesUsed)
+        assertEquals(store.bytesUsed, store.scan())
     }
 
     /** Photos taken one minute apart, newest last in the list (the warmer sorts). */
@@ -168,16 +190,110 @@ class MicroThumbnailTest {
         assertFalse(store.contains(microThumbnailDiskKey(items.first())!!))
     }
 
-    @Test fun filesOfTheOtherKindStayWhileAtlasMaySeeOnlyPhotos() {
+    private fun fillPhotosOnly(store: MicroThumbnailStore, items: List<MediaRecord>) = kotlinx.coroutines.runBlocking {
+        fillMicroStore(store, items, active = { true }, yieldWhile = { false }, complete = false) { _, key ->
+            store.write(key, ByteArray(10))
+        }.generated
+    }
+
+    /** Copies of videos are not stale while Atlas may see only photos: they go last. */
+    @Test fun filesOfTheOtherKindGoLastWhileAtlasMaySeeOnlyPhotos() {
         val store = MicroThumbnailStore(tmp.newFolder("micro"), budgetBytes = 100)
+        val items = library(12)
+        fill(store, items.take(5), ArrayList())
         repeat(5) { store.write("video-$it", ByteArray(10)) }
+        // Older photos give room, one for each new one.
+        assertEquals(4, fillPhotosOnly(store, items.take(9)))
+        repeat(5) { assertTrue(store.contains("video-$it")) }
+        assertEquals(100L, store.bytesUsed)
+        items.take(4).forEach { assertFalse(store.contains(microThumbnailDiskKey(it)!!)) }
+        // Nothing older is left: the store must not stay full of files no photo asks for.
+        val others = items.map { it.copy(generationModified = it.generationModified + 1_000) }
+        assertEquals(10, fillPhotosOnly(store, others))
+        repeat(5) { assertFalse(store.contains("video-$it")) }
+        others.takeLast(10).forEach { assertTrue(store.contains(microThumbnailDiskKey(it)!!)) }
+    }
+
+    /** Photos hidden in Atlas are in no fill, but their copies are not stale either. */
+    @Test fun copiesOfHiddenPhotosAreNotStale() {
+        val store = MicroThumbnailStore(tmp.newFolder("micro"), budgetBytes = 100)
+        val all = library(9)
+        val hidden = all.take(2)
+        repeat(2) { store.write("stale-$it", ByteArray(10)) }
+        fill(store, all.take(8), ArrayList())
+        assertTrue(store.full())
         kotlinx.coroutines.runBlocking {
-            fillMicroStore(store, library(9), active = { true }, yieldWhile = { false }, complete = false) { _, key ->
+            fillMicroStore(store, all - hidden.toSet(), active = { true }, yieldWhile = { false },
+                library = all) { _, key -> store.write(key, ByteArray(10)) }
+        }
+        all.forEach { assertTrue("${it.id}", store.contains(microThumbnailDiskKey(it)!!)) }
+        repeat(2) { assertFalse(store.contains("stale-$it")) }
+    }
+
+    /** #2323: one new photo used to bring the folder back to the budget, so all that browsing kept went. */
+    @Test fun aNewPhotoTakesOneCopyAndLeavesTheRestOfWhatBrowsingKept() {
+        val store = MicroThumbnailStore(tmp.newFolder("micro"), budgetBytes = 1_600)
+        val items = library(200)
+        fill(store, items, ArrayList())
+        val browsed = items.take(6)
+        browsed.forEach { store.write(microThumbnailDiskKey(it)!!, ByteArray(10)) }
+        assertEquals(1_660L, store.bytesUsed)
+        val made = ArrayList<Long>()
+        fill(store, library(201), made)
+        assertEquals(listOf(1_200L), made)
+        assertEquals(1_660L, store.bytesUsed)
+        assertFalse(store.contains(microThumbnailDiskKey(browsed.first())!!))
+        browsed.drop(1).forEach { assertTrue(store.contains(microThumbnailDiskKey(it)!!)) }
+        // Nothing new: nothing is made in place of what browsing kept.
+        made.clear()
+        fill(store, library(201), made)
+        assertTrue(made.isEmpty())
+        browsed.drop(1).forEach { assertTrue(store.contains(microThumbnailDiskKey(it)!!)) }
+    }
+
+    @Test fun aPhotoThatCannotBeReadCostsNoCopyAndIsNotTriedAgain() {
+        val store = MicroThumbnailStore(tmp.newFolder("micro"), budgetBytes = 100)
+        val items = library(12)
+        val unreadable = HashSet<String>()
+        val tried = ArrayList<Long>()
+        fun fillAround(broken: Set<Long>, list: List<MediaRecord>) = kotlinx.coroutines.runBlocking {
+            fillMicroStore(store, list, active = { true }, yieldWhile = { false }, makeLimit = 2,
+                unreadable = unreadable) { media, key ->
+                tried += media.id
+                media.id !in broken && store.write(key, ByteArray(10))
+            }
+        }
+        fill(store, items.take(10), ArrayList())
+        val broken = setOf(1_011L, 1_010L)
+        assertEquals(2, fillAround(broken, items).failed)
+        items.take(10).forEach { assertTrue(store.contains(microThumbnailDiskKey(it)!!)) }
+        // Two that fail used up the pass; the next one looks past them.
+        val more = items + library(13).last().copy(takenAtMillis = items.first().takenAtMillis + 30_000L)
+        tried.clear()
+        fillAround(broken, more)
+        assertEquals(listOf(1_012L), tried)
+    }
+
+    @Test fun aFullStoreIsNotSweptWhileAGridScrolls() = kotlinx.coroutines.runBlocking {
+        val store = MicroThumbnailStore(tmp.newFolder("micro"), budgetBytes = 100)
+        val items = library(9)
+        repeat(4) { store.write("stale-$it", ByteArray(10)) }
+        fill(store, items.take(6), ArrayList())
+        val scrolling = java.util.concurrent.atomic.AtomicBoolean(true)
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        val pass = async(kotlinx.coroutines.Dispatchers.Default) {
+            fillMicroStore(store, items, active = { true },
+                yieldWhile = { asked.incrementAndGet() > 1 && scrolling.get() }) { _, key ->
                 store.write(key, ByteArray(10))
             }
         }
-        repeat(5) { assertTrue(store.contains("video-$it")) }
+        // The first look finds a photo missing; from then on the user scrolls.
+        while (asked.get() < 3) kotlinx.coroutines.delay(5)
+        repeat(4) { assertTrue(store.contains("stale-$it")) }
         assertEquals(100L, store.bytesUsed)
+        scrolling.set(false)
+        assertEquals(3, pass.await().generated)
+        repeat(4) { assertFalse(store.contains("stale-$it")) }
     }
 
     /** #2323: a full store dropped what a fling had just made, so the next fling made it again. */
@@ -211,6 +327,34 @@ class MicroThumbnailTest {
         assertEquals(1, made.get())
         assertEquals(2, load("b"))
         assertEquals("no key stays behind", 0, turns.waitingFor)
+    }
+
+    /**
+     * #2323: a row goes from "ahead" to "on screen" while its thumbnails are made. The load ahead is
+     * then cancelled, but a decode cannot be interrupted: the tile that waits gets its result.
+     */
+    @Test fun theTileGetsWhatACancelledLoadAheadWasMaking() = kotlinx.coroutines.runBlocking {
+        val turns = OneAtATime()
+        val memory = java.util.concurrent.ConcurrentHashMap<String, Int>()
+        val made = java.util.concurrent.atomic.AtomicInteger()
+        val decoding = java.util.concurrent.CountDownLatch(1)
+        val decoded = java.util.concurrent.CountDownLatch(1)
+        suspend fun load() = turns.run("a") {
+            memory["a"] ?: run {
+                decoding.countDown()
+                check(decoded.await(20, java.util.concurrent.TimeUnit.SECONDS))
+                made.incrementAndGet().also { memory["a"] = it }
+            }
+        }
+        val ahead = async(kotlinx.coroutines.Dispatchers.IO) { load() }
+        check(decoding.await(20, java.util.concurrent.TimeUnit.SECONDS))
+        val tile = async(kotlinx.coroutines.Dispatchers.IO) { load() }
+        ahead.cancel()
+        kotlinx.coroutines.delay(50)
+        assertFalse("the tile waits for the running decode", tile.isCompleted)
+        decoded.countDown()
+        assertEquals(1, tile.await())
+        assertEquals(1, made.get())
     }
 
     @Test fun diskKeySurvivesRestartsButNotEditsMemoryKeyIsPerPublication() {

@@ -32,8 +32,9 @@ import nl.atlas.gallery.presentationCacheKeyOrNull
  * - Every slot in the window gets its micro thumbnail (a small file read);
  *   only the nearest rows, and only when not scrubbing, also get the sharp
  *   tile (T8 small first, sharp later).
- * - At most [MAX_IN_FLIGHT] requests at a time; a slot that leaves the
- *   window is cancelled at once (T7).
+ * - At most [MAX_IN_FLIGHT] requests ahead at a time; a slot that leaves the
+ *   window is cancelled at once (T7), except when it comes on screen: its tile
+ *   then waits for the same thumbnail.
  * - Requests are the same ones the tile makes ([MicroThumbnails.load],
  *   [mediaPreviewRequest]), so a warmed entry is a real memory-cache hit.
  * - The main thread only looks at where the grid is (#2323). Choosing, starting
@@ -104,20 +105,22 @@ internal fun GridThumbnailPrefetch(
                     val slots = if (scrubbingNow) IntArray(0) else ThumbnailPrefetchPlan.slots(
                         window.first, window.last, window.count, columns, direction, rowsPerSecond)
                     val sharpLimit = if (scrub) 0 else ThumbnailPrefetchPlan.IDLE_ROWS_AHEAD * columns
-                    ahead.trySend(Ahead(slots, sharpLimit, MicroThumbnails.active, mediaAt))
+                    ahead.trySend(Ahead(slots, sharpLimit, MicroThumbnails.active,
+                        window.first..window.last, mediaAt))
                 }
             }
         }
     }
 }
 
-/** One window to warm: nearest slot first; the first [sharpLimit] also at tile size. */
+/** One window to warm, beside the slots [onScreen]: nearest slot first; the first [sharpLimit] also at tile size. */
 private class Ahead(
-    val slots: IntArray, val sharpLimit: Int, val micro: Boolean, val mediaAt: (Int) -> MediaRecord?
+    val slots: IntArray, val sharpLimit: Int, val micro: Boolean, val onScreen: IntRange,
+    val mediaAt: (Int) -> MediaRecord?
 )
 
 /** One at a time, so the state in [warmAhead] needs no lock; the loads themselves run elsewhere. */
-private val prefetchDispatcher = Dispatchers.Default.limitedParallelism(1)
+private val prefetchDispatcher = Dispatchers.IO.limitedParallelism(1)
 
 /**
  * Keeps the newest window of [ahead] warm until cancelled. Runs on [prefetchDispatcher] and
@@ -127,6 +130,8 @@ private suspend fun warmAhead(
     context: Context, loader: ImageLoader, ahead: Channel<Ahead>, pixels: Int, epoch: Long
 ) = coroutineScope {
     val jobs = HashMap<Long, Job>()
+    // Those of [jobs] whose slot is on screen by now; they no longer count as ahead.
+    val arrived = HashSet<Long>()
     var wanted: List<Long> = emptyList()
     var mediaAt: (Int) -> MediaRecord? = { null }
     // PERF-FLING-3 (#2158): every wanted entry is looked at once per window.
@@ -155,7 +160,7 @@ private suspend fun warmAhead(
     }
 
     fun pump() {
-        while (next < wanted.size && jobs.size < MAX_IN_FLIGHT) {
+        while (next < wanted.size && jobs.size - arrived.size < MAX_IN_FLIGHT) {
             val packed = wanted[next++]
             if (packed in settled || jobs.containsKey(packed)) continue
             settled += packed
@@ -163,7 +168,10 @@ private suspend fun warmAhead(
             jobs[packed] = launch {
                 try { work() } finally {
                     // A cancelled load must not drop the newer one for the same slot.
-                    if (jobs[packed] === coroutineContext[Job]) jobs.remove(packed)
+                    if (jobs[packed] === coroutineContext[Job]) {
+                        jobs.remove(packed)
+                        arrived.remove(packed)
+                    }
                     pump()
                 }
             }
@@ -181,7 +189,11 @@ private suspend fun warmAhead(
         mediaAt = window.mediaAt
         next = 0
         val keep = list.toHashSet()
-        jobs.keys.filter { it !in keep }.forEach { jobs.remove(it)?.cancel() }
+        arrived.clear()
+        jobs.keys.filter { it !in keep }.forEach {
+            if (!sharpOf(it) && slotOf(it) in window.onScreen) arrived += it
+            else jobs.remove(it)?.cancel()
+        }
         // A slot that comes back is looked at again: its copy may be gone by then.
         settled.retainAll(keep)
         pump()
