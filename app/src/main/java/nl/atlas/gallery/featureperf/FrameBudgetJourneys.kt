@@ -505,26 +505,40 @@ internal class FrameBudgetJourneys(
     }
 
     /**
-     * The first photo of Pictures, scrolled to its top, for a journey that opens it (#2316). The journeys
-     * before leave the grid anywhere: a fling and a pinch can end at the last item. Opened there, "swipe
-     * to the next 10 photos" had no next photo and reported 47 frames of standing still instead of 400.
+     * The first photo of Pictures, for a journey that opens it (#2316). A video opens without details and
+     * with its own bar in place of the filmstrip, and the photo after it then shows its details, which take
+     * the swipes: "swipe to the next 10 photos" reported 47 frames of standing still instead of 400. So
+     * videos are passed over, by scrolling when they fill the screen: the pinch journey leaves Pictures
+     * with one item per row.
      */
     internal suspend fun firstTile(act: Activity, mediaCount: Int, quiet: suspend () -> Unit): Node {
         closeViewer(act)
-        val grid = picturesAtTheTop(act, quiet)
-        // A whole tile inside the grid, so the tap never lands on the header above it.
+        var grid = picturesAtTheTop(act, quiet)
+        val videos = HashSet<String>()
+        for (scroll in 0..TO_PHOTO_SCROLLS) {
+            val tiles = tilesOf(grid)
+            // Its middle inside the grid and above the nav pill, where the tap lands on it.
+            val end = minOf(grid.bounds.bottom, node(TAG_NAV_PILL)?.bounds?.takeIf { it.height > 0f }?.top ?: Float.MAX_VALUE)
+            val photo = tiles.firstOrNull { !it.isVideoTile && it.middleY in grid.bounds.top..end }
+            tiles.takeWhile { it !== photo }.filter { it.isVideoTile }.mapTo(videos) { it.tag }
+            // Enough items must follow the photo to swipe to.
+            if (videos.size > mediaCount - 1 - VIEWER_SWIPES) break
+            if (photo != null) return photo
+            swipe(grid, from = .65f, to = .35f, vertical = true, durationMs = 400L)
+            quiet()
+            grid = nodeOf(GRID_TAGS) ?: grid
+        }
+        return tilesOf(picturesAtTheTop(act, quiet)).firstOrNull() ?: throw Skip("no photo tile on screen")
+    }
+
+    /** The tiles on screen in reading order. */
+    private fun tilesOf(grid: Node): List<Node> {
         val g = grid.bounds
-        val tiles = nodes().filter {
+        return nodes().filter {
             it.tag.startsWith(TILE_PREFIXES) && it.bounds.width > 0f && it.bounds.height > 0f &&
                 it.bounds.left >= g.left && it.bounds.top >= g.top &&
                 it.bounds.right <= g.right && it.bounds.bottom <= g.bottom
         }.sortedWith(compareBy({ it.bounds.top }, { it.bounds.left }))
-        // A video opens without details and with its own bar in place of the filmstrip. Pass over the
-        // first ones for a photo that no nav pill covers, while enough items follow it to swipe to.
-        val pillTop = node(TAG_NAV_PILL)?.bounds?.top ?: Float.MAX_VALUE
-        val photo = tiles.indexOfFirst { !it.isVideoTile && it.bounds.bottom <= pillTop }
-        return tiles.getOrNull(if (photo in 0..mediaCount - 1 - VIEWER_SWIPES) photo else 0)
-            ?: throw Skip("no photo tile on screen")
     }
 
     /** Scrolled there as a person does it: a tap on Pictures while it is showing (HABIT-1). */
@@ -606,7 +620,10 @@ internal class FrameBudgetJourneys(
 
     // ---- Semantics (the screens' test tags) ----------------------------------------------------
 
-    internal class Node(val root: View, val tag: String, val bounds: Rect, semantics: SemanticsNode) {
+    internal class Node(val root: View, val tag: String, val bounds: Rect, private val semantics: SemanticsNode) {
+        /** The middle of the whole node, which [bounds] cuts off where it leaves the screen. */
+        val middleY get() = semantics.positionInWindow.y + semantics.size.height / 2f
+
         /** How far a list or grid is scrolled down: 0 at its top, null for a node that does not scroll. */
         val scrolled: Float? = semantics.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.value?.invoke()
 
@@ -926,6 +943,8 @@ internal class FrameBudgetJourneys(
         private const val CLOSE_TIMEOUT_MS = 3_000L
         private const val HIDE_DETAILS_TAPS = 3
         private const val TO_TOP_TRIES = 6
+        /** Three screens of videos. */
+        private const val TO_PHOTO_SCROLLS = 10
         private const val POLL_MS = 50L
         /** LIFE-2: wait up to 10 min for the owner to return to Atlas for on-screen steps. */
         internal const val DEFAULT_FOREGROUND_WAIT_MS = 600_000L

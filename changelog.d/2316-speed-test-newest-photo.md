@@ -1,2 +1,2 @@
 type: fix
-- Run speed test now begins its photo steps at the top of Pictures every time. It began wherever the grid stood, and at the end of the library "swipe to the next 10 photos" had no next photo and measured a screen that stood still.
+- Run speed test now begins its photo steps at the first photo of Pictures every time. It began with whatever stood at the top of the screen, and when that was a video, "swipe to the next 10 photos" measured a screen that stood still.
