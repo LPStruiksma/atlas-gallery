@@ -49,13 +49,27 @@ data class LivingRule(
     /** Slice 2: one category, as Search holds one (Favourites, Screenshots, ...). */
     val category: SearchQuickFacet? = null,
     /** Slice 2: photos only or videos only; ALL means both. */
-    val mediaKind: SearchMediaKind = SearchMediaKind.ALL
+    val mediaKind: SearchMediaKind = SearchMediaKind.ALL,
+    /** SAVED-1A (#2363): people left out; any photo showing one of them is dropped. */
+    val excludedPeople: List<LivingRulePerson> = emptyList(),
+    /** SAVED-1A (#2363): folders left out, by provider volume and relative folder. */
+    val excludedFolders: List<LivingRuleFolder> = emptyList()
 ) {
+    init {
+        require(excludedFolders.all { !it.volumeName.isNullOrBlank() }) {
+            "Excluded living rule folder must name a volume"
+        }
+    }
+
     /** At least one condition this Atlas can check. Save stays off until this holds. */
     val hasCondition: Boolean get() = people.isNotEmpty() || dateWindow != null ||
-        folders.isNotEmpty() || category != null || mediaKind != SearchMediaKind.ALL
+        folders.isNotEmpty() || category != null || mediaKind != SearchMediaKind.ALL ||
+        excludedPeople.isNotEmpty() || excludedFolders.isNotEmpty()
 
-    val personKeys: Set<String> get() = people.mapTo(LinkedHashSet()) { it.key }
+    val personKeys: Set<String> get() = LinkedHashSet<String>(people.size + excludedPeople.size).apply {
+        people.forEach { add(it.key) }
+        excludedPeople.forEach { add(it.key) }
+    }
 
     fun withPerson(person: LivingRulePerson): LivingRule =
         if (people.any { it.key == person.key }) this else copy(people = people + person)
@@ -73,7 +87,7 @@ data class LivingRule(
      * a rule and a search with the same chips mean the same photos.
      */
     fun toSearchFacets(): LocalSearchFacets = LocalSearchFacets(
-        nativePersonKeys = personKeys,
+        nativePersonKeys = people.mapTo(LinkedHashSet()) { it.key },
         dateWindow = dateWindow,
         peopleMode = if (people.size >= 2) peopleMode else SearchPeopleMode.TOGETHER,
         albumLocations = folders.mapNotNullTo(LinkedHashSet()) { folder ->
@@ -81,7 +95,11 @@ data class LivingRule(
         },
         albumPaths = folders.filter { it.volumeName == null }.mapTo(LinkedHashSet()) { it.relativePath },
         quickFacet = category,
-        kind = mediaKind
+        kind = mediaKind,
+        excludedAlbumLocations = excludedFolders.mapTo(LinkedHashSet()) { folder ->
+            SearchAlbumLocation(requireNotNull(folder.volumeName), folder.relativePath)
+        },
+        excludedNativePersonKeys = excludedPeople.mapTo(LinkedHashSet()) { it.key }
     )
 
     companion object {
@@ -182,6 +200,22 @@ object LivingRuleCodec {
             rule.category?.let { array.put(JSONObject().put("kind", "category").put("id", CATEGORY_IDS.getValue(it))) }
             if (rule.mediaKind != SearchMediaKind.ALL)
                 array.put(JSONObject().put("kind", "media").put("media", rule.mediaKind.name.lowercase()))
+            if (rule.excludedPeople.isNotEmpty()) array.put(JSONObject().apply {
+                put("kind", "not-people")
+                put("people", JSONArray().also { list ->
+                    rule.excludedPeople.forEach { list.put(JSONObject().put("key", it.key).put("name", it.nameWhenPicked)) }
+                })
+            })
+            if (rule.excludedFolders.isNotEmpty()) array.put(JSONObject().apply {
+                put("kind", "not-folders")
+                put("folders", JSONArray().also { list ->
+                    rule.excludedFolders.forEach { folder ->
+                        list.put(JSONObject().put("path", folder.relativePath).also { o ->
+                            folder.volumeName?.let { o.put("volume", it) }
+                        })
+                    }
+                })
+            })
             rule.unsupported.forEach { array.put(JSONObject(it)) }
         })
     }
@@ -207,6 +241,8 @@ object LivingRuleCodec {
         var folders: List<LivingRuleFolder>? = null
         var category: SearchQuickFacet? = null
         var media: SearchMediaKind? = null
+        var excludedPeople: List<LivingRulePerson>? = null
+        var excludedFolders: List<LivingRuleFolder>? = null
         val unsupported = ArrayList<String>()
         for (index in 0 until conditions.length()) {
             val condition = conditions.getJSONObject(index)
@@ -256,13 +292,38 @@ object LivingRuleCodec {
                         else -> null.also { unsupported.add(condition.toString()) }
                     }
                 }
+                "not-people" -> {
+                    require(excludedPeople == null) { "Living rule repeats the not-people condition" }
+                    val list = condition.getJSONArray("people")
+                    excludedPeople = (0 until list.length()).map {
+                        val person = list.getJSONObject(it)
+                        LivingRulePerson(person.getString("key").also { key ->
+                            require(key.isNotBlank()) { "Living rule excluded person ${it + 1} has a blank key" }
+                        }, person.optString("name"))
+                    }.distinctBy { it.key }
+                }
+                "not-folders" -> {
+                    require(excludedFolders == null) { "Living rule repeats the not-folders condition" }
+                    val list = condition.getJSONArray("folders")
+                    excludedFolders = (0 until list.length()).map {
+                        val folder = list.getJSONObject(it)
+                        val path = folder.getString("path")
+                        require(path.isNotBlank()) { "Living rule excluded folder ${it + 1} is blank" }
+                        val volume = folder.optString("volume")
+                        require(volume.isNotBlank()) { "Living rule excluded folder ${it + 1} has no volume" }
+                        LivingRuleFolder(path, volume)
+                    }.distinct()
+                }
                 else -> {
                     require(kind.isNotBlank()) { "Living rule condition ${index + 1} has a blank kind" }
                     unsupported.add(condition.toString())
                 }
             }
         }
-        return LivingRule(people, mode, window, unsupported, folders.orEmpty(), category, media ?: SearchMediaKind.ALL)
+        return LivingRule(
+            people, mode, window, unsupported, folders.orEmpty(), category, media ?: SearchMediaKind.ALL,
+            excludedPeople.orEmpty(), excludedFolders.orEmpty()
+        )
     }
 
     fun decodeText(text: String): LivingRule = decode(JSONObject(text))
@@ -297,13 +358,18 @@ fun livingRuleFromSearch(
     val folders = facets.albumLocations.sortedWith(compareBy({ it.relativePath }, { it.volumeName }))
         .map { LivingRuleFolder(it.relativePath, it.volumeName) } +
         facets.albumPaths.sorted().map { LivingRuleFolder(it, null) }
+    val excludedPeople = facets.excludedNativePersonKeys.sorted().map { LivingRulePerson(it, nameOf(it).orEmpty()) }
+    val excludedFolders = facets.excludedAlbumLocations.sortedWith(compareBy({ it.relativePath }, { it.volumeName }))
+        .map { LivingRuleFolder(it.relativePath, it.volumeName) }
     val rule = LivingRule(
         people = people,
         peopleMode = if (either) SearchPeopleMode.EITHER else SearchPeopleMode.TOGETHER,
         dateWindow = facets.dateWindow,
         folders = folders.distinct(),
         category = if (facets.favouritesOnly) SearchQuickFacet.FAVOURITES else facets.quickFacet,
-        mediaKind = facets.kind
+        mediaKind = facets.kind,
+        excludedPeople = excludedPeople,
+        excludedFolders = excludedFolders.distinct()
     )
     return rule.takeIf { it.hasCondition }
 }
