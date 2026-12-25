@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
@@ -27,6 +28,7 @@ import nl.atlas.gallery.featureface.search.FaceMatchTier
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
 import nl.atlas.gallery.featuresearch.ResultsFilter
 import nl.atlas.gallery.featuresearch.SearchDateWindow
+import nl.atlas.gallery.featuresearch.face.AskedFace
 import nl.atlas.gallery.featuresearch.face.FaceSearchHit
 import nl.atlas.gallery.featuresearch.face.FaceSearchResultsScreen
 import nl.atlas.gallery.featuresearch.face.FaceSearchState
@@ -44,7 +46,6 @@ import nl.atlas.gallery.featurevisual.search.VisualSearchResultsScreen
 import nl.atlas.gallery.featurevisual.search.VisualSearchUiState
 import nl.atlas.gallery.featurevisual.store.VisualMedia
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -107,12 +108,15 @@ class SortScreensRenderTest {
             compose.runOnIdle { page = name }
             compose.waitUntil(10_000L) { screen.has("atlas-photos-sort") }
             shot("$name-opens-$look")
-            if (name == "similar") matchLabelsStayOnOneLine(look)
+            if (name == "similar") breaksBetweenWords(look, "atlas-visual-search-strong-header")
             screen.openMenu()
             shot("$name-menu-$look")
             screen.choose(other)
             repeat(5) { Thread.sleep(50); compose.waitForIdle() } // the order is worked out off Main
             shot("$name-sorted-$look")
+            // In another order there are no groups: a very similar photo says so itself.
+            if (name == "similar") breaksBetweenWords(look, (0..17).map { "atlas-visual-hit-$it-strong" }.first { tag ->
+                compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() })
         }
         // Behind a photo or a rotation the search is folded: its icon says that a filter is on.
         compose.runOnIdle { page = "filtered" }
@@ -121,15 +125,15 @@ class SortScreensRenderTest {
     }
 
     /** At 200% text "Related" broke into "Relate" and "d" and hid most of the photo. */
-    private fun matchLabelsStayOnOneLine(look: String) {
-        for (tag in listOf("atlas-visual-hit-0-strong", "atlas-visual-hit-7-related")) {
-            val found = mutableListOf<TextLayoutResult>()
-            compose.onNodeWithTag(tag, useUnmergedTree = true)
-                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(found) }
-            val text = found.single()
-            assertEquals("$look: ${text.layoutInput.text} on one line", 1, text.lineCount)
-            assertFalse("$look: ${text.layoutInput.text} is not cut off", text.isLineEllipsized(0))
-        }
+    private fun breaksBetweenWords(look: String, tag: String) {
+        val found = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithTag(tag, useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(found) }
+        val text = found.single()
+        val words = text.layoutInput.text.text
+        assertEquals("$look: $words is not cut off", words.length, text.getLineEnd(text.lineCount - 1, visibleEnd = true))
+        for (line in 0 until text.lineCount - 1)
+            assertEquals("$look: line $line of $words ends between two words", ' ', words[text.getLineEnd(line) - 1])
     }
 
     @OptIn(ExperimentalRoborazziApi::class)
@@ -148,7 +152,7 @@ class SortScreensRenderTest {
         }
         FaceSearchResultsScreen(FaceSearchState.Results("epoch-1", hits, null, null, truncated = false),
             onOpen = { _, _ -> }, onOpenAlbum = { _, _ -> }, onOpenPeople = {}, onBack = {},
-            onSearchWholeLibrary = {}, filter = filter)
+            onSearchWholeLibrary = {}, filter = filter, asked = AskedFace(photo(1), null))
     }
 
     @Composable private fun FindSimilar() {
@@ -164,7 +168,8 @@ class SortScreensRenderTest {
         val order = sort.order(hits, toTop = { gridState.requestScrollToItem(0) }) { it.first }
         VisualSearchResultsScreen(VisualSearchUiState.Results(result), poseEnabled = false, onPoseToggle = {},
             onOpen = {}, onBack = {}, sort = sort, hits = order?.items?.map { it.second },
-            gridState = gridState,
+            gridState = gridState, onSearchQueryChange = {}, asked = photo(1),
+            recordOf = { media -> hits.firstOrNull { it.second.media == media }?.first },
             thumbnail = { media -> stock(media.key.drop(1).toLong()).asImageBitmap() })
     }
 

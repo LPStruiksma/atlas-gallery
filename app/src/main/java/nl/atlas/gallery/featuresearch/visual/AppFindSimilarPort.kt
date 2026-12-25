@@ -124,7 +124,7 @@ class AppFindSimilarPort(
     companion object {
         /** A grid thumbnail of an authorized photo or video; null when unreadable. */
         fun thumbnail(context: Context, uri: String): Bitmap? = try {
-            context.contentResolver.loadThumbnail(Uri.parse(uri), Size(256, 256), null)
+            context.contentResolver.loadThumbnail(Uri.parse(uri), Size(512, 512), null)
         } catch (_: Exception) { null }
     }
 }
