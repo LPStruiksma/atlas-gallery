@@ -464,13 +464,16 @@ private fun letTheScrollHandleGo(compose: ComposeTestRule) {
 /**
  * BRAND-L8 (#661): performScrollToNode only brings a tile partly into view; a
  * tall ORIGINAL photo may stay clipped at an edge. Scroll its top to the list top,
- * or to the title bar that lies over it. The bar folds up on the first scroll, hence twice.
+ * or to the title bar that lies over it. Twice: the list may not get there in one go.
  */
 private fun alignTileTop(compose: ComposeTestRule, step: Int) = repeat(2) { alignTileTopOnce(compose, step) }
 
-/** #1439: the page's title bar lies over the top of the rows, as it does on the squares. */
+/**
+ * #1439: the page's title bar lies over the top of the rows, as it does on the squares. The headline and
+ * the order line under it never cover a photo: they stand above the first row and leave with it (#2353).
+ */
 private fun visibleTop(compose: ComposeTestRule, listTop: Float): Float =
-    maxOf(listTop, compose.onAllNodes(hasTestTag("atlas-scrolling-header"), useUnmergedTree = true)
+    maxOf(listTop, compose.onAllNodes(hasTestTag("atlas-header"), useUnmergedTree = true)
         .fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.bottom ?: listTop)
 
 private fun alignTileTopOnce(compose: ComposeTestRule, step: Int) {
