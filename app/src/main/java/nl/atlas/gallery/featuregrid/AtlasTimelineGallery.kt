@@ -7,8 +7,10 @@ import nl.atlas.gallery.featuredesign.atOwnEnd
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import androidx.compose.runtime.CompositionLocalProvider
 import nl.atlas.gallery.featuredesign.scrolledFromTop
+import nl.atlas.gallery.featuredesign.AtlasHeaderOverGrid
+import nl.atlas.gallery.featuredesign.rememberAtlasHeaderMotion
 import nl.atlas.gallery.featuredesign.rememberOpenHeaderHeight
-import nl.atlas.gallery.featuredesign.LocalAtlasHeaderCollapsed
+import nl.atlas.gallery.featuredesign.AtlasHeaderPart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
@@ -27,7 +29,6 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.foundation.lazy.grid.LazyGridLayoutInfo
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -509,10 +510,7 @@ fun AtlasTimelineGallery(
     // scrolled (header folded) after a photo or another tab.
     val openHeader = rememberOpenHeaderHeight(gridState,
         if (picturesAtlasAccess != null) "pictures" else viewKey)
-    var shellHeaderPx by openHeader::px
-    // #641: the header stays pinned as a slim bar; its count line folds away
-    // while the grid is off its top. Flips only when the grid crosses its top.
-    val headerCollapsed by remember(gridState) { derivedStateOf { gridState.scrolledFromTop() } }
+    val shellHeaderPx = openHeader.px
     val atlasAccess by rememberUpdatedState(picturesAtlasAccess)
     val atlasHost = picturesAtlasAccess != null
     val atlasEnabled = atlasHost && !busy && selectedMediaUris == null && !pinHeader
@@ -1351,22 +1349,13 @@ fun AtlasTimelineGallery(
             }
         }
         if (header != null) {
-            Box(Modifier.fillMaxWidth()
-                // #1797: keep the open height while the header is folded, so
-                // the grid does not jump when the order line folds away.
-                // EDITORIAL-0B (#2044): the same while the selection bar takes
-                // the headline's place: the tiles must not slide up under a
-                // finger that is still drag-selecting.
-                .onSizeChanged {
-                    if (!headerCollapsed && !pinHeader || it.height > shellHeaderPx) shellHeaderPx = it.height
-                }
-                .testTag("atlas-scrolling-header")) {
+            // #641, #2353: its bar stays, the rest leaves with the photos.
+            AtlasHeaderOverGrid(rememberAtlasHeaderMotion(gridState, openHeader), pinHeader) {
                 Column {
-                    CompositionLocalProvider(
-                        LocalAtlasHeaderCollapsed provides (headerCollapsed && !pinHeader)) { header() }
+                    Column(Modifier.zIndex(1f)) { header() } // Its bar lies over the hint that leaves.
                     // Measure the hint with the header, rather than overlaying
                     // and stealing the first row's touch targets.
-                    if (atlasEnabled && !headerCollapsed && !atlas.used) PicturesAtlasHint()
+                    if (atlasEnabled && !atlas.used) AtlasHeaderPart { PicturesAtlasHint() }
                 }
             }
         }

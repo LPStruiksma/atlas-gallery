@@ -21,32 +21,48 @@ import java.util.WeakHashMap
  * lands higher than the user left it. So the open height outlives the grid.
  */
 @Stable
-class OpenHeaderHeight internal constructor(initialPx: Int, private val onChange: (Int) -> Unit) {
+class OpenHeaderHeight internal constructor(
+    initialPx: Int, initialBarPx: Int, private val onChange: (px: Int, barPx: Int) -> Unit
+) {
     private var current by mutableIntStateOf(initialPx)
+    private var bar by mutableIntStateOf(initialBarPx)
     var px: Int
         get() = current
         set(value) {
             current = value
-            onChange(value)
+            onChange(value, bar)
+        }
+
+    /** #2353: the lower edge of the bar that stays while the rest of the header leaves; 0 until measured. */
+    var barPx: Int
+        get() = bar
+        set(value) {
+            if (value == bar) return
+            bar = value
+            onChange(current, value)
         }
 }
 
 /** Main thread only, like the grid state it is keyed by. */
 internal object OpenHeaderHeights {
-    private class Known(val window: String, val px: Int)
+    private class Known(val window: String, val px: Int, val barPx: Int)
 
     private val byGrid = WeakHashMap<Any, Known>()
 
     // An activity recreated under an open photo restores the grid's position in
     // a new state object: fall back to this screen's last open height.
-    private val byScreen = HashMap<String, Int>()
+    private val byScreen = HashMap<String, Known>()
 
-    fun last(grid: Any, screen: String, window: String): Int =
-        byGrid[grid]?.takeIf { it.window == window }?.px ?: byScreen["$screen|$window"] ?: 0
+    private fun last(grid: Any, screen: String, window: String): Known? =
+        byGrid[grid]?.takeIf { it.window == window } ?: byScreen["$screen|$window"]
 
-    fun record(grid: Any, screen: String, window: String, px: Int) {
-        byGrid[grid] = Known(window, px)
-        byScreen["$screen|$window"] = px
+    fun open(grid: Any, screen: String, window: String): OpenHeaderHeight {
+        val last = last(grid, screen, window)
+        return OpenHeaderHeight(last?.px ?: 0, last?.barPx ?: 0) { px, barPx ->
+            val known = Known(window, px, barPx)
+            byGrid[grid] = known
+            byScreen["$screen|$window"] = known
+        }
     }
 }
 
@@ -59,9 +75,5 @@ internal object OpenHeaderHeights {
 fun rememberOpenHeaderHeight(gridState: LazyGridState, screen: String): OpenHeaderHeight {
     val config = LocalConfiguration.current
     val window = "${config.screenWidthDp}x${config.screenHeightDp}|${config.densityDpi}|${config.fontScale}"
-    return remember(gridState, screen, window) {
-        OpenHeaderHeight(OpenHeaderHeights.last(gridState, screen, window)) {
-            OpenHeaderHeights.record(gridState, screen, window, it)
-        }
-    }
+    return remember(gridState, screen, window) { OpenHeaderHeights.open(gridState, screen, window) }
 }

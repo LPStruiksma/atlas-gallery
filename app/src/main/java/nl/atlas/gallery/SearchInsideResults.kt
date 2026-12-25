@@ -61,6 +61,7 @@ import nl.atlas.gallery.featuredesign.AtlasLoadingArc
 import nl.atlas.gallery.featuredesign.AtlasQuietAction
 import nl.atlas.gallery.featuredesign.AtlasQuietState
 import nl.atlas.gallery.featuredesign.AtlasScrollAwayHeader
+import nl.atlas.gallery.featuredesign.atlasHeaderBar
 import nl.atlas.gallery.featuredesign.AtlasSpace
 import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.featureface.NativeFaceObservationId
@@ -225,7 +226,8 @@ internal fun SearchInsideResults(
                     onBack = onBack, headline = AtlasHeadline.Sub, wrapTitle = true,
                     orderLine = sort?.let { { PhotosOrderLine(it) } })
                 if (selection != null && selecting)
-                    ResultsSelectionTopBar(selection, Modifier.background(MaterialTheme.colorScheme.background))
+                    ResultsSelectionTopBar(selection,
+                        Modifier.atlasHeaderBar(overBar = true).background(MaterialTheme.colorScheme.background))
             }
         }) { top ->
             // The photo in each slot of the grid below; null for a line between them.
