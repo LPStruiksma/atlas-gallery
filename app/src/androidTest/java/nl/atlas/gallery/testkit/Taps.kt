@@ -49,7 +49,7 @@ fun ComposeTestRule.tap(matcher: SemanticsMatcher, useUnmergedTree: Boolean = fa
  * [tap], then [effect] must become true within [timeoutMs]. For tests about
  * touch delivery (TOUCH-1, gestures, hit targets) and wherever the next step
  * depends on the tap having landed. No effect is a failure that says where
- * the pointer went and what is at that point now.
+ * the pointer went, what was on top there at the touch and what is there now.
  */
 fun ComposeTestRule.tap(
     matcher: SemanticsMatcher,
@@ -57,24 +57,30 @@ fun ComposeTestRule.tap(
     timeoutMs: Long = 10_000L,
     effect: () -> Boolean
 ) {
-    val point = pointerTap(matcher, useUnmergedTree)
+    var onTop = "nothing"
+    val point = pointerTap(matcher, useUnmergedTree) { onTop = topmostAt(it) }
     try {
         awaitThat("the effect of tap(${matcher.description})", timeoutMs, effect)
     } catch (timeout: AssertionError) {
-        val under = runCatching {
-            onAllNodes(SemanticsMatcher("any") { true }, useUnmergedTree = true)
-                .fetchSemanticsNodes(atLeastOneRootRequired = false)
-                .lastOrNull { it.boundsInRoot.contains(point) }?.let { "${it.label()} ${it.place()}" }
-        }.getOrNull() ?: "nothing"
         throw AssertionError("tap(${matcher.description}) had no effect. The pointer went " +
-            "to ${point.x.toInt()},${point.y.toInt()} px; now at that point: $under. " +
-            timeout.message, timeout)
+            "to ${point.x.toInt()},${point.y.toInt()} px; at the touch, on top there: $onTop; " +
+            "now at that point: ${topmostAt(point)}. " + timeout.message, timeout)
     }
 }
 
+/** What is drawn last at [point], as far as it has semantics. A card that took a touch may be gone later. */
+private fun ComposeTestRule.topmostAt(point: Offset): String = runCatching {
+    onAllNodes(SemanticsMatcher("any") { true }, useUnmergedTree = true)
+        .fetchSemanticsNodes(atLeastOneRootRequired = false)
+        .lastOrNull { it.boundsInRoot.contains(point) }?.let { "${it.label()} ${it.place()}" }
+}.getOrNull() ?: "nothing"
+
 /** Sends the checked pointer tap and returns the point it went to, in root px. */
-private fun ComposeTestRule.pointerTap(matcher: SemanticsMatcher, useUnmergedTree: Boolean): Offset {
+private fun ComposeTestRule.pointerTap(
+    matcher: SemanticsMatcher, useUnmergedTree: Boolean, beforeTouch: (Offset) -> Unit = {}
+): Offset {
     val target = awaitTappable(matcher, useUnmergedTree)
+    beforeTouch(target.fetchSemanticsNode().wholeInRoot().center)
     val before = target.fetchSemanticsNode().wholeInRoot()
     // The click advances the Compose clock by one frame between DOWN and UP.
     // Hold the clock otherwise, so the position read after UP is the one the

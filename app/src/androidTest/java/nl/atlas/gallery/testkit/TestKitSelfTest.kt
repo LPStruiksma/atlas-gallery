@@ -37,6 +37,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.delay
+import nl.atlas.gallery.UserEditFeedback
+import nl.atlas.gallery.featureorganization.SelectionResultMessages
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -162,10 +164,24 @@ class TestKitSelfTest {
         compose.tap(hasTestTag("button")) { pressed == 1 }
         covered = true
         compose.waitForIdle()
-        expectFailure("had no effect") {
+        expectFailure("at the touch, on top there: 'scrim'") {
             compose.tap(hasTestTag("button"), timeoutMs = 1_000L) { pressed == 2 }
         }
         assertEquals("the scrim took the second tap", 1, pressed)
+    }
+
+    // #2340: the listener drops what the app still wants to tell from the test before.
+    @Test fun aMessageThatNoPageShowedIsDroppedAndOneOnAPageStays() {
+        val feedback = UserEditFeedback()
+        val shown = SelectionResultMessages()
+        feedback.show("left by the test before")
+        assertEquals("left by the test before", LeftoverMessage.drop(feedback))
+        feedback.attach(shown)
+        assertEquals("the next page opens without it", null, shown.current)
+
+        feedback.show("for this page")
+        assertEquals(null, LeftoverMessage.drop(feedback))
+        assertEquals("for this page", shown.current?.text)
     }
 
     // Rule 3: a node that moves while the pointer is down is a failed tap,
