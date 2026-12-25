@@ -2388,9 +2388,19 @@ class FaceIndexStore(
         }
     }
 
-    /** Restore the entire review or only the last committed seed for publication. */
+    /**
+     * Restore the entire review or only the last committed seed for publication.
+     * #2349: one at a time. A page's read next to a publication's decoded every
+     * vector a second time (about 85 MB at 338k faces); after a short wait it
+     * finds the other one's faces in [sharedFaces] instead. Both hold only their
+     * own read snapshot while they wait, and nothing here takes another lock.
+     */
     private fun buildClusterState(db: SQLiteDatabase, version: String,
-                                  onlyMaterialized: Boolean = false): FaceClusterState {
+                                  onlyMaterialized: Boolean = false): FaceClusterState =
+        synchronized(sharedFaces) { buildClusterStateLocked(db, version, onlyMaterialized) }
+
+    private fun buildClusterStateLocked(db: SQLiteDatabase, version: String,
+                                        onlyMaterialized: Boolean): FaceClusterState {
         val embeddings = ArrayList<FaceEmbedding>()
         val groups = LinkedHashMap<String, MutableList<NativeFaceObservationId>>()
         val facts = reviewFacts(db)
@@ -2415,8 +2425,7 @@ class FaceIndexStore(
      */
     private data class PublicationSeed(
         val epoch: String, val model: String, val revision: Long,
-        val published: Int, val sqliteChanges: Long, val state: FaceClusterState,
-        val membership: Map<String, String>
+        val published: Int, val sqliteChanges: Long, val state: FaceClusterState
     )
     private var publicationSeed: PublicationSeed? = null
     private var pendingPublicationSeed: PublicationSeed? = null
@@ -2701,7 +2710,6 @@ class FaceIndexStore(
             if (cached == null) publicationSeed = null
             val seed = cached?.state
                 ?: buildClusterState(db, version, onlyMaterialized = true)
-            val old = cached?.membership ?: membershipRows(db, canonical = seed)
             val pending = ArrayList<FaceEmbedding>()
             // One extra face determines whether a further publication part is due.
             readClusterFaces(db, version, ClusterRows.PENDING, publicationFaceLimit + 1) { face, _ ->
@@ -2710,6 +2718,9 @@ class FaceIndexStore(
             val more = pending.size > publicationFaceLimit
             if (more) pending.removeAt(pending.size - 1)
             val state = ClusterPublication.publish(seed, pending)
+            // #2349: read only now, so the grouping above does not run next to 338k more map entries.
+            val old = cached?.let { ClusterPublication.membership(it.state) }
+                ?: membershipRows(db, canonical = seed)
             val expected = ClusterPublication.membership(state)
             val confirmedFaces = state.reviews.confirmed.keys.count { it in state }
             check(expected.size + confirmedFaces == state.faceCount) {
@@ -2774,7 +2785,7 @@ class FaceIndexStore(
             // The state is installed after the SQLite transaction succeeds;
             // otherwise the old or speculative seed must not survive.
             pendingPublicationSeed = if (more) PublicationSeed(epoch, version, revision + 1,
-                expected.size, 0L, state, expected) else null
+                expected.size, 0L, state) else null
             if (!more) pendingFinishedPublication = state
             true
         }

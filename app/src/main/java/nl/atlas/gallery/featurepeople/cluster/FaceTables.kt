@@ -1,0 +1,201 @@
+package nl.atlas.gallery.featurepeople.cluster
+
+import nl.atlas.gallery.featureface.NativeFaceObservationId
+
+/**
+ * #2349: the open-addressing tables grouping keeps one entry per face in. A java.util.HashMap spends a 32-byte
+ * node, a boxed key and often a boxed value on every face; at 338,624 faces each such map cost about 16 MB and a
+ * publication held five of them at once. These cost 6 to 24 bytes per face. Not thread-safe while they are
+ * filled; safe to read from any thread once published.
+ */
+private const val MIN_SLOTS = 16
+
+/** The power of two that keeps [size] entries at most two thirds full. */
+private fun slotsFor(size: Int): Int {
+    var slots = MIN_SLOTS
+    while (slots / 3 * 2 < size) slots = Math.multiplyExact(slots, 2)
+    return slots
+}
+
+private fun spread(hash: Int): Int = hash xor (hash ushr 16)
+
+/** Every face by its observation. The face carries its own key, so an entry is one reference. */
+internal class FaceTable private constructor(
+    private var slots: Array<FaceEmbedding?>, private var count: Int
+) : AbstractMap<NativeFaceObservationId, FaceEmbedding>() {
+    constructor(expected: Int) : this(arrayOfNulls(slotsFor(expected)), 0)
+
+    override val size: Int get() = count
+
+    /** The slot of [hex], or the free one where it belongs. */
+    private fun slotOf(hex: String): Int {
+        val mask = slots.size - 1
+        var i = spread(hex.hashCode()) and mask
+        while (true) {
+            val face = slots[i] ?: return i
+            if (face.observation.localHex == hex) return i
+            i = (i + 1) and mask
+        }
+    }
+
+    override fun get(key: NativeFaceObservationId): FaceEmbedding? = slots[slotOf(key.localHex)]
+    override fun containsKey(key: NativeFaceObservationId): Boolean = get(key) != null
+
+    /** Adds [face]; false, and nothing changes, when its observation is already here. */
+    fun add(face: FaceEmbedding): Boolean {
+        if (slotsFor(count + 1) > slots.size) resize(slotsFor(count + 1))
+        val at = slotOf(face.observation.localHex)
+        if (slots[at] != null) return false
+        slots[at] = face
+        count++
+        return true
+    }
+
+    fun remove(key: NativeFaceObservationId) {
+        val mask = slots.size - 1
+        var hole = slotOf(key.localHex)
+        if (slots[hole] == null) return
+        count--
+        // Close the gap: a later face that had to step past it moves back.
+        var i = hole
+        while (true) {
+            slots[hole] = null
+            while (true) {
+                i = (i + 1) and mask
+                val face = slots[i] ?: return
+                val home = spread(face.observation.localHex.hashCode()) and mask
+                if (((i - home) and mask) >= ((i - hole) and mask)) break
+            }
+            slots[hole] = slots[i]
+            hole = i
+        }
+    }
+
+    private fun resize(size: Int) {
+        val before = slots
+        slots = arrayOfNulls(size)
+        for (face in before) if (face != null) slots[slotOf(face.observation.localHex)] = face
+    }
+
+    private inner class Faces<T>(private val of: (FaceEmbedding) -> T) : Iterator<T> {
+        private var at = -1
+        init { step() }
+        private fun step() { do at++ while (at < slots.size && slots[at] == null) }
+        override fun hasNext(): Boolean = at < slots.size
+        override fun next(): T {
+            if (!hasNext()) throw NoSuchElementException()
+            return of(slots[at]!!).also { step() }
+        }
+    }
+
+    override val keys: Set<NativeFaceObservationId> = object : AbstractSet<NativeFaceObservationId>() {
+        override val size: Int get() = count
+        override fun contains(element: NativeFaceObservationId): Boolean = containsKey(element)
+        override fun iterator(): Iterator<NativeFaceObservationId> = Faces { it.observation }
+    }
+
+    override val values: Collection<FaceEmbedding> = object : AbstractCollection<FaceEmbedding>() {
+        override val size: Int get() = count
+        override fun iterator(): Iterator<FaceEmbedding> = Faces { it }
+    }
+
+    override val entries: Set<Map.Entry<NativeFaceObservationId, FaceEmbedding>> =
+        object : AbstractSet<Map.Entry<NativeFaceObservationId, FaceEmbedding>>() {
+            override val size: Int get() = count
+            override fun iterator(): Iterator<Map.Entry<NativeFaceObservationId, FaceEmbedding>> =
+                Faces { java.util.AbstractMap.SimpleImmutableEntry(it.observation, it) }
+        }
+
+    companion object {
+        /** A table of its own with the faces of [faces] and room for [more]. */
+        fun copyOf(faces: Map<NativeFaceObservationId, FaceEmbedding>, more: Int): FaceTable {
+            if (faces is FaceTable && slotsFor(faces.count + more) <= faces.slots.size)
+                return FaceTable(faces.slots.copyOf(), faces.count)
+            return FaceTable(faces.size + more).also { for (face in faces.values) it.add(face) }
+        }
+    }
+}
+
+/** A number of zero or more per face; [NONE] for a face without one. */
+internal class FaceNumbers(expected: Int = 0) {
+    private var keys = arrayOfNulls<String>(slotsFor(expected))
+    private var numbers = IntArray(keys.size)
+    private var count = 0
+
+    private fun slotOf(hex: String): Int {
+        val mask = keys.size - 1
+        var i = spread(hex.hashCode()) and mask
+        while (true) {
+            val key = keys[i] ?: return i
+            if (key == hex) return i
+            i = (i + 1) and mask
+        }
+    }
+
+    operator fun get(face: NativeFaceObservationId): Int {
+        val at = slotOf(face.localHex)
+        return if (keys[at] == null) NONE else numbers[at]
+    }
+
+    operator fun contains(face: NativeFaceObservationId): Boolean = get(face) != NONE
+
+    operator fun set(face: NativeFaceObservationId, number: Int) {
+        require(number >= 0)
+        if (slotsFor(count + 1) > keys.size) {
+            val beforeKeys = keys
+            val before = numbers
+            keys = arrayOfNulls(slotsFor(count + 1))
+            numbers = IntArray(keys.size)
+            for (i in beforeKeys.indices) beforeKeys[i]?.let { hex ->
+                val at = slotOf(hex)
+                keys[at] = hex
+                numbers[at] = before[i]
+            }
+        }
+        val at = slotOf(face.localHex)
+        if (keys[at] == null) { keys[at] = face.localHex; count++ }
+        numbers[at] = number
+    }
+
+    companion object { const val NONE = -1 }
+}
+
+/** The pictures the faces of one group were found in ([FaceEmbedding.frame]); 0, an unknown picture, is never kept. */
+internal class FrameKeys(expected: Int) {
+    private var slots = LongArray(tight(expected))
+    private var count = 0
+
+    /** Most groups are small, so a set starts at two slots, not sixteen. */
+    private fun tight(size: Int): Int {
+        var n = 2
+        while (n - n / 4 <= size) n = Math.multiplyExact(n, 2)
+        return n
+    }
+
+    private fun slotOf(key: Long): Int {
+        val mask = slots.size - 1
+        var i = spread((key xor (key ushr 32)).toInt()) and mask
+        while (slots[i] != 0L && slots[i] != key) i = (i + 1) and mask
+        return i
+    }
+
+    operator fun contains(key: Long): Boolean = key != 0L && slots[slotOf(key)] == key
+
+    fun add(key: Long) {
+        if (key == 0L) return
+        val at = slotOf(key)
+        if (slots[at] == key) return
+        slots[at] = key
+        count++
+        if (slots.size == tight(count)) return
+        val before = slots
+        slots = LongArray(tight(count))
+        for (k in before) if (k != 0L) slots[slotOf(k)] = k
+    }
+
+    fun addAll(other: FrameKeys) { for (k in other.slots) add(k) }
+
+    inline fun any(test: (Long) -> Boolean): Boolean = all().any { it != 0L && test(it) }
+
+    @PublishedApi internal fun all(): LongArray = slots
+}

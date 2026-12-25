@@ -75,8 +75,9 @@ test("People home counts and covers skip hidden media while the face index stays
   assert.match(main, /remember\(peopleHiddenInput\)/);
   assert.match(main, /hiddenFaceMediaKeys\(hidden\)/);
   assert.doesNotMatch(main, /hiddenFaceMediaKeys\(HiddenMedia\.hiddenOnly/);
-  assert.match(host, /synchronized\(reviewLock\) \{\s*hiddenGeneration to currentHome/);
-  assert.match(host, /store\.peopleHome\(epoch, hidden\)/);
+  // A home is shown only for the hidden set it was read under (#2350; behaviour: PeopleHiddenWaitTest).
+  assert.match(host, /people = home\?\.takeIf \{ it\.hidden === hidden \}/);
+  assert.match(host, /store\.peopleHome\(epoch, hiddenKeys\)/);
   assert.match(faceStore, /hiddenMediaKeys: Set<String> = emptySet\(\)/);
   assert.match(read("featurepersistence/PeopleHomeHidden.kt"), /object PeopleHomeHidden/);
 });

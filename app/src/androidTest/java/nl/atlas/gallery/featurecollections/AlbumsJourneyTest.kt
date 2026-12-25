@@ -166,6 +166,9 @@ class AlbumsJourneyDarkTest : AlbumsJourneyBase("dark")
 internal class AlbumFixtures(private val otherFolder: String? = null) : TestRule {
     private val uris = mutableListOf<Uri>()
     val ids: List<Long> get() = uris.map { ContentUris.parseId(it) }
+
+    /** The file names, in the order of [ids]. */
+    val names = mutableListOf<String>()
     private lateinit var context: Context
 
     override fun apply(base: Statement, description: Description): Statement = object : Statement() {
@@ -220,8 +223,12 @@ internal class AlbumFixtures(private val otherFolder: String? = null) : TestRule
             .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         repeat(if (otherFolder == null) 3 else 4) { i ->
             val taken = noon - i * 60_000L - if (i == 3) 3_600_000L else 0L
+            // The scanner drops DATE_TAKEN on a PNG; a camera-style name keeps the day and the order.
+            // Without it the order changed whenever a second began between two of the files (#2354).
+            val name = "IMG_" + java.time.Instant.ofEpochMilli(taken).atZone(java.time.ZoneId.systemDefault())
+                .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")) + "_org2-$i.png"
             val values = ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, "org2-$i.png")
+                put(MediaStore.Images.Media.DISPLAY_NAME, name)
                 put(MediaStore.Images.Media.MIME_TYPE, "image/png")
                 put(MediaStore.Images.Media.RELATIVE_PATH, if (i == 3) otherFolder else PATH)
                 put(MediaStore.Images.Media.DATE_TAKEN, taken)
@@ -230,6 +237,7 @@ internal class AlbumFixtures(private val otherFolder: String? = null) : TestRule
             val uri = requireNotNull(context.contentResolver.insert(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)) { "Could not create fixture $i" }
             uris += uri
+            names += name
             val bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
             bitmap.eraseColor(Color.rgb(60 + 60 * i, 110, 200 - 50 * i))
             try {
