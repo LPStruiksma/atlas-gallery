@@ -42,6 +42,12 @@ internal fun initialRestrictedMediaRefreshTicket(grant: GalleryMediaGrant): Long
     if (grant.hasAny && !(grant.images && grant.videos)) Long.MAX_VALUE else 0L
 
 /**
+ * #2385: has the read this page waits for failed? Both numbers are 0 until the first read of the
+ * library is asked for; the first ticket is 1. Nothing asked for is not a failure.
+ */
+internal fun awaitedReadFailed(failed: Long, awaited: Long): Boolean = failed > 0L && failed >= awaited
+
+/**
  * Permission bits freshly read by a recreated Activity can equal themselves
  * even though its retained ViewModel still has a paused, zero-access queue.
  * Treat that dormant state as an access transition when any grant now exists.
