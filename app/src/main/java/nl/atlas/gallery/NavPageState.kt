@@ -56,6 +56,8 @@ internal data class NavPageState(
     val faceOrigin: Same<Pair<List<MediaRecord>, String>>? = null,
     val similarStep: FindSimilarStep? = null,
     val similarOrigin: Same<Pair<List<MediaRecord>, String>>? = null,
+    /** FIND-2 (#181): the open search stays inside one screen; null searches the whole library. */
+    val searchInside: SearchInside? = null,
     val declutterFolder: String? = null,
     val declutterSource: Same<List<MediaRecord>>? = null,
     val declutterItems: Same<List<MediaRecord>>? = null,
@@ -261,16 +263,19 @@ internal val NavPageState.holdsSearch: Boolean get() = faceStep != null || simil
 
 /** This entry without its search by face or Find similar step and their origins. */
 internal fun NavPageState.withoutSearch(): NavPageState =
-    copy(faceStep = null, faceOrigin = null, similarStep = null, similarOrigin = null)
+    copy(faceStep = null, faceOrigin = null, similarStep = null, similarOrigin = null, searchInside = null)
 
 /**
- * What a new Activity cannot keep (it lived in that Activity's `remember`). [keepSearch]:
- * the photo grant and publication the open search was checked on still hold (ROT-1b #1944).
+ * What a new Activity cannot keep. [keepSearch]: the photo grant and publication the open search
+ * was checked on still hold (ROT-1b #1944). [keepPerson]: the imported People list is still the one
+ * that the page of an imported person was opened from (#2266).
  */
 internal fun NavPageState.withoutComposeOnly(
-    keepDeclutter: Boolean = false, keepSearch: Boolean = false
+    keepDeclutter: Boolean = false, keepSearch: Boolean = false, keepPerson: Boolean = false
 ): NavPageState {
-    val kept = (if (keepSearch) this else withoutSearch()).copy(personFilter = null)
+    // A search inside an imported person's page goes with that page: it may not become a wider one (#181).
+    val keep = keepSearch && (keepPerson || personFilter == null || searchInside?.route == null)
+    val kept = (if (keep) this else withoutSearch()).copy(personFilter = personFilter.takeIf { keepPerson })
     return if (keepDeclutter) kept else kept.copy(
         declutterFolder = null, declutterSource = null, declutterItems = null, declutterSourceKind = null,
         declutterSourceId = null, declutterSourceFilter = "", declutterSourceSort = "source-order",
@@ -317,9 +322,13 @@ internal class NavFlags(vm: GalleryViewModel) {
     val needsSplittingOpen = NavField(vm, { it.needsSplittingOpen }) { s, v -> s.copy(needsSplittingOpen = v) }
     val hiddenNeedsSplittingOpen = NavField(vm, { it.hiddenNeedsSplittingOpen }) { s, v -> s.copy(hiddenNeedsSplittingOpen = v) }
     val nativePersonAlbum = NavField(vm, { it.nativePersonAlbum }) { s, v -> s.copy(nativePersonAlbum = v) }
-    val faceStep = NavField(vm, { it.faceStep }) { s, v -> s.copy(faceStep = v) }
+    // Closing a search also ends its screen (#181): the next one says itself where it searches.
+    val faceStep = NavField(vm, { it.faceStep }) { s, v ->
+        s.copy(faceStep = v, searchInside = if (v == null) null else s.searchInside) }
     val faceOrigin = NavField(vm, { it.faceOrigin?.value }) { s, v -> s.copy(faceOrigin = v?.let(::Same)) }
-    val similarStep = NavField(vm, { it.similarStep }) { s, v -> s.copy(similarStep = v) }
+    val similarStep = NavField(vm, { it.similarStep }) { s, v ->
+        s.copy(similarStep = v, searchInside = if (v == null) null else s.searchInside) }
+    val searchInside = NavField(vm, { it.searchInside }) { s, v -> s.copy(searchInside = v) }
     val similarOrigin = NavField(vm, { it.similarOrigin?.value }) { s, v -> s.copy(similarOrigin = v?.let(::Same)) }
     val personFilter = NavField(vm, { it.personFilter }) { s, v -> s.copy(personFilter = v) }
     val declutterFolder = NavField(vm, { it.declutterFolder }) { s, v -> s.copy(declutterFolder = v) }

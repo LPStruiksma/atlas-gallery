@@ -640,9 +640,8 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     /** The writes that follow start over at a slab root. */
     internal fun resetNav() { settleNav(); if (navBase.value.depth > 0) rotation.forgetSearches(); navResets++; navHow.value = NavCommit.RESET; navDraft.value = navBase.value.state }
     /**
-     * A new Activity took over (rotation). What used to live in its
-     * `remember` (a person filter) still ends with it; the person page, as
-     * before, carries over.
+     * A new Activity took over (rotation). The open pages carry over, an imported person's (#2266)
+     * only on the People list it was opened from: in another one its id may be somebody else.
      */
     internal fun adoptNavHost(host: Any) {
         if (navHost === host) return
@@ -657,7 +656,8 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             val keepSearch = rotation.resultGateHolds(grant, published.epoch, published.showable(grant))
             if (!keepSearch) rotation.logSearchClosed("new_activity", grant, published)
             navBase.value = navBase.value.mapEntries {
-                it.withoutComposeOnly(keepDeclutter = true, keepSearch = keepSearch)
+                it.withoutComposeOnly(keepDeclutter = true, keepSearch = keepSearch,
+                    keepPerson = rotation.shows(_people.value))
             }
             if (keepSearch) rotation.results?.rehostGrids() else rotation.clearResults()
         }

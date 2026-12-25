@@ -55,8 +55,11 @@ test('Back after the keyboard closes the bar as FIND-5 does; route changes close
 
 test('Whole library keeps main\'s handoff and the no-results state offers it', () => {
   // The header handoff is unchanged: clear person/album/query, open tab 3.
-  assert.match(activity, /requested == AtlasSearchScope\.LIBRARY[\s\S]*?overviewQuery = ""[\s\S]*?tab = 3/);
-  assert.match(activity, /barNoMatchText = steadyNoMatchText\(if \(scopedActive && !scopedPending && visible\.isEmpty\(\)\)\s*"No pictures match/);
+  assert.match(activity, /requested == AtlasSearchScope\.LIBRARY[\s\S]*?overviewSearch\.query = ""[\s\S]*?tab = 3/);
+  // #180: the page's search says it (OverviewSearchHost), also for a described scene.
+  assert.match(activity, /barNoMatchText = pageSearch\.barNoMatchText\(\)/);
+  assert.match(read('app/src/main/java/nl/atlas/gallery/OverviewSearchHost.kt'),
+    /fun barNoMatchText\(\)[\s\S]{0,200}steadyNoMatchText\([\s\S]{0,200}"No pictures match \$\{search\.described\}"/);
   assert.match(bottom, /onClick = \{ onScope\(AtlasSearchScope\.LIBRARY\) \}/);
 });
 
@@ -89,7 +92,7 @@ test('every screen whose search can open in the bar hands Whole library to the h
   }
   const stories = read('app/src/main/java/nl/atlas/gallery/featurestories/AtlasStoriesScreen.kt');
   assert.match(stories, /scope == AtlasSearchScope\.LIBRARY && onSearchWholeLibrary != null\) \{\s*searchText = ""/);
-  assert.match(activity, /onSearchWholeLibrary = \{\s*vm\.jumpNav\(\)\s*storiesOpen = false\s*overviewQuery = ""/);
+  assert.match(activity, /onSearchWholeLibrary = \{\s*vm\.jumpNav\(\)\s*storiesOpen = false\s*overviewSearch\.query = ""/);
 });
 
 test('Details opens the Search tab\'s filters; the bar reads field, scopes, Close, list', () => {

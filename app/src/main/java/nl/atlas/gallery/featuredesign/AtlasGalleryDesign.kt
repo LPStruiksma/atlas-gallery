@@ -62,7 +62,6 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -71,8 +70,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.core.view.WindowCompat
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -811,6 +810,8 @@ fun AtlasGalleryHeader(
     backIcon: androidx.compose.ui.graphics.vector.ImageVector = Icons.AutoMirrored.Filled.ArrowBack,
     onOpenLibraryStatus: (() -> Unit)? = null,
     menuItems: List<AtlasHeaderMenuItem> = emptyList(),
+    /** #2303: a page that draws its header above its loading sign and later in its list owns this, so ⋮ stays open. */
+    menuOpen: MutableState<Boolean> = remember { mutableStateOf(false) },
     /** EDITORIAL-0B (#2044): a screen that adopted the shared header keeps its own Back tag. */
     backTag: String = "atlas-header-back",
     /** False while the page is saving and may not be left. */
@@ -823,7 +824,10 @@ fun AtlasGalleryHeader(
      * scrolled.
      */
     orderLine: (@Composable () -> Unit)? = null,
-    /** SORT-1S (#177): the order line under an open header search, for a page whose results stand in it. */
+    /**
+     * SORT-1S (#177): the open search field takes the headline block's place, and the
+     * [orderLine]'s. This one stands under the field, for a page whose results stand in it.
+     */
     searchOrderLine: (@Composable () -> Unit)? = null,
     headline: AtlasHeadline = AtlasHeadline.Slim,
     /** EDITORIAL.md §1: the year or count set on the headline's baseline, e.g. "2026". */
@@ -891,7 +895,7 @@ fun AtlasGalleryHeader(
             }
         }
         actions()
-        if (overflow.isNotEmpty()) AtlasHeaderOverflow(overflow)
+        if (overflow.isNotEmpty()) AtlasHeaderOverflow(overflow, menuOpen)
     }
     // The headline block folds and returns in one frame, never through an
     // animated height: the scroll-away hosts take their top padding from the
@@ -907,19 +911,21 @@ fun AtlasGalleryHeader(
             titleTag = "atlas-header-title"
         )
     }
-    if (orderLine != null && searchBar == null) AnimatedVisibility(
-        visible = !scrolled,
-        enter = fadeIn(AtlasMotion.rigid(200)) + expandVertically(AtlasMotion.rigid(200)),
-        exit = fadeOut(AtlasMotion.rigid(200)) + shrinkVertically(AtlasMotion.rigid(200))
-    ) { orderLine() }
+    if (orderLine != null && searchBar == null) HeaderOrderLine(!scrolled, orderLine)
     if (searchBar == null && hasBlock && !collapsed && !slim) AtlasHeadlineRule()
     }
-    if (searchBar != null) {
-        searchBar()
-        if (searchOrderLine != null && !scrolled) searchOrderLine()
-    }
+    searchBar?.invoke()
+    if (searchBar != null && searchOrderLine != null) HeaderOrderLine(!scrolled, searchOrderLine)
     }
 }
+
+/** The order line folds away with the headline while the page is scrolled. */
+@Composable
+private fun HeaderOrderLine(shown: Boolean, orderLine: @Composable () -> Unit) = AnimatedVisibility(
+    visible = shown,
+    enter = fadeIn(AtlasMotion.rigid(200)) + expandVertically(AtlasMotion.rigid(200)),
+    exit = fadeOut(AtlasMotion.rigid(200)) + shrinkVertically(AtlasMotion.rigid(200))
+) { orderLine() }
 
 /**
  * The [AtlasHeadline.Slim] title column: the title in ink (Editorial type, no
@@ -1130,8 +1136,8 @@ private fun Modifier.atlasHeaderRowHidden(): Modifier = this
     }
 
 @Composable
-private fun AtlasHeaderOverflow(items: List<AtlasHeaderMenuItem>) {
-    var expanded by remember { mutableStateOf(false) }
+private fun AtlasHeaderOverflow(items: List<AtlasHeaderMenuItem>, open: MutableState<Boolean>) {
+    var expanded by open
     Box {
         IconButton(
             onClick = { expanded = true },
@@ -1243,12 +1249,16 @@ fun AtlasEmptyState(
  * light fill is 8.36:1 and on the dark fill 6.67:1 (QUIET_FRAME.md colour).
  */
 @Composable
-private fun AtlasQuietAction(label: String, onAction: () -> Unit) {
+internal fun AtlasQuietAction(
+    label: String, onAction: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
+    tag: String = "atlas-empty-action"
+) {
     Button(
         onClick = onAction,
-        modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget)
+        enabled = enabled,
+        modifier = modifier.heightIn(min = AtlasSpace.MinimumTarget)
             .widthIn(min = AtlasQuietState.ActionMinWidth)
-            .testTag("atlas-empty-action"),
+            .testTag(tag),
         shape = RoundedCornerShape(AtlasTokens.Radii.Slab),
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer,

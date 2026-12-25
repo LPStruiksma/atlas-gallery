@@ -2,6 +2,7 @@ package nl.atlas.gallery
 
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -13,10 +14,11 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.core.view.WindowCompat
-import nl.atlas.gallery.testkit.ViewerFakeMediaLibrary
-import nl.atlas.gallery.testkit.ViewerFakePicture
+import nl.atlas.gallery.testkit.FakeMediaLibrary
+import nl.atlas.gallery.testkit.FakePicture
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -36,8 +38,8 @@ import org.robolectric.shadows.ShadowLooper
 class ViewerSheetInAppJvmTest {
     private val compose = createAndroidComposeRule<MainActivity>()
 
-    @get:Rule val chain: RuleChain = RuleChain.outerRule(ViewerFakeMediaLibrary(List(PICTURES) { step ->
-        ViewerFakePicture("IMG_142_${step + 1}.png", "Pictures/ATLAS-Viewer-142/", 1_790_000_000_000L - step * 1_000L)
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(FakeMediaLibrary(List(PICTURES) { step ->
+        FakePicture("IMG_142_${step + 1}.png", "Pictures/ATLAS-Viewer-142/", 1_790_000_000_000L - step * 1_000L)
     })).around(compose)
 
     /** Hide from the sheet: the neighbour comes with its sheet, "Photo hidden" and Undo lie over the photo. */
@@ -57,7 +59,7 @@ class ViewerSheetInAppJvmTest {
         compose.onNodeWithTag("atlas-hidden-result-undo").performClick()
         waitFor("the message gone") { !exists("atlas-hidden-result") }
         // Undo is written before the test ends: the hidden list outlives one test.
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        back()
         waitFor("every picture again") { !exists("atlas-viewer") && tiles().size == PICTURES }
     }
 
@@ -102,6 +104,33 @@ class ViewerSheetInAppJvmTest {
         try { handFrames(20) } finally { watch.dispose(); compose.mainClock.autoAdvance = true }
         assertTrue("${changed.size} states changed in 20 frames of rest: ${changed.take(5)}", changed.size < 20)
     }
+
+    /** #2303: AI Edit takes the viewer's place. Back from it the photo looks as it was left: here without its sheet. */
+    @Test fun aSheetClosedBeforeAiEditStaysClosed() {
+        openFirstPhoto()
+        compose.onNodeWithTag("atlas-viewer-sheet-handle").performClick()
+        waitFor("full screen") { !exists(SHEET) && exists("atlas-viewer-action-slab") }
+        aiEditAndBack()
+        assertFalse("the sheet came back", exists(SHEET))
+        // The next photo that is opened starts with its sheet, as always.
+        back()
+        waitFor("every picture again") { !exists("atlas-viewer") && tiles().isNotEmpty() }
+        openFirstPhoto()
+        aiEditAndBack()
+        assertTrue("the open sheet is still there", exists(SHEET))
+    }
+
+    private fun aiEditAndBack() {
+        compose.onNodeWithTag("atlas-viewer-more").performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("the More menu") { exists("atlas-viewer-ai-edit") }
+        compose.onNodeWithTag("atlas-viewer-ai-edit").performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("AI Edit") { exists("atlas-ai-edit-screen") && !exists("atlas-viewer") }
+        back()
+        waitFor("the photo again") { !exists("atlas-ai-edit-screen") && exists("atlas-viewer") }
+        frames(60)
+    }
+
+    private fun back() = compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
 
     /** Navigation buttons, then status icons: true is dark on light. */
     private fun look() = compose.runOnIdle {
