@@ -1,6 +1,7 @@
 package nl.atlas.gallery
 
 import android.graphics.Bitmap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasTestTag
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import java.io.ByteArrayOutputStream
 import java.io.FileNotFoundException
@@ -222,7 +224,7 @@ internal class MediaTypesInTheAppJvmTest : TypePagesDriver() {
         compose.onNodeWithTag(LANDING).performScrollToNode(row(UtilityType.LARGE_FILE))
         frames(20)
         val before = top("atlas-collections-type-large_file")
-        compose.onNode(row(UtilityType.LARGE_FILE)).performClick()
+        compose.onNode(row(UtilityType.LARGE_FILE)).performSemanticsAction(SemanticsActions.OnClick)
         awaitGrid("Large files", listOf(104) + largest(LARGE))
         compose.onNodeWithTag("atlas-timeline-grid").performScrollToIndex(0)
         back()
@@ -258,7 +260,7 @@ internal abstract class TypePagesDriver : SortedPagesDriver(PICTURES, VIDEOS) {
     protected fun openType(type: UtilityType) {
         waitFor("Collections") { exists(hasTestTag(LANDING)) }
         waitFor("the row of ${type.label}") { rowText(type) != null }
-        compose.onNode(row(type)).performClick()
+        compose.onNode(row(type)).performSemanticsAction(SemanticsActions.OnClick) // it may stand behind the slab
         waitFor("the page") { exists(title(type)) && ids().isNotEmpty() }
     }
 

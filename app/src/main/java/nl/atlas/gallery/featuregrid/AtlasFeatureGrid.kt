@@ -174,15 +174,8 @@ fun AtlasFeatureGrid(
     /** VIEW-R2 (#2241): as on the timeline; the grid opens on the photos that were on screen. */
     keepPlaceFor: Any? = null,
     /** #1187: what of this grid is out of sight on a page that lets it slide under its bar or its end. */
-    cover: GridCover? = null,
-    /** #576: as on the timeline; the photos on screen stay until the page is at rest. */
-    keepShownFor: Any? = null
+    cover: GridCover? = null
 ) {
-    val given = rememberGridPhotos(items, catalogueEpoch)
-    val kept = rememberKeptPhotos<Unit>(given, keepShownFor)
-    val next = kept.next(given)
-    @Suppress("NAME_SHADOWING") val items = kept.shown.items
-    @Suppress("NAME_SHADOWING") val catalogueEpoch = kept.shown.epoch
     val context = LocalContext.current
     val prefs = remember(context) {
         context.applicationContext.getSharedPreferences(DENSITY_PREFS, Context.MODE_PRIVATE)
@@ -243,6 +236,8 @@ fun AtlasFeatureGrid(
     // VIEW-R2 (#2241): the grid leaves the screen while a photo is open (and on a
     // republish, which mounts it anew); keep the photos, not an item number.
     val leftPlace = remember { arrayOfNulls<GridPlace>(1) }
+    // Newer photos that take over, and where the ones on screen stand among them; null when none is left.
+    val arriving = remember { arrayOfNulls<Pair<List<MediaRecord>, TimelineScrollTarget?>>(1) }
     val densityCurrent by rememberUpdatedState(density)
     val keepPlaceCurrent by rememberUpdatedState(keepPlaceFor)
     val itemsCurrent by rememberUpdatedState(items)
@@ -352,7 +347,7 @@ fun AtlasFeatureGrid(
     }
 
     val pinch = rememberGalleryPinchLadder()
-    val dragSelect = rememberDragSelectHold(given.items, enabled = onSelectionChange != null)
+    val dragSelect = rememberDragSelectHold(items, enabled = onSelectionChange != null)
     // As in the other two layouts: files are not read in the background while the photos scroll.
     LaunchedEffect(state) {
         try {
@@ -396,30 +391,23 @@ fun AtlasFeatureGrid(
                 composeGridColumnSlots(contentWidthPx, tileGapPx,
                     columnsFor(GridDensity.entries[level.coerceIn(0, PLAIN_CROSS_MAX_LEVEL)], viewportWidthPx, heightPx)),
                 tileGapPx, startPadPx, heightPx, bottomPadPx + resultRoom.heightPxNow())
-            // As in the other two layouts: not under a finger, a fling or a pinch, and the photos keep their place.
-            if (next != null) LaunchedEffect(next, density, viewportWidthPx, heightPx) {
-                val resting = snapshotFlow {
-                    cross == null && commitScroll == null && pendingAnchor == null &&
-                        !state.isScrollInProgress && !dragSelect.touched
+            // #576: as in the other two layouts, newer photos (#1681) wait for the fingers and leave these at their height.
+            KeepPictures(busy = {
+                cross != null || commitScroll != null || pendingAnchor != null || state.isScrollInProgress || dragSelect.touched
+            }, place = {
+                Triple(density, state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset)
+            }) { next ->
+                val info = state.layoutInfo
+                val marks = if (!state.scrolledFromTop() || info.totalItemsCount != items.size) emptyList()
+                    else info.visibleItemsInfo.map { PictureMark(items[it.index], it.index, it.offset.y + it.size.height / 2f) }
+                val target = next.place(marks)?.let { (index, mark) ->
+                    levelGeometry(density.ordinal, next.items.size).target(index, .5f, mark.centreY)
                 }
-                while (kept.next(next) != null) {
-                    resting.first { it }
-                    val index = state.firstVisibleItemIndex
-                    val offset = state.firstVisibleItemScrollOffset
-                    val info = state.layoutInfo
-                    val marks = if (keepPlaceCurrent == null || !state.scrolledFromTop() || info.totalItemsCount != items.size) null
-                        else kept.marksFor(info.visibleItemsInfo.map { PlaceMark(items[it.index].uri, it.offset.y) })
-                    val place = if (marks == null) null else withContext(Dispatchers.Default) {
-                        val worker = coroutineContext
-                        placeAnchorOrNull(marks, next.items.size, { next.items[it].uriHashCodeWithoutAllocation() },
-                            { next.items[it].uri }) { worker.ensureActive() }
-                    }
-                    if (!resting.first() || index != state.firstVisibleItemIndex ||
-                        offset != state.firstVisibleItemScrollOffset) continue
-                    kept.show(next, Unit, marks)
-                    val target = place?.let {
-                        levelGeometry(density.ordinal, next.items.size).target(it.mediaIndex, 0f, it.topPx.toFloat())
-                    }
+                return@KeepPictures { arriving[0] = next.items to target }
+            }
+            arriving[0]?.takeIf { it.first === items }?.let { (_, target) ->
+                SideEffect {
+                    arriving[0] = null
                     if (target != null) state.requestScrollToItem(target.firstSlotIndex, target.firstSlotScrollOffsetPx)
                     else if (!state.scrolledFromTop()) state.requestScrollToItem(0)
                 }

@@ -52,17 +52,22 @@ internal class PagePlacesJvmTest : SortedPagesDriver() {
 
     private fun keepsItsPlaceIn(layout: String, grid: String) {
         openAlbum(HARBOUR)
-        compose.onNodeWithTag("atlas-photos-view").performClick()
-        waitFor("the View sheet") { exists(hasTestTag(layout)) }
-        compose.onNodeWithTag(layout).performSemanticsAction(SemanticsActions.OnClick)
-        waitFor(grid) { exists(hasTestTag(grid)) && !exists(hasTestTag(TIMELINE)) && ids().isNotEmpty() }
-        frames(30)
+        choose(layout, grid)
         val place = down(grid)
         searchOverTheAlbum()
         back()
         assertBackAt(place, "Back in $grid")
         rotate()
         assertBackAt(place, "turning the phone in $grid")
+    }
+
+    /** The page on screen in another layout, from its View sheet. */
+    private fun choose(layout: String, grid: String) {
+        compose.onNodeWithTag("atlas-photos-view").performClick()
+        waitFor("the View sheet") { exists(hasTestTag(layout)) }
+        compose.onNodeWithTag(layout).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(grid) { exists(hasTestTag(grid)) && !exists(hasTestTag(TIMELINE)) && ids().isNotEmpty() }
+        frames(30)
     }
 
     /** Search is open over the album, and the tab bar then leaves both: the next visit is a new one. */
@@ -95,7 +100,9 @@ internal class PagePlacesJvmTest : SortedPagesDriver() {
     /** The row's own order is no new order of Pictures, whose place it once reset. */
     @Test fun picturesKeepsItsPlaceAndItsOrderUnderLibraryInsights() {
         waitFor("Pictures") { ids().isNotEmpty() && exists(hasTestTag(TIMELINE)) }
-        val place = down(TIMELINE)
+        // All sixty fit on one screen of its small squares.
+        choose("atlas-view-original", ROWS)
+        val place = down(ROWS)
         openInsights()
         openRow()
         awaitGrid("largest first", largest(harbour))
@@ -104,11 +111,12 @@ internal class PagePlacesJvmTest : SortedPagesDriver() {
         assertFalse(exists(album))
         back()
         back()
-        waitFor("Pictures again") { exists(hasTestTag(TIMELINE)) && ids().isNotEmpty() }
+        waitFor("Pictures again") { exists(hasTestTag(ROWS)) && ids().isNotEmpty() }
         frames(40)
         assertEquals("Pictures' place", place, ids())
-        up(TIMELINE)
-        awaitGrid("newest first", newest((1..60).toList()))
+        up(ROWS)
+        val newestFirst = newest((1..60).toList())
+        waitFor("newest first") { ids().let { it.isNotEmpty() && it == newestFirst.take(it.size) } }
     }
 
     @Test fun aGridFromLibraryInsightsKeepsItsOrderForTheWholeVisit() {

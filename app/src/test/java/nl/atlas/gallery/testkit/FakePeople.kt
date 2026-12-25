@@ -73,8 +73,11 @@ internal class FakePeople : ExternalResource() {
      * [ready], with a library of this many photos. A scan the test before this one left running can
      * still hand its photos to the new People, just before this test's own.
      */
-    fun follows(photos: Int): Boolean = ready && ShadowLog.getLogsForTag("ATLAS_FACE").orEmpty().map { it.msg }
-        .last { it.startsWith("publication_done") && it.contains("published=true") }.contains(" items=$photos ")
+    fun follows(photos: Int): Boolean = ready && publications().last { it.contains("published=true") }.contains(" items=$photos ")
+
+    /** What the app wrote each time it handed People a library, oldest first. */
+    fun publications(): List<String> = ShadowLog.getLogsForTag("ATLAS_FACE").orEmpty().map { it.msg }
+        .filter { it.startsWith("publication_done") }
 
     /** The photos scanned so far, the newest of each scan first. */
     private val scanned = ArrayList<String>()

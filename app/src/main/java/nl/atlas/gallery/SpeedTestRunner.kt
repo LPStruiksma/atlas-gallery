@@ -426,7 +426,7 @@ internal class SpeedTestRunner(
         // Bitmap pixels live in native memory since Android 8, so this can exceed the Java heap.
         part("thumbnails in memory", "measured: image cache and micro thumbnails, pixels in native memory") {
             val coil = coil3.SingletonImageLoader.get(context).memoryCache?.size
-            val micro = MicroThumbnails.memory.sizeBytes()
+            val micro = MicroThumbnails.memory.sizeBytes() + MicroThumbnails.tiny.sizeBytes()
             if (coil == null) null else coil + micro
         },
         part("inventory", "estimate: ${media.size} rows from their fields and name lengths") {

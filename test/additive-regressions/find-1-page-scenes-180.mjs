@@ -37,7 +37,9 @@ test('FIND-1 only the Search key asks', () => {
 });
 
 test('FIND-1 best first is no date order, so it has no date headers', () => {
-  assert.match(main, /sort = pageSearch\.sortOf\(sort\)\?\.timelineSort\(\) \?: TimelineSort\.RANDOM/);
-  assert.match(main, /mediaSort = pageSearch\.sortOf\(sort\)/);
-  assert.match(main, /dateMillisOf = when \(pageSearch\.sortOf\(sort\)\?\.key\)/);
+  // What the page then shows is PageSearchScenesJvmTest's; here: every layout is told the same order.
+  assert.match(main, /val pageOrder = pageSearch\.sortOf\(sort\)/);
+  assert.match(main, /sort = pageOrder\?\.timelineSort\(\) \?: TimelineSort\.RANDOM/);
+  assert.match(main, /mediaSort = pageOrder,/);
+  assert.match(main, /dateMillisOf = pageOrder\?\.dateMillisOf\(\)/);
 });
