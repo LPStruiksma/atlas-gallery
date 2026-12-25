@@ -16,7 +16,11 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.testTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import nl.atlas.gallery.testkit.typeText
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.UUID
@@ -60,21 +64,51 @@ class LostTapProbeOnce : PeopleNamesResultJourney(true, 2f, "probe") {
     }
 }
 
-/** The order of shard 0 (#2340): the last test before the red one, then the tap, ten times in one process. */
-class LostTapPairs(type: Class<*>) : org.junit.runners.Suite(type, List(10) {
-    listOf(
-        org.junit.runners.BlockJUnit4ClassRunner(PeopleDiscoveryHostTest::class.java).apply {
-            filter(object : org.junit.runner.manipulation.Filter() {
-                override fun shouldRun(description: Description) = description.isSuite ||
-                    description.methodName == "aRefusedReviewTapIsLoggedAndTheReloadedPageSavesTheNextOne"
-                override fun describe() = "the last test before"
-            })
-        },
-        org.junit.runners.BlockJUnit4ClassRunner(LostTapProbeOnce::class.java))
-}.flatten<org.junit.runner.Runner>())
+/** Throwaway (#2340): one step of the earlier test at a time, each before the same tap. */
+abstract class BeforeTheTap {
+    protected val compose = androidx.compose.ui.test.junit4.v2.createComposeRule()
+    @get:Rule val rules: RuleChain = RuleChain.outerRule(KeyboardRule(nl.atlas.gallery.testkit.TestKeyboard.None)).around(compose)
+}
 
-@RunWith(LostTapPairs::class)
-class LostTapProbeTest
+class BeforeEmpty : BeforeTheTap() {
+    @Test fun showsAText() {
+        compose.setContent { androidx.compose.material3.MaterialTheme { androidx.compose.material3.Text("Synthetic") } }
+        compose.waitForIdle()
+    }
+}
+
+class BeforeTyping : BeforeTheTap() {
+    @Test fun typesAText() {
+        compose.setContent { androidx.compose.material3.MaterialTheme {
+            var text by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
+            androidx.compose.material3.TextField(text, { text = it }, androidx.compose.ui.Modifier.testTag("probe-field"))
+        } }
+        with(nl.atlas.gallery.testkit.TouchPathProbe) { say("typing") }
+        compose.typeText(hasTestTag("probe-field"), "Synthetic Ada")
+    }
+}
+
+private fun only(type: Class<*>, method: String?) = org.junit.runners.BlockJUnit4ClassRunner(type).apply {
+    if (method != null) filter(object : org.junit.runner.manipulation.Filter() {
+        override fun shouldRun(description: Description) = description.isSuite || description.methodName == method
+        override fun describe() = "only $method"
+    })
+}
+
+private fun taps(before: Class<*>, method: String? = null) = listOf<org.junit.runner.Runner>(
+    only(before, method), only(LostTapProbeOnce::class.java, null), only(LostTapProbeOnce::class.java, null))
+
+class AsInShard0(type: Class<*>) : org.junit.runners.Suite(type,
+    taps(PeopleDiscoveryHostTest::class.java, "aRefusedReviewTapIsLoggedAndTheReloadedPageSavesTheNextOne"))
+class AfterAnotherScan(type: Class<*>) : org.junit.runners.Suite(type,
+    taps(PeopleDiscoveryHostTest::class.java, "manualUnpluggedScanRearmsChargingOnlyWorkAndHonorsStops"))
+class AfterEmpty(type: Class<*>) : org.junit.runners.Suite(type, taps(BeforeEmpty::class.java))
+class AfterTyping(type: Class<*>) : org.junit.runners.Suite(type, taps(BeforeTyping::class.java))
+
+@RunWith(AsInShard0::class) class LostTapAsInShard0Test
+@RunWith(AfterAnotherScan::class) class LostTapAfterAnotherScanTest
+@RunWith(AfterEmpty::class) class LostTapAfterEmptyTest
+@RunWith(AfterTyping::class) class LostTapAfterTypingTest
 
 /** Real MainActivity callbacks, isolated synthetic People store and a canned
  * SAF result. No system picker UI, real owner data, or production test hook. */
