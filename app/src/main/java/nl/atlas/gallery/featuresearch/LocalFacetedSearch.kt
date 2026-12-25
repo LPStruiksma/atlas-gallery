@@ -74,7 +74,11 @@ data class LocalSearchFacets(
      */
     val peopleMode: SearchPeopleMode = SearchPeopleMode.TOGETHER,
     /** Explicit AND facet; only provider-known marked records qualify. */
-    val favouritesOnly: Boolean = false
+    val favouritesOnly: Boolean = false,
+    /** SAVED-1A (#2363): folders left out, by provider volume and relative folder. */
+    val excludedAlbumLocations: Set<SearchAlbumLocation> = emptySet(),
+    /** SAVED-1A (#2363): native People left out (opaque PersonKey values). */
+    val excludedNativePersonKeys: Set<String> = emptySet()
 )
 
 /** Every picked person, both catalogs, both modes. */
@@ -124,7 +128,8 @@ fun LocalSearchFacets.hasActiveFilterFacets(): Boolean =
         albumPaths.isNotEmpty() || albumLocations.isNotEmpty() ||
         onlyTheseIndexedFaces || dateWindow != null || nativePersonKeys.isNotEmpty() ||
         anyConfirmedPersonIds.isNotEmpty() || anyNativePersonKeys.isNotEmpty() ||
-        groupIds.isNotEmpty() || categoryIds.isNotEmpty() || quickFacet != null || favouritesOnly
+        groupIds.isNotEmpty() || categoryIds.isNotEmpty() || quickFacet != null || favouritesOnly ||
+        excludedAlbumLocations.isNotEmpty() || excludedNativePersonKeys.isNotEmpty()
 
 /** Explicit date clear must keep the query and every other chosen facet. */
 fun LocalSearchFacets.clearDateFilter(): LocalSearchFacets = copy(dateWindow = null)
@@ -133,7 +138,8 @@ fun LocalSearchFacets.clearDateFilter(): LocalSearchFacets = copy(dateWindow = n
  * The user's "clear filters" command is distinct from "reset search".
  * Preserve the complete lexical query verbatim, including any invalid
  * over-limit sentinel (never truncate restrictive words into a broad match).
- * All typed album, reviewed-People, face-count, kind and date constraints go.
+ * All typed album, reviewed-People, native-People, excluded, face-count, kind
+ * and date constraints go.
  */
 fun LocalSearchFacets.clearFiltersKeepingQuery(): LocalSearchFacets =
     LocalSearchFacets(text = text)
@@ -185,6 +191,17 @@ fun searchWithFacets(
         uris.forEachIndexed { uriIndex, uri ->
             if ((uriIndex and 511) == 0) cancellationCheckpoint()
             anyNativeUris.add(uri)
+        }
+    }
+    // SAVED-1A (#2363): union of all left-out native people's URIs. A missing
+    // key fails closed (empty results) so that person's photos are never shown.
+    val excludedNativeUris = HashSet<String>()
+    filters.excludedNativePersonKeys.forEachIndexed { index, key ->
+        if ((index and 31) == 0) cancellationCheckpoint()
+        val uris = nativePersonUris[key] ?: return emptyList()
+        uris.forEachIndexed { uriIndex, uri ->
+            if ((uriIndex and 511) == 0) cancellationCheckpoint()
+            excludedNativeUris.add(uri)
         }
     }
     val personsById = people.associateBy { it.id }
@@ -286,6 +303,9 @@ fun searchWithFacets(
     val selectedVolumesByAlbum = filters.albumLocations
         .groupBy { it.relativePath }
         .mapValues { (_, locations) -> locations.map { it.volumeName }.toHashSet() }
+    val excludedVolumesByAlbum = filters.excludedAlbumLocations
+        .groupBy { it.relativePath }
+        .mapValues { (_, locations) -> locations.map { it.volumeName }.toHashSet() }
     val output = ArrayList<MediaRecord>()
     // A quick facet is a real AND predicate; an unsupported floor never silently
     // turns Largest files into an unrestricted catalogue result.
@@ -295,6 +315,14 @@ fun searchWithFacets(
     val currentMonth = today.get(java.util.Calendar.MONTH)
     media.forEachIndexed { index, item ->
         if ((index and 511) == 0) cancellationCheckpoint()
+        if (excludedNativeUris.isNotEmpty() && item.uri in excludedNativeUris) return@forEachIndexed
+        if (excludedVolumesByAlbum.isNotEmpty()) {
+            val excludedVolumes = excludedVolumesByAlbum[item.relativePath]
+            if (excludedVolumes != null) {
+                val providerVolume = mediaVolumeOf(item)
+                if (providerVolume == null || providerVolume in excludedVolumes) return@forEachIndexed
+            }
+        }
         if (filters.favouritesOnly && !item.isKnownFavourite()) return@forEachIndexed
         when (filters.quickFacet) {
             SearchQuickFacet.FAVOURITES -> if (!item.isKnownFavourite()) return@forEachIndexed
