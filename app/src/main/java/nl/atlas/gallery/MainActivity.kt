@@ -4904,7 +4904,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             Column(Modifier.fillMaxSize().padding(28.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                if (failedInventoryEpoch >= awaitingScopedRefresh) {
+                if (awaitedReadFailed(failedInventoryEpoch, awaitingScopedRefresh)) {
                     Text("Couldn't load your photos.",
                         color = MaterialTheme.colorScheme.error)
                     TextButton(onClick = {
@@ -7768,7 +7768,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         val nativeRowsShown = nativeRows != null && nativeProjection?.complete != false
                         val collectionsLoad = collectionsLoadView(
                             inventory = when {
-                                collectionsGrant == null && failedInventoryEpoch >= awaitingScopedRefresh &&
+                                collectionsGrant == null && awaitedReadFailed(failedInventoryEpoch, awaitingScopedRefresh) &&
                                     failedInventoryEpoch >= renderedPublication.epoch -> CollectionLoad.FAILED
                                 collectionsGrant == null -> CollectionLoad.LOADING
                                 else -> CollectionLoad.READY
