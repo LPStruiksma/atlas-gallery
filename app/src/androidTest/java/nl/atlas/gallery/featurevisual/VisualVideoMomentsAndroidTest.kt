@@ -315,7 +315,7 @@ class VisualVideoMomentsAndroidTest {
                 thumbnail = { sceneBitmap(1).asImageBitmap() })
         }
         compose.onNodeWithTag("atlas-visual-hit-0-video", useUnmergedTree = true)
-            .assertTextEquals("▶ 0:04 · +1")
+            .assertTextEquals("▶ 0:04  +1")
         compose.onNodeWithTag("atlas-visual-hit-1-video", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("atlas-visual-hit-0").performClick()
         compose.waitForIdle()

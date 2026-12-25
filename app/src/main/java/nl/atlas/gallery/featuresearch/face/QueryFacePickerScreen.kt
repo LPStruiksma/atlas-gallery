@@ -1,27 +1,23 @@
 package nl.atlas.gallery.featuresearch.face
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -31,13 +27,22 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import nl.atlas.gallery.Quiet
+import nl.atlas.gallery.featuredesign.AtlasQuietAction
+import nl.atlas.gallery.featuredesign.AtlasSpace
+import nl.atlas.gallery.featuresearch.ResultCorner
+import nl.atlas.gallery.featuresearch.ResultsLoading
+import nl.atlas.gallery.featuresearch.ResultsMessage
+import nl.atlas.gallery.featuresearch.SearchResultsPage
 
 /**
  * Standalone VS-F2a face picker; VS-F2b will bind this route to viewer/Search.
@@ -63,84 +68,54 @@ fun QueryFacePickerScreen(
     LaunchedEffect(capture, source) { capture.capture(source) }
     DisposableEffect(capture) { onDispose { capture.clear() } }
 
-    Column(Modifier.fillMaxSize().padding(16.dp).testTag("atlas-query-face-picker")) {
-        Text("Find this person", style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(12.dp))
-        when (val current = state) {
-            QueryFaceCaptureState.Idle, is QueryFaceCaptureState.Loading -> {
-                CircularProgressIndicator(Modifier.testTag("atlas-query-face-loading"))
-                Text("Finding faces on this device…")
-            }
-            is QueryFaceCaptureState.Empty -> {
-                Text("No faces detected in this photo.", Modifier.testTag("atlas-query-face-empty"))
-            }
-            is QueryFaceCaptureState.Busy -> {
-                Text("Face scanning is busy. Try again shortly.", Modifier.testTag("atlas-query-face-busy"))
-                Button(onClick = { scope.launch { capture.capture(source) } }) { Text("Try again") }
-            }
-            is QueryFaceCaptureState.Unavailable -> {
-                Text("This photo is no longer available. Select it again.",
-                    Modifier.testTag("atlas-query-face-unavailable"))
-            }
-            is QueryFaceCaptureState.Failure -> {
-                Text("Unable to read faces from this photo.", Modifier.testTag("atlas-query-face-failure"))
-                Button(onClick = { scope.launch { capture.capture(source) } }) { Text("Try again") }
-            }
-            is QueryFaceCaptureState.Ready -> {
-                if (current.source == source) {
-                    Text(if (current.faces.size == 1) "One face detected. Confirm it to search."
-                        else "Choose which face to search for.")
-                    Spacer(Modifier.height(8.dp))
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
-                        modifier = Modifier.weight(1f).testTag("atlas-query-face-grid"),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(current.faces.size) { index ->
-                            val face = current.faces[index]
-                            Card(
-                                modifier = Modifier.testTag("atlas-query-face-${index}").clickable { selected = index },
-                                colors = CardDefaults.cardColors(
-                                    containerColor = if (index == selected)
-                                        MaterialTheme.colorScheme.secondaryContainer
-                                    else MaterialTheme.colorScheme.surfaceVariant)
-                            ) {
-                                Column(Modifier.padding(8.dp)) {
-                                    val crop = face.preview
-                                    if (crop != null) {
-                                        Image(crop.asImageBitmap(), "Face ${index + 1}",
-                                            Modifier.size(88.dp).clip(RoundedCornerShape(8.dp)),
-                                            contentScale = ContentScale.Crop)
-                                    } else {
-                                        Text("Face ${index + 1}", Modifier.height(88.dp))
-                                    }
-                                    Text("Face ${index + 1}" + if (index == selected) " · selected" else "")
-                                }
-                            }
-                        }
+    val again = { scope.launch { capture.capture(source) }; Unit }
+    SearchResultsPage("Find this person", "atlas-query-face-back", { capture.clear(); onBack() }, rememberLazyGridState(),
+        Modifier.testTag("atlas-query-face-picker"), folds = false) { top ->
+        val current = state
+        when {
+            current is QueryFaceCaptureState.Empty ->
+                ResultsMessage(top, "atlas-query-face-empty", "No faces detected in this photo.")
+            current is QueryFaceCaptureState.Busy -> ResultsMessage(top, "atlas-query-face-busy",
+                "Face scanning is busy.", "Try again shortly.", capture.failure, "Try again", onAction = again)
+            current is QueryFaceCaptureState.Unavailable -> ResultsMessage(top, "atlas-query-face-unavailable",
+                "This photo is no longer available.", "Select it again.", capture.failure)
+            current is QueryFaceCaptureState.Failure -> ResultsMessage(top, "atlas-query-face-failure",
+                "Unable to read faces from this photo.", null, capture.failure, "Try again", onAction = again)
+            current !is QueryFaceCaptureState.Ready || current.source != source ->
+                ResultsLoading(top, "atlas-query-face-loading", "Finding faces on this device…")
+            else -> Column(Modifier.fillMaxSize().padding(horizontal = AtlasSpace.Gutter).padding(top = top)) {
+                Quiet(if (current.faces.size == 1) "One face detected. Confirm it to search."
+                    else "Choose which face to search for.", Modifier.padding(vertical = 8.dp))
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(104.dp),
+                    modifier = Modifier.weight(1f).testTag("atlas-query-face-grid"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(current.faces.size) { index ->
+                        FaceChoice(current.faces[index].preview, "Face ${index + 1}", index == selected,
+                            Modifier.testTag("atlas-query-face-$index")) { selected = index }
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Button(
-                        onClick = {
-                            // Do not apply a tap from an obsolete Ready snapshot.
-                            if (capture.state.value === current && selected in current.faces.indices) {
-                                capture.choose(selected)?.let(onFaceChosen)
-                            }
-                        },
-                        enabled = selected in current.faces.indices,
-                        modifier = Modifier.fillMaxWidth().testTag("atlas-query-face-confirm")
-                    ) { Text("Search with this face") }
-                } else {
-                    CircularProgressIndicator()
                 }
-            }
-        }
-        Row(Modifier.fillMaxWidth()) {
-            TextButton(onClick = { capture.clear(); onBack() },
-                modifier = Modifier.testTag("atlas-query-face-back")) {
-                Text("Back")
+                AtlasQuietAction("Search with this face", {
+                    // Do not apply a tap from an obsolete Ready snapshot.
+                    if (capture.state.value === current && selected in current.faces.indices) {
+                        capture.choose(selected)?.let(onFaceChosen)
+                    }
+                }, Modifier.fillMaxWidth().padding(vertical = 12.dp), enabled = selected in current.faces.indices,
+                    tag = "atlas-query-face-confirm")
             }
         }
     }
 }
+
+/** One face on the photo; lapis stands around the chosen one only. */
+@Composable
+private fun FaceChoice(crop: Bitmap?, name: String, chosen: Boolean, modifier: Modifier, onChoose: () -> Unit) =
+    Box(modifier.aspectRatio(1f).clip(ResultCorner).background(MaterialTheme.colorScheme.surfaceVariant)
+        .then(if (chosen) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, ResultCorner) else Modifier)
+        .selectable(chosen, role = Role.RadioButton, onClick = onChoose), contentAlignment = Alignment.Center) {
+        if (crop != null) Image(remember(crop) { crop.asImageBitmap() }, name,
+            Modifier.fillMaxSize().padding(if (chosen) 5.dp else 0.dp).clip(ResultCorner), contentScale = ContentScale.Crop)
+        else Quiet(name)
+    }
