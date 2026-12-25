@@ -147,7 +147,7 @@ class DescribedSearchJvmTest {
     /** A page that comes back looks for its scenes again; that is no reason to offer the language file again. */
     private fun notNowHoldsThroughARotation(open: () -> String) {
         scenes.languageFile = false
-        ask(open(), "IMG")
+        ask(open(), "IMG_2266")
         app.waitFor("the offer") { app.exists(OFFER) }
         compose.onNode(hasText("Not now")).performClick()
         app.waitFor("the offer is gone") { !app.exists(OFFER) }
@@ -198,7 +198,7 @@ class DescribedSearchJvmTest {
         assertFalse(says("scene match"))
     }
 
-    @Test fun theWordsOfAnAlbum() = openHarbour().let { ask(it, "IMG"); anotherAccessClearsItAndSaysSo(it) }
+    @Test fun theWordsOfAnAlbum() = openHarbour().let { ask(it, "IMG_2266"); anotherAccessClearsItAndSaysSo(it) }
     @Test fun theScenesOfAnAlbum() = openHarbour().let { describe(it, HARBOUR_BEST); anotherAccessClearsItAndSaysSo(it) }
     @Test fun theWordsOfPictures() = openPictures().let { ask(it, "Harbour"); anotherAccessClearsItAndSaysSo(it) }
     @Test fun theScenesOfPictures() = openPictures().let { describe(it, RANKING); anotherAccessClearsItAndSaysSo(it) }

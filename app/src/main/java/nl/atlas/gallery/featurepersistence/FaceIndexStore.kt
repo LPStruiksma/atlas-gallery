@@ -979,6 +979,13 @@ class FaceIndexStore(
             SQLiteDatabase.CONFLICT_REPLACE) != -1L
     }
 
+    /** A chosen cover whose photo is [media]: only a publication may find its face gone. */
+    private fun coverWaitsFor(db: SQLiteDatabase, media: IndexedMedia): Boolean {
+        meteredStatements++
+        return db.rawQuery("SELECT 1 FROM people_cover_override WHERE media_key=? LIMIT 1",
+            arrayOf(media.key)).use { it.moveToFirst() }
+    }
+
     /** Drop choices once membership is authoritative; not during a model rescan. */
     private fun reconcilePersonCovers(db: SQLiteDatabase, version: String,
                                       pruneMissing: Boolean) {
@@ -2190,8 +2197,8 @@ class FaceIndexStore(
                 storedEmbedderVersion(db) != embedderVersion) return@metered false
             meteredStatements++
             // #39: a removed face retires the review snapshots that held it.
-            if (db.delete("faces", "media_key=?", arrayOf(lease.media.key)) > 0)
-                retirePublishedRevision(db)
+            val removed = db.delete("faces", "media_key=?", arrayOf(lease.media.key)) > 0
+            if (removed) retirePublishedRevision(db)
             boxes.forEachIndexed { ordinal, box ->
                 val uid = UUID.randomUUID().toString().replace("-", "")
                 meteredStatements += 2
@@ -2215,13 +2222,20 @@ class FaceIndexStore(
             // work above and below is bounded by this photo's (<=32) faces.
             // Until a batch publishes, clusterState is unavailable.
             meteredStatements += 2
-            db.execSQL("""UPDATE cluster_generation
-                SET dirty=1, pending=pending+1 WHERE singleton=1""")
-            val pendingRecorded = db.rawQuery("""SELECT pending,dirty
-                FROM cluster_generation WHERE singleton=1""",null).use { c ->
-                check(c.moveToFirst()); c.getInt(0)>0 && c.getInt(1)==1
+            if (removed || boxes.isNotEmpty() || coverWaitsFor(db, lease.media)) {
+                db.execSQL("""UPDATE cluster_generation
+                    SET dirty=1, pending=pending+1 WHERE singleton=1""")
+                val pendingRecorded = db.rawQuery("""SELECT pending,dirty
+                    FROM cluster_generation WHERE singleton=1""",null).use { c ->
+                    check(c.moveToFirst()); c.getInt(0)>0 && c.getInt(1)==1
+                }
+                check(pendingRecorded) { "Cluster dirtiness was not persisted" }
+            } else {
+                // #2380: a photo that brings no face and takes none away leaves the
+                // groups as published. It only counts towards a publication that is due.
+                db.execSQL("""UPDATE cluster_generation
+                    SET pending=pending+1 WHERE singleton=1 AND dirty=1""")
             }
-            check(pendingRecorded) { "Cluster dirtiness was not persisted" }
             meteredStatements += 2
             db.execSQL("""UPDATE catalog SET state='processed', lease=NULL,
                 lease_epoch=NULL, lease_deadline=NULL WHERE media_key=?""",
@@ -2451,6 +2465,8 @@ class FaceIndexStore(
     private var publicationSeed: PublicationSeed? = null
     private var pendingPublicationSeed: PublicationSeed? = null
     private var pendingFinishedPublication: FaceClusterState? = null
+    /** Whether [pendingFinishedPublication] is worth a line in the log. */
+    private var pendingFinishedReport = false
 
     /** Membership edits not made by this publication invalidate its seed. */
     private fun invalidatePublicationSeed() {
@@ -2662,13 +2678,14 @@ class FaceIndexStore(
             .also { logFinishedPublication() }
     }
 
-    /** The state of the last publication that placed every pending face. */
+    /** The state of the last library-sized publication that placed every pending face. */
     @Volatile private var finishedPublication: FaceClusterState? = null
 
     /**
      * #579: one aggregates-only `ATLAS_FACE` line (see [FaceClusterDiagnostics])
      * after a publication that left nothing pending, outside the writer
-     * transaction. Bounded CPU; never throws into the scan.
+     * transaction. Bounded CPU, but seconds in a large library, so only when the
+     * publication placed a large share of it (#2380). Never throws into the scan.
      */
     private fun logFinishedPublication() {
         val state = finishedPublication ?: return
@@ -2702,7 +2719,7 @@ class FaceIndexStore(
                 // this helper's synchronous handoff under the same store lock.
                 publicationSeed = pendingPublicationSeed?.copy(
                     sqliteChanges = totalChanges(writableDatabase))
-                pendingFinishedPublication?.let { finishedPublication = it }
+                if (pendingFinishedReport) pendingFinishedPublication?.let { finishedPublication = it }
                 (pendingFinishedPublication ?: pendingPublicationSeed?.state)
                     ?.let(sharedFaces::remember)
             }
@@ -2807,7 +2824,11 @@ class FaceIndexStore(
             // otherwise the old or speculative seed must not survive.
             pendingPublicationSeed = if (more) PublicationSeed(epoch, version, revision + 1,
                 expected.size, 0L, state) else null
-            if (!more) pendingFinishedPublication = state
+            if (!more) {
+                pendingFinishedPublication = state
+                pendingFinishedReport = cached != null ||
+                    ClusterPublicationCadence.placedMuch(pending.size, state.faceCount)
+            }
             true
         }
 

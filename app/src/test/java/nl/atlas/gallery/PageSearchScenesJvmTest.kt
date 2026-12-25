@@ -229,7 +229,7 @@ class PageSearchScenesJvmTest {
     @Test fun theOfferOfTheLanguageFileDoesNotPushTheMatchesOffThePage() {
         scenes.languageFile = false
         openHarbour()
-        describe("IMG")
+        describe("IMG_180")
         app.waitFor("the whole offer, with room for it") { app.exists("atlas-scene-language-file") }
         assertAMatchIsInView("upright")
         for ((look, change) in listOf<Pair<String, () -> Unit>>(
