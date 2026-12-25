@@ -281,7 +281,8 @@ internal data class PeopleAggregateDiagnostics(
     val dirty: Boolean? = null,
     val pending: Int? = null,
     val lastPublicationMs: Long? = null,
-    val publicationDurationMs: Long? = null
+    val publicationDurationMs: Long? = null,
+    val publicationWay: String? = null
 )
 
 /**
@@ -944,7 +945,7 @@ internal class PeopleDiscoveryHost(
     )
 
     private data class PeoplePublicationObservation(
-        val epoch: String, val timestampMs: Long, val durationMs: Long
+        val epoch: String, val timestampMs: Long, val durationMs: Long, val way: String?
     )
     @Volatile private var lastPublicationObservation: PeoplePublicationObservation? = null
 
@@ -2568,7 +2569,7 @@ internal class PeopleDiscoveryHost(
                 if (didPublish && scopeCurrent()) {
                     lastPublicationObservation = PeoplePublicationObservation(owned.epoch,
                         System.currentTimeMillis().coerceAtLeast(0L),
-                        (clockElapsedMs() - publicationStarted).coerceAtLeast(0L))
+                        (clockElapsedMs() - publicationStarted).coerceAtLeast(0L), store.lastPublicationWay)
                 }
                 publicationContinues = drained && store.clusterPublicationContinues(owned.epoch)
                 publicationFailures.set(0)
@@ -2656,7 +2657,7 @@ internal class PeopleDiscoveryHost(
             current != null && it.epoch == current && generation != null
         }
         return PeopleAggregateDiagnostics(active, generation?.first,
-            generation?.second, observation?.timestampMs, observation?.durationMs)
+            generation?.second, observation?.timestampMs, observation?.durationMs, observation?.way)
     }
 
     /**
