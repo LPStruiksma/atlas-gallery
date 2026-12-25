@@ -111,7 +111,10 @@ internal class FakePeople : ExternalResource() {
         val byKey = faces.flatMap { (id, shown) ->
             FaceMediaSourceKey.canonicalKeysForMediaStoreRow(MediaStore.VOLUME_EXTERNAL_PRIMARY, id).map { it to shown }
         }.toMap()
+        val before = scanned.size
         scanKeys { byKey[it].orEmpty() }
+        val now = scanned.drop(before).toSet()
+        check(byKey.keys.any { it in now }) { "People does not have the photos ${faces.keys} yet" }
     }
 
     private fun scanKeys(facesOf: (String) -> List<FakeFace>) {
