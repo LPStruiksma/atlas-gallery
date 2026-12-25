@@ -335,7 +335,7 @@ internal class FrameBudgetJourneys(
                     tap(tile)
                     val pager = awaitNode(TAG_PAGER, 5_000L) ?: throw Skip("viewer did not open")
                     awaitNode(TAG_DETAILS, 5_000L)
-                        ?: throw Skip("the first item opened without its details (a video, or landscape)")
+                        ?: throw Skip("the first item opened without its details (a video, or landscape; tapped ${tile.tag} at ${tile.bounds})")
                     awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
                     repeat(minOf(SHEET_SWIPES, mediaCount - 1)) {
                         // On the photo: the middle of the screen belongs to the details.
@@ -642,6 +642,9 @@ internal class FrameBudgetJourneys(
             if (!v.isShown) return
             if (v is ViewRootForTest) {
                 for (n in v.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false)) {
+                    // A list composes its next row before it shows it. Such a tile says it stands at the top
+                    // of the grid, and a tap there opened the video on that place (#2316).
+                    if (!n.layoutInfo.isPlaced) continue
                     val tag = n.config.getOrNull(SemanticsProperties.TestTag) ?: continue
                     // Zero-size nodes count too: the viewer's photo counter is a 0 dp marker.
                     out += Node(v.view.rootView, tag, n.boundsInWindow, n)
