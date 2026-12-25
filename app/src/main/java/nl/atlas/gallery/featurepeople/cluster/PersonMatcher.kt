@@ -192,6 +192,35 @@ internal object PersonMatcher {
         return out
     }
 
+    /** #2380: what a new face is compared with: the people with enough confirmed faces, by those alone. */
+    fun examples(
+        faces: Map<NativeFaceObservationId, FaceEmbedding>, reviews: ClusterReviewFacts, dim: Int
+    ): Map<PersonKey, FaceSum> {
+        val people = people(faces, reviews, dim) ?: return emptyMap()
+        return people.keys.withIndex().associate { (k, person) ->
+            person to FaceSum(people.sums.copyOfRange(k * dim, (k + 1) * dim), people.crowd[k], people.counts[k])
+        }
+    }
+
+    /**
+     * #2380: the matches [extend] adds for [added], from the [examples] of the state they come into.
+     * No human answer is about a new face, and no older face is in its picture.
+     */
+    fun matchNew(
+        examples: Map<PersonKey, FaceSum>, added: Map<NativeFaceObservationId, FaceEmbedding>,
+        dim: Int, policy: ClusterPolicy
+    ): Map<NativeFaceObservationId, PersonMatch> {
+        val floor = policy.personMatchFloor
+        if (floor <= 0f || policy.linkage != ClusterLinkage.MEAN_PAIR || examples.isEmpty()) return emptyMap()
+        val keys = examples.keys.sortedBy { it.value }
+        val sums = FloatArray(keys.size * dim)
+        keys.forEachIndexed { k, person -> examples.getValue(person).vector.copyInto(sums, k * dim) }
+        val people = People(keys, keys.withIndex().associate { it.value to it.index }, sums,
+            FloatArray(keys.size) { examples.getValue(keys[it]).crowd },
+            IntArray(keys.size) { examples.getValue(keys[it]).faces }, List(keys.size) { emptySet() })
+        return resolve(score(people, added, added.keys, ClusterReviewFacts.NONE, dim, policy.crowdWeight, floor))
+    }
+
     fun all(
         faces: Map<NativeFaceObservationId, FaceEmbedding>, reviews: ClusterReviewFacts,
         dim: Int, policy: ClusterPolicy, floor: Float = policy.personMatchFloor

@@ -428,25 +428,37 @@ fun buildFavouritesProjection(
     accessEpoch: Long,
     checkActive: () -> Unit = {}
 ): FavouritesProjection {
-    val recent = ArrayList<MediaRecord>(FAVOURITES_STRIP + 1)
-    var photoCount = 0
-    var videoCount = 0
+    val row = RowTally()
     source.forEachIndexed { index, media ->
         if ((index and 511) == 0) checkActive()
-        if (!media.isKnownFavourite()) return@forEachIndexed
+        if (media.isKnownFavourite()) row.add(media)
+    }
+    checkActive()
+    return FavouritesProjection(source, accessEpoch, row.photoCount, row.videoCount, row.recent.toList(),
+        row.recent.firstOrNull()?.takenAtMillis ?: 0L)
+}
+
+/** The counts and the newest items of one Collections row, filled in one pass over the library. */
+internal class RowTally(
+    private val ahead: (MediaRecord, MediaRecord) -> Boolean = ::newer
+) {
+    val recent = ArrayList<MediaRecord>(FAVOURITES_STRIP + 1)
+    var photoCount = 0
+        private set
+    var videoCount = 0
+        private set
+
+    fun add(media: MediaRecord) {
         if (media.isVideo) videoCount++ else photoCount++
         val duplicate = recent.indexOfFirst { it.hasSameUri(media) }
         if (duplicate >= 0) {
-            if (!newer(media, recent[duplicate])) return@forEachIndexed
+            if (!ahead(media, recent[duplicate])) return
             recent.removeAt(duplicate)
         }
-        val at = recent.indexOfFirst { newer(media, it) }.let { if (it < 0) recent.size else it }
+        val at = recent.indexOfFirst { ahead(media, it) }.let { if (it < 0) recent.size else it }
         if (at < FAVOURITES_STRIP) recent.add(at, media)
         if (recent.size > FAVOURITES_STRIP) recent.removeAt(FAVOURITES_STRIP)
     }
-    checkActive()
-    return FavouritesProjection(source, accessEpoch, photoCount, videoCount, recent.toList(),
-        recent.firstOrNull()?.takenAtMillis ?: 0L)
 }
 
 private const val FAVOURITES_STRIP = 4

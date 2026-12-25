@@ -76,6 +76,8 @@ internal data class AtlasDiagnosticsSnapshot(
     val peopleOptIn: Boolean? = null,
     val lastPublicationMs: Long? = null,
     val publicationDurationMs: Long? = null,
+    /** #2380: whether that was a few new faces or every one, and why: numbers and fixed words. */
+    val publicationWay: String? = null,
     /** #1546: the last long People step, kept across process death. */
     val peopleStep: PeopleStepRecord? = null,
     /** #2157: People home served vs rebuilt and visual-count times, numbers only. */
@@ -88,6 +90,8 @@ internal data class AtlasDiagnosticsSnapshot(
     val visualSkipped: Int? = null,
     val visualModelPresent: Boolean? = null,
     val visualModelVerified: Boolean? = null,
+    /** SPEED-TEST-4 (#2192): per-model visual indexing throughput from actual indexed counts and elapsed time. */
+    val visualThroughput: List<VisualModelThroughput> = emptyList(),
     val batteryPercent: Int? = null,
     val charging: Boolean? = null,
     val thermalStatus: Int? = null,
@@ -155,8 +159,12 @@ internal fun stepFailure(raw: String?): String {
 
 private fun code(value: String?, allowed: Set<String>): String =
     value?.takeIf { it in allowed } ?: "unknown"
-private fun count(value: Number?): String =
-    value?.toLong()?.takeIf { it >= 0L }?.toString() ?: "unavailable"
+private fun count(value: Number?): String {
+    if (value == null) return "unavailable"
+    if (value is Double && !value.isFinite()) return "unavailable"
+    if (value is Float && !value.isFinite()) return "unavailable"
+    return value.toLong().takeIf { it >= 0L }?.toString() ?: "unavailable"
+}
 private fun yesNo(value: Boolean?): String = when (value) {
     true -> "yes"
     false -> "no"
@@ -167,11 +175,63 @@ private fun yesNo(value: Boolean?): String = when (value) {
 private fun progressOmitted(phase: String, eligible: Int?): Boolean =
     phase == FaceDiscoveryPhase.GROUPING.name && eligible == 0
 
+private fun validSwapSummary(summary: PerformanceAggregates.Summary?): Boolean {
+    if (summary == null || summary.count <= 0) return false
+    val p50 = summary.p50 ?: return false
+    val p90 = summary.p90 ?: return false
+    val max = summary.max ?: return false
+    return p50.isFinite() && p50 >= 0.0 && p90.isFinite() && p90 >= 0.0 &&
+        max.isFinite() && max >= 0.0
+}
+
+private fun formatVisualThroughput(
+    s: AtlasDiagnosticsSnapshot,
+    line: (String, String) -> Unit
+) {
+    if (s.visualOptIn == false) {
+        line("Visual indexing throughput", "unavailable (visual indexing opted out)")
+        return
+    }
+    if (s.visualThroughput.isEmpty()) {
+        val reason = when {
+            s.photoAccess !in setOf("FULL", "SELECTED", "PARTIAL") ->
+                "unavailable (no photo access)"
+            s.visualModelPresent == false ->
+                "unavailable (visual model not present)"
+            s.visualModelVerified == false ->
+                "unavailable (visual model not verified)"
+            s.visualDone != null && s.visualTotal != null && s.visualTotal > 0 &&
+                s.visualDone >= s.visualTotal ->
+                "no samples (visual index complete; no batches ran this session)"
+            else ->
+                "no samples (no visual indexing batches completed this session)"
+        }
+        line("Visual indexing throughput", reason)
+        return
+    }
+    val valid = ArrayList<VisualModelThroughput>(s.visualThroughput.size)
+    var withheld = 0
+    for (entry in s.visualThroughput) {
+        if (VISUAL_MODEL_ID.matches(entry.modelVersion)) valid += entry else withheld++
+    }
+    if (valid.isEmpty()) {
+        val word = if (withheld == 1) "identifier" else "identifiers"
+        line("Visual indexing throughput", "unavailable ($withheld invalid model $word withheld)")
+        return
+    }
+    for (entry in valid.sortedBy { it.modelVersion }) {
+        line("Visual indexing throughput (${entry.modelVersion})", entry.formatValue())
+    }
+    if (withheld > 0) {
+        line("Visual indexing throughput invalid entries withheld", withheld.toString())
+    }
+}
+
 internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = buildString(4096) {
     fun line(name: String, value: String) {
         append(name).append(": ").append(value).append('\n')
     }
-    append("ATLAS diagnostics v1 (aggregate-only)\n")
+    append("ATLAS diagnostics v2 (aggregate-only)\n")
     line("Version", s.version.takeIf(VERSION::matches) ?: "unknown")
     line("Build", count(s.build))
     line("Android API", count(s.androidApi))
@@ -205,6 +265,7 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     line("People opted in", yesNo(s.peopleOptIn))
     line("Last People publication epoch ms", count(s.lastPublicationMs))
     line("Last People publication duration ms", count(s.publicationDurationMs))
+    line("Last People publication placed", s.publicationWay ?: "unavailable")
     // #1546: a STARTED step with no later DONE/FAILED was cut off by process death.
     line("People last step", code(s.peopleStep?.step, PeopleStepRecord.STEPS))
     line("People last step state", code(s.peopleStep?.state, PeopleStepRecord.STATES))
@@ -212,11 +273,19 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     line("People last step duration ms", count(s.peopleStep?.durationMs))
     line("People last step failure", stepFailure(s.peopleStep?.failure))
     line("People reads this session", s.peopleReads?.line() ?: "not read")
-    // SWAP-L1 (#1531): p50 / p90 / max in ms, then the sample count; numbers only.
+    // SWAP-L1 (#1531) & SPEED-TEST-4 (#2192): p50 / p90 / max in ms, then sample count; numbers only.
+    val anySwapRecorded = PerformanceAggregates.SWAP_KEYS.any { key ->
+        validSwapSummary(s.swapTimings[key])
+    }
     for (key in PerformanceAggregates.SWAP_KEYS) {
         val t = s.swapTimings[key]
-        line("Swap person $key", if (t == null || t.count == 0) "no samples"
-            else "p50 ${count(t.p50)} · p90 ${count(t.p90)} · max ${count(t.max)} · ${t.count} samples")
+        line("Swap person $key", when {
+            t == null || t.count <= 0 ->
+                if (anySwapRecorded) "no samples (phase not reached)"
+                else "no samples (not run in this version)"
+            !validSwapSummary(t) -> "unavailable (invalid timing summary)"
+            else -> "p50 ${count(t.p50)} · p90 ${count(t.p90)} · max ${count(t.max)} · ${t.count} samples"
+        })
     }
     line("Visual opted in", yesNo(s.visualOptIn))
     line("Visual done", count(s.visualDone))
@@ -224,6 +293,7 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     line("Visual skipped", count(s.visualSkipped))
     line("Visual model present", yesNo(s.visualModelPresent))
     line("Visual model verified", yesNo(s.visualModelVerified))
+    formatVisualThroughput(s, ::line)
     line("Battery percent", s.batteryPercent?.takeIf { it in 0..100 }?.toString() ?: "unavailable")
     line("Charging", yesNo(s.charging))
     line("Thermal status", count(s.thermalStatus))

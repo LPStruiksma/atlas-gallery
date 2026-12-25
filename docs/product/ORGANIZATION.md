@@ -12,7 +12,7 @@
 |---|---|---|
 | Catalogue | One in-memory list of `MediaRecord` from MediaStore, cached, updated by deltas. Identity is volume plus row id. | `GalleryRepository.kt`, `ArchiveLogic.kt` |
 | Albums | An album is a folder: `AlbumBucketKey(volumeName, RELATIVE_PATH)`. No album exists that is only a list. | `featurealbums/AlbumCatalog.kt` |
-| Copy, Move | Copy streams the bytes into a new MediaStore row. Move rewrites `RELATIVE_PATH` after Android's consent. | `featureorganization/MediaStoreAlbumTransfer.kt` |
+| Copy, Move | Copy streams the bytes into a new MediaStore row. Move rewrites `RELATIVE_PATH` after Android's consent, which Android gives without a window when the user allowed that once (#1648). | `featureorganization/MediaStoreAlbumTransfer.kt` |
 | Favourites | Android's shared `IS_FAVORITE` flag, written through `createFavoriteRequest`. | `MainActivity.kt`, `GalleryRepository.kt` |
 | Hidden albums | A set of folder keys in preferences. | `featurealbums/HiddenAlbums.kt` |
 | Hidden items | Open PR #1177: its own database keyed `volume/id`. | `featurepersistence/HiddenMedia.kt` (PR) |
@@ -54,7 +54,7 @@ What would falsify D, and the test for each:
 | **Add to album** | Nothing. No copy, no move. | One membership is added. A photo can be in any number of albums. |
 | **Remove from album** | Nothing. | That one membership goes. Undo brings it back. |
 | **Delete album** | Nothing. | The album and its memberships go. Undo restores it exactly. |
-| **Move to folder** | The file moves, after Android's own consent. | Unchanged: memberships follow the photo. |
+| **Move to folder** | The file moves, after Android's own consent (asked each time, or once in Settings, #1648). | Unchanged: memberships follow the photo. |
 | **Copy to folder** | A second file is made and uses storage. | The copy is in no album unless added. |
 | **Delete** (to Trash) | The file goes to Android's Trash. | Memberships wait. Restore brings them back; emptying Trash leaves a counted "not on this phone" entry. |
 | **Make a folder copy for other apps** | Copies the album's photos into a new folder and says how much storage that needs first. | Unchanged. |

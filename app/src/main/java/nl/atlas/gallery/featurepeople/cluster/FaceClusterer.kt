@@ -109,6 +109,20 @@ object FaceClusterer {
         remove: Collection<NativeFaceObservationId> = emptyList(),
         reviews: ClusterReviewFacts = state.reviews,
         approvedUnknownGroups: List<List<NativeFaceObservationId>> = emptyList()
+    ): FaceClusterState = updated(state, add, remove, reviews, approvedUnknownGroups, outside = null)
+
+    /**
+     * #2380: [update] of a [state] that holds only some of the unnamed groups. [outside] is told every
+     * group that is about to look for one to be joined with, while the others are not there to be found.
+     */
+    internal fun updateSome(
+        state: FaceClusterState, add: Collection<FaceEmbedding>, outside: (FaceSum) -> Unit
+    ): FaceClusterState = updated(state, add, emptyList(), state.reviews, emptyList(), outside)
+
+    private fun updated(
+        state: FaceClusterState, add: Collection<FaceEmbedding>,
+        remove: Collection<NativeFaceObservationId>, reviews: ClusterReviewFacts,
+        approvedUnknownGroups: List<List<NativeFaceObservationId>>, outside: ((FaceSum) -> Unit)?
     ): FaceClusterState {
         val removeSet = remove.toHashSet()
         // A state never changes, so without a change of faces the next one shares the table (#2349).
@@ -141,7 +155,7 @@ object FaceClusterer {
             else -> PersonMatcher.all(faces, reviews, state.dimension, state.policy)
         }
 
-        val work = Work(state.dimension, faces, reviews, state.policy)
+        val work = Work(state.dimension, faces, reviews, state.policy, outside)
         val approved = HashSet<NativeFaceObservationId>()
         for (group in approvedUnknownGroups) {
             require(group.isNotEmpty() && group.all {
@@ -379,7 +393,8 @@ object FaceClusterer {
         private val dimension: Int,
         private val faces: Map<NativeFaceObservationId, FaceEmbedding>,
         private val reviews: ClusterReviewFacts,
-        private val policy: ClusterPolicy
+        private val policy: ClusterPolicy,
+        private val outside: ((FaceSum) -> Unit)? = null
     ) {
         private val meanPair = policy.linkage == ClusterLinkage.MEAN_PAIR
         private val crowdWeight = policy.crowdWeight.toDouble()
@@ -770,6 +785,7 @@ object FaceClusterer {
             for (i in 0 until dimension) probe[i] = dirs[hBase + i]
             val since = scannedAt[h]
             if (since < 0 || since < version[h]) {
+                outside?.invoke(faceSum(h))
                 for (k in 0 until liveCount) {
                     val o = live[k]
                     if (o != h && approx(o) >= cut) nearScratch.add(o)
@@ -799,6 +815,12 @@ object FaceClusterer {
                 o = pendPrev[o]
             }
             return false
+        }
+
+        private fun faceSum(h: Int): FaceSum {
+            val sum = sumOf(h, sumScratchA)
+            val count = members[h]!!.size
+            return FaceSum(FloatArray(dimension) { sum[it].toFloat() }, (crowdSums[h] / count).toFloat(), count)
         }
 
         /** Union dirty clusters with their best partner until nothing changes. */
@@ -1005,7 +1027,7 @@ object FaceClusterer {
      * exactly. Float error on a dot of unit vectors is about dim * 6e-8
      * (under 1e-4 at the 1,024-d maximum), so 1e-3 is a wide safety margin.
      */
-    private const val FILTER_SLACK = 1e-3f
+    internal const val FILTER_SLACK = 1e-3f
     private const val UNSURE_SIDE = 1
     private const val GROUP_SIDE = 2
     private const val PAGE_SIZE = 256

@@ -15,6 +15,11 @@ ATLAS remembers recent searches on the phone, because the owner asked for it ("a
 - Search history is never logged, never put in the usage log (#173), diagnostics, saved-state Bundles or analytics, and never sent anywhere.
 - An unreadable or damaged file counts as empty and is rewritten on the next save.
 
+## What is never stored
+
+- The rows under a page's own search (albums, people, months, years and file names, #2364) are read from the photos that page shows, each time you type there. They are kept in memory only, and gone when you leave the page.
+- Tapping one saves nothing by itself; only a submitted search is remembered.
+
 ## When it is cleared
 
 - Settings → Search → "Save search history" off: stops saving and clears every area.

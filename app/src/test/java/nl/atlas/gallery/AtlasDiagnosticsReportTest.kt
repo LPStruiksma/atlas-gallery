@@ -116,6 +116,7 @@ class AtlasDiagnosticsReportTest {
         val text = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
             peopleDirty = true, peoplePending = 8, peopleOptIn = true,
             lastPublicationMs = 1_799_900_123_000L, publicationDurationMs = 754,
+            publicationWay = "3 new faces, next to 5 groups",
             visualModelPresent = true, visualModelVerified = false
         ))
         assertTrue(text.contains("People dirty: yes"))
@@ -123,6 +124,7 @@ class AtlasDiagnosticsReportTest {
         assertTrue(text.contains("People opted in: yes"))
         assertTrue(text.contains("Last People publication epoch ms: 1799900123000"))
         assertTrue(text.contains("Last People publication duration ms: 754"))
+        assertTrue(text.contains("Last People publication placed: 3 new faces, next to 5 groups"))
         assertTrue(text.contains("Visual model verified: no"))
     }
 
@@ -191,11 +193,136 @@ class AtlasDiagnosticsReportTest {
     }
 
     @Test fun swapPersonTimingsAreNumbersOnly() {
-        // SWAP-L1 (#1531): every Swap step has a line; numbers and sample counts only.
+        // SWAP-L1 (#1531) & SPEED-TEST-4 (#2192): every Swap step has a line; numbers and sample counts only.
         val report = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(swapTimings = mapOf(
             "swap_refs_ms" to PerformanceAggregates.Summary(3, 1200.0, 2400.0, 2500.0, 2600.0))))
+        assertTrue(report, report.startsWith("ATLAS diagnostics v2 (aggregate-only)\n"))
         assertTrue(report, report.contains("Swap person swap_refs_ms: p50 1200 · p90 2400 · max 2600 · 3 samples\n"))
-        assertTrue(report, report.contains("Swap person swap_target_ms: no samples\n"))
+        assertTrue(report, report.contains("Swap person swap_target_ms: no samples (phase not reached)\n"))
         PerformanceAggregates.SWAP_KEYS.forEach { assertTrue(it, report.contains("Swap person $it: ")) }
+    }
+
+    @Test fun swapPersonCoversEveryRecordedPhaseAndDistinguishesNotRunFromAbsent() {
+        val expectedPhases = listOf(
+            "swap_people_ms", "swap_refs_ms", "swap_target_ms",
+            "swap_first_version_ms", "swap_version_ms"
+        )
+        assertEquals(expectedPhases, PerformanceAggregates.SWAP_KEYS)
+
+        // Full run recorded through PerformanceAggregates
+        val aggregates = PerformanceAggregates()
+        assertTrue(aggregates.record("swap_people_ms", 42.0))
+        assertTrue(aggregates.record("swap_refs_ms", 910.0))
+        assertTrue(aggregates.record("swap_target_ms", 305.0))
+        assertTrue(aggregates.record("swap_first_version_ms", 4_200.0))
+        assertTrue(aggregates.record("swap_version_ms", 2_100.0))
+        assertTrue(aggregates.record("swap_version_ms", 2_500.0))
+        val full = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
+            swapTimings = PerformanceAggregates.SWAP_KEYS.associateWith { aggregates.snapshot(it) }
+        ))
+        assertTrue(full, full.contains("Swap person swap_people_ms: p50 42 · p90 42 · max 42 · 1 samples\n"))
+        assertTrue(full, full.contains("Swap person swap_refs_ms: p50 910 · p90 910 · max 910 · 1 samples\n"))
+        assertTrue(full, full.contains("Swap person swap_target_ms: p50 305 · p90 305 · max 305 · 1 samples\n"))
+        assertTrue(full, full.contains("Swap person swap_first_version_ms: p50 4200 · p90 4200 · max 4200 · 1 samples\n"))
+        assertTrue(full, full.contains("Swap person swap_version_ms: p50 2100 · p90 2500 · max 2500 · 2 samples\n"))
+
+        // Empty run (Swap person never run in this version)
+        val none = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot())
+        for (phase in expectedPhases) {
+            assertTrue(phase, none.contains("Swap person $phase: no samples (not run in this version)\n"))
+        }
+
+        // Invalid non-finite summary must not render as 0 ms
+        val invalid = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(swapTimings = mapOf(
+            "swap_people_ms" to PerformanceAggregates.Summary(1, Double.NaN, Double.POSITIVE_INFINITY, 1.0, 1.0)
+        )))
+        assertTrue(invalid, invalid.contains("Swap person swap_people_ms: unavailable (invalid timing summary)\n"))
+        assertTrue(invalid, invalid.contains("Swap person swap_refs_ms: no samples (not run in this version)\n"))
+    }
+
+    @Test fun visualThroughputExportsPerModelRatesAndExplainsMissingSamples() {
+        val modelA = "siglip2_b16_224.int8:74da3ac2b46e"
+        val modelB = "siglip2_so400m_384.int8:abcdef123456"
+        val report = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
+            photoAccess = "FULL",
+            visualOptIn = true,
+            visualModelPresent = true,
+            visualModelVerified = true,
+            visualThroughput = listOf(
+                VisualModelThroughput(modelB, indexedItems = 0L, elapsedMs = 0L,
+                    measuredBatches = 0, interruptedBatches = 2),
+                VisualModelThroughput(modelA, indexedItems = 12L, elapsedMs = 6_000L,
+                    measuredBatches = 2, interruptedBatches = 1)
+            )
+        ))
+        assertTrue(report, report.startsWith("ATLAS diagnostics v2 (aggregate-only)\n"))
+        assertTrue(report, report.contains(
+            "Visual indexing throughput ($modelA): 120.0 items/min (12 items in 6000 ms, 500.0 ms/item, 2 batches, 1 interrupted)\n"
+        ))
+        assertTrue(report, report.contains(
+            "Visual indexing throughput ($modelB): unmeasured (2 interrupted)\n"
+        ))
+        assertFalse(report.contains(": 0.0 items/min"))
+        assertFalse(report.contains(": 0 items/min"))
+
+        // Missing-sample reasons
+        assertTrue(formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(photoAccess = "NONE"))
+            .contains("Visual indexing throughput: unavailable (no photo access)\n"))
+        assertTrue(formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
+            photoAccess = "FULL", visualOptIn = false,
+            visualThroughput = listOf(VisualModelThroughput(modelA, 8L, 4_000L, 1))
+        )).contains("Visual indexing throughput: unavailable (visual indexing opted out)\n"))
+        assertTrue(formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
+            photoAccess = "FULL", visualOptIn = true, visualModelPresent = false
+        )).contains("Visual indexing throughput: unavailable (visual model not present)\n"))
+        assertTrue(formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
+            photoAccess = "FULL", visualOptIn = true, visualModelPresent = true, visualModelVerified = false
+        )).contains("Visual indexing throughput: unavailable (visual model not verified)\n"))
+        assertTrue(formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
+            photoAccess = "FULL", visualOptIn = true, visualModelPresent = true, visualModelVerified = true,
+            visualDone = 100, visualTotal = 100
+        )).contains("Visual indexing throughput: no samples (visual index complete; no batches ran this session)\n"))
+        assertTrue(formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
+            photoAccess = "FULL", visualOptIn = true, visualModelPresent = true, visualModelVerified = true,
+            visualDone = 10, visualTotal = 100
+        )).contains("Visual indexing throughput: no samples (no visual indexing batches completed this session)\n"))
+    }
+
+    @Test fun injectedPrivateTextAndUrisInThroughputAndSwapAreWithheld() {
+        val validModel = "siglip2_b16_224.int8:74da3ac2b46e"
+        val report = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
+            photoAccess = "FULL",
+            visualOptIn = true,
+            visualThroughput = listOf(
+                VisualModelThroughput("Jane Doe /sdcard/DCIM/secret.jpg", 10L, 5_000L, 1),
+                VisualModelThroughput("content://media/external/images/media/42", 5L, 2_000L, 1),
+                VisualModelThroughput(validModel, 6L, 3_000L, 1)
+            ),
+            swapTimings = mapOf(
+                "Jane Doe content://media/42" to PerformanceAggregates.Summary(1, 10.0, 10.0, 10.0, 10.0),
+                "/storage/emulated/0/DCIM" to PerformanceAggregates.Summary(2, 20.0, 20.0, 20.0, 20.0),
+                "swap_people_ms" to PerformanceAggregates.Summary(1, 50.0, 50.0, 50.0, 50.0)
+            )
+        ))
+        for (secret in listOf("Jane", "Doe", "/sdcard", "DCIM", "secret", "content://", "/storage")) {
+            assertFalse("Leaked $secret", report.contains(secret, ignoreCase = true))
+        }
+        assertTrue(report, report.contains("Visual indexing throughput ($validModel): 120.0 items/min"))
+        assertTrue(report, report.contains("Visual indexing throughput invalid entries withheld: 2\n"))
+        assertTrue(report, report.contains("Swap person swap_people_ms: p50 50 · p90 50 · max 50 · 1 samples\n"))
+
+        // All invalid model identifiers withheld cleanly without leaking text
+        val allBad = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
+            photoAccess = "FULL",
+            visualOptIn = true,
+            visualThroughput = listOf(
+                VisualModelThroughput("content://media/private/Jane.jpg", 4L, 2_000L, 1)
+            )
+        ))
+        assertFalse(allBad.contains("content://"))
+        assertFalse(allBad.contains("Jane"))
+        assertTrue(allBad, allBad.contains(
+            "Visual indexing throughput: unavailable (1 invalid model identifier withheld)\n"
+        ))
     }
 }

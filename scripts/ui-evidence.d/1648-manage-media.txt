@@ -1,0 +1,6 @@
+# #1648 with Android's real permission: the row in Settings before and after, Android's own screen, a delete with Undo and no question, Atlas's question before deleting for good.
+manage-media-1648-settings-off
+manage-media-1648-android-screen
+manage-media-1648-settings-on
+manage-media-1648-trashed
+manage-media-1648-forever

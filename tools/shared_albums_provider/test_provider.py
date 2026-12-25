@@ -52,12 +52,13 @@ class Client:
             conn.close()
 
 class ProviderTest(unittest.TestCase):
+    options={}
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.path=Path(self.tmp.name)/"service.sqlite"
         self.now=1000000
-        self.provider=Provider(self.path, clock=lambda:self.now)
+        self.provider=Provider(self.path, clock=lambda:self.now, **self.options)
         self.a=Client(self,self.provider.credential("alice"))
         self.b=Client(self,self.provider.credential("bob"))
         self.c=Client(self,self.provider.credential("carol"))
@@ -74,7 +75,7 @@ class ProviderTest(unittest.TestCase):
         self.thread.join(5)
     def restart(self):
         self.stop()
-        self.provider=Provider(self.path,clock=lambda:self.now)
+        self.provider=Provider(self.path,clock=lambda:self.now,**self.options)
         self.start()
     def key(self):
         self.seq+=1
@@ -445,6 +446,10 @@ class ProviderTest(unittest.TestCase):
 if __name__=="__main__":
     start=time.monotonic()
     print("Python",__import__("sys").version,"SQLite",sqlite3.sqlite_version,flush=True)
-    suite=unittest.main(exit=False,verbosity=2)
+    import test_uploads
+    loader=unittest.TestLoader()
+    tests=unittest.TestSuite([loader.loadTestsFromModule(__import__("sys").modules["__main__"]),
+                              loader.loadTestsFromModule(test_uploads)])
+    result=unittest.TextTestRunner(verbosity=2).run(tests)
     print("SHARED-C suite seconds:",time.monotonic()-start,flush=True)
-    raise SystemExit(0 if suite.result.wasSuccessful() else 1)
+    raise SystemExit(0 if result.wasSuccessful() else 1)

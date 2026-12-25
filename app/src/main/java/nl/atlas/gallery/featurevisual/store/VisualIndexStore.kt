@@ -7,6 +7,7 @@ import android.os.Build
 import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
 import nl.atlas.gallery.featureface.CatalogueDeltaResult
+import nl.atlas.gallery.featureface.StoredCatalogueRow
 import java.util.UUID
 import nl.atlas.gallery.featurevisual.VisualScanIndexPort
 
@@ -553,6 +554,22 @@ class VisualIndexStore(context: Context) :
             }
         }
         require(accepted) { "Invalid or inconsistent visual inventory; new epoch required" }
+    }
+
+    /**
+     * #2375: rows of the readable catalogue [epoch] after [afterRow], as in
+     * [nl.atlas.gallery.featurepersistence.FaceIndexStore.storedCatalogue].
+     */
+    @Synchronized internal fun storedCatalogue(epoch: String, afterRow: Long): List<StoredCatalogueRow>? {
+        val db = readableDatabase
+        if (activeModel(db, epoch) == null) return null
+        return db.rawQuery("""SELECT rowid,media_key,revision FROM catalog WHERE rowid>? AND frame_ms=$IMAGE_FRAME
+            ORDER BY rowid LIMIT ${StoredCatalogueRow.PAGE}""", arrayOf(afterRow.toString())).use { c ->
+            List(c.count) {
+                c.moveToNext()
+                StoredCatalogueRow(c.getLong(0), c.getString(1), c.getString(2))
+            }
+        }
     }
 
     /** Rolls [commitChanges] back; the message is the raw condition that did not hold. */

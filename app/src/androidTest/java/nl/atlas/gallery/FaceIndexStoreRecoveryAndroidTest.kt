@@ -273,8 +273,9 @@ class FaceIndexStoreRecoveryAndroidTest {
             val work = requireNotNull(reopened.lastPublicationWork)
             assertEquals("one member row + the cluster generation row + the people review " +
                 "generation row (#434) + the People home summary generation row (#532) + " +
-                "the people_matched generation row (#580) + the people_face generation row (#1805)",
-                6L, work.rowsWritten)
+                "the people_matched generation row (#580) + the people_face generation row (#1805) + " +
+                "the sum of the new face's group + the generation row of the sums, which its member row " +
+                "ends and the publication sets again (#2380)", 9L, work.rowsWritten)
             assertEquals(3, reopened.clusterState("epoch-b")?.faces?.size)
             // Clean generation: a second publication is a no-op write.
             assertTrue(reopened.materializeClusters("epoch-b"))
