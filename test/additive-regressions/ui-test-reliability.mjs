@@ -39,6 +39,8 @@ export const patterns = {
     count(text, /"(?:settings (?:put|delete) |wm (?:size|density) |cmd uimode night ["$y n])/g),
   // Rule 1: one shared wait that reports the screen, not a private copy per file.
   privateWait: (text) => count(text, /private fun (?:waitFor\w*|settle)\(/g),
+  // Rule 1: an encoder whose stop() throws is never released and ends the shard; use closeTestClip() (#2369).
+  bareEncoderClose: (text) => count(text, /\b(?:encoder|codec)\.(?:stop|release)\(\)/g),
 };
 
 // Counted and recorded, not yet enforced: 449 raw clicks wait for the
@@ -99,4 +101,6 @@ test('the ratchet patterns recognise the calls they are named for', () => {
     'shell("wm size 1080x2340"); shell("cmd uimode night " + x); shell("settings put global a 1")'), 3);
   assert.equal(patterns.deviceStateWrite('shell("cmd uimode night")'), 0);
   assert.equal(patterns.privateWait('private fun waitForTag(tag: String) = 1\nprivate fun settle() {}'), 2);
+  assert.equal(patterns.bareEncoderClose(
+    'if (started) encoder.stop()\nencoder.release()\ncloseTestClip(muxer, true, encoder, true)'), 2);
 });
