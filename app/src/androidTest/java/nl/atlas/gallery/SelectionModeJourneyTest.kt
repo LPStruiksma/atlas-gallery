@@ -433,15 +433,16 @@ class SelectionModeJourneyTest {
      */
     private fun assertSelects(mode: String, container: String, tile: (Long) -> String) {
         val ids = fixtures.ids
+        // Another size keeps the photo in the middle of the screen: with large squares the first
+        // rows are above it. Go back to them before looking for a photo there.
+        if (mode.startsWith("plain-")) {
+            waitFor(hasTestTag(container))
+            compose.waitForIdle()
+            compose.onNodeWithTag(container).performScrollToIndex(0)
+        }
         waitFor(hasTestTag(tile(ids[3])))
         compose.waitForIdle()
         try {
-            // The plain grid is a new layout after the ratio/timeline handoff.
-            // Establish its top fixture row before injecting a physical touch.
-            if (mode.startsWith("plain-")) {
-                compose.onNodeWithTag(container).performScrollToIndex(0)
-                compose.waitForIdle()
-            }
             compose.onNodeWithTag(tile(ids[1])).assertIsDisplayed()
             // 1. Hold still, then lift: exactly that photo, bars swapped.
             compose.onNodeWithTag(tile(ids[1])).performTouchInput { longClick() }

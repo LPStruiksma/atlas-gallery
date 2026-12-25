@@ -13,6 +13,8 @@ import org.junit.runner.notification.RunListener
  * the seven-column squares most journeys were written on, and never from the
  * stop an earlier test pinched to. A test about the start itself or the day rows
  * says so with `PicturesTestStopRule("MEDIUM")` or `(null)`, which runs after this.
+ * The size of the plain squares is kept beside it and starts at its default too: a journey that
+ * left seven columns made the folder of a later test fit on one screen, with nothing to scroll.
  *
  * Registered in the androidTest manifest, so it also runs in the shard script's
  * single-class and retry runs, which pass no listener argument. The host-driven
@@ -30,7 +32,9 @@ class PicturesStopListener : RunListener() {
         if (args.containsKey("atlasPerfA1Phase")) return@guarded
         val now = prefs.all[KEY] as? String
         if (!seeded) { before = now; seeded = true }
-        if (now != STOP) check(prefs.edit().putString(KEY, STOP).commit()) { "Cannot save $KEY=$STOP" }
+        if (now != STOP || prefs.contains(SQUARES)) {
+            check(prefs.edit().putString(KEY, STOP).remove(SQUARES).commit()) { "Cannot save $KEY=$STOP" }
+        }
     }
 
     override fun testRunFinished(result: Result) = guarded {
@@ -44,5 +48,6 @@ class PicturesStopListener : RunListener() {
     private companion object {
         const val KEY = "photos.zoom.v1"
         const val STOP = "SMALL"
+        const val SQUARES = "photos"
     }
 }
