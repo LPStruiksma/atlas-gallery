@@ -103,7 +103,9 @@ class ChangingMediaLibrary(start: List<ChangingPicture>) : ExternalResource() {
         clock?.interrupt()
         clock?.join()
         clock = null
+        stopReadingPlaces()
         awaitAppThreads()
+        forgetOpenedFiles()
         // A read the app left open keeps this library reachable for the rest of the test run.
         pictures = emptyList()
     }
@@ -116,10 +118,17 @@ class ChangingMediaLibrary(start: List<ChangingPicture>) : ExternalResource() {
     private fun awaitAppThreads() {
         val until = System.nanoTime() + 20_000_000_000L
         var quiet = 0
-        while (quiet < 3 && System.nanoTime() < until) {
-            val busy = Thread.getAllStackTraces().any { (thread, stack) -> thread !== Thread.currentThread() &&
-                stack.any { it.className.startsWith("nl.atlas.gallery.") } }
-            quiet = if (busy) 0 else quiet + 1
+        while (quiet < 3) {
+            val busy = Thread.getAllStackTraces().filter { (thread, stack) -> thread !== Thread.currentThread() &&
+                stack.any { it.className.startsWith("nl.atlas.gallery.") } &&
+                // The thread of an executor stays, and waits there for its next task.
+                stack.none { it.className == "java.util.concurrent.ThreadPoolExecutor" && it.methodName == "getTask" } }
+            if (busy.isNotEmpty() && System.nanoTime() > until) {
+                System.err.println("Still busy 20 s after the test: " + busy.entries.joinToString("\n") { (thread, stack) ->
+                    "${thread.name} ${thread.state}\n" + stack.joinToString("\n") { "    at $it" } })
+                return
+            }
+            quiet = if (busy.isEmpty()) quiet + 1 else 0
             Thread.sleep(10)
         }
     }

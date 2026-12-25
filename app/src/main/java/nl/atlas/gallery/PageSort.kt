@@ -29,9 +29,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featurealbums.AlbumRoute
+import nl.atlas.gallery.featurealbums.LARGEST_FIRST
+import nl.atlas.gallery.featurealbums.mediaTypeOf
 import nl.atlas.gallery.featurecollections.collectionUidOfRoute
 import nl.atlas.gallery.featuredesign.atlasShortWindow
 import nl.atlas.gallery.featuresearch.ScopedSearchState
+import nl.atlas.gallery.featuresearch.UtilityType
 import nl.atlas.gallery.featuresearch.scene.SceneTile
 import nl.atlas.gallery.featuresearch.scene.currentScenes
 import nl.atlas.gallery.featuresearch.scene.mergeSceneResults
@@ -84,17 +87,33 @@ internal class PageSorts(private val prefs: SharedPreferences, seed: MutableLong
     }
 
     /** [page]'s sort: its own choice, or Pictures' order, whose list it shows a part of. */
-    fun of(page: String): GridSortState {
+    fun of(page: String): GridSortState =
+        of(page) { GridSort(page, standardMediaSortOptions, pictures.asSelection(), seed) }
+
+    private inline fun of(page: String, opensOn: () -> GridSort): GridSortState {
         pages[page]?.takeIf { it.pictures == pictures && it.seed == seed }?.let { return it.sort }
-        val sort = GridSortState(
-            GridSort(page, standardMediaSortOptions, pictures.asSelection(), seed), prefs, search = null)
+        val sort = GridSortState(opensOn(), prefs, search = null)
         pages[page] = Following(pictures, seed, sort)
         return sort
     }
 
     /** The open album's, or that of a grid from Library [insights]; null on Pictures itself. */
     fun album(route: AlbumRoute?, insights: Boolean = false): GridSortState? =
-        route?.let { of(if (insights) INSIGHTS_PAGE else albumPage(it.volumeName, it.relativePath)) }
+        route?.let {
+            if (insights) return@let of(INSIGHTS_PAGE)
+            val page = albumPage(it.volumeName, it.relativePath)
+            // #576: these two are about an order, so they open in it, whatever Pictures is in.
+            when (mediaTypeOf(it)) {
+                UtilityType.LARGE_FILE -> of(page) {
+                    GridSort(page, standardMediaSortOptions, LARGEST_FIRST.asSelection())
+                }
+                UtilityType.RECENTLY_ADDED -> of(page) {
+                    GridSort(page, listOf(MediaSortOption(ADDED, "Date added", directionSupported = false)) +
+                        standardMediaSortOptions, MediaSortSelection(ADDED, SortDirection.DESCENDING))
+                }
+                else -> of(page)
+            }
+        }
 
     /**
      * A row of Library insights shows its photos largest first, until another order is picked
@@ -111,6 +130,9 @@ internal class PageSorts(private val prefs: SharedPreferences, seed: MutableLong
         searching?.takeIf { it.first == id }?.second
             ?: GridSortState(librarySearchSort, prefs, id).also { searching = id to it }
 }
+
+/** What Recently added opens on: Android's date added, the last one first. It has no direction. */
+internal const val ADDED = "added"
 
 private val librarySearchSort = resultsSort("search")
 
@@ -141,8 +163,15 @@ internal fun rememberPageSorts(): PageSorts {
     }
 }
 
-/** What the page shows its photos by: its own choice, or Pictures' order that it follows. */
-internal val GridSortState.shownSort: MediaSort get() = selection.asStandardSort() ?: MediaSort.default
+/**
+ * What the page shows its photos by: its own choice, or Pictures' order that it follows. "Date
+ * added" is no key of the grid's: it stands there as Random does, in the order it comes, without
+ * headers of the day it was taken.
+ */
+internal val GridSortState.shownSort: MediaSort get() = selection.asStandardSort()
+    ?: if (selection.key == ADDED) MediaSort(MediaSortKey.RANDOM, SortDirection.DESCENDING) else MediaSort.default
+
+internal val GridSortState.shuffled: Boolean get() = selection.asStandardSort()?.key == MediaSortKey.RANDOM
 
 /** "SIZE:DESCENDING" or "RELEVANCE:DESCENDING": names the order a Declutter deck was opened in. */
 internal val GridSortState.sourceSort: String get() = "${selection.key.uppercase()}:${selection.direction.name}"

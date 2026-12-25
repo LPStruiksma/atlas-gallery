@@ -648,8 +648,8 @@ fun AtlasTimelineGallery(
                 }
                 while (kept.next(next) != null) {
                     resting.first { it }
-                    // #2266: a search in a folder keeps the photos on screen where they are.
-                    val place = if (keepPlaceFor != null && gridState.scrolledFromTop())
+                    // #576: a page whose photos come and go keeps the ones on screen where they are.
+                    val place = if (preserveScrollOnIncremental && gridState.scrolledFromTop())
                         visibleMarks(displayedPlan)?.let(kept::marksFor) else null
                     val index = gridState.firstVisibleItemIndex
                     val offset = gridState.firstVisibleItemScrollOffset

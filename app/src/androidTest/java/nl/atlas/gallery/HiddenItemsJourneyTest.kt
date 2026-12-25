@@ -30,6 +30,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.featurepersistence.HiddenMediaStore
 import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.awaitInputBuffer
+import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.closeTestClip
 import nl.atlas.gallery.testkit.awaitWindowSettled
 import nl.atlas.gallery.testkit.awaitThat
@@ -113,8 +114,9 @@ abstract class HiddenItemsJourney(private val dark: Boolean) {
             compose.tap(hasTestTag("atlas-nav-albums"))
             awaitNode(hasTestTag("atlas-collections-list"))
             awaitNode(hasTestTag("atlas-albums-hidden-row"), scrollIn = "atlas-collections-list")
-            awaitNode(hasTestTag("atlas-albums-hidden-row"))
-            compose.waitForIdle()
+            // The rows by type above it come in a moment later, and the list runs under the pill.
+            compose.awaitScreenStill("the Hidden row")
+            compose.liftAboveNavPill(hasTestTag("atlas-albums-hidden-row"), "atlas-collections-list")
             saveUiEvidence("hidden-585-collections-row-$theme.png")
             compose.tap(hasTestTag("atlas-albums-hidden-row"))
             awaitNode(hasTestTag("atlas-hidden-grid"))
