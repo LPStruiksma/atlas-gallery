@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
 import android.os.SystemClock
 import android.view.FrameMetrics
 import android.view.InputDevice
@@ -29,6 +30,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import nl.atlas.gallery.featuremedia.MicroThumbnails
+import nl.atlas.gallery.featuremedia.ThumbnailPipeline
 
 /**
  * The Activity Atlas shows now, for the Speed test's smoothness journeys.
@@ -411,12 +414,23 @@ internal class FrameBudgetJourneys(
     private suspend fun measure(rec: FrameRecorder, gesture: suspend () -> Unit): FrameStats {
         // Start from a still screen: thumbnails that are still loading would count otherwise.
         awaitQuiet(rec, SETTLE_MS, 5_000L)
+        val thumbnails = ThumbnailPipeline.stats.snapshot()
         rec.begin()
         gesture()
         // Flings and settles are part of the journey: done when no frame has been drawn for SETTLE_MS.
         awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
         val (totals, deadlines) = rec.end()
+        thumbnailNote(thumbnails)?.let { rec.lastDetail = listOfNotNull(rec.lastDetail, it).joinToString(" · ") }
         return FrameStats.of(totals, deadlines) ?: throw Skip("no frames drawn")
+    }
+
+    /** What the grid's small thumbnails did in this journey, and how full their store is; null when it showed none. */
+    private fun thumbnailNote(before: LongArray): String? {
+        val stats = ThumbnailPipeline.stats
+        if (stats.snapshot().contentEquals(before)) return null
+        val store = MicroThumbnails.store ?: return stats.describeSince(before)
+        val used = if (store.bytesUsed < 0L) "size not read yet" else "${store.bytesUsed / 1_000_000} MB"
+        return "${stats.describeSince(before)}; store $used of ${store.budgetBytes / 1_000_000} MB"
     }
 
     private suspend fun awaitQuiet(rec: FrameRecorder, quietMs: Long, timeoutMs: Long) {
@@ -789,9 +803,12 @@ internal class FrameBudgetJourneys(
             val previous = GridFramePath.sink
             previousGridSink = previous
             measuring = true
+            val main = Looper.getMainLooper()?.thread
             GridFramePath.sink = { part, wall ->
                 val endNs = System.nanoTime()
-                AppTraceSpans.record(part, endNs - wall, endNs)
+                // #2323: work beside a janky frame is not work in it; say where it ran.
+                val name = if (main == null || Thread.currentThread() === main) part else "$part (worker)"
+                AppTraceSpans.record(name, endNs - wall, endNs)
                 previous?.invoke(part, wall)
             }
         }

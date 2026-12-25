@@ -123,6 +123,29 @@ class BoundedMicroWarmTest {
         }
     }
 
+    /** #2323: as in the list version, what browsing kept past the budget is not swept away by one new photo. */
+    @Test fun aNewPhotoTakesOneCopyAndLeavesTheRestOfWhatBrowsingKept() = runBlocking {
+        val store = MicroThumbnailStore(temp.newFolder("browsed"), 1_600).apply { scan() }
+        val items = (1L..201L).map(::photo)
+        fun keep(id: Int) = store.write(microThumbnailDiskKey(items[id - 1])!!, ByteArray(10))
+        for (id in 41..200) keep(id) // the newest 160 fill the budget
+        for (id in 1..6) keep(id) // six old ones were browsed
+        assertEquals(1_660L, store.bytesUsed)
+        val made = mutableListOf<Long>()
+        suspend fun fill() = SyntheticPages(201, 16) { items[200 - it] }.use { reader ->
+            fillMicroStorePaged(store, reader, 201, oldest = { SyntheticPages(201, 16) { items[it] } },
+                active = { true }, yieldWhile = { false }, sweepOrphans = { true }) { media, key ->
+                made += media.id
+                store.write(key, ByteArray(10))
+            }
+        }
+        repeat(2) { fill() } // the second has nothing to make
+        assertEquals(listOf(201L), made)
+        assertEquals(1_660L, store.bytesUsed)
+        assertFalse(store.contains(microThumbnailDiskKey(items[0])!!))
+        for (id in 2..6) assertTrue(store.contains(microThumbnailDiskKey(items[id - 1])!!))
+    }
+
     @Test fun onlyCompleteCatalogueMaySweepOrphansAndNoOtherPageIsDeleted() = runBlocking {
         val store = MicroThumbnailStore(temp.newFolder("orphans"), 40)
         val live = (1L..4L).map(::photo)
