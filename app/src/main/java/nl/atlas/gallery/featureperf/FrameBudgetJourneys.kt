@@ -345,11 +345,11 @@ internal class FrameBudgetJourneys(
                 }
             }
             PEOPLE_TAB -> {
-                val category = collectionsCategory(act, "people")
+                val category = collectionsCategory(act, "people") { awaitQuiet(rec, SETTLE_MS, 5_000L) }
                 var openMs = 0.0
                 val stats = measure(rec) {
                     val t0 = SystemClock.elapsedRealtimeNanos()
-                    tap(category)
+                    tap(node(category.tag) ?: category)
                     awaitNode(TAG_PEOPLE_HOME, SETTLE_TIMEOUT_MS) ?: throw Skip("People did not open (no $TAG_PEOPLE_HOME)")
                     openMs = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6
                 }
@@ -357,7 +357,7 @@ internal class FrameBudgetJourneys(
                 stats
             }
             PERSON_PAGE -> {
-                val category = collectionsCategory(act, "people")
+                val category = collectionsCategory(act, "people") { awaitQuiet(rec, SETTLE_MS, 5_000L) }
                 tap(category)
                 awaitNode(TAG_PEOPLE_HOME, SETTLE_TIMEOUT_MS) ?: throw Skip("People did not open (no $TAG_PEOPLE_HOME)")
                 awaitQuiet(rec, SETTLE_MS, 5_000L)
@@ -380,12 +380,12 @@ internal class FrameBudgetJourneys(
                 }
             }
             STORIES -> {
-                val category = collectionsCategory(act, "stories")
+                val category = collectionsCategory(act, "stories") { awaitQuiet(rec, SETTLE_MS, 5_000L) }
                 var openMs = 0.0
                 var shown = ""
                 val stats = measure(rec) {
                     val t0 = SystemClock.elapsedRealtimeNanos()
-                    tap(category)
+                    tap(node(category.tag) ?: category)
                     val first = awaitNode(STORIES_STATES, SETTLE_TIMEOUT_MS)
                         ?: throw Skip("Stories did not open (no grid, empty or planning state)")
                     // Planning is a real state; wait for the deck it plans, as a person would.
@@ -473,9 +473,10 @@ internal class FrameBudgetJourneys(
      * SPEED-TEST-4 (#2156): Collections on screen and the named category row
      * (`people`, `stories`) visible above the floating nav pill, scrolling the
      * list like a finger when it is further down. Collections is opened from
-     * Pictures, so a journey starts from the same place every run.
+     * Pictures, so a journey starts from the same place every run. The albums above the rows
+     * load after Collections is shown and push them down, so a row is looked up after [quiet].
      */
-    private suspend fun collectionsCategory(act: Activity, name: String): Node {
+    internal suspend fun collectionsCategory(act: Activity, name: String, quiet: suspend () -> Unit): Node {
         val grid = showPictures(act)
         // Never Back from here: on Pictures, Back leaves Atlas (CI run 51067257857 lost the
         // activity that way when the first tap on Collections did not land).
@@ -495,11 +496,11 @@ internal class FrameBudgetJourneys(
         val shownList = list ?: throw Skip("Collections did not open ($TAG_NAV_ALBUMS tapped 3 times)")
         val tag = "atlas-collections-category-$name"
         repeat(6) {
+            quiet()
             val row = node(tag)
             val pillTop = node(TAG_NAV_PILL)?.bounds?.top ?: Float.MAX_VALUE
             if (row != null && row.bounds.height > 0f && row.bounds.bottom <= minOf(pillTop, shownList.bounds.bottom)) return row
             swipe(shownList, from = .7f, to = .4f, vertical = true, durationMs = 300L)
-            delay(400L)
         }
         throw Skip("Collections row $name not reached")
     }
