@@ -24,11 +24,11 @@ import org.robolectric.annotation.Config
 
 /**
  * #2349: what People holds in memory at the owner's library size (338,624 faces, 35,801 groups) when it
- * places new faces, reads the review, or does both at once. Synthetic vectors in a throwaway database, through
- * the real [FaceIndexStore]. Every sample is a class histogram of live objects only, so garbage does not count.
- * JVM numbers: close to, not the same as, a phone's.
+ * places new faces, reads the review, does both at once, or groups everything again in parts (#2383). Synthetic
+ * vectors in a throwaway database, through the real [FaceIndexStore]. Every sample is a class histogram of live
+ * objects only, so garbage does not count. JVM numbers: close to, not the same as, a phone's.
  *
- *     ATLAS_HEAP_PEAK=publish,review,both gradle :app:testDebugUnitTest --tests '*PeopleHeapPeakProbe'
+ *     ATLAS_HEAP_PEAK=publish,review,both,regroup gradle :app:testDebugUnitTest --tests '*PeopleHeapPeakProbe'
  *
  * ATLAS_HEAP_PEAK_FACES overrides the library size.
  */
@@ -216,6 +216,19 @@ class PeopleHeapPeakProbe {
                         store.materializeClusters(epoch)
                         page.join()
                         checkNotNull(review)
+                    }
+                    "regroup" -> {
+                        store.writableDatabase.execSQL("DELETE FROM people_matched")
+                        store.writableDatabase.execSQL("DELETE FROM cluster_members")
+                        store.writableDatabase.execSQL("""UPDATE cluster_generation SET
+                            pending=${FaceIndexStore.PUBLICATION_CONTINUES},published=0""")
+                        measure(scenario) {
+                            do {
+                                val at = System.nanoTime()
+                                check(store.materializeClusters(epoch))
+                                println("HEAP_PEAK part ms=${(System.nanoTime() - at) / 1_000_000} ${store.lastPublicationWork}")
+                            } while (store.clusterPublicationContinues(epoch))
+                        }
                     }
                 }
                 store.publishedPeopleCounts(epoch).let { println("HEAP_PEAK $scenario counts=$it") }

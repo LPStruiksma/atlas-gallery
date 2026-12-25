@@ -2738,8 +2738,7 @@ class FaceIndexStore(
             if (published) {
                 // Commit has completed. No other writer can interleave with
                 // this helper's synchronous handoff under the same store lock.
-                publicationSeed = pendingPublicationSeed?.copy(
-                    sqliteChanges = totalChanges(writableDatabase))
+                publicationSeed = pendingPublicationSeed
                 if (pendingFinishedReport) pendingFinishedPublication?.let { finishedPublication = it }
                 (pendingFinishedPublication ?: pendingPublicationSeed?.state)
                     ?.let(sharedFaces::remember)
@@ -2840,9 +2839,11 @@ class FaceIndexStore(
                 faceSums.markAtRest(db, version, reviewRevision(db))
             }
             // The state is installed after the SQLite transaction succeeds;
-            // otherwise the old or speculative seed must not survive.
+            // otherwise the old or speculative seed must not survive. Its number of
+            // changes is that of this connection: outside a transaction another one of
+            // the write-ahead pool answers, which has made none (#2383).
             pendingPublicationSeed = if (more) PublicationSeed(epoch, version, revision + 1,
-                expected.size, 0L, state) else null
+                expected.size, totalChanges(db), state) else null
             if (!more) {
                 pendingFinishedPublication = state
                 pendingFinishedReport = cached != null ||

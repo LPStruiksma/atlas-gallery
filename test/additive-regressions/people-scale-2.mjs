@@ -35,7 +35,9 @@ for (const name of ['publish', 'placeNewFaces']) assert.match(body(name), /close
 assert.match(body('closeGeneration'), /"Cluster publication fence was not cleared"/);
 assert.match(body('publishCommitted'), /val published = write \{ db -> publish\(db, epoch, force, scanFinished\) \}/);
 assert.match(body('publishCommitted'), /catch \(e: Throwable\) \{\s*publicationSeed = null\s*throw e/);
-assert.match(body('publishCommitted'), /sqliteChanges = totalChanges\(writableDatabase\)/);
+// #2383: counted inside the transaction. Outside it, another connection of the pool answers 0.
+assert.match(body('publish'), /PublicationSeed\(epoch, version, revision \+ 1,\s*expected\.size, totalChanges\(db\), state\)/);
+assert.doesNotMatch(store, /totalChanges\(writableDatabase\)/);
 
 // Writes outside the publication must never retain a possibly stale seed.
 for (const name of ['commitSnapshot', 'invalidatePermissionScope', 'completeEmbeddings']) {
