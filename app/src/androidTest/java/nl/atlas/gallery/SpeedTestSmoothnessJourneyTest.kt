@@ -11,6 +11,9 @@ import android.net.Uri
 import android.provider.MediaStore
 import android.util.Log
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -18,6 +21,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import nl.atlas.gallery.testkit.awaitInputBuffer
+import nl.atlas.gallery.testkit.closeTestClip
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
@@ -50,11 +55,18 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class SpeedTestSmoothnessJourneyTest {
-    private val fixtures = SyntheticHeaderFixtures(
-        // Enough tiles that a fling travels (the journey needs 40), mixed shapes for the ratio rows.
+    // Enough tiles that a fling travels (the journey needs 40), mixed shapes for the ratio rows.
+    // The one clip is always the newest item: the pinch journey leaves one item per row, so the viewer
+    // journeys must pass it over to reach a photo (#2316). The scanner drops DATE_TAKEN on a PNG, so a
+    // photo's name carries its date: otherwise the order depends on the second each file was made in.
+    private val photos = SyntheticHeaderFixtures(
         sizes = List(90) { if (it % 3 == 0) 120 to 90 else if (it % 3 == 1) 90 to 120 else 100 to 100 },
         folderOf = { "ATLAS-Feel-1861" },
-        nameOf = { step, _ -> "IMG_FEEL_1861_$step.png" }
+        nameOf = { step, taken ->
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(Date(taken))
+            "IMG_${stamp}_FEEL_1861_$step.png"
+        },
+        takenOf = { step, now -> now - step * 60_000L }
     )
     private val compose = createAndroidComposeRule<MainActivity>()
 
@@ -74,7 +86,7 @@ class SpeedTestSmoothnessJourneyTest {
     private val video = SyntheticVideo()
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(freshPicturesPrefs)
-        .around(fixtures).around(video).around(compose)
+        .around(photos).around(video).around(compose)
 
     @Test fun speedTestReportsFiveSmoothnessRows() = withAnimatorScale("1") {
         compose.runOnIdle { SpeedTestSession.resetForTest() }
@@ -103,8 +115,8 @@ class SpeedTestSmoothnessJourneyTest {
         fun row(id: String) = requireNotNull(lines.firstOrNull { it.startsWith("$id · ") }) { "no row for $id in:\n$report" }
         fun measured(row: String) = row.contains(" frames · ") && " janky " in row &&
             listOf("p50 ", "p90 ", "p99 ").all { it in row }
-        // The original five, unchanged: each measured, now with the display mode on its line.
-        for (id in SpeedTestSteps.feelSteps.take(5)) {
+        // The original five, unchanged, and the open sheet (#142): each measured, with the display mode on its line.
+        for (id in SpeedTestSteps.feelSteps.take(6)) {
             val r = row(id)
             assertTrue("$id did not run: $r\n$report", measured(r))
             assertTrue("$id has no display mode: $r", " mode " in r)
@@ -214,11 +226,7 @@ class SpeedTestSmoothnessJourneyTest {
                 encoder.start()
                 encoderStarted = true
                 for (frame in 0..frames) {
-                    var input = encoder.dequeueInputBuffer(100_000L)
-                    while (input < 0) {
-                        drain(false)
-                        input = encoder.dequeueInputBuffer(100_000L)
-                    }
+                    val input = encoder.awaitInputBuffer("frame $frame") { drain(false) }
                     if (frame == frames) {
                         encoder.queueInputBuffer(input, 0, 0, frame.toLong() * 1_000_000L / fps,
                             MediaCodec.BUFFER_FLAG_END_OF_STREAM)
@@ -229,10 +237,7 @@ class SpeedTestSmoothnessJourneyTest {
                     drain(frame == frames)
                 }
             } finally {
-                if (muxerStarted) muxer.stop()
-                muxer.release()
-                if (encoderStarted) encoder.stop()
-                encoder.release()
+                closeTestClip(muxer, muxerStarted, encoder, encoderStarted)
             }
         }
 

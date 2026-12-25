@@ -47,6 +47,8 @@ internal data class NavPageState(
     val albumSelectedFilter: AlbumMediaFilter = AlbumMediaFilter.ALL,
     val peopleReviewOpen: Boolean = false,
     val hiddenPeopleOpen: Boolean = false,
+    /** YEARS-1 (#586): that list shows the ignored people instead. */
+    val ignoredPeople: Boolean = false,
     val needsSplittingOpen: Boolean = false,
     val hiddenNeedsSplittingOpen: Boolean = false,
     // In memory only:
@@ -56,6 +58,8 @@ internal data class NavPageState(
     val faceOrigin: Same<Pair<List<MediaRecord>, String>>? = null,
     val similarStep: FindSimilarStep? = null,
     val similarOrigin: Same<Pair<List<MediaRecord>, String>>? = null,
+    /** FIND-2 (#181): the open search stays inside one screen; null searches the whole library. */
+    val searchInside: SearchInside? = null,
     val declutterFolder: String? = null,
     val declutterSource: Same<List<MediaRecord>>? = null,
     val declutterItems: Same<List<MediaRecord>>? = null,
@@ -89,7 +93,7 @@ internal data class NavPageState(
         nativePersonAlbum != null -> GalleryPage.Person("native")
         hiddenNeedsSplittingOpen -> GalleryPage.HiddenNeedsSplitting
         needsSplittingOpen -> GalleryPage.NeedsSplitting
-        hiddenPeopleOpen -> GalleryPage.HiddenPeople
+        hiddenPeopleOpen -> if (ignoredPeople) GalleryPage.IgnoredPeople else GalleryPage.HiddenPeople
         peopleReviewOpen -> GalleryPage.PeopleReview
         hideAlbumsOpen -> GalleryPage.HideAlbums
         tab == 1 && hiddenOpen -> GalleryPage.Album("hidden")
@@ -108,14 +112,14 @@ internal data class NavPageState(
         hideAlbumsOpen.toString(), album ?: NONE, albumVolume ?: NONE, albumSelectedFilter.name,
         peopleReviewOpen.toString(), hiddenPeopleOpen.toString(), needsSplittingOpen.toString(),
         hiddenNeedsSplittingOpen.toString(), hiddenOpen.toString(), peopleNumbersOpen.toString(),
-        needsMemory.toString())
+        needsMemory.toString(), ignoredPeople.toString())
 
     companion object {
         private const val NONE = "\u0000none"
 
         /** Throws, with the reason, when [saved] is not a state this version wrote. */
         fun decode(saved: List<String>): Pair<NavPageState, Boolean> {
-            require(saved.size == 20) { "saved page state has ${saved.size} fields, this version writes 20" }
+            require(saved.size == 21) { "saved page state has ${saved.size} fields, this version writes 21" }
             fun b(i: Int) = saved[i].toBooleanStrict()
             fun s(i: Int) = saved[i].takeUnless { it == NONE }
             return NavPageState(
@@ -125,7 +129,8 @@ internal data class NavPageState(
                 hideAlbumsOpen = b(9), album = s(10), albumVolume = s(11),
                 albumSelectedFilter = AlbumMediaFilter.valueOf(saved[12]),
                 peopleReviewOpen = b(13), hiddenPeopleOpen = b(14), needsSplittingOpen = b(15),
-                hiddenNeedsSplittingOpen = b(16), hiddenOpen = b(17), peopleNumbersOpen = b(18)) to b(19)
+                hiddenNeedsSplittingOpen = b(16), hiddenOpen = b(17), peopleNumbersOpen = b(18),
+                ignoredPeople = b(20)) to b(19)
         }
     }
 }
@@ -147,6 +152,10 @@ internal val GalleryRoute.pageState: NavPageState
     get() = live as? NavPageState ?: NavPageState.decode(saved).first
 
 internal val GalleryNavigation.state: NavPageState get() = current.pageState
+
+/** An album is open on a page under the one on screen: Back can return to it. */
+internal val GalleryNavigation.albumBelow: Boolean
+    get() = pages.dropLast(1).any { it.pageState.album != null }
 
 internal fun navRoute(state: NavPageState, nested: Boolean): GalleryRoute =
     GalleryRoute(state.page(nested), underlayId = "nav", saved = state.encode(), live = state)
@@ -257,16 +266,19 @@ internal val NavPageState.holdsSearch: Boolean get() = faceStep != null || simil
 
 /** This entry without its search by face or Find similar step and their origins. */
 internal fun NavPageState.withoutSearch(): NavPageState =
-    copy(faceStep = null, faceOrigin = null, similarStep = null, similarOrigin = null)
+    copy(faceStep = null, faceOrigin = null, similarStep = null, similarOrigin = null, searchInside = null)
 
 /**
- * What a new Activity cannot keep (it lived in that Activity's `remember`). [keepSearch]:
- * the photo grant and publication the open search was checked on still hold (ROT-1b #1944).
+ * What a new Activity cannot keep. [keepSearch]: the photo grant and publication the open search
+ * was checked on still hold (ROT-1b #1944). [keepPerson]: the imported People list is still the one
+ * that the page of an imported person was opened from (#2266).
  */
 internal fun NavPageState.withoutComposeOnly(
-    keepDeclutter: Boolean = false, keepSearch: Boolean = false
+    keepDeclutter: Boolean = false, keepSearch: Boolean = false, keepPerson: Boolean = false
 ): NavPageState {
-    val kept = (if (keepSearch) this else withoutSearch()).copy(personFilter = null)
+    // A search inside an imported person's page goes with that page: it may not become a wider one (#181).
+    val keep = keepSearch && (keepPerson || personFilter == null || searchInside?.route == null)
+    val kept = (if (keep) this else withoutSearch()).copy(personFilter = personFilter.takeIf { keepPerson })
     return if (keepDeclutter) kept else kept.copy(
         declutterFolder = null, declutterSource = null, declutterItems = null, declutterSourceKind = null,
         declutterSourceId = null, declutterSourceFilter = "", declutterSourceSort = "source-order",
@@ -291,6 +303,9 @@ internal class NavField<T>(
     override fun component2(): (T) -> Unit = { value = it }
 }
 
+/** YEARS-1 (#586): People ⋮ → Ignored people. */
+internal fun GalleryViewModel.openIgnoredPeople() = editNav { it.copy(hiddenPeopleOpen = true, ignoredPeople = true) }
+
 /** Every page flag of MainActivity, built once per ViewModel (keeps AtlasApp under the JVM method limit). */
 internal class NavFlags(vm: GalleryViewModel) {
     val tab = NavField(vm, { it.tab }) { s, v -> s.copy(tab = v) }
@@ -309,13 +324,18 @@ internal class NavFlags(vm: GalleryViewModel) {
     val albumVolume = NavField(vm, { it.albumVolume }) { s, v -> s.copy(albumVolume = v) }
     val albumSelectedFilter = NavField(vm, { it.albumSelectedFilter }) { s, v -> s.copy(albumSelectedFilter = v) }
     val peopleReviewOpen = NavField(vm, { it.peopleReviewOpen }) { s, v -> s.copy(peopleReviewOpen = v) }
-    val hiddenPeopleOpen = NavField(vm, { it.hiddenPeopleOpen }) { s, v -> s.copy(hiddenPeopleOpen = v) }
+    /** People ⋮ → Hidden. Closing it closes Ignored people too, which is the same page ([openIgnoredPeople]). */
+    val hiddenPeopleOpen = NavField(vm, { it.hiddenPeopleOpen }) { s, v -> s.copy(hiddenPeopleOpen = v, ignoredPeople = false) }
     val needsSplittingOpen = NavField(vm, { it.needsSplittingOpen }) { s, v -> s.copy(needsSplittingOpen = v) }
     val hiddenNeedsSplittingOpen = NavField(vm, { it.hiddenNeedsSplittingOpen }) { s, v -> s.copy(hiddenNeedsSplittingOpen = v) }
     val nativePersonAlbum = NavField(vm, { it.nativePersonAlbum }) { s, v -> s.copy(nativePersonAlbum = v) }
-    val faceStep = NavField(vm, { it.faceStep }) { s, v -> s.copy(faceStep = v) }
+    // Closing a search also ends its screen (#181): the next one says itself where it searches.
+    val faceStep = NavField(vm, { it.faceStep }) { s, v ->
+        s.copy(faceStep = v, searchInside = if (v == null) null else s.searchInside) }
     val faceOrigin = NavField(vm, { it.faceOrigin?.value }) { s, v -> s.copy(faceOrigin = v?.let(::Same)) }
-    val similarStep = NavField(vm, { it.similarStep }) { s, v -> s.copy(similarStep = v) }
+    val similarStep = NavField(vm, { it.similarStep }) { s, v ->
+        s.copy(similarStep = v, searchInside = if (v == null) null else s.searchInside) }
+    val searchInside = NavField(vm, { it.searchInside }) { s, v -> s.copy(searchInside = v) }
     val similarOrigin = NavField(vm, { it.similarOrigin?.value }) { s, v -> s.copy(similarOrigin = v?.let(::Same)) }
     val personFilter = NavField(vm, { it.personFilter }) { s, v -> s.copy(personFilter = v) }
     val declutterFolder = NavField(vm, { it.declutterFolder }) { s, v -> s.copy(declutterFolder = v) }

@@ -30,17 +30,17 @@ Verdicts use **keep** for an overlay whose modality matches the job, **fold** fo
 | `DeclutterScreen.kt:371` | Leave review/search while choices are pending | Confirm discarding pending choices | **Keep/merge** into shared confirm; it prevents accidental state loss. **Done ONE-14C #1900:** the leave/search question now renders `AtlasConfirm`, still only with pending choices. |
 | `featurealbums/AlbumPickerScreen.kt:145` | Add-to-album picker; tap existing membership conflict | Explain/confirm replacement outcome | **Keep** until ORG-2; integrate the conflict inline in the picker if both choices stay visible. |
 | `featureaiedit/ui/AiEditScreen.kt:268` | AI Edit back/close with changes | Confirm discarding edit | **Keep/merge** into shared confirm; canonical irreversible-edit exception. |
-| `featureaiedit/ui/AiEditScreen.kt:569` | AI Edit → History | Show prompt history | **Fold** into an AI Edit secondary page; history is browseable content, not a question. |
-| `featureaiedit/ui/AiEditScreen.kt:593` | AI Edit → Suggestions | Show prompt suggestions | **Fold** into the editing page as a suggestion rail/sheet. |
-| `featureaiedit/ui/AiEditScreen.kt:612` | AI Edit → Recent | Show recent prompts | **Fold** with History into the same secondary page. |
-| `featureaiedit/ui/AiEditScreen.kt:638` | History → Clear | Confirm clearing prompt history | **Keep/merge** into shared confirm because clearing is irreversible. |
+| `featureaiedit/ui/AiEditScreen.kt:569` | AI Edit → History | Show prompt history | **Fold** into an AI Edit secondary page; history is browseable content, not a question. Done by #1910. |
+| `featureaiedit/ui/AiEditScreen.kt:593` | AI Edit → Suggestions | Show prompt suggestions | **Fold** into the editing page as a suggestion rail/sheet. Done by #1910. |
+| `featureaiedit/ui/AiEditScreen.kt:612` | AI Edit → Recent | Show recent prompts | **Fold** with History into the same secondary page. Done by #1910. |
+| `featureaiedit/ui/AiEditScreen.kt:638` | History → Clear | Confirm clearing prompt history | **Keep/merge** into shared confirm because clearing is irreversible. Done by #1910. |
 | `featureaiedit/ui/AiEditScreen.kt:877` | AI Edit result/error notice | Explain provider/result state | **Fold** into the result canvas or shared message host, preserving retry/close. |
 | `featureaiedit/settings/AiEditSettingsPanel.kt:300` | AI Edit settings → explanation/info row | Explain a setting | **Fold** into the setting page supporting text or Help and diagnostics. |
 | `featureaiedit/settings/AiEditSettingsPanel.kt:928` | AI Edit service row → delete/reset | Confirm service-data removal | **Keep/merge** into shared confirm; destructive configuration change. |
 | `featureidentity/ui/ReferencePhotosSheet.kt:135` | Swap person → photos used → Forget | Confirm forgetting references | **Keep/merge** into shared confirm; saved photos remain but learned references change. |
 | `featureidentity/ui/SwapPersonFlow.kt:330` | Close swap flow with generated versions | Confirm discarding versions | **Keep/merge** into shared confirm. |
 | `featureidentity/ui/TargetPickerScreen.kt:142` | Pick a face that is too small | Warn that output may be soft; Try anyway | **Keep** as a risk choice, but use the shared decision shape. |
-| `featurepeopleui/UnknownFacesReviewScreen.kt:384` | Unknown group → See all faces | Browse all members | **Fold** into an expanded group/page; this is content, not confirmation. |
+| `featurepeopleui/UnknownFacesReviewScreen.kt:384` | Unknown group → See all faces | Browse all members | **Fold** into an expanded group/page; this is content, not confirmation. Done by #2009. |
 | `featurepeopleui/UnknownFacesReviewScreen.kt:651` | Unknown group → named destination | Confirm adding group to person | **Keep/merge** until identity assignment has undo; preserve preview comparison. |
 
 ## Primitive occurrences: full-screen/custom dialogs and sheets
@@ -49,10 +49,10 @@ Verdicts use **keep** for an overlay whose modality matches the job, **fold** fo
 |---|---|---|---|
 | `AtlasSettingsScreen.kt:413` | Settings → What's new | Full-screen release notes | **Fold** into an ordinary Settings sub-page (ONE-4); it already behaves like one. |
 | `MainActivity.kt:4990` | Settings → Visual search index | Card dialog with the index switch, progress, counts and Delete visual index (`VisualSearchIndexPanel`, `PeopleDiscoveryHost.kt:3096`); the first inventory pass called it full-screen, corrected in the ONE-14 takeover | **Fold** into Help and diagnostics (ONE-4), retaining every control. |
-| `PersonFaceCoverChooser.kt:56` | Person → change cover photo | Full-screen chooser task | **Keep** as a task surface; migrate to page navigation in ONE-10 so Back works normally. |
+| `PersonFaceCoverChooser.kt:56` | Person → change cover photo | Full-screen chooser task | **Keep** as a task surface; migrate to page navigation in ONE-10 so Back works normally. The Cover photo page is done by #2009; it is still a window of its own. |
 | `PersonPageScreen.kt:472` | Person → edit name | Focused rename surface | **Fold** into an anchored/inline edit on the person headline, preserving conflict handling. |
 | `SamePersonQueueScreen.kt:203` | People → Same person? → pair | Full-screen comparison | **Keep** as a focused task; present as a navigated page in ONE-6. |
-| `featureaiedit/settings/AiEditSettingsPanel.kt:148` | AI Edit → Settings | Full-screen settings | **Fold** into an ordinary Settings page, preserving nested service controls. |
+| `featureaiedit/settings/AiEditSettingsPanel.kt:148` | AI Edit → Settings | Full-screen settings | **Fold** into an ordinary Settings page, preserving nested service controls. Done by #1910. |
 | `featuredesign/AtlasConfirm.kt:23` | Reusable definition | Shared irreversible-action confirmation | **Keep**; this is the ONE-2 destination for eligible confirmations. |
 | `DeclutterScreen.kt:121` | Re-enter Keep/delete review | Resume, start again, or leave | **Fold** choices into the review landing state; preserve all three routes. **Done ONE-14C #1900:** the `ModalBottomSheet` is replaced by the `atlas-declutter-resume-landing` page (Resume, Start again, Not now). |
 | `PhotosHeader.kt:90` | Pictures header → sort (legacy overload) | Pick sort and direction | **Fold** into anchored headline order control via #1797; retain old overload for callers/tests until migrated. |

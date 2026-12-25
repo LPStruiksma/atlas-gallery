@@ -21,6 +21,7 @@ import nl.atlas.gallery.featureface.FaceScanLease
 import nl.atlas.gallery.featureface.OnDeviceFaceLocator
 import nl.atlas.gallery.featureface.UnknownFaceBox
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
+import nl.atlas.gallery.featuresearch.SearchFailure
 
 /**
  * VS-F2a: query capture ONLY. The host passes the SAME detector/embedder
@@ -50,9 +51,15 @@ class QueryFaceCapture(
     private val mutableState = MutableStateFlow<QueryFaceCaptureState>(QueryFaceCaptureState.Idle)
     val state: StateFlow<QueryFaceCaptureState> get() = mutableState
 
+    /** Why the last capture gave no faces to choose from, in its own words; null when it did. */
+    @Volatile
+    var failure: String? = null
+        private set
+
     suspend fun capture(source: QueryFaceSource) {
         val request = generation.incrementAndGet()
         mutableState.value = QueryFaceCaptureState.Loading(source)
+        val why = SearchFailure("faces on a photo")
         val outcome = try {
             val deadline = System.nanoTime() + busyWaitMs * 1_000_000L
             var result = withContext(Dispatchers.IO) { captureOnWorker(source) }
@@ -66,17 +73,22 @@ class QueryFaceCapture(
         } catch (cancelled: CancellationException) {
             if (generation.get() == request) mutableState.value = QueryFaceCaptureState.Idle
             throw cancelled
-        } catch (_: SecurityException) {
+        } catch (refused: SecurityException) {
+            why.because(refused)
             QueryFaceCaptureState.Unavailable(source)
         } catch (interrupted: InterruptedException) {
             Thread.currentThread().interrupt()
+            why.because(interrupted)
+            if (generation.get() == request) failure = why.text
             if (generation.get() == request) mutableState.value = QueryFaceCaptureState.Failure(source)
             return
-        } catch (_: Exception) {
+        } catch (broken: Exception) {
             // Do not turn corrupt images, broken models or invalid vectors into "no faces".
+            why.because(broken)
             QueryFaceCaptureState.Failure(source)
         }
         if (generation.get() == request) {
+            failure = why.text
             mutableState.value = if (permitted(source)) outcome
                 else QueryFaceCaptureState.Unavailable(source)
         }
@@ -107,7 +119,7 @@ class QueryFaceCapture(
         val reservation = inference.tryReserve() ?: return QueryFaceCaptureState.Busy(source)
         reservation.use { acquired ->
             val embedding = acquired as? FaceEmbeddingReservation
-                ?: return QueryFaceCaptureState.Failure(source)
+                ?: error("The face model that is loaded gives no face vectors")
             val lease = FaceScanLease(source.media, embedding.detectorVersion,
                 source.permissionEpoch, "query-face-ephemeral")
             reader.open(lease, FaceDecodeBudget.DEFAULT_LONG_EDGE).use { frame ->

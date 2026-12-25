@@ -40,7 +40,7 @@ internal data class CollectionLandingMember(
 )
 
 /**
- * Everything the landing draws above its category rows. While a finger is on
+ * Everything the landing draws that comes from the library. While a finger is on
  * the list the landing keeps drawing the frame it had at touch-down, so a
  * library refresh that adds a named row or ends a loading line cannot push
  * "People and pets" (or any row) away under the finger (#2153: a churning
@@ -48,18 +48,22 @@ internal data class CollectionLandingMember(
  * shows as soon as the last finger lifts.
  */
 private data class LandingFrame(
+    val favourites: CollectionLandingMember?,
+    val favouritesState: CollectionSourceState,
+    val favouritesFailure: String?,
     val members: List<CollectionLandingMember>,
     val access: CollectionAccess,
     val load: CollectionLoad,
     val albumsState: CollectionSourceState,
-    val peopleState: CollectionSourceState
+    val peopleState: CollectionSourceState,
+    val types: CollectionTypeBand?
 )
 
 /**
  * The transitional L5 landing. Category destinations stay separate from named
  * member details. The host owns the scroll state across navigation, the
  * grant-fenced member projection and all action-time authorization checks.
- * Only existing destinations belong here; ONE-5 owns the future gear/bands.
+ * Only existing destinations belong here; ONE-5 owns the gear and the other bands.
  */
 @Composable
 internal fun CollectionsLanding(
@@ -81,9 +85,17 @@ internal fun CollectionsLanding(
     onRequestAccess: (() -> Unit)? = null,
     albumsState: CollectionSourceState = CollectionSourceState.READY,
     peopleState: CollectionSourceState = CollectionSourceState.READY,
+    /** FAV-1 (#1189): the first row, always; null when there are no favourites. */
+    favourites: CollectionLandingMember? = null,
+    favouritesState: CollectionSourceState = CollectionSourceState.READY,
+    /** Why it could not load, as the error itself says it. */
+    favouritesFailure: String? = null,
+    /** COLLECT-1 (#576): Videos, Screenshots and the other types, under the rows with names. */
+    types: CollectionTypeBand? = null,
     preview: @Composable (MediaRecord, Modifier) -> Unit
 ) {
-    val live = LandingFrame(members, access, load, albumsState, peopleState)
+    val live = LandingFrame(favourites, favouritesState, favouritesFailure, members, access, load,
+        albumsState, peopleState, types)
     val latest by rememberUpdatedState(live)
     var held by remember { mutableStateOf<LandingFrame?>(null) }
     val frame = held ?: live
@@ -142,6 +154,7 @@ internal fun CollectionsLanding(
                             modifier = Modifier.padding(vertical = 12.dp))
                     }
                 }
+                favouritesRow(frame.favourites, frame.favouritesState, frame.favouritesFailure, onRetry, preview)
                 when (frame.load) {
                     CollectionLoad.LOADING -> {
                         item {
@@ -162,7 +175,7 @@ internal fun CollectionsLanding(
                     CollectionLoad.READY -> {
                         val settled = frame.albumsState == CollectionSourceState.READY &&
                             frame.peopleState == CollectionSourceState.READY
-                        if (frame.members.isEmpty() && settled) item {
+                        if (frame.members.isEmpty() && frame.favourites == null && settled) item {
                             Text("No named collections available",
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.padding(vertical = 12.dp))
@@ -199,6 +212,7 @@ internal fun CollectionsLanding(
                     )
                 }
             }
+            if (frame.access != CollectionAccess.OFF) typeRows(frame.types, onRetry, preview)
             // HIDE-1 (#585): a utility row with label and count, never covers.
             if (onOpenHidden != null && access != CollectionAccess.OFF) item {
                 Row(
@@ -250,22 +264,29 @@ private fun LazyListScope.sourceLines(
         val noun = if (source == "albums") "Albums" else "People"
         item(key = "collections-source-$source") {
             if (state == CollectionSourceState.FAILED) {
-                Row(Modifier.fillMaxWidth().testTag("atlas-collections-source-failed-$source"),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text("$noun could not load",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f))
-                    TextButton(onClick = onRetry,
-                        modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget)) {
-                        Text("Retry")
-                    }
-                }
+                CollectionsSourceFailed(source, noun, onRetry)
             } else {
                 Text("Loading ${noun.lowercase()}…",
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(vertical = 12.dp)
                         .testTag("atlas-collections-source-loading-$source"))
             }
+        }
+    }
+}
+
+@Composable
+internal fun CollectionsSourceFailed(source: String, noun: String, onRetry: () -> Unit, reason: String? = null) {
+    Row(Modifier.fillMaxWidth().testTag("atlas-collections-source-failed-$source"),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("$noun could not load", style = MaterialTheme.typography.bodyMedium)
+            if (reason != null) Text(reason, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        TextButton(onClick = onRetry,
+            modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget)) {
+            Text("Retry")
         }
     }
 }

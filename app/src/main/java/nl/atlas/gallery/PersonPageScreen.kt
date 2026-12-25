@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ripple
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
@@ -29,11 +30,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -59,8 +62,10 @@ import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featuregrid.TimelineDisplayedSlots
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -76,6 +81,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
@@ -89,6 +95,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -99,7 +106,10 @@ import nl.atlas.gallery.featuredesign.AtlasMotion
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.AtlasHeadline
 import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
+import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
 import nl.atlas.gallery.featureorganization.SamsungSelectionTopBar
+import nl.atlas.gallery.featuredesign.NameFieldFocus
+import nl.atlas.gallery.featuredesign.rememberNameFieldText
 import nl.atlas.gallery.featuregrid.AtlasRatioGallery
 import nl.atlas.gallery.featuregrid.AtlasTimelineGallery
 import nl.atlas.gallery.featuregrid.GalleryZoomStop
@@ -109,6 +119,8 @@ import nl.atlas.gallery.featurepeopleui.NativePersonAlbum
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
+import nl.atlas.gallery.featuresearch.ScopedSearchState
+import nl.atlas.gallery.featuresearch.atlasBarSaysNoMatch
 import nl.atlas.gallery.featuresearch.scopedNamedMatches
 
 /**
@@ -120,7 +132,10 @@ internal data class PersonPageUi(
     val items: List<MediaRecord>?,
     val hidden: Boolean,
     /** Offered only for a named person (an unknown group has no stable key to hide). */
-    val mayHide: Boolean
+    val mayHide: Boolean,
+    /** YEARS-1 (#586): offered, like Hide, only for a named person. */
+    val ignored: Boolean = false,
+    val hasBirthDate: Boolean = false
 )
 
 /** The modal step the page is in; one at a time, like Samsung. */
@@ -144,7 +159,9 @@ internal class PersonPageScene(
     val marked: Set<String>? = null,
     val onMark: (MediaRecord) -> Unit = {},
     /** The words, once words and scenes are both done and found nothing; else null. */
-    val noResultsFor: String? = null
+    val noResultsFor: String? = null,
+    /** #177: the order of a list with scene matches in it. The page's line then shows and sets this one. */
+    val order: GridSortState? = null
 )
 
 /**
@@ -204,7 +221,16 @@ internal fun PersonPageScreen(
     /** Search words or chips narrow [ui]'s items: an empty list keeps the order line in place. */
     narrowed: Boolean = false,
     /** FIND-1A (#2098): null while no scene search is shown. */
-    scene: PersonPageScene? = null
+    scene: PersonPageScene? = null,
+    /**
+     * KEEP-2 (#2266): the opening, search and order that [ui]'s photos belong to. As long as it is
+     * the same, a changed library leaves the photos on screen where they are.
+     */
+    place: Any? = null,
+    /** YEARS-1 (#586): "Through the years", drawn above the order line; null for a person without a Story. */
+    years: (@Composable () -> Unit)? = null,
+    onBirthDate: (() -> Unit)? = null,
+    onIgnore: ((Boolean) -> Unit)? = null
 ) {
     val items = ui.items
     val selecting = selectedUris != null
@@ -225,13 +251,20 @@ internal fun PersonPageScreen(
         add(AtlasHeaderMenuItem("Remove from this person", "atlas-person-remove",
             enabled = (items?.size ?: 0) > 1,
             onClick = { onSelectionChange(emptySet()) }))
-        if (ui.mayHide) add(AtlasHeaderMenuItem(
+        if (onBirthDate != null) add(AtlasHeaderMenuItem(
+            if (ui.hasBirthDate) "Edit birth date" else "Set birth date", "atlas-person-birth-date", onClick = onBirthDate))
+        // An ignored person is out of People already: only the way back is offered.
+        if (ui.mayHide && !ui.ignored) add(AtlasHeaderMenuItem(
             if (ui.hidden) "Show this person" else "Hide this person",
             "atlas-person-hide", onClick = { onHide(!ui.hidden) }))
+        if (onIgnore != null) add(AtlasHeaderMenuItem(
+            if (ui.ignored) "Stop ignoring this person" else "Ignore this person",
+            "atlas-person-ignore", onClick = { onIgnore(!ui.ignored) }))
     }
     // Real-ratio rows (#527) are a zoom stop of this page, not a separate route.
     var originalProportions by rememberSaveable(opening) { mutableStateOf(false) }
     var returnDensity by remember(opening) { mutableStateOf<GridDensity?>(null) }
+    val menuOpen = remember(opening) { mutableStateOf(false) }
     val ratioRows = originalProportions && (hostedSelection || !selecting)
     val marked = scene?.marked?.takeIf { !selecting }
     // #584: the app root colour, like Photos and People (one dark theme).
@@ -259,7 +292,7 @@ internal fun PersonPageScreen(
                 } else if (selecting) {
                     SelectionBar(selectedUris.orEmpty().size) { onSelectionChange(null) }
                 } else {
-                    AtlasGalleryHeader(title = "", onBack = onBack, menuItems = menu,
+                    AtlasGalleryHeader(title = "", onBack = onBack, menuItems = menu, menuOpen = menuOpen,
                         actions = { searchAction?.invoke() })
                 }
                 PersonHeader(ui, title, items, portrait,
@@ -268,10 +301,13 @@ internal fun PersonPageScreen(
                     // selecting, when the selected photos stay the focus.
                     onPortrait = if (selecting) null else onChangePortrait,
                     compact = compactHeader)
+                if (!selecting && scene == null && !narrowed) years?.invoke()
                 // SORT-UI #1797: the same order line as Pictures, under the
                 // person's name and count (no separate sort popup).
                 if (!selecting && onSort != null && items != null && (items.isNotEmpty() || narrowed)) {
-                    PhotosOrderLine(sort = sort, onSort = onSort, onShuffle = onShuffle)
+                    if (scene?.order != null) PhotosOrderLine(scene.order,
+                        toTop = { gridState.requestScrollToItem(0) })
+                    else PhotosOrderLine(sort = sort, onSort = onSort, onShuffle = onShuffle)
                 }
                 if (!selecting && scene != null) {
                     // The line or card sits right above its matches; the "Same
@@ -313,6 +349,8 @@ internal fun PersonPageScreen(
                         items = items,
                         aspectRatioOf = { it.displayAspectRatioOrNull() },
                         onOpen = onOpen,
+                        // #1018: these rows have their own scroll state, not the square grid's.
+                        state = rememberLazyListState().also { ObserveGridScrollFrames(it, UsageAction.A10) },
                         catalogueEpoch = catalogueEpoch,
                         // SELECT-P1 (#1747): real-ratio rows select like Photos' rows.
                         selectedMediaUris = marked ?: if (hostedSelection) selectedUris else null,
@@ -352,6 +390,9 @@ internal fun PersonPageScreen(
                 onReturnApplied(target)
             }
             val ranked = scene?.ranked == true
+            val shownPlace = remember { arrayOfNulls<Any>(1) }
+            val samePlace = place != null && shownPlace[0] == place
+            SideEffect { if (!searching) shownPlace[0] = place }
             AtlasTimelineGallery(
                 items = items,
                 // Best first is no date order: no date headers, and the scrub
@@ -361,10 +402,13 @@ internal fun PersonPageScreen(
                 gridState = gridState,
                 onOpen = onOpen,
                 // Under a scene panel an empty list is still a search, never "No photos yet".
-                busy = searching || (scene != null && items.isEmpty()),
+                busy = searching || (items.isEmpty() && (scene != null || narrowed && atlasBarSaysNoMatch())),
+                emptyTitle = if (narrowed) "No matching pictures" else null,
                 onDisplayedSlots = { displayed = it },
                 viewKey = "people",
                 catalogueEpoch = catalogueEpoch,
+                preserveScrollOnIncremental = samePlace && sort.key != MediaSortKey.RANDOM,
+                keepPlaceFor = place,
                 // #642: a person's photos are spread over many days; merge the
                 // sparse ones so they fill rows instead of one photo per header.
                 mergeSparseDays = true,
@@ -414,10 +458,11 @@ internal fun PersonPageScreen(
 /**
  * FIND-1A (#2098): scrolls a header that is taller than its page. It lies over
  * [grid], so a drag it does not need itself still scrolls the photos, as it does
- * on the plain header; null when no grid lies under it.
+ * on the plain header; null when no grid lies under it. A header that reaches under
+ * the floating bar gets room after its end, so its last button scrolls clear of it.
  */
 @Composable
-private fun Modifier.scrollingHeader(grid: LazyGridState?): Modifier {
+internal fun Modifier.scrollingHeader(grid: LazyGridState?): Modifier {
     val fling = ScrollableDefaults.flingBehavior()
     val toGrid = remember(grid, fling) {
         object : NestedScrollConnection {
@@ -432,7 +477,20 @@ private fun Modifier.scrollingHeader(grid: LazyGridState?): Modifier {
             }
         }
     }
-    return nestedScroll(toGrid).verticalScroll(rememberScrollState())
+    val bar = LocalAtlasBottomChrome.current
+    var window by remember { mutableIntStateOf(Constraints.Infinity) }
+    return nestedScroll(toGrid)
+        .layout { measurable, constraints ->
+            window = constraints.maxHeight
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+        }
+        .verticalScroll(rememberScrollState())
+        .layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints)
+            val end = placeable.height + bar.roundToPx()
+            layout(placeable.width, if (end > window) end else placeable.height) { placeable.place(0, 0) }
+        }
 }
 
 @Composable
@@ -618,12 +676,26 @@ internal fun PersonNameDialog(
     onRetry: ((String) -> Unit)? = null,
     expandedMatches: Boolean = false,
     onExpandedChange: (Boolean) -> Unit = {},
-    onQueryChange: (String) -> Unit = {}
+    onQueryChange: (String) -> Unit = {},
+    /** #1647: the saved name, when [initial] is what the user was still typing. */
+    originalName: String = initial
 ) {
     var text by remember { mutableStateOf(initial) }
+    val original = remember { originalName }
+    // Both pages that ask for a name close this dialog when the phone turns.
+    val field = rememberNameFieldText(text, selected = initial == original, saved = false)
+    // One dialog, one write: Done and Save may both arrive before this dialog is gone. The
+    // question's own dialog stays open while it saves and has [busy] and Retry for that.
+    var sent by remember { mutableStateOf(false) }
+    fun send(name: String) {
+        if (sent) return
+        sent = sourcePreview == null
+        onSave(name)
+    }
+    fun save(name: String) =
+        if (original.isNotEmpty() && name.trim() == original) onDismiss() else send(name)
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val shown = suggestions(text).filterNot { sourcePreview == null && it.name == text.trim() }
     if (sourcePreview != null) {
         val expanded = expandedMatches
@@ -643,8 +715,11 @@ internal fun PersonNameDialog(
                             style = MaterialTheme.typography.titleMedium)
                         sourcePreview(compact)
                         if (valid) {
-                            OutlinedTextField(value = text,
-                                onValueChange = { if (it.length <= 80) { text = it; onQueryChange(it) } },
+                            NameFieldFocus(focus)
+                            OutlinedTextField(value = field.value,
+                                onValueChange = { next ->
+                                    field.edit(next) { if (it.length <= 80) { text = it; onQueryChange(it) } }
+                                },
                                 enabled = !busy, singleLine = true,
                                 placeholder = { Text("Name") },
                                 keyboardOptions = KeyboardOptions(
@@ -652,7 +727,7 @@ internal fun PersonNameDialog(
                                 keyboardActions = KeyboardActions(onDone = {
                                     if (!busy && !loading && error == null && text.isNotBlank()) {
                                         keyboard?.hide()
-                                        onSave(text)
+                                        save(text)
                                     }
                                 }),
                                 modifier = Modifier.fillMaxWidth().focusRequester(focus)
@@ -713,7 +788,7 @@ internal fun PersonNameDialog(
                                 modifier = Modifier.heightIn(min = 48.dp)) {
                                 Text(if (valid) "Cancel" else "Return")
                             }
-                            Button(onClick = { keyboard?.hide(); onSave(text) },
+                            Button(onClick = { keyboard?.hide(); save(text) },
                                 enabled = valid && !busy && !loading && error == null && text.isNotBlank(),
                                 modifier = Modifier.heightIn(min = 48.dp)
                                     .testTag("atlas-person-name-save")) { Text("Save") }
@@ -729,15 +804,16 @@ internal fun PersonNameDialog(
         title = { Text(if (initial.isEmpty()) "Add name" else "Edit name") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                NameFieldFocus(focus)
                 OutlinedTextField(
-                    value = text,
-                    onValueChange = { if (it.length <= 80) text = it },
+                    value = field.value,
+                    onValueChange = { next -> field.edit(next) { if (it.length <= 80) text = it } },
                     singleLine = true,
                     placeholder = { Text("Name") },
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = {
-                        if (text.isNotBlank()) onSave(text)
+                        if (text.isNotBlank()) save(text)
                     }),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus)
                         .testTag("atlas-person-name-field")
@@ -745,7 +821,7 @@ internal fun PersonNameDialog(
                 shown.forEach { person ->
                     Row(
                         Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
-                            .clickable { text = person.name; onSave(person.name) }
+                            .clickable { text = person.name; send(person.name) }
                             .padding(vertical = 6.dp)
                             .testTag("atlas-person-name-suggestion"),
                         verticalAlignment = Alignment.CenterVertically,
@@ -760,7 +836,7 @@ internal fun PersonNameDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(text) }, enabled = text.isNotBlank(),
+            TextButton(onClick = { save(text) }, enabled = text.isNotBlank(),
                 modifier = Modifier.testTag("atlas-person-name-save")) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
@@ -862,7 +938,9 @@ internal fun PersonMergeConfirm(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(if (portraits == null) "Merge with ${into.name}?" else "Merge people?") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Scrolls when a short window or large text leaves too little room.
+            Column(Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 portraits?.invoke()
                 if (busy || loading) QueueNamingProgress()
                 Text(error ?: if (busy) "Saving name…" else if (loading) "Loading faces…"
@@ -900,16 +978,28 @@ internal fun HiddenPeopleScreen(
     onOpen: (NativePersonAlbum) -> Unit,
     onSearchWholeLibrary: (() -> Unit)? = null,
     onOpenNeedsSplitting: (() -> Unit)? = null,
-    needsSplittingCount: Int = 0
+    needsSplittingCount: Int = 0,
+    /** #1646: the scroll place, held by the host while a person page covers the list. */
+    listState: LazyListState = rememberLazyListState(),
+    /** #1646: this list's own search when the host keeps it across Back and rotation, as on People. */
+    search: ScopedSearchState? = null,
+    /** YEARS-1 (#586): the same list for People ⋮ → Ignored people. */
+    ignored: Boolean = false
 ) {
-    var searchText by remember { mutableStateOf("") }
+    val name = if (ignored) "ignored" else "hidden"
+    val ownSearch = remember { ScopedSearchState() }
+    val listSearch = search ?: ownSearch
+    var searchText by listSearch.queryState
     val visiblePeople = scopedNamedMatches(people, searchText) { it.name }
     // AtlasGalleryHeader already clears the status bar here (People's own inset).
-    Column(Modifier.fillMaxSize().background(DeepBg).testTag("atlas-people-hidden")) {
-        AtlasGalleryHeader(title = "Hidden", onBack = onBack, headline = AtlasHeadline.Sub,
+    Column(Modifier.fillMaxSize().background(DeepBg).testTag("atlas-people-$name")) {
+        AtlasGalleryHeader(title = if (ignored) "Ignored people" else "Hidden", onBack = onBack, headline = AtlasHeadline.Sub,
             actions = {
             AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                 historyScope = SearchHistoryScope.PEOPLE,
+                barNoMatchText = if (visiblePeople.isEmpty() && people.isNotEmpty())
+                    "No people match “${searchText.trim()}”" else null,
+                kept = search,
                 onScopeChange = { scope ->
                     if (scope == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                 })
@@ -924,17 +1014,19 @@ internal fun HiddenPeopleScreen(
         }
         if (visiblePeople.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(if (searchText.isBlank()) "No hidden people" else "No matching people",
+                // Without hidden people the bar has nothing to say about a word.
+                if (searchText.isBlank() || people.isEmpty() || !atlasBarSaysNoMatch()) Text(
+                    if (searchText.isBlank()) "No $name people" else "No matching people",
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             return@Column
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize().testTag("atlas-people-$name-list"), state = listState) {
             items(visiblePeople, key = { it.person.value }) { person ->
                 Row(
                     Modifier.fillMaxWidth().clickable { onOpen(person) }
                         .padding(horizontal = 20.dp, vertical = 10.dp)
-                        .testTag("atlas-people-hidden-person"),
+                        .testTag("atlas-people-$name-person"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {

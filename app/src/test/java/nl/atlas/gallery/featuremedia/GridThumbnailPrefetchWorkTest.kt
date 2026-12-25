@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featuremedia
 
+import android.graphics.ImageDecoder
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,8 +28,10 @@ import java.util.concurrent.TimeUnit
 /** PERF-FLING-3 (#2158): main-thread work of warming thumbnails ahead of a scroll. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = JVM_SCREENSHOT_QUALIFIERS)
+@org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 class GridThumbnailPrefetchWorkTest {
     @get:Rule val compose = createComposeRule()
+    @get:Rule val tmp = org.junit.rules.TemporaryFolder()
 
     private fun photo(id: Long) = MediaRecord(
         id = id, uri = "content://media/external/images/media/$id", name = "Synthetic_$id.jpg",
@@ -51,7 +54,7 @@ class GridThumbnailPrefetchWorkTest {
         assertTrue(MicroThumbnails.active)
         val items = (1L..2_000L).map(::photo)
         val state = LazyGridState()
-        val asked = HashMap<Int, Int>()
+        val asked = java.util.concurrent.ConcurrentHashMap<Int, Int>() // asked on a worker thread (#2323)
         compose.setContent {
             CompositionLocalProvider(LocalGalleryPublicationEpoch provides 3L) {
                 LazyVerticalGrid(GridCells.Fixed(COLUMNS), state = state, modifier = Modifier.fillMaxSize()) {
@@ -81,6 +84,52 @@ class GridThumbnailPrefetchWorkTest {
         assertStaysAt(asked, 3 * COLUMNS)
     }
 
+    /**
+     * #2323: rows come on screen while their thumbnails are made or wait their turn. Those loads go on:
+     * the tiles need these very thumbnails. Loads for rows that left are still cancelled.
+     */
+    @Test fun aLoadAheadGoesOnWhenItsRowComesOnScreen() {
+        MicroThumbnailMakeTest.PictureProvider.picture = tmp.newFile("picture.png").apply {
+            outputStream().use { android.graphics.Bitmap.createBitmap(640, 480, android.graphics.Bitmap.Config.ARGB_8888)
+                .compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        MicroThumbnailMakeTest.PictureProvider.onOpen = {}
+        org.robolectric.Robolectric.setupContentProvider(MicroThumbnailMakeTest.PictureProvider::class.java, "media")
+        // Robolectric's decoder aborts the process ("Class not found: java/nio/…") when two threads are the first
+        // to use it. The two workers below would be, whenever no earlier test decoded: use it here once, alone.
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(
+            ApplicationProvider.getApplicationContext<android.content.Context>().contentResolver,
+            android.net.Uri.parse("content://media/external/images/media/1")))
+        val go = CountDownLatch(1)
+        val opened = java.util.concurrent.atomic.AtomicInteger()
+        MicroThumbnailMakeTest.PictureProvider.onOpen = {
+            opened.incrementAndGet()
+            check(go.await(30, TimeUnit.SECONDS))
+        }
+        MicroThumbnails.install(ApplicationProvider.getApplicationContext())
+        MicroThumbnails.applyGrant(images = true, videos = true, selected = false)
+        val items = (5_001L..7_000L).map(::photo)
+        val state = LazyGridState()
+        compose.setContent {
+            CompositionLocalProvider(LocalGalleryPublicationEpoch provides EPOCH) {
+                LazyVerticalGrid(GridCells.Fixed(COLUMNS), state = state, modifier = Modifier.fillMaxSize()) {
+                    items(2_000) { Box(Modifier.aspectRatio(1f)) }
+                }
+                GridThumbnailPrefetch(state, COLUMNS, 150, layoutKey = 2) { items[it] }
+            }
+        }
+        awaitLoads(emptyMap()) { opened.get() == 2 } // two at a time are made, the rest waits
+        val first = compose.runOnIdle { state.layoutInfo.visibleItemsInfo.last().index } + 1
+        val row = compose.runOnIdle { state.layoutInfo.visibleItemsInfo.first().size.height }
+        compose.runOnIdle { state.dispatchRawDelta(2f * row) }
+        compose.waitForIdle()
+        compose.runOnIdle { assertTrue(state.layoutInfo.visibleItemsInfo.last().index >= first + 2 * COLUMNS - 1) }
+        CountDownLatch(1).await(300, TimeUnit.MILLISECONDS) // the new window has reached the worker
+        go.countDown()
+        fun made(slot: Int) = MicroThumbnails.cached(microThumbnailMemoryKey(items[slot], EPOCH)!!) != null
+        awaitLoads(emptyMap()) { (first until first + 12).all(::made) }
+    }
+
     /** Loads end on worker threads and continue on the test's main thread, which only runs when idled. */
     private fun awaitLoads(looks: Map<Int, Int>, done: () -> Boolean) {
         val until = System.nanoTime() + 20_000_000_000L
@@ -98,5 +147,8 @@ class GridThumbnailPrefetchWorkTest {
         assertEquals("Photos ahead were looked at again: $asked", looks, asked.values.sum())
     }
 
-    private companion object { const val COLUMNS = 7 }
+    private companion object {
+        const val COLUMNS = 7
+        const val EPOCH = 3L
+    }
 }

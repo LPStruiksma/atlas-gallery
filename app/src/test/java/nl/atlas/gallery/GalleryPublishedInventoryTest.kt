@@ -34,6 +34,20 @@ class GalleryPublishedInventoryTest {
         assertFalse(old == updated)
     }
 
+    @Test fun anUnchangedScanKeepsOnlyACatalogueOfTheSameFullAccess() {
+        val full = GalleryMediaGrant(images = true, videos = true, selected = false)
+        val shown = GalleryPublishedInventory(5L, listOf(record(1)), full)
+        assertTrue(shown.staysAfterUnchangedScan(full, failedEpoch = 0L))
+        assertTrue("an older failure was already answered", shown.staysAfterUnchangedScan(full, 4L))
+        assertFalse("the page may wait past the failed scan", shown.staysAfterUnchangedScan(full, 6L))
+        assertFalse("other access", shown.staysAfterUnchangedScan(full.copy(videos = false), 0L))
+        assertFalse("the disk cache", shown.copy(fromCache = true).staysAfterUnchangedScan(full, 0L))
+        assertFalse("never scanned", GalleryPublishedInventory(5L, emptyList()).staysAfterUnchangedScan(full, 0L))
+        val picked = GalleryMediaGrant(images = false, videos = false, selected = true)
+        assertFalse("hand-picked photos",
+            shown.copy(observedGrant = picked).staysAfterUnchangedScan(picked, 0L))
+    }
+
     @Test fun newEpochComparisonDoesNotInspectLargeAlbum() {
         val inaccessible = object : AbstractList<MediaRecord>() {
             override val size: Int = 150_000

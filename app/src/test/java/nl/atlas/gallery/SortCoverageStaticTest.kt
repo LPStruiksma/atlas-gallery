@@ -16,10 +16,12 @@ class SortCoverageStaticTest {
         "AlbumPickerScreen.kt:AlbumPickerScreen", // Destination picker.
         "AtlasAlbumCoverChooser.kt:AtlasAlbumCoverChooser", // Album cover picker.
         "HideAlbumsScreen.kt:HideAlbumsScreen", // Album visibility settings.
-        "PersonFaceCoverChooser.kt:PersonFaceCoverChooser", // Portrait picker.
+        "PersonFaceCoverChooser.kt:PersonCoverPage", // Portrait picker.
+        "UnknownFacesReviewScreen.kt:UnknownGroupFacesPage", // Faces of one unnamed group, to judge who it is.
         "PersonPageScreen.kt:PersonMergePicker", // Merge target picker.
         "QueryFacePickerScreen.kt:QueryFacePickerScreen", // Query face picker.
         "FaceSearchResultsScreen.kt:FaceReferenceChooser", // Reference picker, separate from results.
+        "SearchInsideChooser.kt:SearchInsideChooser", // Reference picker, separate from results (#181).
         "PersonPickerSheet.kt:PersonPickerSheet", // Swap target picker.
         "ReferencePhotosSheet.kt:ChoosePhotosSheet", // Swap reference picker.
         "ReferencePhotosSheet.kt:PhotosUsedSheet", // Editor reference inputs.
@@ -100,7 +102,7 @@ class SortCoverageStaticTest {
     fun everyOverviewHasAnOrderLineOrAnOpenIssue() {
         val root = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }
         val uncovered = root.walkTopDown().filter { it.extension == "kt" }
-            .flatMap { missing(it.name, it.readText()) }.toSortedSet()
+            .flatMap { file -> missing(file.name, file.readText()) }.toSortedSet()
 
         // Verified open on GitHub for SORT-1C. Keep JVM tests offline and shrink this
         // set as the parent (#177) lands.

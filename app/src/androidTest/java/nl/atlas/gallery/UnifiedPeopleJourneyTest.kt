@@ -86,6 +86,7 @@ class UnifiedPeopleJourneyTest {
                     val visible = selectPersonPhotos(archive, identity.imagePaths, bwOnly)
                     PeopleAlbumContent(
                         visible = visible,
+                        sort = rememberPageSorts().importedPerson(identity.id),
                         gridState = personGridState,
                         busy = false,
                         blackAndWhiteFolderOnly = bwOnly,

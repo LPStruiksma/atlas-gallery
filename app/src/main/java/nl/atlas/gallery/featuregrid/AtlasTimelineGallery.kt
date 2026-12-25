@@ -100,6 +100,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaPreview
+import nl.atlas.gallery.featureperf.GridFramePath
 import nl.atlas.gallery.featuremedia.GridThumbnailPrefetch
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuremedia.AnimatedImageBadge
@@ -110,6 +111,7 @@ import nl.atlas.gallery.measureViewerReturn
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.semantics.onClick
 import java.time.YearMonth
@@ -289,7 +291,9 @@ fun AtlasTimelineGallery(
     /** Pictures owns its versioned preference; only explicit settled choices reach this sink. */
     onExplicitDensityChange: ((GridDensity) -> Unit)? = null,
     /** Only the Pictures host opts in; checked again on publication and jump. */
-    picturesAtlasAccess: (() -> Boolean)? = null
+    picturesAtlasAccess: (() -> Boolean)? = null,
+    /** #1920: what an empty page says when a search emptied it; null says there are no photos yet. */
+    emptyTitle: String? = null
 ) {
     val context = LocalContext.current
     // #435: application context reuses the file StartupPreferenceWarmup loaded off Main.
@@ -582,9 +586,8 @@ fun AtlasTimelineGallery(
             fun columnsFor(level: GridDensity): Int = landscapeGridColumns(
                 widthPx, heightPx, level.columns, gapPx)
             if (widthPx < 64 || heightPx <= 0) return@BoxWithConstraints
-            val bounds = remember(sourceKey, widthPx, heightPx, gapPx) {
-                GridViewportGeometry(widthPx, heightPx, gapPx, gapPx, items.size)
-            }
+            fun boundsOf(count: Int) = GridViewportGeometry(widthPx, heightPx, gapPx, gapPx, count)
+            val bounds = remember(sourceKey, widthPx, heightPx, gapPx) { boundsOf(items.size) }
             // Seven-column thumbnails should never request the same decode
             // footprint as three-column tiles; stay near measured physical cells.
             val sidePx = bounds.cellSidePx(columnsFor(density))
@@ -790,9 +793,14 @@ fun AtlasTimelineGallery(
             if (ready == null || items.isEmpty()) {
                 // The shared quiet state centres itself above the nav pill;
                 // while busy the box stays empty (state 7: no spinner wall).
-                Box(Modifier.fillMaxSize()) {
+                // It starts under the open header: at a large font a header with a
+                // headline reaches past the middle of the screen (#660).
+                Box(Modifier.fillMaxSize()
+                    .padding(top = with(localDensity) { shellHeaderPx.toDp() })) {
                     if (items.isEmpty() && !busy) {
-                        AtlasEmptyState(title = "No photos yet",
+                        if (emptyTitle != null) AtlasEmptyState(title = emptyTitle,
+                            titleTag = "atlas-timeline-empty")
+                        else AtlasEmptyState(title = "No photos yet",
                             titleTag = "atlas-timeline-empty")
                     }
                 }
@@ -1087,7 +1095,8 @@ fun AtlasTimelineGallery(
                 // #1681: newer photos are laid out here first, then replace these in place.
                 KeepPictures(busy = {
                     cross != null || handedOver != null || commitScroll != null ||
-                        draggingState.value != null || dragHolder.value != null || gridState.isScrollInProgress
+                        draggingState.value != null || dragHolder.value != null || gridState.isScrollInProgress ||
+                        dragSelect.touched
                 }, place = {
                     Triple(density, gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
                 }) { next ->
@@ -1101,10 +1110,10 @@ fun AtlasTimelineGallery(
                     val level = density
                     val stop = GalleryZoomStop.forDensity(level)
                     val same = next.items === items && next.publicationEpoch == catalogueEpoch
-                    offerNewer(context, next, stop, info.beforeContentPadding, marks, same) { index, fraction, y ->
+                    prepareNewer(context, next, warmEpoch, stop, info.beforeContentPadding, marks, same) { index, fraction, y ->
                         withContext(Dispatchers.Default) {
                             planSquareStop(next.items, sort, mediaSort, level, columnsFor(level),
-                                GridViewportGeometry(widthPx, heightPx, gapPx, gapPx, next.items.size),
+                                boundsOf(next.items.size),
                                 headerHeightPx, zone, locale, mergeSparseDays) { ensureActive() }
                         }.ladderGhost(index, fraction, y, info.beforeContentPadding, endPaddingPx)
                     }
@@ -1284,6 +1293,12 @@ fun AtlasTimelineGallery(
                                 }
                                 Row(
                                     Modifier.fillMaxWidth().height(with(localDensity) { headerHeightPx.toDp() })
+                                        .layout { measurable, constraints ->
+                                            GridFramePath.measure(GridFramePath.HEADER_LAYOUT) {
+                                                val child = measurable.measure(constraints)
+                                                layout(child.width, child.height) { child.place(0, 0) }
+                                            }
+                                        }
                                         // #1912: read while drawing, only during a pinch.
                                         .graphicsLayer { alpha = headingFade.value?.value ?: 1f }
                                         .then(if (selectingNow) Modifier.semantics {
@@ -1378,7 +1393,7 @@ fun AtlasTimelineGallery(
                                     .testTag("atlas-timeline-media-${media.id}")) {
                                     MediaPreview(media, Modifier.fillMaxSize(), ContentScale.Crop, previewPixels,
                                         gridTile = true, sharp = !scrubbing, mediaUri = mediaUri)
-                                    if (media.isVideo) Text("▶", Modifier.align(Alignment.BottomEnd).padding(6.dp))
+                                    if (media.isVideo) VideoTileMark(Modifier.align(Alignment.BottomEnd))
                                     val animated by androidx.compose.runtime.produceState(false, mediaUri) {
                                         value = isAnimatedMedia(warmContext, media)
                                     }

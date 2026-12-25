@@ -29,7 +29,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLog
 import java.io.File
-import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * #1681 in the real MainActivity: at its very top Pictures stays there when the library changes,
@@ -43,19 +42,16 @@ class PicturesTopJvmTest {
     private val app get() = RuntimeEnvironment.getApplication()
 
     /** Enough to scroll at every size; the year alone shows more than a thousand at once. */
-    private val pictures = CopyOnWriteArrayList<FakePicture>()
+    private var count = 0
+    private lateinit var library: FakeMediaLibrary
     private val scan = CompletableDeferred<Unit>()
 
-    private val library = TestRule { base, description ->
-        object : Statement() {
-            override fun evaluate() {
-                val count = if ("YEAR" in description.methodName) 1_500 else 400
-                pictures += List(count) { step -> FakePicture("IMG_1681_${step + 1}.png",
-                    if (step % 10 == 9) "Pictures/$SECRET/" else "Pictures/ATLAS-Top/",
-                    NEWEST - step * 7_200_000L, COLORS[step % COLORS.size]) }
-                base.evaluate()
-            }
-        }
+    private val pictures = TestRule { base, description ->
+        count = if ("YEAR" in description.methodName) 1_500 else 400
+        library = FakeMediaLibrary(List(count) { step -> FakePicture("IMG_1681_${step + 1}.png",
+            if (step % 10 == 9) "Pictures/$SECRET/" else "Pictures/ATLAS-Top/",
+            NEWEST - step * 7_200_000L, COLORS[step % COLORS.size]) })
+        library.apply(base, description)
     }
 
     /** The method name says what is there when the app starts: `…saved<STOP>`, `…hiddenFolder`, `…cached`. */
@@ -82,7 +78,7 @@ class PicturesTopJvmTest {
     }
 
     @get:Rule val chain: RuleChain =
-        RuleChain.outerRule(library).around(FakeMediaLibrary(pictures)).around(session).around(compose)
+        RuleChain.outerRule(pictures).around(session).around(compose)
 
     @Test fun onePhotoPerRow_savedORIGINAL() = staysAtItsTop()
     @Test fun largeRows_savedLARGE() = staysAtItsTop()
@@ -98,11 +94,10 @@ class PicturesTopJvmTest {
         assertTrue("and can scroll, so staying means something", scrollRange().maxValue() > 0f)
         change("a scan that finds nothing new") { }
         assertEquals("after a scan that finds nothing new", top, look())
-        val last = pictures.size
-        change("a new photo") { pictures += FakePicture("IMG_1681_new.png", "Pictures/ATLAS-Top/", NEWEST + 60_000L, COLORS[0]) }
+        change("a new photo") { library.add(newPhoto) }
         assertEquals("after a new photo", top, look())
-        assertTrue("which is in view", tiles().any { it.first.contains("-media-${last + 1}") && it.second.bottom > top.header })
-        change("a photo less") { pictures[4] = pictures[4].copy(deleted = true) }
+        assertTrue("which is in view", tiles().any { it.first.contains("-media-${count + 1}") && it.second.bottom > top.header })
+        change("a photo less") { library.delete(setOf(5L)) }
         assertEquals("after a photo is deleted", top, look())
     }
 
@@ -112,10 +107,9 @@ class PicturesTopJvmTest {
         assertTrue("the scan is still held", vm.busy.value && vm.publishedInventory.value.fromCache)
         frames(40)
         val top = look()
-        val last = pictures.size
-        pictures += FakePicture("IMG_1681_new.png", "Pictures/ATLAS-Top/", NEWEST + 60_000L, COLORS[0])
+        library.add(newPhoto)
         scan.complete(Unit)
-        waitFor("the new photo") { tiles().any { it.first.contains("-media-${last + 1}") } }
+        waitFor("the new photo") { tiles().any { it.first.contains("-media-${count + 1}") } }
         frames(60)
         assertEquals(top, look())
     }
@@ -130,7 +124,7 @@ class PicturesTopJvmTest {
         frames(40)
         val gone = tiles().map { id(it.first) }
         assertTrue("far down: $gone", gone.min() > 60)
-        change("no photo of them left") { for (id in gone) pictures[id - 1] = pictures[id - 1].copy(deleted = true) }
+        change("no photo of them left") { library.delete(gone.mapTo(HashSet()) { it.toLong() }) }
         val shown = tiles().map { id(it.first) }
         assertTrue("the photos after $gone: $shown", gone.max() + 1 in shown && shown.none { it in gone || it < gone.min() - 30 })
     }
@@ -179,6 +173,7 @@ class PicturesTopJvmTest {
     }
 
     private fun shownNewer() = ShadowLog.getLogsForTag("ATLAS_HOLD").count { "#1681 kept epoch" in it.msg }
+    private val newPhoto = FakePicture("IMG_1681_new.png", "Pictures/ATLAS-Top/", NEWEST + 60_000L, COLORS[0])
 
     private fun frames(count: Int) = repeat(count) {
         compose.mainClock.advanceTimeByFrame()

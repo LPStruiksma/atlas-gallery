@@ -1,11 +1,17 @@
 package nl.atlas.gallery.featuredesign
 
+import android.app.Activity
+import android.content.ContextWrapper
+import android.view.WindowManager
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -36,3 +42,23 @@ fun Modifier.atlasImePadding(): Modifier = composed {
 /** [atlasImePadding] with the already-applied bottom padding passed explicitly. */
 fun Modifier.atlasImePadding(appliedBottom: Dp): Modifier =
     consumeWindowInsets(PaddingValues(bottom = appliedBottom)).imePadding()
+
+/**
+ * While [active], a keyboard never pushes the whole window up. Atlas moves its own fields above the
+ * keyboard; in Android's default mode the system shifts the window as well when a field low on the
+ * screen takes focus, which leaves an empty band above the keyboard and puts the page's top off
+ * screen (#448, #1536). The mode the window had comes back afterwards.
+ */
+@Suppress("DEPRECATION")
+@Composable
+internal fun AtlasWindowStaysPut(active: Boolean) {
+    val window = generateSequence(LocalContext.current) { (it as? ContextWrapper)?.baseContext }
+        .filterIsInstance<Activity>().firstOrNull()?.window
+    DisposableEffect(window, active) {
+        if (window == null || !active) return@DisposableEffect onDispose { }
+        val previous = window.attributes.softInputMode
+        window.setSoftInputMode((previous and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        onDispose { window.restoreSoftInputMode(previous) }
+    }
+}

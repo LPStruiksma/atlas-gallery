@@ -89,7 +89,8 @@ internal object PerformanceReport {
         "Scene search: whole query", "Scene search: photos allowed by the chips",
         "Scene search: language file", "Scene search: check the text model",
         "Scene search: start the text model", "Scene search: read the words",
-        "Scene search: compare with indexed photos"
+        "Scene search: compare with indexed photos",
+        "Scene search: ready the resident index copy (part of compare)"
     )
 
     fun scene(p: PerformanceAggregates): List<Row> =

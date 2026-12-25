@@ -9,8 +9,8 @@ const scaffold = source.slice(source.indexOf('    Scaffold(\n'), source.indexOf(
 
 test('only active Story playback hides ordinary slab navigation while retaining the selection branch', () => {
   assert.ok(scaffold.startsWith('    Scaffold(\n'), 'read the real host Scaffold');
-  assert.match(scaffold, /bottomBar = \{(?:\s|\/\/[^\n]*\n)*if \(!settingsOpen && !statusOpen &&\s*!\(tab == 1 && storiesOpen &&\s*storyPlayback\.resolvedOrNull\(storyDeck,\s*storyTokens\?\.grantEpoch, storyTokens\?\.catalogRevision\) != null\)\) \{/,
-    'Only a live Story player (not its grid or after close) hides the Scaffold bottomBar');
+  assert.match(scaffold, /bottomBar = \{(?:\s|\/\/[^\n]*\n)*if \(!settingsOpen && !statusOpen &&\s*!\(tab == 1 && storiesOpen && \(storyOfPersonPage\(navigation\) != null \|\|\s*storyPlayback\.resolvedOrNull\(storyDeck,\s*storyTokens\?\.grantEpoch, storyTokens\?\.catalogRevision\) != null\)\)\) \{/,
+    'Only a live Story player (not its grid or after close), or the page of one person\'s Story (#586), hides the Scaffold bottomBar');
   assert.match(scaffold, /if \(photosSelection != null\) \{/,
     'the existing selection bar remains available outside Stories');
   assert.match(scaffold, /\} else if \(!\(trashOpen && trashOwnBar && tab == 1\)\) \{(?:\s|\/\/[^\n]*\n)*AtlasGalleryNavigation\(/,
@@ -19,8 +19,9 @@ test('only active Story playback hides ordinary slab navigation while retaining 
 
 test('story close and story viewer keep their original navigation behavior', () => {
   assert.match(source, /AtlasCollectionsSection\.STORIES -> \{ tab = 1; storiesOpen = true \}/);
-  assert.match(source, /tab == 1 && storiesOpen -> \{\s*AtlasStoriesScreen\(/);
-  assert.match(source, /onBack = \{ storiesOpen = false \}/);
+  assert.match(source, /tab == 1 && storiesOpen -> \{\s*(?:\/\/[^\n]*\s*)*(?:val storyScenes = rememberStoryScenes\([^{}]*?\)\s*)?AtlasStoriesScreen\(/);
+  // #586: a Story opened from a person's page goes back to that page.
+  assert.match(source, /onBack = \{ if \(storyOfPersonPage\(navigation\) != null\) vm\.popNav\(\) else storiesOpen = false \}/);
   assert.match(source, /if \(target != null\) openViewer\(curationRecords, target\)/);
   assert.match(source, /tab == 1 && !storiesOpen && !photoDnaOpen/,
     'only regular Collections draws beneath its own slab');

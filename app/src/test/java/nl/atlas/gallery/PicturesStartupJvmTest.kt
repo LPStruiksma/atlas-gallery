@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
@@ -15,11 +16,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureRoboImage
+import nl.atlas.gallery.featuregrid.LARGER_TILES_ACTION
 import nl.atlas.gallery.featuregrid.SQUARE_GRID_ACTION
 import nl.atlas.gallery.testkit.FakeMediaLibrary
 import nl.atlas.gallery.testkit.FakePicture
@@ -35,7 +38,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.abs
 
 /**
@@ -64,12 +66,12 @@ class PicturesStartupJvmTest {
         }
     }
 
-    private val pictures = CopyOnWriteArrayList(List(PICTURES) { step ->
+    private val pictures = FakeMediaLibrary(List(PICTURES) { step ->
         FakePicture("IMG_1439_${step + 1}.png", "Pictures/$FOLDER/", 1_790_000_000_000L - step * 7_200_000L,
             COLORS[step % COLORS.size])
     })
 
-    @get:Rule val chain: RuleChain = RuleChain.outerRule(saved).around(FakeMediaLibrary(pictures)).around(compose)
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(pictures).around(saved).around(compose)
 
     private val prefs get() = RuntimeEnvironment.getApplication()
         .getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE)
@@ -133,6 +135,63 @@ class PicturesStartupJvmTest {
         waitFor("Pictures as it was left") { stateDescribed("7 columns") && !exists(hasTestTag("atlas-header-back")) }
     }
 
+    /** A folder steps through its own sizes; Pictures keeps the one it was left at. After a rescan too. */
+    @Test fun aFolderStepsToItsRowsAndBackWithoutTouchingPictures_savedMONTH() {
+        waitFor("the month squares") { stateDescribed("12 columns") }
+        openFolder()
+        waitFor("the folder in its own squares") { stateDescribed("4 columns") }
+        act(SQUARES, LARGER_TILES_ACTION)
+        waitFor("the folder's large rows") { stateDescribed("Large rows, real shape") && tiles().size >= 2 }
+        val vm = ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
+        val before = vm.publishedInventory.value.epoch
+        compose.runOnUiThread { vm.refresh() }
+        waitFor("a rescan that finds nothing new") { vm.publishedInventory.value.epoch > before && !vm.busy.value }
+        frames(60)
+        act(ROWS, SQUARE_GRID_ACTION)
+        waitFor("the folder's squares") { stateDescribed("7 columns") && exists(hasTestTag("atlas-header-back")) }
+        assertEquals("MONTH", prefs.getString(KEY, null))
+        compose.onNodeWithTag("atlas-nav-photos").performClick()
+        waitFor("Pictures as it was left") { stateDescribed("12 columns") && !exists(hasTestTag("atlas-header-back")) }
+    }
+
+    /** The search field is in the header, which scrolls with the rows: no letter may make it anew. */
+    @Test fun theSearchFieldKeepsItsFocusInTheRowsOfAFolder() {
+        openFolder()
+        waitFor("the folder in its own squares") { stateDescribed("4 columns") }
+        act(SQUARES, LARGER_TILES_ACTION)
+        waitFor("the folder's large rows") { stateDescribed("Large rows, real shape") && tiles().size >= 2 }
+        searchLetterByLetter()
+    }
+
+    @Test fun theSearchFieldKeepsItsFocusInTheRowsOfPictures() {
+        waitFor("the day rows") { tiles().size >= 8 }
+        searchLetterByLetter()
+    }
+
+    private fun searchLetterByLetter() {
+        compose.onNodeWithTag("atlas-search-expand").performClick()
+        waitFor("the field") { exists(hasTestTag(FIELD)) }
+        frames(30)
+        compose.onNodeWithTag(FIELD).performClick()
+        fun field() = compose.onNodeWithTag(FIELD).assertIsFocused().fetchSemanticsNode().id
+        val field = field()
+        for (letter in "1439_7.") {
+            compose.onNodeWithTag(FIELD).performTextInput(letter.toString())
+            repeat(20) { frames(1); assertEquals("the same field after $letter", field, field()) }
+        }
+        waitFor("the one photo of that name") { tiles().size == 1 }
+        compose.onNodeWithTag(FIELD).performTextInput("x")
+        waitFor("a page that says nothing was found") { tiles().isEmpty() }
+        frames(20)
+        assertEquals("the same field on an empty page", field, field())
+    }
+
+    private fun act(tag: String, label: String) {
+        val action = compose.onNodeWithTag(tag).fetchSemanticsNode()
+            .config[SemanticsActions.CustomActions].first { it.label == label }
+        compose.runOnUiThread { assertTrue(label, action.action()) }
+    }
+
     @Test fun foldingTheHeaderLeavesThePhotosWhereTheyAre() {
         waitFor("the day rows") { tiles().size >= 8 }
         val open = bounds(HEADER)
@@ -176,7 +235,7 @@ class PicturesStartupJvmTest {
     @Test fun newPhotosLeaveThePhotosInView() {
         val line = scrolledDown()
         val before = firstPhoto(line)
-        repeat(12) { pictures += FakePicture("IMG_1439_new$it.png", "Pictures/$FOLDER/", 1_790_100_000_000L + it, COLORS[0]) }
+        repeat(12) { pictures.add(FakePicture("IMG_1439_new$it.png", "Pictures/$FOLDER/", 1_790_100_000_000L + it, COLORS[0])) }
         val vm = ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
         compose.runOnUiThread { vm.refresh() }
         waitFor("the scan with the new photos") { vm.publishedInventory.value.items.size == PICTURES + 12 && !vm.busy.value }
@@ -202,6 +261,7 @@ class PicturesStartupJvmTest {
     private fun screen(): Rect = compose.onAllNodes(isRoot()).onFirst().fetchSemanticsNode().boundsInRoot
 
     private fun openFolder() {
+        waitFor("the tabs") { exists(hasTestTag("atlas-nav-albums")) }
         compose.onNodeWithTag("atlas-nav-albums").performClick()
         waitFor("Collections") { exists(hasTestTag("atlas-collections-landing")) }
         val category = hasTestTag("atlas-collections-category-albums")
@@ -251,6 +311,7 @@ class PicturesStartupJvmTest {
         const val ROWS = "atlas-ratio-gallery"
         const val SQUARES = "atlas-timeline-grid"
         const val HEADER = "atlas-scrolling-header"
+        const val FIELD = "atlas-scoped-search-field"
         val COLORS = intArrayOf(0xFF2F7F86.toInt(), 0xFFB5653A.toInt(), 0xFF6A8F3C.toInt(), 0xFF7A5C9E.toInt(),
             0xFFC9A23B.toInt())
         val STATED = SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)

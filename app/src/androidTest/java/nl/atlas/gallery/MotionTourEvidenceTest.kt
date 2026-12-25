@@ -28,9 +28,11 @@ import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipe
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import nl.atlas.gallery.testkit.awaitInputBuffer
+import nl.atlas.gallery.testkit.closeTestClip
 import nl.atlas.gallery.testkit.motionScales
 import nl.atlas.gallery.testkit.withAnimatorScale
 import nl.atlas.gallery.testkit.withRealMotion
@@ -156,12 +158,14 @@ class MotionTourEvidenceTest {
         journey("viewer-swipe", prepare = {
             openFirstPhoto()
         }) {
+            // On the photo: the middle of the screen belongs to the sheet (#142).
             compose.onNodeWithTag("atlas-main-pager").performTouchInput {
-                swipeLeft(durationMillis = 160L)
+                swipe(Offset(width * .9f, height * .25f), Offset(width * .1f, height * .25f), 160L)
             }
         }
         journey("viewer-details", prepare = {
             openFirstPhoto()
+            compose.showViewerFullScreen()
         }) {
             compose.onNodeWithTag("atlas-viewer-details-open").performClick()
         }
@@ -375,11 +379,7 @@ class MotionTourEvidenceTest {
             encoder.start()
             encoderStarted = true
             for (frame in 0 until frames) {
-                var input = encoder.dequeueInputBuffer(100_000L)
-                while (input < 0) {
-                    drain(false)
-                    input = encoder.dequeueInputBuffer(100_000L)
-                }
+                val input = encoder.awaitInputBuffer("frame $frame") { drain(false) }
                 requireNotNull(encoder.getInputImage(input)) {
                     "Synthetic video encoder input image unavailable at frame $frame"
                 }.use { fillSyntheticYuv(it, frame < frames / 2) }
@@ -387,19 +387,12 @@ class MotionTourEvidenceTest {
                     frame.toLong() * 1_000_000L / fps, 0)
                 drain(false)
             }
-            var input = encoder.dequeueInputBuffer(100_000L)
-            while (input < 0) {
-                drain(false)
-                input = encoder.dequeueInputBuffer(100_000L)
-            }
+            val input = encoder.awaitInputBuffer("end of stream") { drain(false) }
             encoder.queueInputBuffer(input, 0, 0, frames.toLong() * 1_000_000L / fps,
                 MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             drain(true)
         } finally {
-            if (muxerStarted) muxer.stop()
-            muxer.release()
-            if (encoderStarted) encoder.stop()
-            encoder.release()
+            closeTestClip(muxer, muxerStarted, encoder, encoderStarted)
         }
     }
 

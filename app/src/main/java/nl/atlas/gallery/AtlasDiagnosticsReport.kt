@@ -7,6 +7,8 @@ import nl.atlas.gallery.featurepeopleui.FaceDiscoveryPhase
  * Strings arriving from Android, SQLite or media code are UNTRUSTED. This formatter
  * emits only explicit labels, nonnegative numbers, booleans and fixed vocabularies.
  * It must never append a URI, path, media name, error message or identity.
+ * One exception (#2324): Android's description and thread dump of an ANR are copied line by line
+ * through [withoutPrivateText], because no fixed vocabulary can say which code froze.
  */
 internal data class AtlasScanDiagnostic(
     val durationMs: Long,
@@ -35,7 +37,16 @@ internal data class AtlasWorkDiagnostic(
 internal data class AtlasProcessExitDiagnostic(
     val reason: Int,
     val pssKb: Long,
-    val rssKb: Long
+    val rssKb: Long,
+    val timestampMillis: Long? = null,
+    /** The version that was running, which the process noted itself; null for an older process. */
+    val version: String? = null,
+    val importance: Int? = null,
+    /** Android's own words and thread dump, only for an ANR. */
+    val description: String? = null,
+    val trace: String? = null,
+    /** Why there is no [trace]. */
+    val traceMissing: String? = null
 )
 
 internal data class AtlasDiagnosticsSnapshot(
@@ -77,6 +88,8 @@ internal data class AtlasDiagnosticsSnapshot(
     val visualSkipped: Int? = null,
     val visualModelPresent: Boolean? = null,
     val visualModelVerified: Boolean? = null,
+    /** SPEED-TEST-4 (#2192): per-model visual indexing throughput from actual indexed counts and elapsed time. */
+    val visualThroughput: List<VisualModelThroughput> = emptyList(),
     val batteryPercent: Int? = null,
     val charging: Boolean? = null,
     val thermalStatus: Int? = null,
@@ -90,6 +103,8 @@ internal data class AtlasDiagnosticsSnapshot(
     val logLines: List<String> = emptyList()
 )
 
+/** `ApplicationExitInfo.REASON_ANR`. */
+internal const val ANR_EXIT = 6
 private val VERSION = Regex("[0-9]+(?:\\.[0-9]+){1,5}(?:-[0-9]+)?")
 private val DEVICE = Regex("(?:SM-[A-Z0-9]{3,12}|Pixel [0-9]{1,2}[a-z]?(?: Pro| XL)?|sdk_gphone[0-9]{1,2}(?:_[a-z0-9]+)*)")
 private val PHASES = FaceDiscoveryPhase.entries.mapTo(HashSet()) { it.name }
@@ -109,7 +124,7 @@ private val LOG_KEYS = setOf("rows", "reused", "elapsed_ms", "duration_ms", "hea
 private val LOG_TAGS = setOf("ATLAS_SCAN", "ATLAS_PEOPLE", "ATLAS_VISUAL", "ATLAS_WORK")
 private val LOG_ENUMS = OUTCOMES + PHASES + STATES
 
-private fun safeLog(raw: String): String? {
+internal fun safeLog(raw: String): String? {
     val fields = raw.split(' ')
     if (fields.size !in 2..12 || fields.first() !in LOG_TAGS) return null
     for (field in fields.drop(1)) {
@@ -142,8 +157,12 @@ internal fun stepFailure(raw: String?): String {
 
 private fun code(value: String?, allowed: Set<String>): String =
     value?.takeIf { it in allowed } ?: "unknown"
-private fun count(value: Number?): String =
-    value?.toLong()?.takeIf { it >= 0L }?.toString() ?: "unavailable"
+private fun count(value: Number?): String {
+    if (value == null) return "unavailable"
+    if (value is Double && !value.isFinite()) return "unavailable"
+    if (value is Float && !value.isFinite()) return "unavailable"
+    return value.toLong().takeIf { it >= 0L }?.toString() ?: "unavailable"
+}
 private fun yesNo(value: Boolean?): String = when (value) {
     true -> "yes"
     false -> "no"
@@ -154,11 +173,63 @@ private fun yesNo(value: Boolean?): String = when (value) {
 private fun progressOmitted(phase: String, eligible: Int?): Boolean =
     phase == FaceDiscoveryPhase.GROUPING.name && eligible == 0
 
+private fun validSwapSummary(summary: PerformanceAggregates.Summary?): Boolean {
+    if (summary == null || summary.count <= 0) return false
+    val p50 = summary.p50 ?: return false
+    val p90 = summary.p90 ?: return false
+    val max = summary.max ?: return false
+    return p50.isFinite() && p50 >= 0.0 && p90.isFinite() && p90 >= 0.0 &&
+        max.isFinite() && max >= 0.0
+}
+
+private fun formatVisualThroughput(
+    s: AtlasDiagnosticsSnapshot,
+    line: (String, String) -> Unit
+) {
+    if (s.visualOptIn == false) {
+        line("Visual indexing throughput", "unavailable (visual indexing opted out)")
+        return
+    }
+    if (s.visualThroughput.isEmpty()) {
+        val reason = when {
+            s.photoAccess !in setOf("FULL", "SELECTED", "PARTIAL") ->
+                "unavailable (no photo access)"
+            s.visualModelPresent == false ->
+                "unavailable (visual model not present)"
+            s.visualModelVerified == false ->
+                "unavailable (visual model not verified)"
+            s.visualDone != null && s.visualTotal != null && s.visualTotal > 0 &&
+                s.visualDone >= s.visualTotal ->
+                "no samples (visual index complete; no batches ran this session)"
+            else ->
+                "no samples (no visual indexing batches completed this session)"
+        }
+        line("Visual indexing throughput", reason)
+        return
+    }
+    val valid = ArrayList<VisualModelThroughput>(s.visualThroughput.size)
+    var withheld = 0
+    for (entry in s.visualThroughput) {
+        if (VISUAL_MODEL_ID.matches(entry.modelVersion)) valid += entry else withheld++
+    }
+    if (valid.isEmpty()) {
+        val word = if (withheld == 1) "identifier" else "identifiers"
+        line("Visual indexing throughput", "unavailable ($withheld invalid model $word withheld)")
+        return
+    }
+    for (entry in valid.sortedBy { it.modelVersion }) {
+        line("Visual indexing throughput (${entry.modelVersion})", entry.formatValue())
+    }
+    if (withheld > 0) {
+        line("Visual indexing throughput invalid entries withheld", withheld.toString())
+    }
+}
+
 internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = buildString(4096) {
     fun line(name: String, value: String) {
         append(name).append(": ").append(value).append('\n')
     }
-    append("ATLAS diagnostics v1 (aggregate-only)\n")
+    append("ATLAS diagnostics v2 (aggregate-only)\n")
     line("Version", s.version.takeIf(VERSION::matches) ?: "unknown")
     line("Build", count(s.build))
     line("Android API", count(s.androidApi))
@@ -199,11 +270,19 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     line("People last step duration ms", count(s.peopleStep?.durationMs))
     line("People last step failure", stepFailure(s.peopleStep?.failure))
     line("People reads this session", s.peopleReads?.line() ?: "not read")
-    // SWAP-L1 (#1531): p50 / p90 / max in ms, then the sample count; numbers only.
+    // SWAP-L1 (#1531) & SPEED-TEST-4 (#2192): p50 / p90 / max in ms, then sample count; numbers only.
+    val anySwapRecorded = PerformanceAggregates.SWAP_KEYS.any { key ->
+        validSwapSummary(s.swapTimings[key])
+    }
     for (key in PerformanceAggregates.SWAP_KEYS) {
         val t = s.swapTimings[key]
-        line("Swap person $key", if (t == null || t.count == 0) "no samples"
-            else "p50 ${count(t.p50)} · p90 ${count(t.p90)} · max ${count(t.max)} · ${t.count} samples")
+        line("Swap person $key", when {
+            t == null || t.count <= 0 ->
+                if (anySwapRecorded) "no samples (phase not reached)"
+                else "no samples (not run in this version)"
+            !validSwapSummary(t) -> "unavailable (invalid timing summary)"
+            else -> "p50 ${count(t.p50)} · p90 ${count(t.p90)} · max ${count(t.max)} · ${t.count} samples"
+        })
     }
     line("Visual opted in", yesNo(s.visualOptIn))
     line("Visual done", count(s.visualDone))
@@ -211,6 +290,7 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     line("Visual skipped", count(s.visualSkipped))
     line("Visual model present", yesNo(s.visualModelPresent))
     line("Visual model verified", yesNo(s.visualModelVerified))
+    formatVisualThroughput(s, ::line)
     line("Battery percent", s.batteryPercent?.takeIf { it in 0..100 }?.toString() ?: "unavailable")
     line("Charging", yesNo(s.charging))
     line("Thermal status", count(s.thermalStatus))
@@ -228,7 +308,8 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
         line("Background $key stop reason code", count(work?.stopReason))
     }
     // Never copy the stored report verbatim. Even a corrupted/app-modified file
-    // cannot smuggle its free-text message into an export.
+    // cannot smuggle its free-text message into an export: every line has to be in the
+    // form Atlas writes (#2349).
     line("Last crash recorded", yesNo(s.lastCrash != null))
     // Historical crash metadata must not be mistaken for this build's failure.
     line("Crash time", s.lastCrash?.let { CRASH_TIME.find(it)?.groupValues?.get(1) }
@@ -237,10 +318,22 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
         ?.takeIf(VERSION::matches) ?: "unavailable")
     line("Crash exception", s.lastCrash?.let { CRASH_EXCEPTION.find(it)?.groupValues?.get(1) }
         ?: "unavailable")
-    for (exit in s.exits.takeLast(5)) {
+    s.lastCrash?.let(CrashRecordLines::exported)?.forEach { append("Crash record | ").append(it).append('\n') }
+    for (exit in s.exits) {
         append("Process exit: reason=").append(count(exit.reason))
+            .append(" (").append(processExitReasonName(exit.reason)).append(')')
+            .append(" time=").append(exit.timestampMillis?.let(java.time.Instant::ofEpochMilli) ?: "unavailable")
+            .append(" version=").append(exit.version?.takeIf(VERSION::matches) ?: "not_recorded")
+            .append(" importance=").append(count(exit.importance))
             .append(" pss_kb=").append(count(exit.pssKb))
             .append(" rss_kb=").append(count(exit.rssKb)).append('\n')
+        if (exit.reason != ANR_EXIT) continue
+        line("  Description", exit.description?.lines()?.joinToString(" / ", transform = ::withoutPrivateText)
+            ?: "none from Android")
+        val trace = exit.trace?.let(::anrTraceLines)
+        line("  Threads", if (trace == null) exit.traceMissing ?: "unavailable"
+            else "main in full, others by their first frames and every Atlas frame")
+        trace?.forEach { append("    ").append(it).append('\n') }
     }
     if (s.scans.isEmpty()) line("Scan history", "unavailable")
     for (scan in s.scans.takeLast(20)) {

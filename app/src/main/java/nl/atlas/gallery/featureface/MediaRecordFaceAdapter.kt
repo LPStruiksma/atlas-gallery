@@ -47,8 +47,11 @@ internal class MediaRecordFaceView(
 
     override fun get(index: Int): FaceVisibleMedia {
         if (index < 0 || index >= size) throw IndexOutOfBoundsException("Face media index $index")
-        return records[order?.get(index) ?: index].toFaceVisibleMedia(editorRevision = 0L)
+        return recordAt(index).toFaceVisibleMedia(editorRevision = 0L)
     }
+
+    /** The gallery row behind [get], without projecting it (#1211). */
+    internal fun recordAt(index: Int): MediaRecord = records[order?.get(index) ?: index]
 
     /** One primitive index when unsorted, or no index for an already-newest gallery. */
     internal val retainedIndexBytes: Long get() = (order?.size ?: 0).toLong() * Int.SIZE_BYTES

@@ -1,0 +1,17 @@
+# #142 DESIGN-8: the Editorial details sheet under the photo, the photo full
+# screen, and the landscape band, at S24+ size (ViewerSheet142EvidenceTest).
+# Synthetic MediaStore photos and clip, drawn faces, invented names and dates.
+viewer-142-sheet-light-100
+viewer-142-sheet-light-200
+viewer-142-sheet-dark-100
+viewer-142-sheet-dark-200
+viewer-142-sheet-mid-drag-light
+viewer-142-full-100
+viewer-142-full-200
+viewer-142-sheet-no-facts-light
+viewer-142-sheet-no-facts-dark-200
+viewer-142-landscape-photo-200
+viewer-142-landscape-sheet-dark-200
+viewer-142-landscape-sheet-light-100
+viewer-142-landscape-video-100
+viewer-142-landscape-video-200

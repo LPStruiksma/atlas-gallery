@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featurepeopleui
 
+import java.time.LocalDate
 import java.util.Locale
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeople.identity.ReviewTally
@@ -40,13 +41,29 @@ data class PeopleClusterReviewState(
      * person"). Their photos and facts are untouched; People ⋮ → Hidden
      * lists them and can show them again.
      */
-    val hidden: Set<PersonKey> = emptySet()
+    val hidden: Set<PersonKey> = emptySet(),
+    /**
+     * YEARS-1 (#586): people the owner ignores ("Ignore this person"). Stronger than [hidden],
+     * who can still be found by name: an ignored person leaves People and its search, the names
+     * and people offered while naming or merging, every "Same person?" question and Stories.
+     * Their name, faces and photos stay, and People ⋮ → Ignored people brings them back.
+     *
+     * Stored beside the review, not in it: no review action and no Undo of one changes it, so
+     * Hide and Ignore never undo each other.
+     */
+    val ignored: Set<PersonKey> = emptySet(),
+    /** YEARS-1 (#586): the birth dates the owner typed. Never guessed, not from a face either. */
+    val birthDates: Map<PersonKey, LocalDate> = emptyMap()
 ) {
     init {
         require(permissionEpoch.isNotBlank() && sourceGeneration.isNotBlank())
         require(names.values.all(::validReviewedName))
         require(names.keys.containsAll(hidden)) { "A hidden person must be named" }
     }
+
+    /** Atlas asks questions about, and suggests, only named people who are not hidden or ignored. */
+    fun asksAbout(person: PersonKey): Boolean =
+        person in names && person !in hidden && person !in ignored
 }
 
 /**
@@ -245,6 +262,41 @@ fun currentPeopleReviewActionOrNull(
         rendered.permissionEpoch == currentPermissionEpoch &&
         rendered.sourceGeneration == currentSourceGeneration
     ) action else null
+
+/**
+ * #447: why a review tap was refused before anything was written. [reason] is the word in the
+ * log line, [code] the host's own code for the same refusal, which words the message.
+ */
+enum class PeopleReviewRefusal(val reason: String, val code: String) {
+    /** No snapshot to compare with: the page or the host is between two of them. */
+    NO_LIVE("no-live", "STALE_SNAPSHOT"),
+    EPOCH("epoch", "SCOPE_REPLACED"),
+    GENERATION("generation", "STALE_SNAPSHOT"),
+    /** Same grant and same generation, but another object. */
+    STALE_SNAPSHOT("stale-snapshot", "STALE_SNAPSHOT")
+}
+
+/** The reason [currentPeopleReviewActionOrNull] refuses with the same arguments; null when it allows. */
+fun peopleReviewRefusal(
+    rendered: PeopleClusterReviewState?,
+    currentPermissionEpoch: String?,
+    currentSourceGeneration: String?,
+    liveAtAction: PeopleClusterReviewState?
+): PeopleReviewRefusal? = when {
+    rendered == null || liveAtAction == null -> PeopleReviewRefusal.NO_LIVE
+    currentPermissionEpoch.isNullOrBlank() || rendered.permissionEpoch != currentPermissionEpoch ||
+        liveAtAction.permissionEpoch != rendered.permissionEpoch -> PeopleReviewRefusal.EPOCH
+    currentSourceGeneration.isNullOrBlank() || rendered.sourceGeneration != currentSourceGeneration ||
+        liveAtAction.sourceGeneration != rendered.sourceGeneration -> PeopleReviewRefusal.GENERATION
+    liveAtAction !== rendered -> PeopleReviewRefusal.STALE_SNAPSHOT
+    else -> null
+}
+
+/** #447: search a log for "ATLAS_REVIEW refused" when a People tap seems lost. No names, no IDs. */
+fun reviewRefusedLine(action: String, reason: String, where: String): String =
+    "ATLAS_REVIEW refused action=$action reason=$reason where=$where"
+
+const val REVIEW_LOG_TAG = "ATLAS_REVIEW"
 
 /**
  * Command envelope for a storage owner: source equality MUST be rechecked
@@ -450,7 +502,7 @@ fun reviewPeopleCluster(
                     is PersonPageTarget.Unnamed ->
                         state.unknown(side.cluster)?.members ?: return null
                     is PersonPageTarget.Named -> {
-                        if (side.person !in names || side.person in hidden) return null
+                        if (!state.asksAbout(side.person)) return null
                         confirmed.filterValues { it == side.person }.keys.toList()
                     }
                 }
@@ -512,7 +564,10 @@ fun reviewPeopleCluster(
             FaceClusterer.update(state.clusters, reviews = newFacts,
                 approvedUnknownGroups = approvedGroups))
     }
+    // #586: a new name is somebody new, also under a key that a merge has freed. The store does the same.
+    val new = names.keys - state.names.keys
     return state.copy(clusters = updated, names = names.toMap(), hidden = hidden.toSet(),
+        ignored = state.ignored - new, birthDates = state.birthDates - new,
         undoHistory = state.undoHistory +
             PeopleReviewCheckpoint(state.clusters, state.names, state.hidden,
                 reviewTally(state, action)))
@@ -537,6 +592,8 @@ data class NativePersonSearchEntry(
 /**
  * The named people People shows. Hidden people (#551) are left out unless
  * [includeHidden]; [hiddenOnly] lists just them (People ⋮ → Hidden).
+ * An ignored person (#586), hidden or not, is only in the [ignoredOnly] list
+ * (People ⋮ → Ignored people).
  */
 fun peopleAlbumsForGrant(
     state: PeopleClusterReviewState?,
@@ -544,7 +601,8 @@ fun peopleAlbumsForGrant(
     currentSourceGeneration: String?,
     authorizedMediaByFace: Map<NativeFaceObservationId, String> = emptyMap(),
     includeHidden: Boolean = false,
-    hiddenOnly: Boolean = false
+    hiddenOnly: Boolean = false,
+    ignoredOnly: Boolean = false
 ): List<NativePersonAlbum> {
     if (state == null || state.permissionEpoch != currentPermissionEpoch ||
         state.sourceGeneration != currentSourceGeneration ||
@@ -554,7 +612,8 @@ fun peopleAlbumsForGrant(
     val addedTo = state.clusters.matched.entries.groupBy({ it.value.person }, { it.key })
     return state.names.mapNotNull { (person, name) ->
         val isHidden = person in state.hidden
-        if (hiddenOnly && !isHidden || !hiddenOnly && !includeHidden && isHidden)
+        if (ignoredOnly != (person in state.ignored)) return@mapNotNull null
+        if (!ignoredOnly && (hiddenOnly && !isHidden || !hiddenOnly && !includeHidden && isHidden))
             return@mapNotNull null
         // Confirmed faces first (the cover is one of them), then the faces
         // the engine added on its own (#580).

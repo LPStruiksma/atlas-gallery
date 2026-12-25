@@ -8,9 +8,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import kotlinx.coroutines.runBlocking
+import nl.atlas.gallery.GalleryMediaGrant
 import nl.atlas.gallery.LocalGalleryPublicationEpoch
+import nl.atlas.gallery.decodedImageFence
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.MediaSort
 import nl.atlas.gallery.featuremedia.MicroThumbnails
@@ -141,6 +143,18 @@ class YearTilesInMemoryTest {
         MicroThumbnails.applyGrant(images = true, videos = false, selected = true)
         assertNull(cached(1))
         assertEquals(0L, MicroThumbnails.tiny.sizeBytes())
+    }
+
+    /** #1209: other hand-picked photos change no permission bit; the pictures of the last ones go all the same. */
+    @Test fun anotherPickOfPhotosEmptiesTheSmallCopiesToo() {
+        runBlocking { MicroThumbnails.loadFor(photos[1], epoch, requestPixels = 96) }
+        assertNotNull(cached(1))
+        try {
+            decodedImageFence.publishing(GalleryMediaGrant(images = false, videos = false, selected = true))
+            assertNull(cached(1))
+        } finally {
+            decodedImageFence.observe(GalleryMediaGrant(images = true, videos = true, selected = false))
+        }
     }
 
     private companion object {

@@ -47,7 +47,9 @@ class LastCrashReportTest {
         assertTrue(report.contains("Caused by: java.lang.RuntimeException"))
         assertFalse(report.contains("face-123"))
         assertFalse(report.contains("photo-456"))
-        assertTrue(report.lines().count { it.startsWith("  at ") } <= 48)
-        assertTrue(report.length <= 8_192)
+        assertTrue(report.lines().count { it.startsWith("  at ") } == 96 + cause.stackTrace.count {
+            CrashRecordLines.frame(it) != null })
+        assertTrue("what was left out is said", report.contains("  ... 904 more frames\n"))
+        assertTrue(report.length <= 32_100)
     }
 }

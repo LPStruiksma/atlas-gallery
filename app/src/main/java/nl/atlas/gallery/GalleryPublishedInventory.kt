@@ -50,6 +50,16 @@ internal data class GalleryPublishedInventory(
         !fromCache && grant.hasAny && observedGrant != null && observedGrant == grant
 
     /**
+     * #2280: whether this catalogue may stay on screen, epoch and all, when a full
+     * scan under [grant] found exactly its rows. Not the disk cache (no scan stands
+     * behind it), not after a failed scan (the page may wait for a newer epoch), and
+     * not hand-picked photos: each of their publications drops the decoded pictures
+     * ([DecodedImageFence]).
+     */
+    fun staysAfterUnchangedScan(grant: GalleryMediaGrant, failedEpoch: Long): Boolean =
+        matchesGrantedScope(grant) && !grant.selectionScoped && epoch > failedEpoch
+
+    /**
      * #505: the gallery opens straight into the last published (or cached)
      * catalogue whenever Android grants any media access, and a background
      * scan swaps in the fresh inventory. Android itself enforces the access

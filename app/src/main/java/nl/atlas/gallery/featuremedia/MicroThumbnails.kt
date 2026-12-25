@@ -9,6 +9,7 @@ import android.graphics.Matrix
 import android.media.ExifInterface
 import android.os.CancellationSignal
 import android.os.OperationCanceledException
+import android.os.Process
 import android.os.StatFs
 import android.util.Size as AndroidSize
 import kotlinx.coroutines.CancellationException
@@ -16,15 +17,18 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.clearViewerMetadataCache
+import nl.atlas.gallery.decodedImageFence
 import nl.atlas.gallery.featureperf.GridFramePath
 import nl.atlas.gallery.presentationCacheKeyOrNull
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
 import kotlin.math.max
@@ -77,6 +81,10 @@ internal object MicroThumbnails {
 
     fun install(context: Context) {
         if (store != null) return
+        decodedImageFence.emptyOnLoss {
+            memory.clear()
+            tiny.clear()
+        }
         resolver = context.applicationContext.contentResolver
         // Existing grant-correct reads are available immediately. Do not use the
         // provisional fallback to admit writes or evict entries before refinement.
@@ -96,6 +104,7 @@ internal object MicroThumbnails {
      * are deleted (once per transition) and nothing new is kept or shown.
      */
     fun applyGrant(images: Boolean, videos: Boolean, selected: Boolean) {
+        decodedImageFence.observe(nl.atlas.gallery.GalleryMediaGrant(images, videos, selected))
         // Permission rechecks also invalidate process-only Details EXIF cached
         // across media-grant epochs; never display stale metadata after revoke.
         clearViewerMetadataCache()
@@ -114,7 +123,9 @@ internal object MicroThumbnails {
         }
     }
 
-    val active: Boolean get() = ThumbnailPipeline.enabled && allowed && store != null
+    /** #1209: a live read that shows less access counts at once, before the screen's [applyGrant] follows. */
+    val active: Boolean get() = ThumbnailPipeline.enabled && allowed && store != null &&
+        decodedImageFence.lastGrant?.let { microThumbnailsAllowed(it.images, it.videos, it.selected) } != false
 
     /** The largest copy already in memory: micro, else tiny (main-thread safe). */
     fun cached(memoryKey: String): Bitmap? = memory.get(memoryKey) ?: tiny.get(memoryKey)
@@ -146,6 +157,22 @@ internal object MicroThumbnails {
     ): Bitmap? {
         if (!active) return null
         val memoryKey = microThumbnailMemoryKey(media, epoch) ?: return null
+        return load(media, memoryKey, generate, small)
+    }
+
+    /**
+     * Keep the epoch-scoped key from the prefetch probe through the queued load. Null when a copy
+     * that suits a tile asking for [requestPixels] is in memory already.
+     */
+    fun prefetchWork(media: MediaRecord, epoch: Long, requestPixels: Int): (suspend () -> Unit)? {
+        val key = microThumbnailMemoryKey(media, epoch) ?: return null
+        if (fits(cached(key), requestPixels)) return null
+        return { load(media, key, generate = true, small = requestPixels <= TINY_REQUEST_PIXELS) }
+    }
+
+    private suspend fun load(media: MediaRecord, memoryKey: String, generate: Boolean, small: Boolean): Bitmap? {
+        // Grant and memory can change between planning and execution.
+        if (!active) return null
         val memory = if (small) tiny else this.memory
         memory.get(memoryKey)?.let { return it }
         val diskKey = microThumbnailDiskKey(media) ?: return null
@@ -164,42 +191,70 @@ internal object MicroThumbnails {
             }
             if (!generate) return null
             val currentResolver = resolver ?: return null
-            val generatedAt = System.nanoTime()
-            val made = withContext(generateDispatcher) {
-                coroutineContext.ensureActive()
-                // Coroutine cancel (tile scrolled away) → CancellationSignal
-                // for the provider's video thumbnail call (Samsung T7).
-                val signal = CancellationSignal()
-                val handle = coroutineContext[Job]?.invokeOnCompletion { if (it != null) signal.cancel() }
-                try {
-                    GridFramePath.measure(GridFramePath.MICRO_MAKE) {
-                        makeAndStore(currentResolver, currentStore, MicroThumbnailData(media, diskKey), signal)
-                            ?.let { if (small) scaleToMicro(it, TINY_PIXELS) else it }
+            return withContext(generateDispatcher) {
+                makers.run(memoryKey) {
+                    // The tile and the prefetcher often want the same photo at once (#2323).
+                    memory.get(memoryKey)?.let { return@run it }
+                    coroutineContext.ensureActive()
+                    val generatedAt = System.nanoTime()
+                    // Coroutine cancel (tile scrolled away) → CancellationSignal for the
+                    // provider's video thumbnail call (Samsung T7). A job's completion
+                    // handler runs only after this block has ended, so it stopped nothing.
+                    val signal = CancellationSignal()
+                    val watch = watchMicroWarmCancellation(Dispatchers.IO) { signal.cancel() }
+                    val made = try {
+                        belowFrameThreads {
+                            GridFramePath.measure(GridFramePath.MICRO_MAKE) {
+                                makeAndStore(currentResolver, currentStore, MicroThumbnailData(media, diskKey), signal)
+                                    ?.let { if (small) scaleToMicro(it, TINY_PIXELS) else it }
+                            }
+                        }
+                    } finally {
+                        watch.cancel()
                     }
-                } finally {
-                    handle?.dispose()
+                    // Also when nobody waits any more: the tile that replaces a load ahead does.
+                    if (made == null) stats.failures.incrementAndGet()
+                    else {
+                        stats.generated.incrementAndGet()
+                        stats.generateNanos.addAndGet(System.nanoTime() - generatedAt)
+                        memory.put(memoryKey, made)
+                    }
+                    made
                 }
             }
-            if (made == null) {
-                stats.failures.incrementAndGet()
-                return null
-            }
-            stats.generated.incrementAndGet()
-            stats.generateNanos.addAndGet(System.nanoTime() - generatedAt)
-            memory.put(memoryKey, made)
-            return made
         } catch (e: CancellationException) {
             stats.cancels.incrementAndGet()
             throw e
         }
     }
 
+    private val makers = OneAtATime()
+
+    /**
+     * Making a thumbnail decodes a whole photo on a shared worker thread. During a fling that
+     * runs beside the threads that draw the frames, so it runs below them (#2323), but not in
+     * Android's background group, which would make the grey tile wait several times longer.
+     */
+    private inline fun <T> belowFrameThreads(block: () -> T): T {
+        val thread = Process.myTid()
+        val before = Process.getThreadPriority(thread)
+        Process.setThreadPriority(maxOf(before, MAKE_THREAD_PRIORITY))
+        try {
+            return block()
+        } finally {
+            Process.setThreadPriority(before)
+        }
+    }
+
     private fun readCached(store: MicroThumbnailStore, diskKey: String, small: Boolean): Bitmap? {
         val bytes = store.read(diskKey) ?: return null
-        val bitmap = decodeMicro(bytes, if (small) TINY_PIXELS else null)
+        val bitmap = GridFramePath.measure(GridFramePath.DECODE) { decodeMicro(bytes, if (small) TINY_PIXELS else null) }
         if (bitmap == null) store.remove(diskKey) // corrupt: make it again
         return bitmap
     }
+
+    private const val MAKE_THREAD_PRIORITY =
+        Process.THREAD_PRIORITY_DEFAULT + 5 * Process.THREAD_PRIORITY_LESS_FAVORABLE
 
     /** ~1,000 micro thumbnails of ~44 KB (RGB_565): a few screens of a fast fling. */
     private const val MICRO_MEMORY_BYTES = 48 * 1024 * 1024
@@ -218,6 +273,19 @@ internal object MicroThumbnails {
         memoryBytes / 4 * 3 / (shortestSide * (shortestSide * 4 / 3) * 2)
 }
 
+/** Work on the same key takes turns; whoever waited looks for the first one's result before repeating it. */
+internal class OneAtATime {
+    private val busy = ConcurrentHashMap<String, Mutex>()
+    val waitingFor: Int get() = busy.size
+
+    suspend fun <T> run(key: String, work: suspend () -> T): T {
+        val turn = busy.computeIfAbsent(key) { Mutex() }
+        return turn.withLock {
+            try { work() } finally { busy.remove(key, turn) }
+        }
+    }
+}
+
 /** Byte-bounded LRU of decoded micro thumbnails. */
 internal class MicroThumbnailMemory(maxBytes: Int) {
     private val lru = object : android.util.LruCache<String, Bitmap>(maxBytes) {
@@ -231,15 +299,16 @@ internal class MicroThumbnailMemory(maxBytes: Int) {
 }
 
 /**
- * Durable key of one photo revision: the presentation key without the
- * session's catalogue epoch (which changes on every re-read), so a copy
- * survives restarts but not an edit, rotation, resize or provider reset.
+ * Durable key of one photo revision: the presentation key without this
+ * process's grant generation, so a copy survives restarts but not an edit,
+ * rotation, resize or provider reset. The files themselves are deleted when
+ * full access ends ([MicroThumbnails.applyGrant]).
  */
 internal fun microThumbnailDiskKey(media: MediaRecord): String? =
-    media.presentationCacheKeyOrNull(ThumbnailPipeline.MICRO_PIXELS, catalogueEpoch = 0L)
+    media.presentationCacheKeyOrNull(ThumbnailPipeline.MICRO_PIXELS, grantGeneration = 0L)
         ?.let { "atlas-micro-v1|$it" }
 
-/** In-memory key: scoped to the current catalogue publication, like every tile. */
+/** In-memory key: scoped to the current media grant ([DecodedImageFence]), like every tile. */
 internal fun microThumbnailMemoryKey(media: MediaRecord, epoch: Long): String? =
     media.presentationCacheKeyOrNull(ThumbnailPipeline.MICRO_PIXELS, epoch)?.let { "atlas-micro|$it" }
 
@@ -260,26 +329,38 @@ private fun decodeMicro(bytes: ByteArray, shortest: Int?): Bitmap? {
 }
 
 /**
- * Makes one micro thumbnail and stores it while the budget allows. Shared by
+ * Makes one micro thumbnail and stores it while the store takes it. Shared by
  * the tile fetcher and the background warmer. Returns null if the photo
- * cannot be read (revoked, deleted, unsupported).
+ * cannot be read (revoked, deleted, unsupported) or access ended meanwhile.
+ *
+ * [signal] stops it before a photo is decoded, or during a provider call. A photo
+ * that is decoded is kept: rows change from "ahead" to "on screen" while their
+ * thumbnails are made, and dropping them there made every one twice (#2323).
  */
 internal fun makeAndStore(
     resolver: ContentResolver, store: MicroThumbnailStore, data: MicroThumbnailData,
-    signal: CancellationSignal? = null
+    signal: CancellationSignal? = null, allowed: () -> Boolean = { MicroThumbnails.active }
 ): Bitmap? {
     val bitmap = try {
-        makeMicroThumbnail(resolver, data.media, signal)
+        GridFramePath.measure(GridFramePath.DECODE) { makeMicroThumbnail(resolver, data.media, signal) }
     } catch (e: OperationCanceledException) {
         throw CancellationException("micro thumbnail cancelled")
     } catch (e: Exception) {
         null
     } ?: return null
-    if (store.budgetReady && !store.full()) {
+    if (!allowed()) return null
+    if (store.budgetReady && store.keepsBrowsed()) {
         val bytes = ByteArrayOutputStream(4096).use { out ->
             if (bitmap.compress(Bitmap.CompressFormat.JPEG, MICRO_JPEG_QUALITY, out)) out.toByteArray() else null
         }
-        if (bytes != null) store.write(data.diskKey, bytes)
+        if (bytes != null && store.write(data.diskKey, bytes)) {
+            // Access that ends turns [allowed] off first and then empties the folder.
+            if (!allowed()) {
+                store.remove(data.diskKey)
+                return null
+            }
+            ThumbnailPipeline.stats.kept.incrementAndGet()
+        }
     }
     return bitmap
 }
@@ -302,7 +383,6 @@ private fun makeMicroThumbnail(resolver: ContentResolver, media: MediaRecord, si
             }
         }
     }
-    signal?.throwIfCanceled()
     return scaleToMicro(raw, micro)
 }
 

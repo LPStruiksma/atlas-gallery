@@ -7,6 +7,7 @@ import nl.atlas.gallery.featurepeople.cluster.FaceClusterState
 import nl.atlas.gallery.featurepeople.cluster.MixedGroup
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeople.cluster.RejectedPerson
+import java.time.LocalDate
 
 /**
  * D2-5c part 1 (#434): durable identity review, stored by [FaceIndexStore]
@@ -24,7 +25,28 @@ data class StoredPeopleReview(
     val clusters: FaceClusterState,
     val names: Map<PersonKey, String>,
     /** Named people hidden from People (#551); always a subset of [names]. */
-    val hidden: Set<PersonKey> = emptySet()
+    val hidden: Set<PersonKey> = emptySet(),
+    /** YEARS-1 (#586): ignored people. May hold a key whose name a merge took away: its Undo brings both back. */
+    val ignored: Set<PersonKey> = emptySet(),
+    /** YEARS-1 (#586): birth dates the owner typed, with the same freedom as [ignored]. */
+    val birthDates: Map<PersonKey, LocalDate> = emptyMap()
+)
+
+/** YEARS-1 (#586): one edit beside the review facts, with the generation it replaced. */
+data class StoredPersonEdit(val previous: String, val generation: String)
+
+/** YEARS-1 (#586): what [FaceIndexStore.servedPersonYears] reads for "Through the years". */
+data class StoredPersonYears(val born: LocalDate?, val faces: List<StoredYearsFace>)
+
+/** YEARS-1 (#586): one of a person's faces in a photo. */
+data class StoredYearsFace(
+    val media: IndexedMedia,
+    /** Confirmed by the owner, or else added by the grouping above its floor. */
+    val confirmed: Boolean,
+    /** Best-shot quality 0..1, or null when it has not been computed. */
+    val quality: Float?,
+    val belowSizeFloor: Boolean,
+    val box: IndexedFaceBox
 )
 
 /**
@@ -78,6 +100,14 @@ data class StoredPeopleHome(
  */
 object PeopleReviewRecords {
     const val MAX_NAME_LENGTH = 80
+
+    /** YEARS-1 (#586): a birth date as it is stored and backed up, such as 2009-03-14. */
+    fun bornText(date: LocalDate): String {
+        require(validBorn(date)) { "Not a birth date: $date" }
+        return date.toString()
+    }
+
+    fun validBorn(date: LocalDate): Boolean = date.year in 1900..9999
 
     /** Same rule as the review reducer: trimmed, 1..80 chars, no control chars. */
     fun validName(value: String): Boolean {

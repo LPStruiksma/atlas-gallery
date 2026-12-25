@@ -16,6 +16,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -73,15 +74,21 @@ internal suspend fun PicturesShown.anchorOn(uri: String): Pair<Int, String>? = w
  * photos. While newer photos are made ready, the page's selection may already be the newer list's
  * (and the other way round): it goes on here on these. MainActivity brings a changed one over to the
  * newest list, without the photos that are gone, and only that one can be shared, moved or deleted.
+ * Newer photos can be drawn a moment before that: on [samePage] it stays as it is until then.
  */
 internal fun PicturesShown.selectionHere(selection: GalleryBatchSelection?, newest: List<MediaRecord>,
-    newestEpoch: Long, accessOk: Boolean): GalleryBatchSelection? = when {
+    newestEpoch: Long, accessOk: Boolean, samePage: Boolean): GalleryBatchSelection? = when {
     selection == null || !accessOk -> null
     selection.isCurrentFor(items, publicationEpoch, true) -> selection
     (items !== newest || publicationEpoch != newestEpoch) && selection.epoch in publicationEpoch..newestEpoch ->
         selection.movedTo(items, publicationEpoch)
+    samePage && selection.epoch <= publicationEpoch -> selection
     else -> null
 }
+
+/** Where these keep one of the [marks] at its height ([PicturesKeeper.place]); null when none of them is left. */
+internal suspend fun PicturesShown.place(marks: List<PictureMark>): Pair<Int, PictureMark>? =
+    if (keeper != null) keeper.place(marks, items) else findMark(marks, items)
 
 /** What a grid on screen does for [PicturesKeeper]. */
 internal interface PicturesScreen {
@@ -91,8 +98,11 @@ internal interface PicturesScreen {
     /** Where it is: another value after [prepare] means it jumped meanwhile, with no movement to see. */
     val place: Any?
 
-    /** Lays [next] out where this screen is now and gets its photos in memory. */
-    suspend fun prepare(next: PicturesShown)
+    /**
+     * Lays [next] out where this screen is now and gets its photos in memory. What it returns opens them
+     * there: run in the moment they are shown, and never when the page moved or was left meanwhile.
+     */
+    suspend fun prepare(next: PicturesShown): () -> Unit
 }
 
 /**
@@ -113,9 +123,22 @@ internal class PicturesKeeper(private val restMaxMs: Long = REST_MAX_MS) {
     private var keptSince = 0L
     private var letGo by mutableIntStateOf(0)
     private val screens = mutableStateListOf<PicturesScreen>()
+    private var steady: PictureMark? = null
 
     fun enter(screen: PicturesScreen) { screens.add(screen) }
     fun leave(screen: PicturesScreen) { screens.remove(screen) }
+
+    /**
+     * #576: where [items] keep one of the [marks] on screen at its height. The one that kept it the last time goes
+     * first for as long as it stands there: each photo that comes in above moves the others a column on, and with
+     * every time another first photo the page would creep.
+     */
+    suspend fun place(marks: List<PictureMark>, items: List<MediaRecord>): Pair<Int, PictureMark>? {
+        val last = steady?.takeIf { last ->
+            marks.any { it.media.uri == last.media.uri && abs(it.centreY - last.centreY) <= 1f }
+        }
+        return findMark(if (last == null) marks else listOf(last) + marks, items).also { steady = it?.second }
+    }
 
     /**
      * The photos to show now, given the newest ones. [keepFor]: what has to stay
@@ -148,39 +171,41 @@ internal class PicturesKeeper(private val restMaxMs: Long = REST_MAX_MS) {
                 withContext(Dispatchers.Default) { delay(left.coerceAtLeast(0L)) }
                 overdue = true
             }
+            var open: (() -> Unit)? = null
             if (newest.items.isEmpty()) withContext(Dispatchers.Default) { delay(ORDER_MAX_MS) }
             else do {
+                open = null
                 snapshotFlow { overdue || atRest() }.first { it }
                 if (overdue) break
                 // A library that changes again and again (a long sync) is shown unprepared now and then.
-                val undisturbed = SystemClock.uptimeMillis() - keptSince >= KEEP_MAX_MS || prepareUndisturbed(newest)
+                open = if (SystemClock.uptimeMillis() - keptSince >= KEEP_MAX_MS) ({}) else prepareUndisturbed(newest)
                 // A pinch that began meanwhile goes first again; one that came and went left the page elsewhere.
-            } while (!undisturbed || !atRest())
+            } while (open == null || !atRest())
             limit.cancel()
             android.util.Log.i("ATLAS_HOLD", "#1681 kept epoch ${old.publicationEpoch} (${old.items.size}) for " +
                 "$publicationEpoch (${items.size}) during ${SystemClock.uptimeMillis() - keptSince}ms" +
                 if (!overdue) "" else "; never at rest: ${screens.count { it.busy }} of ${screens.size} screens busy, " +
                     "selection ready ${selectionReady()}")
+            open?.invoke()
             shown = newest
             letGo++
         }
         return if (keep) checkNotNull(old) else newest
     }
 
-    /** False when the page moved while it laid [next] out: that is where the page was, not where it is. */
-    private suspend fun prepareUndisturbed(next: PicturesShown): Boolean {
-        val screen = screens.lastOrNull() ?: return true
+    /** Null when the page moved while it laid [next] out: that is where the page was, not where it is. */
+    private suspend fun prepareUndisturbed(next: PicturesShown): (() -> Unit)? {
+        val screen = screens.lastOrNull() ?: return {}
         val place = screen.place
         var touched = false
-        coroutineScope {
+        val open = coroutineScope {
             val watch = launch(start = CoroutineStart.UNDISPATCHED) {
                 snapshotFlow { screens.any { it.busy } }.first { it }
                 touched = true
             }
-            screen.prepare(next)
-            watch.cancel()
+            screen.prepare(next).also { watch.cancel() }
         }
-        return !touched && screen.place == place
+        return open.takeIf { !touched && screen.place == place }
     }
 
     private companion object {
@@ -201,7 +226,7 @@ internal val LocalPicturesKeeper = compositionLocalOf<PicturesKeeper?> { null }
 /** Takes part in [LocalPicturesKeeper] while this screen is composed. */
 @Composable
 internal fun KeepPictures(busy: () -> Boolean, place: () -> Any? = { null },
-    prepare: suspend (PicturesShown) -> Unit) {
+    prepare: suspend (PicturesShown) -> () -> Unit) {
     val keeper = LocalPicturesKeeper.current ?: return
     val leaving by rememberUpdatedState(LocalScreenHeld.current)
     val prepareNow by rememberUpdatedState(prepare)
@@ -211,7 +236,7 @@ internal fun KeepPictures(busy: () -> Boolean, place: () -> Any? = { null },
         val screen = object : PicturesScreen {
             override val busy: Boolean get() = busyNow()
             override val place: Any? get() = placeNow()
-            override suspend fun prepare(next: PicturesShown) { if (!leaving) prepareNow(next) }
+            override suspend fun prepare(next: PicturesShown): () -> Unit = if (leaving) ({}) else prepareNow(next)
         }
         keeper.enter(screen)
         onDispose { keeper.leave(screen) }
@@ -219,32 +244,35 @@ internal fun KeepPictures(busy: () -> Boolean, place: () -> Any? = { null },
 }
 
 /**
- * Opens the screen on [next] in place: the first of [marks] that is still there
+ * Gets the screen ready to open on [next] in place ([PicturesScreen.prepare]): the first of [marks] that is still there
  * keeps its height; when they are all gone, the photos that followed them take
  * their place. Without marks the page is at its very top and stays there. [open]
  * lays [next] out with a photo's point at a screen height; off the main thread where it plans.
  */
-internal suspend fun offerNewer(
-    context: Context, next: PicturesShown, stop: GalleryZoomStop, topPaddingPx: Int, marks: List<PictureMark>,
+internal suspend fun prepareNewer(
+    context: Context, next: PicturesShown, imageScope: Long, stop: GalleryZoomStop, topPaddingPx: Int, marks: List<PictureMark>,
     samePlan: Boolean, open: suspend (mediaIndex: Int, fractionY: Float, y: Float) -> LadderGhost?
-) {
-    val found = findMark(marks, next.items)
+): () -> Unit {
+    val found = next.place(marks)
     val gone = marks.firstOrNull()?.takeIf { found == null }
     val index = found?.first ?: gone?.index?.coerceIn(next.items.indices) ?: 0
     val fraction = if (marks.isEmpty()) 0f else .5f
     // The top of the page also shows the header unfolded and the first day's heading, so no photo
     // marks it: the first one is asked for below every screen, and the scroll stops at 0.
     val y = (found?.second ?: gone)?.centreY ?: BELOW_EVERY_SCREEN
-    val ghost = open(index, fraction, y) ?: return
-    // Photos are kept in memory per publication: read these first, or the page turns grey.
+    val ghost = open(index, fraction, y) ?: return {}
+    // Photos nobody has seen yet are read first, or they come in as grey tiles.
     val targets = LinkedHashMap<Int, Int>().also(ghost::warmTargets)
     // At the top the user waits for the new one; further down nothing should flicker.
     val most = if (marks.isEmpty()) NEWER_PHOTOS_TOP_MS else NEWER_PHOTOS_MAX_MS
-    if (ThumbnailPipeline.enabled) withTimeoutOrNull(most) {
-        warmMediaTiles(context, next.items, next.publicationEpoch, targets, IntArray(0), "#1681 newer")
+    if (ThumbnailPipeline.enabled && imageScope >= 0L) withTimeoutOrNull(most) {
+        warmMediaTiles(context, next.items, imageScope, targets, IntArray(0), "#1681 newer")
     }
-    if (!samePlan) LadderHandoff.offer(StopLanding(next.items, next.publicationEpoch, stop, ghost.plan, topPaddingPx,
-        index, next.items[index].uri, fraction, y, IntArray(0)))
+    if (samePlan) return {}
+    return {
+        LadderHandoff.offer(StopLanding(next.items, next.publicationEpoch, stop, ghost.plan, topPaddingPx,
+            index, next.items[index].uri, fraction, y, IntArray(0)))
+    }
 }
 
 private const val NEWER_PHOTOS_MAX_MS = 600L

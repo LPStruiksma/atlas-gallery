@@ -65,6 +65,9 @@ import nl.atlas.gallery.PersonEntry
 import nl.atlas.gallery.featuredesign.AtlasPageHeadline
 import nl.atlas.gallery.CatalogSourceKey
 
+/** Up to this many suggestion sources are matched while composing; more go to a worker. */
+private const val FEW_SUGGESTION_SOURCES = 40
+
 /**
  * No search engine inside Compose. Lane I drives an off-main-thread,
  * permission-generation-bound searchWithFacets call and uses results to
@@ -99,8 +102,9 @@ fun LocalSearchControls(
         Icon(Icons.Filled.Person, null, Modifier.fillMaxSize().padding(6.dp))
     },
     /**
-     * #644: the current query has results. The All · Photos · Videos filter
-     * shows only then (or while a type is picked, so it can be undone).
+     * #644: a search is on, and the All · Photos · Videos filter shows only then (or while a
+     * type is picked, so it can be undone). #177: also when it finds nothing, or the row above
+     * the results jumps in and out while typing.
      */
     hasResults: Boolean = false,
     /** #644: Search has no title bar, so its one ⋮ also opens Library status. */
@@ -115,6 +119,13 @@ fun LocalSearchControls(
     onRemoveRecent: (SearchHistoryEntry) -> Unit = {},
     /** FIND-3a: a submitted search as words plus picked people, for history. */
     onSubmittedSearch: ((SearchHistoryEntry) -> Unit)? = null,
+    /**
+     * BRAND-L7 (#660): the bottom bar's Details entry asked for the extra
+     * filters. They open as the ⋮ Filters item opens them, then
+     * [onFiltersRequestHandled] lets the caller drop the request.
+     */
+    openFiltersRequested: Boolean = false,
+    onFiltersRequestHandled: () -> Unit = {},
     /** Count of accessible photos in the current named People publication. */
     personPhotoCounts: Map<String, Int> = emptyMap(),
     /** Grant-bound, previously computed quick choices; never scan media in Compose. */
@@ -149,6 +160,12 @@ fun LocalSearchControls(
     }
     val currentRecents = history.forGrant(currentPermissionEpoch)
     var extraFilters by remember { mutableStateOf(false) }
+    LaunchedEffect(openFiltersRequested) {
+        if (openFiltersRequested) {
+            extraFilters = true
+            onFiltersRequestHandled()
+        }
+    }
     var overflowOpen by remember { mutableStateOf(false) }
     Column(
         modifier = modifier.fillMaxWidth().testTag("atlas-local-search"),
@@ -387,7 +404,7 @@ fun LocalSearchControls(
                         AssistChip(onClick = {
                             val next = when (choice) {
                                 SearchStartChoice.VIDEOS -> filters.copy(kind = SearchMediaKind.VIDEOS)
-                                SearchStartChoice.FAVOURITES -> filters.copy(quickFacet = SearchQuickFacet.FAVOURITES)
+                                SearchStartChoice.FAVOURITES -> filters.withFavourites(true)
                                 SearchStartChoice.SCREENSHOTS -> filters.copy(quickFacet = SearchQuickFacet.SCREENSHOTS)
                                 SearchStartChoice.THIS_MONTH_EARLIER_YEARS -> filters.copy(quickFacet = SearchQuickFacet.THIS_MONTH_EARLIER_YEARS)
                                 SearchStartChoice.LARGEST_FILES -> filters.copy(quickFacet = SearchQuickFacet.LARGEST_FILES)
@@ -400,7 +417,7 @@ fun LocalSearchControls(
                 }
             }
         }
-        if (filters.quickFacet != null) {
+        if (filters.quickFacet != null && filters.quickFacet != SearchQuickFacet.FAVOURITES) {
             FilterChip(selected = true,
                 onClick = { onFiltersChange(filters.copy(quickFacet = null)) },
                 label = { Text(filters.quickFacet.name.replace('_', ' ').lowercase()
@@ -465,10 +482,20 @@ fun LocalSearchControls(
         }
         // The completed worker answer is fenced to both the query and the
         // publication/grant identity, including on the first recomposition.
-        val suggestions = if (suggestionState.first == publicationKey &&
-            suggestionState.second == typedSuggestions &&
-            indexedSuggestions != null && !currentPermissionEpoch.isNullOrBlank())
-            suggestionState.third else emptyList()
+        // #2266: a handful is matched at once, and the app never hands over more than ten. A page that comes
+        // back from the folder picker, or that reads a changed library, has its suggestions in the very same
+        // frame; the results under them jumped up and down with every favourite.
+        val few = remember(publicationKey, typedSuggestions) {
+            if (suggestionSources.size > FEW_SUGGESTION_SOURCES) null
+            else IndexedSearchSuggestions(suggestionSources).search(typedSuggestions)
+        }
+        val suggestions = when {
+            currentPermissionEpoch.isNullOrBlank() -> emptyList()
+            few != null -> few
+            suggestionState.first == publicationKey && suggestionState.second == typedSuggestions &&
+                indexedSuggestions != null -> suggestionState.third
+            else -> emptyList()
+        }
         // #644: at rest, Search by face and Find similar are Search suggestions
         // (Samsung's place for them), not a row of extra chrome above results.
         val atRest = filters == LocalSearchFacets() && personMatches.isEmpty()
@@ -542,10 +569,12 @@ fun LocalSearchControls(
                 }
             }
         }
-        if (hasResults || filters.kind != SearchMediaKind.ALL) LazyRow(
+        if (hasResults || filters.kind != SearchMediaKind.ALL || filters.favouritesOn) LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            // FAV-1 (#1189): combines with the type and every other filter.
+            if (filters.offersFavourites(quickMedia)) item { FavouritesFilterChip(filters, onFiltersChange) }
             items(SearchMediaKind.entries) { kind ->
                 FilterChip(
                     selected = filters.kind == kind,

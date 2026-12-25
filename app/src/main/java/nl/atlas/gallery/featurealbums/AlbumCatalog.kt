@@ -316,7 +316,7 @@ private fun albumLocationContext(
         "$parent · ${albumStorageCaption(volumeName)}" else parent
 }
 
-private fun albumStorageCaption(volumeName: String): String = when (volumeName) {
+internal fun albumStorageCaption(volumeName: String): String = when (volumeName) {
     "external_primary" -> "Device storage"
     "external" -> "Shared storage"
     else -> "Storage " + volumeName
@@ -381,3 +381,84 @@ private fun normalizedAlbumKey(s: String): String = buildString {
         }
     }
 }
+
+/**
+ * FAV-1 (#1189): the one Favourites page. It has no volume, folder, own cover or folder actions.
+ * The reserved path and volume hold a NUL, which no MediaStore path can, so this route never
+ * equals a real folder called "Favourites".
+ */
+object FavouritesRoute {
+    const val PATH = "\u0000favourites"
+    const val VOLUME = "\u0000favourites"
+    val album = AlbumRoute(PATH, AlbumMediaFilter.ALL, VOLUME)
+}
+
+/** A flag that the current provider actually supports and reported. */
+fun MediaRecord.isKnownFavourite(): Boolean = favoriteKnown && isFavorite
+
+/** What the Collections row says about the favourites of one publication. */
+class FavouritesProjection(
+    val source: List<MediaRecord>,
+    val accessEpoch: Long,
+    val photoCount: Int,
+    val videoCount: Int,
+    /** The newest favourites, photos and videos together, for the row's strip. */
+    val recentMedia: List<MediaRecord>,
+    val latestAtMillis: Long
+) {
+    val count: Int get() = photoCount + videoCount
+}
+
+/** Never reuse a previous publication's membership, strip or count. */
+fun currentFavouritesProjectionOrNull(
+    snapshot: FavouritesProjection?,
+    source: List<MediaRecord>,
+    accessEpoch: Long
+): FavouritesProjection? = snapshot?.takeIf {
+    it.source === source && it.accessEpoch == accessEpoch
+}
+
+/**
+ * One pass over [source], off the main thread. The caller supplies the publication Pictures shows
+ * (current grant, without hidden items and hidden albums): there is no provider lookup, no private
+ * favourites list and no fallback to a wider inventory.
+ */
+fun buildFavouritesProjection(
+    source: List<MediaRecord>,
+    accessEpoch: Long,
+    checkActive: () -> Unit = {}
+): FavouritesProjection {
+    val row = RowTally()
+    source.forEachIndexed { index, media ->
+        if ((index and 511) == 0) checkActive()
+        if (media.isKnownFavourite()) row.add(media)
+    }
+    checkActive()
+    return FavouritesProjection(source, accessEpoch, row.photoCount, row.videoCount, row.recent.toList(),
+        row.recent.firstOrNull()?.takenAtMillis ?: 0L)
+}
+
+/** The counts and the newest items of one Collections row, filled in one pass over the library. */
+internal class RowTally(
+    private val ahead: (MediaRecord, MediaRecord) -> Boolean = ::newer
+) {
+    val recent = ArrayList<MediaRecord>(FAVOURITES_STRIP + 1)
+    var photoCount = 0
+        private set
+    var videoCount = 0
+        private set
+
+    fun add(media: MediaRecord) {
+        if (media.isVideo) videoCount++ else photoCount++
+        val duplicate = recent.indexOfFirst { it.hasSameUri(media) }
+        if (duplicate >= 0) {
+            if (!ahead(media, recent[duplicate])) return
+            recent.removeAt(duplicate)
+        }
+        val at = recent.indexOfFirst { ahead(media, it) }.let { if (it < 0) recent.size else it }
+        if (at < FAVOURITES_STRIP) recent.add(at, media)
+        if (recent.size > FAVOURITES_STRIP) recent.removeAt(FAVOURITES_STRIP)
+    }
+}
+
+private const val FAVOURITES_STRIP = 4

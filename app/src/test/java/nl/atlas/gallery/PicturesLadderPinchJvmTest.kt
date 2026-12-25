@@ -45,7 +45,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLog
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -76,13 +75,14 @@ class PicturesLadderPinchJvmTest {
         }
     }
 
-    private val pictures = CopyOnWriteArrayList(List(PICTURES) { step ->
-        FakePicture("IMG_1912_${step + 1}.png", "Pictures/ATLAS-Ladder/", 1_790_000_000_000L - step * 7_200_000L,
-            COLORS[step % COLORS.size])
-    })
+    private val pictures = FakeMediaLibrary(List(PICTURES) { step -> picture(step + 1, 1_790_000_000_000L - step * 7_200_000L) })
+    private var added = 0
+
+    private fun picture(number: Int, at: Long) =
+        FakePicture("IMG_1912_$number.png", "Pictures/ATLAS-Ladder/", at, COLORS[(number - 1) % COLORS.size])
 
     @get:Rule val chain: RuleChain =
-        RuleChain.outerRule(FakeMediaLibrary(pictures)).around(session).around(compose)
+        RuleChain.outerRule(pictures).around(session).around(compose)
 
     private val prefs get() = RuntimeEnvironment.getApplication()
         .getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE)
@@ -310,7 +310,7 @@ class PicturesLadderPinchJvmTest {
         val there = tiles(tag).map { id(it.config[SemanticsProperties.TestTag]) }.first { it != gone }
         fingers(at, 700f, down = true)
         for (step in 1..8) { fingers(at, 700f * STOP.pow(-.19f * step / 8)); frames(1) }
-        pictures[gone.toInt() - 1] = pictures[gone.toInt() - 1].copy(deleted = true)
+        pictures.delete(setOf(gone.toLong()))
         refresh()
         waitFor("the scan without the photo") { scanned { it.size == PICTURES - 1 } }
         frames(40)
@@ -390,7 +390,7 @@ class PicturesLadderPinchJvmTest {
     private val library get() = ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
 
     private fun addPhoto() {
-        pictures += FakePicture("IMG_1681_new.png", "Pictures/ATLAS-Ladder/", 1_790_000_100_000L, COLORS[0])
+        pictures.add(picture(PICTURES + ++added, 1_790_000_100_000L))
         refresh()
     }
 
@@ -430,7 +430,7 @@ class PicturesLadderPinchJvmTest {
      * there one more photo moves the others a column along; their row stays at its height.
      */
     private fun place(tile: Rect, tag: String): Any =
-        if (tag == SQUARES && pictures.size > PICTURES) tile.top to tile.bottom else tile
+        if (tag == SQUARES && added > 0) tile.top to tile.bottom else tile
 
     /** The next screen's first frame already shows the photo where it stays. */
     private fun landed(photo: String, stop: String, tag: String): Rect {

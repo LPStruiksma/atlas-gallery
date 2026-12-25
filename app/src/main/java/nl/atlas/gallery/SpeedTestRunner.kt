@@ -434,8 +434,14 @@ internal class SpeedTestRunner(
         },
         SpeedTestReport.HeapPart("People cache", null,
             "not measured: People reads its catalogue from its database and keeps no byte count"),
-        SpeedTestReport.HeapPart("visual store", null,
-            "not measured: vectors stream from disk in pages and are not kept between queries")
+        // #2322 slice 2: the resident copy is file-mapped, so its pages are not Java heap.
+        nl.atlas.gallery.featurevisual.store.VisualCodeSnapshots.stats.let { visual ->
+            SpeedTestReport.HeapPart("visual store", null,
+                "not on the Java heap: resident copy of ${visual.rows} rows mapped from a file " +
+                    "(${visual.mappedBytes} bytes, built ${visual.builds}x, last build ${visual.lastBuildMs ?: "none"} ms, " +
+                    "${visual.lastChangedKeys} changed keys read again" +
+                    (visual.lastFailure?.let { ", last failure: $it" } ?: "") + ")")
+        }
     )
 
     private inline fun part(label: String, how: String, bytes: () -> Long?): SpeedTestReport.HeapPart = try {

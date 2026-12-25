@@ -5,8 +5,15 @@ import nl.atlas.gallery.featuredesign.LocalAtlasResultClearance
 import nl.atlas.gallery.featuredesign.aboveResultCards
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import android.content.Context
+import android.content.res.Configuration
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
+import nl.atlas.gallery.featuremedia.ThumbnailPipeline
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.Dispatchers
 import androidx.compose.animation.core.animate
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -60,6 +67,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -159,12 +167,14 @@ fun AtlasFeatureGrid(
     emptyDetail: String? = null,
     /** Live batch selection (null outside selection mode), as on the timeline grid. */
     selectedMediaUris: Set<String>? = null,
-    /** Long-press (and drag) selection; null turns selection off (Search, People). */
+    /** Long-press (and drag) selection; null turns selection off. */
     onSelectionChange: ((Set<String>) -> Unit)? = null,
     /** A tap while selecting toggles the tile instead of opening it. */
     onMediaToggle: ((MediaRecord) -> Unit)? = null,
     /** VIEW-R2 (#2241): as on the timeline; the grid opens on the photos that were on screen. */
-    keepPlaceFor: Any? = null
+    keepPlaceFor: Any? = null,
+    /** #1187: what of this grid is out of sight on a page that lets it slide under its bar or its end. */
+    cover: GridCover? = null
 ) {
     val context = LocalContext.current
     val prefs = remember(context) {
@@ -189,8 +199,15 @@ fun AtlasFeatureGrid(
     // distinguishes equal-looking catalogs published under different grants.
     val sourceEpoch = GridCatalogIdentity(items, catalogueEpoch)
     // The logical density survives rotation; only the measured physical grid changes.
-    fun columnsFor(level: GridDensity, widthPx: Int, heightPx: Int): Int = landscapeGridColumns(
-        widthPx.coerceAtLeast(1), heightPx.coerceAtLeast(1), level.columns, gapPx)
+    // #2266: it is the window that is wide, never the box a tall header leaves: under the Search tab's
+    // fields and cards the photos got five or even 35 columns, and jumped whenever one came or left.
+    val wideWindow = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    // #177: a landscape tile takes its size from the height. What a page's controls leave over is
+    // sometimes one row high; the photos in it stay photos then, and never shrink to dots.
+    val leastHeightPx = with(LocalDensity.current) { 240.dp.roundToPx() }
+    fun columnsFor(level: GridDensity, widthPx: Int, heightPx: Int): Int =
+        if (!wideWindow) level.columns else landscapeGridColumns(
+            widthPx.coerceAtLeast(1), heightPx.coerceAtLeast(leastHeightPx), level.columns, gapPx)
 
     var pendingAnchor by remember { mutableStateOf<GridAnchorCommit?>(null) }
     val currentOpen by rememberUpdatedState(onOpen)
@@ -219,6 +236,8 @@ fun AtlasFeatureGrid(
     // VIEW-R2 (#2241): the grid leaves the screen while a photo is open (and on a
     // republish, which mounts it anew); keep the photos, not an item number.
     val leftPlace = remember { arrayOfNulls<GridPlace>(1) }
+    // Newer photos that take over, and where the ones on screen stand among them; null when none is left.
+    val arriving = remember { arrayOfNulls<Pair<List<MediaRecord>, TimelineScrollTarget?>>(1) }
     val densityCurrent by rememberUpdatedState(density)
     val keepPlaceCurrent by rememberUpdatedState(keepPlaceFor)
     val itemsCurrent by rememberUpdatedState(items)
@@ -329,6 +348,14 @@ fun AtlasFeatureGrid(
 
     val pinch = rememberGalleryPinchLadder()
     val dragSelect = rememberDragSelectHold(items, enabled = onSelectionChange != null)
+    // As in the other two layouts: files are not read in the background while the photos scroll.
+    LaunchedEffect(state) {
+        try {
+            snapshotFlow { state.isScrollInProgress }.collect { ThumbnailPipeline.gridScrolling = it }
+        } finally {
+            ThumbnailPipeline.gridScrolling = false
+        }
+    }
     Column(modifier) {
         if (showViewAs) GridViewAsControl(density, onChoose = ::chooseAtCentre)
         if (items.isEmpty()) {
@@ -360,10 +387,31 @@ fun AtlasFeatureGrid(
                     .cellSidePx(columnsFor(GridDensity.entries[level.coerceIn(0, PLAIN_CROSS_MAX_LEVEL)], viewportWidthPx, heightPx))
                 return gridPreviewRequestPixels(side, side)
             }
-            fun levelGeometry(level: Int) = UniformGridLevel(items.size,
+            fun levelGeometry(level: Int, count: Int = items.size) = UniformGridLevel(count,
                 composeGridColumnSlots(contentWidthPx, tileGapPx,
                     columnsFor(GridDensity.entries[level.coerceIn(0, PLAIN_CROSS_MAX_LEVEL)], viewportWidthPx, heightPx)),
                 tileGapPx, startPadPx, heightPx, bottomPadPx + resultRoom.heightPxNow())
+            // #576: as in the other two layouts, newer photos (#1681) wait for the fingers and leave these at their height.
+            KeepPictures(busy = {
+                cross != null || commitScroll != null || pendingAnchor != null || state.isScrollInProgress || dragSelect.touched
+            }, place = {
+                Triple(density, state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset)
+            }) { next ->
+                val info = state.layoutInfo
+                val marks = if (!state.scrolledFromTop() || info.totalItemsCount != items.size) emptyList()
+                    else info.visibleItemsInfo.map { PictureMark(items[it.index], it.index, it.offset.y + it.size.height / 2f) }
+                val target = next.place(marks)?.let { (index, mark) ->
+                    levelGeometry(density.ordinal, next.items.size).target(index, .5f, mark.centreY)
+                }
+                return@KeepPictures { arriving[0] = next.items to target }
+            }
+            arriving[0]?.takeIf { it.first === items }?.let { (_, target) ->
+                SideEffect {
+                    arriving[0] = null
+                    if (target != null) state.requestScrollToItem(target.firstSlotIndex, target.firstSlotScrollOffsetPx)
+                    else if (!state.scrolledFromTop()) state.requestScrollToItem(0)
+                }
+            }
             // VIEW-R2: before the grid's first measure, so no frame shows other photos.
             if (leftPlace[0] != null) SideEffect {
                 val place = leftPlace[0]
@@ -598,7 +646,8 @@ fun AtlasFeatureGrid(
                     val range = dragHolder[0]
                     if (range != null) selectionChangeCurrent?.invoke(range.extendTo(mediaIndex))
                 },
-                onEnd = { dragHolder[0] = null }
+                onEnd = { dragHolder[0] = null },
+                cover = cover
             ))
             key(sourceEpoch, density, actualColumns, viewKey) {
             LazyVerticalGrid(
@@ -690,8 +739,7 @@ fun AtlasFeatureGrid(
                     // while the user is changing density.
                     MediaPreview(media, Modifier.fillMaxSize(), ContentScale.Crop, previewPixels,
                         gridTile = true, mediaUri = mediaUri)
-                    if (media.isVideo) Text("▶", Modifier.align(Alignment.BottomEnd)
-                        .padding(6.dp), style = MaterialTheme.typography.titleMedium)
+                    if (media.isVideo) VideoTileMark(Modifier.align(Alignment.BottomEnd))
                     val animated by androidx.compose.runtime.produceState(false, mediaUri) {
                         value = isAnimatedMedia(context, media)
                     }

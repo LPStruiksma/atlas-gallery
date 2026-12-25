@@ -2,12 +2,6 @@ package nl.atlas.gallery.featureorganization
 
 import nl.atlas.gallery.MediaRecord
 
-/** Android's share sheet and binder transactions stay bounded; larger shares are refused. */
-const val MAX_BATCH_SHARE_ITEMS = 500
-
-/** Matches the fail-closed MediaStore preflight bound used before every Trash request. */
-const val MAX_BATCH_TRASH_ITEMS = 200
-
 /**
  * Host-owned multi-selection, bound to ONE immutable gallery list reference and
  * ONE permission publication epoch. It lives only in memory (never saved state,
@@ -79,6 +73,15 @@ class GalleryBatchSelection private constructor(
             if (media.uri in uris) kept.add(media.uri)
         }
         return GalleryBatchSelection(current, currentEpoch, kept)
+    }
+
+    /**
+     * #1196: what stays selected when a batch ends, only ever a subset of this
+     * selection. Worker side: one pass over [remaining]. Null when nothing is left.
+     */
+    fun narrowedTo(remaining: Collection<String>): GalleryBatchSelection? {
+        val kept = remaining.filterTo(HashSet(remaining.size * 2)) { it in uris }
+        return if (kept.isEmpty()) null else GalleryBatchSelection(source, epoch, kept)
     }
 
     /** The same choice on another list of the same page; nothing is checked, so [rebasedOnto] has to follow. */

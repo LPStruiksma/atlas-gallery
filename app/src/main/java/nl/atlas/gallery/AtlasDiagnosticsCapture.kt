@@ -99,10 +99,11 @@ internal suspend fun captureAtlasDiagnostics(
     )
     val exits = if (Build.VERSION.SDK_INT >= 30) {
         runCatching {
-            activity?.getHistoricalProcessExitReasons(context.packageName, 0, 5)
-                ?.map {
-                    AtlasProcessExitDiagnostic(it.reason, it.pss, it.rss)
-                } ?: emptyList()
+            // 0: every exit Android still keeps, so an app update cannot push out an ANR (#2324).
+            activity?.getHistoricalProcessExitReasons(context.packageName, 0, 0)
+                ?.map(::processExitDiagnostic) ?: emptyList()
+        }.onFailure {
+            android.util.Log.w("ATLAS_PERF", "event=process_exits_unreadable", it)
         }.getOrDefault(emptyList())
     } else emptyList()
     val peopleDiagnostics = if (current && faceGrantEpoch != null) {
@@ -159,6 +160,9 @@ internal suspend fun captureAtlasDiagnostics(
         visualSkipped = visual?.skipped,
         visualModelPresent = modelPresent,
         visualModelVerified = modelVerified,
+        visualThroughput = if (current && (visual?.enabled ?: faceHost.isVisualOptedIn())) {
+            faceHost.visualThroughput.snapshot()
+        } else emptyList(),
         batteryPercent = percent,
         charging = charging,
         thermalStatus = if (Build.VERSION.SDK_INT >= 29) power?.currentThermalStatus else null,
@@ -184,11 +188,35 @@ internal suspend fun captureAtlasDiagnostics(
             peopleFaces = null, peopleClusters = null, peopleDirty = null,
             peoplePending = null, peopleOptIn = null, lastPublicationMs = null,
             publicationDurationMs = null, visualOptIn = null,
-            visualDone = null, visualTotal = null, visualSkipped = null
+            visualDone = null, visualTotal = null, visualSkipped = null,
+            visualThroughput = emptyList()
         ))
     } else formatAtlasDiagnostics(snapshot)
     // USAGE-2 (#2160): whether the daily upload works, with the whole record when it does not.
     report + nl.atlas.gallery.usageupload.UsageUploadStore.get(context).diagnostics()
+}
+
+/** One exit; for an ANR with Android's thread dump, or the reason why there is none. */
+@androidx.annotation.RequiresApi(30)
+internal fun processExitDiagnostic(info: android.app.ApplicationExitInfo): AtlasProcessExitDiagnostic {
+    val anr = info.reason == ANR_EXIT
+    val trace = if (!anr) null else runCatching {
+        info.traceInputStream?.use { it.readBytes().toString(Charsets.UTF_8) }
+    }
+    return AtlasProcessExitDiagnostic(info.reason, info.pss, info.rss, info.timestamp,
+        info.processStateSummary?.toString(Charsets.UTF_8), info.importance,
+        info.description.takeIf { anr }, trace?.getOrNull(),
+        trace?.exceptionOrNull()?.let { "not readable: ${withoutPrivateText(it.toString())}" }
+            ?: "Android kept no dump for this exit")
+}
+
+/** Leaves the running version with Android, which returns it with this process's exit (#2324). */
+internal fun noteVersionForProcessExit(context: Context) {
+    if (Build.VERSION.SDK_INT < 30) return
+    runCatching {
+        val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: return
+        context.getSystemService(ActivityManager::class.java).setProcessStateSummary(version.toByteArray())
+    }.onFailure { android.util.Log.w("ATLAS_PERF", "event=process_version_not_noted", it) }
 }
 
 internal fun peopleWorkDiagnostic(context: Context): AtlasWorkDiagnostic? =

@@ -1,0 +1,8 @@
+# SELECT-2 (#1187) selection on the results of a whole-library search (SearchSelectionJourneyTest, Dark, Font200).
+select-1187-journey-one-light
+select-1187-journey-three-light
+select-1187-journey-all-light
+select-1187-journey-one-dark
+select-1187-journey-all-dark
+select-1187-journey-one-font200
+select-1187-journey-all-font200

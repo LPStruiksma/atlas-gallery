@@ -2,9 +2,11 @@ package nl.atlas.gallery.featuresearch.scene
 
 import android.app.Application
 import android.graphics.BitmapFactory
+import android.os.Looper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -14,9 +16,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -26,6 +31,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -48,6 +54,7 @@ import java.util.Locale
 import java.util.Random
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.sqrt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,11 +70,13 @@ import nl.atlas.gallery.MediaSort
 import nl.atlas.gallery.MediaSortKey
 import nl.atlas.gallery.NativePersonAlbumRequest
 import nl.atlas.gallery.NativePersonAlbumRoute
+import nl.atlas.gallery.PageScenes
 import nl.atlas.gallery.PeopleDiscoveryHost
 import nl.atlas.gallery.PeopleOptIn
 import nl.atlas.gallery.PeopleOptInMemory
 import nl.atlas.gallery.PeoplePowerState
 import nl.atlas.gallery.PeopleScanScheduling
+import nl.atlas.gallery.PersonEntry
 import nl.atlas.gallery.PersonPageHostedSelection
 import nl.atlas.gallery.PublishedFaceScope
 import nl.atlas.gallery.PublishedVisualScope
@@ -88,7 +97,11 @@ import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepeopleui.PersonPageTarget
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
+import nl.atlas.gallery.featuresearch.AtlasBottomSearchPanel
+import nl.atlas.gallery.featuresearch.AtlasBottomSearchState
+import nl.atlas.gallery.featuresearch.LocalAtlasBottomSearch
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
+import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featurevisual.nls.OfflineSceneTextEncoder
 import nl.atlas.gallery.featurevisual.nls.SceneTextEncoder
 import nl.atlas.gallery.featurevisual.nls.feedback.SceneFeedbackLedger
@@ -101,6 +114,7 @@ import nl.atlas.gallery.featurevisual.store.VisualMedia
 import nl.atlas.gallery.featurevisual.store.VisualVectorCursor
 import nl.atlas.gallery.personSceneMatches
 import nl.atlas.gallery.personSortPrefPrefix
+import nl.atlas.gallery.rememberPageScenes
 import nl.atlas.gallery.writeMediaSort
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -189,6 +203,31 @@ class PersonSceneSearchJvmTest {
         host.submit("beach at sunset", LocalSearchFacets(text = "beach at sunset"), person, emptyList(),
             "1", emptyMap(), Locale.ENGLISH)
         withTimeout(30_000) { session.state.first { it is SceneSearchState.Results } } as SceneSearchState.Results
+    }
+
+    /** #2303: the photos stay on screen meanwhile, so days and another order line would only blink above them. */
+    @Test fun theOrderOfAPageStandsWhileItsScenesArePutAmongChangedPhotos() {
+        val session = SceneSearchSession(Port(listOf(1L, 2L).map { row(key(it), axis(0)) }, { true }, encode = { axis(0) }))
+        val host = SceneSearchHost(CoroutineScope(SupervisorJob() + Dispatchers.Default), session,
+            tokenizer(), SceneFeedbackLedger(Memory()))
+        val search = ScopedSearchState("beach at sunset").apply { submit() }
+        val byDate = MediaSort(MediaSortKey.DATE_CREATED, SortDirection.DESCENDING)
+        var photos by mutableStateOf(listOf(photo(1), photo(2)))
+        var page: PageScenes? = null
+        /** In every composition: whether the scenes are awaited, what the page is sorted by, whose order line it has. */
+        val seen = mutableListOf<List<Any?>>()
+        compose.setContent {
+            val words = remember(photos) { ArrayList<MediaRecord>() }
+            page = rememberPageScenes(search, photos, words, emptyList(), "1", emptyMap(), { host })
+                ?.also { seen += listOf(it.awaited, it.sortOf(byDate), it.order != null) }
+        }
+        waitFor("the scenes") { page?.items?.size == 2 }
+        seen.clear()
+        compose.runOnIdle { photos = listOf(photo(1), photo(2), photo(3)) }
+        compose.waitForIdle()
+        waitFor("the scenes among the changed photos") { seen.isNotEmpty() && page?.items?.size == 2 }
+        assertEquals("best first, on its own order line, all the time",
+            setOf(listOf(true, null, true), listOf(false, null, true)), seen.toSet())
     }
 
     @Test fun resultsAreTheLibraryRankingRestrictedToThePerson() {
@@ -325,11 +364,35 @@ class PersonSceneSearchJvmTest {
     private var dark by mutableStateOf(false)
     private var fontScale by mutableStateOf(1f)
     private var grant by mutableStateOf("1")
+    /** Another page is on top: this one is not composed, as under the viewer and during a rotation. */
+    private var covered by mutableStateOf(false)
     @Volatile private var languageFile = true
     @Volatile private var failure: Throwable? = null
     @Volatile private var hold: CountDownLatch? = null
     /** The exact list the page shows, as the app's shared selection and viewer get it. */
     @Volatile private var shown: List<MediaRecord>? = null
+    /** Every list the page showed, the ids in order. */
+    private val lists = java.util.Collections.synchronizedList(ArrayList<List<Long>>())
+    private lateinit var grid: LazyGridState
+    /** A photo covers the page, or the phone turns: the page is gone, what the app keeps of it is not. */
+    private var away by mutableStateOf(false)
+
+    /** What the page is given as the whole library; People follows it with its next start. */
+    private var inLibrary by mutableStateOf(library)
+    /** Holds the search for words from its next start on, as over a very large library. */
+    @Volatile private var wordsHeld: CountDownLatch? = null
+    private val wordsRead = AtomicInteger()
+    /** Nobody was imported. The search for words reads this list first, off the main thread. */
+    private val imported = object : AbstractList<PersonEntry>() {
+        override val size: Int get() {
+            if (Looper.myLooper() != Looper.getMainLooper()) {
+                wordsRead.incrementAndGet()
+                wordsHeld?.let { check(it.await(30, TimeUnit.SECONDS)) { "the held words were never released" } }
+            }
+            return 0
+        }
+        override fun get(index: Int): PersonEntry = throw IndexOutOfBoundsException("$index of none")
+    }
 
     private val port by lazy {
         // As the app's port: no scope while People has not followed the shown library yet.
@@ -342,7 +405,8 @@ class PersonSceneSearchJvmTest {
 
     /** [production]: the page's own scene host instead of the synthetic port. */
     private fun openAda(with: Set<Long> = (1L..6L).toSet(), sort: MediaSort? = null, production: Boolean = false,
-                        keep: Boolean = false) {
+                        keep: Boolean = false, bar: AtlasBottomSearchState? = null,
+                        search: ScopedSearchState = ScopedSearchState()) {
         val person = seedAda(with)
         val target = PersonPageTarget.Named(person)
         if (sort != null) app.getSharedPreferences(MEDIA_SORT_PREFS, 0)
@@ -350,23 +414,26 @@ class PersonSceneSearchJvmTest {
         val review = requireNotNull(people.reviewState(requireNotNull(store.activeEpoch())))
         val summary = PeopleHomeSummary(review.permissionEpoch, review.sourceGeneration, emptyMap())
         val request = NativePersonAlbumRequest(target, "Ada")
-        val hosted = PersonPageHostedSelection(null, {}, { shown = it }, {})
+        val hosted = PersonPageHostedSelection(null, {}, { shown = it; if (it != null) lists += it.map { photo -> photo.id } }, {})
         compose.setContent {
             val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale),
+                LocalAtlasBottomSearch provides bar) {
                 AtlasGalleryTheme(dark = dark) {
                     Scaffold(containerColor = MaterialTheme.colorScheme.background, bottomBar = {
                         AtlasGalleryNavigation(AtlasDestination.ALBUMS, onSelect = {})
                     }) { insets ->
                         // The app ends this page above the slab.
                         Box(Modifier.fillMaxSize().padding(bottom = insets.calculateBottomPadding())) {
-                            if (production) NativePersonAlbumRoute(people, "1", request, summary, library,
+                            if (away) Unit
+                            else if (production) NativePersonAlbumRoute(people, "1", request, summary, library,
                                 rememberLazyGridState(), 1L, onBack = {}, onOpen = { _, _ -> },
                                 onSearchWholeLibrary = {}, hostedSelection = hosted)
-                            else NativePersonAlbumRoute(people, grant, request, summary, library,
-                                rememberLazyGridState(), grant.toLong(), onBack = {}, onOpen = { _, _ -> },
+                            else if (!covered) NativePersonAlbumRoute(people, grant, request, summary, inLibrary,
+                                rememberLazyGridState().also { grid = it }, grant.toLong(), onBack = {}, onOpen = { _, _ -> },
+                                facetPeople = imported,
                                 onSearchWholeLibrary = {}, hostedSelection = hosted,
-                                keepWhileRefreshing = keep, gridEpoch = 1L,
+                                keepWhileRefreshing = keep, gridEpoch = 1L, search = search,
                                 sceneSearch = {
                                     val scope = rememberCoroutineScope()
                                     remember {
@@ -374,6 +441,9 @@ class PersonSceneSearchJvmTest {
                                             SceneFeedbackLedger(Memory()))
                                     }
                                 })
+                            if (bar != null) Box(Modifier.align(Alignment.BottomCenter)) {
+                                AtlasBottomSearchPanel(bar)
+                            }
                         }
                     }
                 }
@@ -431,6 +501,46 @@ class PersonSceneSearchJvmTest {
         waitFor("no scene line") { !exists(hasTestTag("atlas-scene-results-line")) }
     }
 
+    /** #181: a search by face or with a picture opens over the page; Back must bring back what it searched in. */
+    @Test fun aPageThatKeptItsWordsBringsTheirScenesBackToo() {
+        openAda(search = ScopedSearchState())
+        search("beach")
+        shows(2, 5, 3, 4, 6, 1)
+        fun awayAndBack() {
+            away = true
+            waitFor("another page") { !exists(hasTestTag("atlas-person-page")) }
+            shown = null
+            away = false
+            shows("atlas-person-page")
+        }
+        awayAndBack()
+        shows("atlas-scene-results-line")
+        shows(2, 5, 3, 4, 6, 1)
+
+        compose.onNodeWithTag("atlas-search-clear").performClick()
+        shows(1, 2, 3, 4, 5, 6)
+        compose.onNodeWithTag("atlas-scoped-search-field").performTextInput("beach")
+        shows(2, 5)
+        awayAndBack()
+        shows(2, 5)
+        assertTrue("typed words were never a scene search", !exists(hasTestTag("atlas-scene-results-line")))
+    }
+
+    /** #660: the bar above the slab is the same search, so its Search key looks for scenes too. */
+    @Test fun theBarAboveTheSlabSearchesScenesToo() {
+        val bar = AtlasBottomSearchState()
+        openAda(bar = bar)
+        compose.runOnIdle { assertTrue(bar.requestOpen()) }
+        shows("atlas-bottom-search")
+        compose.onNodeWithTag("atlas-scoped-search-field").performTextInput("child on the beach")
+        // No photo has these words: the bar says so until the Search key.
+        shows("atlas-bottom-search-no-results")
+        compose.onNodeWithTag("atlas-scoped-search-field").performImeAction()
+        shows("atlas-scene-results-line")
+        shows(3, 2, 4, 6, 1, 5)
+        waitFor("no line that nothing matches") { !exists(hasTestTag("atlas-bottom-search-no-results")) }
+    }
+
     @Test fun aChosenSortKeepsItsPlaceBeforeDuringAndAfterTheSearch() {
         openAda(sort = MediaSort(MediaSortKey.DATE_CREATED, SortDirection.ASCENDING))
         shows(6, 5, 4, 3, 2, 1)
@@ -444,6 +554,104 @@ class PersonSceneSearchJvmTest {
         compose.onNodeWithTag("atlas-scoped-search-field").performTextInput("kind op het strand")
         compose.onNodeWithTag("atlas-scoped-search-field").performImeAction()
         shows(3, 2, 4, 6, 1, 5)
+    }
+
+    private fun line(text: String) =
+        compose.onNodeWithTag("atlas-photos-sort").assertContentDescriptionEquals("Sort: $text")
+    private fun pick(key: String) {
+        compose.onNodeWithTag("atlas-photos-sort").performClick()
+        compose.onNodeWithTag("atlas-media-sort-$key").performClick()
+    }
+
+    /** #177: scenes stand best first, so the line may not go on naming the page's own order. */
+    @Test fun theOrderLineSaysTheOrderInForceAndSortsScenesToo() {
+        openAda(sort = MediaSort(MediaSortKey.DATE_CREATED, SortDirection.ASCENDING))
+        line("Date taken, oldest first")
+        search("beach")
+        shows(5, 2, 3, 4, 6, 1)
+        line("Relevance")
+        compose.onNodeWithText("6 scene matches, best first").assertExists()
+        pick("size")
+        shows(6, 5, 4, 3, 2, 1)
+        line("Size, largest first")
+        compose.onNodeWithText("6 scene matches").assertExists()
+        pick("relevance")
+        shows(5, 2, 3, 4, 6, 1)
+        compose.onNodeWithText("6 scene matches, best first").assertExists()
+        pick("size")
+        shows(6, 5, 4, 3, 2, 1)
+        // Other words are another search, and the page itself never changed its order.
+        search("kind op het strand")
+        shows(3, 2, 4, 6, 1, 5)
+        line("Relevance")
+        compose.onNodeWithTag("atlas-search-clear").performClick()
+        shows(6, 5, 4, 3, 2, 1)
+        line("Date taken, oldest first")
+    }
+
+    /** #177: as in Pictures, only another order goes to the top. A low window, so that six photos scroll. */
+    @Config(qualifiers = "w412dp-h420dp-xxhdpi")
+    @Test fun anotherOrderOfTheScenesStartsAtItsTop() {
+        openAda()
+        search("beach")
+        shows(2, 5, 3, 4, 6, 1)
+        fun place() = grid.firstVisibleItemIndex to grid.firstVisibleItemScrollOffset
+        fun choose(key: String) {
+            for (tag in listOf("atlas-photos-sort", "atlas-media-sort-$key"))
+                compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
+        }
+        fun down(): Pair<Int, Int> {
+            compose.runOnIdle { grid.requestScrollToItem(5) }
+            compose.waitForIdle()
+            return place().also { assertTrue("scrolled: $it", it != 0 to 0) }
+        }
+        val before = down()
+        choose("relevance")
+        compose.waitForIdle()
+        assertEquals("the order it has is no other order", before, place())
+        choose("size")
+        shows(6, 5, 4, 3, 2, 1)
+        assertEquals(0 to 0, place())
+        down()
+        choose("random")
+        waitFor("another order") { shown != null && shown?.map { it.id } != listOf(6L, 5L, 4L, 3L, 2L, 1L) }
+        assertEquals(0 to 0, place())
+    }
+
+    /** #177: the page keeps its words over Back and a rotation, so also what the Search key found for them. */
+    @Test fun aPageThatComesBackAsksForItsScenesAgainInTheSameOrder() {
+        openAda(search = ScopedSearchState())
+        search("beach")
+        shows(2, 5, 3, 4, 6, 1)
+        pick("size")
+        shows(6, 5, 4, 3, 2, 1)
+        fun leaveAndReturn() {
+            compose.runOnIdle { away = true }
+            waitFor("no page") { shown == null }
+            lists.clear()
+            compose.runOnIdle { away = false }
+            // The write reaches the page only when the main looper runs, which waiting on [shown] alone does not do.
+            compose.waitForIdle()
+        }
+        leaveAndReturn()
+        shows(6, 5, 4, 3, 2, 1)
+        line("Size, largest first")
+        assertEquals("a shorter list first would lose the place", listOf(listOf(6L, 5L, 4L, 3L, 2L, 1L)), lists.distinct())
+
+        // Words that were only typed come back as words.
+        compose.onNodeWithTag("atlas-search-clear").performClick()
+        compose.onNodeWithTag("atlas-scoped-search-field").performTextInput("beach 5")
+        shows(5)
+        leaveAndReturn()
+        shows(5)
+        assertTrue(!exists(hasTestTag("atlas-scene-results-line")))
+
+        // Close ends the search: the same words again are a new one, on Relevance.
+        compose.onNodeWithTag("atlas-search-close").performClick()
+        shows(1, 2, 3, 4, 5, 6)
+        search("beach")
+        shows(2, 5, 3, 4, 6, 1)
+        line("Relevance")
     }
 
     /** Past twelve words the word search gives up at once, with the same empty list as before. */
@@ -465,6 +673,90 @@ class PersonSceneSearchJvmTest {
         people.start("2", library.map(::faceMedia))
         shows("atlas-scene-results-line")
         shows(2, 5, 3, 4, 6, 1)
+    }
+
+    private fun onPage() = library.map { it.id }.filter { exists(hasTestTag("atlas-timeline-media-$it")) }
+
+    /** #2266: looking through a changed library takes a while; the page may not be empty that long. */
+    @Test fun theSamePhotosStayWhileAChangedLibraryIsLookedThrough() {
+        openAda(sort = MediaSort(MediaSortKey.DATE_CREATED, SortDirection.ASCENDING), keep = true)
+        fun change(epoch: String, left: List<MediaRecord>, before: List<Long>, order: String) {
+            assertEquals(before, onPage())
+            val held = CountDownLatch(1)
+            wordsRead.set(0)
+            wordsHeld = held
+            try {
+                compose.runOnIdle { grant = epoch; inLibrary = left }
+                people.start(epoch, left.map(::faceMedia))
+                waitFor("another look at the photos") { wordsRead.get() > 0 && shown == null }
+                repeat(5) {
+                    compose.mainClock.advanceTimeByFrame()
+                    compose.waitForIdle()
+                    assertEquals("until the answer is there", before, onPage())
+                    line(order)
+                }
+            } finally {
+                wordsHeld = null
+                held.countDown()
+            }
+        }
+        compose.onNodeWithTag("atlas-search-expand").performClick()
+        shows("atlas-search-bar")
+        compose.onNodeWithTag("atlas-scoped-search-field").performTextInput("IMG")
+        shows(6, 4, 3, 1)
+        val without3 = library.filter { it.id != 3L }
+        change("2", without3, listOf(1, 3, 4, 6), "Date taken, oldest first")
+        shows(6, 4, 1)
+        assertEquals(listOf(1L, 4L, 6L), onPage())
+
+        search("beach")
+        shows(5, 2, 4, 6, 1)
+        change("3", without3.filter { it.id != 6L }, listOf(1, 2, 4, 5, 6), "Relevance")
+        shows(5, 2, 4, 1)
+        assertEquals(listOf(1L, 2L, 4L, 5L), onPage())
+    }
+
+    /** #2266: People reads a changed library a while after the page has it, and then has nothing new to show. */
+    @Test fun peopleCatchingUpDoesNotSearchTheSamePhotosAgain() {
+        openAda(keep = true)
+        compose.onNodeWithTag("atlas-search-expand").performClick()
+        shows("atlas-search-bar")
+        compose.onNodeWithTag("atlas-scoped-search-field").performTextInput("IMG")
+        shows(1, 3, 4, 6)
+        val left = library.filter { it.id != 3L }
+        compose.runOnIdle { grant = "2"; inLibrary = left }
+        shows(1, 4, 6)
+        val photos = shown
+        val reads = wordsRead.get()
+        people.start("2", left.map(::faceMedia))
+        waitFor("People follows") { people.publishedAvatarEpoch("2") != null }
+        repeat(30) { compose.mainClock.advanceTimeByFrame(); compose.waitForIdle(); Thread.sleep(10) }
+        assertSame("the very same list", photos, shown)
+        assertEquals("no second search", reads, wordsRead.get())
+    }
+
+    /** #2266: the app keeps the words; the scenes of their last Search key come back with them. */
+    @Test fun aPageThatComesBackLooksForItsScenesAgain() {
+        openAda()
+        search("beach")
+        shows(2, 5, 3, 4, 6, 1)
+        fun coverAndReturn() {
+            compose.runOnIdle { covered = true }
+            waitFor("the page is gone") { !exists(hasTestTag("atlas-person-name")) }
+            compose.runOnIdle { shown = null; covered = false }
+            // Waiting for [shown] alone never lets Compose hear of it.
+            compose.waitForIdle()
+        }
+        coverAndReturn()
+        shows("atlas-scene-results-line")
+        shows(2, 5, 3, 4, 6, 1)
+        assertTrue("its words", exists(hasSetTextAction() and hasText("beach")))
+        // Letters typed after it were never searched for with the key: only the words find.
+        compose.onNodeWithTag("atlas-scoped-search-field").performTextInput(" 5")
+        shows(5)
+        coverAndReturn()
+        shows(5)
+        assertTrue(!exists(hasTestTag("atlas-scene-results-line")))
     }
 
     @Test fun newWordsDropTheOldScenesUntilTheSearchKey() {

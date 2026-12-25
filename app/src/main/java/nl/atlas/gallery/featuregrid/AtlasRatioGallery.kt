@@ -83,6 +83,7 @@ import nl.atlas.gallery.featureperf.LocalPerfA1DebugWitness
 import nl.atlas.gallery.featureperf.LocalPerfA1PhotoDraw
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.MediaSort
+import nl.atlas.gallery.timelineSort
 import nl.atlas.gallery.featuremedia.AnimatedImageBadge
 import nl.atlas.gallery.featuremedia.isAnimatedMedia
 import androidx.compose.ui.platform.LocalContext
@@ -95,6 +96,7 @@ import androidx.compose.ui.semantics.selected
 import nl.atlas.gallery.featureorganization.DragSelectRange
 import nl.atlas.gallery.featureorganization.SelectionCheckCircle
 import kotlin.coroutines.coroutineContext
+import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import nl.atlas.gallery.featuredesign.AtlasMotion
 import nl.atlas.gallery.featureperf.GridFramePath
 import nl.atlas.gallery.featuredesign.OpenHeaderHeight
@@ -167,7 +169,9 @@ fun AtlasRatioGallery(
      */
     squareStopSort: MediaSort? = null,
     /** VIEW-R2 (#2241): as on the timeline; the rows open on the photos that were on screen. */
-    keepPlaceFor: Any? = null
+    keepPlaceFor: Any? = null,
+    /** #1920: what an empty page says when a search emptied it; null says nothing. */
+    emptyTitle: String? = null
 ) {
     val dayMode = dayStop != null && dayStop.isDayStop()
     val dayStopChangeCurrent by rememberUpdatedState(onDayStopChange)
@@ -191,6 +195,14 @@ fun AtlasRatioGallery(
     val openedAt = remember { arrayOfNulls<GridPlace>(1) }
     val shownRows = remember { arrayOfNulls<ShownRows>(1) }
     val dayStopCurrent by rememberUpdatedState(dayStop)
+    // #576: as on the square grids, reading files in the background waits while the rows scroll.
+    LaunchedEffect(state) {
+        try {
+            snapshotFlow { state.isScrollInProgress }.collect { ThumbnailPipeline.gridScrolling = it }
+        } finally {
+            ThumbnailPipeline.gridScrolling = false
+        }
+    }
     fun placeNow(): GridPlace? {
         if (!state.scrolledFromTop()) return null
         // Left again before the changed library was laid out: still the same place.
@@ -304,7 +316,7 @@ fun AtlasRatioGallery(
         // and scroll its layer was drawn from, on the very first frame.
         val landedUsed = remember(catalogEpoch) { booleanArrayOf(false) }
         val landed = remember(catalogEpoch, widthPx, density.density) {
-            landing?.takeIf { it.stop == dayStop }
+            landing?.takeIf { it.stop == (dayStop ?: GalleryZoomStop.ORIGINAL) }
                 ?.let { it.plan as? StopPlan.Day }
                 ?.takeIf { it.layout.options == options && it.layout.mediaCount == items.size }
         }
@@ -376,7 +388,9 @@ fun AtlasRatioGallery(
         val begun = remember(catalogEpoch, widthPx, density.density) { arrayOfNulls<RatioLayout>(2) }
         LaunchedEffect(catalogEpoch, planInputs, learnedGeneration, planZone) {
             // #1912: a day stop a pinch already planned (and committed) is reused as is.
-            val cached = dayOptions?.let { o -> dayPlans[o.stop]?.takeIf { it.options == o.asRatioOptions() } }
+            // #1681: and so are rows that were laid out before these photos were shown.
+            val cached = if (dayOptions == null) landed?.layout?.takeIf { it === plan && learnedGeneration == 0 }
+                else dayPlans[dayOptions.stop]?.takeIf { it.options == dayOptions.asRatioOptions() }
             if (cached != null) {
                 val pinched = stopAnchor[0]
                 stopAnchor[0] = null
@@ -425,19 +439,7 @@ fun AtlasRatioGallery(
                     { items[it].uriHashCodeWithoutAllocation() }, { items[it].uri }) {
                     parentContext.ensureActive()
                 }
-                if (dayOptions != null) {
-                    planDayRows(dayProjection(items, capturedAspect, learnedNow, capturedDate, planZone) {
-                        parentContext.ensureActive()
-                    }, dayOptions) { parentContext.ensureActive() }
-                } else {
-                    val projection = ArrayList<RatioMedia>(items.size)
-                    items.forEachIndexed { index, media ->
-                        if ((index and 511) == 0) parentContext.ensureActive()
-                        projection.add(RatioMedia(media.uri,
-                            capturedAspect(media) ?: learnedNow[media.uri]))
-                    }
-                    planRatioRows(projection, options) { parentContext.ensureActive() }
-                }
+                planRows(items, dayOptions, options, capturedAspect, learnedNow, capturedDate, planZone)
             }
             if (plan?.beginsLike(computed) == true) {
                 begun[0] = plan
@@ -752,11 +754,13 @@ fun AtlasRatioGallery(
                     dayCross = null
                 }
             }
+            // The access pictures are kept in memory under (#1209), not the publication.
+            val imageScope = LocalGalleryPublicationEpoch.current
             // #1681: newer photos are laid out here first, then replace these in place.
             val fastScrollAt = remember(ready) { mutableStateOf<Float?>(null) }
-            if (dayMode && dayOptions != null) KeepPictures(busy = {
-                dayCross != null || dayCommit != null || handedOver != null || state.isScrollInProgress ||
-                    fastScrollAt.value != null || dragHolder.value != null
+            KeepPictures(busy = {
+                dayCross != null || dayCommit != null || handedOver != null || pinching || state.isScrollInProgress ||
+                    fastScrollAt.value != null || dragHolder.value != null || dragSelect.touched
             }, place = {
                 Triple(currentStop, state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset)
             }) { next ->
@@ -767,13 +771,9 @@ fun AtlasRatioGallery(
                 val same = next.items === items && next.catalogueEpoch == catalogueEpoch
                 val aspect = currentAspect
                 val learnedNow = learned.toMap()
-                offerNewer(crossContext, next, currentStop, shellHeaderPx, marks, same) { index, fraction, y ->
-                    val layout = if (same && completePlan) ready else withContext(Dispatchers.Default) {
-                        planDayRows(dayProjection(next.items, aspect, learnedNow,
-                            if (headerPx > 0) dateOfCurrent else null, planZone) { ensureActive() }, dayOptions) {
-                            ensureActive()
-                        }
-                    }
+                prepareNewer(crossContext, next, imageScope, currentStop, shellHeaderPx, marks, same) { index, fraction, y ->
+                    val layout = if (same && completePlan) ready
+                        else planRows(next.items, dayOptions, options, aspect, learnedNow, dateOfCurrent, planZone)
                     layout.ladderGhost(index, fraction, y, shellHeaderPx, endPaddingPx)
                 }
             }
@@ -845,10 +845,9 @@ fun AtlasRatioGallery(
             // and the rows are idle, warm the photos a pinch to either would
             // show from the top, middle or bottom of the screen, so the entering
             // layer draws cached tiles. A scroll or pinch cancels it at once.
-            val warmEpoch = LocalGalleryPublicationEpoch.current
-            LaunchedEffect(ready, dayNeighboursPlanned, warmEpoch, currentStop, shellHeaderPx) {
+            LaunchedEffect(ready, dayNeighboursPlanned, imageScope, currentStop, shellHeaderPx) {
                 dayNeighboursWarmedFor = null
-                if (!dayNeighboursPlanned || !ThumbnailPipeline.enabled || warmEpoch < 0L) return@LaunchedEffect
+                if (!dayNeighboursPlanned || !ThumbnailPipeline.enabled || imageScope < 0L) return@LaunchedEffect
                 snapshotFlow { state.isScrollInProgress || dayCross != null }.collectLatest { busy ->
                     dayNeighboursWarmedFor = null
                     if (busy) return@collectLatest
@@ -865,9 +864,9 @@ fun AtlasRatioGallery(
                             else squarePlan(stop)?.ladderGhost(index, .5f, centreY, shellHeaderPx, endPaddingPx))
                             ?.warmTargets(targets)
                     }
-                    warmMediaTiles(crossContext, items, warmEpoch, targets, livePixels, "#1912 day")
+                    warmMediaTiles(crossContext, items, imageScope, targets, livePixels, "#1912 day")
                     dayNeighboursWarmedFor = ready
-                    if (lastStop == GalleryZoomStop.YEAR.ordinal) warmYearStop(crossContext, items, warmEpoch,
+                    if (lastStop == GalleryZoomStop.YEAR.ordinal) warmYearStop(crossContext, items, imageScope,
                         shown.minOf { it.slotIndex }, shown.maxOf { it.slotIndex }, heightPx, livePixels.max(),
                         squareColumns(GridDensity.YEAR), squareBounds)
                 }
@@ -934,24 +933,24 @@ fun AtlasRatioGallery(
             key(catalogEpoch, options, listKey) {
             val parentPhotoDraw = LocalPerfA1PhotoDraw.current
             val planDrawLogged = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
-            fun logPlanDrawn(epoch: Long) {
+            fun logPlanDrawn() {
                 val stage = if (completePlan) "full" else "prefix"
                 val anchorIndex = ready.rows.getOrNull(state.firstVisibleItemIndex)?.firstMediaIndex ?: -1
                 android.util.Log.i("ATLAS_PICTURES_PLAN",
-                    "pid=${android.os.Process.myPid()} stage=$stage epoch=$epoch " +
+                    "pid=${android.os.Process.myPid()} stage=$stage epoch=$publicationEpoch " +
                         "media=${ready.mediaCount} total=${items.size} " +
                         "anchor=$anchorIndex offset=${state.firstVisibleItemScrollOffset}")
             }
             // The whole plan takes over the photos the prefix has drawn; they are not drawn again.
             if (traceStartupPlan) LaunchedEffect(ready) {
-                if (completePlan && planDrawLogged.get()) logPlanDrawn(publicationEpoch)
+                if (completePlan && planDrawLogged.get()) logPlanDrawn()
             }
             // Observe the decoded tile, not the moment a planner publishes a list.
             // Only the instrumented Pictures subtree supplies a parent witness.
             val planPhotoDraw: ((Long) -> Unit)? = if (parentPhotoDraw != null &&
                 traceStartupPlan) { epoch ->
                 parentPhotoDraw(epoch)
-                if (epoch == publicationEpoch && planDrawLogged.compareAndSet(false, true)) logPlanDrawn(epoch)
+                if (epoch == imageScope && planDrawLogged.compareAndSet(false, true)) logPlanDrawn()
             } else parentPhotoDraw
             // A tile still decoding its own size shows the copy a square stop decoded.
             val tileFallback = remember(squareBounds, landing) {
@@ -1086,7 +1085,7 @@ fun AtlasRatioGallery(
                                     onImageSize = if (!needsRatio) null else { w, h ->
                                         learnedRatioOrNull(w, h)?.let { learned[mediaUri] = it }
                                     }, gridTile = true, mediaUri = mediaUri)
-                                if (media.isVideo) Text("▶", Modifier.align(Alignment.BottomEnd).padding(6.dp))
+                                if (media.isVideo) VideoTileMark(Modifier.align(Alignment.BottomEnd))
                                 val context = LocalContext.current
                                 val animated by androidx.compose.runtime.produceState(false, mediaUri) {
                                     value = isAnimatedMedia(context, media)
@@ -1130,6 +1129,11 @@ fun AtlasRatioGallery(
                     with(density) { shellHeaderPx.toDp() })
             }
         }
+        // Under the open header, as on the timeline.
+        if (items.isEmpty() && emptyTitle != null) Box(Modifier.fillMaxSize()
+            .padding(top = with(density) { shellHeaderPx.toDp() })) {
+            AtlasEmptyState(title = emptyTitle, titleTag = "atlas-timeline-empty")
+        }
         if (header != null) {
             // Above the pinch layers, which are raised while they cross.
             Box(Modifier.zIndex(2f).fillMaxWidth()
@@ -1141,6 +1145,35 @@ fun AtlasRatioGallery(
                     header()
                 }
             }
+        }
+    }
+}
+
+/**
+ * The rows of [items]: those of a day stop, or the original rows without one. Heavy 150k catalogue
+ * planning must never block gesture/UI composition; it stops when the caller's work is cancelled.
+ */
+private suspend fun planRows(
+    items: List<MediaRecord>,
+    dayOptions: DayLayoutOptions?,
+    options: RatioLayoutOptions,
+    aspectOf: (MediaRecord) -> Float?,
+    learned: Map<String, Float>,
+    dateOf: ((MediaRecord) -> Long)?,
+    zone: java.time.ZoneId
+): RatioLayout {
+    val caller = coroutineContext
+    return withContext(Dispatchers.Default) {
+        if (dayOptions != null) planDayRows(dayProjection(items, aspectOf, learned,
+            dateOf.takeIf { dayOptions.dayHeaderPx > 0 }, zone) { caller.ensureActive() }, dayOptions) {
+            caller.ensureActive()
+        } else {
+            val projection = ArrayList<RatioMedia>(items.size)
+            items.forEachIndexed { index, media ->
+                if ((index and 511) == 0) caller.ensureActive()
+                projection.add(RatioMedia(media.uri, aspectOf(media) ?: learned[media.uri]))
+            }
+            planRatioRows(projection, options) { caller.ensureActive() }
         }
     }
 }

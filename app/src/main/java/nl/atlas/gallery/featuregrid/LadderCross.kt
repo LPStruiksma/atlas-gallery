@@ -27,7 +27,6 @@ import androidx.compose.ui.zIndex
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.MediaSort
 import nl.atlas.gallery.MediaSortKey
-import nl.atlas.gallery.SortDirection
 import nl.atlas.gallery.featuredesign.AtlasMotion
 import java.time.LocalDate
 import java.time.ZoneId
@@ -46,16 +45,6 @@ import java.util.Locale
  * pinch ended on. The leaving screen keeps showing that layer until the host
  * lets go of it (HoldLeavingScreen).
  */
-
-/** The square timeline's order for a Pictures order. */
-internal fun MediaSort.timelineSort(): TimelineSort {
-    val down = direction == SortDirection.DESCENDING
-    return when (key) {
-        MediaSortKey.DATE_CREATED, MediaSortKey.DATE_MODIFIED -> if (down) TimelineSort.NEWEST else TimelineSort.OLDEST
-        MediaSortKey.SIZE -> if (down) TimelineSort.LARGEST else TimelineSort.SMALLEST
-        MediaSortKey.FILE_NAME, MediaSortKey.RANDOM -> TimelineSort.RANDOM
-    }
-}
 
 private val takenMillis: (MediaRecord) -> Long = { it.takenAtMillis }
 private val modifiedMillis: (MediaRecord) -> Long = { media ->
@@ -289,7 +278,8 @@ internal object LadderHandoff {
     fun take(
         day: Boolean, items: List<MediaRecord>, epoch: Long, nowMillis: Long = SystemClock.uptimeMillis()
     ): StopLanding? {
-        val landing = pending?.takeIf { it.stop.isDayStop() == day } ?: return null
+        // By its plan, not its stop: a folder has squares of 3 and 4 columns too, where Pictures has rows.
+        val landing = pending?.takeIf { (it.plan is StopPlan.Day) == day } ?: return null
         pending = null
         return landing.takeIf {
             it.items === items && it.epoch == epoch && nowMillis - it.atMillis in 0..MAX_AGE_MS

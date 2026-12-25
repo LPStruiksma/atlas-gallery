@@ -45,6 +45,9 @@ class PicturesKeeperTest {
     private var selection by mutableStateOf<GalleryBatchSelection?>(null)
     private var laidOut = CompletableDeferred<Unit>()
     private val prepared = ArrayList<Long>()
+    /** Where the page was when it was told to open newer photos there. */
+    private val opened = ArrayList<Int>()
+    private var onScreen by mutableStateOf(true)
     private lateinit var shown: PicturesShown
     private var keeper = PicturesKeeper()
 
@@ -53,7 +56,12 @@ class PicturesKeeperTest {
             val now = library
             shown = keeper.show(now.items, now.epoch, now.epoch, now.access, now.pending) { selection }
             CompositionLocalProvider(LocalPicturesKeeper provides keeper) {
-                KeepPictures(busy = { busy }, place = { place }) { next -> prepared += next.publicationEpoch; laidOut.await() }
+                if (onScreen) KeepPictures(busy = { busy }, place = { place }) { next ->
+                    prepared += next.publicationEpoch
+                    val at = place
+                    laidOut.await()
+                    return@KeepPictures { opened += at }
+                }
             }
         }
         compose.waitForIdle()
@@ -126,9 +134,27 @@ class PicturesKeeperTest {
         compose.waitForIdle()
         assertSame("laid out for where the page no longer is", old.items, shown.items)
         assertEquals("laid out again where the page is now", listOf(2L, 2L), prepared)
+        assertEquals("nobody is sent to where it was", emptyList<Int>(), opened)
         laidOut.complete(Unit)
         compose.waitForIdle()
         assertSame(newer.items, shown.items)
+        assertEquals(listOf(place), opened)
+    }
+
+    /** A tap opens a photo: Pictures goes, and comes back under it with the newer photos, where the user left it. */
+    @Test fun aPageThatIsLeftMeanwhileSendsNobodyToWhereItWas() {
+        open()
+        val newer = Library(photos(4), 2L)
+        publish(newer)
+        place = 7
+        onScreen = false
+        compose.waitForIdle()
+        laidOut.complete(Unit)
+        compose.waitForIdle()
+        assertSame(newer.items, shown.items)
+        onScreen = true
+        compose.waitForIdle()
+        assertEquals(emptyList<Int>(), opened)
     }
 
     /** Else the marks and the count are gone until it has come over. */
@@ -161,7 +187,7 @@ class PicturesKeeperTest {
         val drawn = PicturesShown(old.items, 1L, 1L)
         val (first, gone, last) = old.items
         fun here(selection: GalleryBatchSelection?, newest: List<MediaRecord>, epoch: Long = 2L, access: Boolean = true) =
-            drawn.selectionHere(selection, newest, epoch, access)
+            drawn.selectionHere(selection, newest, epoch, access, samePage = true)
         val selection = checkNotNull(GalleryBatchSelection.of(old.items, 1L, setOf(first.uri, gone.uri)))
         assertSame("nothing newer", selection, here(selection, old.items, 1L))
         assertSame("while the newer ones are put in order", selection, here(selection, emptyList()))
@@ -180,7 +206,25 @@ class PicturesKeeperTest {
         assertEquals("only what is still there", setOf(first.uri, last.uri),
             resolveBatchSelection(again, newer)?.map { it.uri }?.toSet())
         assertNull("no access", here(selection, newer, access = false))
-        assertNull("another page's selection", PicturesShown(newer, 2L, 2L).selectionHere(selection, newer, 2L, true))
+    }
+
+    /** The newer photos are drawn the moment a finger lets go; MainActivity's effect comes a little later. */
+    @Test fun aSelectionStaysMarkedOnNewerPhotosUntilItIsBroughtOver() {
+        val (first, gone, last) = old.items
+        val newer = photos(5).filter { it.uri != gone.uri }
+        val drawn = PicturesShown(newer, 2L, 2L)
+        val selection = checkNotNull(GalleryBatchSelection.of(old.items, 1L, setOf(first.uri, gone.uri)))
+        fun here(selection: GalleryBatchSelection, samePage: Boolean = true, access: Boolean = true) =
+            drawn.selectionHere(selection, newer, 2L, access, samePage)
+        assertSame(selection, here(selection))
+        assertSame("the same library, put in order again", selection,
+            PicturesShown(newer, 1L, 1L).selectionHere(selection, newer, 1L, true, samePage = true))
+        val tapped = checkNotNull(here(selection)).toggledKeepingMode(last)
+        assertFalse("still to be checked", tapped.isCurrentFor(newer, 2L, true))
+        assertEquals("the tap counts, the photo that is gone does not", setOf(first.uri, last.uri),
+            tapped.rebasedOnto(newer, 2L).uris)
+        assertNull("another page's selection", here(selection, samePage = false))
+        assertNull("no access", here(selection, access = false))
     }
 
     @Test fun aLibraryThatKeepsChangingIsShownInTheEnd() {

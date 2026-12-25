@@ -7,7 +7,7 @@ import android.provider.MediaStore
 
 /**
  * Original photos are NEVER deleted by this checker. It reads metadata just
- * before ATLAS asks Android to display its separate system Trash dialog.
+ * before ATLAS asks Android to move it to Trash.
  */
 internal data class CurrentDeclutterMedia(
     val id: Long, val name: String, val relativePath: String,

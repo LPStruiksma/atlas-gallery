@@ -274,9 +274,12 @@ class PerfA2GridFlingFramesBenchmarkTest {
             .put("caveat", "software rendering: gpu, swap and total are not a phone's; judge main-thread work. " +
                 "First throw memory cleared; disk cache and background work uncontrolled"))
         rows.forEach { report("throw", it) }
-        report("pooled", Throw(measured.flatMap { it.frames }, measured.flatMap { it.sections },
-            measured.flatMap { it.intervals }, emptyList(), measured.sumOf { it.gcMs }, measured.sumOf { it.gcs }, measured.sumOf { it.mainCpuMs })
-            .json(vsyncMs))
+        fun pooled(shots: List<Throw>) = Throw(shots.flatMap { it.frames }, shots.flatMap { it.sections },
+            shots.flatMap { it.intervals }, shots.flatMap { it.active }, emptyList(),
+            shots.sumOf { it.gcMs }, shots.sumOf { it.gcs }, shots.sumOf { it.mainCpuMs })
+        for ((kind, shots) in listOf("pooled" to measured, "repeated" to measured.drop(1))) {
+            report(kind, pooled(shots).json(vsyncMs))
+        }
         stacks.entries.sortedByDescending { it.value }.take(40).chunked(10).forEach { part ->
             report("slow_frame_stacks", JSONObject().apply { part.forEach { put(it.key, it.value) } })
         }
@@ -332,19 +335,21 @@ class PerfA2GridFlingFramesBenchmarkTest {
     /** One drawn frame from FrameMetrics; milliseconds, [vsyncNs] on the System.nanoTime clock. */
     private data class Frame(
         val vsyncNs: Long, val delay: Double, val input: Double, val animation: Double, val layout: Double,
-        val draw: Double, val sync: Double, val total: Double, val deadline: Double
+        val draw: Double, val sync: Double, val total: Double, val deadline: Double,
+        val actualVsyncNs: Long, val commands: Double
     ) {
         /** Work the main thread did for this frame: what app code can make shorter. */
         val main get() = input + animation + layout + draw
         val mainEndNs get() = vsyncNs + ((delay + main) * 1e6).toLong()
     }
 
+    private data class Interval(val startNs: Long, val ms: Double, val budgetMs: Double, val modeHz: Float?)
     private data class Section(val part: String, val endNs: Long, val wallNs: Long, val onMain: Boolean)
     private class Stack(val atNs: Long, val trace: Array<StackTraceElement>)
 
     private class Throw(
         val frames: List<Frame>, val sections: List<Section>, val intervals: List<Double>,
-        val stacks: List<Stack>, val gcMs: Long, val gcs: Long, val mainCpuMs: Double
+        val active: List<Interval>, val stacks: List<Stack>, val gcMs: Long, val gcs: Long, val mainCpuMs: Double
     ) {
         /** The frame whose main-thread work holds [ns], or null between frames. */
         private fun frameAt(ns: Long): Frame? =
@@ -358,6 +363,12 @@ class PerfA2GridFlingFramesBenchmarkTest {
 
         fun json(vsyncMs: Double): JSONObject {
             val byFrame = sections.filter { it.onMain }.groupBy { frameAt(it.endNs) }
+            // A late frame can push the next callback out. Compare the same
+            // drawn ticks, excluding callbacks with no corresponding draw.
+            val drawn = frames.associateBy { it.actualVsyncNs }
+            val matched = active.filter { it.startNs in drawn }
+            val janky = matched.count { drawn.getValue(it.startNs).run { total > deadline } }
+            val late = matched.count { gridFrameOverBudget(it.ms, it.budgetMs) }
             val longest = frames.sortedByDescending { it.main }.take(4)
             return JSONObject()
                 .put("frames", frames.size)
@@ -368,15 +379,39 @@ class PerfA2GridFlingFramesBenchmarkTest {
                 .put("main_over_33ms_pct", pct(frames.count { it.main > 33.0 }, frames.size))
                 .put("sync_upload_ms", spread(frames.map { it.sync }))
                 .put("deadline_p50_ms", rounded(percentile(frames.map { it.deadline }, 50)))
+                // Keep the schema 2 drawn-span proxy comparable. Active samples below
+                // come directly from the production counter, with its per-tick budget.
+                .put("passive_intervals", intervals.size)
                 .put("passive_interval_ms", spread(intervals))
                 .put("passive_over_budget_pct", pct(intervals.count { gridFrameOverBudget(it, vsyncMs) }, intervals.size))
+                .put("active_intervals", active.size)
+                .put("active_interval_ms", spread(active.map { it.ms }))
+                .put("app_budget_ms", spread(active.map { it.budgetMs }))
+                .put("display_modes_hz", JSONArray(active.mapNotNull { it.modeHz }.distinct()))
+                .put("active_over_budget_pct", pct(active.count { gridFrameOverBudget(it.ms, it.budgetMs) }, active.size))
+                .put("matched_n", matched.size)
+                .put("matched_janky_pct", pct(janky, matched.size))
+                .put("matched_over_budget_pct", pct(late, matched.size))
                 // CPU, unlike wall time, leaves out waiting for the emulator's software renderer.
                 .put("main_cpu_ms", rounded(mainCpuMs))
                 .put("parts", partsJson(sections))
                 .put("parts_between_frames", partsJson(byFrame[null].orEmpty()))
                 .put("blocking_gc_ms", gcMs).put("blocking_gcs", gcs)
                 .put("longest", JSONArray(longest.map { f ->
-                    JSONObject().put("main", rounded(f.main)).put("input", rounded(f.input))
+                    // Concurrent worker time can exceed elapsed time. Clip each
+                    // decode to this frame's main work, excluding scheduling delay.
+                    val startNs = f.vsyncNs + (f.delay * 1e6).toLong()
+                    val decodeNs = sections.sumOf { s ->
+                        if (s.onMain || s.part != GridFramePath.DECODE) 0L else
+                            (minOf(s.endNs, f.mainEndNs) - maxOf(s.endNs - s.wallNs, startNs)).coerceAtLeast(0L)
+                    }
+                    val tick = matched.firstOrNull { it.startNs == f.actualVsyncNs }
+                    JSONObject().put("mode_hz", tick?.modeHz).put("budget_ms", tick?.budgetMs)
+                        .put("next_interval_ms", tick?.ms).put("commands_ms", rounded(f.commands))
+                        .put("worker_decode_ms", rounded(decodeNs / 1e6))
+                        .put("sync_ms", rounded(f.sync)).put("total_ms", rounded(f.total))
+                        .put("deadline_ms", rounded(f.deadline))
+                        .put("main", rounded(f.main)).put("input", rounded(f.input))
                         .put("animation", rounded(f.animation)).put("layout", rounded(f.layout))
                         .put("draw", rounded(f.draw)).put("parts", partsJson(byFrame[f].orEmpty()))
                 }))
@@ -417,7 +452,8 @@ class PerfA2GridFlingFramesBenchmarkTest {
                     ms(FrameMetrics.UNKNOWN_DELAY_DURATION), ms(FrameMetrics.INPUT_HANDLING_DURATION),
                     ms(FrameMetrics.ANIMATION_DURATION), ms(FrameMetrics.LAYOUT_MEASURE_DURATION),
                     ms(FrameMetrics.DRAW_DURATION), ms(FrameMetrics.SYNC_DURATION),
-                    ms(FrameMetrics.TOTAL_DURATION), ms(FrameMetrics.DEADLINE))
+                    ms(FrameMetrics.TOTAL_DURATION), ms(FrameMetrics.DEADLINE),
+                    m.getMetric(FrameMetrics.VSYNC_TIMESTAMP), ms(FrameMetrics.COMMAND_ISSUE_DURATION))
             }
         }
         @Volatile private var listening = false
@@ -467,6 +503,10 @@ class PerfA2GridFlingFramesBenchmarkTest {
                 val here = Thread.currentThread() === main
                 synchronized(lock) { sections += Section(part, end, wall, here) }
             }
+            val active = ArrayList<Interval>()
+            GridFramePath.intervalSink = { startNs, ms, budget, mode ->
+                synchronized(lock) { active += Interval(startNs, ms, budget, mode) }
+            }
             val gcBefore = BlockingGc.read()
             val cpuBefore = mainCpuMs()
             listening = true
@@ -480,6 +520,7 @@ class PerfA2GridFlingFramesBenchmarkTest {
             } finally {
                 listening = false
                 GridFramePath.sink = null
+                GridFramePath.intervalSink = null
                 sampler?.shutdownNow()
             }
             val gcAfter = BlockingGc.read()
@@ -491,7 +532,7 @@ class PerfA2GridFlingFramesBenchmarkTest {
                 val to = drawn.lastOrNull()?.vsyncNs ?: 0L
                 return Throw(drawn, sections.toList(), vsyncs.filter { it in from..to }
                     .zipWithNext { a, b -> (b - a) / 1e6 }.filter { it > 0 },
-                    synchronized(stacks) { stacks.toList() },
+                    active.toList(), synchronized(stacks) { stacks.toList() },
                     if (gcBefore == null || gcAfter == null) -1 else gcAfter.timeMs - gcBefore.timeMs,
                     if (gcBefore == null || gcAfter == null) -1 else gcAfter.count - gcBefore.count, cpu)
             }
@@ -500,6 +541,7 @@ class PerfA2GridFlingFramesBenchmarkTest {
         override fun close() {
             listening = false
             GridFramePath.sink = null
+            GridFramePath.intervalSink = null
             instrumentation.runOnMainSync {
                 runCatching { activity.window.removeOnFrameMetricsAvailableListener(listener) }
             }

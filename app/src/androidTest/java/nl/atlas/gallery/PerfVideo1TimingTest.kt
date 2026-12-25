@@ -25,6 +25,7 @@ import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.awaitWindowSettled
 import nl.atlas.gallery.testkit.exists
+import nl.atlas.gallery.testkit.stopAndRelease
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -587,8 +588,7 @@ class PerfVideo1TimingTest {
                 if (muxerStarted) cleanUp { muxer.stop() }
                 cleanUp { muxer.release() }
             }
-            if (encoderStarted) cleanUp { encoder.stop() }
-            cleanUp { encoder.release() }
+            cleanUp { encoder.stopAndRelease(encoderStarted) }
             if (primaryFailure == null) retainedFailure?.let { throw it }
         }
     }

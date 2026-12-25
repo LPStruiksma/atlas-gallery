@@ -16,7 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
@@ -187,6 +187,8 @@ class LongPressThroughRefreshJvmTest {
 
     @Test fun timelineSelectsWhileTheNewListIsStillBeingPlanned() {
         showTimeline()
+        // The first list is planned with the gate open; only the next one has to wait.
+        compose.waitUntil(20_000L) { shown(timelineTag(1)) }
         gate = CountDownLatch(1)
         try {
             hold(timelineTag) {

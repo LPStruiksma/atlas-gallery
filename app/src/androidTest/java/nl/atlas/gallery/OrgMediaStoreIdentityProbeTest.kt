@@ -18,6 +18,8 @@ import android.provider.MediaStore
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import nl.atlas.gallery.testkit.awaitInputBuffer
+import nl.atlas.gallery.testkit.stopAndRelease
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -585,28 +587,19 @@ class OrgMediaStoreIdentityProbeTest {
                 for (i in side * side until yuvSize) this[i] = 128.toByte()
             }
             for (frame in 0 until frames) {
-                var input = encoder.dequeueInputBuffer(100_000L)
-                while (input < 0) {
-                    drain(false)
-                    input = encoder.dequeueInputBuffer(100_000L)
-                }
+                val input = encoder.awaitInputBuffer("frame $frame") { drain(false) }
                 val buf = requireNotNull(encoder.getInputBuffer(input))
                 buf.clear()
                 buf.put(frameBytes)
                 encoder.queueInputBuffer(input, 0, yuvSize, frame.toLong() * 1_000_000L / fps, 0)
                 drain(false)
             }
-            var input = encoder.dequeueInputBuffer(100_000L)
-            while (input < 0) {
-                drain(false)
-                input = encoder.dequeueInputBuffer(100_000L)
-            }
+            val input = encoder.awaitInputBuffer("end of stream") { drain(false) }
             encoder.queueInputBuffer(input, 0, 0, frames.toLong() * 1_000_000L / fps, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             drain(true)
             return file.readBytes()
         } finally {
-            if (encoderStarted) runCatching { encoder.stop() }
-            runCatching { encoder.release() }
+            encoder.stopAndRelease(encoderStarted)
             if (muxerStarted) runCatching { muxer.stop() }
             runCatching { muxer.release() }
             file.delete()

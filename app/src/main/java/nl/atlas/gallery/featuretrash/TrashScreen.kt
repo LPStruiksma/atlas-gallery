@@ -1,7 +1,6 @@
 package nl.atlas.gallery.featuretrash
 
 import android.app.Activity
-import android.content.Context
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -39,11 +38,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,13 +53,18 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.withResumed
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import nl.atlas.gallery.MEDIA_SORT_PREFS
+import nl.atlas.gallery.MediaManagementState
 import nl.atlas.gallery.PhotosOrderLine
-import nl.atlas.gallery.asStandardSort
+import nl.atlas.gallery.currentMediaManagement
+import nl.atlas.gallery.order
+import nl.atlas.gallery.rememberGridSort
+import nl.atlas.gallery.featuredesign.AtlasConfirm
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -83,18 +85,22 @@ import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
 import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
 import nl.atlas.gallery.featuredesign.AtlasSpace
+import nl.atlas.gallery.featuredesign.aboveResultCards
 import nl.atlas.gallery.featureorganization.SelectionCheckCircle
 
-/** One user-confirmed scope, frozen at the tap and walked one consent per batch. */
+/** One user-confirmed scope, frozen at the tap and walked one request to Android per batch. */
 private data class TrashRun(
     val op: TrashOp,
     val batches: List<List<String>>,
     val index: Int = 0,
     val done: Int = 0,
     val skipped: Int = 0,
-    val submitted: List<String> = emptyList()
+    val submitted: List<String> = emptyList(),
+    /** The user said yes to Atlas's own question for all of it (#1648). */
+    val confirmed: Boolean = false
 ) {
     val total get() = batches.sumOf { it.size }
+    val left get() = batches.drop(index).sumOf { it.size }
 }
 
 /**
@@ -115,10 +121,12 @@ private data class TrashLeftover(val op: TrashOp, val uris: List<String>)
 
 /**
  * TRASH-1 (#1188): Android's Trash, shown under existing access (frames:
- * docs/design/TRASH1_PREFLIGHT.md). Restore and Delete forever always go
- * through Android's own consent; Atlas adds no dialog on top. Success is read
- * back from the provider, never inferred from the dialog. API 30+ only; the
- * caller does not offer the entry on API 29.
+ * docs/design/TRASH1_PREFLIGHT.md). Restore and Delete forever are requests to
+ * Android, which asks about each batch in its own window. When Android lets Atlas
+ * manage media there is no such window (#1648): Atlas then asks once itself before
+ * anything is deleted for good, and the batches follow each other. Success is read
+ * back from the provider, never inferred from the answer. API 30+ only; the caller
+ * does not offer the entry on API 29.
  */
 @RequiresApi(Build.VERSION_CODES.R)
 @OptIn(ExperimentalFoundationApi::class)
@@ -143,6 +151,8 @@ fun TrashScreen(
 ) {
     val context = LocalContext.current
     val repo = remember(context) { TrashRepository(context.applicationContext) }
+    val media = currentMediaManagement()
+    val owner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     var load by remember { mutableStateOf<TrashLoad>(TrashLoad.Loading) }
     var reloadKey by remember { mutableIntStateOf(0) }
@@ -152,6 +162,9 @@ fun TrashScreen(
     var seedPreview by remember { mutableStateOf(seed?.previewUri) }
     var run by remember { mutableStateOf<TrashRun?>(null) }
     var awaitingContinue by remember { mutableStateOf(false) }
+    /** What Atlas's own question is open for; nothing is submitted before its yes. */
+    var question by remember { mutableStateOf<TrashRun?>(null) }
+    var stopAsked by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf(seed?.message) }
     var leftover by remember {
@@ -159,22 +172,11 @@ fun TrashScreen(
     }
     // SORT-1T (#2139): the order only changes what the grid draws. Restore, Delete
     // forever and Select all keep reading [items], so they never depend on it.
-    val sortPrefs = remember(context) {
-        context.applicationContext.getSharedPreferences(MEDIA_SORT_PREFS, Context.MODE_PRIVATE)
-    }
-    var sort by remember { mutableStateOf(sortPrefs.readTrashSort()) }
-    var shuffleSeed by rememberSaveable { mutableLongStateOf(12345L) }
+    val sort = rememberGridSort(trashSort)
     val gridState = rememberLazyStaggeredGridState()
     val items = (load as? TrashLoad.Items)?.items.orEmpty()
-    val mediaSort = sort.asStandardSort()
-    // Off Main, as on the person page: thousands of names take too long for one frame.
-    // The order on screen stays until the next one is ready; null while it is Days left.
-    var ordered by remember { mutableStateOf<List<TrashItem>?>(emptyList()) }
-    LaunchedEffect(items, mediaSort, shuffleSeed) {
-        ordered = mediaSort?.let { chosen ->
-            withContext(Dispatchers.Default) { trashOrder(items, chosen, shuffleSeed) { ensureActive() } }
-        }
-    }
+    // A new order starts at its first item, also from halfway down the old one.
+    val order = sort.order(items, toTop = { gridState.requestScrollToItem(0) }) { it.asSortRecord() }
 
     LaunchedEffect(reloadKey, refreshSignal) {
         if (load !is TrashLoad.Items) load = TrashLoad.Loading
@@ -195,12 +197,21 @@ fun TrashScreen(
         leftover = if (!cancelled && left.isNotEmpty()) TrashLeftover(r.op, left) else null
         run = null
         awaitingContinue = false
+        stopAsked = false
         busy = false
+        if (!cancelled && r.done > 0) media.offer.succeeded()
     }
+
+    // Read right before anything is deleted for good: Android's setting can change at any moment.
+    fun mustAsk(r: TrashRun) = r.op == TrashOp.DELETE_FOREVER && !r.confirmed && media.silent()
+
+    // The launcher's callback and this function call each other.
+    val submit = remember { arrayOf<(TrashRun) -> Unit>({}) }
 
     val consent = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) media.answeredYes()
         val r = run ?: run { busy = false; reloadKey++; onChanged(); return@rememberLauncherForActivityResult }
         scope.launch {
             val after = withContext(Dispatchers.IO) { repo.states(r.submitted) }
@@ -215,20 +226,24 @@ fun TrashScreen(
             // Android said done but some rows did not change: stop, say so with the
             // provider's view of each row, and offer to retry only those.
             val partial = !cancelled && ok.size < r.submitted.size
-            if (cancelled || partial || next.index + 1 >= next.batches.size) {
+            if (cancelled || partial || stopAsked || next.index + 1 >= next.batches.size) {
                 val reason = if (partial) "Android returned OK, but " +
                     after.filterKeys { it in r.submitted && it !in ok }.values
                         .groupingBy { it }.eachCount().entries
                         .joinToString { (state, n) -> "$n ${state.name.lowercase()}" } +
-                    " after the request" else null
+                    " after the request" else media.refusal(result.resultCode)
                 finish(next, cancelled, reason, stillTrashed)
             } else {
-                // Every further batch is an explicit, separate consent.
-                run = next.copy(index = next.index + 1)
-                awaitingContinue = true
-                busy = false
+                val further = next.copy(index = next.index + 1)
+                run = further
                 message = TrashPlan.outcome(r.op, false, next.done,
                     next.total - next.done - next.skipped, next.skipped)
+                if (media.silent() && !mustAsk(further)) submit[0](further)
+                else {
+                    // Android asks about every further batch, so each is the user's own next step.
+                    awaitingContinue = true
+                    busy = false
+                }
             }
         }
     }
@@ -241,6 +256,8 @@ fun TrashScreen(
             val states = withContext(Dispatchers.IO) { repo.states(batch) }
             val valid = TrashPlan.submittable(batch, states)
             val skipped = r.skipped + (batch.size - valid.size)
+            // Tapped while this part was being read: nothing of it was asked of Android yet.
+            if (stopAsked) { finish(r, false); return@launch }
             if (valid.isEmpty()) {
                 val next = r.copy(skipped = skipped)
                 if (r.index + 1 >= r.batches.size) finish(next, false)
@@ -250,6 +267,15 @@ fun TrashScreen(
             val withBatch = r.copy(skipped = skipped, submitted = valid)
             try {
                 val pending = withContext(Dispatchers.IO) { repo.request(r.op, valid) }
+                // Android opens nothing for an app in the background, and there anything can happen to
+                // these items: on the return they are read again.
+                if (!owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    owner.lifecycle.withResumed { }
+                    submitCurrent(r)
+                    return@launch
+                }
+                // Turned on since the tap: Android's window is no longer there to stop this.
+                if (mustAsk(r)) { busy = false; question = r; return@launch }
                 run = withBatch
                 consent.launch(IntentSenderRequest.Builder(pending.intentSender).build())
             } catch (cancel: kotlinx.coroutines.CancellationException) {
@@ -263,13 +289,34 @@ fun TrashScreen(
         }
     }
 
+    submit[0] = ::submitCurrent
+
+    /** The one way in for a new run, a further batch and a yes: with Atlas's question first where it must. */
+    fun proceed(r: TrashRun) {
+        if (busy || question != null) return
+        if (mustAsk(r)) { question = r; return }
+        if (run == null) { message = null; leftover = null }
+        submitCurrent(r)
+    }
+
     fun start(op: TrashOp, visibleUris: List<String>) {
         if (busy || run != null) return // single flight
         val frozen = TrashPlan.freeze(visibleUris)
         if (frozen.isEmpty()) return
-        message = null
-        leftover = null
-        submitCurrent(TrashRun(op, TrashPlan.batches(frozen)))
+        proceed(TrashRun(op, TrashPlan.batches(frozen)))
+    }
+
+    question?.let { r ->
+        AtlasConfirm(
+            question = TrashPlan.foreverQuestion(r.left),
+            consequence = "This can't be undone.",
+            actionLabel = "Delete forever",
+            onConfirm = { question = null; proceed(r.copy(confirmed = true)) },
+            // Between two batches the choice to go on or stop comes back.
+            onDismiss = { question = null; awaitingContinue = run != null },
+            modifier = Modifier.testTag("atlas-trash-forever-question"),
+            confirmTag = "atlas-trash-forever-confirm",
+            cancelTag = "atlas-trash-forever-cancel")
     }
 
     val selecting = selectMode || selected.isNotEmpty()
@@ -297,14 +344,20 @@ fun TrashScreen(
     }
 
     val now = nowSeconds()
-    // A media key is one run of tiles without section headers.
-    val flat = ordered?.takeIf { mediaSort != null }
-    val sections: List<Pair<String?, List<TrashItem>>> = if (flat != null) listOf(null to flat)
-        else remember(items, sort.direction, now / 3600) { trashSections(items, sort.direction, now) }
-    // Reopened (also after a rotation) in a media key: the first order is still being worked out.
-    // A grid drawn without its tiles would forget the place it is reopened at.
-    val opening = flat != null && flat.isEmpty() && items.isNotEmpty()
+    // A media key is one run of tiles without section headers. Null: no order to draw yet.
+    val sections: List<Pair<String?, List<TrashItem>>>? = order?.let {
+        remember(it.items, it.selection, it.flat, now / 3600) {
+            if (it.flat) listOf(null to it.items) else trashSections(it.items, it.selection.direction, now)
+        }
+    }
     val idle = !busy && run == null
+    // #1648: its parts follow each other by themselves, until Stop.
+    val goesOnByItself = media.state == MediaManagementState.ON && (run?.batches?.size ?: 0) > 1
+    // The result line stays visible while a selection is kept (a cancelled consent keeps it).
+    val headShown = !selecting || message != null || awaitingContinue || goesOnByItself
+    // A selection has no head. One that comes back during a run, with its Stop or Continue, is put
+    // above the first photo, so out of sight: go there.
+    LaunchedEffect(headShown) { if (headShown && run != null) gridState.requestScrollToItem(0) }
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
         .testTag("atlas-trash")) {
         AtlasGalleryHeader(
@@ -317,18 +370,7 @@ fun TrashScreen(
             menuItems = if (!selecting && items.isNotEmpty()) listOf(
                 AtlasHeaderMenuItem("Select", "atlas-trash-select", onClick = { selectMode = true })
             ) else emptyList(),
-            orderLine = if (!selecting && items.isNotEmpty()) ({
-                // A new order starts at its first item, also from halfway down the old one.
-                PhotosOrderLine(
-                    sort = sort,
-                    onSort = { chosen ->
-                        sort = chosen
-                        sortPrefs.writeTrashSort(chosen)
-                        gridState.requestScrollToItem(0)
-                    },
-                    onShuffle = { shuffleSeed++; gridState.requestScrollToItem(0) },
-                    options = trashSortOptions)
-            }) else null,
+            orderLine = if (!selecting && items.isNotEmpty()) ({ PhotosOrderLine(sort) }) else null,
             actions = {
                 if (selecting) {
                     val all = items.isNotEmpty() && selected.size == items.size
@@ -361,18 +403,21 @@ fun TrashScreen(
                         .testTag("atlas-trash-retry")) { Text("Retry") }
             }
             is TrashLoad.Items -> {
-                if (opening) Box(Modifier.weight(1f)) { AtlasGalleryLoading("Loading Trash…") }
+                val overBar = PaddingValues(start = AtlasSpace.Gutter, end = AtlasSpace.Gutter,
+                    bottom = LocalAtlasBottomChrome.current + 8.dp).aboveResultCards()
+                // Reopened (also after a rotation) in a media key: the first order is still being worked
+                // out. A grid drawn without its tiles would forget the place it is reopened at.
+                if (sections == null) Box(Modifier.weight(1f)) { AtlasGalleryLoading("Loading Trash…") }
                 else LazyVerticalStaggeredGrid(
                     state = gridState,
                     columns = StaggeredGridCells.Fixed(3),
-                    contentPadding = PaddingValues(start = AtlasSpace.Gutter, end = AtlasSpace.Gutter,
-                        bottom = if (selecting) 8.dp else LocalAtlasBottomChrome.current + 8.dp),
+                    contentPadding = if (selecting) PaddingValues(start = AtlasSpace.Gutter, end = AtlasSpace.Gutter,
+                        bottom = 8.dp) else overBar,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalItemSpacing = 2.dp,
                     modifier = Modifier.weight(1f).testTag("atlas-trash-grid")
                 ) {
-                    // The result line stays visible while a selection is kept (a cancelled consent keeps it).
-                    if (!selecting || message != null || awaitingContinue) item(key = "trash-head", span = StaggeredGridItemSpan.FullLine) {
+                    if (headShown) item(key = "trash-head", span = StaggeredGridItemSpan.FullLine) {
                         // A flat order has no section title to keep its first tiles off the rule.
                         Column(Modifier.fillMaxWidth()
                             .padding(top = 8.dp, bottom = if (sections.firstOrNull()?.first == null) 8.dp else 0.dp),
@@ -388,7 +433,7 @@ fun TrashScreen(
                             message?.let { TrashMessage(it) }
                             if (awaitingContinue) run?.let { r ->
                                 val n = r.batches[r.index].size
-                                Button(onClick = { submitCurrent(r) }, enabled = !busy,
+                                Button(onClick = { proceed(r) }, enabled = !busy,
                                     modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-trash-continue")) {
                                     Text(if (r.op == TrashOp.RESTORE) "Restore, ${itemCount(n)}"
                                         else "Delete forever, ${itemCount(n)}")
@@ -397,6 +442,11 @@ fun TrashScreen(
                                     modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-trash-stop")) {
                                     Text("Stop here")
                                 }
+                            }
+                            else if (goesOnByItself) OutlinedButton(
+                                onClick = { stopAsked = true }, enabled = !stopAsked,
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-trash-stop")) {
+                                Text("Stop here")
                             }
                             if (!selecting) leftover?.let { left ->
                                 Button(onClick = { start(left.op, left.uris) }, enabled = idle,
@@ -528,7 +578,8 @@ private fun ActionBar(count: Int, disabled: Boolean, onRestore: () -> Unit, onDe
             Text("Delete forever, $count")
         }
     }
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
+        .padding(PaddingValues().aboveResultCards())) {
         HorizontalDivider()
         if (stack) Column(Modifier.fillMaxWidth().navigationBarsPadding()
             .padding(horizontal = AtlasSpace.Gutter, vertical = 8.dp)
@@ -561,7 +612,7 @@ private fun TrashPreview(
         Box(Modifier.weight(1f).fillMaxWidth()) {
             renderer(item, Modifier.fillMaxSize())
         }
-        Row(Modifier.fillMaxWidth().navigationBarsPadding()
+        Row(Modifier.fillMaxWidth().padding(PaddingValues().aboveResultCards()).navigationBarsPadding()
             .padding(horizontal = AtlasSpace.Gutter, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(onClick = onRestore, enabled = !busy,

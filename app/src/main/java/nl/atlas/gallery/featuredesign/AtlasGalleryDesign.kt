@@ -62,7 +62,6 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -71,8 +70,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.core.view.WindowCompat
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -278,6 +277,13 @@ internal fun editorialHeadline(size: TextUnit, lineHeight: TextUnit, ink: Color)
  */
 val LocalAtlasDark = staticCompositionLocalOf { true }
 
+/**
+ * DESIGN-8 (#142): the phone's own light/dark setting inside an [AtlasDarkRoute],
+ * for a surface there that follows the phone (the viewer's details sheet).
+ * Null outside one, where [LocalAtlasDark] already is that setting.
+ */
+val LocalAtlasPhoneDark = staticCompositionLocalOf<Boolean?> { null }
+
 /** The page behind every gallery screen: black in dark, paper in light (EDITORIAL-0 #2027). */
 val AtlasPageColor: Color
     @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.surfaceContainerLowest
@@ -325,7 +331,8 @@ fun AtlasDarkRoute(
         setSystemBarIcons(view, dark = true)
         onDispose { setSystemBarIcons(view, outerDark) }
     }
-    AtlasGalleryTheme(dark = true) {
+    val phoneDark = LocalAtlasPhoneDark.current ?: outerDark
+    CompositionLocalProvider(LocalAtlasPhoneDark provides phoneDark) { AtlasGalleryTheme(dark = true) {
         // Its own full-screen dark page. The app draws edge to edge, so the
         // system bars show whatever is behind them: without this the light
         // theme's white root page showed through a route that pads itself
@@ -339,14 +346,14 @@ fun AtlasDarkRoute(
             contentColor = MaterialTheme.colorScheme.onBackground,
             content = content
         )
-    }
+    } }
 }
 
 /**
  * DETAILS-TAPS (#1653): an album page opened from inside [AtlasDarkRoute] (the
  * viewer's Details) follows the phone's light/dark setting again, as every other
  * album page does. [darkBars] keeps the bars dark while a viewer is shown above
- * it. Leaving it restores the surrounding route's bar icons.
+ * it. Leaving it gives the bars back as they were ([AtlasBarIconsWhile]).
  */
 @Composable
 fun AtlasPhoneThemeLayer(
@@ -354,12 +361,7 @@ fun AtlasPhoneThemeLayer(
     darkBars: Boolean = phoneDark,
     content: @Composable () -> Unit
 ) {
-    val outerDark = LocalAtlasDark.current
-    val view = LocalView.current
-    DisposableEffect(view, darkBars, outerDark) {
-        setSystemBarIcons(view, darkBars)
-        onDispose { setSystemBarIcons(view, outerDark) }
-    }
+    AtlasBarIconsWhile(darkBars)
     AtlasGalleryTheme(dark = phoneDark) {
         Surface(
             Modifier.fillMaxSize(),
@@ -372,16 +374,28 @@ fun AtlasPhoneThemeLayer(
 
 /**
  * EDIT-4 (#634): a full-screen layer with its own theme over a route (Atlas Editor over the
- * dark viewer). Bar icons follow [dark] while it is shown and return to the surrounding
- * theme's when it leaves.
+ * dark viewer). Bar icons follow [dark] while it is shown. Leaving gives the bars back as they
+ * were, not the surrounding theme's: the viewer's light sheet (#142) has its own.
  */
+@Suppress("DEPRECATION") // Bar colours only matter below Android 15 (edge-to-edge).
 @Composable
 fun AtlasBarIconsWhile(dark: Boolean) {
-    val outerDark = LocalAtlasDark.current
     val view = LocalView.current
-    DisposableEffect(view, dark, outerDark) {
+    // The phone's setting is a key too: when it changes, the route below sets the bars again first.
+    DisposableEffect(view, dark, LocalAtlasPhoneDark.current) {
+        val window = view.context.findActivity()?.window?.takeUnless { view.isInEditMode }
+        val bars = window?.let { WindowCompat.getInsetsController(it, view) }
+        val statusColor = window?.statusBarColor
+        val navigationColor = window?.navigationBarColor
+        val lightStatus = bars?.isAppearanceLightStatusBars
+        val lightNavigation = bars?.isAppearanceLightNavigationBars
         setSystemBarIcons(view, dark)
-        onDispose { setSystemBarIcons(view, outerDark) }
+        onDispose {
+            statusColor?.let { window.statusBarColor = it }
+            navigationColor?.let { window.navigationBarColor = it }
+            lightStatus?.let { bars.isAppearanceLightStatusBars = it }
+            lightNavigation?.let { bars.isAppearanceLightNavigationBars = it }
+        }
     }
 }
 
@@ -442,8 +456,18 @@ fun navigationSelection(destination: AtlasDestination): AtlasDestination =
 fun AtlasGalleryNavigation(
     selected: AtlasDestination,
     onSelect: (AtlasDestination) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** BRAND-L7 (#660): the sphere has grown into the search bar above the slab. */
+    searchOpen: Boolean = false,
+    /** BRAND-L7: the current screen's search bar, drawn right above the slab. */
+    searchBar: (@Composable () -> Unit)? = null
 ) {
+    if (searchBar != null) {
+        AtlasSearchBarOverSlab(searchOpen, searchBar) {
+            AtlasGalleryNavigation(selected, onSelect, modifier, searchOpen)
+        }
+        return
+    }
     val current = navigationSelection(selected)
     Box(
         modifier
@@ -475,7 +499,8 @@ fun AtlasGalleryNavigation(
                         onClick = { onSelect(destination) }
                     )
                 }
-                AtlasSearchSphere(
+                // BRAND-L7: the sphere becomes the bar, so it leaves the slab.
+                if (!searchOpen) AtlasSearchSphere(
                     selected = current == AtlasDestination.SEARCH,
                     onClick = { onSelect(AtlasDestination.SEARCH) }
                 )
@@ -785,8 +810,12 @@ fun AtlasGalleryHeader(
     backIcon: androidx.compose.ui.graphics.vector.ImageVector = Icons.AutoMirrored.Filled.ArrowBack,
     onOpenLibraryStatus: (() -> Unit)? = null,
     menuItems: List<AtlasHeaderMenuItem> = emptyList(),
+    /** #2303: a page that draws its header above its loading sign and later in its list owns this, so ⋮ stays open. */
+    menuOpen: MutableState<Boolean> = remember { mutableStateOf(false) },
     /** EDITORIAL-0B (#2044): a screen that adopted the shared header keeps its own Back tag. */
     backTag: String = "atlas-header-back",
+    /** False while the page is saving and may not be left. */
+    backEnabled: Boolean = true,
     /** A long task title (Declutter) may wrap to three lines at the [AtlasHeadline.Sub] size. */
     wrapTitle: Boolean = false,
     /**
@@ -795,9 +824,16 @@ fun AtlasGalleryHeader(
      * scrolled.
      */
     orderLine: (@Composable () -> Unit)? = null,
+    /**
+     * SORT-1S (#177): the open search field takes the headline block's place, and the
+     * [orderLine]'s. This one stands under the field, for a page whose results stand in it.
+     */
+    searchOrderLine: (@Composable () -> Unit)? = null,
     headline: AtlasHeadline = AtlasHeadline.Slim,
     /** EDITORIAL.md §1: the year or count set on the headline's baseline, e.g. "2026". */
     secondary: String? = null,
+    /** False on a page that must not move under a finger while the keyboard opens ([AtlasHeaderAboveList]). */
+    foldsForKeyboard: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     val overflow = buildList {
@@ -813,7 +849,7 @@ fun AtlasGalleryHeader(
     // title stays in the slim bar there, as it does while the page is scrolled.
     // EDITORIAL-0B (#2044): the same while the keyboard is up, so a form or a
     // search under the header keeps the room it had under the slim bar.
-    val imeUp = atlasImeUp()
+    val imeUp = foldsForKeyboard && atlasImeUp()
     val collapsed = scrolled || imeUp || atlasShortWindow(LocalConfiguration.current.screenHeightDp)
     val slim = headline == AtlasHeadline.Slim
     val hasTitle = title.isNotBlank()
@@ -832,6 +868,7 @@ fun AtlasGalleryHeader(
         if (onBack != null) {
             IconButton(
                 onClick = onBack,
+                enabled = backEnabled,
                 modifier = Modifier.size(AtlasSpace.MinimumTarget).testTag(backTag)
             ) {
                 Icon(backIcon, contentDescription = backDescription)
@@ -858,7 +895,7 @@ fun AtlasGalleryHeader(
             }
         }
         actions()
-        if (overflow.isNotEmpty()) AtlasHeaderOverflow(overflow)
+        if (overflow.isNotEmpty()) AtlasHeaderOverflow(overflow, menuOpen)
     }
     // The headline block folds and returns in one frame, never through an
     // animated height: the scroll-away hosts take their top padding from the
@@ -874,16 +911,21 @@ fun AtlasGalleryHeader(
             titleTag = "atlas-header-title"
         )
     }
-    if (orderLine != null && searchBar == null) AnimatedVisibility(
-        visible = !scrolled,
-        enter = fadeIn(AtlasMotion.rigid(200)) + expandVertically(AtlasMotion.rigid(200)),
-        exit = fadeOut(AtlasMotion.rigid(200)) + shrinkVertically(AtlasMotion.rigid(200))
-    ) { orderLine() }
+    if (orderLine != null && searchBar == null) HeaderOrderLine(!scrolled, orderLine)
     if (searchBar == null && hasBlock && !collapsed && !slim) AtlasHeadlineRule()
     }
     searchBar?.invoke()
+    if (searchBar != null && searchOrderLine != null) HeaderOrderLine(!scrolled, searchOrderLine)
     }
 }
+
+/** The order line folds away with the headline while the page is scrolled. */
+@Composable
+private fun HeaderOrderLine(shown: Boolean, orderLine: @Composable () -> Unit) = AnimatedVisibility(
+    visible = shown,
+    enter = fadeIn(AtlasMotion.rigid(200)) + expandVertically(AtlasMotion.rigid(200)),
+    exit = fadeOut(AtlasMotion.rigid(200)) + shrinkVertically(AtlasMotion.rigid(200))
+) { orderLine() }
 
 /**
  * The [AtlasHeadline.Slim] title column: the title in ink (Editorial type, no
@@ -1094,8 +1136,8 @@ private fun Modifier.atlasHeaderRowHidden(): Modifier = this
     }
 
 @Composable
-private fun AtlasHeaderOverflow(items: List<AtlasHeaderMenuItem>) {
-    var expanded by remember { mutableStateOf(false) }
+private fun AtlasHeaderOverflow(items: List<AtlasHeaderMenuItem>, open: MutableState<Boolean>) {
+    var expanded by open
     Box {
         IconButton(
             onClick = { expanded = true },
@@ -1207,12 +1249,16 @@ fun AtlasEmptyState(
  * light fill is 8.36:1 and on the dark fill 6.67:1 (QUIET_FRAME.md colour).
  */
 @Composable
-private fun AtlasQuietAction(label: String, onAction: () -> Unit) {
+internal fun AtlasQuietAction(
+    label: String, onAction: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
+    tag: String = "atlas-empty-action"
+) {
     Button(
         onClick = onAction,
-        modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget)
+        enabled = enabled,
+        modifier = modifier.heightIn(min = AtlasSpace.MinimumTarget)
             .widthIn(min = AtlasQuietState.ActionMinWidth)
-            .testTag("atlas-empty-action"),
+            .testTag(tag),
         shape = RoundedCornerShape(AtlasTokens.Radii.Slab),
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer,

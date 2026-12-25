@@ -528,11 +528,10 @@ class UnknownFacesKeyboardInsetsTest {
             }
             val signalled = ready.await(15, java.util.concurrent.TimeUnit.SECONDS)
             if (reported.none { it in intermediate }) {
-                // The keyboard did open, but no frame came while it was mid-way.
-                check(signalled && full in reported) {
-                    "$theme keyboard did not finish opening; ended=$signalled reported=$reported"
-                }
-                return "reported=$reported"
+                // No frame came while it was mid-way, or Android told this window nothing after the first
+                // one (seen once: the keyboard was shown 3 s later). [captureOpening] waits until it is
+                // really open before it closes it and tries again.
+                return "ended=$signalled reported=$reported"
             }
             // Only publish an acquisition bracketed by actual animated insets.
             // No synthetic frame or final-state substitution.
@@ -577,7 +576,7 @@ class UnknownFacesKeyboardInsetsTest {
     }
 
     /**
-     * People → the Unknown group's tile → the group sheet with its name field.
+     * People → "New faces to name" → the group sheet with its name field.
      * The sheet is saved state, so after a rotation or configuration change it
      * is usually still open: then only wait for it.
      */
@@ -628,12 +627,10 @@ class UnknownFacesKeyboardInsetsTest {
                 steady()
                 return
             }
-            compose.awaitThat("Unknown review or actionable People tile") {
+            compose.awaitThat("Unknown review or actionable People entry") {
                 reviewActive() || compose.exists(unknownEntry(), useUnmergedTree = true)
             }
             if (!reviewActive()) {
-                // ONE-6A (#1806) moved the visible entry into the help card's
-                // "New faces to name" row; the unnamed-group row remains when listed.
                 val tile = unknownEntry()
                 check(compose.exists(tile, useUnmergedTree = true)) {
                     "People Unknown faces entry is not actionable"
@@ -650,13 +647,12 @@ class UnknownFacesKeyboardInsetsTest {
         }
     }
 
-    /** The visible, clickable People entry into the Unknown faces review. */
-    private fun unknownEntry(): SemanticsMatcher {
-        val helpRow = hasTestTag("atlas-people-review") and hasClickAction()
-        // Exactly one node: prefer the help-card row, else the unnamed-group row.
-        return if (compose.exists(helpRow, useUnmergedTree = true)) helpRow
-        else hasTestTag("atlas-people-unnamed") and hasClickAction()
-    }
+    /**
+     * The one People entry into the Unknown faces review: the help card's "New faces
+     * to name" row (#1806). An "Add name" row opens its own group's page (#1646).
+     */
+    private fun unknownEntry(): SemanticsMatcher =
+        hasTestTag("atlas-people-review") and hasClickAction()
 
     /**
      * The faces header when it is on screen. While the keyboard is open the header

@@ -37,6 +37,8 @@ import nl.atlas.gallery.featureface.work.runPeopleScanBatch
 import nl.atlas.gallery.featuremedia.video.VideoKeyframeSampler
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
+import nl.atlas.gallery.testkit.awaitInputBuffer
+import nl.atlas.gallery.testkit.closeTestClip
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -149,6 +151,13 @@ class VideoFaceCropAndroidTest {
         // scenes are not, so this proves the crop came from the right frame.
         assertTrue("crop centre ${Integer.toHexString(centre)} is the face",
             Color.red(centre) > Color.blue(centre) + 40)
+        // #1898: the one large face of the Faces page comes from the same frame, not smaller.
+        val large = requireNotNull(host.faceCrop(epoch, uid, large = true))
+        assertTrue("large crop ${large.width}x${large.height}", large.width >= crop.width &&
+            maxOf(large.width, large.height) <= FaceCropGeometry.LARGE_EDGE + 2)
+        val largeCentre = large.getPixel(large.width / 2, large.height / 2)
+        assertTrue("large crop centre ${Integer.toHexString(largeCentre)} is the face",
+            Color.red(largeCentre) > Color.blue(largeCentre) + 40)
 
         // Fail closed: no frame time for a video, a frame time for a photo,
         // and an undecodable video all give the neutral icon.
@@ -303,29 +312,18 @@ class VideoFaceCropAndroidTest {
             encoder.start()
             startedEncoder = true
             for (frame in 0 until frames) {
-                var slot = encoder.dequeueInputBuffer(100_000L)
-                while (slot < 0) {
-                    drain(expectEnd = false)
-                    slot = encoder.dequeueInputBuffer(100_000L)
-                }
+                val slot = encoder.awaitInputBuffer("frame $frame") { drain(expectEnd = false) }
                 requireNotNull(encoder.getInputImage(slot)).use { fill(it, scene(frame)) }
                 encoder.queueInputBuffer(slot, 0, SIDE * SIDE * 3 / 2,
                     frame.toLong() * 1_000_000L / fps, 0)
                 drain(expectEnd = false)
             }
-            var eos = encoder.dequeueInputBuffer(100_000L)
-            while (eos < 0) {
-                drain(expectEnd = false)
-                eos = encoder.dequeueInputBuffer(100_000L)
-            }
+            val eos = encoder.awaitInputBuffer("end of stream") { drain(expectEnd = false) }
             encoder.queueInputBuffer(eos, 0, 0, frames.toLong() * 1_000_000L / fps,
                 MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             drain(expectEnd = true)
         } finally {
-            if (startedMuxer) muxer.stop()
-            muxer.release()
-            if (startedEncoder) encoder.stop()
-            encoder.release()
+            closeTestClip(muxer, startedMuxer, encoder, startedEncoder)
         }
     }
 

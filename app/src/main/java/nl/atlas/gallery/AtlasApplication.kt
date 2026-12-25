@@ -23,6 +23,7 @@ class AtlasApplication : Application() {
 
     override fun onTerminate() {
         userEdits.close()
+        LastCrashRecorder.uninstall()
         super.onTerminate()
     }
 
@@ -56,6 +57,8 @@ class AtlasApplication : Application() {
             UsageRecorder.install(this)
             // Persist one privacy-redacted trace before Android's original crash handler runs.
             LastCrashRecorder.install(this)
+            // #2324: an ANR in Export diagnostics names the version that froze.
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { noteVersionForProcessExit(this@AtlasApplication) }
             // Finish interrupted AI-copy cleanup after process death. No gallery
             // scanning or upload is triggered; pending writes remain unpublished.
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
@@ -92,6 +95,8 @@ class AtlasApplication : Application() {
                     // DerivedState" in recordInvalidation).
                     .interceptorCoroutineContext(Dispatchers.Main.immediate)
                     .build()
+                    // #1209: no decoded photo outlives the access it was read under.
+                    .also { loader -> decodedImageFence.emptyOnLoss { loader.memoryCache?.clear() } }
             }
         } finally {
             Trace.endSection()

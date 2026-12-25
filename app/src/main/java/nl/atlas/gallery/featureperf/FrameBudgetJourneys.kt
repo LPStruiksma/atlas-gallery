@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
 import android.os.SystemClock
 import android.view.FrameMetrics
 import android.view.InputDevice
@@ -19,6 +20,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
@@ -29,6 +31,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featuregrid.PinchWorkLog
+import nl.atlas.gallery.featuremedia.MicroThumbnails
+import nl.atlas.gallery.featuremedia.ThumbnailPipeline
 
 /**
  * The Activity Atlas shows now, for the Speed test's smoothness journeys.
@@ -56,7 +60,8 @@ internal object ForegroundActivity {
  * FEEL-1-PHONE (#1861): the five FEEL-1 journeys (#1803) measured inside the
  * app, on the real library, with the phone's own animation settings: Pictures
  * grid fling, grid pinch, viewer swipe through the next photos, details open
- * and close, filmstrip scrub.
+ * and close, filmstrip scrub. A sixth (#142) opens a photo as it opens now, with its
+ * details under it, and swipes on; the others hide the details first.
  *
  * The journeys are driven like a finger would: touch events dispatched into
  * Atlas's own window, at the places the screens' test tags give (the same
@@ -277,7 +282,7 @@ internal class FrameBudgetJourneys(
             }
             VIEWER_SWIPE -> {
                 need(mediaCount, 2)
-                val pager = openViewer(act, rec)
+                val pager = openViewer(act, rec, mediaCount)
                 measure(rec) {
                     repeat(minOf(VIEWER_SWIPES, mediaCount - 1)) {
                         swipe(pager, from = .85f, to = .15f, vertical = false, durationMs = 160L)
@@ -287,13 +292,12 @@ internal class FrameBudgetJourneys(
             }
             DETAILS -> {
                 need(mediaCount, 1)
-                val pager = openViewer(act, rec)
+                val pager = openViewer(act, rec, mediaCount)
                 measure(rec) {
                     // Start above the filmstrip and action bar, as Feel1FrameBudgetTest does.
                     swipe(pager, from = .6f, to = .2f, vertical = true, durationMs = 250L)
                     // The open spring can take seconds on a slow device: settle first, then look.
                     awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
-                    val notes = ArrayList<String>()
                     val details = awaitNode(TAG_DETAILS, 5_000L) ?: run {
                         // Strategy (#1861, option A): the swipe stays the measured gesture; when it
                         // leaves details shut, open with the viewer's Info button and say so on the row.
@@ -301,10 +305,13 @@ internal class FrameBudgetJourneys(
                             ?: throw Skip("details did not open (swipe up; Info button not shown)")
                         tap(info)
                         awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
-                        notes += "swipe up left details shut; opened with Info"
+                        addNote("swipe up left details shut; opened with Info")
                         awaitNode(TAG_DETAILS, SETTLE_TIMEOUT_MS) ?: throw Skip("details did not open (swipe up, then Info)")
                     }
-                    swipe(details, from = .2f, to = .9f, vertical = true, durationMs = 250L)
+                    // The handle hides them; the rows under it only scroll (#142).
+                    val handle = awaitNode(TAG_DETAILS_HANDLE, 2_000L) ?: throw Skip("details show no $TAG_DETAILS_HANDLE")
+                    swipe(details, from = (handle.bounds.center.y - details.bounds.top) / details.bounds.height,
+                        to = .9f, vertical = true, durationMs = 250L)
                     // The close animation can take seconds on a slow device: settle first, then look.
                     awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
                     val open = setOf(TAG_DETAILS, TAG_DETAILS_DRAG)
@@ -313,14 +320,13 @@ internal class FrameBudgetJourneys(
                         (act as ComponentActivity).onBackPressedDispatcher.onBackPressed()
                         if (!awaitGone(open, SETTLE_TIMEOUT_MS)) throw Skip("details did not close (swipe down, then Back)")
                         awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
-                        notes += "swipe down left details open; closed with Back"
+                        addNote("swipe down left details open; closed with Back")
                     }
-                    journeyNote = notes.joinToString("; ").ifEmpty { null }
                 }
             }
             FILMSTRIP -> {
                 need(mediaCount, 2)
-                openViewer(act, rec)
+                openViewer(act, rec, mediaCount)
                 val strip = awaitNode(TAG_FILMSTRIP, 2_000L)
                     ?: throw Skip("filmstrip not shown in the viewer")
                 measure(rec) {
@@ -329,12 +335,28 @@ internal class FrameBudgetJourneys(
                     swipe(strip, from = .2f, to = .8f, vertical = false, durationMs = 600L)
                 }
             }
+            VIEWER_SHEET -> {
+                need(mediaCount, 2)
+                val tile = firstTile(act, mediaCount) { awaitQuiet(rec, SETTLE_MS, 5_000L) }
+                measure(rec) {
+                    tap(tile)
+                    val pager = awaitNode(TAG_PAGER, 5_000L) ?: throw Skip("viewer did not open")
+                    awaitNode(TAG_DETAILS, 5_000L)
+                        ?: throw Skip("the first item opened without its details (a video, or landscape; tapped ${tile.tag} at ${tile.bounds})")
+                    awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+                    repeat(minOf(SHEET_SWIPES, mediaCount - 1)) {
+                        // On the photo: the middle of the screen belongs to the details.
+                        swipe(pager, from = .85f, to = .15f, vertical = false, durationMs = 160L, across = .25f)
+                        awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+                    }
+                }
+            }
             PEOPLE_TAB -> {
-                val category = collectionsCategory(act, "people")
+                val category = collectionsCategory(act, "people") { awaitQuiet(rec, SETTLE_MS, 5_000L) }
                 var openMs = 0.0
                 val stats = measure(rec) {
                     val t0 = SystemClock.elapsedRealtimeNanos()
-                    tap(category)
+                    tap(node(category.tag) ?: category)
                     awaitNode(TAG_PEOPLE_HOME, SETTLE_TIMEOUT_MS) ?: throw Skip("People did not open (no $TAG_PEOPLE_HOME)")
                     openMs = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6
                 }
@@ -342,7 +364,7 @@ internal class FrameBudgetJourneys(
                 stats
             }
             PERSON_PAGE -> {
-                val category = collectionsCategory(act, "people")
+                val category = collectionsCategory(act, "people") { awaitQuiet(rec, SETTLE_MS, 5_000L) }
                 tap(category)
                 awaitNode(TAG_PEOPLE_HOME, SETTLE_TIMEOUT_MS) ?: throw Skip("People did not open (no $TAG_PEOPLE_HOME)")
                 awaitQuiet(rec, SETTLE_MS, 5_000L)
@@ -365,12 +387,12 @@ internal class FrameBudgetJourneys(
                 }
             }
             STORIES -> {
-                val category = collectionsCategory(act, "stories")
+                val category = collectionsCategory(act, "stories") { awaitQuiet(rec, SETTLE_MS, 5_000L) }
                 var openMs = 0.0
                 var shown = ""
                 val stats = measure(rec) {
                     val t0 = SystemClock.elapsedRealtimeNanos()
-                    tap(category)
+                    tap(node(category.tag) ?: category)
                     val first = awaitNode(STORIES_STATES, SETTLE_TIMEOUT_MS)
                         ?: throw Skip("Stories did not open (no grid, empty or planning state)")
                     // Planning is a real state; wait for the deck it plans, as a person would.
@@ -396,12 +418,23 @@ internal class FrameBudgetJourneys(
     private suspend fun measure(rec: FrameRecorder, gesture: suspend () -> Unit): FrameStats {
         // Start from a still screen: thumbnails that are still loading would count otherwise.
         awaitQuiet(rec, SETTLE_MS, 5_000L)
+        val thumbnails = ThumbnailPipeline.stats.snapshot()
         rec.begin()
         gesture()
         // Flings and settles are part of the journey: done when no frame has been drawn for SETTLE_MS.
         awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
         val (totals, deadlines) = rec.end()
+        thumbnailNote(thumbnails)?.let { rec.lastDetail = listOfNotNull(rec.lastDetail, it).joinToString(" · ") }
         return FrameStats.of(totals, deadlines) ?: throw Skip("no frames drawn")
+    }
+
+    /** What the grid's small thumbnails did in this journey, and how full their store is; null when it showed none. */
+    private fun thumbnailNote(before: LongArray): String? {
+        val stats = ThumbnailPipeline.stats
+        if (stats.snapshot().contentEquals(before)) return null
+        val store = MicroThumbnails.store ?: return stats.describeSince(before)
+        val used = if (store.bytesUsed < 0L) "size not read yet" else "${store.bytesUsed / 1_000_000} MB"
+        return "${stats.describeSince(before)}; store $used of ${store.budgetBytes / 1_000_000} MB"
     }
 
     private suspend fun awaitQuiet(rec: FrameRecorder, quietMs: Long, timeoutMs: Long) {
@@ -458,9 +491,10 @@ internal class FrameBudgetJourneys(
      * SPEED-TEST-4 (#2156): Collections on screen and the named category row
      * (`people`, `stories`) visible above the floating nav pill, scrolling the
      * list like a finger when it is further down. Collections is opened from
-     * Pictures, so a journey starts from the same place every run.
+     * Pictures, so a journey starts from the same place every run. The albums above the rows
+     * load after Collections is shown and push them down, so a row is looked up after [quiet].
      */
-    private suspend fun collectionsCategory(act: Activity, name: String): Node {
+    internal suspend fun collectionsCategory(act: Activity, name: String, quiet: suspend () -> Unit): Node {
         val grid = showPictures(act)
         // Never Back from here: on Pictures, Back leaves Atlas (CI run 51067257857 lost the
         // activity that way when the first tap on Collections did not land).
@@ -480,43 +514,109 @@ internal class FrameBudgetJourneys(
         val shownList = list ?: throw Skip("Collections did not open ($TAG_NAV_ALBUMS tapped 3 times)")
         val tag = "atlas-collections-category-$name"
         repeat(6) {
+            quiet()
             val row = node(tag)
             val pillTop = node(TAG_NAV_PILL)?.bounds?.top ?: Float.MAX_VALUE
             if (row != null && row.bounds.height > 0f && row.bounds.bottom <= minOf(pillTop, shownList.bounds.bottom)) return row
             swipe(shownList, from = .7f, to = .4f, vertical = true, durationMs = 300L)
-            delay(400L)
         }
         throw Skip("Collections row $name not reached")
     }
 
-    /** The viewer on the first photo of Pictures, or the viewer already open. */
     /**
-     * The viewer freshly opened on the first photo on screen, as each FEEL-1
-     * viewer journey starts (its chrome and filmstrip shown, details closed).
+     * The first photo of Pictures, for a journey that opens it (#2316). A video opens without details and
+     * with its own bar in place of the filmstrip, and the photo after it then shows its details, which take
+     * the swipes: "swipe to the next 10 photos" reported 47 frames of standing still instead of 400. So
+     * videos are passed over, by scrolling when they fill the screen: the pinch journey leaves Pictures
+     * with one item per row.
      */
-    private suspend fun openViewer(act: Activity, rec: FrameRecorder): Node {
+    internal suspend fun firstTile(act: Activity, mediaCount: Int, quiet: suspend () -> Unit): Node {
         closeViewer(act)
-        val grid = showPictures(act)
-        awaitQuiet(rec, SETTLE_MS, 5_000L)
-        // A whole tile inside the grid, so the tap never lands on the header above it.
+        var grid = picturesAtTheTop(act, quiet)
+        val videos = HashSet<String>()
+        for (scroll in 0..TO_PHOTO_SCROLLS) {
+            val tiles = tilesOf(grid)
+            // Its middle inside the grid and above the nav pill, where the tap lands on it.
+            val end = minOf(grid.bounds.bottom, node(TAG_NAV_PILL)?.bounds?.takeIf { it.height > 0f }?.top ?: Float.MAX_VALUE)
+            val photo = tiles.firstOrNull { !it.isVideoTile && it.middleY in grid.bounds.top..end }
+            tiles.takeWhile { it !== photo }.filter { it.isVideoTile }.mapTo(videos) { it.tag }
+            // Enough items must follow the photo to swipe to.
+            if (videos.size > mediaCount - 1 - VIEWER_SWIPES) break
+            if (photo != null) return photo
+            swipe(grid, from = .65f, to = .35f, vertical = true, durationMs = 400L, holdMs = HOLD_MS)
+            quiet()
+            grid = nodeOf(GRID_TAGS) ?: grid
+        }
+        return tilesOf(picturesAtTheTop(act, quiet)).firstOrNull() ?: throw Skip("no photo tile on screen")
+    }
+
+    /** The tiles on screen in reading order. */
+    private fun tilesOf(grid: Node): List<Node> {
         val g = grid.bounds
-        val tile = nodes().filter {
+        return nodes().filter {
             it.tag.startsWith(TILE_PREFIXES) && it.bounds.width > 0f && it.bounds.height > 0f &&
                 it.bounds.left >= g.left && it.bounds.top >= g.top &&
                 it.bounds.right <= g.right && it.bounds.bottom <= g.bottom
+        }.sortedWith(compareBy({ it.bounds.top }, { it.bounds.left }))
+    }
+
+    /** Scrolled there as a person does it: a tap on Pictures while it is showing (HABIT-1). */
+    private suspend fun picturesAtTheTop(act: Activity, quiet: suspend () -> Unit): Node {
+        var grid = showPictures(act)
+        quiet()
+        repeat(TO_TOP_TRIES) {
+            grid = showPictures(act)
+            if ((grid.scrolled ?: 0f) == 0f) return grid
+            node(TAG_NAV_PHOTOS)?.takeIf { it.bounds.width > 0f && it.bounds.height > 0f }?.let { tap(it) }
+            quiet()
         }
-            .minWithOrNull(compareBy<Node>({ it.bounds.top }, { it.bounds.left }))
-            ?: throw Skip("no photo tile on screen")
-        tap(tile)
+        grid = showPictures(act)
+        // The numbers still count, but they began somewhere else than in every other run.
+        if ((grid.scrolled ?: 0f) != 0f) addNote("began where the grid stood, not at the top of Pictures " +
+            "(grid still scrolled by ${grid.scrolled} after $TO_TOP_TRIES tries to reach the top)")
+        return grid
+    }
+
+    private fun addNote(note: String) {
+        journeyNote = listOfNotNull(journeyNote, note).joinToString("; ")
+    }
+
+    /**
+     * The viewer freshly opened on the first photo of Pictures, as each FEEL-1
+     * viewer journey starts (its chrome and filmstrip shown, details closed).
+     */
+    private suspend fun openViewer(act: Activity, rec: FrameRecorder, mediaCount: Int): Node {
+        tap(firstTile(act, mediaCount) { awaitQuiet(rec, SETTLE_MS, 5_000L) })
         val pager = awaitNode(TAG_PAGER, 5_000L) ?: throw Skip("viewer did not open")
         // Ready like Feel1FrameBudgetTest's openFirstPhoto: counter and filmstrip shown, opening settled.
         awaitNode(TAG_COUNTER, 5_000L) ?: throw Skip("viewer chrome not shown")
+        // #142: a photo opens with its details; these journeys measure it full screen.
+        if (node(TAG_DETAILS_HANDLE) != null) hideDetails { awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS) }
         awaitNode(TAG_FILMSTRIP, 5_000L)
         awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
         return pager
     }
 
-    /** Back until neither the viewer nor its details are on screen (Back closes details first). */
+    /**
+     * Taps the details' handle where it rests: the sheet's top follows the photo's shape, which
+     * a photo that is still opening may not know yet, so the handle is looked up after [quiet].
+     */
+    internal suspend fun hideDetails(quiet: suspend () -> Unit) {
+        val open = setOf(TAG_DETAILS, TAG_DETAILS_DRAG)
+        val taps = ArrayList<Rect>()
+        repeat(HIDE_DETAILS_TAPS) {
+            quiet()
+            if (nodeOf(open) == null) return
+            val handle = node(TAG_DETAILS_HANDLE) ?: throw Skip("details show no $TAG_DETAILS_HANDLE")
+            taps += handle.bounds
+            tap(handle)
+            if (awaitGone(open, CLOSE_TIMEOUT_MS)) return
+        }
+        throw Skip("details did not close (tapped $TAG_DETAILS_HANDLE at ${taps.joinToString()}; " +
+            "it is now at ${node(TAG_DETAILS_HANDLE)?.bounds})")
+    }
+
+    /** Back until neither the viewer nor its details are on screen. */
     private suspend fun closeViewer(act: Activity) {
         val details = setOf(TAG_DETAILS, TAG_DETAILS_DRAG)
         repeat(4) {
@@ -539,7 +639,20 @@ internal class FrameBudgetJourneys(
 
     // ---- Semantics (the screens' test tags) ----------------------------------------------------
 
-    internal class Node(val root: View, val tag: String, val bounds: Rect)
+    internal class Node(val root: View, val tag: String, val bounds: Rect, private val semantics: SemanticsNode) {
+        /** The middle of the whole node, which [bounds] cuts off where it leaves the screen. */
+        val middleY get() = semantics.positionInWindow.y + semantics.size.height / 2f
+
+        /** How far a list or grid is scrolled down: 0 at its top, null for a node that does not scroll. */
+        val scrolled: Float? = semantics.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.value?.invoke()
+
+        /** A video's tile carries the mark that TalkBack reads as "Video" (VideoTileMark). */
+        val isVideoTile by lazy(LazyThreadSafetyMode.NONE) {
+            semantics.children.any {
+                it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("Video") == true
+            }
+        }
+    }
 
     /** Every tagged node in every Atlas window (menus are their own windows). Main thread. */
     private fun nodes(): List<Node> {
@@ -548,9 +661,12 @@ internal class FrameBudgetJourneys(
             if (!v.isShown) return
             if (v is ViewRootForTest) {
                 for (n in v.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false)) {
+                    // A list composes its next row before it shows it. Such a tile says it stands at the top
+                    // of the grid, and a tap there opened the video on that place (#2316).
+                    if (!n.layoutInfo.isPlaced) continue
                     val tag = n.config.getOrNull(SemanticsProperties.TestTag) ?: continue
                     // Zero-size nodes count too: the viewer's photo counter is a 0 dp marker.
-                    out += Node(v.view.rootView, tag, n.boundsInWindow)
+                    out += Node(v.view.rootView, tag, n.boundsInWindow, n)
                 }
                 return
             }
@@ -596,11 +712,18 @@ internal class FrameBudgetJourneys(
         delay(250L)
     }
 
-    /** One finger from [from] to [to] (fractions of the node) along its width or height. */
-    private suspend fun swipe(n: Node, from: Float, to: Float, vertical: Boolean, durationMs: Long) {
+    /**
+     * One finger from [from] to [to] (fractions of the node) along its width or height, [across] the other.
+     * Resting there for [holdMs] before it lifts, it moves the grid without a fling. Without that rest a
+     * phone that stutters sends the last part of the swipe at once, and the grid flies on for seconds.
+     */
+    private suspend fun swipe(
+        n: Node, from: Float, to: Float, vertical: Boolean, durationMs: Long, across: Float = .5f, holdMs: Long = 0L
+    ) {
         val b = n.bounds
-        fun at(f: Float) = if (vertical) Offset(b.center.x, b.top + b.height * f) else Offset(b.left + b.width * f, b.center.y)
-        move(n.root, listOf(at(from) to at(to)), durationMs)
+        fun at(f: Float) = if (vertical) Offset(b.left + b.width * across, b.top + b.height * f)
+            else Offset(b.left + b.width * f, b.top + b.height * across)
+        move(n.root, listOf(at(from) to at(to)), durationMs, holdMs)
     }
 
     /** Two fingers on the node's middle row: together ([inward]) or apart. */
@@ -616,7 +739,7 @@ internal class FrameBudgetJourneys(
     }
 
     /** Pointers move in a straight line over [durationMs], one event every [EVENT_MS], in real time. */
-    private suspend fun move(root: View, paths: List<Pair<Offset, Offset>>, durationMs: Long) {
+    private suspend fun move(root: View, paths: List<Pair<Offset, Offset>>, durationMs: Long, holdMs: Long = 0L) {
         val down = SystemClock.uptimeMillis()
         val starts = paths.map { it.first }
         send(root, down, MotionEvent.ACTION_DOWN, starts.take(1))
@@ -629,6 +752,10 @@ internal class FrameBudgetJourneys(
             if (wait > 0) delay(wait)
             val t = i.toFloat() / steps
             last = paths.map { (a, b) -> Offset(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t) }
+            send(root, down, MotionEvent.ACTION_MOVE, last)
+        }
+        if (holdMs > 0) {
+            delay(holdMs)
             send(root, down, MotionEvent.ACTION_MOVE, last)
         }
         if (paths.size > 1) send(root, down, pointerAction(MotionEvent.ACTION_POINTER_UP, 1), last)
@@ -680,9 +807,12 @@ internal class FrameBudgetJourneys(
             val previous = GridFramePath.sink
             previousGridSink = previous
             measuring = true
+            val main = Looper.getMainLooper()?.thread
             GridFramePath.sink = { part, wall ->
                 val endNs = System.nanoTime()
-                AppTraceSpans.record(part, endNs - wall, endNs)
+                // #2323: work beside a janky frame is not work in it; say where it ran.
+                val name = if (main == null || Thread.currentThread() === main) part else "$part (worker)"
+                AppTraceSpans.record(name, endNs - wall, endNs)
                 previous?.invoke(part, wall)
             }
         }
@@ -828,6 +958,7 @@ internal class FrameBudgetJourneys(
         const val VIEWER_SWIPE = "feel_viewer_swipe"
         const val DETAILS = "feel_details"
         const val FILMSTRIP = "feel_filmstrip"
+        const val VIEWER_SHEET = "feel_viewer_sheet"
         // SPEED-TEST-4 (#2156): the screens the original five do not reach.
         const val PEOPLE_TAB = "people_tab_open"
         const val PERSON_PAGE = "person_page_scroll"
@@ -838,10 +969,17 @@ internal class FrameBudgetJourneys(
         const val MIN_FLING_ITEMS = 40
         /** Spec: the pager moves to the next 10 photos. */
         const val VIEWER_SWIPES = 10
+        const val SHEET_SWIPES = 5
 
         private const val SETTLE_MS = 400L
         private const val SETTLE_TIMEOUT_MS = 10_000L
         private const val CLOSE_TIMEOUT_MS = 3_000L
+        private const val HIDE_DETAILS_TAPS = 3
+        private const val TO_TOP_TRIES = 6
+        /** Three screens of videos. */
+        private const val TO_PHOTO_SCROLLS = 10
+        /** Compose takes a finger for still after 40 ms without a move. */
+        private const val HOLD_MS = 120L
         private const val POLL_MS = 50L
         /** LIFE-2: wait up to 10 min for the owner to return to Atlas for on-screen steps. */
         internal const val DEFAULT_FOREGROUND_WAIT_MS = 600_000L
@@ -856,6 +994,7 @@ internal class FrameBudgetJourneys(
         private const val TAG_DETAILS = "atlas-viewer-details"
         // The same surface while a drag has not committed (opening or closing).
         private const val TAG_DETAILS_DRAG = "atlas-details-drag-preview"
+        private const val TAG_DETAILS_HANDLE = "atlas-viewer-sheet-handle"
         private const val TAG_FILMSTRIP = "atlas-filmstrip"
         private const val TAG_COUNTER = "atlas-photo-counter"
         private const val TAG_DETAILS_INFO = "atlas-viewer-details-open"

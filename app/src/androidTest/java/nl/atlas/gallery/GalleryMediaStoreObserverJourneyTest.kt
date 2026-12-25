@@ -263,7 +263,8 @@ class GalleryMediaStoreObserverJourneyTest {
 
             // A provider callback overlapping a manual full scan must queue
             // a bounded authoritative follow-up (not be silently dropped).
-            val epochBefore = vm.publishedInventory.value.epoch
+            // Counted by finished scans: the follow-up finds nothing new and publishes nothing (#2280).
+            val scanBefore = AtlasDiagnosticsRing.scans().lastOrNull()
             instrumentation.runOnMainSync {
                 vm.refresh()
                 // Issued on the main thread while the full scan owns busy;
@@ -273,7 +274,8 @@ class GalleryMediaStoreObserverJourneyTest {
             }
             compose.awaitThat("observer callback during busy scan gets a follow-up",
                 timeoutMs = 30_000L) {
-                !vm.busy.value && vm.publishedInventory.value.epoch >= epochBefore + 2L
+                !vm.busy.value && AtlasDiagnosticsRing.scans()
+                    .takeLastWhile { it !== scanBefore }.count { it.outcome == "SUCCESS" } >= 2
             }
             Log.i("ATLAS_PERF10", "event=busy_observer_followup published=true")
         } finally {

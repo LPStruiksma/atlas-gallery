@@ -67,19 +67,18 @@ class BatchSelectionPolicyTest {
         }
     }
 
-    @Test fun largeBatchDoesNotEnableShareOrTrashBeyondHostLimits() {
-        val overTrash = planBatchSelection(BatchSelectionUiState(
-            MAX_BATCH_TRASH_ITEMS + 1, MAX_BATCH_SHARE_ITEMS + 10,
-            sourceCurrent = true), all)
-        assertFalse(BatchSelectionAction.TRASH in overTrash.actions)
-        assertTrue(BatchSelectionAction.TRASH in overTrash.presentedActions)
-        assertTrue(BatchSelectionAction.SHARE in overTrash.actions)
+    @Test fun largeBatchOnlyDisablesIndependentSharePayload() {
+        val overOldTrashCap = planBatchSelection(BatchSelectionUiState(
+            201, MAX_BATCH_SHARE_ITEMS + 10, sourceCurrent = true), all)
+        assertTrue(BatchSelectionAction.TRASH in overOldTrashCap.actions)
+        assertTrue(BatchSelectionAction.TRASH in overOldTrashCap.presentedActions)
+        assertTrue(BatchSelectionAction.SHARE in overOldTrashCap.actions)
 
         val overShare = planBatchSelection(BatchSelectionUiState(
             MAX_BATCH_SHARE_ITEMS + 1, MAX_BATCH_SHARE_ITEMS + 10,
             sourceCurrent = true), all)
         assertFalse(BatchSelectionAction.SHARE in overShare.actions)
-        assertFalse(BatchSelectionAction.TRASH in overShare.actions)
+        assertTrue(BatchSelectionAction.TRASH in overShare.actions)
         assertTrue(BatchSelectionAction.MOVE in overShare.actions)
     }
 

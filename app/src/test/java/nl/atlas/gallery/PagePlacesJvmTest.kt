@@ -1,0 +1,223 @@
+package nl.atlas.gallery
+
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * SORT-1S (#177) in the real MainActivity: a page that another page covers for a moment is still
+ * where it was, and still in its order, and only opening it anew or picking another order starts it
+ * at its top.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = JVM_SCREENSHOT_QUALIFIERS)
+internal class PagePlacesJvmTest : SortedPagesDriver() {
+    private val harbour = (1..45).toList()
+    private val album = hasTestTag("atlas-header-title") and hasText(HARBOUR)
+
+    // ---------------------------------------------------------------- an album under Search
+
+    @Test fun anAlbumKeepsItsPlaceUnderSearch() {
+        openAlbum(HARBOUR)
+        for ((bar, way) in listOf("atlas-search-expand" to "atlas-search-scope-library",
+            "atlas-nav-search" to "atlas-bottom-search-details")) {
+            val place = down(TIMELINE)
+            searchOverTheAlbum(bar, way)
+            back()
+            assertBackAt(place, way)
+            up(TIMELINE)
+        }
+    }
+
+    @Test fun anAlbumInOriginalProportionsKeepsItsPlaceUnderSearch() = keepsItsPlaceIn("atlas-view-original", ROWS)
+
+    @Test fun anAlbumWithoutDatesKeepsItsPlaceUnderSearch() = keepsItsPlaceIn("atlas-timeline-toggle", PLAIN)
+
+    private fun keepsItsPlaceIn(layout: String, grid: String) {
+        openAlbum(HARBOUR)
+        choose(layout, grid)
+        val place = down(grid)
+        searchOverTheAlbum()
+        back()
+        assertBackAt(place, "Back in $grid")
+        rotate()
+        assertBackAt(place, "turning the phone in $grid")
+    }
+
+    /** The page on screen in another layout, from its View sheet. */
+    private fun choose(layout: String, grid: String) {
+        compose.onNodeWithTag("atlas-photos-view").performClick()
+        waitFor("the View sheet") { exists(hasTestTag(layout)) }
+        compose.onNodeWithTag(layout).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(grid) { exists(hasTestTag(grid)) && !exists(hasTestTag(TIMELINE)) && ids().isNotEmpty() }
+        frames(30)
+    }
+
+    /** Search is open over the album, and the tab bar then leaves both: the next visit is a new one. */
+    @Test fun anAlbumThatWasLeftFromSearchStartsAtItsTopAgain() {
+        openAlbum(HARBOUR)
+        val top = ids()
+        down(TIMELINE)
+        searchOverTheAlbum()
+        openAlbum(HARBOUR)
+        frames(40)
+        assertEquals(top, ids())
+    }
+
+    private fun searchOverTheAlbum(bar: String = "atlas-search-expand", way: String = "atlas-search-scope-library") {
+        compose.onNodeWithTag(bar).performClick()
+        waitFor("the search bar") { exists(hasTestTag(way)) }
+        compose.onNodeWithTag(way).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("the Search tab") { exists(hasTestTag(FIELD)) && !exists(album) }
+        frames(30)
+    }
+
+    private fun assertBackAt(place: List<Int>, how: String) {
+        waitFor("the album again") { exists(album) && ids().isNotEmpty() }
+        frames(40)
+        assertEquals("the album's place after $how", place, ids())
+    }
+
+    // ---------------------------------------------------------------- Library insights
+
+    /** The row's own order is no new order of Pictures, whose place it once reset. */
+    @Test fun picturesKeepsItsPlaceAndItsOrderUnderLibraryInsights() {
+        waitFor("Pictures") { ids().isNotEmpty() && exists(hasTestTag(TIMELINE)) }
+        // All sixty fit on one screen of its small squares.
+        choose("atlas-view-original", ROWS)
+        val place = down(ROWS)
+        openInsights()
+        openRow()
+        awaitGrid("largest first", largest(harbour))
+        back()
+        waitFor("Library insights again") { exists(ROW) }
+        assertFalse(exists(album))
+        back()
+        back()
+        waitFor("Pictures again") { exists(hasTestTag(ROWS)) && ids().isNotEmpty() }
+        frames(40)
+        assertEquals("Pictures' place", place, ids())
+        up(ROWS)
+        val newestFirst = newest((1..60).toList())
+        waitFor("newest first") { ids().let { it.isNotEmpty() && it == newestFirst.take(it.size) } }
+    }
+
+    @Test fun aGridFromLibraryInsightsKeepsItsOrderForTheWholeVisit() {
+        openInsights()
+        openRow()
+        awaitGrid("largest first", largest(harbour))
+        assertLine("Size, largest first")
+        rotate()
+        awaitGrid("a turned phone", largest(harbour))
+        searchOverTheAlbum()
+        rotate()
+        waitFor("the Search tab") { exists(hasTestTag(FIELD)) }
+        back()
+        awaitGrid("behind Search", largest(harbour))
+        assertLine("Size, largest first")
+
+        aToZ()
+        awaitGrid("A to Z", names(harbour))
+        rotate()
+        awaitGrid("what was picked there, on a turned phone", names(harbour))
+
+        back()
+        openRow()
+        awaitGrid("the next visit", largest(harbour))
+        openAlbum(HARBOUR)
+        awaitGrid("the album itself", newest(harbour))
+        assertLine("Date taken, newest first")
+    }
+
+    private fun openInsights() {
+        waitFor("the menu button") { exists(hasTestTag("atlas-header-more")) }
+        compose.onNodeWithTag("atlas-header-more").performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("the menu") { exists(hasTestTag("atlas-library-status")) }
+        compose.onNodeWithTag("atlas-library-status").performClick()
+        waitFor("Settings") { exists(hasTestTag("atlas-settings-library-insights")) }
+        compose.onNodeWithTag("atlas-settings-library-insights").performScrollTo().performClick()
+        waitFor("Library insights") { exists(ROW) }
+    }
+
+    private fun openRow() {
+        waitFor("the row") { exists(ROW) }
+        compose.onAllNodes(ROW).onFirst().performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("the row's photos") { exists(album) && ids().isNotEmpty() }
+    }
+
+    // ---------------------------------------------------------------- a named person
+
+    @Test fun anotherOrderStartsAPersonsPageAtItsTop() {
+        waitFor("Pictures") { ids().isNotEmpty() }
+        waitFor("People follows the library") { people.ready }
+        val hers = newest((1..60).toList()).take(45)
+        people.name("Ada", (0 until 45).toSet())
+        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        waitFor("Ada in Collections") { exists(hasText("Ada", substring = true)) }
+        openCollection("people", hasTestTag("atlas-people-home"))
+        val ada = hasTestTag("atlas-native-person-album")
+        waitFor("Ada") { exists(ada) }
+        compose.onNode(ada).performClick()
+        awaitGrid("Ada, newest first", hers)
+        val place = down(TIMELINE)
+        pick("date_created")
+        frames(40)
+        assertEquals("the order it has is no other order", place, ids())
+        flip()
+        awaitGrid("oldest first", hers.asReversed())
+        flip()
+        awaitGrid("newest first", hers)
+        down(TIMELINE)
+        pick("size")
+        awaitGrid("largest first", largest(hers))
+        down(TIMELINE)
+        pick("random")
+        awaitGrid("shuffled", shuffled(hers, 12345L))
+        down(TIMELINE)
+        flip()
+        awaitGrid("another shuffle", shuffled(hers, 12346L))
+    }
+
+    // ---------------------------------------------------------------- hands
+
+    /** To the middle of the page; returns the photos there. */
+    private fun down(grid: String): List<Int> {
+        val top = ids()
+        compose.onNodeWithTag(grid).performScrollToIndex(if (grid == ROWS) 12 else 24)
+        waitFor("further down") { ids().isNotEmpty() && ids().first() != top.first() }
+        frames(20)
+        return ids().also {
+            assertNotEquals(top, it)
+            assertTrue("clear of the top: $it", top.first() !in it)
+        }
+    }
+
+    private fun up(grid: String) {
+        compose.onNodeWithTag(grid).performScrollToIndex(0)
+        frames(20)
+    }
+
+    private companion object {
+        const val TIMELINE = "atlas-timeline-grid"
+        const val PLAIN = "atlas-feature-grid"
+        const val ROWS = "atlas-ratio-gallery"
+        val ROW = hasTestTag("atlas-insights-row") and hasContentDescription(HARBOUR, substring = true)
+    }
+}

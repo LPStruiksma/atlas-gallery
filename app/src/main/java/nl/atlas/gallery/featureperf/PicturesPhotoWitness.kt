@@ -12,12 +12,13 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import nl.atlas.gallery.GalleryMediaGrant
 import nl.atlas.gallery.GalleryPublishedInventory
+import nl.atlas.gallery.LocalGalleryPublicationEpoch
 import nl.atlas.gallery.PerfA1FrameProbe
 import nl.atlas.gallery.readGalleryMediaGrant
 
 /**
  * PERF-A1A / #1439, synthetic CI witness only: a photo tile of the top-level
- * Pictures page reports that it drew a decoded photo, for its publication.
+ * Pictures page reports that it drew a decoded photo, with the access it was read under.
  * Null in every normal build and on every other page, where a tile then pays
  * one local read and nothing else.
  */
@@ -27,22 +28,24 @@ internal val LocalPerfA1PhotoDraw = compositionLocalOf<((Long) -> Unit)?> { null
 internal val LocalPerfA1DebugWitness = compositionLocalOf { false }
 
 internal fun Modifier.photoDrawModifier(
-    witness: ((Long) -> Unit)?, epoch: Long, hasPhoto: () -> Boolean = { true }
+    witness: ((Long) -> Unit)?, imageScope: Long, hasPhoto: () -> Boolean = { true }
 ): Modifier = if (witness == null) this else drawWithContent {
     drawContent()
-    if (size.width > 0f && size.height > 0f && hasPhoto()) witness(epoch)
+    if (size.width > 0f && size.height > 0f && hasPhoto()) witness(imageScope)
 }
 
 /**
  * Hands each drawn photo of [content] to [probe]. A cached cold start counts
  * only when the drawn list is [cachedOrder]: the sorted, unfiltered catalogue
- * of this publication. The startup matrix additionally logs the first photo of
- * the process with the page ([surface]) and zoom [stop] that drew it.
+ * of this publication, whose photos the page shows ([shownEpoch], #1681). The
+ * startup matrix additionally logs the first photo of the process with the page
+ * ([surface]) and zoom [stop] that drew it.
  */
 @Composable
 internal fun PicturesPhotoWitness(
     probe: PerfA1FrameProbe,
     publication: GalleryPublishedInventory,
+    shownEpoch: Long,
     grants: GalleryMediaGrant,
     surface: String,
     stop: String,
@@ -54,13 +57,14 @@ internal fun PicturesPhotoWitness(
         File(context.noBackupFilesDir, "atlas-pictures-startup-matrix").isFile
     }
     val matrixFirstDraw = remember { AtomicBoolean(false) }
-    val photoDraw: (Long) -> Unit = photoDraw@{ epoch ->
+    val imageScope = LocalGalleryPublicationEpoch.current
+    val photoDraw: (Long) -> Unit = photoDraw@{ tileScope ->
         // #1045: read in each tile's draw scope, so a warm return (onStarted
         // bumps it) redraws retained tile layers.
         if (probe.drawGeneration < 0) return@photoDraw
-        // Tiles report the grant-fenced publication epoch, not the layout's
-        // catalogue epoch, which an unchanged scan keeps.
-        if (epoch < 0L || epoch != publication.epoch || !publication.showable(grants)) return@photoDraw
+        // A tile read under an earlier access, or of the photos before these, counts for nothing.
+        if (tileScope < 0L || tileScope != imageScope || shownEpoch != publication.epoch ||
+            !publication.showable(grants)) return@photoDraw
         if (matrixEnabled && matrixFirstDraw.compareAndSet(false, true)) {
             probe.noteMatrixPhotoDraw(surface, stop)
             Log.i("ATLAS_PICTURES_STARTUP",
