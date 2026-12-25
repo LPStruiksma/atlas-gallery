@@ -152,14 +152,12 @@ internal class PageSearch(
 
     /**
      * What a grid keeps its photos on screen for, in a changed library (GridPlaces, #2241): Pictures' access
-     * and order. A search on any page (#2266), or a [visit] to Favourites (#1189), has its own place: one
-     * visit has its own [search], and other words, chips or order are another place. An [album] has none.
+     * and order. A search on any page (#2266), and a [visit] to an album, a folder, a type (#576) or Favourites
+     * (#1189), has its own place: one visit has its own [search], and other words, chips or order are another place.
      */
-    fun placeIn(grants: GalleryMediaGrant, sort: MediaSort, seed: Long, album: Boolean, visit: Boolean): Any? = when {
-        active || visit -> listOf(grants, sort, seed, search, search.query, search.facets, scenes?.sorting)
-        album -> null
-        else -> Triple(grants, sort, seed)
-    }
+    fun placeIn(grants: GalleryMediaGrant, sort: Any, seed: Long, visit: Boolean): Any =
+        if (active || visit) listOf(grants, sort, seed, search, search.query, search.facets, scenes?.sorting)
+        else Triple(grants, sort, seed)
 
     /** Where the videos of [shown] start: their best matching moment; null when no scene was looked for. */
     val startPositions: Map<String, Long>? get() = if (active) scenes?.startPositions?.takeIf { it.isNotEmpty() } else null
