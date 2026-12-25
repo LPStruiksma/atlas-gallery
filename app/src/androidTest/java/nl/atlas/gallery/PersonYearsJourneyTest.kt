@@ -9,6 +9,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.media.ExifInterface
 import android.net.Uri
 import android.provider.MediaStore
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -26,6 +27,7 @@ import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.UUID
 import nl.atlas.gallery.featureface.FaceFrameReader
 import nl.atlas.gallery.featureface.FaceMediaSourceKey
@@ -46,7 +48,6 @@ import nl.atlas.gallery.testkit.tap
 import nl.atlas.gallery.testkit.typeText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -119,17 +120,17 @@ abstract class PersonYearsJourney(dark: Boolean) {
         // A date that does not exist is refused, then put right on the same keyboard.
         choose("atlas-person-birth-date")
         fill("31", "2", "2003")
-        assertEquals("Enter a valid date.", text("atlas-birth-date-note"))
+        note("Enter a valid date.")
         evidence("birth-date-wrong")
         compose.tap(hasTestTag("atlas-birth-date-close"))
         gone("atlas-birth-date")
         choose("atlas-person-birth-date")
         fill("20", "8", "2002")
-        assertTrue(text("atlas-birth-date-note").contains("2002"))
+        note("2002")
         evidence("birth-date")
         compose.tap(hasTestTag("atlas-birth-date-save"))
         gone("atlas-birth-date")
-        assertEquals(LocalDate.of(2002, 8, 20), review().birthDates.values.single())
+        compose.awaitThat("the saved birth date", WAIT_MS) { review().birthDates.values.singleOrNull() == LocalDate.of(2002, 8, 20) }
 
         // The Story, from the row on the page and back to it.
         compose.tap(hasTestTag("atlas-person-years"))
@@ -146,7 +147,7 @@ abstract class PersonYearsJourney(dark: Boolean) {
         // Ignored and back with Undo.
         choose("atlas-person-ignore")
         compose.awaitThat("People without Mila", WAIT_MS) { listed("Daan", PERSON) && !listed("Mila", PERSON) }
-        assertTrue(compose.exists(hasText("Mila is ignored"), useUnmergedTree = true))
+        compose.waitForNode(hasText("Mila is ignored"), WAIT_MS, useUnmergedTree = true)
         evidence("ignored-undo")
         compose.tap(hasTestTag("atlas-person-undo"))
         compose.awaitThat("Mila is back", WAIT_MS) { listed("Mila", PERSON) }
@@ -179,6 +180,9 @@ abstract class PersonYearsJourney(dark: Boolean) {
         for ((field, words) in listOf("day" to day, "month" to month, "year" to year))
             compose.typeText(hasTestTag("atlas-birth-date-$field"), words, KeyboardAfter.Shown)
     }
+
+    private fun note(words: String) =
+        compose.awaitThat("\"$words\" under the birth date", WAIT_MS) { words in text("atlas-birth-date-note") }
 
     private fun gone(tag: String) =
         compose.awaitThat("$tag is closed", WAIT_MS) { !compose.exists(hasTestTag(tag), useUnmergedTree = true) }
@@ -217,26 +221,34 @@ abstract class PersonYearsJourney(dark: Boolean) {
         val days = YEARS.flatMap { year -> (1..4).map { LocalDateTime.of(year, 3, it, 12, 0) } } +
             (1..OTHERS).map { LocalDateTime.of(2021, 5, it, 12, 0) }
         days.forEachIndexed { i, day ->
-            val taken = day.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val at = day.atZone(ZoneId.systemDefault())
+            val taken = at.toInstant().toEpochMilli()
             val uri = requireNotNull(target.contentResolver.insert(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, "ATLAS_YEARS586_$i.png")
-                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    put(MediaStore.Images.Media.DISPLAY_NAME, "ATLAS_YEARS586_$i.jpg")
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
                     put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/$FOLDER/")
-                    put(MediaStore.Images.Media.DATE_TAKEN, taken)
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 })) { "Could not create synthetic photo $i" }
             inserted += uri
+            val file = File(dir.apply { mkdirs() }, "photo.jpg")
             val bitmap = head(i)
-            try {
-                requireNotNull(target.contentResolver.openOutputStream(uri)).use {
-                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
-                }
-            } finally { bitmap.recycle() }
+            try { file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it)) } }
+            finally { bitmap.recycle() }
+            // In the photo itself, with its time zone: MediaStore reads the file when it is published and
+            // replaces a date that was only given to it.
+            ExifInterface(file.path).apply {
+                setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, at.format(DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")))
+                setAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL, at.format(DateTimeFormatter.ofPattern("xxx")))
+                saveAttributes()
+            }
+            requireNotNull(target.contentResolver.openOutputStream(uri)).use { it.write(file.readBytes()) }
             target.contentResolver.update(uri, ContentValues().apply {
                 put(MediaStore.MediaColumns.IS_PENDING, 0)
-                put(MediaStore.Images.Media.DATE_TAKEN, taken)
             }, null, null)
+            val stored = target.contentResolver.query(uri, arrayOf(MediaStore.Images.Media.DATE_TAKEN), null, null, null)!!
+                .use { check(it.moveToFirst()); if (it.isNull(0)) null else it.getLong(0) }
+            check(stored == taken) { "photo $i of $day: MediaStore says taken at $stored, not at $taken" }
         }
     }
 
