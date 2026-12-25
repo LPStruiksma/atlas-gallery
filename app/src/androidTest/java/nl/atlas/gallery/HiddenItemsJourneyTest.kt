@@ -30,6 +30,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.featurepersistence.HiddenMediaStore
 import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.awaitInputBuffer
+import nl.atlas.gallery.testkit.closeTestClip
 import nl.atlas.gallery.testkit.awaitWindowSettled
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
@@ -395,10 +396,7 @@ abstract class HiddenItemsJourney(private val dark: Boolean) {
                     MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                 drain(true)
             } finally {
-                if (muxerStarted) muxer.stop()
-                muxer.release()
-                if (encoderStarted) encoder.stop()
-                encoder.release()
+                closeTestClip(muxer, muxerStarted, encoder, encoderStarted)
             }
         }
 

@@ -29,6 +29,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.testkit.awaitInputBuffer
+import nl.atlas.gallery.testkit.closeTestClip
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -488,10 +489,7 @@ class ViewerVideoChromeJourneyTest {
                 MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             drain(true)
         } finally {
-            if (muxerStarted) muxer.stop()
-            muxer.release()
-            if (encoderStarted) encoder.stop()
-            encoder.release()
+            closeTestClip(muxer, muxerStarted, encoder, encoderStarted)
         }
     }
 

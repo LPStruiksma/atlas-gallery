@@ -27,6 +27,7 @@ import nl.atlas.gallery.featurestories.StoryDeck
 import nl.atlas.gallery.featurestories.StoryKind
 import nl.atlas.gallery.featurestories.StoryMedia
 import nl.atlas.gallery.testkit.awaitInputBuffer
+import nl.atlas.gallery.testkit.closeTestClip
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.onMainThread
@@ -248,10 +249,7 @@ class VideoKeepsScreenOnTest {
                 MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             drain(true)
         } finally {
-            if (muxerStarted) muxer.stop()
-            muxer.release()
-            if (encoderStarted) encoder.stop()
-            encoder.release()
+            closeTestClip(muxer, muxerStarted, encoder, encoderStarted)
         }
     }
 

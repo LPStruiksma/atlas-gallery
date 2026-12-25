@@ -22,6 +22,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.testkit.awaitInputBuffer
+import nl.atlas.gallery.testkit.closeTestClip
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
@@ -236,10 +237,7 @@ class SpeedTestSmoothnessJourneyTest {
                     drain(frame == frames)
                 }
             } finally {
-                if (muxerStarted) muxer.stop()
-                muxer.release()
-                if (encoderStarted) encoder.stop()
-                encoder.release()
+                closeTestClip(muxer, muxerStarted, encoder, encoderStarted)
             }
         }
 
