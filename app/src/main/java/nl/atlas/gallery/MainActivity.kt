@@ -316,6 +316,7 @@ import nl.atlas.gallery.featureorganization.shouldOfferMediaLocation
 import nl.atlas.gallery.featureorganization.shouldOpenMediaLocationSettings
 import nl.atlas.gallery.featureorganization.SamsungSelectionTopBar
 import nl.atlas.gallery.featureorganization.toggleAll
+import nl.atlas.gallery.featureorganization.BATCH_LOG
 import nl.atlas.gallery.featureorganization.GalleryBatchSelection
 import nl.atlas.gallery.featureorganization.SelectionRotationState
 import nl.atlas.gallery.featureorganization.BatchOperationHost
@@ -4551,23 +4552,61 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
         }
     }
-    fun shareBatch() {
-        val selection = batchSelection ?: return
-        if (batchOperating ||
-            !selection.isCurrentFor(visible, publishedGallery.epoch, galleryAccessCurrent())) return
+    /**
+     * #2317: one tap on an action of the selection. The library may have been published again since the
+     * photos were chosen, and the page then needs a moment to bring its selection over. [act] gets the
+     * same choice on the newest library, without the photos that are gone: never an older library's, and
+     * the tap is never lost. When it can't act, a message and [BATCH_LOG] say why.
+     */
+    fun onSelectionTap(action: String, act: (GalleryBatchSelection) -> Unit) {
+        val selection = batchSelection
+        fun refuse(why: String, said: String?) {
+            Log.i(BATCH_LOG, "$action refused: $why; selected=${selection?.count} from epoch=${selection?.epoch}, " +
+                "library epoch=${publishedGallery.epoch}")
+            said?.let(selectionResults::show)
+        }
+        when {
+            selection == null -> refuse("nothing is being selected", null)
+            batchOperating -> refuse("another action is running", null)
+            !galleryAccessCurrent() -> refuse("photo access changed", "Photo access changed · select again")
+            selection.isCurrentFor(visible, publishedGallery.epoch, true) -> act(selection)
+            else -> {
+                batchOperating = true
+                atlasScope.launch {
+                    val now = try {
+                        selection.onNewest { publishedGallery.items to publishedGallery.epoch }
+                    } finally {
+                        batchOperating = false
+                    }
+                    when {
+                        batchSelection == null -> refuse("the selection was closed", null)
+                        !galleryAccessCurrent() ->
+                            refuse("photo access changed", "Photo access changed · select again")
+                        now.count == 0 && selection.count > 0 ->
+                            refuse("none of them is in the library now", "Selection changed · select again")
+                        else -> {
+                            Log.i(BATCH_LOG, "$action on ${now.count} of ${selection.count}: the library went from " +
+                                "epoch ${selection.epoch} to ${now.epoch}")
+                            act(now)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    fun shareBatch() = onSelectionTap("SHARE") { selection ->
         batchShareLimitText(batchShareLimit(selection.uris))?.let { limit ->
             selectionResults.show(limit)
-            return
+            return@onSelectionTap
         }
-        val source = visible
         batchOperating = true
         atlasScope.launch {
             try {
                 val records = withContext(Dispatchers.Default) {
                     val worker = currentCoroutineContext()
-                    resolveBatchSelection(selection, source) { worker.ensureActive() }
+                    resolveBatchSelection(selection, selection.source) { worker.ensureActive() }
                 }
-                if (records.isNullOrEmpty() || batchSelection !== selection) {
+                if (records.isNullOrEmpty() || batchSelection == null) {
                     selectionResults.show("Selection changed · select again to share")
                     return@launch
                 }
@@ -4587,10 +4626,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
         }
     }
-    fun trashBatch() {
-        val selection = batchSelection ?: return
-        if (Build.VERSION.SDK_INT < 30 || batchOperating ||
-            !selection.isCurrentFor(visible, publishedGallery.epoch, galleryAccessCurrent())) return
+    fun trashBatch() = onSelectionTap("TRASH") { selection ->
         batchOps.start(BatchRoundAction.TRASH, selection, grants)
     }
     // HIDE-1 (#585): one atomic, serialized write of a key set. Nothing on disk
@@ -4648,19 +4684,15 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     ) {
         atlasScope.launch { onResult(commitHidden(records, hide)) }
     }
-    fun hideBatch() {
-        val selection = batchSelection ?: return
-        if (batchOperating ||
-            !selection.isCurrentFor(visible, publishedGallery.epoch, galleryAccessCurrent())) return
-        val source = visible
+    fun hideBatch() = onSelectionTap("HIDE") { selection ->
         batchOperating = true
         atlasScope.launch {
             try {
                 val records = withContext(Dispatchers.Default) {
                     val worker = currentCoroutineContext()
-                    resolveBatchSelection(selection, source) { worker.ensureActive() }
+                    resolveBatchSelection(selection, selection.source) { worker.ensureActive() }
                 }
-                if (records == null || batchSelection !== selection) {
+                if (records == null || batchSelection == null) {
                     selectionResults.show("Selected files changed. Select again; nothing was hidden.")
                 } else if (commitHidden(records, hide = true)) {
                     // A failed write keeps the selection so the user can retry.
@@ -4672,11 +4704,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
         }
     }
-    fun favouriteBatch() {
-        val selection = batchSelection ?: return
-        if (Build.VERSION.SDK_INT < 30 || batchOperating || selection.count == 0 ||
-            !selection.isCurrentFor(visible, publishedGallery.epoch, galleryAccessCurrent())) return
-        batchOps.start(BatchRoundAction.FAVOURITE, selection, grants)
+    fun favouriteBatch() = onSelectionTap("FAVOURITE") { selection ->
+        if (selection.uris.isNotEmpty()) batchOps.start(BatchRoundAction.FAVOURITE, selection, grants)
     }
     /** #1966: where the item on screen is found: Hidden for a hidden one, which the library leaves out. */
     val viewerLibrary = if (hiddenViewer && detailsLayers.isEmpty()) hiddenItems.orEmpty() else media
@@ -4702,12 +4731,6 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             BatchTransferGate.PROCEED -> Unit
         }
         if (selection == null) return
-        // The picker is a separate screen: a library reload while it was open
-        // (e.g. after a previous copy) re-publishes the list and rebases the
-        // selection a moment later. Resolve against the selection's own list;
-        // every URI is still checked by MediaStore (byte count for a copy,
-        // Android's consent for a move).
-        val source = selection.source
         batchOperating = true
         Log.i(TRANSFER_LOG, "start ${mode.name} items=${selection.count}")
         atlasScope.launch {
@@ -4719,7 +4742,12 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 // not queue behind it. The pass itself is one cheap scan.
                 val records = withContext(Dispatchers.IO) {
                     val worker = currentCoroutineContext()
-                    resolveBatchSelection(selection, source) { worker.ensureActive() }
+                    // The picker is a separate screen: the library may have been published again while it
+                    // was open (e.g. after a previous copy). The photos that are gone stay out (#2317);
+                    // MediaStore still checks every other one (byte count for a copy, consent for a move).
+                    val chosen = if (viewed != null) selection
+                        else selection.onNewest { publishedGallery.items to publishedGallery.epoch }
+                    resolveBatchSelection(chosen, chosen.source) { worker.ensureActive() }
                 }
                 if (records.isNullOrEmpty() ||
                     records.any { !viewerCanChangeInMediaStore(it.uri, Build.VERSION.SDK_INT) }) {
@@ -6097,9 +6125,10 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
         val live = photosSelection.isCurrentFor(visible, publishedGallery.epoch,
             galleryAccessCurrent())
+        // #2317: More's list goes by the selection's own photos, not by the newest library: a row that
+        // left for a moment would put another one under the finger.
         val singleSelectedPhoto = photosSelection.uris.singleOrNull()
-            ?.takeIf { live }
-            ?.let { uri -> visible.firstOrNull { it.uri == uri && !it.isVideo } }
+            ?.let { uri -> photosSelection.source.firstOrNull { it.uri == uri && !it.isVideo } }
         // Hidden (never greyed out) until the type check says it is a supported still.
         val swapPersonSelectable by produceState(false, singleSelectedPhoto?.uri) {
             value = false
@@ -6107,10 +6136,10 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             value = withContext(Dispatchers.IO) { SwapPersonMediaCheck.eligible(context, photo) }
         }
         // CREATE-1 (#1596): 2 to 50 still photos, in pick order; otherwise no Create item at all.
-        val createCandidates = remember(photosSelection, visible, live) {
-            if (!live || !CreateEligibility.offersCreate(photosSelection.count, false)) null else {
+        val createCandidates = remember(photosSelection) {
+            if (!CreateEligibility.offersCreate(photosSelection.count, false)) null else {
                 val byUri = HashMap<String, MediaRecord>(photosSelection.count * 2)
-                for (record in visible) if (photosSelection.contains(record)) byUri[record.uri] = record
+                for (record in photosSelection.source) if (photosSelection.contains(record)) byUri[record.uri] = record
                 val picked = photosSelection.uris.mapNotNull { byUri[it] }
                 picked.takeIf { it.size == photosSelection.count && it.none { r -> r.isVideo } }
             }
@@ -6129,13 +6158,14 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         createKind = if (kind == CreateKind.GIF) "gif" else "collage"
                     },
                     onDismiss = { createSheetUris = null })
-            } else {
+            } else if (live || !galleryAccessCurrent()) { // else the page is still bringing the selection over
                 LaunchedEffect(uris) { createSheetUris = null }
             }
         }
         SamsungSelectionBottomBar(
             count = photosSelection.count,
-            enabled = live && !batchOperating,
+            // #2317: also while the page brings the selection to a new library: a tap then waits for that.
+            enabled = !batchOperating,
             allFavourite = selectionAllFavourite,
             shareLimit = remember(photosSelection) {
                 batchShareLimitText(batchShareLimit(photosSelection.uris))
@@ -6150,7 +6180,11 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 // CREATE-1 (#1596): first in More's list, so it sits right after Favourite.
                 createCandidates?.let { picked ->
                     listOf(SelectionMoreAction("Create", "atlas-selection-create") {
-                        createSheetUris = picked.map { it.uri }
+                        onSelectionTap("CREATE") { now ->
+                            val left = picked.map { it.uri }.filter { it in now.uris }
+                            if (CreateEligibility.offersCreate(left.size, false)) createSheetUris = left
+                            else selectionResults.show("Selection changed · select again")
+                        }
                     })
                 } ?: emptyList()
             ) + (if (personRemover != null && personRemovable) listOf(
@@ -6169,15 +6203,19 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 }) else emptyList()) + (
                 singleSelectedPhoto?.let { photo ->
                     listOf(SelectionMoreAction("AI Edit", "atlas-selection-ai-edit") {
-                        openAiEdit(photo)
-                        batchSelection = null
-                        pendingSelectionRestore = null
+                        onSelectionTap("AI EDIT") {
+                            openAiEdit(photo)
+                            batchSelection = null
+                            pendingSelectionRestore = null
+                        }
                     }) + (if (swapPersonSelectable) listOf(
                         // IDS-11 (#478): directly after AI Edit, one supported still photo only.
                         SelectionMoreAction("Swap person", "atlas-selection-swap-person") {
-                            openSwapPerson(photo)
-                            batchSelection = null
-                            pendingSelectionRestore = null
+                            onSelectionTap("SWAP PERSON") {
+                                openSwapPerson(photo)
+                                batchSelection = null
+                                pendingSelectionRestore = null
+                            }
                         }) else emptyList())
                 } ?: emptyList()
             ) + listOf(

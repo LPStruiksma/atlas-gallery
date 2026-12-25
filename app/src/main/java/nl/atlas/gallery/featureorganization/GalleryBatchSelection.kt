@@ -1,5 +1,9 @@
 package nl.atlas.gallery.featureorganization
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
 
 /**
@@ -87,6 +91,23 @@ class GalleryBatchSelection private constructor(
     /** The same choice on another list of the same page; nothing is checked, so [rebasedOnto] has to follow. */
     internal fun movedTo(other: List<MediaRecord>, otherEpoch: Long): GalleryBatchSelection =
         GalleryBatchSelection(other, otherEpoch, uris)
+
+    /**
+     * #2317: the same choice on the newest library, without the photos that are gone, for an action that is
+     * tapped before the page has brought its selection over. [newest] is asked again after each pass, so
+     * what comes back never belongs to a library that was replaced meanwhile.
+     */
+    internal suspend fun onNewest(newest: () -> Pair<List<MediaRecord>, Long>): GalleryBatchSelection {
+        while (true) {
+            val (items, now) = newest()
+            val moved = withContext(Dispatchers.Default) {
+                val worker = currentCoroutineContext()
+                rebasedOnto(items, now) { worker.ensureActive() }
+            }
+            val (after, epochAfter) = newest()
+            if (after === items && epochAfter == now) return moved
+        }
+    }
 
     /** Tap in Photos selection mode: toggles one item and never leaves the mode. */
     fun toggledKeepingMode(media: MediaRecord): GalleryBatchSelection {
