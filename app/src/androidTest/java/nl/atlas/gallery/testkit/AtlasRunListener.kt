@@ -29,6 +29,8 @@ const val DIAG_LOG_TAG = "ATLAS_DIAG"
  * whole suite with the runner argument
  * `listener=nl.atlas.gallery.testkit.AtlasRunListener`; no Gradle change.
  *
+ * - At the start of the run it brings the navigation bar back on a device that started without one
+ *   ([MissingNavigationBar], #2143).
  * - At the start of the run it takes the launcher's place with an empty home screen ([QuietHome],
  *   #1368), and gives it back at the end.
  * - Then it records the baseline: keyboard hidden, display
@@ -62,6 +64,7 @@ class AtlasRunListener : RunListener() {
     private val hangWatch = SuiteHangWatch()
 
     override fun testRunStarted(description: Description?) = guarded("testRunStarted") {
+        guarded("navigation bar") { MissingNavigationBar.repair() }
         guarded("home screen") { QuietHome.start() }
         DeviceBaseline.resetImeCounters()
         baseline = DeviceBaseline.baseline()

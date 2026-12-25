@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import java.time.Duration
 import kotlinx.coroutines.CoroutineScope
@@ -24,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -112,6 +114,44 @@ class SpeedTestLeavesViewerTest {
             assertTrue("the details were not hidden", hidden.isCompleted)
             assertFalse("the details are still open", details)
             assertEquals("taps beside the handle", 0, elsewhere)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    /** Run 51699024267: the albums came in after Collections was shown, and the tap went to the row's old place. */
+    @Test fun aCategoryOfCollectionsIsTappedWhereItRests() {
+        var collections by mutableStateOf(false)
+        var albums by mutableStateOf(false)
+        compose.setContent {
+            Box(Modifier.fillMaxSize()) {
+                if (!collections) Box(Modifier.fillMaxSize().testTag("atlas-timeline-grid"))
+                else Box(Modifier.fillMaxSize().testTag("atlas-collections-list")) {
+                    Box(Modifier.padding(top = if (albums) 240.dp else 40.dp).size(200.dp, 48.dp)
+                        .testTag("atlas-collections-category-people"))
+                }
+                Box(Modifier.align(Alignment.BottomCenter).size(120.dp, 64.dp).testTag("atlas-nav-albums")
+                    .clickable { collections = true })
+            }
+        }
+        compose.waitForIdle()
+
+        val scope = CoroutineScope(Dispatchers.Main)
+        try {
+            scope.launch { while (!collections) delay(50); delay(600); albums = true }
+            val found = scope.async {
+                FrameBudgetJourneys { compose.activity }.collectionsCategory(compose.activity, "people") { delay(1_000) }
+            }
+            repeat(100) {
+                if (found.isCompleted && albums) return@repeat
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+                compose.waitForIdle()
+            }
+            assertTrue("Collections did not open", found.isCompleted && albums)
+            @Suppress("OPT_IN_USAGE", "OPT_IN_USAGE_ERROR")
+            val row = found.getCompleted()
+            assertEquals("the row's place once the albums are there",
+                compose.onNodeWithTag("atlas-collections-category-people").fetchSemanticsNode().boundsInWindow, row.bounds)
         } finally {
             scope.cancel()
         }
