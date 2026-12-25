@@ -99,6 +99,12 @@ internal fun CollectionsLanding(
     val latest by rememberUpdatedState(live)
     var held by remember { mutableStateOf<LandingFrame?>(null) }
     val frame = held ?: live
+    val shownState by rememberUpdatedState(listState)
+    androidx.compose.runtime.SideEffect {
+        probe("compose state=${System.identityHashCode(listState)} held=${held != null} members=${frame.members.size} " +
+            "access=${frame.access} load=${frame.load} albums=${frame.albumsState} people=${frame.peopleState}")
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) { probe("landing enters"); onDispose { probe("landing leaves") } }
     Column(modifier.fillMaxSize().testTag("atlas-collections-landing")) {
         AtlasGalleryHeader(
             title = "Collections",
@@ -128,6 +134,20 @@ internal fun CollectionsLanding(
                             } while (event.changes.any { it.pressed })
                         } finally {
                             held = null
+                        }
+                    }
+                }
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val a = awaitPointerEvent(PointerEventPass.Initial)
+                            probe("list INITIAL ${a.type} at ${a.changes.first().position} consumed=${a.changes.any { it.isConsumed }} " +
+                                "state=${System.identityHashCode(shownState)} scrolling=${shownState.isScrollInProgress} " +
+                                "items=${shownState.layoutInfo.visibleItemsInfo.joinToString { "${it.index}@${it.offset}+${it.size}" }}")
+                            val b = awaitPointerEvent(PointerEventPass.Main)
+                            probe("list MAIN ${b.type} consumed=${b.changes.any { it.isConsumed }}")
+                            val c = awaitPointerEvent(PointerEventPass.Final)
+                            probe("list FINAL ${c.type} consumed=${c.changes.any { it.isConsumed }}")
                         }
                     }
                 }
@@ -197,10 +217,21 @@ internal fun CollectionsLanding(
                 }
             }
             items(AtlasCollectionsSection.entries) { section ->
+                val named by rememberUpdatedState(section)
                 Box(
                     Modifier.fillMaxWidth()
                         .heightIn(min = AtlasSpace.MinimumTarget)
-                        .clickable(role = Role.Button) { onCategory(section) }
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val a = awaitPointerEvent(PointerEventPass.Initial)
+                                    probe("row $named INITIAL ${a.type} consumed=${a.changes.any { it.isConsumed }}")
+                                    val b = awaitPointerEvent(PointerEventPass.Main)
+                                    probe("row $named MAIN(after click node) ${b.type} consumed=${b.changes.any { it.isConsumed }}")
+                                }
+                            }
+                        }
+                        .clickable(role = Role.Button) { probe("CLICK $section"); onCategory(section) }
                         .padding(vertical = 12.dp)
                         .testTag("atlas-collections-category-" + section.name.lowercase()),
                     contentAlignment = Alignment.CenterStart
@@ -290,3 +321,5 @@ internal fun CollectionsSourceFailed(source: String, noun: String, onRetry: () -
         }
     }
 }
+
+internal fun probe(what: String) { android.util.Log.i("ATLAS_TOUCH1", "PROBE " + what) }

@@ -632,6 +632,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         val from = navDraft.value ?: navBase.value.state
         val to = change(from)
         if (to == from) return
+        nl.atlas.gallery.featuredesign.probe("nav edit how=${navHow.value} tab ${from.tab}->${to.tab} landing ${from.collectionsLandingOpen}->${to.collectionsLandingOpen}")
         if (to.page(true) != from.page(true) || to.level != from.level) noteNavMove()
         pageEntries.moved(from, to, navHow.value, android.os.SystemClock.elapsedRealtimeNanos())
         navDraft.value = to
@@ -641,6 +642,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         navMoveNoted = false
         if (navDraft.value == null && navHow.value == NavCommit.FOLLOW) return
         val shown = navView.value
+        nl.atlas.gallery.featuredesign.probe("nav settle how=${navHow.value} depth ${navBase.value.depth}->${shown.depth} tab=${shown.state.tab} landing=${shown.state.collectionsLandingOpen}")
         Snapshot.withMutableSnapshot {
             navBase.value = shown
             navDraft.value = null

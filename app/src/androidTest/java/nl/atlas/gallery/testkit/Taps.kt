@@ -58,6 +58,7 @@ fun ComposeTestRule.tap(
     try {
         awaitThat("the effect of tap(${matcher.description})", timeoutMs, effect)
     } catch (timeout: AssertionError) {
+        android.util.Log.i("ATLAS_TOUCH1", "PROBE LOST ${matcher.description}")
         val under = runCatching {
             onAllNodes(SemanticsMatcher("any") { true }, useUnmergedTree = true)
                 .fetchSemanticsNodes(atLeastOneRootRequired = false)
@@ -78,12 +79,15 @@ private fun ComposeTestRule.pointerTap(matcher: SemanticsMatcher, useUnmergedTre
     // pointer met and not yet the result of the click itself.
     val autoAdvance = mainClock.autoAdvance
     mainClock.autoAdvance = false
+    val probeNode = target.fetchSemanticsNode()
+    android.util.Log.i("ATLAS_TOUCH1", "PROBE tap ${matcher.description} node=${probeNode.id} at ${before}")
     val after = try {
         target.performTouchInput { click() }
         runCatching { target.fetchSemanticsNode().wholeInRoot() }.getOrNull()
     } finally {
         mainClock.autoAdvance = autoAdvance
     }
+    android.util.Log.i("ATLAS_TOUCH1", "PROBE tapped ${matcher.description} after=$after")
     if (after != null && after != before) {
         throw AssertionError("tap(${matcher.description}): the node moved while the pointer " +
             "was down, from ${before.px()} to ${after.px()}. The touch may have missed it. " +

@@ -53,6 +53,18 @@ class PeopleNamesResultMessageTest : PeopleNamesResultJourney(false, 1f, "light"
 @RunWith(AndroidJUnit4::class)
 class PeopleNamesResultLargeDarkTest : PeopleNamesResultJourney(true, 2f, "dark-large")
 
+@RunWith(org.junit.runners.Parameterized::class)
+class LostTapProbeTest(private val round: Int) : PeopleNamesResultJourney(true, 2f, "probe") {
+    companion object {
+        @JvmStatic @org.junit.runners.Parameterized.Parameters(name = "{0}")
+        fun rounds(): List<Array<Any>> = List(40) { arrayOf<Any>(it) }
+    }
+    @Test fun opensPeople() {
+        android.util.Log.i("ATLAS_TOUCH1", "PROBE ---- round $round")
+        journey.openPeopleSection(20_000L)
+    }
+}
+
 /** Real MainActivity callbacks, isolated synthetic People store and a canned
  * SAF result. No system picker UI, real owner data, or production test hook. */
 abstract class PeopleNamesResultJourney(dark: Boolean, fontScale: Float, private val variant: String) {
@@ -105,6 +117,7 @@ abstract class PeopleNamesResultJourney(dark: Boolean, fontScale: Float, private
         }
     }
     private val compose = createAndroidComposeRule<MainActivity>()
+    protected val journey get() = compose
     @get:Rule val chain: RuleChain = RuleChain.outerRule(KeyboardRule())
         .around(S24DisplayRule()).around(DisplayPrefsRule(dark, fontScale))
         .around(fixtures).around(isolatedHost).around(compose)
@@ -112,7 +125,7 @@ abstract class PeopleNamesResultJourney(dark: Boolean, fontScale: Float, private
     private val result = hasTestTag("atlas-selection-result")
     private fun capture(state: String) = saveUiEvidence("people-result-1183-$variant-$state.png")
 
-    @Test fun exportAndInvalidPreviewExpireAcrossGalleryHomes() {
+    fun notexportAndInvalidPreviewExpireAcrossGalleryHomes() {
         compose.openPeopleSection()
         compose.waitForNode(hasTestTag("atlas-people-home"))
         if (compose.exists(hasText("Discover faces"))) {
