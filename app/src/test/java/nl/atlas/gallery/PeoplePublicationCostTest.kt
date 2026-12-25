@@ -24,8 +24,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 import java.io.File
 import java.util.Random
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * #1211, #2375: what one gallery publication costs People and the visual index,
@@ -63,7 +66,7 @@ class PeoplePublicationCostTest {
     private var visual = VisualIndexStore(context)
     private var token: String? = "images+videos"
     private var photoCap = PeopleDiscoveryHost.MAX_CATALOG_PHOTOS
-    private var publications = 0
+    @Volatile private var publications = 0
     /** Runs at every look at the photo permission, so a test can act in the middle of a publication. */
     private var onGrantCheck: () -> Unit = {}
     private var granted = true
@@ -219,6 +222,71 @@ class PeoplePublicationCostTest {
         assertServes(rows)
         assertEquals("update", publish(rows + record(16)).step)
         assertServes(rows + record(16))
+    }
+
+    /**
+     * [first] is published, and before it is done each of [then] is asked for, in that order.
+     * How many photos the lists had that People served, in the order of its log.
+     */
+    private fun publishTogether(first: List<MediaRecord>, vararg then: () -> Unit): List<Int> {
+        val failed = AtomicReference<Throwable>()
+        fun started(work: () -> Unit) = Thread(work).apply {
+            setUncaughtExceptionHandler { _, e -> failed.set(e) }
+            start()
+        }
+        val busy = CountDownLatch(1)
+        val everybodyWaits = CountDownLatch(1)
+        ShadowLog.clear()
+        val threads = arrayListOf(started {
+            host.onGalleryPublication("gallery-${++publications}") {
+                busy.countDown()
+                everybodyWaits.await()
+                MediaRecordFaceView(first)
+            }
+        })
+        busy.await()
+        for (next in then) threads += started(next).also { thread ->
+            val give = System.nanoTime() + 20_000_000_000L
+            while (thread.state != Thread.State.BLOCKED) {
+                check(thread.isAlive && System.nanoTime() < give) { "${thread.state}, ${failed.get()}" }
+                Thread.sleep(1)
+            }
+        }
+        everybodyWaits.countDown()
+        threads.forEach { it.join() }
+        failed.get()?.let { throw it }
+        return ShadowLog.getLogsForTag("ATLAS_FACE").map { it.msg }
+            .filter { it.startsWith("publication_done") && "published=true" in it }
+            .map { it.substringAfter(" items=").substringBefore(' ').toInt() }
+    }
+
+    @Test fun aListThatWaitsWhileANewerOneIsAskedForIsNotPublished() {
+        val rows = List(15) { record(it + 1L) }
+        host.start("gallery-0", MediaRecordFaceView(rows.take(12)))
+        assertTrue(host.setVisualIndex(true))
+        repeat(20) { round ->
+            // One new photo is being published when the next one comes, and the next.
+            assertEquals("round $round", listOf(13, 15), publishTogether(rows.take(13),
+                { publish(rows.take(14)) }, { publish(rows) }))
+            assertServes(rows)
+            publish(rows.take(12))
+        }
+    }
+
+    @Test fun theKeptListOfABackgroundScanIsNotPublishedOverTheAppsOwn() {
+        val rows = List(13) { record(it + 1L) }
+        host.start("gallery-0", MediaRecordFaceView(rows.take(12)))
+        assertTrue(host.setVisualIndex(true))
+        relaunch()
+        // Nothing is served yet, so the scan asks for its kept list too; the app was first.
+        assertEquals(listOf(13), publishTogether(rows, {
+            assertTrue(host.restoreForBackgroundWork { MediaRecordFaceView(rows.take(12)) })
+        }))
+        assertServes(rows)
+        // Alone, it brings back what it knows.
+        relaunch()
+        assertTrue(host.restoreForBackgroundWork { MediaRecordFaceView(rows.take(12)) })
+        assertEquals(12, catalogue(faces.readableDatabase).size)
     }
 
     /** Every queued photo gets one face; how many faces the store then holds. */
