@@ -11,6 +11,9 @@ import android.net.Uri
 import android.provider.MediaStore
 import android.util.Log
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -52,16 +55,17 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class SpeedTestSmoothnessJourneyTest {
     // Enough tiles that a fling travels (the journey needs 40), mixed shapes for the ratio rows.
-    // The one clip lies in the middle: the fling and pinch journeys leave the grid near one of its
-    // ends, the next journeys open the first tile there, and a video opens without details (#2316).
-    private val olderPhotos = photos("A") { step, now -> now - step * 86_400_000L }
-    private val newerPhotos = photos("B") { step, now -> now + (46 - step) * 1_000L }
-
-    private fun photos(batch: String, takenOf: (Int, Long) -> Long) = SyntheticHeaderFixtures(
-        sizes = List(45) { if (it % 3 == 0) 120 to 90 else if (it % 3 == 1) 90 to 120 else 100 to 100 },
+    // The one clip is always the newest item: the pinch journey leaves one item per row, so the viewer
+    // journeys must pass it over to reach a photo (#2316). The scanner drops DATE_TAKEN on a PNG, so a
+    // photo's name carries its date: otherwise the order depends on the second each file was made in.
+    private val photos = SyntheticHeaderFixtures(
+        sizes = List(90) { if (it % 3 == 0) 120 to 90 else if (it % 3 == 1) 90 to 120 else 100 to 100 },
         folderOf = { "ATLAS-Feel-1861" },
-        nameOf = { step, _ -> "IMG_FEEL_1861_$batch$step.png" },
-        takenOf = takenOf
+        nameOf = { step, taken ->
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(Date(taken))
+            "IMG_${stamp}_FEEL_1861_$step.png"
+        },
+        takenOf = { step, now -> now - step * 60_000L }
     )
     private val compose = createAndroidComposeRule<MainActivity>()
 
@@ -80,9 +84,8 @@ class SpeedTestSmoothnessJourneyTest {
 
     private val video = SyntheticVideo()
 
-    // Made in the order of their dates, so the clip stays in the middle when the scanner drops the dates.
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(freshPicturesPrefs)
-        .around(olderPhotos).around(video).around(newerPhotos).around(compose)
+        .around(photos).around(video).around(compose)
 
     @Test fun speedTestReportsFiveSmoothnessRows() = withAnimatorScale("1") {
         compose.runOnIdle { SpeedTestSession.resetForTest() }
