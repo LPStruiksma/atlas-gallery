@@ -134,8 +134,12 @@ class PeopleHomeCountedTest {
                                 PeopleReviewAction.NameCluster(it.id, PersonKey("person-$step"), "Synthetic $step")
                             }
                         }
-                        4 -> store.peopleReview(epoch)?.names?.keys?.sortedBy { it.value }?.randomOrNull(random)
-                            ?.let { person -> review(store, epoch, hide = person) { null } }
+                        4 -> store.peopleReview(epoch)?.let { now ->
+                            now.names.keys.sortedBy { it.value }.randomOrNull(random)?.let { person ->
+                                if (random.nextBoolean()) review(store, epoch, hide = person) { null }
+                                else store.setPersonIgnored(epoch, person, person !in now.ignored)
+                            }
+                        }
                         5 -> store.peopleHome(epoch)?.people?.entries?.randomOrNull(random)?.let { (person, summary) ->
                             store.setPersonCoverOverride(epoch, person,
                                 if (random.nextBoolean()) summary.coverFaceUid else null)

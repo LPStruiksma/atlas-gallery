@@ -48,6 +48,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featurepeopleui.BirthDateDraft
+import nl.atlas.gallery.featurepeopleui.BirthDateSheet
 import nl.atlas.gallery.featurepeopleui.NativePersonAlbum
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState
@@ -87,6 +89,9 @@ import nl.atlas.gallery.featuresearch.scene.SceneTile
 import nl.atlas.gallery.featuresearch.scene.mergeSceneResults
 import nl.atlas.gallery.featuresearch.scene.rememberSceneSearchHost
 import nl.atlas.gallery.featuresearch.withSuggestion
+import nl.atlas.gallery.featurestories.YearsRow
+import nl.atlas.gallery.featurestories.YearsStory
+import java.time.LocalDate
 
 /**
  * An opened person page: a named person or an unknown group (#551), and the
@@ -111,6 +116,12 @@ internal data class NativePersonAlbumRequest(
 
     /** The named person, or null for an unknown group. */
     val person: PersonKey? get() = (target as? PersonPageTarget.Named)?.person
+
+    /**
+     * YEARS-1 (#586): the open birth date sheet. It lives as long as this opening of the page, so
+     * turning the phone keeps what was typed; like the page itself it is never in saved state.
+     */
+    var birthDate by mutableStateOf<BirthDateDraft?>(null)
 }
 
 private val personPageOpenings = java.util.concurrent.atomic.AtomicLong()
@@ -255,6 +266,9 @@ internal fun NativePersonAlbumRoute(
     onReturnApplied: (NativePersonViewerReturn) -> Unit = {},
     /** #2266: this opening's words and chips. The app keeps them ([RotationRoutes.personSearch]). */
     search: ScopedSearchState = remember(request.opening) { ScopedSearchState() },
+    /** YEARS-1 (#586): this person's Story, or null without one; opening it leaves this page under it. */
+    years: YearsStory? = null,
+    onOpenYears: (PersonKey) -> Unit = {},
     /** FIND-1A (#2098): the scene search behind the Search key; called from the first one on. */
     sceneSearch: @Composable () -> SceneSearchHost = { rememberPageSceneSearch(host, galleryGrant, search) }
 ) {
@@ -451,6 +465,29 @@ internal fun NativePersonAlbumRoute(
             ownEdits--
             show(personPageFeedback(outcome, change, returnTo))
         }, failed = { ownEdits-- })
+    }
+    /**
+     * YEARS-1 (#586): Ignore, or no longer. It stands beside the review facts, so it has its own
+     * Undo, which still works after the page closed and after a new photo arrived.
+     */
+    fun ignore(person: PersonKey, on: Boolean, change: PersonPageChange) {
+        fun done(text: String, undo: (() -> Unit)?) = feedback.show(text, SelectionResultDuration.LONG,
+            action = undo?.let { SelectionResultAction("Undo", "atlas-person-undo", it) })
+        fun refused(why: PeopleReviewOutcome.Refused) {
+            Log.w(PERSON_FEEDBACK_LOG, "refused ${why.code}: ${why.detail}", why.error)
+            done(personRefusalText(why.code), null)
+        }
+        userEdits.submit("Ignore person", { host.setPersonIgnored(person, on) }, completed = { why ->
+            if (why != null) refused(why) else {
+                if (on && pageActive.get()) close()
+                done(change.done) {
+                    personFeedbackScope.launch {
+                        val undo = withContext(Dispatchers.IO) { host.setPersonIgnored(person, !on) }
+                        if (undo != null) refused(undo) else done(change.undone, null)
+                    }
+                }
+            }
+        })
     }
     fun mergeInto(into: NativePersonAlbum) {
         dialog = null
@@ -697,7 +734,9 @@ internal fun NativePersonAlbumRoute(
             items = if (media == null || !laidOut && (awaitsScenes || personSort != MediaSort.default)) onScreen?.photos
                 else onScreen?.photos.orEmpty(),
             hidden = facts?.hidden == true,
-            mayHide = request.target is PersonPageTarget.Named
+            mayHide = request.target is PersonPageTarget.Named,
+            ignored = facts?.ignored == true,
+            hasBirthDate = facts?.birthDate != null
         ),
         gridState = gridState,
         catalogueEpoch = gridEpoch,
@@ -802,6 +841,15 @@ internal fun NativePersonAlbumRoute(
                 if (it == null) pendingSelection = emptyList()
             }
         },
+        years = years?.let { story -> { YearsRow(story, onOpen = { request.person?.let(onOpenYears) }) } },
+        onBirthDate = facts?.takeIf { request.person != null }?.let { now ->
+            { request.birthDate = BirthDateDraft(now.birthDate) }
+        },
+        onIgnore = facts?.let { now -> request.person?.let { person -> { on: Boolean ->
+            val name = now.name ?: request.name
+            ignore(person, on, if (on) PersonPageChange.Ignored(name, now.hidden)
+                else PersonPageChange.NoLongerIgnored(name, now.hidden))
+        } } },
         samePerson = samePersonCard,
         onChangePortrait = if (request.person != null && !facts?.faces.isNullOrEmpty())
             ({ coverPageOf = coverPageHere }) else null,
@@ -869,6 +917,20 @@ internal fun NativePersonAlbumRoute(
             .padding(bottom = if (actionableSelected != null && hosted == null) 64.dp else 0.dp))
     }
     }
+    val draft = request.birthDate
+    val bornPerson = request.person
+    if (draft != null && bornPerson != null) BirthDateSheet(facts?.name ?: request.name, draft, LocalDate.now(),
+        onDismiss = { request.birthDate = null },
+        onSave = { date ->
+            fun settled(why: String?) {
+                if (why == null) { if (request.birthDate === draft) request.birthDate = null }
+                else if (request.birthDate === draft) draft.problem = why
+                else editFeedback?.show(why)
+            }
+            userEdits.submit("Birth date", { host.setPersonBirthDate(bornPerson, date) },
+                completed = { settled(it?.let { why -> personRefusalText(why.code) }) },
+                failed = { settled(personRefusalText("COMMIT_EXCEPTION")) })
+        })
     val coverPerson = request.person
     // Why the last cover was not saved. The page covers the message line, so it says it itself.
     var coverProblem by remember(coverPageOf) { mutableStateOf<String?>(null) }
@@ -1005,7 +1067,8 @@ internal fun hiddenPortraitFace(
 
 /**
  * People ⋮ → Hidden: the hidden named people of the live snapshot. Tapping
- * one opens its page through [onOpen].
+ * one opens its page through [onOpen]. With [ignored] the same page is
+ * People ⋮ → Ignored people (#586), hidden or not.
  */
 @Composable
 internal fun HiddenPeopleRoute(
@@ -1017,28 +1080,30 @@ internal fun HiddenPeopleRoute(
     onOpenNeedsSplitting: (() -> Unit)? = null,
     /** #1646: the scroll place and the search, kept by the host while a person page covers this list. */
     listState: LazyListState = rememberLazyListState(),
-    search: ScopedSearchState? = null
+    search: ScopedSearchState? = null,
+    ignored: Boolean = false
 ) {
     val version by host.changes.collectAsState()
     val state = rememberReviewState(host, version, people)
     val authorized = state?.takeIf { host.scopeCurrent(it.permissionEpoch) }
-    val hidden = remember(authorized) {
+    val hidden = remember(authorized, ignored) {
         authorized?.let { peopleAlbumsForGrant(it, it.permissionEpoch, it.sourceGeneration,
-            hiddenOnly = true) }.orEmpty()
+            hiddenOnly = !ignored, ignoredOnly = ignored) }.orEmpty()
     }
     // This count stays in the authorized Hidden view; it is never put in People.
-    val hiddenSplitCount = remember(authorized) { needsSplittingLists(authorized).hidden.size }
-    val hiddenCovers by produceState<Map<PersonKey, String>>(emptyMap(), version, authorized) {
+    val hiddenSplitCount = remember(authorized, ignored) { if (ignored) 0 else needsSplittingLists(authorized).hidden.size }
+    val hiddenCovers by produceState<Map<PersonKey, String>>(emptyMap(), version, authorized, ignored) {
         // Reset on a scope change; never reuse a portrait from an old grant.
         value = emptyMap()
         value = withContext(Dispatchers.IO) {
-            host.currentHiddenPersonCovers(authorized?.permissionEpoch)
+            host.currentLeftOutPersonCovers(authorized?.permissionEpoch, ignored)
         }
     }
     HiddenPeopleScreen(
         people = hidden,
         listState = listState,
         search = search,
+        ignored = ignored,
         portrait = { album ->
             PersonFaceImage(host, authorized?.permissionEpoch,
                 hiddenPortraitFace(album.observations, hiddenCovers[album.person]))
@@ -1046,7 +1111,7 @@ internal fun HiddenPeopleRoute(
         onBack = onBack,
         onSearchWholeLibrary = onSearchWholeLibrary,
         needsSplittingCount = hiddenSplitCount,
-        onOpenNeedsSplitting = onOpenNeedsSplitting?.takeIf { authorized != null }?.let { open ->
+        onOpenNeedsSplitting = onOpenNeedsSplitting?.takeIf { authorized != null && !ignored }?.let { open ->
             {
                 val live = authorized?.permissionEpoch?.let(host::liveReview)
                 if (live != null && host.scopeCurrent(live.permissionEpoch)) open()
@@ -1055,7 +1120,7 @@ internal fun HiddenPeopleRoute(
         onOpen = { person ->
             val live = authorized?.permissionEpoch?.let(host::liveReview)
             if (live != null && host.scopeCurrent(live.permissionEpoch) &&
-                person.person in live.hidden) {
+                person.person in if (ignored) live.ignored else live.hidden) {
                 onOpen(NativePersonAlbumRequest(person.person, person.name))
             }
         }
