@@ -30,7 +30,9 @@ assert.match(body('publish'), /if \(cached == null\) \{\s*check\(membershipMatch
 assert.match(body('publish'), /for \(\(face, anchor\) in delta\.upsert\)[\s\S]*SELECT anchor_uid FROM cluster_members/);
 assert.match(body('publish'), /for \(face in delta\.delete\)[\s\S]*SELECT 1 FROM cluster_members/);
 assert.match(body('publish'), /"Cluster publication lost members"/);
-assert.match(body('publish'), /"Cluster publication fence was not cleared"/);
+// #2380: a publication of a few new faces ends with the same fence.
+for (const name of ['publish', 'placeNewFaces']) assert.match(body(name), /closeGeneration\(db, more/, name);
+assert.match(body('closeGeneration'), /"Cluster publication fence was not cleared"/);
 assert.match(body('publishCommitted'), /val published = write \{ db -> publish\(db, epoch, force, scanFinished\) \}/);
 assert.match(body('publishCommitted'), /catch \(e: Throwable\) \{\s*publicationSeed = null\s*throw e/);
 assert.match(body('publishCommitted'), /sqliteChanges = totalChanges\(writableDatabase\)/);
