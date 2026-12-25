@@ -177,6 +177,9 @@ class MediaManagementJourneyJvmTest {
         says("atlas-trash-message", "1 restored.")
         assertEquals(2, library.trashed.size)
 
+        // The page still shows the restored one for a moment, and closes a photo that is not in the Trash.
+        app.waitFor("the two that are left") {
+            compose.onAllNodes(hasTestTag("atlas-trash-tile")).fetchSemanticsNodes().size == 2 }
         app.tapFirst("atlas-trash-tile")
         app.tap("atlas-trash-preview-delete")
         app.waitFor("the question over the photo") { app.exists(QUESTION) && app.exists("atlas-trash-preview") }
