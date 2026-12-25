@@ -400,7 +400,8 @@ class PeopleNewFacesTest {
      */
     @Test fun aFurtherPartReadsOnlyItsOwnFaces() {
         val answered = listOf("people_confirmed", "people_cannot_link", "people_rejected", "people_same_unknown",
-            "people_mixed_group", "people_split_placed", "people_split_apart", "people_face", "people_matched")
+            "people_mixed_group", "people_split_placed", "people_split_apart", "people_face", "people_matched",
+            "people_names", "people_home")
         var further = 0
         var disturbed = 0
         for (seed in 1L..SEEDS) {
