@@ -3102,7 +3102,7 @@ internal class PeopleDiscoveryHost(
             scopeRefusal(epoch)?.let { return@synchronized it }
             val generation = try {
                 store.commitPeopleReview(epoch, live.storeGeneration, next.clusters,
-                    next.names, next.hidden, originalTally, pendingUndo = pending)
+                    next.names, next.hidden, originalTally, pendingUndo = pending, from = live.state.clusters)
             } catch (error: Exception) {
                 Log.e("PeopleDiscoveryHost", "People review commit failed", error)
                 return@synchronized PeopleReviewOutcome.Refused(
@@ -3216,7 +3216,7 @@ internal class PeopleDiscoveryHost(
             val generation = try {
                 store.commitPeopleReview(token.epoch, live.storeGeneration,
                     restored.clusters, restored.names, restored.hidden, tally,
-                    requiredUndoId = token.id, restoredCovers = saved.delta.covers)
+                    requiredUndoId = token.id, restoredCovers = saved.delta.covers, from = live.state.clusters)
             } catch (error: Exception) {
                 Log.e("PeopleDiscoveryHost", "People Undo commit failed", error)
                 return@synchronized PeopleReviewOutcome.Refused(

@@ -13,12 +13,15 @@ import nl.atlas.gallery.featurepeople.cluster.FaceClusterer
 import nl.atlas.gallery.featurepeople.cluster.FaceEmbedding
 import nl.atlas.gallery.featurepeople.cluster.FaceMetric
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featurepeople.identity.ReviewTally
+import nl.atlas.gallery.featurepeople.identity.ReviewTap
 import nl.atlas.gallery.featurepeople.splitcommit.SplitCommit
 import nl.atlas.gallery.featurepeople.splitinput.SplitSubject
 import nl.atlas.gallery.featurepeople.splitplan.SplitAcceptanceGroup
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepeopleui.reviewPeopleCluster
+import nl.atlas.gallery.featurepeopleui.reviewTally
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -196,27 +199,74 @@ class PeopleNewFacesTest {
         }
     }
 
-    /** What [store] would hold if all its faces were grouped again now. */
-    private fun regrouped(
-        store: FaceIndexStore, epoch: String, part: Int = FaceIndexStore.MAX_PUBLICATION_FACES
-    ): Map<String, List<String>> {
-        val folder = File(app.cacheDir, "regrouped").apply { deleteRecursively(); mkdirs() }
+    /** [work] on a store of its own that holds what [store] does. */
+    private fun <T> onACopy(
+        store: FaceIndexStore, epoch: String, part: Int = FaceIndexStore.MAX_PUBLICATION_FACES, work: (FaceIndexStore) -> T
+    ): T {
+        val folder = File(app.cacheDir, "copy").apply { deleteRecursively(); mkdirs() }
         rows(store, "PRAGMA wal_checkpoint(TRUNCATE)")
         val name = "atlas_face_discovery.db"
         app.getDatabasePath(name).copyTo(File(folder, name))
         return FaceIndexStore(Elsewhere(app, folder), publicationFaceLimit = part).use { other ->
             assertEquals(epoch, other.reviveDormantEpoch())
+            work(other)
+        }
+    }
+
+    /** What [store] would hold if all its faces were grouped again now. */
+    private fun regrouped(
+        store: FaceIndexStore, epoch: String, part: Int = FaceIndexStore.MAX_PUBLICATION_FACES
+    ): Map<String, List<String>> = onACopy(store, epoch, part) { other ->
             for (table in listOf("people_group_sum", "people_person_sum")) other.writableDatabase.execSQL("DELETE FROM $table")
             other.writableDatabase.execSQL("UPDATE people_sum_generation SET revision=NULL")
             assertTrue(other.publishClustersIfDue(epoch, scanFinished = true))
             assertTrue(other.lastPublicationWay, other.lastPublicationWay!!.startsWith("all faces: "))
             everything(other)
         }
+
+    /** The review as the app keeps it from one answer to the next, and what its answers cost. */
+    private var live: PeopleClusterReviewState? = null
+    private var fewRows = 0
+    private var allRows = 0
+
+    /**
+     * #2392: [commit] with the state the answer was given on writes what it writes without, which is every row
+     * of the review compared with every row of the library.
+     */
+    private fun commitsAlike(
+        what: String, store: FaceIndexStore, state: PeopleClusterReviewState, next: PeopleClusterReviewState,
+        commit: FaceIndexStore.(FaceClusterState?) -> String?
+    ): String? {
+        val (generation, expected, all) = onACopy(store, state.permissionEpoch) { other ->
+            Triple(other.commit(null), everything(other), other.lastReviewWork!!.rowsRead)
+        }
+        assertEquals(what, generation, store.commit(state.clusters))
+        assertHolds(what, expected, store)
+        if (generation == null) return null
+        if (store.lastReviewWork!!.rowsRead < all) fewRows++ else allRows++
+        live = next.copy(sourceGeneration = generation)
+        return generation
+    }
+
+    /** Takes the last answer back, as the app does. */
+    private fun undo(store: FaceIndexStore, epoch: String): Boolean {
+        val saved = store.peopleUndo(epoch) ?: return false
+        val state = checkNotNull(live)
+        assertEquals(saved.token.generation, state.sourceGeneration)
+        val restored = checkNotNull(PeopleUndoJournal.restore(state, saved.delta))
+        checkNotNull(commitsAlike("undo ${saved.operation}", store, state, restored) { from ->
+            commitPeopleReview(epoch, state.sourceGeneration, restored.clusters, restored.names, restored.hidden,
+                ReviewTally(ReviewTap.UNDONE, 0, undoes = saved.tally), requiredUndoId = saved.token.id,
+                restoredCovers = saved.delta.covers, from = from)
+        })
+        return true
     }
 
     private fun answer(store: FaceIndexStore, epoch: String, world: World, step: Int): String? = with(world) {
-        val stored = store.peopleReview(epoch) ?: return null
-        val state = PeopleClusterReviewState(epoch, stored.generation, stored.clusters, stored.names, hidden = stored.hidden)
+        val kept = live?.takeIf { it.permissionEpoch == epoch && it.sourceGeneration == store.peopleReviewGeneration(epoch) }
+        val state = kept?.takeIf { random.nextInt(3) > 0 } ?: store.peopleReview(epoch)?.let {
+            PeopleClusterReviewState(epoch, it.generation, it.clusters, it.names, hidden = it.hidden)
+        } ?: return null
         val groups = state.clusters.unknownClusters
         val large = groups.filter { it.members.size > 1 }
         val named = state.names.keys.sortedBy { it.value }
@@ -227,10 +277,10 @@ class PeopleNewFacesTest {
             val parts = listOf(faces.take(cut), faces.drop(cut + 1)).mapIndexed { i, part ->
                 SplitAcceptanceGroup("part-$i", part, part.sortedBy { it.localHex }.take(2))
             }
-            return PeopleReviewAction.AcceptSplit(subject, SplitCommit.approval(state.clusters, stored.generation,
+            return PeopleReviewAction.AcceptSplit(subject, SplitCommit.approval(state.clusters, state.sourceGeneration,
                 subject, parts, faces.subList(cut, cut + 1), true))
         }
-        val action: PeopleReviewAction? = when (random.nextInt(14)) {
+        val action: PeopleReviewAction? = when (random.nextInt(16)) {
             0, 1, 2 -> (large.any() ?: groups.any())?.let {
                 PeopleReviewAction.NameCluster(it.id, PersonKey("person-$step"), "Synthetic $step") }
             3 -> groups.any()?.let { g -> named.any()?.let { PeopleReviewAction.AssignCluster(g.id, it) } }
@@ -243,14 +293,21 @@ class PeopleNewFacesTest {
             10 -> groups.any()?.let { g -> named.any()?.let { PeopleReviewAction.SeparateClusterFromPerson(g.id, it) } }
             11 -> large.any()?.let { PeopleReviewAction.MarkMixedGroups(setOf(it.id)) }
             12 -> large.maxByOrNull { it.members.size }?.let { split(SplitSubject.Unnamed(it.id), it.members) }
+            13 -> named.any()?.let { PeopleReviewAction.SetPersonHidden(it, it !in state.hidden) }
+            14 -> named.any()?.let { PeopleReviewAction.RenamePerson(it, "Synthetic again $step") }
             else -> named.any()?.let { person ->
                 split(SplitSubject.Named(person), theirs.filter {
                     state.clusters.reviews.confirmed[it] == person || state.clusters.matched[it]?.person == person })
             }
         }
         val next = action?.let { reviewPeopleCluster(state, it) } ?: return null
-        store.commitPeopleReview(epoch, stored.generation, next.clusters, next.names, next.hidden)
-            ?.let { action::class.simpleName }
+        val name = action::class.simpleName!!
+        val tally = reviewTally(state, action)
+        val undo = PeopleUndoJournal.capture(state, next, action)?.let { PendingPeopleUndo("undo-$step", name, it, tally) }
+        commitsAlike("$name $step", store, state, next) { from ->
+            commitPeopleReview(epoch, state.sourceGeneration, next.clusters, next.names, next.hidden, tally, undo, from = from)
+        } ?: return null
+        if (undo != null && random.nextInt(3) == 0 && undo(store, epoch)) "$name taken back" else name
     }
 
     /** What moves the review on without moving a face. */
@@ -294,9 +351,11 @@ class PeopleNewFacesTest {
                         if (world.random.nextInt(4) == 0) assertReviewHolds("seed $seed step $step, answered", store, epoch)
                     }
                     if (world.random.nextInt(3) == 0) edit(store, epoch, world)
-                    if (world.random.nextInt(9) == 0) store.writableDatabase.execSQL( // A photo is gone.
-                        """DELETE FROM catalog WHERE media_key=(SELECT media_key FROM faces
+                    if (world.random.nextInt(9) == 0) { // A photo is gone.
+                        store.writableDatabase.execSQL("""DELETE FROM catalog WHERE media_key=(SELECT media_key FROM faces
                             ORDER BY media_key LIMIT 1 OFFSET ?)""", arrayOf<Any>(world.random.nextInt(60)))
+                        live = null
+                    }
                     moved(store, epoch)
                     assertNoneGone("seed $seed step $step, a photo went", store)
                     if (world.random.nextInt(8) == 0) assertReviewHolds("seed $seed step $step, a photo went", store, epoch)
@@ -326,7 +385,8 @@ class PeopleNewFacesTest {
         }
         assertTrue("alone=$alone joined=$joined $ways", alone > SEEDS * STEPS / 3 && joined > 0)
         assertTrue("$follows followed, $suggested with suggestions", follows > SEEDS * 2 && suggested > SEEDS)
-        assertTrue("$answers", answers.size >= 10)
+        assertTrue("$answers", answers.size >= 14)
+        assertTrue("$fewRows answers read a few rows, $allRows all", fewRows > SEEDS * STEPS / 3 && allRows > 0)
     }
 
     /** A grouped library with so many photos of each of [faces] people, and nobody else. */
@@ -365,7 +425,9 @@ class PeopleNewFacesTest {
         val stored = checkNotNull(store.peopleReview(EPOCH))
         val state = PeopleClusterReviewState(EPOCH, stored.generation, stored.clusters, stored.names, hidden = stored.hidden)
         val next = checkNotNull(reviewPeopleCluster(state, action(state)))
-        checkNotNull(store.commitPeopleReview(EPOCH, stored.generation, next.clusters, next.names, next.hidden))
+        checkNotNull(commitsAlike("an answer", store, state, next) { from ->
+            commitPeopleReview(EPOCH, state.sourceGeneration, next.clusters, next.names, next.hidden, from = from)
+        })
     }
 
     private fun named(store: FaceIndexStore, person: String, faces: Int) = answers(store) { state ->
@@ -382,6 +444,57 @@ class PeopleNewFacesTest {
         val work = store.lastPublicationWork!!
         assertTrue("$work", work.rowsRead < 60 && work.rowsWritten < 30 && work.statements < 100)
         assertEquals(listOf("400", "13"), rows(store, "SELECT faces FROM people_group_sum ORDER BY faces DESC"))
+    }
+
+    /** #2392: an answer touches the faces it is about, however many others there are. */
+    @Test fun anAnswerReadsAndWritesOnlyWhatItChanges() = FaceIndexStore(app).use { store ->
+        val world = World(9)
+        library(store, world, 900, 700, 12, 11, 10, 9)
+        fun group(state: PeopleClusterReviewState, faces: Int) =
+            state.clusters.unknownClusters.single { it.members.size == faces }.id
+        fun work(action: (PeopleClusterReviewState) -> PeopleReviewAction): FaceIndexStore.Work {
+            answers(store, action)
+            return store.lastReviewWork!!
+        }
+        val ann = PersonKey("ann")
+        val costs = linkedMapOf(
+            "name" to work { PeopleReviewAction.NameCluster(group(it, 12), ann, "Synthetic ann") },
+            "add" to work { PeopleReviewAction.AssignCluster(group(it, 11), ann) },
+            "not her" to work { PeopleReviewAction.SeparateClusterFromPerson(group(it, 10), ann) },
+            "one group" to work { PeopleReviewAction.JoinUnknownClusters(group(it, 10), group(it, 9)) },
+            "rename" to work { PeopleReviewAction.RenamePerson(ann, "Synthetic anna") },
+            "hide" to work { PeopleReviewAction.SetPersonHidden(ann, true) },
+            "take out" to work { state -> PeopleReviewAction.UnassignFace(state.clusters.reviews.confirmed.keys.first()) })
+        for ((what, cost) in costs) assertTrue("$what: $cost", cost.rowsRead < 70 && cost.rowsWritten < 70)
+        // More than one list in SQL holds, to one person and away from another.
+        answers(store) { PeopleReviewAction.NameCluster(group(it, 700), PersonKey("bob"), "Synthetic bob") }
+        answers(store) { PeopleReviewAction.MergePeople(ann, PersonKey("bob")) }
+        answers(store) { state -> PeopleReviewAction.SplitUnknownCluster(group(state, 900),
+            state.clusters.unknownClusters.single { it.members.size == 900 }.members.take(3).toSet()) }
+        assertEquals("$fewRows of ${fewRows + allRows}", 10 to 0, fewRows to allRows)
+    }
+
+    /** #2392: only the state that the rows say is taken for them; after any other every row is compared. */
+    @Test fun anAnswerOnAStateThatWasNotStoredIsComparedWithEveryRow() = FaceIndexStore(app).use { store ->
+        val world = World(10)
+        library(store, world, 20, 12, 5)
+        named(store, "ann", faces = 5)
+        fun PeopleClusterReviewState.after(action: (PeopleClusterReviewState) -> PeopleReviewAction) =
+            checkNotNull(reviewPeopleCluster(this, action(this)))
+        fun PeopleClusterReviewState.of(faces: Int) = clusters.unknownClusters.single { it.members.size == faces }
+        val stored = checkNotNull(live)
+        val neverStored = stored.after { PeopleReviewAction.SplitUnknownCluster(it.of(20).id, it.of(20).members.take(3).toSet()) }
+        val next = neverStored.after { PeopleReviewAction.NameCluster(it.of(12).id, PersonKey("bob"), "Synthetic bob") }
+        commitsAlike("two answers at once", store, neverStored, next) { from ->
+            commitPeopleReview(EPOCH, stored.sourceGeneration, next.clusters, next.names, from = from)
+        }
+        assertEquals(1 to 1, fewRows to allRows)
+        // The state before the last answer is no longer what is stored.
+        val late = next.after { PeopleReviewAction.UnassignFace(it.clusters.reviews.confirmed.keys.first()) }
+        commitsAlike("on the state before", store, stored, late) { from ->
+            commitPeopleReview(EPOCH, live!!.sourceGeneration, late.clusters, late.names, from = from)
+        }
+        assertEquals(1 to 2, fewRows to allRows)
     }
 
     @Test fun moreGroupsAndLargerGroupsThanOneReadHolds() = FaceIndexStore(app).use { store ->
@@ -667,7 +780,7 @@ class PeopleNewFacesTest {
                         }
                         change = if (!more) null else when (world.random.nextInt(8)) {
                             0 -> "a photo went".also { sql(store, """DELETE FROM catalog WHERE media_key=
-                                (SELECT media_key FROM faces ORDER BY media_key LIMIT 1 OFFSET 20)""") }
+                                (SELECT media_key FROM faces ORDER BY media_key LIMIT 1 OFFSET 20)"""); live = null }
                             1 -> "a photo came".also { arrives(store, world, 3); scan(store, EPOCH, world) }
                             2 -> answer(store, EPOCH, world, 10 * step + 5)
                             else -> null

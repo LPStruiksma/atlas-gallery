@@ -194,9 +194,10 @@ internal object PersonMatcher {
 
     /** #2380: what a new face is compared with: the people with enough confirmed faces, by those alone. */
     fun examples(
-        faces: Map<NativeFaceObservationId, FaceEmbedding>, reviews: ClusterReviewFacts, dim: Int
+        faces: Map<NativeFaceObservationId, FaceEmbedding>, reviews: ClusterReviewFacts, dim: Int,
+        only: Set<PersonKey>? = null
     ): Map<PersonKey, FaceSum> {
-        val people = people(faces, reviews, dim) ?: return emptyMap()
+        val people = people(faces, reviews, dim, only = only) ?: return emptyMap()
         return people.keys.withIndex().associate { (k, person) ->
             person to FaceSum(people.sums.copyOfRange(k * dim, (k + 1) * dim), people.crowd[k], people.counts[k])
         }
