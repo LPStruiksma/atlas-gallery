@@ -70,6 +70,7 @@ import nl.atlas.gallery.MediaSort
 import nl.atlas.gallery.MediaSortKey
 import nl.atlas.gallery.NativePersonAlbumRequest
 import nl.atlas.gallery.NativePersonAlbumRoute
+import nl.atlas.gallery.PageScenes
 import nl.atlas.gallery.PeopleDiscoveryHost
 import nl.atlas.gallery.PeopleOptIn
 import nl.atlas.gallery.PeopleOptInMemory
@@ -113,6 +114,7 @@ import nl.atlas.gallery.featurevisual.store.VisualMedia
 import nl.atlas.gallery.featurevisual.store.VisualVectorCursor
 import nl.atlas.gallery.personSceneMatches
 import nl.atlas.gallery.personSortPrefPrefix
+import nl.atlas.gallery.rememberPageScenes
 import nl.atlas.gallery.writeMediaSort
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -201,6 +203,31 @@ class PersonSceneSearchJvmTest {
         host.submit("beach at sunset", LocalSearchFacets(text = "beach at sunset"), person, emptyList(),
             "1", emptyMap(), Locale.ENGLISH)
         withTimeout(30_000) { session.state.first { it is SceneSearchState.Results } } as SceneSearchState.Results
+    }
+
+    /** #2303: the photos stay on screen meanwhile, so days and another order line would only blink above them. */
+    @Test fun theOrderOfAPageStandsWhileItsScenesArePutAmongChangedPhotos() {
+        val session = SceneSearchSession(Port(listOf(1L, 2L).map { row(key(it), axis(0)) }, { true }, encode = { axis(0) }))
+        val host = SceneSearchHost(CoroutineScope(SupervisorJob() + Dispatchers.Default), session,
+            tokenizer(), SceneFeedbackLedger(Memory()))
+        val search = ScopedSearchState("beach at sunset").apply { submit() }
+        val byDate = MediaSort(MediaSortKey.DATE_CREATED, SortDirection.DESCENDING)
+        var photos by mutableStateOf(listOf(photo(1), photo(2)))
+        var page: PageScenes? = null
+        /** In every composition: whether the scenes are awaited, what the page is sorted by, whose order line it has. */
+        val seen = mutableListOf<List<Any?>>()
+        compose.setContent {
+            val words = remember(photos) { ArrayList<MediaRecord>() }
+            page = rememberPageScenes(search, photos, words, emptyList(), "1", emptyMap(), { host })
+                ?.also { seen += listOf(it.awaited, it.sortOf(byDate), it.order != null) }
+        }
+        waitFor("the scenes") { page?.items?.size == 2 }
+        seen.clear()
+        compose.runOnIdle { photos = listOf(photo(1), photo(2), photo(3)) }
+        compose.waitForIdle()
+        waitFor("the scenes among the changed photos") { seen.isNotEmpty() && page?.items?.size == 2 }
+        assertEquals("best first, on its own order line, all the time",
+            setOf(listOf(true, null, true), listOf(false, null, true)), seen.toSet())
     }
 
     @Test fun resultsAreTheLibraryRankingRestrictedToThePerson() {
