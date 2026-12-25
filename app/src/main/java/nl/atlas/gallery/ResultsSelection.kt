@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -247,8 +246,7 @@ internal fun ResultsSelectionLayer(
     CompositionLocalProvider(LocalPillRoom provides with(density) { (pillHeight - underPill).coerceAtLeast(0).toDp() },
         content = content)
     Column(Modifier.align(Alignment.BottomCenter)) {
-        // Without the pill the line clears the page's own Back button.
-        Column(if (selecting) Modifier else Modifier.navigationBarsPadding().padding(bottom = 48.dp)) {
+        Column(if (selecting) Modifier else Modifier.navigationBarsPadding()) {
             SelectionResultSnackbarHost(messages, onRetryLocation = onRetryLocation)
             lines()
         }

@@ -323,7 +323,9 @@ abstract class ResultsSortLooks(private val dark: Boolean, fontScale: Float) {
                 val pixels = compose.onRoot().captureWhole().asAndroidBitmap()
                 drawn = inView.map { node ->
                     val at = node.boundsInRoot
-                    val shown = pixels.getPixel(at.center.x.toInt(), (at.top + at.height / 10f).toInt())
+                    // On the left: a very similar photo says so in its right corner.
+                    val x = if (tile === SIMILAR) at.left + at.width / 8f else at.center.x
+                    val shown = pixels.getPixel(x.toInt(), (at.top + at.height / 10f).toInt())
                     (1..photos.size).firstOrNull { n -> alike(shown, sky(n)) }
                 }
                 drawn == order.take(drawn.size)

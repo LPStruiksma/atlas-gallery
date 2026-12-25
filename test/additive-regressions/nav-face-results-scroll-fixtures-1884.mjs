@@ -18,7 +18,7 @@ test('NAV-1B synthetic results span enough rows to prove a nonzero scroll offset
   assert.match(source, /performScrollToNode\(hasTestTag\("atlas-face-results-album"\)\)/,
     'bring the offscreen album action back into view before tapping');
   assert.match(source, /afterPerson == beforePerson/);
-  assert.match(source, /performScrollToNode\(hasTestTag\("atlas-face-result-12"\)\)/,
+  assert.match(source, /performScrollToNode\(hasTestTag\("atlas-face-result-20"\)\)/,
     'move down to a visible result before the photo Back round-trip');
   assert.match(source, /check\(beforePhoto > 0\)/);
   assert.match(source, /afterPhoto == beforePhoto/);

@@ -1,53 +1,38 @@
 package nl.atlas.gallery.featuresearch.face
 
 import androidx.activity.compose.BackHandler
-import nl.atlas.gallery.PageBack
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,35 +44,45 @@ import nl.atlas.gallery.CatalogSourceKey
 import nl.atlas.gallery.KeyboardLeavesForSelection
 import nl.atlas.gallery.MediaPreview
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.PageBack
 import nl.atlas.gallery.PersonEntry
-import nl.atlas.gallery.PhotosOrderLine
+import nl.atlas.gallery.Quiet
 import nl.atlas.gallery.ReportShownResults
 import nl.atlas.gallery.ResultsSelection
-import nl.atlas.gallery.SelectionBarInPlace
-import nl.atlas.gallery.order
-import nl.atlas.gallery.rememberGridSort
-import nl.atlas.gallery.resultsSort
-import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
-import nl.atlas.gallery.featuregrid.gridSelection
-import nl.atlas.gallery.featureorganization.SelectionCheckCircle
-import nl.atlas.gallery.featuresearch.currentResults
-import nl.atlas.gallery.featuresearch.rememberMatchesInPlace
+import nl.atlas.gallery.TextLink
+import nl.atlas.gallery.featuredesign.AtlasSpace
+import nl.atlas.gallery.featureface.search.FaceMatchTier
+import nl.atlas.gallery.featuregrid.RATIO_GAP_DP
+import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
-import nl.atlas.gallery.featuresearch.ResultsFilter
-import nl.atlas.gallery.featuresearch.ScopedMediaSearchSnapshot
-import nl.atlas.gallery.featuresearch.currentScopedMediaSearchOrNull
-import nl.atlas.gallery.featuresearch.scopedMediaMatches
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
+import nl.atlas.gallery.featuresearch.ResultBadge
+import nl.atlas.gallery.featuresearch.ResultTile
+import nl.atlas.gallery.featuresearch.ResultsFilter
+import nl.atlas.gallery.featuresearch.ResultsGrid
+import nl.atlas.gallery.featuresearch.ResultsHeading
+import nl.atlas.gallery.featuresearch.ResultsLoading
+import nl.atlas.gallery.featuresearch.ResultsMessage
+import nl.atlas.gallery.featuresearch.ResultsQuestion
 import nl.atlas.gallery.featuresearch.ScopedFacetPanel
+import nl.atlas.gallery.featuresearch.ScopedMediaSearchSnapshot
+import nl.atlas.gallery.featuresearch.SearchResultsPage
+import nl.atlas.gallery.featuresearch.currentResults
+import nl.atlas.gallery.featuresearch.currentScopedMediaSearchOrNull
 import nl.atlas.gallery.featuresearch.hasScopedChips
+import nl.atlas.gallery.featuresearch.rememberMatchesInPlace
 import nl.atlas.gallery.featuresearch.rememberScopedFacetSuggestions
+import nl.atlas.gallery.featuresearch.rememberSourceLeft
+import nl.atlas.gallery.featuresearch.resultCount
+import nl.atlas.gallery.featuresearch.resultsLine
+import nl.atlas.gallery.featuresearch.scopedMediaMatches
 import nl.atlas.gallery.featuresearch.withSuggestion
+import nl.atlas.gallery.featurevisual.search.formatMomentTime
+import nl.atlas.gallery.order
+import nl.atlas.gallery.rememberGridSort
 import nl.atlas.gallery.restsWhileSelecting
-import nl.atlas.gallery.resultTile
-import nl.atlas.gallery.selectionPillRoom
-import nl.atlas.gallery.featureface.search.FaceMatchTier
-import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.resultsSort
 
 /** SORT-1R (#177): Relevance is the session's own ranking, best match first. */
 internal val faceResultsSort = resultsSort("face_results")
@@ -140,15 +135,15 @@ fun FaceSearchRoute(
     val epoch by produceState<String?>(null, port, portVersion) {
         value = withContext(Dispatchers.IO) { port.liveEpoch() } ?: NO_EPOCH
     }
-    Column(Modifier.fillMaxSize()
+    Box(Modifier.fillMaxSize()
         .windowInsetsPadding(WindowInsets.safeDrawing)
         .testTag("atlas-face-search")) {
         when (step) {
             FaceSearchStep.ChooseReference -> {
                 PageBack { close() }
                 when (epoch) {
-                    null -> Busy("Checking face search…")
-                    NO_EPOCH -> StateScreen(FaceSearchState.NotIndexed, onOpenPeople, onClose)
+                    null -> Busy("Checking face search…", onClose)
+                    NO_EPOCH -> NotIndexed(onOpenPeople, onClose)
                     else -> FaceReferenceChooser(photos,
                         onChoose = { onStep(FaceSearchStep.PickFace(it, fromChooser = true)) },
                         onBack = onClose)
@@ -170,15 +165,17 @@ fun FaceSearchRoute(
                     }
                 }
                 when (val ready = prepared) {
-                    FaceReferencePreparation.Loading -> Busy("Preparing this photo…")
+                    FaceReferencePreparation.Loading -> Busy("Preparing this photo…", back)
                     is FaceReferencePreparation.Unavailable ->
                         if (ready.problem == FaceReferenceProblem.NOT_INDEXED)
-                            StateScreen(FaceSearchState.NotIndexed, onOpenPeople, back)
+                            NotIndexed(onOpenPeople, back)
                         else ReferenceProblem(ready.problem, onOpenPeople, back)
                     is FaceReferencePreparation.Ready -> QueryFacePickerScreen(ready.source, ready.capture,
                         onFaceChosen = { face ->
+                            val crop = (ready.capture.state.value as? QueryFaceCaptureState.Ready)
+                                ?.faces?.firstOrNull { it.query === face }?.preview
                             onStep(FaceSearchStep.Results)
-                            workScope.launch { session.search(face) }
+                            workScope.launch { session.search(face, asked = AskedFace(step.photo, crop)) }
                         },
                         onBack = back)
                 }
@@ -188,6 +185,8 @@ fun FaceSearchRoute(
                 // After the page's own Back, so it wins: a selection ends before the search does.
                 BackHandler(enabled = selection?.selecting == true) { selection?.end() }
                 val state by session.state.collectAsState()
+                val asked = session.asked
+                val sourceLeft by rememberSourceLeft(asked?.photo, photos)
                 FaceSearchResultsScreen(state,
                     onOpen = { records, record ->
                         scope.launch {
@@ -201,7 +200,8 @@ fun FaceSearchRoute(
                     onOpenAlbum = onOpenAlbum, onOpenPeople = onOpenPeople, onBack = onClose,
                     facetPeople = facetPeople, onSearchWholeLibrary = onSearchWholeLibrary,
                     gridState = session.resultsGrid, searchId = session.searchId, filter = session.filter,
-                    selection = selection)
+                    selection = selection, asked = asked.takeUnless { sourceLeft }, reason = session.failure,
+                    onChooseAnother = { onStep(FaceSearchStep.ChooseReference) })
             }
         }
     }
@@ -209,43 +209,40 @@ fun FaceSearchRoute(
 
 private const val NO_EPOCH = "\u0000none"
 
+/** A page of this search without photos: the headline, and [content] under it. */
+@Composable
+private fun FacePage(onBack: () -> Unit, backTag: String = "atlas-face-search-back", content: @Composable (Dp) -> Unit) =
+    SearchResultsPage(TITLE, backTag, onBack, rememberLazyGridState(), folds = false, content = content)
+
+@Composable
+private fun Busy(line: String, onBack: () -> Unit) =
+    FacePage(onBack) { top -> ResultsLoading(top, "atlas-face-search-busy", line) }
+
+@Composable
+private fun NotIndexed(onOpenPeople: () -> Unit, onBack: () -> Unit) =
+    FacePage(onBack) { top -> StateMessage(FaceSearchState.NotIndexed, top, null, onOpenPeople, onBack) }
+
 /** A reference photo that can't be searched yet: a message, never a spinner. */
 @Composable
 private fun ReferenceProblem(problem: FaceReferenceProblem, onOpenPeople: () -> Unit, onBack: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(24.dp).testTag("atlas-face-reference-unavailable"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        val (tag, title, body) = when (problem) {
-            FaceReferenceProblem.NOT_IN_CATALOGUE -> Triple("not-in-catalogue",
-                "This photo isn't in face search yet.",
-                "People scans new and edited photos on this device first. Try again once it has, " +
-                    "or choose another photo.")
-            FaceReferenceProblem.MODELS_NOT_READY -> Triple("models-not-ready",
-                "Face search is still starting.",
-                "The on-device face models load with the next People scan. Try again shortly.")
-            FaceReferenceProblem.FAILED -> Triple("failed",
-                "This photo couldn't be prepared for face search.", "No photo was changed. Try again.")
-            FaceReferenceProblem.NOT_INDEXED -> Triple("not-indexed",
-                "No faces are indexed yet.", "Turn on face discovery in People.")
-        }
-        Text(title, style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.testTag("atlas-face-reference-$tag"))
-        Text(body)
-        if (problem != FaceReferenceProblem.FAILED) OutlinedButton(onClick = onOpenPeople) {
-            Text("Go to People")
-        }
-        TextButton(onClick = onBack, modifier = Modifier.testTag("atlas-face-reference-back")) {
-            Text("Back")
-        }
+    val (tag, title, body) = when (problem) {
+        FaceReferenceProblem.NOT_IN_CATALOGUE -> Triple("not-in-catalogue",
+            "This photo isn't in face search yet.",
+            "People scans new and edited photos on this device first. Try again once it has, " +
+                "or choose another photo.")
+        FaceReferenceProblem.MODELS_NOT_READY -> Triple("models-not-ready",
+            "Face search is still starting.",
+            "The on-device face models load with the next People scan. Try again shortly.")
+        FaceReferenceProblem.FAILED -> Triple("failed",
+            "This photo couldn't be prepared for face search.", "No photo was changed. Try again.")
+        FaceReferenceProblem.NOT_INDEXED -> Triple("not-indexed",
+            "No faces are indexed yet.", "Turn on face discovery in People.")
     }
-}
-
-@Composable
-private fun Busy(text: String) {
-    Column(Modifier.fillMaxWidth().padding(24.dp).testTag("atlas-face-search-busy"),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        CircularProgressIndicator()
-        Spacer(Modifier.height(12.dp))
-        Text(text)
+    FacePage(onBack, "atlas-face-reference-back") { top ->
+        Box(Modifier.testTag("atlas-face-reference-unavailable")) {
+            ResultsMessage(top, "atlas-face-reference-$tag", title, body,
+                action = "Go to People".takeIf { problem != FaceReferenceProblem.FAILED }, onAction = onOpenPeople)
+        }
     }
 }
 
@@ -265,43 +262,31 @@ fun FaceReferenceChooser(
     val images by produceState<List<MediaRecord>?>(null, CatalogSourceKey(photos)) {
         value = withContext(Dispatchers.Default) { photos.filter { !it.isVideo } }
     }
-    Column(Modifier.fillMaxSize().testTag("atlas-face-reference-chooser")) {
-        Header(title, description)
-        val list = images
+    val list = images
+    val grid = rememberLazyGridState()
+    SearchResultsPage(title, "atlas-face-search-back", onBack, grid, Modifier.testTag("atlas-face-reference-chooser"),
+        subtitle = description, folds = !list.isNullOrEmpty()) { top ->
         when {
-            list == null -> Busy("Loading your photos…")
-            list.isEmpty() -> Text("No photos to choose from.", Modifier.padding(20.dp))
+            list == null -> ResultsLoading(top, "atlas-face-search-busy", "Loading your photos…")
+            list.isEmpty() -> ResultsMessage(top, "atlas-face-reference-none", "No photos to choose from")
             else -> LazyVerticalGrid(
                 columns = GridCells.Adaptive(104.dp),
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                state = grid,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = AtlasSpace.Gutter, end = AtlasSpace.Gutter,
+                    top = top + 4.dp, bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(RATIO_GAP_DP.dp),
+                verticalArrangement = Arrangement.spacedBy(RATIO_GAP_DP.dp)
             ) {
                 // Positional keys: never a private content URI as a saveable key.
                 itemsIndexed(list, key = { index, _ -> index }) { index, photo ->
-                    Box(Modifier.aspectRatio(1f)
-                        .clip(RoundedCornerShape(6.dp))
-                        .testTag("atlas-face-reference-$index")
-                        .semantics { contentDescription = "Use ${photo.name} as reference" }
-                        .clickable { onChoose(photo) }) {
-                        MediaPreview(photo, Modifier.fillMaxSize(), ContentScale.Crop, 256)
+                    ResultTile(null, photo, "Use ${photo.name} as reference",
+                        Modifier.aspectRatio(1f).testTag("atlas-face-reference-$index"), { onChoose(photo) }) {
+                        MediaPreview(photo, it, ContentScale.Crop, 256)
                     }
                 }
             }
         }
-        TextButton(onClick = onBack, modifier = Modifier.testTag("atlas-face-search-back")) {
-            Text("Back")
-        }
-    }
-}
-
-@Composable
-private fun Header(title: String, description: String) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
-        Text(title, style = MaterialTheme.typography.headlineSmall)
-        Text(description, style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -324,7 +309,12 @@ fun FaceSearchResultsScreen(
     /** Which search these results are of: the chosen sort counts for that search only. */
     searchId: String = "",
     filter: ResultsFilter = remember { ResultsFilter() },
-    selection: ResultsSelection? = null
+    selection: ResultsSelection? = null,
+    /** The face that was asked with, as long as its photo is in the library. */
+    asked: AskedFace? = null,
+    /** Why the search ended without results, as the session gave it. */
+    reason: String? = null,
+    onChooseAnother: (() -> Unit)? = null
 ) {
     val searchText = filter.query
     val searchFacets = filter.facets
@@ -372,104 +362,74 @@ fun FaceSearchResultsScreen(
         if (results == null || hits == null || visibleRecords == null) null
         else ShownFaces.of(hits, visibleRecords, ranked = hits == results.hits)
     }
-    val selecting = selection?.selecting == true
     // SELECT-2 (#1187): "All" and a drag follow the order on screen.
     ReportShownResults(selection, shown?.records)
-    KeyboardLeavesForSelection(selecting)
-    Column(Modifier.fillMaxSize().testTag("atlas-face-results")) {
-        SelectionBarInPlace(selection) {
-            Header("Search by face", "Matches found on this device" +
-                if (sort.mediaSort == null) ", best first" else "")
-        }
-        // One row: the photos keep the height a second one would take from a phone on its side.
-        Row(Modifier.restsWhileSelecting(selecting), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { if (results != null) PhotosOrderLine(sort) }
-            AtlasSearch(query = searchText, onQueryChange = { narrow(query = it) },
-                onScopeChange = { next ->
-                    if (next == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
-                },
-                onClosed = { narrow(facets = LocalSearchFacets()) },
-                chipsActive = facetsActive,
-                suggestionsTool = {
-                    ScopedFacetPanel(searchFacets, facetPeople, facetSuggestions,
-                        onFacetsChange = { narrow(facets = it) },
-                        onPick = { narrow(query = "", facets = filter.facets.withSuggestion(it)) },
-                        typed = searchText, onTypedChange = { narrow(query = it) })
-                })
-        }
-        when (state) {
-            is FaceSearchState.Results -> when {
-                visibleRecords == null -> Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.testTag("atlas-face-results-scoped-searching"))
-                }
-                // A kept order is worked out again on a page that comes back.
-                shown == null -> Box(Modifier.weight(1f)) {
-                    AtlasGalleryLoading("Sorting your results…", bottomInset = 0.dp)
-                }
-                else -> ResultsGrid(state, shown, onOpen, onOpenAlbum, gridState, selection, Modifier.weight(1f))
+    KeyboardLeavesForSelection(selection?.selecting == true)
+    SearchResultsPage(TITLE, "atlas-face-search-back", onBack, gridState, Modifier.testTag("atlas-face-results"),
+        subtitle = resultCount(shown?.records) { it.isVideo }, folds = shown?.records?.isNotEmpty() == true,
+        waits = results != null && shown == null,
+        sort = sort.takeIf { results != null }, selection = selection,
+        search = if (results == null) null else {
+            {
+                AtlasSearch(query = searchText, onQueryChange = { narrow(query = it) },
+                    onScopeChange = { next ->
+                        if (next == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
+                    },
+                    onClosed = { narrow(facets = LocalSearchFacets()) },
+                    chipsActive = facetsActive,
+                    suggestionsTool = {
+                        ScopedFacetPanel(searchFacets, facetPeople, facetSuggestions,
+                            onFacetsChange = { narrow(facets = it) },
+                            onPick = { narrow(query = "", facets = filter.facets.withSuggestion(it)) },
+                            typed = searchText, onTypedChange = { narrow(query = it) })
+                    })
             }
-            else -> Box(Modifier.weight(1f)) { StateScreen(state, onOpenPeople, onBack) }
-        }
-        // Its room stays while selecting: the action pill covers it, and Back ends the selection.
-        TextButton(onClick = onBack, enabled = !selecting,
-            modifier = Modifier.then(if (selecting) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier)
-                .testTag("atlas-face-search-back")) {
-            Text("Back")
+        }) { top ->
+        when {
+            results == null -> StateMessage(state, top, reason, onOpenPeople, onBack, asked, onChooseAnother)
+            visibleRecords == null -> ResultsLoading(top, "atlas-face-results-scoped-searching", "Searching these results…")
+            // A kept order is worked out again on a page that comes back.
+            shown == null -> ResultsLoading(top, "atlas-face-results-sorting", "Sorting your results…")
+            shown.records.isEmpty() -> ResultsMessage(top, "atlas-face-results-none", "No results in this search")
+            else -> FaceResults(top, results, shown, asked, gridState, selection, onOpen, onOpenAlbum)
         }
     }
 }
 
+/** What a search that has no results to show says about it. */
 @Composable
-private fun StateScreen(state: FaceSearchState, onOpenPeople: () -> Unit, onBack: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        when (state) {
-            FaceSearchState.Idle, FaceSearchState.Searching -> {
-                CircularProgressIndicator(Modifier.testTag("atlas-face-results-searching"))
-                Text("Searching your photos on this device…")
-            }
-            FaceSearchState.NotIndexed -> {
-                Text("No faces are indexed yet.", style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.testTag("atlas-face-results-not-indexed"))
-                Text("Turn on face discovery in People. ATLAS scans your photos on this " +
-                    "device only, then you can search by face.")
-                Button(onClick = onOpenPeople, modifier = Modifier.testTag("atlas-face-results-open-people")) {
-                    Text("Go to People")
-                }
-            }
-            FaceSearchState.VersionMismatch -> {
-                Text("Your photos need to be scanned again.",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.testTag("atlas-face-results-version-mismatch"))
-                Text("Go to People to check face discovery, then search again.")
-                Button(onClick = onOpenPeople) { Text("Go to People") }
-            }
-            FaceSearchState.Revoked -> {
-                Text("Photo access changed, so these results were cleared.",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.testTag("atlas-face-results-revoked"))
-                Text("Nothing was kept. Search again once photo access and face discovery are on.")
-                OutlinedButton(onClick = onBack) { Text("Close") }
-            }
-            FaceSearchState.Unavailable -> {
-                Text("Search unavailable, try again.",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.testTag("atlas-face-results-unavailable"))
-                Text("This device ran out of memory preparing face search. No photo was changed.")
-                OutlinedButton(onClick = onBack) { Text("Close") }
-            }
-            FaceSearchState.Failed -> {
-                Text("Face search couldn't finish.", style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.testTag("atlas-face-results-failed"))
-                Text("No photo was changed. Try again.")
-                OutlinedButton(onClick = onBack) { Text("Close") }
-            }
-            is FaceSearchState.Empty -> {
-                Text("No matching faces found.", style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.testTag("atlas-face-results-empty"))
-                Text("Only photos People has scanned are searched. Look-alikes are never shown.")
-            }
-            is FaceSearchState.Results -> Unit
-        }
+private fun StateMessage(
+    state: FaceSearchState, top: Dp, reason: String?, onOpenPeople: () -> Unit, onBack: () -> Unit,
+    asked: AskedFace? = null, onChooseAnother: (() -> Unit)? = null
+) {
+    val another = onChooseAnother?.let { "Choose another photo" to it }
+    val people = "Go to People" to onOpenPeople
+    val close = "Close" to onBack
+    @Composable fun Say(
+        tag: String, title: String, words: String, next: Pair<String, () -> Unit>?, why: String? = reason,
+        above: (@Composable () -> Unit)? = null
+    ) = ResultsMessage(top, tag, title, words, why, next?.first, "atlas-face-results-action", next?.second ?: {}, above)
+    when (state) {
+        FaceSearchState.Idle, FaceSearchState.Searching ->
+            ResultsLoading(top, "atlas-face-results-searching", "Searching your photos on this device…")
+        FaceSearchState.NotIndexed -> Say("atlas-face-results-not-indexed", "No faces are indexed yet.",
+            "Turn on face discovery in People. ATLAS scans your photos on this device only, then you can " +
+                "search by face.", people)
+        FaceSearchState.VersionMismatch -> Say("atlas-face-results-version-mismatch",
+            "Your photos need to be scanned again.", "Go to People to check face discovery, then search again.", people)
+        FaceSearchState.Revoked -> Say("atlas-face-results-revoked",
+            "Photo access changed, so these results were cleared.",
+            "Nothing was kept. Search again once photo access and face discovery are on.", close)
+        FaceSearchState.Unavailable -> Say("atlas-face-results-unavailable", "Search unavailable, try again.",
+            "This device ran out of memory preparing face search. No photo was changed.", another ?: close)
+        FaceSearchState.Failed -> Say("atlas-face-results-failed", "Face search couldn't finish.",
+            "No photo was changed. Try again.", another ?: close)
+        is FaceSearchState.Empty -> Say("atlas-face-results-empty", "No matching faces found.",
+            "Only photos People has scanned are searched. Look-alikes are never shown.", another, why = null,
+            above = asked?.let {
+                { ResultsQuestion(ASKED, AskedPicture(it), Modifier.padding(horizontal = AtlasSpace.Gutter)) { Asked() } }
+            })
+        is FaceSearchState.Results -> Unit
     }
 }
 
@@ -477,6 +437,9 @@ private fun StateScreen(state: FaceSearchState, onOpenPeople: () -> Unit, onBack
 private class ShownFaces(
     val sure: List<FaceSearchHit>, val possible: List<FaceSearchHit>, val records: List<MediaRecord>
 ) {
+    val surePhotos = sure.map { it.record }
+    val possiblePhotos = possible.map { it.record }
+
     companion object {
         /** [hits] that [allowed] still has; [ranked] while they stand as the session ranked them. */
         fun of(hits: List<FaceSearchHit>, allowed: List<MediaRecord>, ranked: Boolean): ShownFaces {
@@ -490,88 +453,74 @@ private class ShownFaces(
 }
 
 @Composable
-private fun ResultsGrid(
-    state: FaceSearchState.Results,
-    shown: ShownFaces,
-    onOpen: (List<MediaRecord>, MediaRecord) -> Unit,
-    onOpenAlbum: (PersonKey, String) -> Unit,
-    gridState: LazyGridState,
-    selection: ResultsSelection?,
-    modifier: Modifier
+private fun FaceResults(
+    top: Dp, state: FaceSearchState.Results, shown: ShownFaces, asked: AskedFace?, gridState: LazyGridState,
+    selection: ResultsSelection?, onOpen: (List<MediaRecord>, MediaRecord) -> Unit,
+    onOpenAlbum: (PersonKey, String) -> Unit
 ) {
-    val sure = shown.sure
-    val possible = shown.possible
     val person = state.person
     val name = state.personName
-    // The photo in each slot of the grid below; null for a button, heading or line between them.
-    val slots = remember(person, name, shown) {
+    val question = asked != null || person != null && name != null
+    // The photo in each slot of the grid below; null for a line between them.
+    val slots = remember(question, shown) {
         buildList<MediaRecord?> {
-            if (person != null && name != null) add(null)
-            if (sure.isEmpty() && possible.isEmpty()) add(null)
-            if (sure.isNotEmpty()) add(null)
-            sure.mapTo(this) { it.record }
-            if (possible.isNotEmpty()) add(null)
-            possible.mapTo(this) { it.record }
+            if (question) add(null)
+            for (group in listOf(shown.surePhotos, shown.possiblePhotos)) if (group.isNotEmpty()) {
+                add(null)
+                addAll(group)
+            }
         }
     }
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(104.dp),
-        state = gridState,
-        modifier = modifier.gridSelection(gridState, selection?.uris, selection?.let { it::select }, slots)
-            .testTag("atlas-face-results-grid"),
-        contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp,
-            bottom = 8.dp + selectionPillRoom(selection)),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        if (person != null && name != null) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Button(onClick = { onOpenAlbum(person, name) }, enabled = selection?.selecting != true,
-                    modifier = Modifier.fillMaxWidth().testTag("atlas-face-results-album")) {
-                    Text("Open $name's album")
+    ResultsGrid(top, state = gridState, selection, slots, "atlas-face-results-grid") { tilesOf ->
+        fun group(words: String, hits: List<FaceSearchHit>, photos: List<MediaRecord>, tag: String, from: Int) {
+            if (hits.isEmpty()) return
+            resultsLine(tag) { ResultsHeading(words, hits.size, tag) }
+            // Positional keys: never a private content URI as a saveable key.
+            with(tilesOf(photos)) {
+                tiles({ "r${from + it}" }) { index, size ->
+                    FaceTile(hits[index], size.testTag("atlas-face-result-${from + index}"), selection) {
+                        onOpen(shown.records, photos[index])
+                    }
                 }
             }
         }
-        if (sure.isEmpty() && possible.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-            Text("No results in this search", Modifier.padding(20.dp))
-        }
-        if (sure.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-            Text("Same person · ${sure.size}", style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.padding(4.dp).testTag("atlas-face-results-sure-header"))
-        }
-        itemsIndexed(sure, key = { index, _ -> "s$index" }) { index, hit ->
-            ResultTile(hit, "atlas-face-result-$index", selection) { onOpen(shown.records, hit.record) }
-        }
-        if (possible.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-            Text("Possible matches · ${possible.size}", style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.padding(top = 12.dp, start = 4.dp, bottom = 4.dp)
-                    .testTag("atlas-face-results-possible-header"))
-        }
-        itemsIndexed(possible, key = { index, _ -> "p$index" }) { index, hit ->
-            ResultTile(hit, "atlas-face-result-${sure.size + index}", selection) {
-                onOpen(shown.records, hit.record)
+        if (question) resultsLine("question") {
+            ResultsQuestion(ASKED, asked?.let { AskedPicture(it) },
+                Modifier.restsWhileSelecting(selection?.selecting == true, ASKED)) {
+                if (person != null && name != null)
+                    TextLink("Open $name's album", "atlas-face-results-album") { onOpenAlbum(person, name) }
+                else Asked()
             }
         }
-        if (state.truncated) item(span = { GridItemSpan(maxLineSpan) }) {
-            Text("Showing the best ${state.hits.size} photos.",
-                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(8.dp))
+        group("Same person", shown.sure, shown.surePhotos, "atlas-face-results-sure-header", 0)
+        group("Possible matches", shown.possible, shown.possiblePhotos, "atlas-face-results-possible-header",
+            shown.sure.size)
+        if (state.truncated) resultsLine("truncated") {
+            Quiet("Showing the best ${state.hits.size} photos.", Modifier.padding(vertical = 12.dp))
         }
     }
 }
 
 @Composable
-private fun ResultTile(hit: FaceSearchHit, tag: String, selection: ResultsSelection?, onClick: () -> Unit) {
-    val possible = hit.tier == FaceMatchTier.PROBABLE
-    Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(6.dp))
-        .then(if (possible) Modifier.border(1.dp,
-            MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp)) else Modifier)
-        .testTag(tag)
-        .semantics {
-            contentDescription = (if (possible) "Possible match: " else "Same person: ") + hit.record.name
-        }
-        .resultTile(selection, hit.record, onClick)) {
-        MediaPreview(hit.record, Modifier.fillMaxSize(), ContentScale.Crop, 256)
-        if (selection?.selecting == true) SelectionCheckCircle(hit.record.uri in selection.uris.orEmpty(),
-            Modifier.align(Alignment.TopStart).padding(5.dp))
+private fun Asked() = Text(ASKED, style = MaterialTheme.typography.bodyLarge)
+
+/** The face itself; its photo where there is no crop of it. */
+private fun AskedPicture(asked: AskedFace): @Composable () -> Unit = {
+    if (asked.crop != null) Image(remember(asked.crop) { asked.crop.asImageBitmap() }, null, Modifier.fillMaxSize(),
+        contentScale = ContentScale.Crop)
+    else MediaPreview(asked.photo, Modifier.fillMaxSize().clearAndSetSemantics {}, ContentScale.Crop, 256)
+}
+
+@Composable
+private fun FaceTile(hit: FaceSearchHit, modifier: Modifier, selection: ResultsSelection?, onOpen: () -> Unit) {
+    val moment = hit.frameMs?.let(::formatMomentTime)
+    val sureness = if (hit.tier == FaceMatchTier.PROBABLE) "Possible match" else "Same person"
+    ResultTile(selection, hit.record,
+        "$sureness: ${hit.record.name}" + if (moment == null) "" else ", video at $moment", modifier, onOpen,
+        badges = { if (moment != null) ResultBadge("▶ $moment", Modifier.align(Alignment.BottomEnd)) }) {
+        MediaPreview(hit.record, it, ContentScale.Crop, 512)
     }
 }
+
+private const val TITLE = "Search by face"
+private const val ASKED = "The face you chose"

@@ -14,8 +14,25 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.ViewModelProvider
 import kotlin.math.sqrt
+import kotlinx.coroutines.runBlocking
+import nl.atlas.gallery.featureface.NativeFaceObservationId
+import nl.atlas.gallery.featureface.UnknownFaceBox
+import nl.atlas.gallery.featureface.onnx.SFaceModel
+import nl.atlas.gallery.featureface.search.FaceSearchCorpus
+import nl.atlas.gallery.featurepeople.cluster.ClusterReviewFacts
+import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepersistence.HiddenMedia
 import nl.atlas.gallery.featurepersistence.HiddenMediaStore
+import nl.atlas.gallery.featurepersistence.IndexedFaceBox
+import nl.atlas.gallery.featurepersistence.IndexedMedia
+import nl.atlas.gallery.featuresearch.face.FaceReference
+import nl.atlas.gallery.featuresearch.face.FaceSearchPort
+import nl.atlas.gallery.featuresearch.face.FaceSearchSession
+import nl.atlas.gallery.featuresearch.face.FaceSearchState
+import nl.atlas.gallery.featuresearch.face.FaceSearchStep
+import nl.atlas.gallery.featuresearch.face.QueryFace
+import nl.atlas.gallery.featuresearch.face.QueryFaceCapture
+import nl.atlas.gallery.featuresearch.face.QueryFaceSource
 import nl.atlas.gallery.featuresearch.visual.FindSimilarPort
 import nl.atlas.gallery.featuresearch.visual.FindSimilarReference
 import nl.atlas.gallery.featuresearch.visual.FindSimilarSession
@@ -189,6 +206,53 @@ class ResultsUnderPhotoJvmTest {
         back()
         waitFor("the results again") { hits().isNotEmpty() }
         assertNull("the closed viewer keeps nothing", model.rotation.viewer)
+    }
+
+    /** Inside a screen a search by face finds videos too (#181), each at a moment of its own. */
+    @Test fun aVideoFoundByItsFaceStartsWhereThatFaceIs() {
+        waitFor("Pictures") { exists(TILE) }
+        val app = model
+        val kept = checkNotNull(app.rotation.results)
+        val clips = app.publishedInventory.value.items.filter { it.isVideo }
+        val session = FaceSearchSession(FaceInClips(clips), { uris -> clips.associateBy { it.uri }.filterKeys { it in uris } })
+        compose.runOnUiThread {
+            app.rotation.results = RetainedSearch(kept.host, kept.facePort, session, kept.similar)
+        }
+        rotate() // the new Activity takes the session that is there
+        waitFor("Pictures") { exists(TILE) }
+        runBlocking {
+            session.search(FaceReference.Picked(QueryFace(FloatArray(SFaceModel.DIMENSION).also { it[0] = 1f },
+                SFaceModel.EMBEDDER_VERSION, UnknownFaceBox(0.2f, 0.2f, 0.4f, 0.5f))), inside = clips)
+        }
+        compose.runOnUiThread { NavFlags(app).faceStep.value = FaceSearchStep.Results }
+        waitFor("the two clips") { exists(hasTestTag("atlas-face-result-1")) }
+        val second = (session.state.value as FaceSearchState.Results).records[1]
+        compose.onNodeWithTag("atlas-face-result-1").performClick()
+        waitFor("the clip in the viewer") { exists(hasTestTag("atlas-viewer")) }
+
+        val open = checkNotNull(model.rotation.viewer)
+        assertEquals(second.uri, open.focusedUri)
+        assertEquals("each clip at the moment its face is in", clips.associate { it.uri to moment(it) }, open.startPositions)
+    }
+
+    /** One face, the same in every clip. */
+    private class FaceInClips(private val clips: List<MediaRecord>) : FaceSearchPort {
+        private fun media(n: Int) = IndexedMedia("atlas-face-media-v1:%064x".format(n), "rev$n")
+        override fun liveEpoch() = "epoch-1"
+        override fun scopeCurrent(epoch: String) = epoch == "epoch-1"
+        override fun corpus(epoch: String) = FaceSearchCorpus.Builder(SFaceModel.EMBEDDER_VERSION).apply {
+            clips.forEachIndexed { n, clip ->
+                add(NativeFaceObservationId("%032x".format(n)), media(n), IndexedFaceBox(0.1f, 0.1f, 0.3f, 0.4f), null,
+                    FloatArray(SFaceModel.DIMENSION).also { it[0] = 0.9f - n * 0.1f; it[n + 1] = sqrt(1f - it[0] * it[0]) },
+                    moment(clip))
+            }
+        }.build(ClusterReviewFacts.NONE, clustersPublished = true)
+        override fun mediaKey(record: MediaRecord) = media(clips.indexOfFirst { it.uri == record.uri }).key
+        override fun authorizedUri(epoch: String, media: IndexedMedia) = clips[media.revision.removePrefix("rev").toInt()].uri
+        override fun personName(epoch: String, person: PersonKey): String? = null
+        override fun queryCapture(epoch: String): QueryFaceCapture? = null
+        override fun querySource(epoch: String, photo: MediaRecord): QueryFaceSource? = null
+        override fun indexedFaceCount(epoch: String, photo: MediaRecord) = 1
     }
 
     /** From the first photo in Pictures, with an index of our own in place of the scanned one. */

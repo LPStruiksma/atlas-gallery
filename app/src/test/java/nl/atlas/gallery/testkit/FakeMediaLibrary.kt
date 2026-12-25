@@ -10,6 +10,7 @@ import android.content.ContentProvider
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ProviderInfo
@@ -55,6 +56,15 @@ data class FakePicture(val name: String, val folder: String, val takenAtMillis: 
 data class FakeChangeRequest(val method: String, val ids: List<Long>)
 
 /**
+ * #1439: the size Pictures opens at is the one chosen last. As the emulator's PicturesStopListener does,
+ * tests start from seven columns unless they say otherwise: [stop] is a GalleryZoomStop, null a first start.
+ */
+internal fun startPicturesAt(stop: String?) {
+    RuntimeEnvironment.getApplication().getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE)
+        .edit().apply { if (stop == null) remove("photos.zoom.v1") else putString("photos.zoom.v1", stop) }.commit()
+}
+
+/**
  * The real MainActivity in a JVM test: a MediaStore with synthetic pictures and full photo
  * access, so a journey that otherwise needs the emulator (an hour in CI) can be repeated in
  * seconds. Use it as the outer rule around `createAndroidComposeRule<MainActivity>()`.
@@ -63,7 +73,11 @@ data class FakeChangeRequest(val method: String, val ids: List<Long>)
  * (#1966) and for the trash and hearts; Robolectric draws no system windows, so keyboard, bars, Android's own questions and
  * pixels still belong to the emulator journeys.
  */
-class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
+class FakeMediaLibrary(
+    pictures: List<FakePicture>,
+    /** The size Pictures was left at, as [startPicturesAt] says it; null is a first start. */
+    private val startStop: String? = "SMALL"
+) : ExternalResource() {
     private val library = Library(pictures)
     private var clock: Thread? = null
 
@@ -83,6 +97,9 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
 
     /** Another app deletes the photo that was added last. */
     fun removeLastAdded() = change(library.rows.last().id) { null }
+
+    /** Another app deletes the photos with these [ids]; the others keep theirs. */
+    fun delete(ids: Set<Long>) = library.rows.filter { it.id in ids }.forEach { library.remove(it.id); tell(it) }
 
     /** Android's own hearts on the pictures with these [ids] go on or off, as after its question or by another app. */
     fun setFavourite(ids: Set<Long>, on: Boolean) = changeAll(ids) { it.copy(picture = it.picture.copy(favourite = on)) }
@@ -111,7 +128,7 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
      */
     fun allow() {
         val (request, values) = library.requests.last()
-        if (request.method == DELETE) library.rows.filter { it.id in request.ids }.forEach { library.remove(it.id); tell(it) }
+        if (request.method == DELETE) delete(request.ids.toSet())
         else if (values != null) changeAll(request.ids.toSet()) { it.with(values) }
     }
 
@@ -201,6 +218,7 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
         val app = RuntimeEnvironment.getApplication()
         // Robolectric allows every special access that is not named; a new phone allows none.
         androidAllowsChanges(false)
+        startPicturesAt(startStop)
         // AndroidX keeps the first Application of the process for every view model. Without this the
         // app starts from the library and the lists that an earlier test class left in its files.
         ViewModelProvider.AndroidViewModelFactory::class.java.getDeclaredField("_instance")

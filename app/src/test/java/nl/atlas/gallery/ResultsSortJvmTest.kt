@@ -10,12 +10,15 @@ import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import java.util.Calendar
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -105,6 +108,27 @@ class ResultsSortJvmTest {
             ?.groupValues?.get(1)?.toInt()
     }
 
+    /** [expected] from the top of the page to its end; more than fits on one screen. */
+    private fun awaitFaces(expected: List<Int>) {
+        fun part(want: (Int) -> List<Int>) =
+            screen.await(expected) { faceTiles().let { seen -> if (seen.size > 2 && seen == want(seen.size)) expected else seen } }
+        part(expected::take)
+        toRow("atlas-face-results-grid", expected.size)
+        part(expected::takeLast)
+        toRow("atlas-face-results-grid", 0)
+        part(expected::take)
+    }
+
+    /** A tile that is wholly on screen: the first rows can lie under the headline, the last one can be cut off. */
+    private fun List<Int>.inTheMiddle() = this[size / 2]
+
+    /** Puts the line [index] of a grid of results at the top; 0 also brings the headline and the order line back. */
+    private fun toRow(grid: String, index: Int) {
+        compose.waitUntil(10_000L) { screen.has(grid) } // silent while an order is worked out
+        compose.onNodeWithTag(grid).performScrollToIndex(index)
+        compose.waitForIdle()
+    }
+
     private fun showFaces(state: FaceSearchState.Results) = screen.show {
         FaceSearchResultsScreen(state, onOpen = { items, record -> opened += items to record },
             onOpenAlbum = { _, _ -> }, onOpenPeople = {}, onBack = {})
@@ -113,10 +137,11 @@ class ResultsSortJvmTest {
     @Test fun faceResultsOpenOnRelevanceWithTheRankedListItself() {
         val state = faces()
         showFaces(state)
-        screen.await(sure + possible, ::faceTiles)
+        awaitFaces(sure + possible)
         screen.assertLine("Relevance")
         assertTrue("Relevance has no direction to tap", !screen.has("atlas-photos-sort-direction"))
-        compose.onNodeWithText("Matches found on this device, best first").assertIsDisplayed()
+        compose.onNodeWithText("12 photos").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Same person, 9 results").assertIsDisplayed()
         compose.onNodeWithTag("atlas-face-result-2").performClick()
         assertSame("the viewer gets the session's own list, as before", state.records, opened.single().first)
         assertEquals(sure[2].toLong(), opened.single().second.id)
@@ -127,26 +152,30 @@ class ResultsSortJvmTest {
 
     @Test fun faceResultsSortWithinEachGroupAndTheViewerFollows() {
         showFaces(faces())
-        screen.await(sure + possible, ::faceTiles)
+        awaitFaces(sure + possible)
         screen.pick("date_created")
         val newest = (1..12).toList()
-        screen.await(newest, ::faceTiles)
+        awaitFaces(newest)
         screen.assertLine("Date taken, newest first")
-        assertTrue(screen.has("atlas-face-results-sure-header") && screen.has("atlas-face-results-possible-header"))
-        compose.onNodeWithText("Matches found on this device").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Possible match: IMG_11.jpg").performClick()
+        compose.onNodeWithText("12 photos").assertIsDisplayed()
+        compose.onNodeWithTag("atlas-face-results-sure-header").assertContentDescriptionEquals("Same person, 9 results")
+        val eleven = hasContentDescription("Possible match: IMG_11.jpg")
+        compose.onNodeWithTag("atlas-face-results-grid").performScrollToNode(eleven)
+        compose.onNodeWithTag("atlas-face-results-possible-header").assertContentDescriptionEquals("Possible matches, 3 results")
+        compose.onNode(eleven).performClick()
         assertEquals(newest, openedIds())
         assertEquals(11L, opened.last().second.id)
 
+        toRow("atlas-face-results-grid", 0)
         screen.flip()
         val oldest = (9 downTo 1) + (12 downTo 10)
-        screen.await(oldest, ::faceTiles)
+        awaitFaces(oldest)
         compose.onNodeWithTag("atlas-face-result-0").performClick()
         assertEquals(oldest, openedIds())
         assertEquals(9L, opened.last().second.id)
 
         screen.pick("relevance")
-        screen.await(sure + possible, ::faceTiles)
+        awaitFaces(sure + possible)
     }
 
     private val query = FloatArray(SFaceModel.DIMENSION).also { it[0] = 1f }
@@ -231,7 +260,7 @@ class ResultsSortJvmTest {
         compose.waitUntil(10_000L) { rows.first() !in faceTiles() }
         val place = faceTiles()
 
-        compose.onNodeWithTag("atlas-face-result-${rows.indexOf(place[4])}").performClick()
+        compose.onNodeWithTag("atlas-face-result-${rows.indexOf(place.inTheMiddle())}").performClick()
         compose.waitUntil(10_000L) { viewer }
         assertEquals(rows, openedIds())
         compose.runOnIdle { viewer = false }
@@ -245,17 +274,17 @@ class ResultsSortJvmTest {
         compose.waitUntil(10_000L) { faceTiles().take(9) == ranked(1..120).take(9) }
     }
 
-    /** The open search hangs from its icon: a word without matches must not make it jump. */
+    /** A word without matches must not make the open search jump. */
     @Test fun theSearchOnFaceResultsStaysWhereItIsWhileTyping() {
         showFaces(faces())
-        screen.await(sure + possible, ::faceTiles)
-        fun icon() = compose.onNodeWithTag("atlas-search-shared", useUnmergedTree = true)
-            .fetchSemanticsNode().positionInRoot
-        val place = icon()
+        compose.waitUntil(10_000L) { faceTiles().isNotEmpty() }
+        fun field() = compose.onNodeWithTag("atlas-scoped-search-field").fetchSemanticsNode().positionInRoot
+        screen.filter("IMG")
+        val place = field()
         screen.filter("xyz")
         compose.waitUntil(10_000L) { faceTiles().isEmpty() }
         compose.onNodeWithText("No results in this search").assertExists()
-        assertEquals(place, icon())
+        assertEquals(place, field())
         assertTrue("the order line stays too", screen.has("atlas-photos-sort"))
     }
 
@@ -302,13 +331,14 @@ class ResultsSortJvmTest {
         compose.waitUntil(10_000L) { 1 !in faceTiles() }
         val place = faceTiles()
 
-        compose.onNodeWithTag("atlas-face-result-${place[4] - 1}").performClick()
+        compose.onNodeWithTag("atlas-face-result-${place.inTheMiddle() - 1}").performClick()
         compose.waitUntil(10_000L) { viewer }
         compose.runOnIdle { viewer = false }
         screen.await(place, ::faceTiles)
         screen.rotate()
         screen.await(place, ::faceTiles)
 
+        toRow("atlas-face-results-grid", 0)
         screen.pick("size")
         val largest = (1..40).maxBy { photo(it).sizeBytes }
         compose.waitUntil(10_000L) { faceTiles().firstOrNull() == largest } // a new order starts at the top
@@ -340,9 +370,10 @@ class ResultsSortJvmTest {
         assertEquals("a second Activity", 2, activities)
         assertNotSame(before, session.resultsGrid)
         screen.await(place, ::faceTiles)
-        screen.assertLine("Date taken, newest first")
-        compose.onNodeWithTag("atlas-face-result-${place[4] - 1}").performClick()
+        compose.onNodeWithTag("atlas-face-result-${place.inTheMiddle() - 1}").performClick()
         compose.waitUntil(10_000L) { opened.isNotEmpty() }
+        toRow("atlas-face-results-grid", 0)
+        screen.assertLine("Date taken, newest first")
         assertEquals("the viewer pages in that order", (1..40).toList(), openedIds())
 
         // The next search opens on Relevance, also when the phone turns before anyone looks at it.
@@ -465,7 +496,7 @@ class ResultsSortJvmTest {
         screen.pick("date_created")
         screen.assertLine("Date taken, newest first")
         compose.waitUntil(10_000L) { screen.has("atlas-visual-hit-5-video") } // video 6 is the sixth newest
-        for (index in listOf(0, 5, 8)) {
+        for (index in listOf(0, 5, 7)) {
             assertEquals("tile $index", index + 1, openTile(index))
             assertEquals((1..14).toList(), openedIds())
             assertEquals("the session's own rows", (1..14).map { id -> results().records.single { it.id.toInt() == id } },
@@ -495,8 +526,9 @@ class ResultsSortJvmTest {
         assertEquals("a second Activity", 2, activities)
         assertNotSame(before, similar.resultsGrid)
         screen.await(place, ::onScreen)
+        assertEquals(place.inTheMiddle() + 1, openTile(place.inTheMiddle()))
+        toRow("atlas-visual-search-grid", 0)
         screen.assertLine("Date taken, newest first")
-        assertEquals(place.first() + 1, openTile(place.first()))
         assertEquals((1..38).toList(), openedIds())
         assertEquals("a video still starts at its moment", mapOf(uri(6, true) to 4_000L), startsAt)
 
@@ -513,6 +545,7 @@ class ResultsSortJvmTest {
         fun onScreen() = screen.tagged("atlas-visual-hit-")
         for (key in listOf(null, "date_created")) {
             if (key != null) {
+                toRow("atlas-visual-search-grid", 0)
                 screen.pick(key)
                 compose.waitUntil(10_000L) { screen.has("atlas-visual-hit-5-video") }
                 assertEquals("a new order starts at the top", 0, onScreen().first())
@@ -520,7 +553,7 @@ class ResultsSortJvmTest {
             compose.onNodeWithTag("atlas-visual-search-grid").performScrollToIndex(30)
             compose.waitUntil(10_000L) { onScreen().first() > 0 }
             val place = onScreen()
-            openTile(place[4])
+            openTile(place.inTheMiddle())
             screen.await(place, ::onScreen)
         }
         // Another search starts at the top.
@@ -532,13 +565,16 @@ class ResultsSortJvmTest {
 
     @Test fun similarPhotosFilteredAndSortedOpenInThatOrderWithAVideosMoment() {
         showSimilar()
-        compose.waitUntil(10_000L) { screen.has("atlas-visual-hit-13") }
+        compose.waitUntil(10_000L) { screen.has("atlas-visual-hit-0") }
         screen.filter("IMG_0")
-        compose.waitUntil(10_000L) { screen.has("atlas-visual-hit-8") && !screen.has("atlas-visual-hit-9") }
+        compose.waitUntil(10_000L) { screen.tagged("atlas-visual-hit-").let { it.isNotEmpty() && it.last() < 9 } }
         screen.pick("size")
         val largest = (1..9).sortedByDescending { photo(it).sizeBytes }
         assertNotEquals("the sizes run in an order of their own", ranked(1..9), largest)
-        compose.waitUntil(10_000L) { screen.has("atlas-visual-hit-${largest.indexOf(6)}-video") }
+        val video = "atlas-visual-hit-${largest.indexOf(6)}"
+        compose.waitUntil(10_000L) { screen.has("atlas-visual-search-grid") }
+        compose.onNodeWithTag("atlas-visual-search-grid").performScrollToNode(hasTestTag(video))
+        compose.waitUntil(10_000L) { screen.has("$video-video") }
         assertEquals("the tapped tile", 6, openTile(largest.indexOf(6)))
         assertEquals("the viewer pages through the narrowed list in its order", largest, openedIds())
         assertEquals("the video starts at its best moment", 4_000L, startsAt[uri(6, true)])
@@ -570,13 +606,13 @@ class ResultsSortJvmTest {
         compose.onNodeWithTag("atlas-visual-search-grid").performScrollToIndex(28)
         compose.waitUntil(10_000L) { onScreen().first() > 0 }
         val place = onScreen()
-        assertEquals("the tapped tile", rows[place[4]], openTile(place[4]))
+        assertEquals("the tapped tile", rows[place.inTheMiddle()], openTile(place.inTheMiddle()))
         assertEquals(rows, openedIds())
         screen.await(place, ::onScreen)
-        assertEquals("the same list after Back", rows[place[4]], openTile(place[4]))
+        assertEquals("the same list after Back", rows[place.inTheMiddle()], openTile(place.inTheMiddle()))
         screen.rotate()
         screen.await(place, ::onScreen)
-        assertEquals("and after a rotation", rows[place[4]], openTile(place[4]))
+        assertEquals("and after a rotation", rows[place.inTheMiddle()], openTile(place.inTheMiddle()))
 
         compose.runOnIdle { viewer = true }
         findSimilar(reference = 121)
@@ -636,9 +672,10 @@ class ResultsSortJvmTest {
         compose.waitUntil(20_000L) { results().shown.hits.first().media.let(::number) == posed }
         compose.waitForIdle()
         assertEquals("the late ranking left the grid where it was", place, onScreen())
-        assertEquals(place.first() + 1, openTile(place.first()))
+        assertEquals(place.inTheMiddle() + 1, openTile(place.inTheMiddle()))
         assertEquals((1..38).toList(), openedIds())
 
+        toRow("atlas-visual-search-grid", 0)
         screen.pick("relevance")
         compose.waitUntil(10_000L) { screen.has("atlas-visual-search-pose-toggle") }
         assertEquals("Relevance shows the pose ranking", posed, openTile(0))
@@ -688,20 +725,24 @@ class ResultsSortJvmTest {
         assertFoldedSearch("Search this screen", active = false)
     }
 
-    /** Back and a rotation fold the search and keep its filter: the icon must say so, also without words. */
-    private fun aFoldedSearchSaysThatAFilterIsOn(tile: String) {
+    /** Back and a rotation keep the filter: the search is open again and shows it, also without words (#1174). */
+    private fun aSearchThatFiltersComesBackOpen(tile: String) {
         compose.waitUntil(10_000L) { screen.has("$tile-0") }
         assertFoldedSearch("Search this screen", active = false)
         screen.filter("Camera")
         pickInSearch("atlas-scoped-suggestion", "atlas-scoped-chip")
+        fun filters(words: String) {
+            compose.waitForIdle()
+            assertTrue("the search shows its filter", screen.has("atlas-search-expanded") && screen.has("atlas-scoped-chip"))
+            if (words.isNotEmpty()) compose.onNodeWithTag("atlas-scoped-search-field").assertTextContains(words)
+        }
         listOpenedFrom(tile)
-        assertFoldedSearch("Search this screen, showing filtered results", active = true)
+        filters("")
         screen.rotate()
-        assertFoldedSearch("Search this screen, showing filtered results", active = true)
+        filters("")
         screen.filter("IMG_3")
-        assertTrue("the open search shows the filter itself", screen.has("atlas-scoped-chip"))
         listOpenedFrom(tile)
-        assertFoldedSearch("Search this screen, showing filtered results for IMG_3", active = true)
+        filters("IMG_3")
     }
 
     private fun assertFoldedSearch(label: String, active: Boolean) {
@@ -733,13 +774,13 @@ class ResultsSortJvmTest {
         closeClearsTheWordAndTheFilter("atlas-visual-hit")
     }
 
-    @Test fun theFoldedSearchOnFaceResultsSaysThatAFilterIsOn() {
+    @Test fun theSearchOnFaceResultsComesBackOpenWithItsFilter() {
         showManyFaces()
-        aFoldedSearchSaysThatAFilterIsOn("atlas-face-result")
+        aSearchThatFiltersComesBackOpen("atlas-face-result")
     }
 
-    @Test fun theFoldedSearchOnSimilarPhotosSaysThatAFilterIsOn() {
+    @Test fun theSearchOnSimilarPhotosComesBackOpenWithItsFilter() {
         showSimilar(1..39)
-        aFoldedSearchSaysThatAFilterIsOn("atlas-visual-hit")
+        aSearchThatFiltersComesBackOpen("atlas-visual-hit")
     }
 }

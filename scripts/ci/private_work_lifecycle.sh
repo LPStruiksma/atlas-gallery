@@ -175,7 +175,8 @@ pw_route() {
   adb shell pm grant "$pw_pkg" android.permission.READ_MEDIA_VIDEO
   adb shell input keyevent KEYCODE_HOME
   adb shell monkey -p "$pw_pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
-  pw_tap_tag 'atlas-timeline-media-[0-9]+' "" 90 || return 1
+  # Pictures opens in day rows (#1439); a dated square is as good.
+  pw_tap_tag 'atlas-(ratio|timeline)-media-[0-9]+(-photo)?' "" 90 || return 1
   pw_tap_tag 'atlas-viewer-more' "" 45 || return 1
   pw_tap_tag "$menu" "$menu_text" 45 || return 1
   pw_wait_tag "$flow_tag" 60 >/dev/null || return 1
