@@ -10,7 +10,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ActivityScenario
-import java.io.File
 import nl.atlas.gallery.testkit.ChangingMediaLibrary
 import nl.atlas.gallery.testkit.ChangingPicture
 import org.junit.Assert.assertEquals
@@ -20,7 +19,6 @@ import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -62,8 +60,6 @@ class FirstStartJvmTest {
     }
 
     private fun firstStart(look: () -> Unit) {
-        // What Atlas kept of the library in the test before.
-        File(RuntimeEnvironment.getApplication().noBackupFilesDir, GALLERY_INVENTORY_CACHE_FILE).delete()
         compose.mainClock.autoAdvance = false
         ActivityScenario.launch(MainActivity::class.java).use { look() }
     }
@@ -85,8 +81,13 @@ class FirstStartJvmTest {
     private fun state() = when {
         shown(hasText("Couldn't load your photos.")) -> FAILED
         shown(hasTestTag("atlas-first-scan")) -> LOADING
-        else -> "something else"
+        else -> "something else: " + texts()
     }
+
+    /** The first words on the screen, so a red run says which page was there instead. */
+    private fun texts() = compose.onAllNodes(SemanticsMatcher("text") { SemanticsProperties.Text in it.config },
+        useUnmergedTree = true).fetchSemanticsNodes(atLeastOneRootRequired = false).take(4)
+        .joinToString { node -> node.config[SemanticsProperties.Text].joinToString { it.text } }
 
     private fun shown(what: SemanticsMatcher) = compose.onAllNodes(what, useUnmergedTree = true)
         .fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
