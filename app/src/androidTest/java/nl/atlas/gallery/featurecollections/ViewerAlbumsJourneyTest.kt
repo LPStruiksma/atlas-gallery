@@ -215,8 +215,9 @@ class ViewerFoldersJourneyTest {
 
     @Test fun theOpenPhotoIsCopiedAndMovedToAFolder() {
         val ids = fixtures.ids
-        val here = mapOf(ids[0] to "org2-0.png", ids[1] to "org2-1.png", ids[2] to "org2-2.png")
-        val there = mapOf(ids[3] to "org2-3.png")
+        val names = fixtures.names
+        val here = mapOf(ids[0] to names[0], ids[1] to names[1], ids[2] to names[2])
+        val there = mapOf(ids[3] to names[3])
         fun assertFiles(step: String, inFolder: Map<Long, String>, inOther: Collection<String>) {
             assertEquals("$step: the folder", inFolder, fixtures.filesIn(AlbumFixtures.PATH))
             assertEquals("$step: the other folder", inOther.sorted(), fixtures.filesIn(OTHER).values.sorted())
@@ -224,7 +225,7 @@ class ViewerFoldersJourneyTest {
         steps.openFolder("ATLAS-ORG2-Fixture")
         compose.awaitCatalogueAtRest()
         compose.tap(hasTestTag("atlas-timeline-media-${ids[1]}"))
-        assertOn("org2-1.png", "2 of 3")
+        assertOn(names[1], "2 of 3")
 
         // 1. Back in the picker closes only the picker.
         openPicker("move", "Move to folder")
@@ -232,7 +233,7 @@ class ViewerFoldersJourneyTest {
         saveUiEvidence("viewer-folders-1966-picker-light-100.png")
         back()
         compose.awaitThat("the picker is closed") { !compose.exists(hasTestTag("atlas-album-picker")) }
-        assertOn("org2-1.png", "2 of 3")
+        assertOn(names[1], "2 of 3")
         assertFiles("picker closed", here, there.values)
 
         // 2. Deny in Android's own question.
@@ -241,7 +242,7 @@ class ViewerFoldersJourneyTest {
         steps.answerConsent(allow = false)
         compose.awaitWindowSettled()
         steps.awaitResult("Move canceled · your photos are unchanged")
-        assertOn("org2-1.png", "2 of 3")
+        assertOn(names[1], "2 of 3")
         assertFiles("refused", here, there.values)
 
         // 3. A copy: a second file, and still the same photo. The first copy ever asks about the location.
@@ -252,8 +253,8 @@ class ViewerFoldersJourneyTest {
         steps.shown(hasTestTag("atlas-copy-location-not-now"))
         compose.tap(hasTestTag("atlas-copy-location-not-now"))
         steps.awaitResult("Copied 1 item to $OTHER_TITLE")
-        assertOn("org2-1.png", "2 of 3")
-        assertFiles("copied", here, there.values + "org2-1.png")
+        assertOn(names[1], "2 of 3")
+        assertFiles("copied", here, there.values + names[1])
 
         // 4. A move out of the folder: exactly that file, and the next photo is shown.
         compose.awaitCatalogueAtRest()
@@ -262,12 +263,13 @@ class ViewerFoldersJourneyTest {
         steps.answerConsent(allow = true) { ids[1] in fixtures.filesIn(OTHER) }
         compose.awaitWindowSettled()
         steps.awaitResult("Moved 1 item to $OTHER_TITLE")
-        assertOn("org2-2.png", "2 of 2")
+        assertOn(names[2], "2 of 2")
         compose.waitForIdle()
         saveUiEvidence("viewer-folders-1966-after-move-light-100.png")
         // The copy already had its name there, so the moved file got the next free one.
-        assertFiles("moved", here - ids[1], there.values + "org2-1.png" + "org2-1(1).png")
-        assertEquals("the same file, not a new one", "org2-1(1).png", fixtures.filesIn(OTHER)[ids[1]])
+        val nextFree = names[1].replace(".png", "(1).png")
+        assertFiles("moved", here - ids[1], there.values + names[1] + nextFree)
+        assertEquals("the same file, not a new one", nextFree, fixtures.filesIn(OTHER)[ids[1]])
 
         // 5. The grid has nothing selected.
         back()

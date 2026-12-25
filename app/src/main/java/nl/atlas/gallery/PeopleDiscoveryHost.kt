@@ -63,6 +63,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
@@ -1014,8 +1015,11 @@ internal class PeopleDiscoveryHost(
     )
     private class LiveHome(
         val state: PeopleHomeSummary, val storeGeneration: String,
-        val hidden: Set<String>?, val hiddenGeneration: Any?
+        val hidden: HiddenInput
     )
+
+    /** What People was told about hidden media, in one piece; [generation] is what [keys] was computed from. */
+    private class HiddenInput(val keys: Set<String>?, val generation: Any?)
     @Volatile private var liveHome: LiveHome? = null
     /** #2157: set by a quality-only write after [liveHome] was built; guarded by [reviewLock]. */
     private var homeCoversStaleSinceMs: Long? = null
@@ -1027,18 +1031,18 @@ internal class PeopleDiscoveryHost(
      * Null means "not read yet": People home stays unreadable rather than
      * showing a hidden photo's face.
      */
-    @Volatile private var hiddenMediaKeys: Set<String>? = emptySet()
+    @Volatile private var hiddenInput = HiddenInput(emptySet(), null)
 
-    @Volatile private var hiddenGeneration: Any? = null
-
-    /** [generation] identifies what [keys] was computed from; statuses carry it back. */
+    /**
+     * [generation] identifies what [keys] was computed from; statuses carry it back.
+     * Called on the main thread for every published library, so it takes no lock: reads of the
+     * index hold [reviewLock] for seconds, and Atlas stopped responding while it waited (#2350).
+     * A home read under a replaced input is not shown: every reader compares [LiveHome.hidden].
+     */
     fun setHiddenMedia(keys: Set<String>?, generation: Any? = null) {
-        synchronized(reviewLock) {
-            if (keys == hiddenMediaKeys && generation === hiddenGeneration) return
-            liveHome = null // never relabel an old home as a new catalogue generation
-            hiddenMediaKeys = keys
-            hiddenGeneration = generation
-        }
+        val now = hiddenInput
+        if (generation === now.generation && keys == now.keys) return
+        hiddenInput = HiddenInput(keys, generation)
         changed()
     }
     private val reviewLock = Any()
@@ -1049,7 +1053,7 @@ internal class PeopleDiscoveryHost(
 
     /** Bumped after every state change and every batch; Compose rereads [status]. */
     val changes: StateFlow<Long> get() = _changes
-    private fun changed() { _changes.value = _changes.value + 1 }
+    private fun changed() = _changes.update { it + 1 }
 
     private val provider = PeopleScanRuntimeProvider { acquire() }
 
@@ -2644,7 +2648,7 @@ internal class PeopleDiscoveryHost(
                 // database from the cluster writer's), never offering the switch.
                 visual = visualStatus(scoped.epoch, mayEnableHere = false),
                 provenance = scoped.provenance, peoplePending = heldHome == null,
-                hiddenGeneration = heldHome?.hiddenGeneration)
+                hiddenGeneration = heldHome?.hidden?.generation)
         }
         // If the worker has already held the old scope for a new publication,
         // avoid querying stale epoch counters entirely.
@@ -2707,18 +2711,20 @@ internal class PeopleDiscoveryHost(
             phase.name, scoped.epoch, total, progress.processed + progress.failed,
             counts.awaitingReview, nativeDetectorInstalled = true, realStartActionAvailable = true
         ), scoped.epoch).copy(statusNote = note)
-        val (homeGeneration, people) = synchronized(reviewLock) {
-            hiddenGeneration to currentHome(scoped.epoch)
-        }
+        val home = currentHome(scoped.epoch)
+        // The hidden media may have changed during that read (#2350): then it is not shown, and
+        // [setHiddenMedia] has asked for the next one.
+        val hidden = hiddenInput
+        val people = home?.takeIf { it.hidden === hidden }?.state
         // #75: null people with published groups is "not readable yet", not empty.
-        val peoplePending = people == null && try { store.hasPublishedMembership(scoped.epoch) }
-            catch (_: android.database.SQLException) { false }
+        val peoplePending = people == null && (home != null ||
+            try { store.hasPublishedMembership(scoped.epoch) } catch (_: android.database.SQLException) { false })
         return PeopleDiscoveryStatus(ui, display, PeopleActionAvailability(
             mayPauseScan = ui.phase == FaceDiscoveryPhase.SCANNING,
             mayResumeScan = ui.phase == FaceDiscoveryPhase.PAUSED,
             mayOpenReview = counts.awaitingReview > 0
         ), people, visualStatus(scoped.epoch), scoped.provenance, peoplePending = peoplePending,
-            hiddenGeneration = homeGeneration,
+            hiddenGeneration = hidden.generation,
             manualScanActive = manualForegroundActive,
             manualScanStopping = manualStopping,
             manualNotificationDenied = manualNotificationDenied,
@@ -2840,32 +2846,36 @@ internal class PeopleDiscoveryHost(
     /** True when the held home's covers have waited for a refresh long enough. Caller holds [reviewLock]. */
     private fun homeCoversDue(): Boolean = !heldHomeCoversCurrent(homeCoversStaleSinceMs, clockElapsedMs())
 
-    /** No vector decode or full clustering on the People home path. */
-    private fun currentHome(epoch: String): PeopleHomeSummary? = synchronized(reviewLock) {
+    /**
+     * No vector decode or full clustering on the People home path. The answer belongs to its own
+     * [LiveHome.hidden], which can be replaced while it is read.
+     */
+    private fun currentHome(epoch: String): LiveHome? = synchronized(reviewLock) {
         if (!scopeCurrent(epoch)) return null
         val generation = store.peopleReviewGeneration(epoch) ?: run {
             liveHome = null
             return null
         }
-        val hidden = hiddenMediaKeys ?: return null
+        val hidden = hiddenInput
+        val hiddenKeys = hidden.keys ?: return null
         liveHome?.takeIf {
             it.state.permissionEpoch == epoch && it.storeGeneration == generation &&
-                it.hidden == hidden && it.hiddenGeneration === hiddenGeneration && !homeCoversDue()
-        }?.let { readStats.homeServed(); return it.state }
+                it.hidden === hidden && !homeCoversDue()
+        }?.let { readStats.homeServed(); return it }
         val buildStarted = clockElapsedMs()
         homeCoversStaleSinceMs = null
-        val stored = store.peopleHome(epoch, hidden) ?: run {
+        val stored = store.peopleHome(epoch, hiddenKeys) ?: run {
             liveHome = null
             return null
         }
         readStats.homeBuilt(clockElapsedMs() - buildStarted)
-        PeopleHomeSummary(epoch, "$epoch|${stored.generation}",
+        val state = PeopleHomeSummary(epoch, "$epoch|${stored.generation}",
             stored.people.mapValues { (_, person) ->
                 PeopleHomePerson(person.name, person.faceCount, person.coverFaceUid,
                     person.mediaCount, person.firstAppearanceMs, person.mostRecentAppearanceMs,
                     person.photoCount, person.videoCount)
             }, stored.unnamed.map { PeopleHomeGroup(it.anchorUid, it.faceCount) })
-            .also { liveHome = LiveHome(it, stored.generation, hidden, hiddenGeneration) }
+        LiveHome(state, stored.generation, hidden).also { liveHome = it }
     }
 
     /**
@@ -2938,19 +2948,19 @@ internal class PeopleDiscoveryHost(
      */
     fun homeGenerationCurrent(roster: PeopleHomeSummary): Boolean =
         scopeCurrent(roster.permissionEpoch) &&
-            currentHome(roster.permissionEpoch)?.sourceGeneration == roster.sourceGeneration
+            currentHome(roster.permissionEpoch)?.state?.sourceGeneration == roster.sourceGeneration
 
     /** As [liveReview], for the People home snapshot (names with present faces). */
     private fun currentCachedHome(epoch: String?): LiveHome? =
         liveHome?.takeIf { epoch != null && it.state.permissionEpoch == epoch &&
             liveEpoch == epoch && photoGrantCurrent() &&
-            it.hiddenGeneration === hiddenGeneration && hiddenMediaKeys != null }
+            it.hidden === hiddenInput && it.hidden.keys != null }
 
     fun liveHomePeople(epoch: String?): PeopleHomeSummary? = currentCachedHome(epoch)?.state
 
     /** UI action must still belong to the same catalogue/Hidden generation. */
     fun liveHomePeopleForHidden(epoch: String?, expected: Any?): PeopleHomeSummary? =
-        currentCachedHome(epoch)?.takeIf { expected != null && it.hiddenGeneration === expected }?.state
+        currentCachedHome(epoch)?.takeIf { expected != null && it.hidden.generation === expected }?.state
 
     /** Existing Boolean compatibility API; new feedback uses [reviewWithResult]. */
     fun review(command: PeopleClusterReviewCommand): Boolean =
@@ -3266,7 +3276,7 @@ internal class PeopleDiscoveryHost(
 
     /** A restage may evict the cached home while the committed catalogue is already readable. */
     fun benchmarkHome(galleryGrant: String?): PeopleHomeSummary? =
-        readCurrentPublication(galleryGrant, ::currentHome)
+        readCurrentPublication(galleryGrant) { currentHome(it)?.state }
 
     /**
      * #580: the People numbers of the current scope (see [PeopleNumbers]):
