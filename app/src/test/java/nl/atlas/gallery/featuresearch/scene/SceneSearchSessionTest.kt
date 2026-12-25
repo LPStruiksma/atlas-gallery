@@ -143,6 +143,27 @@ class SceneSearchSessionTest {
         assertTrue(state is SceneSearchState.Failed && state.cause === broken)
     }
 
+    /** #2266: "Looking for" came and went above the photos at each change of the library, and moved them. */
+    @Test fun theSameQuestionToANewerLibraryKeepsTheAnswerOnScreenUntilTheNextOne() = runBlocking {
+        val port = Port(Source(version, rows)).apply { tokenizer = false }
+        val onScreen = mutableListOf<SceneSearchState>()
+        lateinit var session: SceneSearchSession
+        session = SceneSearchSession(object : SceneSearchPort by port {
+            override fun tokenizerReady() = port.tokenizerReady().also { onScreen += session.state.value }
+        }, Dispatchers.Unconfined)
+        val words = "child on shoulders"
+        val noFile = SceneSearchState.Unavailable(words, SceneSearchProblem.NEEDS_LANGUAGE_FILE)
+        session.search(words, Locale.ENGLISH, library)
+        session.search(words, Locale.ENGLISH, library, keepShown = true)
+        assertEquals("looked for once, then asked quietly", listOf(SceneSearchState.Searching(words), noFile), onScreen)
+        port.tokenizer = true
+        session.search(words, Locale.ENGLISH, library, keepShown = true)
+        assertTrue("a new answer replaces it", session.state.value is SceneSearchState.Results)
+        onScreen.clear()
+        session.search("dog on the beach", Locale.ENGLISH, library, keepShown = true)
+        assertEquals("other words", listOf<SceneSearchState>(SceneSearchState.Searching("dog on the beach")), onScreen)
+    }
+
     @Test fun revalidateDropsResultsWhenTheScopeGoes() = runBlocking {
         val port = Port(Source(version, rows))
         val session = SceneSearchSession(port, Dispatchers.Unconfined)

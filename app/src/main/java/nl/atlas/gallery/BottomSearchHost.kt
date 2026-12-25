@@ -76,18 +76,21 @@ internal fun steadyNoMatchText(
 /**
  * The full suite's entry points in every bar (#175), handed off to the
  * existing flows: Search by face, Find similar, and the Search tab's filters.
+ * The first two get the page they were tapped on and stay inside it (#181);
+ * null where the page is no place to search in, and the whole library is searched.
  */
 @Composable
 internal fun BottomSearchEntryActions(
-    state: AtlasBottomSearchState, onFaces: () -> Unit, onPicture: () -> Unit, onDetails: () -> Unit
+    state: AtlasBottomSearchState, onFaces: (SearchInside?) -> Unit, onPicture: (SearchInside?) -> Unit,
+    onDetails: () -> Unit
 ) {
     val faces by rememberUpdatedState(onFaces)
     val picture by rememberUpdatedState(onPicture)
     val details by rememberUpdatedState(onDetails)
     val actions = remember {
         listOf(
-            AtlasBottomSearchState.EntryAction("Faces", "atlas-bottom-search-faces") { faces() },
-            AtlasBottomSearchState.EntryAction("With a picture", "atlas-bottom-search-picture") { picture() },
+            AtlasBottomSearchState.EntryAction("Faces", "atlas-bottom-search-faces", true) { faces(it) },
+            AtlasBottomSearchState.EntryAction("With a picture", "atlas-bottom-search-picture", true) { picture(it) },
             AtlasBottomSearchState.EntryAction("Details", "atlas-bottom-search-details") { details() }
         )
     }

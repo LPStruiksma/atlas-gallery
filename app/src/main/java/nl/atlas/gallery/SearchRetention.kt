@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -15,6 +16,7 @@ import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featurepersistence.HiddenMedia
 import nl.atlas.gallery.featuresearch.face.FaceSearchPort
 import nl.atlas.gallery.featuresearch.face.FaceSearchSession
+import nl.atlas.gallery.featuresearch.face.FaceSearchStep
 import nl.atlas.gallery.featuresearch.visual.AppFindSimilarPort
 import nl.atlas.gallery.featuresearch.visual.FindSimilarSession
 
@@ -33,7 +35,7 @@ internal class RetainedSearch(
     val face: FaceSearchSession,
     val similar: FindSimilarSession
 ) {
-    /** Blocking (IO): drop results whose publication or face scope is gone. */
+    /** Blocking (IO): results follow the library, or go when photo access or face discovery did. */
     fun revalidate() {
         face.revalidate()
         similar.revalidate()
@@ -62,22 +64,28 @@ internal fun GalleryViewModel.retainedSearch(host: PeopleDiscoveryHost): Retaine
         kept.clear()
     }
     val app = getApplication<Application>()
-    val facePort = host.faceSearchPort {
+    val access = { readGalleryMediaGrant(app).takeIf { publishedInventory.value.showable(it) } }
+    val facePort = host.faceSearchPort(access) {
         val grant = readGalleryMediaGrant(app)
         publishedInventory.value.takeIf { it.showable(grant) }?.epoch?.toString()
     }
-    val records = { uris: Set<String> ->
-        // On IO: one pass over the permission-gated, unhidden gallery list.
-        val hidden = hiddenLive.keys.value
-        if (hidden == null) emptyMap()
-        else publishedInventory.value.displayItems(readGalleryMediaGrant(app))
-            .filter { it.uri in uris && HiddenMedia.isVisibleToAtlas(it, hidden) }
-            .associateBy { it.uri }
-    }
     val similarPort = AppFindSimilarPort(app, facePort) { epoch -> visualSearchSource(host, epoch) }
-    return RetainedSearch(host, facePort, FaceSearchSession(facePort, records),
-        FindSimilarSession(similarPort, records)).also { rotation.results = it }
+    return RetainedSearch(host, facePort, FaceSearchSession(facePort, ::searchRows, library = ::searchedLibrary),
+        FindSimilarSession(similarPort, ::searchRows, library = ::searchedLibrary)).also { rotation.results = it }
 }
+
+/** On IO: the photos behind [uris] that ATLAS may show now; one pass over the permission-gated, unhidden list. */
+internal fun GalleryViewModel.searchRows(uris: Set<String>): Map<String, MediaRecord> {
+    val hidden = hiddenLive.keys.value ?: return emptyMap()
+    return publishedInventory.value.displayItems(readGalleryMediaGrant(getApplication()))
+        .filter { it.uri in uris && HiddenMedia.isVisibleToAtlas(it, hidden) }
+        .associateBy { it.uri }
+}
+
+/** Another library, Hidden set or access is another value; the lists themselves are compared by identity. */
+internal fun GalleryViewModel.searchedLibrary(): Any =
+    Triple(CatalogSourceKey(publishedInventory.value.items), hiddenLive.keys.value?.let(::CatalogSourceKey),
+        readGalleryMediaGrant(getApplication()).takeIf { publishedInventory.value.showable(it) })
 
 /**
  * A tap on [record] in found photos may open the viewer on [items], the list as its grid shows it: they
@@ -106,12 +114,25 @@ internal fun GalleryViewModel.closeRetainedSearch() {
     rotation.clearResults()
 }
 
+/** Closes "Whose face?" for a photo whose [HiddenMedia] key was hidden just now; the chooser under it stays. */
+internal fun GalleryViewModel.closeFacePickersOf(hidden: Collection<String>) {
+    settleNav()
+    navBase.value = navBase.value.mapEntries { entry ->
+        val pick = entry.faceStep as? FaceSearchStep.PickFace
+        when {
+            pick == null || HiddenMedia.keyOf(pick.photo) !in hidden -> entry
+            pick.fromChooser -> entry.copy(faceStep = FaceSearchStep.ChooseReference)
+            else -> entry.copy(faceStep = null, faceOrigin = null)
+        }
+    }
+}
+
 /**
  * Keeps [RotationRoutes.resultGate] equal to the grant and publication the open search was
  * last checked on, which is what the next Activity compares ([GalleryViewModel.adoptNavHost]).
  *
- * While the Activity lives, a newer library on the same grant drops stale results (the step
- * stays and says so, and Back still finds its photo, #1935); a changed grant closes the step.
+ * While the Activity lives, a changed grant closes the step and says so. KEEP-2 (#2266): the results
+ * follow a newer library or Hidden set on the same grant: a photo that left goes, the others stay.
  */
 @Composable
 internal fun SearchRetentionFence(
@@ -130,8 +151,9 @@ internal fun SearchRetentionFence(
     SideEffect {
         vm.rotation.trackResults(searchOpen, grants, published.epoch, published.showable(grants))
     }
-    // A revoke, a new face epoch or a new publication drops results at once.
-    LaunchedEffect(search, searchGrant, hostVersion) {
+    // A revoke drops results at once; a new publication, face epoch or Hidden set updates them.
+    val hidden by vm.hiddenLive.keys.collectAsState()
+    LaunchedEffect(search, searchGrant, hostVersion, hidden?.let(::CatalogSourceKey)) {
         withContext(Dispatchers.IO) { search.revalidate() }
     }
     LaunchedEffect(search, grants, published.epoch, published.fromCache) {
@@ -140,9 +162,10 @@ internal fun SearchRetentionFence(
             RotationRoutes.ResultsFence.CLOSE -> {
                 vm.rotation.logSearchClosed("live", grants, published)
                 vm.closeRetainedSearch()
+                vm.rotation.searchEnded = true
             }
             RotationRoutes.ResultsFence.RECHECK -> {
-                // Only once nothing from the older publication is left may the gate move on.
+                // Only once nothing that left the library is in them may the gate move on.
                 withContext(Dispatchers.IO) { search.revalidate() }
                 vm.rotation.resultsRechecked(grants, published.epoch)
             }

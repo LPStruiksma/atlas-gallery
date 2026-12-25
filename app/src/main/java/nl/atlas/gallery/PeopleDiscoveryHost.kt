@@ -67,6 +67,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.restoreSoftInputMode
 import nl.atlas.gallery.featureface.FaceInventoryDelta
 import nl.atlas.gallery.featureface.MediaRecordFaceView
 import nl.atlas.gallery.featureface.CatalogueDeltaResult
@@ -3641,9 +3642,23 @@ internal class PeopleDiscoveryHost(
      * answer is null or empty once the scope is revoked, held or replaced,
      * or once [galleryGrant] (read at every call) names another publication.
      */
-    fun faceSearchPort(galleryGrant: () -> String?): FaceSearchPort = SearchPort(galleryGrant)
+    fun faceSearchPort(galleryGrant: () -> String?): FaceSearchPort = SearchPort(null, galleryGrant)
 
-    private inner class SearchPort(private val galleryGrant: () -> String?) : FaceSearchPort {
+    /**
+     * KEEP-2 (#2266): the same port for results that stay on screen while the library changes. They
+     * go by [photoAccess], what Android lets ATLAS read now or null, not by their epoch.
+     */
+    fun faceSearchPort(photoAccess: () -> Any?, galleryGrant: () -> String?): FaceSearchPort =
+        SearchPort(photoAccess, galleryGrant)
+
+    private inner class SearchPort(
+        private val photoAccess: (() -> Any?)?, private val galleryGrant: () -> String?
+    ) : FaceSearchPort {
+        override fun access(): Any? {
+            val read = photoAccess ?: return liveEpoch()
+            return read()?.takeIf { synchronized(lock) { optedIn } && photoGrantCurrent() }
+        }
+
         private fun scope(epoch: String): Scope? {
             val grant = galleryGrant() ?: return null
             return synchronized(lock) {
@@ -3974,7 +3989,7 @@ internal fun PeopleReviewRoute(
             val resize = (previous and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or
                 WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
             reviewWindow.setSoftInputMode(resize)
-            onDispose { reviewWindow.setSoftInputMode(previous) }
+            onDispose { reviewWindow.restoreSoftInputMode(previous) }
         }
     }
     val version by host.changes.collectAsState()

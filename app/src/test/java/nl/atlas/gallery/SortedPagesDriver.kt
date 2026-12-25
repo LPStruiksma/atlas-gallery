@@ -43,6 +43,10 @@ import org.robolectric.RuntimeEnvironment
  */
 internal abstract class SortedPagesDriver {
     protected val compose = createAndroidComposeRule<MainActivity>()
+    protected val library = FakeMediaLibrary((1..60).map { n ->
+        FakePicture(name(n), "Pictures/${if (n <= 45) HARBOUR else HILLS}/", NOW - days(n) * 3_600_000L,
+            color = android.graphics.Color.HSVToColor(floatArrayOf(n * 5f, 0.55f, 0.35f + n / 100f)))
+    })
     protected val people = FakePeople()
 
     /** Vera comes from an imported list, on the first twelve pictures. */
@@ -56,10 +60,7 @@ internal abstract class SortedPagesDriver {
     }
 
     @get:Rule(order = -2) val drain = DrainMainLooperRule()
-    @get:Rule val chain: RuleChain = RuleChain.outerRule(FakeMediaLibrary((1..60).map { n ->
-        FakePicture(name(n), "Pictures/${if (n <= 45) HARBOUR else HILLS}/", NOW - days(n) * 3_600_000L,
-            color = android.graphics.Color.HSVToColor(floatArrayOf(n * 5f, 0.55f, 0.35f + n / 100f)))
-    })).around(people).around(importedList).around(compose)
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(library).around(people).around(importedList).around(compose)
 
     protected val model get() = ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
     protected val prefs get() = RuntimeEnvironment.getApplication()
