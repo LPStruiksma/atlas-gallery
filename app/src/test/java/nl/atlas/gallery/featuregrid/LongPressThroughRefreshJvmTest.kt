@@ -3,6 +3,8 @@ package nl.atlas.gallery.featuregrid
 import android.os.Looper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.MaterialTheme
@@ -14,7 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
@@ -101,6 +103,15 @@ class LongPressThroughRefreshJvmTest {
             selectedMediaUris = selected, onSelectionChange = { selected = it })
     }
 
+    /** Pictures' start page: real shapes under day headings, below the page's own header. */
+    private fun showDayRows() = show { now ->
+        AtlasRatioGallery(items = now.items, aspectRatioOf = { 1f }, onOpen = { opened = it.uri },
+            modifier = Modifier.fillMaxSize(), catalogueEpoch = now.epoch,
+            dayStop = GalleryZoomStop.MEDIUM, dateMillisOf = { it.takenAtMillis }, allowFirstViewportPrefix = true,
+            header = { Box(Modifier.fillMaxWidth().height(120.dp)) },
+            selectedMediaUris = selected, onSelectionChange = { selected = it })
+    }
+
     private fun shown(tag: String) =
         compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
@@ -176,6 +187,8 @@ class LongPressThroughRefreshJvmTest {
 
     @Test fun timelineSelectsWhileTheNewListIsStillBeingPlanned() {
         showTimeline()
+        // The first list is planned with the gate open; only the next one has to wait.
+        compose.waitUntil(20_000L) { shown(timelineTag(1)) }
         gate = CountDownLatch(1)
         try {
             hold(timelineTag) {
@@ -194,6 +207,12 @@ class LongPressThroughRefreshJvmTest {
 
     @Test fun originalRowsKeepALongPressThroughANewList() {
         showOriginalRows()
+        hold(rowsTag) { aNewPhotoArrives(rowsTag) }
+        assertPressedPhotoSelected()
+    }
+
+    @Test fun dayRowsKeepALongPressThroughANewList() {
+        showDayRows()
         hold(rowsTag) { aNewPhotoArrives(rowsTag) }
         assertPressedPhotoSelected()
     }
@@ -223,4 +242,6 @@ class LongPressThroughRefreshJvmTest {
     @Test fun aDragOverThePlainGridSelectsTheRange() { showPlainGrid(); dragOverPhotos(plainTag) }
 
     @Test fun aDragOverOriginalRowsSelectsTheRange() { showOriginalRows(); dragOverPhotos(rowsTag) }
+
+    @Test fun aDragOverTheDayRowsSelectsTheRange() { showDayRows(); dragOverPhotos(rowsTag) }
 }

@@ -39,15 +39,15 @@ class TimelineGridGeometry(
     /** The photo row holding [mediaIndex]'s tile. */
     fun rowOfMedia(mediaIndex: Int): TimelineVisualRow = rowForSlot(timeline.entryForMedia(mediaIndex))
 
-    /** Target the actual media slot's row, even if preceding headers change row counts. */
-    fun targetMedia(mediaIndex: Int, fractionInsidePhotoY: Float, focusYPx: Float): TimelineScrollTarget {
+    /** Target the actual media slot's row, even if preceding headers change row counts. [paddingPx]: the grid's own, above and below. */
+    fun targetMedia(mediaIndex: Int, fractionInsidePhotoY: Float, focusYPx: Float, paddingPx: Int = 0): TimelineScrollTarget {
         require(fractionInsidePhotoY.isFinite() && focusYPx.isFinite())
         val slotIndex = timeline.entryForMedia(mediaIndex)
         val focusedRow = rows[slotToRow[slotIndex]]
         check(!focusedRow.header)
         val wanted = focusedRow.topPx.toDouble() +
             focusedRow.heightPx * fractionInsidePhotoY.coerceIn(0f, 1f).toDouble() - focusYPx.toDouble()
-        val maxScroll = (heightPx - viewport.heightPx).coerceAtLeast(0L)
+        val maxScroll = (heightPx + paddingPx - viewport.heightPx).coerceAtLeast(0L)
         val bounded = wanted.coerceIn(0.0, maxScroll.toDouble()).roundToLong()
         return scrolledTo(bounded, clampedByBounds = abs(wanted - bounded) > .501)
     }

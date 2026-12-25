@@ -88,6 +88,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selected
@@ -102,6 +104,7 @@ import nl.atlas.gallery.featureperf.GridFramePath
 import nl.atlas.gallery.featuremedia.GridThumbnailPrefetch
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuremedia.AnimatedImageBadge
+import nl.atlas.gallery.displayAspectRatioOrNull
 import nl.atlas.gallery.featuremedia.isAnimatedMedia
 import nl.atlas.gallery.SharedPhotoOrigins
 import nl.atlas.gallery.measureViewerReturn
@@ -115,10 +118,15 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.util.Locale
 import kotlin.coroutines.coroutineContext
+import kotlin.math.pow
 
 private const val TIMELINE_PREFS = "atlas_featuregrid_density"
 private const val TIMELINE_HEADER_CONTENT_TYPE = 0
 private const val TIMELINE_MEDIA_CONTENT_TYPE = 1
+
+// Instrumentation waits on the mounted plan, not a tag from the previous publication.
+internal val TimelineAnchorPublication = SemanticsPropertyKey<Long>("AtlasTimelineAnchorPublication")
+private var SemanticsPropertyReceiver.timelineAnchorPublication by TimelineAnchorPublication
 
 /** Accessibility action label that replaces the removed "Original" button (#494). */
 const val ORIGINAL_PROPORTIONS_ACTION = "Original proportions"
@@ -168,19 +176,15 @@ private class CrossPinch(
 ) {
     /** Release animation running: further samples are ignored. Main thread only. */
     var settling: Boolean = false
-    /** Where the new level opens when the fingers moved the photo; null = the unmoved target. */
-    var commitTarget: TimelineScrollTarget? = null
+    /** Where the pinched point ends when the fingers moved it; null = where it started. */
+    var commitFocusY: Float? = null
 }
 
-/** Another level of a [CrossPinch], laid out as it would be scrolled with the anchor under the focus. */
-private class CrossGhost(
-    val plan: TimelinePlan,
-    val target: TimelineScrollTarget,
-    val cells: List<CrossCell>,
-    val anchor: Rect
-)
-
 private const val CROSS_MAX_LEVEL = 4 // GridDensity.YEAR.ordinal
+
+/** #1912: the ladder's stop at density level [level]; the one-photo rows are level -1. */
+private fun stopAtLevel(level: Int): GalleryZoomStop =
+    GalleryZoomStop.entries[(level + 1).coerceIn(0, GalleryZoomStop.entries.lastIndex)]
 
 /**
  * #2209: request sizes of every timeline level except [ownPixels], the
@@ -284,22 +288,13 @@ fun AtlasTimelineGallery(
      * [onOriginalProportionsRequested] with that stop as destination.
      */
     realShapeDayStops: Boolean = false,
+    /** Pictures owns its versioned preference; only explicit settled choices reach this sink. */
+    onExplicitDensityChange: ((GridDensity) -> Unit)? = null,
     /** Only the Pictures host opts in; checked again on publication and jump. */
     picturesAtlasAccess: (() -> Boolean)? = null,
     /** #1920: what an empty page says when a search emptied it; null says there are no photos yet. */
-    emptyTitle: String? = null,
-    /**
-     * #2303: the access, hidden photos and order under which the photos on screen stay until the ones
-     * that take over are laid out (see [KeptPhotos]). For a page that keeps its row, as an album does.
-     */
-    keepShownFor: Any? = null
+    emptyTitle: String? = null
 ) {
-    val given = rememberGridPhotos(items, catalogueEpoch)
-    val kept = rememberKeptPhotos<TimelinePlan>(given, keepShownFor)
-    val shown = kept.shown
-    val next = kept.next(given)
-    @Suppress("NAME_SHADOWING") val items = shown.items
-    @Suppress("NAME_SHADOWING") val catalogueEpoch = shown.epoch
     val context = LocalContext.current
     // #435: application context reuses the file StartupPreferenceWarmup loaded off Main.
     val prefs = remember(context) {
@@ -315,7 +310,10 @@ fun AtlasTimelineGallery(
     LaunchedEffect(viewKey, entryDensity) {
         if (entryDensity != null && density != entryDensity) density = entryDensity
     }
-    LaunchedEffect(viewKey, density) { prefs.edit().putInt(viewKey, density.columns).apply() }
+    LaunchedEffect(viewKey, density, onExplicitDensityChange == null) {
+        if (onExplicitDensityChange == null) prefs.edit().putInt(viewKey, density.columns).apply()
+    }
+    val explicitDensityCurrent by rememberUpdatedState(onExplicitDensityChange)
     val sourceKey = GridCatalogIdentity(items, catalogueEpoch)
     // Capture the actual visible photo, not a raw LazyGrid index: inserting
     // headers or rows above it otherwise jumps the viewport. The prior plan
@@ -336,8 +334,8 @@ fun AtlasTimelineGallery(
     val squareResizeCurrent by rememberUpdatedState(onSquareResizePerformed)
     val haptics = LocalHapticFeedback.current
     val frameScope = rememberCoroutineScope()
-    // One drag at a time; plain holder, the drag itself is not UI state.
-    val dragHolder = remember { arrayOfNulls<DragSelectRange>(1) }
+    // One drag at a time; state only for KeepPictures below, nothing is composed from it.
+    val dragHolder = remember { mutableStateOf<DragSelectRange?>(null) }
     val rangeDragExtended = remember { booleanArrayOf(false) }
     val toggleCurrent by rememberUpdatedState(onMediaToggle)
     // Never leave a host holding slots of a timeline that is no longer mounted.
@@ -416,6 +414,12 @@ fun AtlasTimelineGallery(
     // #1442: the displayed plan whose neighbour levels are warmed for the
     // current idle position (null while scrolling, pinching or warming).
     var neighboursWarmedFor by remember { mutableStateOf<Any?>(null) }
+    // #1912: where the host shows the larger stops as real-shape day rows, they
+    // are levels of this ladder too (LARGE 0, MEDIUM 1, one photo per row -1).
+    val dayLadder = realShapeDayStops && onOriginalProportionsRequested != null && mediaSort != null
+    val minLevel = if (dayLadder) -1 else 0
+    var handedOver by remember { mutableStateOf<StopLanding?>(null) }
+    KeepLayersWhileLeaving(handedOver) { handedOver = null; cross = null; crossShift.value = Offset.Zero }
     // A commit whose level had no plan yet: keep showing the old level meanwhile.
     var densityHandoff by remember { mutableStateOf(false) }
     // Exact scroll for the level a pinch just committed, applied before its first measure.
@@ -434,7 +438,7 @@ fun AtlasTimelineGallery(
      * index from header-inclusive LazyGrid positions.
      */
     fun requestOriginal(focusX: Float, focusY: Float, candidate: TimelinePlan?,
-        destination: GalleryZoomStop = GalleryZoomStop.ORIGINAL) {
+        destination: GalleryZoomStop = GalleryZoomStop.ORIGINAL, fromPinch: Boolean = false) {
         val info = gridState.layoutInfo
         val matching = candidate?.takeIf {
             it.source === items && it.publication == sourceKey &&
@@ -453,8 +457,9 @@ fun AtlasTimelineGallery(
             }
         }.orEmpty()
         originalCurrent?.invoke(GalleryZoomRequest(
-            focalGridAnchor(cells, focusX, focusY), focusY, catalogueEpoch,
-            destination = destination
+            // Cells count from the first row's line, the fingers from the top of the header over it.
+            focalGridAnchor(cells, focusX, focusY + info.viewportStartOffset), focusY, catalogueEpoch,
+            destination = destination, fromPinch = fromPinch
         ))
     }
 
@@ -502,17 +507,26 @@ fun AtlasTimelineGallery(
                 pending = anchor?.let { PendingTimelineFocus(sourceKey, it.mediaKey, it.itemIndex, it.fractionY, focusY) }
             } else pending = null
             density = next
+            explicitDensityCurrent?.invoke(next)
         }
     }
 
+    // #1912: a pinch that began on the day rows and settled on one of these stops.
+    // #1681: or newer photos this screen has laid out before showing them.
+    val landing = remember(sourceKey) { LadderHandoff.take(day = false, items, catalogueEpoch) }
     // VIEW-R2 (#2241): the open height outlives the grid, which mounts again
     // scrolled (header folded) after a photo or another tab.
     val openHeader = rememberOpenHeaderHeight(gridState,
         if (picturesAtlasAccess != null) "pictures" else viewKey)
+    remember(landing) { landing?.let { openHeader.px = it.topPaddingPx } }
     var shellHeaderPx by openHeader::px
     // #641: the header stays pinned as a slim bar; its count line folds away
     // while the grid is off its top. Flips only when the grid crosses its top.
     val headerCollapsed by remember(gridState) { derivedStateOf { gridState.scrolledFromTop() } }
+    // The atlas hint makes the header taller: after a pinch from the rows it waits
+    // for the first scroll, so it never pushes away the photo under the fingers.
+    var hintDue by remember { mutableStateOf(landing == null) }
+    if (!hintDue) LaunchedEffect(Unit) { snapshotFlow { headerCollapsed }.first { it }; hintDue = true }
     val atlasAccess by rememberUpdatedState(picturesAtlasAccess)
     val atlasHost = picturesAtlasAccess != null
     val atlasEnabled = atlasHost && !busy && selectedMediaUris == null && !pinHeader
@@ -561,12 +575,14 @@ fun AtlasTimelineGallery(
     // a new publication is planned), so a pinch in flight is never dropped.
     // #494: Initial-pass parent detector; tiles can't swallow it.
     val pinch = rememberGalleryPinchLadder()
-    val dragSelect = rememberDragSelectHold(given.items, enabled = onSelectionChange != null)
+    val headingFade = remember { mutableStateOf<androidx.compose.runtime.State<Float>?>(null) }
+    val dragSelect = rememberDragSelectHold(items, enabled = onSelectionChange != null)
     Box(modifier.then(if (header != null) Modifier.clipToBounds() else Modifier).then(atlasModifier)) {
         BoxWithConstraints(Modifier.fillMaxSize().galleryPinchLadder(pinch)
             .dragSelectHold(dragSelect, frameScope)) {
             val widthPx = with(localDensity) { maxWidth.roundToPx() }
             val heightPx = with(localDensity) { maxHeight.roundToPx() }
+            val endPaddingPx = with(localDensity) { LocalAtlasBottomChrome.current.roundToPx() }
             fun columnsFor(level: GridDensity): Int = landscapeGridColumns(
                 widthPx, heightPx, level.columns, gapPx)
             if (widthPx < 64 || heightPx <= 0) return@BoxWithConstraints
@@ -585,40 +601,46 @@ fun AtlasTimelineGallery(
             // entire bounded cache on a new catalogue/grant or layout geometry.
             val recentPlans = remember(sourceKey, sort, mediaSort, bounds, headerHeightPx, locale, zone, currentDay, relativeDayRevision) {
                 // FLOW-1: the shown level plus the two a pinch can enter.
-                RecentGridDensityPlans<TimelinePlan>(capacity = 3).apply {
-                    kept.takeLayout()?.takeIf { it.bounds == bounds }?.let { putCompleted(it.density, it) }
-                }
+                RecentGridDensityPlans<TimelinePlan>(capacity = 3)
             }
             val grouping = listOf(mediaSort, headerHeightPx, locale, zone)
+            // #1912: open with the plan and scroll the pinch's last layer was drawn from.
+            remember(landing) {
+                val squares = landing?.plan as? StopPlan.Squares
+                when {
+                    landing == null -> Unit
+                    squares != null && landing.stop.squareDensityOrNull() == density &&
+                        squares.geometry.viewport == bounds &&
+                        squares.geometry.columns == columnsFor(density) -> {
+                        recentPlans.putCompleted(density,
+                            TimelinePlan(items, sourceKey, sort, density, bounds, squares.geometry, grouping))
+                        commitScroll = density to squares.target
+                    }
+                    // Another window size after all: re-plan around the pinched photo.
+                    else -> pending = PendingTimelineFocus(sourceKey, landing.anchorKey, landing.anchorIndex,
+                        landing.fractionY, landing.focusY - landing.topPaddingPx)
+                }
+            }
+            // #1912: the real-shape stops beside these squares, laid out as the rows' own screen does.
+            val dayHeadingPx = dayHeadingPx(localDensity, mediaSort?.dateMillisOf() != null)
+            val dayPlans = remember(sourceKey, mediaSort, widthPx, localDensity.density, dayHeadingPx, zone,
+                relativeDayRevision) { HashMap<GalleryZoomStop, RatioLayout>() }
+            fun isDayLevel(level: Int) = dayLadder && level < GridDensity.SMALL.ordinal
             // One level's complete plan. Neighbouring levels (FLOW-1) are planned
             // the same way, without the incremental re-anchor target.
-            suspend fun buildPlan(level: GridDensity, place: List<PlaceMark>?,
-                photos: GridPhotos = shown): TimelinePlan {
+            suspend fun buildPlan(level: GridDensity, place: List<PlaceMark>?): TimelinePlan {
                 val parent = coroutineContext
-                val items = photos.items
-                val bounds = boundsOf(items.size)
                 return withContext(Dispatchers.Default) {
                     // PERF-6 (#127): no TimelineMedia projection and no URI
-                    // string per row. Slots read keys from `items` on demand.
+                    // string per row (planSquareStop). Slots read keys from `items` on demand.
                     val anchor = if (place == null) null else placeAnchorOrNull(place, items.size,
                         { items[it].uriHashCodeWithoutAllocation() }, { items[it].uri }) {
                         parent.ensureActive()
                     }
-                    val byModified = mediaSort?.key == nl.atlas.gallery.MediaSortKey.DATE_MODIFIED
-                    val index = buildGridTimelineIndex(items.size, { i ->
-                            val media = items[i]
-                            if (byModified && media.modifiedAtSeconds > 0L &&
-                                media.modifiedAtSeconds <= Long.MAX_VALUE / 1000L
-                            ) media.modifiedAtSeconds * 1000L else media.takenAtMillis
-                        },
-                        { items[it].uri }, sort, level, zone, locale,
-                        mergeSparseDaysBelow = if (mergeSparseDays) columnsFor(level) else 0) {
-                        parent.ensureActive()
-                    }
-                    val geometry = planTimelineVisualRows(index, columnsFor(level), bounds,
-                        headerHeightPx) { parent.ensureActive() }
+                    val geometry = planSquareStop(items, sort, mediaSort, level, columnsFor(level), bounds,
+                        headerHeightPx, zone, locale, mergeSparseDays) { parent.ensureActive() }
                     val scrollTarget = anchor?.let { geometry.placeMedia(it.mediaIndex, it.topPx) }
-                    TimelinePlan(items, photos.key, sort, level, bounds, geometry, grouping, scrollTarget)
+                    TimelinePlan(items, sourceKey, sort, level, bounds, geometry, grouping, scrollTarget)
                 }
             }
             fun matchingPlanFor(plan: TimelinePlan, level: GridDensity): Boolean =
@@ -639,24 +661,6 @@ fun AtlasTimelineGallery(
                 val computed = buildPlan(density, incrementalFocus ?: leftPlace[0]?.marksFor(items))
                 recentPlans.putCompleted(density, computed)
                 latestPlan = computed
-            }
-            if (next != null) LaunchedEffect(next, sort, mediaSort, density, bounds, headerHeightPx, locale, zone, currentDay, relativeDayRevision) {
-                // Not under a finger, a fling or the date slider: the page goes on, and so does a selection that is growing.
-                // Not under a pinch either: its layers are drawn from the photos it began on.
-                val resting = snapshotFlow {
-                    cross == null && !gridState.isScrollInProgress && !dragSelect.touched && draggingState.value == null
-                }
-                while (kept.next(next) != null) {
-                    resting.first { it }
-                    // #576: a page whose photos come and go keeps the ones on screen where they are.
-                    val place = if (preserveScrollOnIncremental && gridState.scrolledFromTop())
-                        visibleMarks(displayedPlan)?.let(kept::marksFor) else null
-                    val index = gridState.firstVisibleItemIndex
-                    val offset = gridState.firstVisibleItemScrollOffset
-                    val plan = buildPlan(density, place, next)
-                    if (resting.first() && index == gridState.firstVisibleItemIndex &&
-                        offset == gridState.firstVisibleItemScrollOffset) kept.show(next, plan, place)
-                }
             }
             // A repeat density can show its cached layout on the very first
             // composition, instead of flashing "Arranging timeline…" while an
@@ -679,33 +683,52 @@ fun AtlasTimelineGallery(
             val entryZoom = rememberZoomEntry(false, catalogueEpoch, ready != null)
             // FLOW-1: the levels the pinch is between. Changes only when the
             // gesture crosses a level, never per frame.
-            val crossLevels by remember {
+            val crossLevels by remember(minLevel) {
+                val pair = CrossPair()
                 derivedStateOf {
-                    if (cross == null) null else crossFrame(crossPosition.floatValue, CROSS_MAX_LEVEL)
-                        .let { it.lower to it.upper }
+                    pair.at(if (cross == null) null
+                        else crossFrame(crossPosition.floatValue, CROSS_MAX_LEVEL, minLevel))
                 }
             }
             // FLOW-1: plan the levels a pinch can reach before the fingers move:
             // one either side of the shown level while idle, and the pair a
             // running pinch is between. Completed plans only (bounded cache).
             val idleLevel = ready?.density?.takeIf { ready.density == density }
+            suspend fun buildDayPlan(stop: GalleryZoomStop): RatioLayout {
+                val parent = coroutineContext
+                val options = dayLayoutOptions(stop, widthPx, heightPx, localDensity.density, dayHeadingPx)
+                return withContext(Dispatchers.Default) {
+                    planDayRows(dayProjection(items, { it.displayAspectRatioOrNull() }, emptyMap(),
+                        mediaSort?.dateMillisOf(), zone) { parent.ensureActive() }, options) { parent.ensureActive() }
+                }
+            }
+            fun plannedLevel(level: Int): Boolean =
+                if (isDayLevel(level)) dayPlans[stopAtLevel(level)] != null
+                else recentPlans.peek(GridDensity.entries[level]) != null
             // [recentPlans] starts empty on a new day while the shown level stays (#2260).
             LaunchedEffect(sourceKey, sort, mediaSort, bounds, headerHeightPx, locale, zone,
-                recentPlans, idleLevel, crossLevels) {
+                recentPlans, idleLevel, crossLevels, dayPlans) {
                 val base = idleLevel ?: return@LaunchedEffect
                 val pair = crossLevels
                 val wanted = (if (pair != null) listOf(pair.first, pair.second)
                     else listOf(base.ordinal - 1, base.ordinal + 1))
-                    .filter { it in 0..CROSS_MAX_LEVEL && it != base.ordinal }.distinct()
+                    .filter { it in minLevel..CROSS_MAX_LEVEL && it != base.ordinal }.distinct()
                 for (ordinal in wanted) {
-                    val level = GridDensity.entries[ordinal]
-                    if (recentPlans.peek(level) != null) continue
+                    if (plannedLevel(ordinal)) continue
                     // While idle, let the shown level settle (first frames, start-up
                     // work) before planning; a running pinch needs its pair now.
                     if (pair == null) kotlinx.coroutines.delay(CROSS_IDLE_PREFETCH_DELAY_MS)
+                    if (isDayLevel(ordinal)) {
+                        val stop = stopAtLevel(ordinal)
+                        dayPlans[stop] = buildDayPlan(stop)
+                        plansVersion++
+                        continue
+                    }
+                    val level = GridDensity.entries[ordinal]
                     val plan = buildPlan(level, null)
                     // Never evict the shown level or a neighbour this loop already found.
-                    val protect = (listOf(base.ordinal) + wanted).mapTo(HashSet()) { GridDensity.entries[it] }
+                    val protect = (listOf(base.ordinal) + wanted.filter { !isDayLevel(it) })
+                        .mapTo(HashSet()) { GridDensity.entries[it] }
                     recentPlans.putCompleted(level, plan, protect)
                     plansVersion++
                 }
@@ -714,8 +737,7 @@ fun AtlasTimelineGallery(
             // pinch from here draws the entered level from a real plan.
             val neighboursPlanned = ready != null && plansVersion >= 0 &&
                 listOf(ready.density.ordinal - 1, ready.density.ordinal + 1)
-                    .filter { it in 0..CROSS_MAX_LEVEL }
-                    .all { recentPlans.peek(GridDensity.entries[it]) != null }
+                    .filter { it in minLevel..CROSS_MAX_LEVEL }.all(::plannedLevel)
             // Toolbar and slider must use what the grid actually displays, not
             // a prior-density latestPlan while a completed cache hit is shown.
             // SideEffect only publishes after a successful composition.
@@ -845,7 +867,10 @@ fun AtlasTimelineGallery(
                 // left (or the one the page opened on) is then the only one
                 // decoded; memory lookups only, so a miss costs nothing.
                 val tileFallback = remember(bounds, ready.density) {
-                    timelineTileFallbackPixels(ready.density.ordinal, previewPixels, ::levelPixels)
+                    // #1912: first the copies the rows showed, when a pinch came from there.
+                    ((landing?.tilePixels ?: IntArray(0)) +
+                        timelineTileFallbackPixels(ready.density.ordinal, previewPixels, ::levelPixels))
+                        .distinct().toIntArray()
                 }
                 // #1442 (GRID:G7): once both neighbours are planned and the grid is
                 // idle, warm the photos a pinch to either would show, so the entered
@@ -857,7 +882,7 @@ fun AtlasTimelineGallery(
                     neighboursWarmedFor = null
                     if (!neighboursPlanned || !ThumbnailPipeline.enabled || warmEpoch < 0L) return@LaunchedEffect
                     val levels = listOf(ready.density.ordinal - 1, ready.density.ordinal + 1)
-                        .filter { it in 0..CROSS_MAX_LEVEL }.map { ordinal ->
+                        .filter { it in 0..CROSS_MAX_LEVEL && !isDayLevel(it) }.map { ordinal ->
                             val columns = columnsFor(GridDensity.entries[ordinal])
                             NeighbourWarmLevel(columns, bounds.cellSidePx(columns), levelPixels(ordinal))
                         }
@@ -869,28 +894,40 @@ fun AtlasTimelineGallery(
                             .mapNotNull { (slots.getOrNull(it.index) as? TimelineSlot.Media)?.mediaIndex }
                         if (shown.isNotEmpty()) warmNeighbourLevels(warmContext, items, warmEpoch,
                             shown.min(), shown.max(), heightPx, previewPixels, levels)
+                        // #1912: and the photos the day rows beside this level would show.
+                        val dayPlan = (ready.density.ordinal - 1).takeIf { it >= minLevel && isDayLevel(it) }
+                            ?.let { dayPlans[stopAtLevel(it)] }
+                        if (dayPlan != null) {
+                            val info = gridState.layoutInfo
+                            val anchors = info.visibleItemsInfo.mapNotNull { cell ->
+                                (slots.getOrNull(cell.index) as? TimelineSlot.Media)?.mediaIndex
+                                    ?.let { it to info.beforeContentPadding + cell.offset.y + cell.size.height / 2f }
+                            }
+                            val targets = LinkedHashMap<Int, Int>()
+                            if (anchors.isNotEmpty()) for ((index, y) in
+                                listOf(anchors.first(), anchors[anchors.size / 2], anchors.last()))
+                                dayPlan.ladderGhost(index, .5f, y, info.beforeContentPadding, endPaddingPx)?.warmTargets(targets)
+                            warmMediaTiles(warmContext, items, warmEpoch, targets, intArrayOf(previewPixels),
+                                "#1912 squares")
+                        }
                         neighboursWarmedFor = ready
+                        if (shown.isNotEmpty() && ready.density.ordinal < GridDensity.YEAR.ordinal - 1)
+                            warmYearStop(warmContext, items, warmEpoch, shown.min(), shown.max(), heightPx,
+                                previewPixels, columnsFor(GridDensity.YEAR), bounds)
                     }
                 }
-                fun ghostFor(c: CrossPinch, level: Int, focusY: Float = c.focus.y): CrossGhost? {
-                    val d = GridDensity.entries.getOrNull(level) ?: return null
-                    val plan = recentPlans.peek(d)?.takeIf { matchingPlanFor(it, d) } ?: return null
+                // The stop at [level] with the pinched photo's point at screen y [focusY].
+                fun ghostFor(c: CrossPinch, level: Int, focusY: Float = c.focus.y): LadderGhost? {
                     if (c.anchorIndex !in items.indices) return null
-                    val g = plan.geometry
-                    val target = runCatching {
-                        g.targetMedia(c.anchorIndex, c.fractionY, focusY - c.topPaddingPx)
-                    }.getOrNull() ?: return null
-                    val scrollTop = g.scrollTopFor(target)
-                    val columns = composeGridColumnSlots(contentWidthPx, gapPx, columnsFor(d))
-                    val cells = crossVisibleCells(g, columns, scrollTop, c.startPaddingPx,
-                        c.topPaddingPx, contentWidthPx, heightPx)
-                    val anchor = crossAnchorRect(g, columns, c.anchorIndex, scrollTop,
-                        c.startPaddingPx, c.topPaddingPx)
-                    return CrossGhost(plan, target, cells, anchor)
+                    if (isDayLevel(level)) return dayPlans[stopAtLevel(level)]
+                        ?.ladderGhost(c.anchorIndex, c.fractionY, focusY, c.topPaddingPx, endPaddingPx)
+                    val d = GridDensity.entries.getOrNull(level) ?: return null
+                    return recentPlans.peek(d)?.takeIf { matchingPlanFor(it, d) }?.geometry
+                        ?.ladderGhost(c.anchorIndex, c.fractionY, focusY, c.topPaddingPx, endPaddingPx)
                 }
                 val crossNow = cross
                 val pair = crossLevels
-                val ghosts: Map<Int, CrossGhost> = remember(crossNow, pair, plansVersion, ready) {
+                val ghosts: Map<Int, LadderGhost> = remember(crossNow, pair, plansVersion, ready) {
                     PinchCrossTiming.measure("geometry") { if (crossNow == null || pair == null) emptyMap() else buildMap {
                         for (level in listOf(pair.first, pair.second).distinct()) {
                             if (level == crossNow.baseLevel) continue
@@ -900,30 +937,29 @@ fun AtlasTimelineGallery(
                 }
                 fun restRect(c: CrossPinch, level: Int): Rect =
                     if (level == c.baseLevel) c.baseAnchor
-                    else ghosts[level]?.anchor ?: estimatedAnchorRect(c.focus, c.fractionX, c.fractionY,
+                    else ghosts[level]?.anchor ?: if (isDayLevel(level))
+                        // Not planned yet: about the size one step out, in the photo's own place.
+                        scaleRectAbout(c.baseAnchor, c.focus, CROSS_STOP_ZOOM.pow(c.baseLevel - level))
+                    else estimatedAnchorRect(c.focus, c.fractionX, c.fractionY,
                         bounds.cellSidePx(columnsFor(GridDensity.entries[level.coerceIn(0, CROSS_MAX_LEVEL)])).toFloat())
                 fun drawable(c: CrossPinch, level: Int) = level == c.baseLevel || ghosts.containsKey(level)
-                // Opacity and draw order of [level] at position [v]; null = not drawn.
-                // A level with no plan yet is skipped and its partner shows fully,
-                // so the screen never shows an empty band.
-                fun lookAt(c: CrossPinch, level: Int, v: Float): CrossLayerLook? {
-                    val frame = crossFrame(v, CROSS_MAX_LEVEL)
-                    val lowerOk = drawable(c, frame.lower)
-                    val upperOk = drawable(c, frame.upper)
-                    return when {
-                        lowerOk && upperOk -> crossLayerLook(level, frame) {
-                            nl.atlas.gallery.featuredesign.AtlasMotion.SineInOut80.transform(it)
-                        }
-                        lowerOk || upperOk ->
-                            if (level == (if (lowerOk) frame.lower else frame.upper)) CrossLayerLook(1f, false) else null
-                        else -> if (level == c.baseLevel) CrossLayerLook(1f, false) else null
-                    }
-                }
+                fun lookAt(c: CrossPinch, level: Int, v: Float): CrossLayerLook? =
+                    ladderLook(level, c.baseLevel, crossFrame(v, CROSS_MAX_LEVEL, minLevel)) { drawable(c, it) }
                 fun poseAt(c: CrossPinch, level: Int, v: Float): LayerPose {
-                    val anchorNow = crossAnchorAt(crossFrame(v, CROSS_MAX_LEVEL), { restRect(c, it) }, c.focus)
+                    val anchorNow = crossAnchorAt(crossFrame(v, CROSS_MAX_LEVEL, minLevel), { restRect(c, it) }, c.focus)
                         .translate(crossShift.value)
                     return poseOnto(restRect(c, level), anchorNow)
                 }
+                fun headingAlpha(c: CrossPinch, level: Int, v: Float): Float =
+                    ladderHeadingAlpha(level, crossFrame(v, CROSS_MAX_LEVEL, minLevel)) { drawable(c, it) }
+                // The grid's own headings, in eighths: each new value redraws the grid's picture.
+                val liveHeadingAlpha = remember(crossNow, ghosts) {
+                    derivedStateOf {
+                        val c = crossNow
+                        if (c == null) 1f else crossHeadingStep(headingAlpha(c, c.baseLevel, crossPosition.floatValue))
+                    }
+                }
+                SideEffect { headingFade.value = liveHeadingAlpha }
                 val liveOnTop by remember(crossNow, ghosts) {
                     derivedStateOf {
                         val c = crossNow
@@ -951,20 +987,43 @@ fun AtlasTimelineGallery(
                         Rect(cell.x.toFloat(), cell.y.toFloat(), (cell.x + cell.width).toFloat(),
                             (cell.y + cell.height).toFloat()), startPadPx, topPad)
                 }
+                // A real-shape stop: the rows' screen opens on this layer, which stays up until it has.
+                fun leaveForRows(c: CrossPinch, stop: GalleryZoomStop, ghost: LadderGhost?, focusY: Float) {
+                    if (ghost != null) {
+                        StopLanding(items, catalogueEpoch, stop, ghost.plan, c.topPaddingPx, c.anchorIndex,
+                            c.anchorKey, c.fractionY, focusY, intArrayOf(previewPixels) + tileFallback)
+                            .let { LadderHandoff.offer(it); handedOver = it }
+                    } else {
+                        // No plan yet: the rows start at the size the fingers left here (#507).
+                        ZoomEntryHandoff.offer(true, catalogueEpoch, crossAnchorAt(crossFrame(
+                            crossPosition.floatValue, CROSS_MAX_LEVEL, minLevel), { restRect(c, it) }, c.focus).height,
+                            Offset(c.focus.x, focusY))
+                        cross = null
+                    }
+                    originalCurrent?.invoke(GalleryZoomRequest(
+                        GridFocalAnchor(c.anchorKey, c.anchorIndex, c.fractionX, c.fractionY), focusY,
+                        catalogueEpoch, destination = stop, landed = ghost != null, fromPinch = true))
+                }
                 fun finishCross(c: CrossPinch, target: Int) {
+                    val focusY = c.commitFocusY ?: c.focus.y
+                    if (target != c.baseLevel && isDayLevel(target)) {
+                        leaveForRows(c, stopAtLevel(target), ghostFor(c, target, focusY), focusY)
+                        return
+                    }
                     if (target != c.baseLevel) {
                         val level = GridDensity.entries[target]
-                        val ghost = ghostFor(c, target)
-                        if (ghost != null) {
+                        val squares = ghostFor(c, target, focusY)?.plan as? StopPlan.Squares
+                        if (squares != null) {
                             // The new grid opens exactly where its pinch layer was drawn,
                             // including where the fingers moved it.
-                            commitScroll = level to (c.commitTarget ?: ghost.target)
+                            commitScroll = level to squares.target
                         } else {
                             pending = PendingTimelineFocus(sourceKey, c.anchorKey, c.anchorIndex,
-                                c.fractionY, c.focus.y - c.topPaddingPx)
+                                c.fractionY, focusY - c.topPaddingPx)
                             densityHandoff = true
                         }
                         density = level
+                        explicitDensityCurrent?.invoke(level)
                     }
                     cross = null
                 }
@@ -978,13 +1037,13 @@ fun AtlasTimelineGallery(
                     // the library's ends clamp the scroll.
                     val shiftFrom = crossShift.value
                     var shiftTo = Offset.Zero
-                    c.commitTarget = null
+                    c.commitFocusY = null
                     if (target != c.baseLevel && shiftFrom != Offset.Zero) {
                         val at = ghostFor(c, target)
                         val moved = ghostFor(c, target, c.focus.y + shiftFrom.y)
                         if (at != null && moved != null) {
                             shiftTo = Offset(0f, moved.anchor.top - at.anchor.top)
-                            c.commitTarget = moved.target
+                            c.commitFocusY = c.focus.y + shiftFrom.y
                         }
                     }
                     val ms = if (reduceMotion) 0 else crossSettleMillis(from, to,
@@ -1001,7 +1060,11 @@ fun AtlasTimelineGallery(
                         }
                         crossPosition.floatValue = to
                         crossShift.value = shiftTo
-                        if (cross === c) { finishCross(c, target); crossShift.value = Offset.Zero }
+                        if (cross === c) {
+                            finishCross(c, target)
+                            // Handed over: the layer stays where it settled.
+                            if (handedOver == null) crossShift.value = Offset.Zero
+                        }
                     }
                 }
                 // TalkBack "Larger tiles" / "Smaller tiles": the same anchored,
@@ -1027,6 +1090,32 @@ fun AtlasTimelineGallery(
                                 commit.second.firstSlotScrollOffsetPx)
                             commitScroll = null
                         }
+                    }
+                }
+                // #1681: newer photos are laid out here first, then replace these in place.
+                KeepPictures(busy = {
+                    cross != null || handedOver != null || commitScroll != null ||
+                        draggingState.value != null || dragHolder.value != null || gridState.isScrollInProgress ||
+                        dragSelect.touched
+                }, place = {
+                    Triple(density, gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
+                }) { next ->
+                    val info = gridState.layoutInfo
+                    val marks = if (!gridState.scrolledFromTop()) emptyList() else info.visibleItemsInfo.mapNotNull {
+                        val slot = ready.geometry.timeline.slots.getOrNull(it.index) as? TimelineSlot.Media
+                            ?: return@mapNotNull null
+                        items.getOrNull(slot.mediaIndex)?.let { media -> PictureMark(media, slot.mediaIndex,
+                            info.beforeContentPadding + it.offset.y + it.size.height / 2f) }
+                    }
+                    val level = density
+                    val stop = GalleryZoomStop.forDensity(level)
+                    val same = next.items === items && next.publicationEpoch == catalogueEpoch
+                    prepareNewer(context, next, warmEpoch, stop, info.beforeContentPadding, marks, same) { index, fraction, y ->
+                        withContext(Dispatchers.Default) {
+                            planSquareStop(next.items, sort, mediaSort, level, columnsFor(level),
+                                boundsOf(next.items.size),
+                                headerHeightPx, zone, locale, mergeSparseDays) { ensureActive() }
+                        }.ladderGhost(index, fraction, y, info.beforeContentPadding, endPaddingPx)
                     }
                 }
                 // #555: warm the rows the grid is about to show.
@@ -1064,7 +1153,9 @@ fun AtlasTimelineGallery(
                             // Same level: settle back onto it.
                             cross?.let { settleCross(it.baseLevel) }
                         }) { next, focusPoint ->
-                            if (next == GalleryZoomStop.ORIGINAL ||
+                            if (dayLadder && next.isDayStop() && cross != null) {
+                                settleCross(next.ordinal - 1)
+                            } else if (next == GalleryZoomStop.ORIGINAL ||
                                 (realShapeDayStops && next.isDayStop())) {
                                 // Original rows start drawn at the size the fingers left.
                                 val c = cross
@@ -1078,11 +1169,14 @@ fun AtlasTimelineGallery(
                                 crossShift.value = Offset.Zero
                                 // The existing ratio destination owns its own lazy state
                                 // and metadata. No 150k source rescan on the UI thread.
-                                requestOriginal(focusPoint.x, focusPoint.y, ready, next)
+                                requestOriginal(focusPoint.x, focusPoint.y, ready, next, fromPinch = true)
                             } else {
                                 val target = checkNotNull(next.squareDensityOrNull())
                                 // No photo to anchor on (empty grid): just change level.
-                                if (cross != null) settleCross(target.ordinal) else density = target
+                                if (cross != null) settleCross(target.ordinal) else if (target != density) {
+                                    density = target
+                                    explicitDensityCurrent?.invoke(target)
+                                }
                                 squareResizeCurrent?.invoke()
                             }
                         })
@@ -1099,14 +1193,14 @@ fun AtlasTimelineGallery(
                         val range = DragSelectRange.start(mediaIndex,
                             selectionCurrent.orEmpty()) { items.getOrNull(it)?.uri }
                             ?: return@start false
-                        dragHolder[0] = range
+                        dragHolder.value = range
                         rangeDragExtended[0] = false
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         sink(range.selection)
                         true
                     },
                     onExtend = { mediaIndex ->
-                        val range = dragHolder[0]
+                        val range = dragHolder.value
                         if (range != null) {
                             if (mediaIndex != range.anchor) rangeDragExtended[0] = true
                             selectionChangeCurrent?.invoke(range.extendTo(mediaIndex))
@@ -1114,9 +1208,9 @@ fun AtlasTimelineGallery(
                     },
                     onEnd = {
                         if (rangeDragExtended[0]) {
-                            dragHolder[0]?.selection?.let { rangeDragSelectionCurrent?.invoke(it) }
+                            dragHolder.value?.selection?.let { rangeDragSelectionCurrent?.invoke(it) }
                         }
-                        dragHolder[0] = null
+                        dragHolder.value = null
                         rangeDragExtended[0] = false
                     }
                 ))
@@ -1136,6 +1230,7 @@ fun AtlasTimelineGallery(
                         // (Lukas removed the visible button, #494).
                         .semantics {
                             stateDescription = "${columnsFor(ready.density)} columns"
+                            timelineAnchorPublication = catalogueEpoch
                             crossNeighboursPlanned = neighboursPlanned
                             crossNeighboursWarmed = neighboursPlanned && neighboursWarmedFor === ready
                             customActions = buildList {
@@ -1164,13 +1259,8 @@ fun AtlasTimelineGallery(
                         // draws through an extra layer). Draw-phase reads only.
                         .then(if (crossNow == null) Modifier else Modifier.graphicsLayer { PinchCrossTiming.measure("pose") {
                             val v = crossPosition.floatValue
-                            val pose = poseAt(crossNow, crossNow.baseLevel, v)
-                            alpha = lookAt(crossNow, crossNow.baseLevel, v)?.alpha ?: 0f
-                            transformOrigin = TransformOrigin(0f, 0f)
-                            scaleX = pose.scale
-                            scaleY = pose.scale
-                            translationX = pose.translationX
-                            translationY = pose.translationY
+                            placeCrossLayer(poseAt(crossNow, crossNow.baseLevel, v),
+                                lookAt(crossNow, crossNow.baseLevel, v))
                         } })
                 ) {
                     itemsIndexed(ready.geometry.timeline.slots,
@@ -1209,6 +1299,8 @@ fun AtlasTimelineGallery(
                                                 layout(child.width, child.height) { child.place(0, 0) }
                                             }
                                         }
+                                        // #1912: read while drawing, only during a pinch.
+                                        .graphicsLayer { alpha = headingFade.value?.value ?: 1f }
                                         .then(if (selectingNow) Modifier.semantics {
                                             selected = groupChecked
                                             onClick(label = if (groupChecked) "Deselect ${slot.label}"
@@ -1321,30 +1413,18 @@ fun AtlasTimelineGallery(
                     val onTop by remember(crossNow, ghosts) {
                         derivedStateOf { lookAt(crossNow, level, crossPosition.floatValue)?.onTop == true }
                     }
-                    val candidates = remember(level, crossNow.baseLevel, bounds) {
-                        listOf(levelPixels(level), levelPixels(crossNow.baseLevel)).distinct().toIntArray()
+                    val candidates = remember(ghost, crossNow.baseLevel, bounds) {
+                        ladderCandidatePixels(ghost.cells, intArrayOf(levelPixels(level), previewPixels) + tileFallback)
                     }
-                    val ghostSlots = ghost.plan.geometry.timeline.slots
-                    val mediaAt = remember(ghostSlots, items) { { slot: Int ->
-                        (ghostSlots.getOrNull(slot) as? TimelineSlot.Media)?.let { items.getOrNull(it.mediaIndex) }
-                    } }
-                    val headerAt = remember(ghostSlots) { { slot: Int ->
-                        (ghostSlots.getOrNull(slot) as? TimelineSlot.Header)?.toCrossHeader()
-                    } }
-                    PinchCrossLayer(ghost.cells, mediaAt, headerAt, candidates,
-                        selectedMediaUris, selectedMediaUris != null && onMediaToggle != null,
-                        mediaUriAt = { items.getOrNull(it)?.uri },
+                    LadderGhostLayer(ghost, items, mediaSort?.dateMillisOf(), candidates, selectedMediaUris,
+                        selectedMediaUris != null && onMediaToggle != null, onTop,
                         motion = { crossPosition.floatValue },
-                        modifier = Modifier.zIndex(if (onTop) 1f else 0f).fillMaxSize().graphicsLayer { PinchCrossTiming.measure("pose") {
+                        headingAlpha = { headingAlpha(crossNow, level, crossPosition.floatValue) }) {
+                        PinchCrossTiming.measure("pose") {
                             val v = crossPosition.floatValue
-                            val pose = poseAt(crossNow, level, v)
-                            alpha = lookAt(crossNow, level, v)?.alpha ?: 0f
-                            transformOrigin = TransformOrigin(0f, 0f)
-                            scaleX = pose.scale
-                            scaleY = pose.scale
-                            translationX = pose.translationX
-                            translationY = pose.translationY
-                        } })
+                            placeCrossLayer(poseAt(crossNow, level, v), lookAt(crossNow, level, v))
+                        }
+                    }
                 }
                 } // FLOW-1 layer box
                 } // Tile fallback provider
@@ -1366,7 +1446,7 @@ fun AtlasTimelineGallery(
                         LocalAtlasHeaderCollapsed provides (headerCollapsed && !pinHeader)) { header() }
                     // Measure the hint with the header, rather than overlaying
                     // and stealing the first row's touch targets.
-                    if (atlasEnabled && !headerCollapsed && !atlas.used) PicturesAtlasHint()
+                    if (atlasEnabled && !headerCollapsed && !atlas.used && hintDue) PicturesAtlasHint()
                 }
             }
         }

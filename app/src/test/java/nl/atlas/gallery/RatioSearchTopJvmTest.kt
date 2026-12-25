@@ -71,6 +71,8 @@ class RatioSearchTopJvmTest {
         waitFor("Pictures") { first("atlas-timeline-media-") != null }
         frames(30)
         while (first(RATIO) == null) larger()
+        // They open at the photo that was in the middle of the squares.
+        compose.onNodeWithTag("atlas-ratio-gallery").performScrollToIndex(0)
         frames(30)
         assertEquals(1, first(RATIO))
         compose.onNodeWithTag("atlas-ratio-gallery").performScrollToIndex(40)

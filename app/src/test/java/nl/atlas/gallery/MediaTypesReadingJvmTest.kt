@@ -129,10 +129,12 @@ internal class MediaTypesReadingJvmTest : ReadingDriver() {
         waitFor("$layout") { exists(hasTestTag(layout.grid)) && ids().isNotEmpty() }
     }
 
-    /** Photos without days are chosen in Pictures, for every page. */
+    /** Photos without days are chosen on the page itself: Pictures and the other pages each keep their own view (#1439). */
     private fun openSelfiesIn(layout: Layout) {
+        openCollections()
+        openSelfies()
         if (layout == Layout.PLAIN) {
-            waitFor("Pictures") { exists(hasTestTag("atlas-photos-view")) && ids().isNotEmpty() }
+            waitFor("its View button") { exists(hasTestTag("atlas-photos-view")) && ids().isNotEmpty() }
             compose.onNodeWithTag("atlas-photos-view").performClick()
             waitFor("the View sheet") { exists(hasTestTag("atlas-timeline-toggle")) }
             compose.onNodeWithTag("atlas-timeline-toggle").performScrollTo().performClick()
@@ -140,8 +142,6 @@ internal class MediaTypesReadingJvmTest : ReadingDriver() {
             compose.onNodeWithTag("one2-view-close").performClick()
             waitFor("no View sheet") { !exists(hasTestTag("atlas-timeline-toggle")) }
         }
-        openCollections()
-        openSelfies()
     }
 
     @OptIn(ExperimentalTestApi::class)

@@ -11,7 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.LocalGalleryPublicationEpoch
@@ -112,6 +112,28 @@ class TimelineNewDayJvmTest {
             compose.onNodeWithTag("atlas-timeline-grid").assertExists()
         }
         assertEquals(1, shown?.headers?.size)
+    }
+
+    /** Pictures' day rows only write their headings again: the rows stay the same rows. */
+    @Test fun aNewDayKeepsTheDayRows() {
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+        var planned = 0
+        compose.setContent {
+            MaterialTheme {
+                Box(Modifier.size(360.dp, 640.dp)) {
+                    AtlasRatioGallery(items = photos, aspectRatioOf = { 1.5f }, onOpen = {},
+                        catalogueEpoch = 2260L, dayStop = GalleryZoomStop.LARGE, relativeDayRevision = pulse,
+                        dateMillisOf = { it.takenAtMillis }, onLayoutReady = { planned++ })
+                }
+            }
+        }
+        compose.waitUntil(20_000L) { planned > 0 }
+        compose.waitForIdle()
+        val before = planned
+        pulse++
+        compose.waitForIdle()
+        compose.onNodeWithTag("atlas-ratio-media-0-photo").assertExists()
+        assertEquals("planned again for a new day", before, planned)
     }
 
     @Test fun aNewTimeZoneStillDropsTheOldDaysAtOnce() {

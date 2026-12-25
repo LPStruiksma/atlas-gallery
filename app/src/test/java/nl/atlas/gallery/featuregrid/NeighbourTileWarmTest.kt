@@ -5,14 +5,20 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** #1442: which photos the idle neighbour warm visits, nearest the shown range first. */
+/** #1442, #1913: which photos the idle neighbour warm visits, nearest the fingers first, and how many. */
 class NeighbourTileWarmTest {
-    @Test fun pastEachEdgeAlternatingThenTheShownRange() {
-        assertEquals(listOf(13, 9, 14, 8, 10, 11, 12), neighbourWarmOrder(10, 12, 2, 100))
+    @Test fun fromTheMiddleOfTheScreenOutwards() {
+        assertEquals(listOf(11, 12, 10, 13, 9, 14, 8), neighbourWarmOrder(10, 12, 2, 100))
+    }
+
+    @Test fun onlyAsManyAsStayInMemory() {
+        assertEquals(listOf(11, 12, 10), neighbourWarmOrder(10, 12, 2, 100, room = 3))
+        assertEquals(emptyList<Int>(), neighbourWarmOrder(10, 12, 2, 100, room = 0))
     }
 
     @Test fun clampedAtTheEndsOfTheLibrary() {
-        assertEquals(listOf(3, 4, 0, 1, 2), neighbourWarmOrder(0, 2, 2, 5))
+        assertEquals(listOf(1, 2, 0, 3, 4), neighbourWarmOrder(0, 2, 2, 5))
+        assertEquals(listOf(1), neighbourWarmOrder(1, 1, 0, 2))
         assertEquals(emptyList<Int>(), neighbourWarmOrder(0, 2, 2, 0))
         assertEquals(emptyList<Int>(), neighbourWarmOrder(5, 2, 2, 10))
     }

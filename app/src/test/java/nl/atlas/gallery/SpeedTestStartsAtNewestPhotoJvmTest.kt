@@ -153,7 +153,7 @@ class SpeedTestStartsAtNewestPhotoJvmTest {
 
     private companion object {
         const val NOW = 1_790_000_000_000L
-        const val PICTURES = 90
+        const val PICTURES = 250 // More than one screen, also of seven columns.
         const val NEWEST_CLIP = 5_000L
         const val NEW_CLIPS = 8
         const val GRID = "atlas-timeline-grid"

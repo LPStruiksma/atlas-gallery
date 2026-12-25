@@ -216,6 +216,12 @@ import nl.atlas.gallery.featuredesign.LocalAtlasDark
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.ReadOnlyComposable
 import nl.atlas.gallery.featuregrid.HoldLeavingScreen
+import nl.atlas.gallery.featuregrid.PicturesKeeper
+import nl.atlas.gallery.featuregrid.anchorOn
+import nl.atlas.gallery.featuregrid.dateMillisOf
+import nl.atlas.gallery.featuregrid.keepPicturesFor
+import nl.atlas.gallery.featuregrid.selectionHere
+import nl.atlas.gallery.featuregrid.viewerPhotosFor
 import nl.atlas.gallery.featuregrid.AtlasFeatureGrid
 import nl.atlas.gallery.featuregrid.awaitReadyUnlessUserDrags
 import nl.atlas.gallery.featuregrid.AtlasTimelineGallery
@@ -227,6 +233,10 @@ import nl.atlas.gallery.featuregrid.buildGridTimelineIndex
 import nl.atlas.gallery.featuregrid.AtlasRatioGallery
 import nl.atlas.gallery.featuregrid.isDayStop
 import nl.atlas.gallery.featuregrid.GalleryZoomStop
+import nl.atlas.gallery.featuregrid.PicturesStartupPreferences
+import nl.atlas.gallery.featureperf.LocalPerfA1PhotoDraw
+import nl.atlas.gallery.featureperf.PicturesPhotoWitness
+import nl.atlas.gallery.featureperf.photoDrawModifier
 import nl.atlas.gallery.featuregrid.isCurrentFor
 import nl.atlas.gallery.featureorganization.SamsungSelectionBottomBar
 import nl.atlas.gallery.featureorganization.AlbumTransferMode
@@ -583,7 +593,7 @@ internal fun android.content.res.Configuration.isNightMode(): Boolean =
 
 /**
  * PERF-A1A debug-only witness. A drawWithContent after drawContent marks a
- * nonempty, grant-correct Photos grid in the Choreographer frame; Window
+ * decoded photo layer in the grant-correct Pictures grid in the Choreographer frame; Window
  * FrameMetrics confirms that *same vsync* completed on the renderer. Neither
  * composition, withFrameNanos nor an Activity launch is treated as a frame.
  * FrameMetrics vsync and System.nanoTime share a monotonic domain; map its
@@ -592,7 +602,8 @@ internal fun android.content.res.Configuration.isNightMode(): Boolean =
  */
 internal class PerfA1FrameProbe(
     private val window: android.view.Window,
-    private val debugWitness: Boolean
+    /** Synthetic CI witness: logs and the startup matrix. Off in normal builds. */
+    val debugWitness: Boolean
 ) {
     // Snapshot state invalidates a retained Photos draw layer on actual return.
     var drawGeneration by mutableIntStateOf(0)
@@ -610,6 +621,21 @@ internal class PerfA1FrameProbe(
     private val choreographer = android.view.Choreographer.getInstance()
     private val diagnosticHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var currentFrameVsyncNs = -1L
+    private var matrixPhotoVsyncNs = -1L
+    private var matrixPhotoFrameMatched = false
+    internal var matrixPhotoDrawObserved = false
+        private set
+
+    // Separate from cached-only timing: a first decoded matrix photo can
+    // belong to either the cache or fresh inventory. FrameMetrics correlation
+    // proves a completed app frame, not the display capture's pixel identity.
+    fun noteMatrixPhotoDraw(surface: String, stop: String) {
+        if (matrixPhotoDrawObserved) return
+        matrixPhotoDrawObserved = true
+        matrixPhotoVsyncNs = currentFrameVsyncNs
+        Log.i("ATLAS_PICTURES_FRAME",
+            "event=decoded_draw pid=${android.os.Process.myPid()} surface=$surface stop=$stop vsync_ns=$matrixPhotoVsyncNs")
+    }
     private var diagnosticGeneration = 0
     private var diagnosticsScheduled = false
     private var eligibleDraws = 0
@@ -663,6 +689,17 @@ internal class PerfA1FrameProbe(
         }
     }
     private val listener = android.view.Window.OnFrameMetricsAvailableListener { _, frame, dropped ->
+        if (!closed && !stopped && matrixPhotoDrawObserved && !matrixPhotoFrameMatched) {
+            val actualVsyncNs = frame.getMetric(android.view.FrameMetrics.VSYNC_TIMESTAMP)
+            val totalNs = frame.getMetric(android.view.FrameMetrics.TOTAL_DURATION)
+            val intendedNs = frame.getMetric(android.view.FrameMetrics.INTENDED_VSYNC_TIMESTAMP)
+            if (matrixPhotoVsyncNs > 0L && actualVsyncNs == matrixPhotoVsyncNs &&
+                totalNs > 0L && intendedNs > 0L) {
+                matrixPhotoFrameMatched = true
+                Log.i("ATLAS_PICTURES_FRAME",
+                    "event=completed pid=${android.os.Process.myPid()} vsync_ns=$actualVsyncNs intended_ns=$intendedNs total_ns=$totalNs dropped=$dropped")
+            }
+        }
         if (!closed && !stopped && !reported) {
             metricsCallbacks++
             if (dropped > 0) droppedMetrics += dropped.toLong()
@@ -783,7 +820,10 @@ internal class PerfA1FrameProbe(
     }
 
     val isWarm: Boolean get() = mode == "warm"
-    fun noteDraw(cached: Boolean) {
+    /** False once this process has nothing left to measure: tile draw
+     * callbacks then skip the grant and plan checks entirely. */
+    val wantsDraws: Boolean get() = !reported && !stopped && !closed && photosActive
+    fun noteDraw(cached: Boolean, confirmedByTicket: Long? = null) {
         if (reported || stopped || closed || !photosActive || (mode == "cold" && !cached)) return
         eligibleDraws++
         if (cached) cachedDraws++
@@ -792,7 +832,7 @@ internal class PerfA1FrameProbe(
             if (cached && !cachedDrawLogged) {
                 cachedDrawLogged = true
                 if (debugWitness) Log.i("ATLAS_PERF_A1",
-                    "event=cached_draw pid=${android.os.Process.myPid()}")
+                    "event=cached_draw pid=${android.os.Process.myPid()} confirmed_by_ticket=${confirmedByTicket ?: "none"}")
             }
             scheduleDiagnostics()
             // Only evict when needed. Diagnostics record whether a delayed
@@ -2399,10 +2439,23 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     // Pictures' order and the order of every page that shows a part of the library (PageSort.kt).
     val pageSorts = rememberPageSorts()
-    var originalProportions by rememberSaveable { mutableStateOf(false) }
+    // Resolve the versioned Pictures stop before mounting either gallery.
+    // Album navigation has its own saveable surface state and never writes it.
+    val picturesStartupPrefs = remember(context) { PicturesStartupPreferences(context) }
+    val picturesStartupStop = remember(picturesStartupPrefs) { picturesStartupPrefs.migrate() }
+    val picturesSurface = rememberGridSurface(picturesStartupStop)
+    val albumSurface = rememberGridSurface()
+    val gridSurface = if (albumRoute == null) picturesSurface else albumSurface
+    var originalProportions by gridSurface.original
     val albumFailed = remember { mutableStateOf(false) }
     var albumRetryEpoch by remember { mutableIntStateOf(0) }
-    var timelineEnabled by rememberSaveable { mutableStateOf(true) }
+    var timelineEnabled by gridSurface.timeline
+    // Runtime square density can differ from the saved day stop while the
+    // user temporarily uses the legacy plain/timeline toggle.
+    var picturesTimelineDensity by rememberSaveable {
+        mutableStateOf(if (picturesStartupStop.isDayStop()) GridDensity.SMALL
+            else checkNotNull(picturesStartupStop.squareDensityOrNull()))
+    }
     // #641: Photos and an album each keep their own timeline scroll. Sharing
     // one state carried an album's end-of-scroll position into Photos after
     // Back, where the pinned header then folds its count line.
@@ -2414,23 +2467,24 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     var timelineDisplayed by remember {
         mutableStateOf<TimelineDisplayedSlots?>(null, referentialEqualityPolicy())
     }
-    val ratioListState = rememberLazyListState()
+    val ratioListState = gridSurface.rows
     var ratioCatalog by remember {
         mutableStateOf<List<MediaRecord>?>(null, referentialEqualityPolicy())
     }
     var ratioLayout by remember { mutableStateOf<RatioLayout?>(null, referentialEqualityPolicy()) }
     var ratioEpoch by remember { mutableLongStateOf(-1L) }
+    // The catalogue epoch the current Pictures ratio plan was made for (#1641).
+    var ratioCatalogueEpoch by remember { mutableLongStateOf(-1L) }
     // #1836: the mounted original-ratio rows have a layout to draw (reset when they leave).
     var ratioArrived by remember { mutableStateOf(false) }
     LaunchedEffect(originalProportions) { if (!originalProportions) ratioArrived = false }
     // G zoom ladder: a pinch in from original rows enters the timeline at the
     // adjacent large stop once; it is cleared after the timeline adopted it so
     // a later remount restores the user's own remembered density instead.
-    var timelineEntryDensity by remember { mutableStateOf<GridDensity?>(null) }
-    // Return from original rows to the layout the user entered from.
-    var ratioReturnToTimeline by remember { mutableStateOf(true) }
-    // BRAND-L8 (#661): which real-shape day stop Pictures shows (ORIGINAL, LARGE, MEDIUM).
-    var ratioDayStop by rememberSaveable { mutableStateOf(GalleryZoomStop.ORIGINAL) }
+    var timelineEntryDensity by gridSurface.entryDensity
+    // Return from original rows to the layout the user entered from, including recreation.
+    var ratioReturnToTimeline by gridSurface.returnToTimeline
+    var ratioDayStop by gridSurface.dayStop
     LaunchedEffect(timelineEntryDensity) {
         if (timelineEntryDensity == null) return@LaunchedEffect
         withFrameNanos { }
@@ -3091,7 +3145,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
     }
     // Each browsing context owns its scroll state: Back restores the exact prior location.
-    val photosGridState = rememberLazyGridState()
+    val photosGridState = gridSurface.plainGrid
     val searchGridState = rememberLazyGridState()
     val personGridState = rememberLazyGridState()
 
@@ -3524,6 +3578,18 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         similarStep == FindSimilarStep.Results -> similarResults?.let { resultsShown ?: it.records }.orEmpty()
         else -> scopedVisible
     }
+    // #1681: the photos on the Pictures page, changed only once their successors are ready and never under
+    // a pinch; within the same access, order and hidden photos. #2303: and those of an open album, folder or type (#576).
+    val pictures = remember { PicturesKeeper() }.show(visible, publishedGallery.catalogueEpoch, publishedGallery.epoch,
+        keepFor = when {
+            tab != 0 || personFilter != null || visible !== scopedVisible -> null
+            // Scenes among the photos have an order of their own (#180): that is another list.
+            albumRoute != null -> listOf(folderScope, pageSearch.sortOf(sort))
+                .takeIf { publishedGallery.showable(grants) }
+            scopedActive -> null
+            else -> keepPicturesFor(publishedGallery, grants, pageSorts.pictures, pageSorts.seed,
+                hiddenAlbums, hiddenKeys)
+        }, pending = browsingPending && !scopedActive) { batchSelection }
     // VIEW-R1: stable route/scope identity, intentionally without publication epoch
     // or list identity. A fresh catalogue within this same scope stays eligible.
     val viewerReturnScope =
@@ -3561,7 +3627,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     LaunchedEffect(CatalogSourceKey(visible), publishedGallery.epoch, tab,
         originalProportions, timelineEnabled, personFilter, albumRoute,
         pendingSelectionRestore, grants, busy, sortPending, albumSelectionPending,
-        scopedPending, searchPending, personAlbumPending, personPageShown == null, selectionHere) {
+        scopedPending, searchPending, personAlbumPending, personPageShown == null, selectionHere,
+        batchSelection?.takeIf { it.source !== visible || it.epoch != publishedGallery.epoch }) {
         val personOpening = selectionHere.personOpening
         // Every Photos layout (timeline, plain grid, original rows) selects,
         // and so do an open person page (SELECT-P1 #1747) and search results (SELECT-2 #1187).
@@ -3599,6 +3666,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         publishedGallery.epoch, selection.count, selection.count, deferred = true))
                     return@LaunchedEffect
                 }
+                // #1681: a drag still selects on the photos on screen: one pass when it rests, not per step.
+                if (selection.source === pictures.items) delay(50)
                 val rebased = withContext(Dispatchers.Default) {
                     val worker = currentCoroutineContext()
                     selection.rebasedOnto(visible, publishedGallery.epoch) {
@@ -3637,12 +3706,26 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
         }
     }
-    LaunchedEffect(CatalogSourceKey(visible), publishedGallery.epoch) {
-        if (ratioCatalog !== visible || ratioEpoch != publishedGallery.epoch) {
+    LaunchedEffect(CatalogSourceKey(pictures.items), pictures.publicationEpoch) {
+        if (ratioLayout != null && ratioCatalog === pictures.items &&
+            ratioEpoch != pictures.publicationEpoch && ratioCatalogueEpoch >= 0L &&
+            ratioCatalogueEpoch == pictures.catalogueEpoch) {
+            // #1641: an unchanged, grant-identical scan bumps the publication
+            // epoch but keeps catalogueEpoch (same items, same grant), and the
+            // Pictures ratio plan is keyed on catalogueEpoch, so it never calls
+            // onLayoutReady again. Re-stamp the still-valid plan instead of
+            // clearing it; clearing left ratioEpoch at -1 and silently refused
+            // every Square grid / pinch request after a rescan.
+            ratioEpoch = pictures.publicationEpoch
+        } else if (ratioCatalog !== pictures.items || ratioEpoch != pictures.publicationEpoch) {
             ratioLayout = null
             ratioCatalog = null
             ratioEpoch = -1L
+            ratioCatalogueEpoch = -1L
+            val anchor = pendingRatioAnchor
             pendingRatioAnchor = null
+            // #1681: rows that were about to open on a photo open on it in the newer list too.
+            if (anchor != null) pictures.anchorOn(anchor.second)?.let { pendingRatioAnchor = pendingRatioAnchor ?: it }
         }
     }
     val albumCards = rememberAsyncAlbumCards(media, albumSort, albumMediaFilter,
@@ -3759,7 +3842,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     // Keep both immutable prerequisites until they match the current grant.
     LaunchedEffect(pendingRatioAnchor, ratioLayout, CatalogSourceKey(visible),
         originalProportions, viewerUri, returnPreparation, grants, awaitingScopedRefresh,
-        publishedGallery.epoch) {
+        publishedGallery.epoch, pictures, ratioEpoch) {
         val anchor = pendingRatioAnchor ?: return@LaunchedEffect
         if (viewerUri != null && returnPreparation?.request?.uri != anchor.second) return@LaunchedEffect
         if (!originalProportions || !grants.hasAny ||
@@ -3768,18 +3851,23 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             return@LaunchedEffect
         }
         val ready = ratioLayout?.takeIf {
-            ratioCatalog === visible && ratioEpoch == publishedGallery.epoch
+            ratioCatalog === pictures.items && ratioEpoch == pictures.publicationEpoch
         } ?: return@LaunchedEffect
-        if (ready.rows.isEmpty() || visible.getOrNull(anchor.first)?.uri != anchor.second) {
-            pendingRatioAnchor = null
+        if (ready.rows.isEmpty() || pictures.items.getOrNull(anchor.first)?.uri != anchor.second) {
+            // #1681: one for the newest photos waits while the rows still show the ones before.
+            if (pictures.items === visible) pendingRatioAnchor = null
             return@LaunchedEffect
         }
-        val target = ready.scrollTarget(anchor.first, .5f,
-            ready.options.viewportHeightPx / 2f)
+        // A startup prefix cannot resolve a deep focus; retain the pending URI
+        // until the full plan arrives for this same publication.
+        if (ready.mediaCount != pictures.items.size) return@LaunchedEffect
         withFrameNanos { }
+        // The rows start below the header drawn over them: count from there.
+        val target = ready.scrollTarget(anchor.first, .5f, ready.options.viewportHeightPx / 2f +
+            ratioListState.layoutInfo.viewportStartOffset)
         if (pendingRatioAnchor == anchor &&
-            ratioLayout === ready && ratioCatalog === visible &&
-            ratioEpoch == publishedGallery.epoch &&
+            ratioLayout === ready && ratioCatalog === pictures.items &&
+            ratioEpoch == pictures.publicationEpoch &&
             (viewerUri == null || returnPreparation?.request?.uri == anchor.second) && grants.hasAny &&
             publishedGallery.showable(grants)) {
             ratioListState.scrollToItem(target.firstRowIndex,
@@ -3842,8 +3930,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             // never scroll to the raw MediaRecord index after a dated group.
             val shared = context.applicationContext.getSharedPreferences(
                 "atlas_featuregrid_density", android.content.Context.MODE_PRIVATE)
-            val density = GridDensity.fromColumns(
-                shared.getInt("photos", GridDensity.MEDIUM.columns))
+            val density = if (albumRoute == null) picturesTimelineDensity else
+                GridDensity.fromColumns(shared.getInt("photos", GridDensity.MEDIUM.columns))
             val timelineSort = when (sort.key) {
                 MediaSortKey.DATE_CREATED, MediaSortKey.DATE_MODIFIED ->
                     if (sort.direction == SortDirection.DESCENDING) TimelineSort.NEWEST else TimelineSort.OLDEST
@@ -3951,6 +4039,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             if (orderChanged) add(photosTimelineGridState)
             if (orderChanged || albumOpened) add(albumTimelineGridState)
         }
+        // #1439: the real-shape rows too; they mount anew for the new list.
+        if (orderChanged) picturesSurface.rows.requestScrollToItem(0)
+        if (orderChanged || albumOpened) albumSurface.rows.requestScrollToItem(0)
         if (reset.isEmpty()) return@LaunchedEffect
         // Requested, as above: the album's timeline may never have been shown.
         reset.forEach { it.requestScrollToItem(0) }
@@ -4010,7 +4101,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         viewerRoute = Any()
         viewerFocusedUri = uri
         viewerStartPositions = startPositions
-        viewerReturn.opened(uri, fromGrid = items === visible)
+        viewerReturn.opened(uri, fromGrid = items === visible || items === pictures.items)
         hiddenViewer = hiddenMode
         viewerItems = items
         viewerAccessEpoch = publishedGallery.epoch
@@ -4074,6 +4165,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     fun galleryAccessCurrent(): Boolean = grants.hasAny &&
         publishedGallery.showable(grants) && publishedGallery.epoch >= 0L
+    fun shownSelection(): GalleryBatchSelection? =
+        pictures.selectionHere(batchSelection, visible, publishedGallery.epoch, galleryAccessCurrent(),
+            selectionHome == selectionHere)
     // VIEW-KEEP (#2032): AI Edit and Swap person replace the viewer while they are open, so on
     // ✕ or Back the viewer mounts again and its pager starts at viewerUri. Move that entry to the
     // photo the user was on, or they land on the photo they first opened, not the one they swiped to.
@@ -6446,8 +6540,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         // ALBUM_REORDER stays reference-only: dragging has no button twin yet (brief rev 2 item 3).
         tab == 0 && batchSelection != null -> listOf(
             GestureTips.Kind.RANGE_SELECT, GestureTips.Kind.DAY_SELECT)
-        tab == 0 && tipHasPictures && tipSession.entries >= 3 -> listOf(
-            GestureTips.Kind.GRID_SIZE, GestureTips.Kind.ORIGINAL_PROPORTIONS)
+        // The day rows already show original shapes (#1439).
+        tab == 0 && tipHasPictures && tipSession.entries >= 3 -> listOfNotNull(GestureTips.Kind.GRID_SIZE,
+            GestureTips.Kind.ORIGINAL_PROPORTIONS.takeUnless { originalProportions })
         else -> emptyList()
     }
     Box(Modifier.fillMaxSize()) {
@@ -6614,15 +6709,15 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                     // first visible ratio media; the existing
                     // grant-scoped, off-main return resolver maps
                     // that URI to the correct timeline slot.
-                    val sourceMatches = ratioCatalog === visible &&
-                        ratioEpoch == publishedGallery.epoch
+                    val sourceMatches = ratioCatalog === pictures.items &&
+                        ratioEpoch == pictures.publicationEpoch
                     val mediaIndex = if (sourceMatches) {
                         ratioLayout?.rows?.getOrNull(
                             ratioListState.firstVisibleItemIndex)
                             ?.firstMediaIndex
                     } else null
                     pendingViewerReturn = mediaIndex?.let { index ->
-                        visible.getOrNull(index)?.let { item ->
+                        pictures.items.getOrNull(index)?.let { item ->
                             PendingViewerReturn(visible, item.uri, 0,
                                 grants, viewerReturnScope)
                         }
@@ -6637,8 +6732,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                     val uri = firstTimelineVisibleMediaUri(
                         timelineInfo.visibleItemsInfo.map { it.index },
                         timelineInfo.totalItemsCount,
-                        timelineDisplayed, visible,
-                        publishedGallery.epoch)
+                        timelineDisplayed, pictures.items,
+                        pictures.publicationEpoch)
                     pendingViewerReturn = uri?.let {
                         PendingViewerReturn(visible, it, 0,
                             grants, viewerReturnScope)
@@ -6649,7 +6744,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                     // G's timeline remount will resolve this
                     // intent to a date-header-aware slot.
                     val index = photosGridState.firstVisibleItemIndex
-                    pendingViewerReturn = visible.getOrNull(index)?.let {
+                    pendingViewerReturn = pictures.items.getOrNull(index)?.let {
                         PendingViewerReturn(visible, it.uri, 0,
                             grants, viewerReturnScope)
                     }
@@ -6661,32 +6756,36 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             // layout switch, and the first visible photo stays in view.
             var picturesViewOpen by rememberSaveable { mutableStateOf(false) }
             var picturesViewSquare by remember { mutableStateOf<GridDensity?>(null) }
+            fun picturesSquareNow(): GridDensity = picturesViewSquare
+                ?: if (albumRoute == null && timelineEnabled) picturesTimelineDensity
+                else picturesSquareDensity(context)
             val applyPicturesView: (PicturesViewMove) -> Unit = applyView@{ move ->
                 if (!galleryAccessCurrent()) return@applyView
                 batchSelection = null
                 pendingSelectionRestore = null
                 val focusUri: String? = when {
-                    originalProportions -> if (ratioCatalog === visible &&
-                        ratioEpoch == publishedGallery.epoch) ratioLayout?.rows
+                    originalProportions -> if (ratioCatalog === pictures.items &&
+                        ratioEpoch == pictures.publicationEpoch) ratioLayout?.rows
                         ?.getOrNull(ratioListState.firstVisibleItemIndex)?.firstMediaIndex
-                        ?.let { visible.getOrNull(it)?.uri } else null
+                        ?.let { pictures.items.getOrNull(it)?.uri } else null
                     timelineEnabled -> timelineGridState.layoutInfo.let { info ->
                         firstTimelineVisibleMediaUri(info.visibleItemsInfo.map { it.index },
-                            info.totalItemsCount, timelineDisplayed, visible, publishedGallery.epoch)
+                            info.totalItemsCount, timelineDisplayed, pictures.items, pictures.publicationEpoch)
                     }
-                    else -> visible.getOrNull(photosGridState.firstVisibleItemIndex)?.uri
+                    else -> pictures.items.getOrNull(photosGridState.firstVisibleItemIndex)?.uri
                 }
                 when (move) {
                     is PicturesViewMove.RatioRows -> {
                         pendingRatioReturn = null
                         // Also between two day-row sizes: the rows hold different photos, so
                         // wait for the new plan (layout cleared) and keep the same photo in view.
-                        if (originalProportions && move.fromTimeline && ratioDayStop != move.stop) ratioLayout = null
+                        if (move.fromTimeline && ratioDayStop != move.stop) ratioLayout = null
                         pendingRatioAnchor = focusUri?.let { uri ->
-                            visible.indexOfFirst { it.uri == uri }.takeIf { it >= 0 }?.let { it to uri }
+                            pictures.items.indexOfFirst { it.uri == uri }.takeIf { it >= 0 }?.let { it to uri }
                         }
                         ratioReturnToTimeline = move.fromTimeline
                         if (move.fromTimeline) ratioDayStop = move.stop
+                        if (move.fromTimeline && albumRoute == null) picturesStartupPrefs.save(move.stop)
                         originalProportions = true
                     }
                     is PicturesViewMove.Square -> {
@@ -6699,6 +6798,10 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         }
                         picturesViewSquare = move.density
                         timelineEntryDensity = move.density
+                        if (move.timeline && albumRoute == null) {
+                            picturesTimelineDensity = move.density
+                            picturesStartupPrefs.save(GalleryZoomStop.forDensity(move.density))
+                        }
                         timelineEnabled = move.timeline
                         originalProportions = false
                     }
@@ -6709,14 +6812,18 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 state = PicturesViewState(
                     ratioRows = originalProportions, ratioFromTimeline = ratioReturnToTimeline,
                     ratioDayStop = ratioDayStop, timelineEnabled = timelineEnabled,
-                    squareDensity = picturesViewSquare ?: picturesSquareDensity(context),
+                    squareDensity = picturesSquareNow(),
                     dateSort = sort.key == MediaSortKey.DATE_CREATED || sort.key == MediaSortKey.DATE_MODIFIED),
                 onMove = applyPicturesView,
                 onToggleTimeline = {
                     // The plain grid has no month or year overview and stores Small instead,
                     // so either way the square grid that shows next is at most Small.
-                    picturesViewSquare = minOf(picturesViewSquare ?: picturesSquareDensity(context),
-                        GridDensity.SMALL)
+                    // Pictures' dated squares keep their own saved stop (#1439).
+                    picturesViewSquare = minOf(picturesSquareNow(), GridDensity.SMALL)
+                    if (albumRoute == null) {
+                        if (timelineEnabled) timelineEntryDensity = picturesViewSquare
+                        else picturesViewSquare = null
+                    }
                     toggleTimeline()
                 },
                 onDismiss = { picturesViewOpen = false })
@@ -6801,7 +6908,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             // BRAND-V16 (#802, Quiet Frame v3 Type): folder albums say the
                             // same plain count as list albums, "12,305 photos and 45 videos".
                             filled.types.countWords(albumRoute, albumDetailCount)
-                        else photosHeaderStatus(sortPending, albumSelectionPending, visible.size)
+                        else photosHeaderStatus(sortPending && pictures.items.isEmpty(),
+                            albumSelectionPending && pictures.items.isEmpty(), pictures.items.size)
                     } else null,
                     onBack = when {
                         statusOpen -> ({ statusOpen = false })
@@ -6940,10 +7048,38 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             // scrolls away with it (Samsung); the grid then uses the full height.
             val headerScrollsWithGrid = photosControls && timelineEnabled && !originalProportions &&
                 !settingsOpen && !statusOpen && !filledEmpty
+            // #1439: Pictures opens on the real-shape rows, under the same header.
+            // #1912: albums too, so a pinch between rows and squares moves only photos.
+            // Empty pages and the plain grid's rows keep the one above; not under a search, whose
+            // field is in it and must not be rebuilt with every letter (#1920).
+            val ratioHeaderScrollsWithGrid = photosControls && originalProportions &&
+                ratioReturnToTimeline && (pictures.items.isNotEmpty() || scopedActive) && !settingsOpen && !statusOpen && !filledEmpty
+            val scrollingPhotosHeader: @Composable () -> Unit = {
+                Box(Modifier.fillMaxWidth().background(DeepBg)) {
+                    val selecting = batchSelection
+                    // #556: the selection top bar takes the header's place.
+                    if (selecting != null) {
+                        SamsungSelectionTopBar(
+                            count = selecting.count,
+                            allSelected = pictures.items.isNotEmpty() &&
+                                selecting.count >= pictures.items.size,
+                            enabled = !batchOperating,
+                            onToggleAll = {
+                                if (!batchOperating) shownSelection()?.let { now ->
+                                    batchSelection = now.replaced(toggleAll(
+                                        pictures.items.size, now.uris
+                                    ) { pictures.items.getOrNull(it)?.uri })
+                                }
+                            }
+                        )
+                    } else galleryHeader()
+                }
+            }
             // #644: Search is one field with its own ⋮ (Samsung), no title bar.
             val searchOwnsTop = tab == 3 && personFilter == null && !statusOpen && !settingsOpen
             if (((tab != 1 && tab != 2) || personFilter != null || statusOpen || settingsOpen) &&
-                !headerScrollsWithGrid && !searchOwnsTop && !(settingsOpen && aiEditSettings.value)) {
+                !headerScrollsWithGrid && !ratioHeaderScrollsWithGrid && !searchOwnsTop &&
+                !(settingsOpen && aiEditSettings.value)) {
                 val ratioSelection = batchSelection?.takeIf {
                     (photosControls || personFilter != null) && !settingsOpen
                 }
@@ -6952,16 +7088,13 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 if (ratioSelection != null) {
                     SamsungSelectionTopBar(
                         count = ratioSelection.count,
-                        allSelected = visible.isNotEmpty() && ratioSelection.count >= visible.size,
+                        allSelected = pictures.items.isNotEmpty() && ratioSelection.count >= pictures.items.size,
                         enabled = !batchOperating,
                         onToggleAll = {
-                            val now = batchSelection
-                            if (now != null && !batchOperating &&
-                                now.isCurrentFor(visible, publishedGallery.epoch,
-                                    galleryAccessCurrent())) {
+                            if (!batchOperating) shownSelection()?.let { now ->
                                 batchSelection = now.replaced(toggleAll(
-                                    visible.size, now.uris
-                                ) { visible.getOrNull(it)?.uri })
+                                    pictures.items.size, now.uris
+                                ) { pictures.items.getOrNull(it)?.uri })
                             }
                         }
                     )
@@ -7212,8 +7345,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             perfA1Probe?.photosActive(albumRoute == null)
                             onDispose { perfA1Probe?.photosActive(false) }
                         }
-                        // Observe the *drawn* Photos subtree, not its Compose
-                        // publication. FrameMetrics must later match this vsync.
+                        // Scope the debug witness to actual photo layers in Pictures.
+                        // FrameMetrics must later match their drawing vsync.
                         val perfA1PhotosContent: @Composable () -> Unit = {
                         val photosSelecting = batchSelection != null && !originalProportions &&
                             timelineEnabled
@@ -7224,66 +7357,78 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         val openOrder = pageSorts.album(albumRoute, insightsReturn)
                         val keepPlaceFor = pageSearch.placeIn(grants, openOrder?.sourceSort ?: sort,
                             openOrder?.seed ?: pageSorts.seed, visit = albumRoute != null)
-                        // #2303: an open album keeps its photos until the ones that take over are laid out.
-                        // Scenes among the photos have an order of their own (#180): that is another list.
-                        val keepShownFor = if (albumRoute == null) null else listOf(folderScope, pageSearch.sortOf(sort))
-                        // Their circles stay with them until the selection is on the new list; a tap waits for that.
-                        val selectedOnPage = pageSearch.marked ?: batchSelection?.takeIf {
-                            it.isCurrentFor(visible, publishedGallery.epoch, galleryAccessCurrent()) ||
-                                (albumRoute != null && selectionHome == selectionHere && galleryAccessCurrent())
-                        }?.uris
+                        // #180: null for best first.
+                        val pageOrder = pageSearch.sortOf(sort)
+                        val selectedOnPage = pageSearch.marked ?: shownSelection()?.uris
+                        val openTapped = { tapped: MediaRecord ->
+                            pictures.viewerPhotosFor(tapped.uri, visible, media)?.let {
+                                openViewer(it, tapped.uri, startPositions = pageSearch.startPositions)
+                            } ?: Unit
+                        }
                         // #1836: the leaving layout stays drawn until the arriving one can draw.
-                        HoldLeavingScreen(
+                        // Pictures and an album are different pages: neither holds the other's screen.
+                        key(albumRoute == null) { HoldLeavingScreen(
                             screen = if (originalProportions) 0 else if (timelineEnabled) 1 else 2,
-                            arrived = if (originalProportions) ratioArrived
-                                else if (timelineEnabled) timelineDisplayed != null else true
+                            arrived = if (originalProportions) ratioArrived || pictures.items.isEmpty()
+                                else if (timelineEnabled) timelineDisplayed != null else true,
+                            pictures = pictures
                         ) { shownScreen, leaving ->
                         // #1920: an emptied page says the search did it, not "No photos yet".
                         val noMatch = pageSearch.emptyTitle
                         val barSays = pageSearch.barSays()
-                        if (shownScreen == 0) {
-                            if (noMatch != null && visible.isEmpty() && !barSays) AtlasEmptyState(title = noMatch,
-                                titleTag = "atlas-timeline-empty")
+                        if (shownScreen == 0 && albumRoute == null && pictures.items.isEmpty() && !scopedActive) {
+                            // The same quiet empty state as the square timeline; an
+                            // outstanding sort or projection is not an empty library.
+                            if (!busy && !browsingPending)
+                                AtlasEmptyState(title = "No photos yet", titleTag = "atlas-pictures-empty")
+                        } else if (shownScreen == 0) {
                             // Source-reference key avoids Compose's 150k List.equals
                             // inside G's remember(items)/LaunchedEffect(items).
-                            key(albumRoute ?: CatalogSourceKey(visible)) {
+                            // The header with the search is in it too: one page, as the squares below.
+                            key(if (filledPage != null) grants else albumRoute ?: "photos-rows") {
                                 AtlasRatioGallery(
-                                    items = visible,
+                                    items = pictures.items,
                                     relativeDayRevision = relativeDayRevision,
                                     aspectRatioOf = { it.displayAspectRatioOrNull() },
-                                    onOpen = { openViewer(visible, it.uri, startPositions = pageSearch.startPositions) },
+                                    onOpen = openTapped,
                                     state = ratioListState,
-                                    catalogueEpoch = publishedGallery.epoch,
+                                    catalogueEpoch = pictures.catalogueEpoch,
+                                    publicationEpoch = pictures.publicationEpoch,
                                     // BRAND-L8: from the timeline, the 1 / ~3 / ~4 real-shape day stops.
                                     dayStop = if (ratioReturnToTimeline) ratioDayStop else null,
+                                    allowFirstViewportPrefix = albumRoute == null,
+                                    // Held under the arriving squares, the rows keep their header (#1836).
+                                    header = if (ratioHeaderScrollsWithGrid || leaving && ratioReturnToTimeline)
+                                        scrollingPhotosHeader else null,
+                                    pinHeader = batchSelection != null,
+                                    emptyTitle = noMatch.takeUnless { barSays },
+                                    squareStopSort = pageOrder ?: MediaSort(MediaSortKey.RANDOM, sort.direction),
                                     onDayStopChange = { next ->
                                         if (originalProportions && ratioReturnToTimeline &&
-                                            next.isDayStop()) ratioDayStop = next
-                                    },
-                                    dateMillisOf = when (pageSearch.sortOf(sort)?.key) {
-                                        MediaSortKey.DATE_CREATED -> { media -> media.takenAtMillis }
-                                        MediaSortKey.DATE_MODIFIED -> { media ->
-                                            if (media.modifiedAtSeconds > 0L &&
-                                                media.modifiedAtSeconds <= Long.MAX_VALUE / 1000L)
-                                                media.modifiedAtSeconds * 1000L else media.takenAtMillis
+                                            next.isDayStop() && galleryAccessCurrent()) {
+                                            ratioDayStop = next
+                                            if (albumRoute == null) picturesStartupPrefs.save(next)
                                         }
-                                        else -> null
                                     },
+                                    dateMillisOf = pageOrder?.dateMillisOf(),
                                     // G zoom ladder: pinch in from original rows to the
                                     // adjacent large square stop, focused on the pinched
                                     // photo once its URI is re-proven for this epoch.
                                     onCompactGridRequested = { request ->
                                         if (originalProportions && galleryAccessCurrent() &&
-                                            ratioCatalog === visible &&
-                                            ratioEpoch == publishedGallery.epoch &&
-                                            request.isCurrentFor(publishedGallery.epoch,
-                                                visible.size) { visible.getOrNull(it)?.uri }) {
+                                            ratioCatalog === pictures.items &&
+                                            ratioEpoch == pictures.publicationEpoch &&
+                                            request.isCurrentFor(pictures.publicationEpoch,
+                                                pictures.items.size) { pictures.items.getOrNull(it)?.uri }) {
                                             pendingRatioAnchor = null
                                             pendingRatioReturn = null
-                                            // A selection never survives a layout switch.
-                                            batchSelection = null
-                                            pendingSelectionRestore = null
-                                            pendingViewerReturn = request.focal?.let {
+                                            // A pinch keeps the selection at every stop (#1912);
+                                            // any other layout switch ends it.
+                                            if (!request.fromPinch) {
+                                                batchSelection = null
+                                                pendingSelectionRestore = null
+                                            }
+                                            pendingViewerReturn = request.focal?.takeUnless { request.landed }?.let {
                                                 PendingViewerReturn(visible, it.mediaKey, 0,
                                                     grants, viewerReturnScope)
                                             }
@@ -7291,6 +7436,13 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                                 request.destination?.squareDensityOrNull()
                                                     ?: if (ratioReturnToTimeline) GridDensity.SMALL
                                                     else GridDensity.LARGE
+                                            if (albumRoute == null && ratioReturnToTimeline) {
+                                                val next = request.destination
+                                                if (next != null && !next.isDayStop()) {
+                                                    picturesTimelineDensity = checkNotNull(next.squareDensityOrNull())
+                                                    picturesStartupPrefs.save(next)
+                                                }
+                                            }
                                             timelineEnabled = ratioReturnToTimeline
                                             completeGesture(GestureTips.Kind.GRID_SIZE)
                                             originalProportions = false
@@ -7303,31 +7455,25 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             if (selection == null) {
                                                 selectionHome = selectionHere
                                                 batchSelection = GalleryBatchSelection.of(
-                                                    visible, publishedGallery.epoch, uris)
-                                            } else if (selection.isCurrentFor(visible,
-                                                    publishedGallery.epoch, true)) {
-                                                batchSelection = selection.replaced(uris)
-                                            }
+                                                    pictures.items, pictures.publicationEpoch, uris)
+                                            } else shownSelection()?.let { batchSelection = it.replaced(uris) }
                                         }
                                     },
                                     onMediaToggle = { media ->
-                                        val selection = batchSelection
-                                        if (!pageSearch.mark(media) && selection != null && !batchOperating &&
-                                            selection.isCurrentFor(visible,
-                                                publishedGallery.epoch, galleryAccessCurrent())) {
-                                            // Samsung: unchecking the last item keeps selection open.
-                                            batchSelection = selection.toggledKeepingMode(media)
+                                        // Samsung: unchecking the last item keeps selection open.
+                                        if (!pageSearch.mark(media) && !batchOperating) shownSelection()?.let {
+                                            batchSelection = it.toggledKeepingMode(media)
                                         }
                                     },
                                     keepPlaceFor = keepPlaceFor,
-                                    keepShownFor = keepShownFor,
                                     onLayoutReady = { ready ->
                                         // No I/O or scrolling in G's callback.
                                         // The separate effect matches both the
                                         // plan and deferred media URI to this epoch.
                                         ratioLayout = ready
-                                        ratioCatalog = visible
-                                        ratioEpoch = publishedGallery.epoch
+                                        ratioCatalog = pictures.items
+                                        ratioEpoch = pictures.publicationEpoch
+                                        ratioCatalogueEpoch = pictures.catalogueEpoch
                                         ratioArrived = true
                                     }
                                 )
@@ -7345,17 +7491,17 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             // search narrows the same page, as on Pictures: its header holds the field,
                             // so it must not be rebuilt per letter. #2303: nor per import.
                             key(if (filledPage != null) grants else albumRoute ?: "photos-timeline") {
-                                val atlasEpoch = publishedGallery.epoch
+                                val atlasEpoch = pictures.publicationEpoch
                                 AtlasTimelineGallery(
-                                    items = visible,
+                                    items = pictures.items,
                                     // #180: best first is no date order, so it has no date headers.
-                                    sort = pageSearch.sortOf(sort)?.timelineSort() ?: TimelineSort.RANDOM,
+                                    sort = pageOrder?.timelineSort() ?: TimelineSort.RANDOM,
                                     gridState = timelineGridState,
                                     relativeDayRevision = relativeDayRevision,
-                                    onOpen = { openViewer(visible, it.uri, startPositions = pageSearch.startPositions) },
+                                    onOpen = openTapped,
                                     viewKey = "photos",
                                     emptyTitle = noMatch,
-                                    mediaSort = pageSearch.sortOf(sort),
+                                    mediaSort = pageOrder,
                                     onDeclutterMonth = if (albumRoute == null) ({ monthHeader, monthItems ->
                                         openDeclutter(
                                             label = "Pictures · ${monthHeader.label}",
@@ -7367,42 +7513,17 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         )
                                     }) else null,
                                     busy = busy || sortPending || albumSelectionPending || pageSearch.searching || barSays,
-                                    catalogueEpoch = publishedGallery.epoch,
+                                    catalogueEpoch = pictures.publicationEpoch,
                                     preserveScrollOnIncremental = if (albumRoute != null)
                                         pageSorts.album(albumRoute)?.shuffled?.not() ?: (sort.key != MediaSortKey.RANDOM)
                                         else publishedGallery.incremental && albumRoute == null,
                                     keepPlaceFor = keepPlaceFor,
-                                    keepShownFor = keepShownFor,
                                     picturesAtlasAccess = if (albumRoute == null && !pageSearch.active) ({
                                         galleryAccessCurrent() && publishedGallery.epoch == atlasEpoch &&
                                             readGalleryMediaGrant(context) == grants
                                     }) else null,
                                     onDisplayedSlots = { timelineDisplayed = it },
-                                    header = if (headerScrollsWithGrid) ({
-                                        Box(Modifier.fillMaxWidth().background(DeepBg)) {
-                                            val selecting = batchSelection
-                                            // #556: the selection top bar takes the header's place.
-                                            if (selecting != null && photosSelecting) {
-                                                SamsungSelectionTopBar(
-                                                    count = selecting.count,
-                                                    allSelected = visible.isNotEmpty() &&
-                                                        selecting.count >= visible.size,
-                                                    enabled = !batchOperating,
-                                                    onToggleAll = {
-                                                        val now = batchSelection
-                                                        if (now != null && !batchOperating &&
-                                                            now.isCurrentFor(visible,
-                                                                publishedGallery.epoch,
-                                                                galleryAccessCurrent())) {
-                                                            batchSelection = now.replaced(toggleAll(
-                                                                visible.size, now.uris
-                                                            ) { visible.getOrNull(it)?.uri })
-                                                        }
-                                                    }
-                                                )
-                                            } else galleryHeader()
-                                        }
-                                    }) else null,
+                                    header = if (headerScrollsWithGrid) scrollingPhotosHeader else null,
                                     pinHeader = photosSelecting,
                                     // G zoom ladder (#494): pinch out past three columns
                                     // enters uncropped justified rows; there is no button.
@@ -7411,23 +7532,35 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         val dayStop = request.destination
                                         if (!originalProportions && galleryAccessCurrent() &&
                                             dayStop != null && dayStop.isDayStop() &&
-                                            request.isCurrentFor(publishedGallery.epoch,
-                                                visible.size) { visible.getOrNull(it)?.uri }) {
-                                            batchSelection = null
-                                            pendingSelectionRestore = null
+                                            request.isCurrentFor(pictures.publicationEpoch,
+                                                pictures.items.size) { pictures.items.getOrNull(it)?.uri }) {
+                                            if (!request.fromPinch) {
+                                                batchSelection = null
+                                                pendingSelectionRestore = null
+                                            }
                                             pendingRatioReturn = null
                                             // The existing deferred effect re-checks grant,
                                             // route and URI before scrolling the ratio list.
-                                            pendingRatioAnchor = request.focal?.let {
-                                                it.itemIndex to it.mediaKey
-                                            }
+                                            // A finished pinch (#1912) brings its own scroll.
+                                            pendingRatioAnchor = request.focal?.takeUnless { request.landed }
+                                                ?.let { it.itemIndex to it.mediaKey }
                                             ratioReturnToTimeline = true
                                             completeGesture(GestureTips.Kind.ORIGINAL_PROPORTIONS)
+                                            // The last plan was made for another size: wait for this one's.
+                                            if (ratioDayStop != dayStop) ratioLayout = null
                                             ratioDayStop = dayStop
+                                            if (albumRoute == null) picturesStartupPrefs.save(dayStop)
                                             originalProportions = true
                                         }
                                     },
-                                    entryDensity = timelineEntryDensity,
+                                    entryDensity = if (albumRoute == null) picturesTimelineDensity else timelineEntryDensity,
+                                    onExplicitDensityChange = if (albumRoute == null) ({ chosen ->
+                                        val next = GalleryZoomStop.forDensity(chosen)
+                                        if (galleryAccessCurrent() && !next.isDayStop()) {
+                                            picturesTimelineDensity = chosen
+                                            picturesStartupPrefs.save(next)
+                                        }
+                                    }) else null,
                                     selectedMediaUris = selectedOnPage,
                                     onSelectionChange = { uris ->
                                         val selection = batchSelection
@@ -7435,60 +7568,46 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             if (selection == null) {
                                                 selectionHome = selectionHere
                                                 batchSelection = GalleryBatchSelection.of(
-                                                    visible, publishedGallery.epoch, uris)
-                                            } else if (selection.isCurrentFor(visible,
-                                                    publishedGallery.epoch, true)) {
-                                                batchSelection = selection.replaced(uris)
-                                            }
+                                                    pictures.items, pictures.publicationEpoch, uris)
+                                            } else shownSelection()?.let { batchSelection = it.replaced(uris) }
                                         }
                                     },
                                     onRangeDragSelection = { dragUris ->
-                                        val accepted = batchSelection
-                                        if (!batchOperating && galleryAccessCurrent() &&
-                                            accepted != null &&
-                                            accepted.isCurrentFor(visible, publishedGallery.epoch, true) &&
-                                            accepted.uris == dragUris) {
+                                        if (!batchOperating && shownSelection()?.uris == dragUris) {
                                             completeGesture(GestureTips.Kind.RANGE_SELECT)
                                         }
                                     },
                                     onSquareResizePerformed = { completeGesture(GestureTips.Kind.GRID_SIZE) },
                                     onDayGroupSelection = {
-                                        val accepted = batchSelection
-                                        if (!batchOperating && galleryAccessCurrent() &&
-                                            accepted != null &&
-                                            accepted.isCurrentFor(visible, publishedGallery.epoch, true)) {
+                                        if (!batchOperating && shownSelection() != null) {
                                             completeGesture(GestureTips.Kind.DAY_SELECT)
                                         }
                                     },
                                     onMediaToggle = { media ->
-                                        val selection = batchSelection
-                                        if (!pageSearch.mark(media) && selection != null && !batchOperating &&
-                                            selection.isCurrentFor(visible,
-                                                publishedGallery.epoch, galleryAccessCurrent())) {
-                                            // Samsung: unchecking the last item keeps selection open.
-                                            batchSelection = selection.toggledKeepingMode(media)
+                                        // Samsung: unchecking the last item keeps selection open.
+                                        if (!pageSearch.mark(media) && !batchOperating) shownSelection()?.let {
+                                            batchSelection = it.toggledKeepingMode(media)
                                         }
                                     }
                                 )
                             }
                         } else {
                             // Key by identity, not Compose's structural List.equals over 150k rows.
-                            key(albumRoute ?: CatalogSourceKey(visible)) {
+                            key(albumRoute ?: CatalogSourceKey(pictures.items)) {
                                 AtlasFeatureGrid(
-                                    items = visible, state = photosGridState,
+                                    items = pictures.items, state = photosGridState,
                                     busy = busy || sortPending || albumSelectionPending || pageSearch.searching || barSays,
-                                    onOpen = { openViewer(visible, it.uri, startPositions = pageSearch.startPositions) },
+                                    onOpen = openTapped,
                                     viewKey = "photos",
                                     emptyText = noMatch ?: "No photos yet",
-                                    catalogueEpoch = publishedGallery.epoch,
+                                    catalogueEpoch = pictures.publicationEpoch,
                                     keepPlaceFor = keepPlaceFor,
-                                    keepShownFor = keepShownFor,
                                     onOriginalProportionsRequested = { request ->
                                         if (!originalProportions && !timelineEnabled &&
                                             galleryAccessCurrent() &&
                                             request.destination == GalleryZoomStop.ORIGINAL &&
-                                            request.isCurrentFor(publishedGallery.epoch,
-                                                visible.size) { visible.getOrNull(it)?.uri }) {
+                                            request.isCurrentFor(pictures.publicationEpoch,
+                                                pictures.items.size) { pictures.items.getOrNull(it)?.uri }) {
                                             batchSelection = null
                                             pendingSelectionRestore = null
                                             pendingRatioReturn = null
@@ -7509,35 +7628,46 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             if (selection == null) {
                                                 selectionHome = selectionHere
                                                 batchSelection = GalleryBatchSelection.of(
-                                                    visible, publishedGallery.epoch, uris)
-                                            } else if (selection.isCurrentFor(visible,
-                                                    publishedGallery.epoch, true)) {
-                                                batchSelection = selection.replaced(uris)
-                                            }
+                                                    pictures.items, pictures.publicationEpoch, uris)
+                                            } else shownSelection()?.let { batchSelection = it.replaced(uris) }
                                         }
                                     },
                                     onMediaToggle = { media ->
-                                        val selection = batchSelection
-                                        if (!pageSearch.mark(media) && selection != null && !batchOperating &&
-                                            selection.isCurrentFor(visible,
-                                                publishedGallery.epoch, galleryAccessCurrent())) {
-                                            batchSelection = selection.toggledKeepingMode(media)
+                                        if (!pageSearch.mark(media) && !batchOperating) shownSelection()?.let {
+                                            batchSelection = it.toggledKeepingMode(media)
                                         }
                                     }
                                 )
                             }
                         }
-                        } // HoldLeavingScreen
+                        } } // HoldLeavingScreen
                         } // Photos subtree
-                        if (perfA1Probe != null) {
+                        if (perfA1Probe != null && perfA1Probe.debugWitness && albumRoute == null) {
+                            // Synthetic CI witness: actual decoded photo tiles.
+                            PicturesPhotoWitness(perfA1Probe, publishedGallery, pictures.publicationEpoch, grants,
+                                surface = if (originalProportions && ratioReturnToTimeline) "day"
+                                    else if (!originalProportions && timelineEnabled) "square" else "plain",
+                                stop = (if (originalProportions && ratioReturnToTimeline) ratioDayStop
+                                    else GalleryZoomStop.forDensity(picturesTimelineDensity)).name,
+                                cachedOrder = {
+                                    publishedGallery.items === media && visible.isNotEmpty() &&
+                                        visible === sorted && sorted === photosShown &&
+                                        !scopedActive && hiddenAlbums.isEmpty()
+                                }, content = perfA1PhotosContent)
+                        } else if (perfA1Probe != null) {
+                            // Observe the *drawn* Photos subtree, not its Compose
+                            // publication. FrameMetrics must later match this vsync.
                             Box(Modifier.fillMaxSize().drawWithContent {
                                 drawContent()
+                                // #1439: the day rows draw nothing until their first rows are planned.
                                 if (perfA1Probe.drawGeneration >= 0 &&
                                     albumRoute == null && visible.isNotEmpty() &&
+                                    (!originalProportions || ratioArrived) &&
                                     publishedGallery.epoch >= 0L &&
-                                    publishedGallery.showable(grants) &&
-                                    (publishedGallery.fromCache || perfA1Probe.isWarm)) {
-                                    perfA1Probe.noteDraw(publishedGallery.fromCache)
+                                    publishedGallery.showable(grants)) {
+                                    val cached = publishedGallery.fromCache ||
+                                        publishedGallery.catalogueEpoch != publishedGallery.epoch
+                                    if (cached || perfA1Probe.isWarm) perfA1Probe.noteDraw(cached)
                                 }
                             }) { perfA1PhotosContent() }
                         } else {
@@ -8720,6 +8850,8 @@ private fun GridTilePreview(
     }
     val context = LocalContext.current
     val probe = ThumbnailPipeline.probe
+    val photoDraw = LocalPerfA1PhotoDraw.current
+    val sharpLoaded = if (photoDraw != null) remember(request) { mutableStateOf(false) } else null
     val sharpCached = remember(request) {
         request.memoryCacheKey?.let { key ->
             SingletonImageLoader.get(context).memoryCache?.get(MemoryCache.Key(key)) != null
@@ -8730,7 +8862,7 @@ private fun GridTilePreview(
     val fallbackPixels = nl.atlas.gallery.featuregrid.LocalGridTileFallbackPixels.current
     val fallback = remember(cacheKeyPrefix, pixels, sharpCached, fallbackPixels) {
         if (sharpCached || fallbackPixels == null) null
-        else nl.atlas.gallery.featuregrid.cachedGridTileBitmap(context, cacheKeyPrefix,
+        else nl.atlas.gallery.featuregrid.cachedSharpTileBitmap(context, cacheKeyPrefix,
             fallbackPixels.filter { it != pixels }.toIntArray())
     }
     val microKey = remember(request, media, publicationEpoch, sharpCached, fallback) {
@@ -8762,13 +8894,13 @@ private fun GridTilePreview(
             sharpUnlocked = true
         }
     }
-    if (microKey != null && micro == null) {
+    if (microKey != null && !MicroThumbnails.fits(micro, pixels)) {
         // A stored micro copy is a cheap first frame. Making a new one is only
         // worth it while the sharp tile waits (fast fling, scrub); otherwise
         // it would decode the photo twice and take CPU from layout work.
         LaunchedEffect(microKey, showSharp) {
-            micro = runCatching { MicroThumbnails.load(media, publicationEpoch, generate = !showSharp) }
-                .getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it else null }
+            micro = runCatching { MicroThumbnails.loadFor(media, publicationEpoch, pixels, generate = !showSharp) }
+                .getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it else null } ?: micro
         }
     }
     val currentOnImageSize by rememberUpdatedState(onImageSize)
@@ -8783,12 +8915,14 @@ private fun GridTilePreview(
             LaunchedEffect(shown) { drawSignal?.drawn() }
             val image = remember(shown) { shown.asImageBitmap() }
             Image(image, contentDescription = null, contentScale = scale,
-                modifier = Modifier.matchParentSize())
+                modifier = Modifier.matchParentSize().photoDrawModifier(photoDraw, publicationEpoch))
         }
         if (showSharp) {
             AsyncImage(model = request, contentDescription = media.name,
-                contentScale = scale, modifier = Modifier.matchParentSize(),
+                contentScale = scale, modifier = Modifier.matchParentSize()
+                    .photoDrawModifier(photoDraw, publicationEpoch) { sharpLoaded?.value == true },
                 onState = { state ->
+                    sharpLoaded?.value = state is AsyncImagePainter.State.Success
                     probe?.record(mediaUri, isMicroLayer = false, hasImage = state.painter != null)
                     if (state is AsyncImagePainter.State.Success) {
                         drawSignal?.drawn()
