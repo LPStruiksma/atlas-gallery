@@ -139,7 +139,9 @@ internal class ScopedLeft(
     /** Without the album chips: one more album adds its photos to theirs. */
     val forAlbums: List<MediaRecord>,
     /** With every chip; without the people under Either, where one more person adds theirs. */
-    val forPeople: List<MediaRecord>
+    val forPeople: List<MediaRecord>,
+    /** #2364: with every chip: the photos on the page now. */
+    val shown: List<MediaRecord> = forPeople
 )
 
 /** [chosenUris] are the photos of the chosen people named in Atlas. The shared matcher decides, on a worker thread. */
@@ -153,12 +155,10 @@ internal fun scopedLeft(
     fun left(chips: LocalSearchFacets) = scopedMediaMatches(screen, screen, people, "",
         cancellationCheckpoint = cancellationCheckpoint, facets = chips, nativePersonUris = chosenUris)
     val forAlbums = left(chosen.copy(albumLocations = emptySet()))
-    return ScopedLeft(forAlbums, when {
-        chosen.normalizedPeopleMode().peopleMode == SearchPeopleMode.EITHER -> left(chosen.copy(
-            confirmedPersonIds = emptySet(), nativePersonKeys = emptySet(), peopleMode = SearchPeopleMode.TOGETHER))
-        chosen.albumLocations.isEmpty() -> forAlbums
-        else -> left(chosen)
-    })
+    val shown = if (chosen.albumLocations.isEmpty()) forAlbums else left(chosen)
+    return ScopedLeft(forAlbums, if (chosen.normalizedPeopleMode().peopleMode != SearchPeopleMode.EITHER) shown
+        else left(chosen.copy(confirmedPersonIds = emptySet(), nativePersonKeys = emptySet(),
+            peopleMode = SearchPeopleMode.TOGETHER)), shown)
 }
 
 /** What a list of people named in Atlas says about somebody who is not in it. */
@@ -296,7 +296,75 @@ internal fun LocalSearchFacets.withSuggestion(source: SearchSuggestionSource): L
         SearchSuggestionKind.CONFIRMED_PERSON ->
             if (source.personKey != null) copy(nativePersonKeys = nativePersonKeys + source.personKey)
             else copy(confirmedPersonIds = confirmedPersonIds + source.personId!!)
+        SearchSuggestionKind.DATE -> copy(dateWindow = source.dateWindow)
+        // A file name is text for the field, never a chip.
+        SearchSuggestionKind.FILE_NAME -> this
     }
+
+/** The most months and years, and the most file names, under a screen's search field. */
+internal const val MAX_SCOPED_DATES = 2
+internal const val MAX_SCOPED_FILE_NAMES = 1
+
+/**
+ * #2364 (FIND-3B2): the months, years and beginnings of file names among [shown], the photos the page
+ * shows with its present chips. They are read here once, on a worker thread, and then asked letter by
+ * letter; nothing outside [shown] can be offered and nothing is stored.
+ */
+internal class ScopedMonthsAndNames(
+    shown: List<MediaRecord>,
+    /** False beside a date chip: a page has one date. */
+    offersDates: Boolean = true,
+    private val timeZone: TimeZone = TimeZone.getDefault(),
+    cancellationCheckpoint: () -> Unit = {}
+) {
+    /** Photos and videos of each month and year. */
+    private val inside = HashMap<AutocompleteIdentity.Date, SuggestionInside>()
+    private val years: AutocompleteCandidateIndex
+    private val months: AutocompleteCandidateIndex
+    private val names: AutocompleteCandidateIndex
+
+    init {
+        val page = autocompleteSources(shown, timeZone, cancellationCheckpoint)
+        val dates = if (offersDates) page.dates else emptyList()
+        val videos = if (dates.isEmpty()) emptyMap()
+            else autocompleteSources(shown.filter { it.isVideo }, timeZone, cancellationCheckpoint).dates
+                .associate { (it.year to it.month) to it.mediaCount }
+        dates.forEach { date ->
+            val clips = videos[date.year to date.month] ?: 0
+            for (month in listOf(date.month, null)) inside.merge(AutocompleteIdentity.Date(date.year, month),
+                SuggestionInside(date.mediaCount - clips, clips)) { a, b ->
+                SuggestionInside(a.photos + b.photos, a.videos + b.videos)
+            }
+        }
+        years = index(dates = dates.distinctBy { it.year }.map { it.copy(month = null) })
+        months = index(dates = dates)
+        names = index(names = page.filePrefixes)
+        cancellationCheckpoint()
+    }
+
+    private fun index(dates: List<AutocompleteDate> = emptyList(), names: List<String> = emptyList()) =
+        AutocompleteCandidateIndex(SearchHistoryScope.ALBUM, dates = dates, filePrefixes = names)
+
+    /** [offeredDate] is the period the Date row above already offers for these words. */
+    fun matching(typed: String, offeredDate: SearchDateWindow? = null): List<SearchSuggestion> {
+        // "20" names years before months; words with a letter name no year at all.
+        val periods = (years.search(typed) + months.search(typed)).distinctBy { it.identity }.asSequence()
+            .mapNotNull(::period).filter { it.source.dateWindow != offeredDate }.take(MAX_SCOPED_DATES)
+        val text = plainSearchText(typed)
+        val files = names.search(typed).asSequence()
+            .filter { plainSearchText(it.display) != text && admittedSearchQueryWordsOrNull(it.display) != null }
+            .take(MAX_SCOPED_FILE_NAMES)
+            .map { SearchSuggestion(SearchSuggestionSource(SearchSuggestionKind.FILE_NAME, it.display), "File name") }
+        return (periods + files).toList()
+    }
+
+    /** The date a person would type for it, so the row, the Date row and the chip mean the same period. */
+    private fun period(candidate: AutocompleteCandidate): SearchSuggestion? =
+        parseSearchDatePhrase(candidate.display, System.currentTimeMillis(), timeZone)?.let {
+            SearchSuggestion(SearchSuggestionSource(SearchSuggestionKind.DATE, it.label, dateWindow = it.window),
+                "Date", inside[candidate.identity])
+        }
+}
 
 /** One removable chip as shown to the user; [spoken] is its name for TalkBack where that says more. */
 internal data class ScopedFacetChip(
@@ -460,26 +528,39 @@ internal fun ScopedFacetPanel(
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
         }
+        // While the last letter is read its rows still stand: a month never shows twice.
+        val rows = suggestions.filter { it.source.dateWindow == null || it.source.dateWindow != dateSuggestion?.window }
         val twins = remember(suggestions, facets.albumLocations) {
             albumTwins(facets.albumLocations + suggestions.mapNotNull { it.source.albumLocation() })
         }
-        suggestions.forEach { suggestion ->
+        rows.forEach { suggestion ->
             val source = suggestion.source
             // Another album here has the same name: only the folder and its storage tell them apart.
             val place = source.albumLocation()?.takeIf { it in twins }
-            val kind = if (source.kind == SearchSuggestionKind.ALBUM) "Album" else "Person"
-            val detail = suggestion.inside?.let { "$kind, ${suggestionCount(it, locale)}" }
+            val isName = source.kind == SearchSuggestionKind.FILE_NAME
+            val kind = when (source.kind) {
+                SearchSuggestionKind.ALBUM -> "Album"
+                SearchSuggestionKind.CONFIRMED_PERSON -> "Person"
+                SearchSuggestionKind.DATE -> "Date"
+                SearchSuggestionKind.FILE_NAME -> "File name"
+            }
+            val detail = if (isName) kind else suggestion.inside?.let { "$kind, ${suggestionCount(it, locale)}" }
                 ?: "$kind · ${suggestion.subtitle}"
             val cover = suggestion.inside?.cover
             Row(
                 Modifier.fillMaxWidth().heightIn(min = AtlasTokens.Spacing.MinimumTarget)
-                    .clickable { onPick(source) }
+                    .clickable { if (isName) onTypedChange(source.title) else onPick(source) }
                     .semantics(mergeDescendants = true) {
                         contentDescription = "$kind ${source.title}" +
-                            place?.let { ", ${it.folder()}, ${it.storage()}" }.orEmpty() + ", add as filter"
-                        stateDescription = detail
+                            place?.let { ", ${it.folder()}, ${it.storage()}" }.orEmpty() +
+                            if (isName) ", search for this" else ", add as filter"
+                        if (!isName) stateDescription = detail
                     }
-                    .testTag("atlas-scoped-suggestion"),
+                    .testTag(when (source.kind) {
+                        SearchSuggestionKind.DATE -> "atlas-scoped-month-suggestion"
+                        SearchSuggestionKind.FILE_NAME -> "atlas-scoped-name-suggestion"
+                        else -> "atlas-scoped-suggestion"
+                    }),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -488,6 +569,13 @@ internal fun ScopedFacetPanel(
                         .clip(RoundedCornerShape(AtlasTokens.Radii.PhotoTile))
                         .testTag("atlas-scoped-suggestion-picture")
                 ) { preview(cover, Modifier.fillMaxSize()) }
+                // #2364: neither a month nor a file name has one picture; their words keep the edge of the rows above.
+                else if (preview != null && (isName || source.kind == SearchSuggestionKind.DATE)) Box(
+                    Modifier.padding(vertical = 4.dp).size(44.dp), contentAlignment = Alignment.Center
+                ) {
+                    if (!isName) Icon(Icons.Filled.CalendarMonth, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 Column(Modifier.weight(1f)) {
                     Text(source.title, style = MaterialTheme.typography.bodyLarge,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -569,11 +657,16 @@ internal fun rememberScopedFacetSuggestions(
         mutableStateOf<List<SearchSuggestion>>(SuggestionsFor(null, emptyList()))
     }
     val suggester = remember(state) { ScopedSuggester(screen.orEmpty(), people, facets, named, own) }
-    LaunchedEffect(state, typed) { state.value = SuggestionsFor(typed, suggester.suggestions(typed)) }
+    LaunchedEffect(state, typed) {
+        val found = suggester.suggestions(typed)
+        // #2364: people and albums do not wait for the first reading of a large page's months and names.
+        if (!suggester.monthsAndNamesRead) state.value = SuggestionsFor(null, found)
+        state.value = SuggestionsFor(typed, found + suggester.monthsAndNames(typed))
+    }
     return state
 }
 
-/** The most suggestions under a screen's search field. */
+/** The most people and albums under a screen's search field. */
 internal const val MAX_SCOPED_SUGGESTIONS = 6
 
 /**
@@ -589,6 +682,8 @@ internal class ScopedSuggester(
     private val own: ScopedOwn = ScopedOwn()
 ) {
     @Volatile private var left: ScopedLeft? = null
+    @Volatile private var monthsAndNames: ScopedMonthsAndNames? = null
+    val monthsAndNamesRead: Boolean get() = monthsAndNames != null
     /** Everyone looked up since the field was last empty: their photos, or none when none is here. */
     private val read = ConcurrentHashMap<String, Set<String>>()
 
@@ -599,9 +694,7 @@ internal class ScopedSuggester(
         }
         val worker = currentCoroutineContext()
         val checkpoint = { worker.ensureActive() }
-        val left = left ?: chosen.nativePersonKeys.associateWith { named.awaitPhotoUris(it).orEmpty() }.let { uris ->
-            withContext(Dispatchers.Default) { scopedLeft(screen, people, chosen, uris, checkpoint) }
-        }.also { left = it }
+        val left = readLeft(checkpoint)
         val here = if (named.named.isEmpty()) emptyList()
             else withContext(Dispatchers.IO) { namedHere(typed, left.forPeople, checkpoint) }
         return withContext(Dispatchers.Default) {
@@ -609,6 +702,24 @@ internal class ScopedSuggester(
                 named = here, own = own, left = left)
         }
     }
+
+    /** #2364: at most two months or years and one file name of this screen with its chips, after [suggestions]. */
+    suspend fun monthsAndNames(typed: String): List<SearchSuggestion> {
+        if (typed.isBlank() || screen.isEmpty()) return emptyList()
+        val worker = currentCoroutineContext()
+        val checkpoint = { worker.ensureActive() }
+        val shown = readLeft(checkpoint).shown
+        return withContext(Dispatchers.Default) {
+            val page = monthsAndNames ?: ScopedMonthsAndNames(shown, offersDates = chosen.dateWindow == null,
+                cancellationCheckpoint = checkpoint).also { monthsAndNames = it }
+            page.matching(typed, parseSearchDatePhrase(typed, System.currentTimeMillis())?.window)
+        }
+    }
+
+    private suspend fun readLeft(checkpoint: () -> Unit): ScopedLeft =
+        left ?: chosen.nativePersonKeys.associateWith { named.awaitPhotoUris(it).orEmpty() }.let { uris ->
+            withContext(Dispatchers.Default) { scopedLeft(screen, people, chosen, uris, checkpoint) }
+        }.also { left = it }
 
     /**
      * The best matching people who have a photo in [rows], as many as can be
