@@ -325,17 +325,22 @@ internal class FrameBudgetJourneys(
                 measure(rec) {
                     swipe(strip, from = .85f, to = .15f, vertical = false, durationMs = 140L)
                     awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+                    probe("filmstrip after fling")
                     swipe(strip, from = .2f, to = .8f, vertical = false, durationMs = 600L)
+                    awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+                    probe("filmstrip at the end")
                 }
             }
             VIEWER_SHEET -> {
                 need(mediaCount, 2)
                 val tile = firstTile(act, mediaCount) { awaitQuiet(rec, SETTLE_MS, 5_000L) }
                 measure(rec) {
+                    probe("sheet before the tap ${tile.bounds}")
                     tap(tile)
                     val pager = awaitNode(TAG_PAGER, 5_000L) ?: throw Skip("viewer did not open")
+                    probe("sheet pager")
                     awaitNode(TAG_DETAILS, 5_000L)
-                        ?: throw Skip("the first item opened without its details (a video, or landscape)")
+                        ?: throw probe("sheet no details").let { null } ?: Skip("the first item opened without its details (a video, or landscape)")
                     awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
                     repeat(minOf(SHEET_SWIPES, mediaCount - 1)) {
                         // On the photo: the middle of the screen belongs to the details.
@@ -523,6 +528,7 @@ internal class FrameBudgetJourneys(
             tiles.takeWhile { it !== photo }.filter { it.isVideoTile }.mapTo(videos) { it.tag }
             // Enough items must follow the photo to swipe to.
             if (videos.size > mediaCount - 1 - VIEWER_SWIPES) break
+            probe("firstTile scroll=$scroll chosen=${photo?.tag} ${photo?.bounds}")
             if (photo != null) return photo
             swipe(grid, from = .65f, to = .35f, vertical = true, durationMs = 400L, holdMs = HOLD_MS)
             quiet()
@@ -569,6 +575,7 @@ internal class FrameBudgetJourneys(
     private suspend fun openViewer(act: Activity, rec: FrameRecorder, mediaCount: Int): Node {
         tap(firstTile(act, mediaCount) { awaitQuiet(rec, SETTLE_MS, 5_000L) })
         val pager = awaitNode(TAG_PAGER, 5_000L) ?: throw Skip("viewer did not open")
+        probe("openViewer pager")
         // Ready like Feel1FrameBudgetTest's openFirstPhoto: counter and filmstrip shown, opening settled.
         awaitNode(TAG_COUNTER, 5_000L) ?: throw Skip("viewer chrome not shown")
         // #142: a photo opens with its details; these journeys measure it full screen.
@@ -621,6 +628,12 @@ internal class FrameBudgetJourneys(
     // ---- Semantics (the screens' test tags) ----------------------------------------------------
 
     internal class Node(val root: View, val tag: String, val bounds: Rect, private val semantics: SemanticsNode) {
+        fun words(): String {
+            val c = semantics.config
+            val t = c.getOrNull(SemanticsProperties.ContentDescription)?.joinToString() ?: c.getOrNull(SemanticsProperties.Text)?.joinToString() ?: c.getOrNull(SemanticsProperties.StateDescription)
+            return (if (t.isNullOrEmpty()) "" else "'" + t.take(60) + "'") + (if (isVideoTile) "VIDEO" else "")
+        }
+
         /** The middle of the whole node, which [bounds] cuts off where it leaves the screen. */
         val middleY get() = semantics.positionInWindow.y + semantics.size.height / 2f
 
@@ -633,6 +646,12 @@ internal class FrameBudgetJourneys(
                 it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("Video") == true
             }
         }
+    }
+
+    private fun probe(what: String) {
+        val text = what + " " + nodes().filter { n -> listOf("ratio-media", "atlas-header-headline", "nav-pill", "viewer", "details", "pager", "counter", "filmstrip", "video", "gallery", "grid").any { it in n.tag } }
+            .joinToString(" ") { "${it.tag.removePrefix("atlas-")}[${it.bounds.left.toInt()},${it.bounds.top.toInt()},${it.bounds.right.toInt()},${it.bounds.bottom.toInt()}]${it.words()}" }
+        text.chunked(3_000).forEachIndexed { i, part -> android.util.Log.i("ATLAS_TESTKIT", "PROBE$i $part") }
     }
 
     /** Every tagged node in every Atlas window (menus are their own windows). Main thread. */
