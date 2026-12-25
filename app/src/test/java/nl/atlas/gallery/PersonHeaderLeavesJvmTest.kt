@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -16,6 +17,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
@@ -81,6 +84,9 @@ class PersonHeaderLeavesJvmTest {
 
     private fun leaves(look: String) {
         val rest = room()
+        val text = ArrayList<TextLayoutResult>()
+        compose.onNodeWithTag("atlas-person-name").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(text) }
+        val letters = text.single().lastBaseline
         val wrong = ArrayList<String>()
         var at = 0f
         for (dp in listOf(0f, 1f, 60f, 200f, 400f, 60f, 0f)) {
@@ -89,7 +95,7 @@ class PersonHeaderLeavesJvmTest {
             val now = room()
             if (now > rest + 2f || dp < 100f && abs(now - rest) > 2f) wrong += "$dp dp: $now px, $rest px at the top"
             val bar = places(hasTestTag("atlas-header")).single()
-            val named = places(hasTestTag("atlas-person-name")).any { it.bottom > bar.bottom + 2f }
+            val named = places(hasTestTag("atlas-person-name")).any { it.top + letters > bar.bottom + 2f }
             val inBar = exists(hasTestTag("atlas-header-title") and hasText("Synthetic Ada"))
             if (named == inBar) wrong += "$dp dp: the name under the bar $named, in the bar $inBar"
             frame("person-$look-${dp.toInt()}")

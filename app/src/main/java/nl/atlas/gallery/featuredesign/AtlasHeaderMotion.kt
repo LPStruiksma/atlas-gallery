@@ -32,6 +32,8 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
@@ -69,7 +71,7 @@ class AtlasHeaderMotion internal constructor(private val photos: HeaderScroll, p
     /** True when nothing under the bar is in view any more. */
     internal val passed: Boolean get() = photos.scrolledPx().let { it > 0f && it >= leavingPx }
 
-    /** The lower edge of the headline under the bar; 0 in a header without one. */
+    /** Where the letters of the headline end under the bar; 0 in a header without one. */
     internal var headlinePx by mutableIntStateOf(0)
 
     /** True when the page's headline is not in view any more: the bar then says what this page is. */
@@ -192,11 +194,17 @@ fun Modifier.fadesUnderAtlasBar(): Modifier = behindAtlasBar { covered ->
     alpha = if (size.height > 0f) (1f - covered / size.height).coerceIn(0f, 1f) else 1f
 }
 
-/** The name of the page under its bar: once this has passed, it stands in the bar. */
+/**
+ * The name of the page under its bar: once its letters have passed, it stands in the bar. The empty
+ * space under the last line does not count: a page at rest there would have no name at all.
+ */
 @Composable
 fun Modifier.atlasHeadlineTitle(): Modifier {
     val motion = LocalAtlasHeaderMotion.current ?: return this
-    return onPlaced { motion.headlinePx = (motion.underBarPx(it) + it.size.height).toInt() }
+    return onPlaced {
+        val letters = it[LastBaseline].takeIf { line -> line != AlignmentLine.Unspecified } ?: it.size.height
+        motion.headlinePx = (motion.underBarPx(it) + letters).toInt()
+    }
 }
 
 /** [AtlasHeaderMotion.headlinePassed]; in a header that folds, whether it has. */

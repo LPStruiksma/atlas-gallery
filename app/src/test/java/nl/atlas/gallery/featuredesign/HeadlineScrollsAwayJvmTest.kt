@@ -21,15 +21,19 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -133,6 +137,27 @@ class HeadlineScrollsAwayJvmTest {
     @Test fun noEmptyStripAtNormalText() = atEveryDistance(1f)
 
     @Test fun noEmptyStripAtLargeText() = atEveryDistance(2f)
+
+    /** The letters end well above the lower edge of their line: a page at rest there must say its name too. */
+    private fun theNameIsNeverGone(textScale: Float) {
+        page(textScale)
+        val bar = place("atlas-header")!!.bottom
+        val name = place("atlas-header-title")!!
+        val text = ArrayList<TextLayoutResult>()
+        compose.onNodeWithTag("atlas-header-title", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(text) }
+        val letters = name.top + text.single().lastBaseline - bar
+        assertTrue("letters end at $letters, the line at ${name.bottom - bar}", letters < name.bottom - bar - 4f)
+        fun inTheBar() = place("atlas-header-title")!!.bottom <= bar + 1f
+        scrollTo((letters - 3f) / density)
+        assertFalse("the foot of the letters is still under the bar", inTheBar())
+        scrollTo((letters + 1f) / density)
+        assertTrue("the letters are gone, so the bar says the name", inTheBar())
+    }
+
+    @Test fun theNameIsNeverGoneAtNormalText() = theNameIsNeverGone(1f)
+
+    @Test fun theNameIsNeverGoneAtLargeText() = theNameIsNeverGone(2f)
 
     @Test fun aScrollDoesNotComposeTheHeaderAgain() {
         page()
