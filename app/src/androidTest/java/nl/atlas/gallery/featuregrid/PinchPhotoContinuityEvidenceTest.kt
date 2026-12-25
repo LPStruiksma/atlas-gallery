@@ -23,6 +23,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.math.pow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import nl.atlas.gallery.AtlasEvidenceHarness
@@ -34,6 +40,7 @@ import nl.atlas.gallery.featuremedia.MicroThumbnails
 import nl.atlas.gallery.featuremedia.ThumbnailPipeline
 import nl.atlas.gallery.featuremedia.microThumbnailDiskKey
 import nl.atlas.gallery.featureperf.GridFramePath
+import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.withAnimatorScale
@@ -47,10 +54,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.util.Collections
-import kotlin.math.pow
 
 /**
  * PINCH-FLOW-2 (#1913): in a library of 5,000 invented pictures, each with its own colour code,
@@ -148,7 +151,8 @@ class PinchPhotoContinuityEvidenceTest {
             assertTrue("both levels are drawn from $from to $to", compose.exists(layer, true))
             shots += shot("blend")
             for (i in 1..steps) fingers(.5f + .5f * i / steps)
-            compose.waitForIdle()
+            // The fingers rest: a year of photos takes the emulator longer to draw than to compose.
+            compose.awaitScreenStill("$mode-$from-$to-held-target")
             shots += shot("held-target")
             val during = ThumbnailPipeline.stats.run { diskHits.get() + generated.get() } - read
 
@@ -207,7 +211,20 @@ class PinchPhotoContinuityEvidenceTest {
         }
     }
 
+    /** Until the last frame stands on the screen, a screenshot shows the one before it. The pixels decide, not this wait. */
+    private fun awaitDrawn() {
+        val drawn = CountDownLatch(1)
+        instrumentation.runOnMainSync {
+            compose.activity.window.decorView.run {
+                viewTreeObserver.registerFrameCommitCallback { drawn.countDown() }
+                invalidate()
+            }
+        }
+        drawn.await(5, TimeUnit.SECONDS)
+    }
+
     private fun shot(name: String): Shot {
+        awaitDrawn()
         val raw = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
         if (raw.config != Bitmap.Config.HARDWARE) return Shot(name, raw)
         return Shot(name, checkNotNull(raw.copy(Bitmap.Config.ARGB_8888, false)).also { raw.recycle() })
