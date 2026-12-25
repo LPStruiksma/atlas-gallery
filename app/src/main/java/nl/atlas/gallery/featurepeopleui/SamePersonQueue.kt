@@ -47,7 +47,7 @@ fun samePersonSkipFingerprint(
     val subject = when (val side = item.subject) {
         is PersonPageTarget.Unnamed -> unknown[side.cluster]?.members
         is PersonPageTarget.Named -> {
-            if (side.person !in state.names || side.person in state.hidden) return null
+            if (!state.asksAbout(side.person)) return null
             state.clusters.reviews.confirmed.filterValues { it == side.person }.keys.toList()
         }
     } ?: return null
@@ -68,8 +68,8 @@ data class SamePersonQueue(val items: List<SamePersonQueueItem>, val open: Int)
 /**
  * #580: every open "Same person?" question in one list, so the owner can
  * answer them in a row instead of opening each person's page. The questions
- * are the ones the pages ask ([samePersonQuestion]): hidden people ask
- * nothing. Order: the answer that would move the most faces first, then the
+ * are the ones the pages ask ([samePersonQuestion]): hidden and ignored
+ * people ask nothing. Order: the answer that would move the most faces first, then the
  * engine's own strength, so the largest loose pieces go first. [skipped]
  * questions ([SamePersonQueueItem.key]) are left out of [SamePersonQueue.items].
  * HUB-1B (#211): a question one of whose sides is marked "not one person"
@@ -157,7 +157,7 @@ class SamePersonQueueCursor(
 
     private fun prepare() {
         if (ready) return
-        val asking = state.names.keys.filterTo(HashSet()) { it !in state.hidden }
+        val asking = state.names.keys.filterTo(HashSet(), state::asksAbout)
         if (asking.isNotEmpty()) {
             people = SamePersonHypotheses.PeopleIndex.of(clusters, asking)
             confirmed = clusters.reviews.confirmed.entries.filter { it.key in clusters }
@@ -286,7 +286,7 @@ fun samePersonQueueStillAsks(live: PeopleClusterReviewState, item: SamePersonQue
     val sizes = live.clusters.unknownClusters.associate { it.id to it.members.size }
     if (sizes[item.other] != item.otherFaces) return false
     return when (val subject = item.subject) {
-        is PersonPageTarget.Named -> subject.person in live.names && subject.person !in live.hidden
+        is PersonPageTarget.Named -> live.asksAbout(subject.person)
         is PersonPageTarget.Unnamed -> sizes[subject.cluster] == item.subjectFaces
     }
 }

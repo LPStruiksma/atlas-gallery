@@ -116,6 +116,8 @@ class ViewerReturnInAppJvmTest {
         val ended = open(FAR)
         waitFor("the grid under the photo") { gridUnderPhoto() }
         publish(ended) { library.pictures = library.pictures.filter { picture -> picture.id != it } }
+        // A busy machine lists and sorts the changed library later than any number of frames.
+        waitFor("no grid without the photo") { !gridUnderPhoto() }
         frames(120)
         assertFalse("a grid without the photo", gridUnderPhoto())
         assertFalse("it travels to no tile", travels())
