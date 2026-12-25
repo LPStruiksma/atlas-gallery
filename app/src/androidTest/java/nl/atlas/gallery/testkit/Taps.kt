@@ -99,7 +99,13 @@ private fun ComposeTestRule.pointerTap(matcher: SemanticsMatcher, useUnmergedTre
     mainClock.autoAdvance = false
     val probeNode = target.fetchSemanticsNode()
     android.util.Log.i("ATLAS_TOUCH1", "PROBE tap ${matcher.description} node=${probeNode.id} at ${before}")
-    if ("category-people" in matcher.description) TouchPathProbe.dump("before", probeNode, before.center)
+    if ("category-people" in matcher.description) {
+        TouchPathProbe.dump("before", probeNode, before.center)
+        onAllNodes(SemanticsMatcher("any") { true }, useUnmergedTree = true).fetchSemanticsNodes()
+            .filter { it.boundsInRoot.contains(before.center) || it.boundsInRoot.top in 1400f..1830f }
+            .forEach { TouchPathProbe.say("at the point: ${it.boundsInRoot} ${it.config}") }
+        TouchPathProbe.say(testShell("logcat -d -v time -t 400 AtlasUserEdit:V ATLAS_REVIEW:V ATLAS_FACE:V ATLAS_SCAN:V ATLAS_TIPS:V AndroidRuntime:V *:S"))
+    }
     val after = try {
         target.performTouchInput { click() }
         runCatching { target.fetchSemanticsNode().wholeInRoot() }.getOrNull()
