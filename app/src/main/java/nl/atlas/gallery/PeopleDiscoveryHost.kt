@@ -3075,8 +3075,14 @@ internal class PeopleDiscoveryHost(
      */
     fun reviewWithResult(command: PeopleClusterReviewCommand): PeopleReviewOutcome {
         val before = liveReview?.state
-        return commitReview(command).also { if (it is PeopleReviewOutcome.Refused) logReviewRefused(
+        return answered { commitReview(command) }.also { if (it is PeopleReviewOutcome.Refused) logReviewRefused(
             command.action.javaClass.simpleName, hostRefusalReason(command.expectedState, before, it.code), it) }
+    }
+
+    /** #2392: how long the person who answered waited. */
+    private inline fun answered(answer: () -> PeopleReviewOutcome): PeopleReviewOutcome {
+        val started = clockElapsedMs()
+        return answer().also { if (it is PeopleReviewOutcome.Accepted) readStats.answered(clockElapsedMs() - started) }
     }
 
     private fun commitReview(command: PeopleClusterReviewCommand): PeopleReviewOutcome {
@@ -3184,7 +3190,9 @@ internal class PeopleDiscoveryHost(
     }
 
     /** Undo only the operation identified by [token]; repeated taps refuse. */
-    fun undoReview(token: PeopleUndoToken): PeopleReviewOutcome {
+    fun undoReview(token: PeopleUndoToken): PeopleReviewOutcome = answered { undoCommitted(token) }
+
+    private fun undoCommitted(token: PeopleUndoToken): PeopleReviewOutcome {
         if (!scopeCurrent(token.epoch)) return PeopleReviewOutcome.Refused(
             "SCOPE_REPLACED", "People permission or repository scope changed before Undo")
         val result = synchronized(reviewLock) {

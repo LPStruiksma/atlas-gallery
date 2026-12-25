@@ -27,6 +27,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -224,6 +225,17 @@ class PeopleNewFacesTest {
             everything(other)
         }
 
+    /** #2392: an answer worked out for what it can change, and for every face. */
+    private fun assertSameState(what: String, whole: FaceClusterState, quick: FaceClusterState) {
+        // A sum, and so how alike a group is, depends in its last bits on the order it was made in.
+        fun groups(of: FaceClusterState) = of.unknownClusters.map { it.id to it.members to it.suggestion?.person }
+        assertEquals(what, groups(whole), groups(quick))
+        assertEquals(what, whole.matched, quick.matched)
+        assertEquals(what, whole.reviews, quick.reviews)
+        for ((a, b) in whole.unknownClusters.zip(quick.unknownClusters))
+            assertEquals(what, a.suggestion?.similarity ?: 0f, b.suggestion?.similarity ?: 0f, 1e-6f)
+    }
+
     /** The review as the app keeps it from one answer to the next, and what its answers cost. */
     private var live: PeopleClusterReviewState? = null
     private var fewRows = 0
@@ -301,6 +313,10 @@ class PeopleNewFacesTest {
             }
         }
         val next = action?.let { reviewPeopleCluster(state, it) } ?: return null
+        val whole = with(state.clusters) {
+            FaceClusterState(modelVersion, dimension, policy, faces, unknownClusters, reviews, this.matched, settled = false)
+        }
+        assertSameState("$action", reviewPeopleCluster(state.copy(clusters = whole), action)!!.clusters, next.clusters)
         val name = action::class.simpleName!!
         val tally = reviewTally(state, action)
         val undo = PeopleUndoJournal.capture(state, next, action)?.let { PendingPeopleUndo("undo-$step", name, it, tally) }
@@ -495,6 +511,63 @@ class PeopleNewFacesTest {
             commitPeopleReview(EPOCH, live!!.sourceGeneration, late.clusters, late.names, from = from)
         }
         assertEquals(1 to 2, fewRows to allRows)
+    }
+
+    /** #2392: after any other change the state of the last answer is not taken for what the rows say either. */
+    @Test fun anAnswerAfterAnotherChangeIsComparedWithEveryRow() = FaceIndexStore(app).use { store ->
+        library(store, World(12), 30, 12, 9)
+        named(store, "ann", faces = 12)
+        named(store, "bob", faces = 9)
+        val ann = PersonKey("ann")
+        fun hides(what: String) {
+            val state = checkNotNull(live)
+            val next = state.copy(hidden = setOf(ann) - state.hidden)
+            commitsAlike(what, store, state, next) { from -> commitPeopleReview(EPOCH, peopleReviewGeneration(EPOCH)!!,
+                next.clusters, next.names, next.hidden, from = from) }
+            assertEquals(what, "30", rows(store, "SELECT COUNT(*) FROM cluster_members").single())
+        }
+        assertEquals("30", rows(store, "SELECT COUNT(*) FROM cluster_members").single())
+        hides("nothing else")
+        assertEquals(3 to 0, fewRows to allRows)
+
+        sql(store, "UPDATE people_home SET face_count=1")
+        sql(store, "UPDATE people_home_generation SET revision=revision-1")
+        hides("the first page is of an answer before")
+        assertEquals(listOf("12", "9"), rows(store, "SELECT face_count FROM people_home ORDER BY person_key"))
+
+        val lost = "DELETE FROM cluster_members WHERE face_uid=(SELECT MAX(face_uid) FROM cluster_members WHERE face_uid<>anchor_uid)"
+        sql(store, lost)
+        sql(store, "UPDATE people_review_generation SET revision=revision+1")
+        for (of in listOf("sum", "matched", "home", "face")) sql(store, "UPDATE people_${of}_generation " +
+            "SET revision=(SELECT revision FROM people_review_generation)")
+        hides("a newer generation")
+
+        sql(store, lost) // Which says so itself.
+        assertEquals("null", rows(store, "SELECT revision FROM people_sum_generation").single())
+        hides("a library that is not at rest")
+        assertEquals(4 to 2, fewRows to allRows)
+    }
+
+    /** #2392: a row that SQLite leaves out takes the whole answer back, as when every row is read. */
+    @Test fun anAnswerOfWhichARowIsNotStoredIsNotStoredAtAll() = FaceIndexStore(app).use { store ->
+        library(store, World(11), 40, 12, 9)
+        named(store, "ann", faces = 12)
+        val state = checkNotNull(live)
+        val next = checkNotNull(reviewPeopleCluster(state, PeopleReviewAction.NameCluster(
+            state.clusters.unknownClusters.single { it.members.size == 9 }.id, PersonKey("bob"), "Synthetic bob")))
+        val before = everything(store)
+        for ((change, message) in listOf("INSERT ON people_confirmed" to "Review facts were not persisted",
+            "DELETE ON cluster_members" to "Review membership was not persisted")) {
+            sql(store, "CREATE TRIGGER leave_out BEFORE $change BEGIN SELECT RAISE(IGNORE); END")
+            val refused = assertThrows(change, IllegalStateException::class.java) {
+                store.commitPeopleReview(EPOCH, state.sourceGeneration, next.clusters, next.names, from = state.clusters)
+            }
+            assertEquals(message, refused.message)
+            sql(store, "DROP TRIGGER leave_out")
+            assertEquals(change, before, everything(store))
+        }
+        named(store, "bob", faces = 9)
+        assertEquals(2 to 0, fewRows to allRows)
     }
 
     @Test fun moreGroupsAndLargerGroupsThanOneReadHolds() = FaceIndexStore(app).use { store ->

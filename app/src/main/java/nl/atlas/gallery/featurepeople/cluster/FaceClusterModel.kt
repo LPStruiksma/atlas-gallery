@@ -44,8 +44,8 @@ class FaceEmbedding(
      */
     val frame: Long = 0L
 ) {
-    private val quantized: ByteArray
-    private val scale: Float
+    internal val quantized: ByteArray
+    internal val scale: Float
 
     init {
         require(modelVersion.isNotBlank() && modelVersion.length <= 256 &&
@@ -477,4 +477,7 @@ data class UnknownFaceCluster(
     val id: FaceClusterId,
     val members: List<NativeFaceObservationId>,
     val suggestion: PersonSuggestion?
-)
+) {
+    /** #2392: what its faces add up to, once somebody has worked it out; a face alone never needs it. */
+    @Volatile internal var sum: SmallSum? = null
+}

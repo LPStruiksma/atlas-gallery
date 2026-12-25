@@ -3694,7 +3694,6 @@ class FaceIndexStore(
         val hiddenRows = hidden.mapTo(HashSet()) { it.value }
         val newRows = PeopleReviewRecords.rows(clusters.reviews)
         val nameRows = names.entries.associate { it.key.value to it.value }
-        var stands = false
         val committed = write { db -> metered(db, { lastReviewWork = it }) {
             // #39: allowed while new faces wait for publication; the
             // snapshot leaves them out and the commit writes no row for them.
@@ -3710,7 +3709,6 @@ class FaceIndexStore(
                     arrayOf(epoch, expectedGeneration, requiredUndoId)).use { it.moveToFirst() }
                 if (!stillCurrent) return@write null
             }
-            stands = atRest
             // What was at rest then and is now has not been touched: the rows are those of [from].
             val part = change?.takeIf { atRest }
             val old = reviewRows(db, confirmed = part == null)
@@ -3816,11 +3814,11 @@ class FaceIndexStore(
             invalidatePublicationSeed()
             committedGeneration
         } }
-        if (committed != null && stands) storedReview = StoredReview(clusters, committed)
+        if (committed != null) storedReview = StoredReview(clusters, committed)
         return committed
     }
 
-    /** #2392: a state that is what the rows say at a generation, as long as the library stays at rest. */
+    /** #2392: a state that is what the rows say at a generation, for as long as the library is at rest. */
     private class StoredReview(state: FaceClusterState, val generation: String) {
         private val state = java.lang.ref.WeakReference(state)
         fun isOf(state: FaceClusterState, generation: String) =

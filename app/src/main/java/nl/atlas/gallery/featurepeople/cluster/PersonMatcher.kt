@@ -266,6 +266,41 @@ internal object PersonMatcher {
     }
 
     /**
+     * #2392: [all] under the facts [after] an answer, when [old] is that under those [before] it. [named] are the
+     * faces that something is said about otherwise, [people] those who gained or lost a confirmed face. Another face
+     * can only change its person when it is near one of [people], or in one picture with a face that may do so.
+     */
+    fun answered(
+        old: Map<NativeFaceObservationId, PersonMatch>, faces: Map<NativeFaceObservationId, FaceEmbedding>,
+        before: ClusterReviewFacts, after: ClusterReviewFacts,
+        named: Set<NativeFaceObservationId>, people: Set<PersonKey>, dim: Int, policy: ClusterPolicy
+    ): Map<NativeFaceObservationId, PersonMatch> {
+        val w = policy.crowdWeight
+        val leftBefore = if (before.placed.isEmpty()) emptyMap() else old.filterKeys { it in before.placed }
+        val left = held(faces, after, dim, w)
+        val near = named.toHashSet()
+        for (examples in listOf(before, after).mapNotNull { people(faces, it, dim, only = people) }) {
+            for (face in faces.values) if ((0 until examples.keys.size).any { k ->
+                    dot(face.quantized, examples.sums, k * dim) * face.scale / examples.counts[k] -
+                        w * (face.crowd + examples.crowd[k]) / 2f >= policy.personMatchFloor - FaceClusterer.FILTER_SLACK
+                }) near += face.observation
+        }
+        val pictures = FrameKeys(near.size)
+        for (id in near) faces[id]?.let { pictures.add(it.frame) }
+        if (pictures.any { true }) for (face in faces.values) if (face.frame in pictures) near += face.observation
+
+        val fresh = people(faces, after, dim, left)
+            ?.let { resolve(score(it, faces, near, after, dim, w, policy.personMatchFloor)) }.orEmpty()
+        if (left == leftBefore && near.all { it in leftBefore || old[it] == fresh[it] }) return old
+        val out = HashMap(old)
+        out.keys.removeAll(leftBefore.keys)
+        out.keys.removeAll(near)
+        out += fresh
+        out += left
+        return out
+    }
+
+    /**
      * [old] is [all] of the same faces without [added], under the same review
      * facts; none of [added] is confirmed or placed by a split, and no face
      * of [old] left. A face

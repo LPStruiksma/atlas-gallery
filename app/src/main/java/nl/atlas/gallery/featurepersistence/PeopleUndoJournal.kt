@@ -181,7 +181,7 @@ object PeopleUndoJournal {
         val restored = current.copy(clusters = clusters,
             names = names.mapKeys { PersonKey(it.key) },
             hidden = hidden.mapTo(HashSet()) { PersonKey(it) }, undoHistory = emptyList())
-        PeopleReviewRecords.requireConsistent(restored.clusters, restored.names, restored.hidden)
+        PeopleReviewRecords.requireNames(restored.clusters, restored.names, restored.hidden)
         return restored
     }
 
