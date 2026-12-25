@@ -29,9 +29,6 @@ import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.runBlocking
-import nl.atlas.gallery.featureplaces.SameSpotService
 import org.junit.rules.ExternalResource
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -43,7 +40,13 @@ import org.robolectric.shadows.StorageVolumeBuilder
 data class FakePicture(val name: String, val folder: String, val takenAtMillis: Long, val color: Int = 0xFF2F7F86.toInt(),
     /** Has Android's own heart. */
     val favourite: Boolean = false,
-    val isVideo: Boolean = false)
+    val isVideo: Boolean = false,
+    /** When it came onto this phone. */
+    val addedAtMillis: Long = takenAtMillis,
+    /** What MediaStore says the file takes; by default another size for each picture. */
+    val sizeBytes: Long? = null,
+    /** The file itself ([CameraFile]), asked for each time the app opens it; by default a PNG in [color]. */
+    val file: (() -> ByteArray)? = null)
 
 /** What the app asked Android to do in Android's own dialog: MediaStore's method and exactly which photos. */
 data class FakeChangeRequest(val method: String, val ids: List<Long>)
@@ -60,6 +63,9 @@ data class FakeChangeRequest(val method: String, val ids: List<Long>)
 class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
     private val library = Library(pictures)
     private var clock: Thread? = null
+
+    /** The condition of every question the app asked so far. */
+    val questions: List<String> get() = library.questions.toList()
 
     /** A photo taken while the app is open: MediaStore has one more row and says so. */
     fun add(picture: FakePicture) = tell(library.add(picture))
@@ -136,6 +142,7 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
     private class Library(pictures: List<FakePicture>) {
         /** Another library is another MediaStore: the app may not know its rows from the last test. */
         val version = "atlas-test:${libraries.incrementAndGet()}"
+        val questions = CopyOnWriteArrayList<String>()
         @Volatile var generation = 1L
             private set
         @Volatile var rows: List<Row> = pictures.mapIndexed { index, picture -> Row(index + 1L, picture, 1L) }
@@ -210,6 +217,7 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
         // or later screenshots in this process wait for a frame that never comes.
         shadowOf(Looper.getMainLooper()).idle()
         awaitTheAppsWorkers()
+        forgetOpenedFiles()
     }
 
     /**
@@ -232,20 +240,6 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
             Thread.sleep(5)
             shadowOf(Looper.getMainLooper()).idle()
         }
-    }
-
-    /**
-     * The app reads where every photo was taken, one by one, and goes on when its activity has closed.
-     * For a long library that is still busy now; without an app it crashes, and the test process with it.
-     */
-    private fun stopReadingPlaces() {
-        val places = SameSpotService.create(RuntimeEnvironment.getApplication())
-        val reading = SameSpotService::class.java.getDeclaredField("fill").run {
-            isAccessible = true
-            get(places) as Job?
-        }
-        places.forget()
-        runBlocking { reading?.join() }
     }
 
     private class Provider(private val app: Application, private val library: Library) : ContentProvider() {
@@ -281,6 +275,7 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
 
         private fun rows(uri: Uri, projection: Array<String>?, selection: String?,
             selectionArgs: Array<String>?, withTrash: Boolean): Cursor {
+            selection?.let { library.questions += it }
             val columns = projection ?: arrayOf(MediaStore.MediaColumns._ID)
             val cursor = MatrixCursor(columns)
             // Changes since a generation: only what was added or changed after it. Or the files of one folder.
@@ -304,9 +299,10 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
             MediaStore.MediaColumns._ID -> row.id
             MediaStore.MediaColumns.DISPLAY_NAME -> row.picture.name
             MediaStore.MediaColumns.RELATIVE_PATH -> row.picture.folder
-            MediaStore.MediaColumns.SIZE -> file(row).length() + row.edits
+            MediaStore.MediaColumns.SIZE -> (row.picture.sizeBytes
+                ?: if (row.picture.file != null) 1_000L + row.id else file(row).length()) + row.edits
             MediaStore.MediaColumns.DATA -> file(row).path
-            MediaStore.MediaColumns.DATE_ADDED -> row.picture.takenAtMillis / 1000L
+            MediaStore.MediaColumns.DATE_ADDED -> row.picture.addedAtMillis / 1000L
             MediaStore.MediaColumns.DATE_MODIFIED -> row.picture.takenAtMillis / 1000L + row.edits
             "datetaken" -> row.picture.takenAtMillis
             MediaStore.MediaColumns.VOLUME_NAME -> MediaStore.VOLUME_EXTERNAL_PRIMARY
@@ -342,6 +338,12 @@ class FakeMediaLibrary(pictures: List<FakePicture>) : ExternalResource() {
 
         override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
             val row = row(uri) ?: throw java.io.FileNotFoundException("no row for $uri")
+            // A file of its own for each reader: what one has open may not change under it.
+            row.picture.file?.let { read ->
+                val file = File.createTempFile("fake-media-${row.id}-", null, app.cacheDir)
+                file.writeBytes(read())
+                return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).also { file.delete() }
+            }
             return ParcelFileDescriptor.open(file(row), ParcelFileDescriptor.parseMode(mode))
         }
 

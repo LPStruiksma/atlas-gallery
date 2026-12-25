@@ -63,6 +63,21 @@ class OpenFolderImportJvmTest {
         waitFor("the new photo") { first() == NEW }
     }
 
+    /** #576: away from the top the photos stay where they are; the new one is above them. */
+    @Test fun aScrolledFolderStaysAtItsPlace() {
+        openHarbour()
+        compose.onNodeWithTag("atlas-timeline-grid").performScrollToIndex(60)
+        frames(20)
+        val photo = checkNotNull(first())
+        fun top() = tiles().firstOrNull { it.first == photo }?.second?.y
+        val before = top()
+        val seen = mutableListOf<Float?>()
+        import(picture(-1, HARBOUR)) { seen += top() }
+        assertEquals("where photo $photo was", listOf(before), seen.distinct())
+        compose.onNodeWithTag("atlas-timeline-grid").performScrollToIndex(0)
+        waitFor("the new photo") { first() == NEW }
+    }
+
     /** #177: a folder with an order of its own, here Z to A by name, is sorted once more for every new photo. */
     @Test fun theSameInAnOrderOfItsOwn() {
         val page = albumPage("external_primary", "Pictures/$HARBOUR/")

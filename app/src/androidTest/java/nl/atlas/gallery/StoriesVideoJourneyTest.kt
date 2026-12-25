@@ -32,6 +32,7 @@ import nl.atlas.gallery.featurestories.StoryKind
 import nl.atlas.gallery.featurestories.StoryMedia
 import nl.atlas.gallery.featurestories.StoryPlaybackState
 import nl.atlas.gallery.testkit.awaitInputBuffer
+import nl.atlas.gallery.testkit.closeTestClip
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -284,10 +285,7 @@ class StoriesVideoJourneyTest {
                 MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             drain(true)
         } finally {
-            if (muxerStarted) muxer.stop()
-            muxer.release()
-            if (encoderStarted) encoder.stop()
-            encoder.release()
+            closeTestClip(muxer, muxerStarted, encoder, encoderStarted)
         }
     }
 

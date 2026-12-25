@@ -21,18 +21,20 @@ const syntheticPerson = 'person_test_01';
 assert.match(syntheticFace, /^[0-9a-f]{32}$/);
 assert.match(syntheticPerson, /^[a-zA-Z0-9_-]{1,128}$/);
 
-test('v3 header (HUB-1A #210), v2 (COVER-3 #167) and legacy v1 decoder remain explicitly supported', () => {
-  assert.match(codec, /private const val VERSION\s*=\s*3\b/, 'v3 declaration changed: inventory the version migration');
+test('v4 header (YEARS-1 #586), v3 (HUB-1A #210), v2 (COVER-3 #167) and legacy v1 decoder remain explicitly supported', () => {
+  assert.match(codec, /private const val VERSION\s*=\s*4\b/, 'v4 declaration changed: inventory the version migration');
   assert.match(codec, /private const val VERSION_COVERS\s*=\s*2\b/, 'v2 (covers) declaration missing');
+  assert.match(codec, /private const val VERSION_MIXED\s*=\s*3\b/, 'v3 (mixed groups) declaration missing');
   assert.match(codec, /ATLAS-NATIVE-PEOPLE-NAMES\\n/, 'magic header changed');
-  assert.match(encode, /val version = if \(snapshot\.mixedGroups\.isEmpty\(\)\) VERSION_COVERS else VERSION/,
-    'a backup without mixed groups must stay v2 so older builds import it');
+  assert.match(encode, /val version = when \{\s*snapshot\.ignored\.isNotEmpty\(\) \|\| snapshot\.birthDates\.isNotEmpty\(\) -> VERSION\s*snapshot\.mixedGroups\.isNotEmpty\(\) -> VERSION_MIXED\s*else -> VERSION_COVERS\s*\}/,
+    'a backup without ignored people or birth dates must stay v3, and without mixed groups v2, so older builds import it');
   assert.match(encode, /writer\.writeInt\(version\)/, 'encoder must write the chosen version');
-  assert.match(encode, /if \(version >= 3\) pairs\(snapshot\.mixedGroups\)/, 'v3 mixed-group section missing');
-  assert.match(decode, /require\(version in 1\.\.VERSION\)/, 'v1..v3 decoder/version rejection missing');
+  assert.match(encode, /if \(version >= VERSION_MIXED\) pairs\(snapshot\.mixedGroups\)/, 'v3 mixed-group section missing');
+  assert.match(encode, /if \(version >= VERSION\) \{\s*set\(snapshot\.ignored\)\s*map\(snapshot\.birthDates\.mapValues/, 'v4 ignored and birth date sections missing');
+  assert.match(decode, /require\(version in 1\.\.VERSION\)/, 'v1..v4 decoder/version rejection missing');
   assert.match(decode, /Unsupported names backup version/, 'unsupported version needs an actionable error');
-  assert.match(decode, /NativePeopleNamesSnapshot\(map\(\), set\(\), map\(\), pairs\(\), pairs\(\),\s*pairs\(\), map\(\), if \(version >= 2\) map\(\) else emptyMap\(\),\s*if \(version >= 3\) pairs\(\) else emptySet\(\)\)/,
-    'seven legacy sections must decode in order; the cover section only from v2, mixed groups only from v3');
+  assert.match(decode, /NativePeopleNamesSnapshot\(map\(\), set\(\), map\(\), pairs\(\), pairs\(\),\s*pairs\(\), map\(\), if \(version >= 2\) map\(\) else emptyMap\(\),\s*if \(version >= VERSION_MIXED\) pairs\(\) else emptySet\(\),\s*if \(version >= VERSION\) set\("Duplicate ignored key"\) else emptySet\(\),\s*if \(version >= VERSION\) map\(\)\.mapValues \{ LocalDate\.parse\(it\.value\) \}\s*else emptyMap\(\)\)/,
+    'seven legacy sections must decode in order; the cover section only from v2, mixed groups only from v3, ignored people and birth dates only from v4');
 });
 
 test('baseline checksum is verified before parsing and import preview exposes it', () => {
@@ -50,17 +52,18 @@ test('baseline size and cumulative seven-section entry bounds remain enforced', 
   assert.match(encode, /body\.size <= MAX_BYTES - DIGEST/);
   assert.match(decode, /document\.size in \(magic\.size \+ 7 \* 4 \+ 4 \+ DIGEST\)\.\.MAX_BYTES/);
   assert.match(decode, /n in 0\.\.MAX_ENTRIES && total <= MAX_ENTRIES - n/, 'cumulative section count guard missing');
-  assert.match(validate, /s\.names\.size \+ s\.hidden\.size \+ decisionCount\(s\) <= MAX_ENTRIES/);
+  assert.match(validate, /s\.names\.size \+ s\.hidden\.size \+ s\.ignored\.size \+ s\.birthDates\.size \+\s*decisionCount\(s\) <= MAX_ENTRIES/);
 });
 
 test('baseline rejects duplicate, malformed, identifying and trailing rows', () => {
   for (const pattern of [
-    /Duplicate names backup key/, /Duplicate hidden key/, /Duplicate review pair/,
-    /Trailing names backup payload/, /Invalid names backup document/,
+    /Duplicate names backup key/, /Duplicate hidden key/, /Duplicate ignored key/, /Duplicate review pair/,
+    /Trailing names backup payload/, /Invalid names backup document/, /Invalid birth date in names backup/,
   ]) assert.match(decode, pattern);
   for (const pattern of [
     /person\.matches\(key\)/, /face\.matches\(key\)/,
     /PeopleReviewRecords\.validName\(name\)/, /Hidden person has no name/,
+    /Ignored person has no name/, /Birth date without a name/, /Invalid birth date/,
     /Unordered cannot-link pair/, /Unordered same-person pair/,
     /Invalid native review decision/, /fingerprint\.matches\(print\)/,
     /Invalid mixed-group fingerprint/,
@@ -71,7 +74,7 @@ test('baseline rejects duplicate, malformed, identifying and trailing rows', () 
 });
 
 test('baseline serialized schema is human metadata, not media or biometric payload', () => {
-  for (const field of ['names', 'hidden', 'confirmed', 'cannotLink', 'rejected', 'sameUnknown', 'faceDecisions', 'coverOverrides', 'mixedGroups']) {
+  for (const field of ['names', 'hidden', 'confirmed', 'cannotLink', 'rejected', 'sameUnknown', 'faceDecisions', 'coverOverrides', 'mixedGroups', 'ignored', 'birthDates']) {
     assert.match(schema, new RegExp('val ' + field + ':'));
     assert.match(encode, new RegExp('snapshot\\.' + field + '\\b'));
   }
@@ -90,7 +93,8 @@ test('HUB-1A MixedGroup contract (#210) ships as v3 with behavioral proof', () =
   assert.match(codec, /s\.mixedGroups\.size/, 'mixed groups must count toward the entry bound');
   const jvm = readFileSync(new URL('../../app/src/test/java/nl/atlas/gallery/featurepersistence/NativePeopleNamesBackupTest.kt', import.meta.url), 'utf8');
   for (const name of ['legacyVersion1And2BackupsStillImport', 'mixedGroupsRoundTripAsVersion3',
-    'malformedDuplicateOrNewerMixedGroupBackupsFailClosed']) {
+    'malformedDuplicateOrNewerMixedGroupBackupsFailClosed', 'ignoredPeopleAndBirthDatesRoundTripAsVersion4',
+    'malformedBirthDatesAndNotesWithoutANameFailClosed']) {
     assert.match(jvm, new RegExp('fun ' + name + '\\('), `missing proof test ${name}`);
   }
 });

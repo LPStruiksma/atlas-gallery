@@ -40,7 +40,7 @@ internal data class CollectionLandingMember(
 )
 
 /**
- * Everything the landing draws above its category rows. While a finger is on
+ * Everything the landing draws that comes from the library. While a finger is on
  * the list the landing keeps drawing the frame it had at touch-down, so a
  * library refresh that adds a named row or ends a loading line cannot push
  * "People and pets" (or any row) away under the finger (#2153: a churning
@@ -55,14 +55,15 @@ private data class LandingFrame(
     val access: CollectionAccess,
     val load: CollectionLoad,
     val albumsState: CollectionSourceState,
-    val peopleState: CollectionSourceState
+    val peopleState: CollectionSourceState,
+    val types: CollectionTypeBand?
 )
 
 /**
  * The transitional L5 landing. Category destinations stay separate from named
  * member details. The host owns the scroll state across navigation, the
  * grant-fenced member projection and all action-time authorization checks.
- * Only existing destinations belong here; ONE-5 owns the future gear/bands.
+ * Only existing destinations belong here; ONE-5 owns the gear and the other bands.
  */
 @Composable
 internal fun CollectionsLanding(
@@ -89,10 +90,12 @@ internal fun CollectionsLanding(
     favouritesState: CollectionSourceState = CollectionSourceState.READY,
     /** Why it could not load, as the error itself says it. */
     favouritesFailure: String? = null,
+    /** COLLECT-1 (#576): Videos, Screenshots and the other types, under the rows with names. */
+    types: CollectionTypeBand? = null,
     preview: @Composable (MediaRecord, Modifier) -> Unit
 ) {
     val live = LandingFrame(favourites, favouritesState, favouritesFailure, members, access, load,
-        albumsState, peopleState)
+        albumsState, peopleState, types)
     val latest by rememberUpdatedState(live)
     var held by remember { mutableStateOf<LandingFrame?>(null) }
     val frame = held ?: live
@@ -209,6 +212,7 @@ internal fun CollectionsLanding(
                     )
                 }
             }
+            if (frame.access != CollectionAccess.OFF) typeRows(frame.types, onRetry, preview)
             // HIDE-1 (#585): a utility row with label and count, never covers.
             if (onOpenHidden != null && access != CollectionAccess.OFF) item {
                 Row(

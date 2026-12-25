@@ -35,6 +35,7 @@ import java.io.File
 import nl.atlas.gallery.testkit.KeyboardRule
 import nl.atlas.gallery.testkit.advanceVirtualTime
 import nl.atlas.gallery.testkit.awaitInputBuffer
+import nl.atlas.gallery.testkit.closeTestClip
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.awaitWindowSettled
 import nl.atlas.gallery.testkit.exists
@@ -349,10 +350,7 @@ class ViewerVideoControls580JourneyTest {
                 encoder.queueInputBuffer(input(), 0, 0, FRAMES * 1_000_000L / FPS, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                 drain(true)
             } finally {
-                if (track >= 0) muxer.stop()
-                muxer.release()
-                if (started) encoder.stop()
-                encoder.release()
+                closeTestClip(muxer, track >= 0, encoder, started)
             }
         }
 

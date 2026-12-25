@@ -3,7 +3,6 @@ package nl.atlas.gallery.featuremedia
 import android.content.ContentResolver
 import android.net.Uri
 import android.system.Os
-import android.system.OsConstants
 import java.io.EOFException
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -25,27 +24,7 @@ internal class MotionPhotoLookup(
     private val capacity: Int = 128,
     private val read: (String) -> MotionPhotoDetectionResult,
 ) {
-    constructor(resolver: ContentResolver) : this(read = { uri ->
-        val descriptor = resolver.openFileDescriptor(Uri.parse(uri), "r")
-            ?: throw FileNotFoundException("openFileDescriptor returned null for $uri")
-        descriptor.use { file ->
-            val stat = Os.fstat(file.fileDescriptor)
-            if (!OsConstants.S_ISREG(stat.st_mode)) {
-                throw IOException("No seekable file for $uri (st_mode=${stat.st_mode})")
-            }
-            val length = stat.st_size
-            detectMotionPhoto(length) { offset, size ->
-                val bytes = ByteArray(size)
-                var filled = 0
-                while (filled < size) {
-                    val count = Os.pread(file.fileDescriptor, bytes, filled, size - filled, offset + filled)
-                    if (count <= 0) throw EOFException("Read $count at ${offset + filled} of $length for $uri")
-                    filled += count
-                }
-                bytes
-            }
-        }
-    })
+    constructor(resolver: ContentResolver) : this(read = { uri -> readMediaFile(resolver, uri, ::detectMotionPhoto) })
 
     /** A file is read by one lookup at a time. Another file does not wait: a cloud provider can be slow to open one. */
     private class Turn { val lock = Mutex(); var users = 0 }
@@ -86,6 +65,28 @@ internal class MotionPhotoLookup(
         synchronized(cache) {
             cache[key] = result
             if (cache.size > capacity) cache.remove(cache.keys.first())
+        }
+    }
+}
+
+/** Opens the media file [uri] and hands [parse] its length and a way to read any part of it. */
+internal fun <T> readMediaFile(
+    resolver: ContentResolver, uri: String, parse: (length: Long, read: (Long, Int) -> ByteArray) -> T
+): T {
+    val descriptor = resolver.openFileDescriptor(Uri.parse(uri), "r")
+        ?: throw FileNotFoundException("openFileDescriptor returned null for $uri")
+    return descriptor.use { file ->
+        val length = file.statSize // -1 for anything that is no regular file.
+        if (length < 0) throw IOException("No seekable file for $uri (st_mode=${Os.fstat(file.fileDescriptor).st_mode})")
+        parse(length) { offset, size ->
+            val bytes = ByteArray(size)
+            var filled = 0
+            while (filled < size) {
+                val count = Os.pread(file.fileDescriptor, bytes, filled, size - filled, offset + filled)
+                if (count <= 0) throw EOFException("Read $count at ${offset + filled} of $length for $uri")
+                filled += count
+            }
+            bytes
         }
     }
 }
@@ -156,18 +157,10 @@ private fun notAClip(range: MotionVideoRange, length: Long, read: (Long, Int) ->
  * the file does not end in a directory and NotFound when the directory lists no clip.
  */
 private fun samsungDirectory(length: Long, read: (Long, Int) -> ByteArray): MotionPhotoDetectionResult? {
-    if (length < 8) return null
-    val end = read(length - 8, 8)
-    if (end.ascii(4) != "SEFT") return null
-    val size = end.u32(0)
-    val start = length - 8 - size
-    if (size !in 12..MAX_DIRECTORY || start < 0) return malformed("directory length $size in a file of $length bytes")
-    val directory = read(start, size.toInt())
-    if (directory.ascii(0) != "SEFH") return malformed("not SEFH but ${directory.hex(4)} at $start")
-    val count = directory.u32(8)
-    if (count > (size - 12) / 12) return malformed("$count entries in a directory of $size bytes")
-    val entry = (1..count.toInt()).map { 12 * it }
-        .firstOrNull { directory.u32(it) ushr 16 == 0x0a30L } ?: return MotionPhotoDetectionResult.NotFound
+    val directory = samsungEntries(length, read) { return malformed(it) } ?: return null
+    val start = length - 8 - directory.size
+    val entry = directory.entries().firstOrNull { directory.blockType(it) == 0x0a30 }
+        ?: return MotionPhotoDetectionResult.NotFound
 
     val distance = directory.u32(entry + 4)
     val blockSize = directory.u32(entry + 8)
@@ -190,6 +183,36 @@ private fun samsungDirectory(length: Long, read: (Long, Int) -> ByteArray): Moti
         return malformed("mpv2 clip of $clipLength bytes at $clipStart in a file of $length bytes")
     }
     return MotionPhotoDetectionResult.Found(MotionVideoRange(clipStart, clipLength))
+}
+
+/** The checked directory of [samsungDirectory], or null when the file does not end in one. */
+private inline fun samsungEntries(
+    length: Long, read: (Long, Int) -> ByteArray, malformed: (String) -> Nothing
+): ByteArray? {
+    if (length < 8) return null
+    val end = read(length - 8, 8)
+    if (end.ascii(4) != "SEFT") return null
+    val size = end.u32(0)
+    val start = length - 8 - size
+    if (size !in 12..MAX_DIRECTORY || start < 0) malformed("directory length $size in a file of $length bytes")
+    val directory = read(start, size.toInt())
+    if (directory.ascii(0) != "SEFH") malformed("not SEFH but ${directory.hex(4)} at $start")
+    val count = directory.u32(8)
+    if (count > (size - 12) / 12) malformed("$count entries in a directory of $size bytes")
+    return directory
+}
+
+/** Where the entries of a checked directory start. */
+private fun ByteArray.entries() = (1..u32(8).toInt()).map { 12 * it }
+
+private fun ByteArray.blockType(entry: Int) = (u32(entry) ushr 16).toInt()
+
+/** The types of the blocks a Samsung camera or editor added to the file; empty without a directory. */
+internal fun samsungBlockTypes(
+    length: Long, read: (Long, Int) -> ByteArray, onMalformed: (String) -> Unit
+): Set<Int> {
+    val directory = samsungEntries(length, read) { onMalformed(it); return emptySet() } ?: return emptySet()
+    return directory.entries().mapTo(HashSet(), directory::blockType)
 }
 
 private fun malformed(reason: String) =

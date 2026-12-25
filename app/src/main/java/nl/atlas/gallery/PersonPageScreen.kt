@@ -132,7 +132,10 @@ internal data class PersonPageUi(
     val items: List<MediaRecord>?,
     val hidden: Boolean,
     /** Offered only for a named person (an unknown group has no stable key to hide). */
-    val mayHide: Boolean
+    val mayHide: Boolean,
+    /** YEARS-1 (#586): offered, like Hide, only for a named person. */
+    val ignored: Boolean = false,
+    val hasBirthDate: Boolean = false
 )
 
 /** The modal step the page is in; one at a time, like Samsung. */
@@ -223,7 +226,11 @@ internal fun PersonPageScreen(
      * KEEP-2 (#2266): the opening, search and order that [ui]'s photos belong to. As long as it is
      * the same, a changed library leaves the photos on screen where they are.
      */
-    place: Any? = null
+    place: Any? = null,
+    /** YEARS-1 (#586): "Through the years", drawn above the order line; null for a person without a Story. */
+    years: (@Composable () -> Unit)? = null,
+    onBirthDate: (() -> Unit)? = null,
+    onIgnore: ((Boolean) -> Unit)? = null
 ) {
     val items = ui.items
     val selecting = selectedUris != null
@@ -244,9 +251,15 @@ internal fun PersonPageScreen(
         add(AtlasHeaderMenuItem("Remove from this person", "atlas-person-remove",
             enabled = (items?.size ?: 0) > 1,
             onClick = { onSelectionChange(emptySet()) }))
-        if (ui.mayHide) add(AtlasHeaderMenuItem(
+        if (onBirthDate != null) add(AtlasHeaderMenuItem(
+            if (ui.hasBirthDate) "Edit birth date" else "Set birth date", "atlas-person-birth-date", onClick = onBirthDate))
+        // An ignored person is out of People already: only the way back is offered.
+        if (ui.mayHide && !ui.ignored) add(AtlasHeaderMenuItem(
             if (ui.hidden) "Show this person" else "Hide this person",
             "atlas-person-hide", onClick = { onHide(!ui.hidden) }))
+        if (onIgnore != null) add(AtlasHeaderMenuItem(
+            if (ui.ignored) "Stop ignoring this person" else "Ignore this person",
+            "atlas-person-ignore", onClick = { onIgnore(!ui.ignored) }))
     }
     // Real-ratio rows (#527) are a zoom stop of this page, not a separate route.
     var originalProportions by rememberSaveable(opening) { mutableStateOf(false) }
@@ -288,6 +301,7 @@ internal fun PersonPageScreen(
                     // selecting, when the selected photos stay the focus.
                     onPortrait = if (selecting) null else onChangePortrait,
                     compact = compactHeader)
+                if (!selecting && scene == null && !narrowed) years?.invoke()
                 // SORT-UI #1797: the same order line as Pictures, under the
                 // person's name and count (no separate sort popup).
                 if (!selecting && onSort != null && items != null && (items.isNotEmpty() || narrowed)) {
@@ -968,15 +982,18 @@ internal fun HiddenPeopleScreen(
     /** #1646: the scroll place, held by the host while a person page covers the list. */
     listState: LazyListState = rememberLazyListState(),
     /** #1646: this list's own search when the host keeps it across Back and rotation, as on People. */
-    search: ScopedSearchState? = null
+    search: ScopedSearchState? = null,
+    /** YEARS-1 (#586): the same list for People ⋮ → Ignored people. */
+    ignored: Boolean = false
 ) {
+    val name = if (ignored) "ignored" else "hidden"
     val ownSearch = remember { ScopedSearchState() }
     val listSearch = search ?: ownSearch
     var searchText by listSearch.queryState
     val visiblePeople = scopedNamedMatches(people, searchText) { it.name }
     // AtlasGalleryHeader already clears the status bar here (People's own inset).
-    Column(Modifier.fillMaxSize().background(DeepBg).testTag("atlas-people-hidden")) {
-        AtlasGalleryHeader(title = "Hidden", onBack = onBack, headline = AtlasHeadline.Sub,
+    Column(Modifier.fillMaxSize().background(DeepBg).testTag("atlas-people-$name")) {
+        AtlasGalleryHeader(title = if (ignored) "Ignored people" else "Hidden", onBack = onBack, headline = AtlasHeadline.Sub,
             actions = {
             AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                 historyScope = SearchHistoryScope.PEOPLE,
@@ -999,17 +1016,17 @@ internal fun HiddenPeopleScreen(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 // Without hidden people the bar has nothing to say about a word.
                 if (searchText.isBlank() || people.isEmpty() || !atlasBarSaysNoMatch()) Text(
-                    if (searchText.isBlank()) "No hidden people" else "No matching people",
+                    if (searchText.isBlank()) "No $name people" else "No matching people",
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             return@Column
         }
-        LazyColumn(Modifier.fillMaxSize().testTag("atlas-people-hidden-list"), state = listState) {
+        LazyColumn(Modifier.fillMaxSize().testTag("atlas-people-$name-list"), state = listState) {
             items(visiblePeople, key = { it.person.value }) { person ->
                 Row(
                     Modifier.fillMaxWidth().clickable { onOpen(person) }
                         .padding(horizontal = 20.dp, vertical = 10.dp)
-                        .testTag("atlas-people-hidden-person"),
+                        .testTag("atlas-people-$name-person"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
