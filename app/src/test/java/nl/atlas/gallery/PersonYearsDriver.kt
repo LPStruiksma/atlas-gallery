@@ -121,10 +121,12 @@ internal abstract class PersonYearsDriver(
     /** The library as another app left it. */
     protected fun libraryIs(pictures: List<ChangingPicture>) {
         val epoch = vm.publishedInventory.value.epoch
+        val served = people.epoch
         library.pictures = pictures
         compose.runOnUiThread { vm.refresh() }
         waitFor("the new library") { vm.publishedInventory.value.epoch != epoch }
-        waitFor("People follows it") { people.ready }
+        // It hears of it a moment later, and is still done with the library before it until then.
+        waitFor("People follows it") { people.epoch != served && people.ready }
     }
 
     // ---- What is on screen ------------------------------------------------------

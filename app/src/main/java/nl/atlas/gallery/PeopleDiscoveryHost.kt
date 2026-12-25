@@ -1084,6 +1084,9 @@ internal class PeopleDiscoveryHost(
      */
     private val publishLock = Any()
 
+    /** The grant of the gallery list asked for last ([onGalleryPublication]). */
+    @Volatile private var askedGrant: String? = null
+
     /** A stored choice is safe to expose as status, not as permission to read faces. */
     fun hasSavedScanOptIn(): Boolean = synchronized(lock) { optedIn }
     fun hasSavedVisualOptIn(): Boolean = synchronized(lock) { visualOptedIn }
@@ -1788,8 +1791,20 @@ internal class PeopleDiscoveryHost(
      * means publication is pending only while Android still grants access.
      * An Android permission loss revokes even on a fresh process with no
      * in-memory scope. Blocking; IO only.
+     *
+     * One at a time: a list that waits while a newer one is asked for is not
+     * published at all. It would take the newest photos and their faces away
+     * again, for as long as the next publication takes to bring them back.
      */
     fun onGalleryPublication(galleryGrant: String?, inventory: () -> List<FaceVisibleMedia>) {
+        askedGrant = galleryGrant
+        publishGallery(galleryGrant, inventory) { askedGrant == galleryGrant }
+    }
+
+    /** [wanted] is asked once more when it is this one's turn. */
+    private fun publishGallery(
+        galleryGrant: String?, inventory: () -> List<FaceVisibleMedia>, wanted: () -> Boolean
+    ) {
         val (active, current, paused) = synchronized(lock) {
             Triple(optedIn, scope?.galleryGrant, pausedByUser)
         }
@@ -1821,13 +1836,14 @@ internal class PeopleDiscoveryHost(
         val started = clockElapsedMs()
         var mode = "restage"
         var items = 0
-        val published = synchronized(publishLock) {
+        val published = synchronized(publishLock) { run turn@{
             // Re-check inside the lock: a publication that just finished may
             // already serve this grant, or the user may have turned it off.
             val (stillActive, nowCurrent) = synchronized(lock) { optedIn to scope?.galleryGrant }
-            if (!stillActive) return@synchronized false
+            if (!stillActive) return@turn false
             if (nowCurrent == galleryGrant && liveEpoch != null &&
-                liveEpoch == synchronized(lock) { scope?.epoch }) return@synchronized false
+                liveEpoch == synchronized(lock) { scope?.epoch }) return@turn false
+            if (!wanted()) { mode = "superseded"; return@turn false }
             val sorted = newestFirst(inventory())
             items = sorted.size
             val token = photoGrantToken()
@@ -1882,9 +1898,11 @@ internal class PeopleDiscoveryHost(
                 Carry.NONE -> publish(galleryGrant, sorted,
                     known = if (token != null && digest != null) token to digest else null)
             }
-        }
-        Log.i("ATLAS_FACE", "publication_done mode=$mode items=$items " +
-            "published=$published ms=${clockElapsedMs() - started}")
+        }.also {
+            // Before the next one's turn: the last of these lines is what People serves.
+            Log.i("ATLAS_FACE", "publication_done mode=$mode items=$items " +
+                "published=$it ms=${clockElapsedMs() - started}")
+        } }
         if (published && !paused && !manualForegroundActive) {
             PeopleScanWorkRuntime.installForOptedInHost(provider)
             scheduler.start()
@@ -1919,7 +1937,10 @@ internal class PeopleDiscoveryHost(
                 scheduler.disarm(); return restoreRefused("no_publication")
             }
             val items = inventory() ?: run { scheduler.disarm(); return restoreRefused("no_inventory") }
-            onGalleryPublication("background-" + UUID.randomUUID()) { items }
+            // The app may have opened meanwhile: its own list is newer than the kept one.
+            publishGallery("background-" + UUID.randomUUID(), { items }) {
+                synchronized(lock) { scope == null || liveEpoch != scope?.epoch }
+            }
         }
         val armed = synchronized(lock) {
             optedIn && !pausedByUser && scope != null && liveEpoch == scope?.epoch

@@ -134,12 +134,14 @@ class PeopleNewFacesTest {
     }
 
     /** What [store] would hold if all its faces were grouped again now. */
-    private fun regrouped(store: FaceIndexStore, epoch: String): Map<String, List<String>> {
+    private fun regrouped(
+        store: FaceIndexStore, epoch: String, part: Int = FaceIndexStore.MAX_PUBLICATION_FACES
+    ): Map<String, List<String>> {
         val folder = File(app.cacheDir, "regrouped").apply { deleteRecursively(); mkdirs() }
         rows(store, "PRAGMA wal_checkpoint(TRUNCATE)")
         val name = "atlas_face_discovery.db"
         app.getDatabasePath(name).copyTo(File(folder, name))
-        return FaceIndexStore(Elsewhere(app, folder)).use { other ->
+        return FaceIndexStore(Elsewhere(app, folder), publicationFaceLimit = part).use { other ->
             assertEquals(epoch, other.reviveDormantEpoch())
             for (table in listOf("people_group_sum", "people_person_sum")) other.writableDatabase.execSQL("DELETE FROM $table")
             other.writableDatabase.execSQL("UPDATE people_sum_generation SET revision=NULL")
@@ -390,6 +392,59 @@ class PeopleNewFacesTest {
             assertTrue(store.lastPublicationWay!!.startsWith("all faces: "))
             assertHolds("in parts", expected, store, besides = REVISED)
         }
+
+    /**
+     * #2383: a further part continues from the groups the one before it left in memory, unless anything was
+     * written since. It reads its own faces and what was answered, and leaves the store as a part that reads
+     * the whole library does.
+     */
+    @Test fun aFurtherPartReadsOnlyItsOwnFaces() {
+        val answered = listOf("people_confirmed", "people_cannot_link", "people_rejected", "people_same_unknown",
+            "people_mixed_group", "people_split_placed", "people_split_apart", "people_face", "people_matched",
+            "people_names", "people_home")
+        var further = 0
+        var disturbed = 0
+        for (seed in 1L..SEEDS) {
+            app.deleteDatabase("atlas_face_discovery.db")
+            val world = World(100 + seed)
+            FaceIndexStore(app, publicationFaceLimit = 15).use { store ->
+                store.beginSnapshot(EPOCH)
+                store.commitSnapshot(EPOCH, "detector")
+                arrives(store, world, 40)
+                for (step in 1..4) {
+                    scan(store, EPOCH, world)
+                    var part = 0
+                    var change: String? = "the step before"
+                    do {
+                        val moment = "seed $seed step $step part ${++part} after $change"
+                        val expected = regrouped(store, EPOCH, part = 15)
+                        assertTrue(moment, store.publishClustersIfDue(EPOCH, scanFinished = true))
+                        val more = store.clusterPublicationContinues(EPOCH)
+                        // Only the last part brings the sums up to date.
+                        assertHolds(moment, expected, store, if (more) setOf("people_group_sum", "people_person_sum") else emptySet())
+                        assertEquals(moment, change == null, store.lastPublicationWay == "all faces: a further part")
+                        if (change != null) disturbed++ else {
+                            further++
+                            val known = answered.sumOf { rows(store, "SELECT COUNT(*) FROM $it").single().toInt() }
+                            assertTrue("$moment, $known answers: ${store.lastPublicationWork}",
+                                store.lastPublicationWork!!.rowsRead <= 48 + 4 * known)
+                        }
+                        change = if (!more) null else when (world.random.nextInt(8)) {
+                            0 -> "a photo went".also { sql(store, """DELETE FROM catalog WHERE media_key=
+                                (SELECT media_key FROM faces ORDER BY media_key LIMIT 1 OFFSET 20)""") }
+                            1 -> "a photo came".also { arrives(store, world, 3); scan(store, EPOCH, world) }
+                            2 -> answer(store, EPOCH, world, 10 * step + 5)
+                            else -> null
+                        }
+                    } while (more)
+                    repeat(3) { answer(store, EPOCH, world, 10 * step + it) }
+                    if (step % 2 == 0) edit(store, EPOCH, world)
+                    arrives(store, world, 30)
+                }
+            }
+        }
+        assertTrue("$further further, $disturbed disturbed", further > SEEDS * 4 && disturbed > SEEDS * 4)
+    }
 
     /** A name, a cover or a note is no reason to group again, and a cover the owner refused goes at once. */
     @Test fun whatIsSaidOfAPersonLeavesTheGroupsAsTheyAre() = FaceIndexStore(app).use { store ->
