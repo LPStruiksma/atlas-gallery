@@ -21,7 +21,8 @@ assert.match(body('cachedPublicationSeed'), /it\.epoch == epoch && it\.model == 
 assert.match(body('cachedPublicationSeed'), /it\.published == gen\.published && it\.sqliteChanges == sqliteChanges/);
 assert.match(body('publish'), /cachedPublicationSeed\(epoch, version, gen, revision, totalChanges\(db\)\)/);
 assert.match(body('publish'), /cached\?\.state[\s\S]*buildClusterState\(db, version, onlyMaterialized = true\)/);
-assert.match(body('publish'), /cached\?\.membership \?: membershipRows\(db, canonical = seed\)/);
+// #2349: a warm part derives the old membership from its own seed, after the grouping, and never re-reads it.
+assert.match(body('publish'), /ClusterPublication\.publish\(seed, pending\)[\s\S]*cached\?\.let \{ ClusterPublication\.membership\(it\.state\) \}\s*\?: membershipRows\(db, canonical = seed\)/);
 
 // The full persisted membership check remains on the cold path. Warm parts
 // verify individual changed rows, with all checks inside the transaction.

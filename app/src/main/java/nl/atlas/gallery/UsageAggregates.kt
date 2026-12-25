@@ -237,9 +237,10 @@ internal object UsageDates {
  * clock. [pause] stops the timer while the app is in the background.
  */
 class UsageDwellTracker(private val sink: (UsageScreen, Long) -> Unit) {
-    private var screen: UsageScreen? = null
-    private var sinceMs = 0L
-    private var running = false
+    // Volatile for [current]: a crash record reads them without waiting for a thread.
+    @Volatile private var screen: UsageScreen? = null
+    @Volatile private var sinceMs = 0L
+    @Volatile private var running = false
     private var carryMs = 0L
 
     @Synchronized fun enter(next: UsageScreen?, nowMs: Long) {
@@ -254,6 +255,10 @@ class UsageDwellTracker(private val sink: (UsageScreen, Long) -> Unit) {
     @Synchronized fun reset(nowMs: Long) { carryMs = 0; sinceMs = nowMs }
     @Synchronized fun pause(nowMs: Long) { settle(nowMs); running = false }
     @Synchronized fun resume(nowMs: Long) { if (screen != null && !running) { running = true; sinceMs = nowMs } }
+
+    /** #2349: the screen, for how long (seconds since it last opened or was counted), and whether it is visible. */
+    fun current(nowMs: Long): Triple<UsageScreen, Long, Boolean>? =
+        screen?.let { Triple(it, (nowMs - sinceMs).coerceAtLeast(0) / 1000, running) }
 
     private fun settle(nowMs: Long) {
         val s = screen ?: return
