@@ -445,7 +445,7 @@ internal data class PeopleStepRecord(
         const val STARTED = "STARTED"
         const val DONE = "DONE"
         const val FAILED = "FAILED"
-        val STEPS = setOf("restage", "update", "regroup", "publication_part")
+        val STEPS = setOf("restage", "update", "regroup", "count_people", "publication_part")
         val STATES = setOf(STARTED, DONE, FAILED)
         fun failureOf(e: Throwable): String = e.javaClass.name + (e.message?.let { ": $it" } ?: "")
     }
@@ -2062,6 +2062,8 @@ internal class PeopleDiscoveryHost(
         if (keepReadable && token != null && digest != null) {
             optInMemory.loadPublished()?.takeIf { it.grant == token }?.let {
                 optInMemory.savePublished(it.copy(stagedEpoch = epoch, stagedInventory = digest))
+                // As after the publication below: an opt-out in between has cleared it already.
+                if (!synchronized(lock) { optedIn }) optInMemory.savePublished(null)
             }
         }
         val changes = delta?.takeIf {
@@ -2189,7 +2191,7 @@ internal class PeopleDiscoveryHost(
         var parts = 0
         var stepAt: Long? = null
         try {
-            if (!store.regroupPending(epoch)) return
+            if (!store.regroupPending(epoch)) return fillPeopleFaces(epoch)
             stepAt = stepStarted("regroup")
             do {
                 if (!store.materializeClusters(epoch)) return
@@ -2206,6 +2208,27 @@ internal class PeopleDiscoveryHost(
             Log.w("ATLAS_FACE", "people_regroup failed parts=$parts " +
                 "ms=${clockElapsedMs() - started}", e)
             stepEnded("regroup", stepAt ?: System.currentTimeMillis(), e)
+        }
+    }
+
+    /**
+     * #1805: People home counts from rows a catalogue from before it lacks.
+     * Written once, with the first gallery publication after the update, so
+     * every later start is quick. After a failure home counts live as before,
+     * and the next publication tries again.
+     */
+    private fun fillPeopleFaces(epoch: String) {
+        if (!store.peopleFacesPending(epoch)) return
+        val stepAt = stepStarted("count_people")
+        val started = clockElapsedMs()
+        try {
+            val filled = store.fillPeopleFaces(epoch)
+            Log.i("ATLAS_FACE", "people_faces filled=$filled ms=${clockElapsedMs() - started}")
+            stepEnded("count_people", stepAt)
+        } catch (e: RuntimeException) {
+            // Raw reason (standing rule): class and message, never a row.
+            Log.w("ATLAS_FACE", "people_faces failed ms=${clockElapsedMs() - started}", e)
+            stepEnded("count_people", stepAt, e)
         }
     }
 
