@@ -122,7 +122,7 @@ private val LOG_KEYS = setOf("rows", "reused", "elapsed_ms", "duration_ms", "hea
 private val LOG_TAGS = setOf("ATLAS_SCAN", "ATLAS_PEOPLE", "ATLAS_VISUAL", "ATLAS_WORK")
 private val LOG_ENUMS = OUTCOMES + PHASES + STATES
 
-private fun safeLog(raw: String): String? {
+internal fun safeLog(raw: String): String? {
     val fields = raw.split(' ')
     if (fields.size !in 2..12 || fields.first() !in LOG_TAGS) return null
     for (field in fields.drop(1)) {
@@ -241,7 +241,8 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
         line("Background $key stop reason code", count(work?.stopReason))
     }
     // Never copy the stored report verbatim. Even a corrupted/app-modified file
-    // cannot smuggle its free-text message into an export.
+    // cannot smuggle its free-text message into an export: every line has to be in the
+    // form Atlas writes (#2349).
     line("Last crash recorded", yesNo(s.lastCrash != null))
     // Historical crash metadata must not be mistaken for this build's failure.
     line("Crash time", s.lastCrash?.let { CRASH_TIME.find(it)?.groupValues?.get(1) }
@@ -250,6 +251,7 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
         ?.takeIf(VERSION::matches) ?: "unavailable")
     line("Crash exception", s.lastCrash?.let { CRASH_EXCEPTION.find(it)?.groupValues?.get(1) }
         ?: "unavailable")
+    s.lastCrash?.let(CrashRecordLines::exported)?.forEach { append("Crash record | ").append(it).append('\n') }
     for (exit in s.exits) {
         append("Process exit: reason=").append(count(exit.reason))
             .append(" (").append(processExitReasonName(exit.reason)).append(')')
