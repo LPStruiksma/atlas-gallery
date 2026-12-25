@@ -4705,7 +4705,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
     }
     fun favouriteBatch() = onSelectionTap("FAVOURITE") { selection ->
-        if (selection.count > 0) batchOps.start(BatchRoundAction.FAVOURITE, selection, grants)
+        if (selection.uris.isNotEmpty()) batchOps.start(BatchRoundAction.FAVOURITE, selection, grants)
     }
     /** #1966: where the item on screen is found: Hidden for a hidden one, which the library leaves out. */
     val viewerLibrary = if (hiddenViewer && detailsLayers.isEmpty()) hiddenItems.orEmpty() else media
