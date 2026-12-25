@@ -4937,6 +4937,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
       @Composable fun DeclutterPage() {
       Box(Modifier.fillMaxSize().background(AtlasPageColor).pageLayer(pageMotion)) {
         val itemsForReview = declutterItems
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
             DeclutterRouteBody(
                 folder = folderForReview,
                 items = itemsForReview,
@@ -4994,9 +4995,11 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             try {
                                 // TIDY-1C: a card Moved from the deck is checked where it now is.
                                 val filedAtStart = declutterFiling.filedMoves
-                                val unchanged = withContext(Dispatchers.IO) {
-                                    DeclutterTrashPreflight.unchanged(context.contentResolver,
-                                        batch.map { it.atFiledLocation(filedAtStart) })
+                                val unchanged = DeclutterTrashPreflight.inFront(lifecycle) {
+                                    withContext(Dispatchers.IO) {
+                                        DeclutterTrashPreflight.unchanged(context.contentResolver,
+                                            batch.map { it.atFiledLocation(filedAtStart) })
+                                    }
                                 }
                                 if (declutterFolder != folderForReview ||
                                     !owner.isCurrent(declutterItems, grants, readGalleryMediaGrant(context)) ||

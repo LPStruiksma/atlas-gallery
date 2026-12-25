@@ -228,6 +228,21 @@ class MediaManagementRoundsJvmTest {
         assertEquals("Moved selected items to Android Trash", ShadowToast.getTextOfLatestToast())
     }
 
+    /** The user leaves after the first round: the next one waits for the return, and looks at its photos then. */
+    @Test fun aDeclutterRoundInTheBackgroundWaitsForTheReturn() {
+        setAllAside(on = true)
+        app.tap("atlas-declutter-trash")
+        app.waitFor("Android has the first round") { shadowOf(compose.activity).lastIntentSenderRequest != null }
+        app.leaveAndReturn {
+            allowed(1)
+            app.frames(10)
+            assertEquals("Android is asked nothing in the background", 1, library.requests.size)
+        }
+        assertEquals(CLEANED - 200, allowed(2).size)
+        app.waitFor("the deck closes") { !app.exists("atlas-declutter-surface") }
+        assertEquals(IN_TRASH + CLEANED, library.trashed.size)
+    }
+
     @Test fun declutterStopsAfterTheRoundThatIsRunning() {
         setAllAside(on = true)
         app.tap("atlas-declutter-trash")
