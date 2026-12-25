@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featuresearch.face
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import java.util.UUID
 import java.util.concurrent.CancellationException
@@ -132,6 +133,8 @@ sealed interface FaceSearchState {
         val records: List<MediaRecord> = hits.map { it.record }
         val sure: List<FaceSearchHit> get() = hits.filter { it.tier == FaceMatchTier.SAME_PERSON }
         val possible: List<FaceSearchHit> get() = hits.filter { it.tier == FaceMatchTier.PROBABLE }
+        /** Where each video starts playing: the moment of its best matching face. */
+        val startPositions: Map<String, Long> = hits.mapNotNull { hit -> hit.frameMs?.let { hit.record.uri to it } }.toMap()
         /** Face boxes per result URI, for the viewer's highlight. */
         val boxesByUri: Map<String, List<IndexedFaceBox>> = hits.associate { it.record.uri to it.boxes }
 
@@ -143,13 +146,16 @@ sealed interface FaceSearchState {
     }
 }
 
+/** The face a search was asked with, for the top of its results: its [photo], and its [crop] when there is one. */
+class AskedFace(val photo: MediaRecord, val crop: Bitmap?)
+
 /**
  * One grant-scoped search-by-face session. [search] runs the corpus read and
  * URI resolution on [io] and the brute-force engine on [cpu]; nothing blocks
  * the caller's thread. A result is published only while its epoch is live, and
- * a newer [search] or [clear] wins over an older one. Holds no corpus,
- * vectors or pixels between searches; only record references, boxes and the
- * reason a search failed.
+ * a newer [search] or [clear] wins over an older one. Holds no corpus or
+ * vectors between searches; only record references, boxes, the small picture
+ * of the [asked] face and the reason a search failed.
  *
  * KEEP-2 (#2266): results outlive the epoch they were found in. [revalidate] drops them
  * as soon as the photo access changes or face discovery goes off; in a newer library they
@@ -177,6 +183,10 @@ class FaceSearchSession(
     var failure: String? = null
         private set
 
+    /** The face these results are of; it goes with them. */
+    var asked: AskedFace? = null
+        private set
+
     /** Scroll place of the results grid, kept while a photo or person page covers it (#1884). */
     var resultsGrid = LazyGridState()
         private set
@@ -200,8 +210,8 @@ class FaceSearchSession(
         resultsGrid = LazyGridState(resultsGrid.firstVisibleItemIndex, resultsGrid.firstVisibleItemScrollOffset)
     }
 
-    suspend fun search(query: QueryFace, mediaLimit: Int = MEDIA_LIMIT) =
-        search(FaceReference.Picked(query), mediaLimit = mediaLimit)
+    suspend fun search(query: QueryFace, mediaLimit: Int = MEDIA_LIMIT, asked: AskedFace? = null) =
+        search(FaceReference.Picked(query), mediaLimit = mediaLimit, asked = asked)
 
     /**
      * Searches the whole library, or only [inside]: the photos and videos of one
@@ -210,9 +220,11 @@ class FaceSearchSession(
      * own matches are never lost to better ones elsewhere. Then [mediaLimit] counts them.
      */
     suspend fun search(
-        reference: FaceReference, inside: List<MediaRecord>? = null, mediaLimit: Int = MEDIA_LIMIT
+        reference: FaceReference, inside: List<MediaRecord>? = null, mediaLimit: Int = MEDIA_LIMIT,
+        asked: AskedFace? = null
     ) {
         val request = generation.incrementAndGet()
+        this.asked = asked
         resultsGrid = LazyGridState()
         filter = ResultsFilter()
         searchId = UUID.randomUUID().toString()
@@ -277,6 +289,7 @@ class FaceSearchSession(
         } catch (_: SecurityException) {
             generation.incrementAndGet()
             failure = "Photo access changed, or People was turned off, after the search"
+            asked = null
             mutableState.value = FaceSearchState.Revoked
             false
         }
@@ -301,6 +314,7 @@ class FaceSearchSession(
     /** Closed route or revoke: forget results; a late search cannot publish. */
     fun clear() {
         generation.incrementAndGet()
+        asked = null
         resultsGrid = LazyGridState()
         filter = ResultsFilter()
         mutableState.value = FaceSearchState.Idle

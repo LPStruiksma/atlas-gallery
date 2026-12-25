@@ -84,6 +84,10 @@ class GalleryBatchSelection private constructor(
         return if (kept.isEmpty()) null else GalleryBatchSelection(source, epoch, kept)
     }
 
+    /** The same choice on another list of the same page; nothing is checked, so [rebasedOnto] has to follow. */
+    internal fun movedTo(other: List<MediaRecord>, otherEpoch: Long): GalleryBatchSelection =
+        GalleryBatchSelection(other, otherEpoch, uris)
+
     /** Tap in Photos selection mode: toggles one item and never leaves the mode. */
     fun toggledKeepingMode(media: MediaRecord): GalleryBatchSelection {
         if (media.uri.isBlank()) return this

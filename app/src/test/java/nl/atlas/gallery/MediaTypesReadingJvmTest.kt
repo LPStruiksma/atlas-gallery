@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.graphics.Bitmap
 import android.os.BatteryManager
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -129,10 +131,12 @@ internal class MediaTypesReadingJvmTest : ReadingDriver() {
         waitFor("$layout") { exists(hasTestTag(layout.grid)) && ids().isNotEmpty() }
     }
 
-    /** Photos without days are chosen in Pictures, for every page. */
+    /** Photos without days are chosen on the page itself: Pictures and the other pages each keep their own view (#1439). */
     private fun openSelfiesIn(layout: Layout) {
+        openCollections()
+        openSelfies()
         if (layout == Layout.PLAIN) {
-            waitFor("Pictures") { exists(hasTestTag("atlas-photos-view")) && ids().isNotEmpty() }
+            waitFor("its View button") { exists(hasTestTag("atlas-photos-view")) && ids().isNotEmpty() }
             compose.onNodeWithTag("atlas-photos-view").performClick()
             waitFor("the View sheet") { exists(hasTestTag("atlas-timeline-toggle")) }
             compose.onNodeWithTag("atlas-timeline-toggle").performScrollTo().performClick()
@@ -140,8 +144,6 @@ internal class MediaTypesReadingJvmTest : ReadingDriver() {
             compose.onNodeWithTag("one2-view-close").performClick()
             waitFor("no View sheet") { !exists(hasTestTag("atlas-timeline-toggle")) }
         }
-        openCollections()
-        openSelfies()
     }
 
     @OptIn(ExperimentalTestApi::class)
@@ -346,7 +348,8 @@ internal abstract class ReadingDriver : SortedPagesDriver(PICTURES) {
 
     protected fun openSelfies() {
         waitFor("a selfie") { scrollsTo("atlas-collections-type-selfie") }
-        compose.onNodeWithTag("atlas-collections-type-selfie").performClick()
+        compose.onNodeWithTag("atlas-collections-type-selfie")
+            .performSemanticsAction(SemanticsActions.OnClick) // it may stand behind the slab
         waitFor("the page") { exists(hasTestTag("atlas-header-title") and hasText("Selfies")) && ids().isNotEmpty() }
     }
 

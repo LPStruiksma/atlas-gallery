@@ -113,7 +113,7 @@ test('the cue has a static glyph and a deferred cue consumes nothing', () => {
 });
 
 test('a square-grid pinch records GRID_SIZE from the committed resize, not the layout switch only', () => {
-  assert.match(timeline, /if \(cross != null\) settleCross\(target\.ordinal\) else density = target\s*squareResizeCurrent\?\.invoke\(\)/);
+  assert.match(timeline, /if \(cross != null\) settleCross\(target\.ordinal\) else if \(target != density\) \{\s*density = target\s*explicitDensityCurrent\?\.invoke\(target\)\s*\}\s*squareResizeCurrent\?\.invoke\(\)/);
   assert.match(main, /onSquareResizePerformed = \{ completeGesture\(GestureTips\.Kind\.GRID_SIZE\) \}/);
 });
 
@@ -125,7 +125,7 @@ test('day-select completion comes only from the day-header action', () => {
 test('range-select completion needs an extended drag the host accepted', () => {
   assert.match(timeline, /mediaIndex != range\.anchor\) rangeDragExtended\[0\] = true/);
   assert.match(timeline, /onEnd = \{\s*if \(rangeDragExtended\[0\]\)/);
-  assert.match(main, /onRangeDragSelection = \{ dragUris ->[\s\S]*?accepted\.uris == dragUris[\s\S]*?completeGesture\(GestureTips\.Kind\.RANGE_SELECT\)/);
+  assert.match(main, /onRangeDragSelection = \{ dragUris ->[\s\S]*?shownSelection\(\)\?\.uris == dragUris[\s\S]*?completeGesture\(GestureTips\.Kind\.RANGE_SELECT\)/);
 });
 
 test('viewer completions follow real gestures, not buttons', () => {

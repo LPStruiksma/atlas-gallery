@@ -12,6 +12,8 @@ const drag = read('featuregrid/GridDragSelect.kt');
 const grid = read('featuregrid/AtlasFeatureGrid.kt');
 const face = read('featuresearch/face/FaceSearchResultsScreen.kt');
 const similar = read('featurevisual/search/VisualSearchResultsScreen.kt');
+// The page around both, with its grid and its photo (BRAND-V13, #799).
+const page = read('featuresearch/ResultsPage.kt');
 
 test('every result page binds the one GalleryBatchSelection of the app', () => {
   assert.match(activity, /fun resultsSelection\(place: String, [\s\S]{0,120}?\) = ResultsSelection\(/);
@@ -23,12 +25,16 @@ test('every result page binds the one GalleryBatchSelection of the app', () => {
 });
 
 test('the result pages use the shared bar and the shared long press and drag', () => {
-  for (const [name, page] of Object.entries({ face, similar })) {
-    assert.match(page, /\.gridSelection\(gridState, selection\?\.uris,/, name);
-    assert.match(page, /\.resultTile\(selection, /, name);
-    assert.match(page, /SelectionBarInPlace\(selection\)|ResultsSelectionTopBar\(/, name);
-    assert.doesNotMatch(page, /DragSelectRange|SamsungSelectionTopBar\(/, name);
+  for (const [name, results] of Object.entries({ face, similar })) {
+    assert.match(results, /SearchResultsPage\([\s\S]{0,400}?selection = selection/, name);
+    assert.match(results, /ResultsGrid\([^)]*\bselection\b/, name);
+    assert.match(results, /ResultTile\(selection, /, name);
   }
+  assert.match(page, /\.gridSelection\(state, selection\?\.uris,/);
+  assert.match(page, /\.resultTile\(selection, /);
+  assert.match(page, /ResultsSelectionTopBar\(selection\b/);
+  for (const [name, results] of Object.entries({ face, similar, page }))
+    assert.doesNotMatch(results, /DragSelectRange|SamsungSelectionTopBar\(/, name);
   // The Search tab's own grid and the results time the press in the same way (#2250).
   assert.match(grid, /dragSelect\.Bind\(if \(onSelectionChange == null\) null else gridDragSelect\(/);
   assert.match(drag, /hold\.Bind\(if \(onSelectionChange == null\) null else gridDragSelect\(/);

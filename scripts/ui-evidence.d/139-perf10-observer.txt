@@ -3,3 +3,5 @@
 perf10-scrolled-before
 perf10-scrolled-after
 perf10-top-insert
+perf10-boundary-before
+perf10-boundary-after

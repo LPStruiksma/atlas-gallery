@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.printToString
 import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.runBlocking
@@ -24,6 +25,7 @@ import nl.atlas.gallery.testkit.FakeMediaLibrary
 import nl.atlas.gallery.testkit.FakePeople
 import nl.atlas.gallery.testkit.FakePicture
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -31,6 +33,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import kotlin.math.abs
 
 /**
  * #2303, in the real MainActivity: an open folder keeps its photos on screen while photos are imported,
@@ -136,6 +139,52 @@ class OpenFolderImportJvmTest {
         assertEquals("where photo $photo was", listOf(before), seen.distinct())
         compose.onNodeWithTag("atlas-timeline-grid").performScrollToIndex(0)
         waitFor("the new photo") { first() == NEW }
+    }
+
+    /** #1681: far down the folder the photos stay where they are, as on Pictures. */
+    @Test fun farDownThePhotosStayWhereTheyAre() = farDown("atlas-timeline-grid")
+
+    @Test fun farDownTheRowsStayWhereTheyAre() {
+        openHarbour()
+        larger("Large rows, real shape")
+        farDown("atlas-ratio-gallery", open = false)
+    }
+
+    private fun farDown(grid: String, open: Boolean = true) {
+        if (open) openHarbour()
+        compose.onNodeWithTag(grid).performScrollToIndex(300)
+        frames(60)
+        val before = tiles().toMap()
+        assertTrue("far down: ${before.keys}", before.keys.min() > 200)
+        import(picture(-1, HARBOUR))
+        // One more photo moves the others along: each goes one place to the right, the last of a row to the next.
+        waitFor("the folder with the new photo") {
+            tiles().any { (photo, place) -> before[photo]?.let { abs(it.x - place.x) > 1f } == true }
+        }
+        frames(60)
+        val same = tiles().count { (photo, place) -> before[photo]?.let { abs(it.y - place.y) <= 1f } == true }
+        assertTrue("$same of ${before.size} photos at their height; before $before, now ${tiles()}",
+            same >= before.size * 2 / 3)
+    }
+
+    /** The photos a search found stay until the whole folder is laid out again. */
+    @Test fun aSearchThatIsClearedLeavesNoEmptyPage() {
+        openHarbour()
+        compose.onNodeWithTag("atlas-search-expand").performClick()
+        waitFor("the field") { exists(hasTestTag(FIELD)) }
+        compose.onNodeWithTag(FIELD).performTextInput("2303_7.")
+        waitFor("the one photo of that name") { tiles().size == 1 }
+        frames(60)
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag(FIELD).performTextReplacement("")
+        val seen = List(120) {
+            compose.mainClock.advanceTimeByFrame()
+            Thread.sleep(2)
+            tiles().size
+        }
+        compose.mainClock.autoAdvance = true
+        assertEquals("frames without photos: $seen", 0, seen.count { it == 0 })
+        waitFor("the whole folder") { first() == 1L && tiles().size > 1 }
     }
 
     /** #783: what is selected stays selected, and its circle on screen, while the new photo joins the folder. */
@@ -278,6 +327,7 @@ class OpenFolderImportJvmTest {
     private companion object {
         const val HARBOUR = "ATLAS-Harbour"
         const val HILLS = "ATLAS-Hills"
+        const val FIELD = "atlas-scoped-search-field"
         const val LONG = 2_100
         const val NEW = LONG + 3L
         val TILE = Regex("^atlas-(?:timeline|ratio)-media-(\\d+)")

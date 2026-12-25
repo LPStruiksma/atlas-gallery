@@ -1,23 +1,15 @@
 package nl.atlas.gallery.featuresearch.visual
 
 import androidx.activity.compose.BackHandler
-import nl.atlas.gallery.PageBack
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -27,7 +19,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -35,26 +26,30 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.PageBack
 import nl.atlas.gallery.PersonEntry
 import nl.atlas.gallery.ReportShownResults
 import nl.atlas.gallery.ResultsSelection
+import nl.atlas.gallery.featuresearch.AtlasSearchScope
+import nl.atlas.gallery.featuresearch.LocalSearchFacets
+import nl.atlas.gallery.featuresearch.ResultsMessage
+import nl.atlas.gallery.featuresearch.ScopedFacetPanel
+import nl.atlas.gallery.featuresearch.ScopedMediaSearchSnapshot
+import nl.atlas.gallery.featuresearch.SearchResultsPage
+import nl.atlas.gallery.featuresearch.currentResults
+import nl.atlas.gallery.featuresearch.currentScopedMediaSearchOrNull
+import nl.atlas.gallery.featuresearch.face.FaceReferenceChooser
+import nl.atlas.gallery.featuresearch.hasScopedChips
+import nl.atlas.gallery.featuresearch.rememberMatchesInPlace
+import nl.atlas.gallery.featuresearch.rememberScopedFacetSuggestions
+import nl.atlas.gallery.featuresearch.rememberSourceLeft
+import nl.atlas.gallery.featuresearch.scopedMediaMatches
+import nl.atlas.gallery.featuresearch.withSuggestion
+import nl.atlas.gallery.featurevisual.search.VisualSearchResultsScreen
 import nl.atlas.gallery.order
 import nl.atlas.gallery.rememberGridSort
-import nl.atlas.gallery.sameOr
 import nl.atlas.gallery.resultsSort
-import nl.atlas.gallery.featuresearch.currentResults
-import nl.atlas.gallery.featuresearch.rememberMatchesInPlace
-import nl.atlas.gallery.featuresearch.AtlasSearchScope
-import nl.atlas.gallery.featuresearch.ScopedMediaSearchSnapshot
-import nl.atlas.gallery.featuresearch.currentScopedMediaSearchOrNull
-import nl.atlas.gallery.featuresearch.scopedMediaMatches
-import nl.atlas.gallery.featuresearch.LocalSearchFacets
-import nl.atlas.gallery.featuresearch.ScopedFacetPanel
-import nl.atlas.gallery.featuresearch.hasScopedChips
-import nl.atlas.gallery.featuresearch.rememberScopedFacetSuggestions
-import nl.atlas.gallery.featuresearch.withSuggestion
-import nl.atlas.gallery.featuresearch.face.FaceReferenceChooser
-import nl.atlas.gallery.featurevisual.search.VisualSearchResultsScreen
+import nl.atlas.gallery.sameOr
 
 /** SORT-1R (#177): Relevance is the ranking on screen, pose emphasis included. */
 internal val similarResultsSort = resultsSort("find_similar")
@@ -100,7 +95,7 @@ fun FindSimilarRoute(
     LaunchedEffect(session, portVersion) {
         withContext(Dispatchers.IO) { session.revalidate() }
     }
-    Column(Modifier.fillMaxSize()
+    Box(Modifier.fillMaxSize()
         .windowInsetsPadding(WindowInsets.safeDrawing)
         .testTag("atlas-find-similar")) {
         when (step) {
@@ -123,12 +118,15 @@ fun FindSimilarRoute(
                 val filter = session.filter
                 val resultQuery = filter.query
                 val resultFacets = filter.facets
+                val chooseAnother = { onStep(FindSimilarStep.ChooseReference) }
                 val ui = state.ui()
                 if (ui == null) {
-                    Problem(state, onOpenSettings, onClose)
+                    Problem(state, session.failure, onOpenSettings, onClose, chooseAnother)
                 } else {
                     val results = state as? FindSimilarState.Results
                     val source = results?.records
+                    val asked = results?.reference?.record
+                    val askedLeft by rememberSourceLeft(asked, photos)
                     val facetsActive = resultFacets.hasScopedChips()
                     val searchSnapshot by produceState<ScopedMediaSearchSnapshot?>(
                         null, results, resultQuery, resultFacets, facetPeople
@@ -224,6 +222,9 @@ fun FindSimilarRoute(
                         onSearchClosed = { narrow(facets = LocalSearchFacets()) },
                         selection = selection,
                         recordOf = recordOf,
+                        asked = asked.takeUnless { askedLeft },
+                        reason = session.failure,
+                        onChooseAnother = chooseAnother,
                         searchSuggestionsTool = {
                             ScopedFacetPanel(resultFacets, facetPeople, facetSuggestions,
                                 onFacetsChange = { narrow(facets = it) },
@@ -241,38 +242,30 @@ fun FindSimilarRoute(
     }
 }
 
-/** A typed "can't be searched (yet)" state: a message and a way on, never a spinner. */
+/** A typed "can't be searched (yet)" state: a message, its exact cause and a way on, never a spinner. */
 @Composable
-private fun Problem(state: FindSimilarState, onOpenSettings: () -> Unit, onBack: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(24.dp).testTag("atlas-find-similar-problem"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        val problem = (state as? FindSimilarState.NotSearchable)?.problem
-        val (tag, title, body) = when (problem) {
-            FindSimilarProblem.INDEX_OFF -> Triple("index-off",
-                "Similar-photo search is off.",
-                "Turn on the Visual search index in Settings. ATLAS compares " +
-                    "your photos on " +
-                    "this device only.")
-            FindSimilarProblem.INDEX_NOT_READY -> Triple("not-indexed",
-                "Your photos are still being prepared for similar-photo search.",
-                "Try again once the Visual search index in Settings has finished.")
-            FindSimilarProblem.REFERENCE_UNREADABLE -> Triple("unreadable",
-                "This photo can't be searched.",
-                "ATLAS couldn't read it on this device. No photo was changed.")
-            null -> Triple("failed", "Find similar couldn't finish.", "No photo was changed. Try again.")
-        }
-        Text(title, style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.testTag("atlas-find-similar-$tag"))
-        Text(body)
-        if (problem == FindSimilarProblem.INDEX_OFF || problem == FindSimilarProblem.INDEX_NOT_READY) {
-            Button(onClick = onOpenSettings, modifier = Modifier.testTag("atlas-find-similar-open-people")) {
-                Text("Open settings")
-            }
-        } else {
-            OutlinedButton(onClick = onBack) { Text("Close") }
-        }
-        TextButton(onClick = onBack, modifier = Modifier.testTag("atlas-find-similar-back")) {
-            Text("Back")
-        }
+private fun Problem(
+    state: FindSimilarState, reason: String?, onOpenSettings: () -> Unit, onBack: () -> Unit, onChooseAnother: () -> Unit
+) {
+    val problem = (state as? FindSimilarState.NotSearchable)?.problem
+    val (tag, title, body) = when (problem) {
+        FindSimilarProblem.INDEX_OFF -> Triple("index-off",
+            "Similar-photo search is off.",
+            "Turn on the Visual search index in Settings. ATLAS compares your photos on this device only.")
+        FindSimilarProblem.INDEX_NOT_READY -> Triple("not-indexed",
+            "Your photos are still being prepared for similar-photo search.",
+            "Try again once the Visual search index in Settings has finished.")
+        FindSimilarProblem.REFERENCE_UNREADABLE -> Triple("unreadable",
+            "This photo can't be searched.",
+            "ATLAS couldn't read it on this device. No photo was changed.")
+        null -> Triple("failed", "Find similar couldn't finish.", "No photo was changed. Try again.")
+    }
+    val settings = problem == FindSimilarProblem.INDEX_OFF || problem == FindSimilarProblem.INDEX_NOT_READY
+    SearchResultsPage("Similar photos", "atlas-find-similar-back", onBack, rememberLazyGridState(),
+        Modifier.testTag("atlas-find-similar-problem"), folds = false) { top ->
+        if (settings) ResultsMessage(top, "atlas-find-similar-$tag", title, body, reason,
+            "Open settings", "atlas-find-similar-open-people", onOpenSettings)
+        else ResultsMessage(top, "atlas-find-similar-$tag", title, body, reason,
+            "Choose another photo", "atlas-find-similar-choose", onChooseAnother)
     }
 }

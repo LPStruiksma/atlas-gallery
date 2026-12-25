@@ -369,6 +369,7 @@ class FaceSearchSessionTest {
         assertEquals("each with its place on the screen", listOf(5, 2, 4, 0), state.hits.map { it.at })
         val video = state.hits.single { it.record.isVideo }
         assertEquals("the video opens at its best moment", 9_000L, video.frameMs)
+        assertEquals("and the viewer gets it", mapOf(video.record.uri to 9_000L), state.startPositions)
         assertEquals("a box of one moment is not drawn over a whole video", emptyList<IndexedFaceBox>(), video.boxes)
         assertEquals(listOf(box(1)), state.boxesByUri[uri(1)])
         assertTrue(state.hits.filter { !it.record.isVideo }.all { it.frameMs == null })

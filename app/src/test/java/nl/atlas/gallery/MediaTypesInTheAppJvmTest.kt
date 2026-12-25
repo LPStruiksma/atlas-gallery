@@ -260,8 +260,7 @@ internal abstract class TypePagesDriver : SortedPagesDriver(PICTURES, VIDEOS) {
     protected fun openType(type: UtilityType) {
         waitFor("Collections") { exists(hasTestTag(LANDING)) }
         waitFor("the row of ${type.label}") { rowText(type) != null }
-        // Not with a finger: the lowest row can be half under the bar that floats over the page.
-        compose.onNode(row(type)).performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNode(row(type)).performSemanticsAction(SemanticsActions.OnClick) // it may stand behind the slab
         waitFor("the page") { exists(title(type)) && ids().isNotEmpty() }
     }
 
