@@ -217,6 +217,29 @@ class TestKitSelfTest {
         compose.awaitWindowSettled()
     }
 
+    // #2365: a page or dialog that is lifted a moment after its keyboard comes up can be tapped;
+    // tap() waits for it instead of refusing at the first look.
+    @Test fun tapWaitsForANodeThatIsLiftedAboveTheKeyboard() {
+        var pressed by mutableIntStateOf(0)
+        var lifted by mutableStateOf(false)
+        drawEdgeToEdge()
+        compose.setContent {
+            Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                BasicTextField("", { }, Modifier.fillMaxWidth().testTag("field"))
+                Button({ pressed++ }, Modifier.align(if (lifted) Alignment.TopEnd else Alignment.BottomCenter)
+                    .navigationBarsPadding().testTag("bottom")) { Text("Bottom") }
+            }
+        }
+        withTestKeyboard(TestKeyboard.Fixed) {
+            compose.typeText(hasTestTag("field"), "a", KeyboardAfter.Shown)
+            onMainThread { compose.activity.window.decorView.postDelayed({ lifted = true }, 700L) }
+            compose.tap(hasTestTag("bottom"))
+            compose.waitForIdle()
+            assertEquals(1, pressed)
+            compose.hideKeyboard()
+        }
+    }
+
     // The fixed test keyboard opens at one known height, every time: 918 px
     // of a 2340 px display by default, or the height the test names. The
     // device's own input method is selected again afterwards.
