@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.graphics.Bitmap
 import android.os.BatteryManager
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -346,7 +348,8 @@ internal abstract class ReadingDriver : SortedPagesDriver(PICTURES) {
 
     protected fun openSelfies() {
         waitFor("a selfie") { scrollsTo("atlas-collections-type-selfie") }
-        compose.onNodeWithTag("atlas-collections-type-selfie").performClick()
+        compose.onNodeWithTag("atlas-collections-type-selfie")
+            .performSemanticsAction(SemanticsActions.OnClick) // it may stand behind the slab
         waitFor("the page") { exists(hasTestTag("atlas-header-title") and hasText("Selfies")) && ids().isNotEmpty() }
     }
 
