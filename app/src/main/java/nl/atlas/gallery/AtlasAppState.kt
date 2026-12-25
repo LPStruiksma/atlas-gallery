@@ -20,12 +20,16 @@ import nl.atlas.gallery.featurepersistence.NativePeopleNamesPreview
  * Put a new `var x by remember { mutableStateOf(...) }` of `AtlasApp()` here when its first value
  * needs nothing from the screen. It is read and written by the same plain name.
  */
-internal class AtlasAppState {
+internal class AtlasAppState(
+    /** #1648: whether Android asks before a delete, restore or move, and the one offer to end that. */
+    val mediaManagement: MediaManagement
+) {
     var pendingScopedGrant by mutableStateOf<GalleryMediaGrant?>(null)
     var photoDnaVerifying by mutableStateOf(false)
     var albumOrderRevision by mutableLongStateOf(0L)
     var trashOwnBar by mutableStateOf(false)
     var trashPreflightPending by mutableStateOf(false)
+    val declutterRounds = DeclutterRounds()
     var nativeFailed by mutableStateOf(false)
     /** CREATE-1 (#1596): the photos the Create sheet is open for. */
     var createSheetUris by mutableStateOf<List<String>?>(null)

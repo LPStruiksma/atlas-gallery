@@ -57,7 +57,9 @@ data class SelectionResultMessage(
     /** #1854: a second way on from the same result (Undo and Open Trash). */
     val secondAction: SelectionResultAction? = null,
     /** #2198: a move to Trash. It leaves when a page that lists the Trash row opens. */
-    val movedToTrash: Boolean = false
+    val movedToTrash: Boolean = false,
+    /** #1648: not a result but the one offer after it. Never saved: it comes once. */
+    val passing: Boolean = false
 )
 
 /** One button on a result. Only offered where the inverse is real and tested. */
@@ -77,7 +79,7 @@ class SelectionResultMessages(private val now: () -> Long = { System.nanoTime() 
         /** Save one outcome with its original monotonic timestamp, never a fresh timeout. */
         val Saver: Saver<SelectionResultMessages, List<Any>> = Saver(
             save = { messages ->
-                messages.current?.let { message ->
+                messages.current?.takeUnless { it.passing }?.let { message ->
                     listOf(message.text, message.duration.name, message.generation,
                         message.shownAtMillis, message.retryMediaLocation, message.movedToTrash)
                 } ?: emptyList()
@@ -111,11 +113,12 @@ class SelectionResultMessages(private val now: () -> Long = { System.nanoTime() 
         action: SelectionResultAction? = null,
         retryMediaLocation: Boolean = false,
         secondAction: SelectionResultAction? = null,
-        movedToTrash: Boolean = false
+        movedToTrash: Boolean = false,
+        passing: Boolean = false
     ) {
         require(text.isNotBlank()) { "A selection result needs text" }
         current = SelectionResultMessage(text, duration, ++lastGeneration, now(), retryMediaLocation, action,
-            secondAction, movedToTrash)
+            secondAction, movedToTrash, passing)
     }
 
     /** Consume only the current warning; stale or duplicate taps do nothing. */
