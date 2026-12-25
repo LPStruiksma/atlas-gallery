@@ -1,0 +1,9 @@
+# NAME-FIELD (#1647): a name opens selected with the keyboard up (NameFieldSelectionTest, NameFieldSelectionDark200Test).
+name-field-1647-person-light
+name-field-1647-person-dark200
+name-field-1647-album-light
+name-field-1647-album-dark200
+name-field-1647-living-light
+name-field-1647-living-dark200
+name-field-1647-filter-light
+name-field-1647-filter-dark200

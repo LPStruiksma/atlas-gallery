@@ -48,7 +48,11 @@ internal class OpenWindows(content: @Composable () -> Unit) : Closeable {
     private val frames = object : MonotonicFrameClock {
         override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R = suspendCancellableCoroutine { waiting ->
             handler.postDelayed({
-                waiting.resumeWith(runCatching { onFrame(SystemClock.uptimeMillis() * 1_000_000) })
+                val frame = runCatching { onFrame(SystemClock.uptimeMillis() * 1_000_000) }
+                // As Android does it: the layout belongs to the frame, before anything goes on after
+                // it. A scroll that is animated reads there how far it still has to go.
+                layOut()
+                waiting.resumeWith(frame)
             }, FRAME_MILLIS)
         }
     }
@@ -75,7 +79,7 @@ internal class OpenWindows(content: @Composable () -> Unit) : Closeable {
 
     /**
      * Lets [millis] pass. The top window has the focus, as Android gives it to a new dialog, and
-     * every window is measured again: Compose waits for the next drawn frame, and nothing draws here.
+     * every window is laid out again, for what changed outside a frame: nothing draws here.
      */
     fun settle(millis: Long = 1_000) {
         val looper = shadowOf(Looper.getMainLooper())
@@ -88,9 +92,11 @@ internal class OpenWindows(content: @Composable () -> Unit) : Closeable {
                     Shadow.extract<ShadowViewRootImpl>(view.rootView.parent).callWindowFocusChanged(focused)
                 }
             }
-            roots().forEach(RootForTest::measureAndLayoutForTest)
+            layOut()
         }
     }
+
+    private fun layOut() = roots().forEach(RootForTest::measureAndLayoutForTest)
 
     fun nodes(): List<SemanticsNode> = roots().flatMap { all(it.semanticsOwner.unmergedRootSemanticsNode) }
 
@@ -113,6 +119,9 @@ internal class OpenWindows(content: @Composable () -> Unit) : Closeable {
     /** What the keyboard does with a letter: it replaces the selection. */
     fun type(tag: String, words: String) = act(tag, SemanticsActions.InsertTextAtCursor) { it(AnnotatedString(words)) }
 
+    /** A finger moves the list [tag] on by [px]. */
+    fun scroll(tag: String, px: Float) = act(tag, SemanticsActions.ScrollBy) { it(0f, px) }
+
     fun select(tag: String, range: TextRange) =
         act(tag, SemanticsActions.SetSelection) { it(range.start, range.end, false) }
 
@@ -123,6 +132,17 @@ internal class OpenWindows(content: @Composable () -> Unit) : Closeable {
         // The tag may sit on the row or on the button inside it.
         val target = all(node(tag)).first { it.config.getOrNull(SemanticsActions.OnClick) != null }
         checkNotNull(target.config[SemanticsActions.OnClick].action).invoke()
+        settle()
+    }
+
+    /** As [click], on the button that says [words]. */
+    fun clickText(words: String) {
+        val button = nodes().last { node ->
+            node.config.getOrNull(SemanticsActions.OnClick) != null && all(node).any { said ->
+                said.config.getOrNull(SemanticsProperties.Text)?.any { it.text == words } == true
+            }
+        }
+        checkNotNull(button.config[SemanticsActions.OnClick].action).invoke()
         settle()
     }
 
