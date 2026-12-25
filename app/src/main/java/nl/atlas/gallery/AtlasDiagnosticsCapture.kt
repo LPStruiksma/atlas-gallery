@@ -160,6 +160,9 @@ internal suspend fun captureAtlasDiagnostics(
         visualSkipped = visual?.skipped,
         visualModelPresent = modelPresent,
         visualModelVerified = modelVerified,
+        visualThroughput = if (current && (visual?.enabled ?: faceHost.isVisualOptedIn())) {
+            faceHost.visualThroughput.snapshot()
+        } else emptyList(),
         batteryPercent = percent,
         charging = charging,
         thermalStatus = if (Build.VERSION.SDK_INT >= 29) power?.currentThermalStatus else null,
@@ -185,7 +188,8 @@ internal suspend fun captureAtlasDiagnostics(
             peopleFaces = null, peopleClusters = null, peopleDirty = null,
             peoplePending = null, peopleOptIn = null, lastPublicationMs = null,
             publicationDurationMs = null, visualOptIn = null,
-            visualDone = null, visualTotal = null, visualSkipped = null
+            visualDone = null, visualTotal = null, visualSkipped = null,
+            visualThroughput = emptyList()
         ))
     } else formatAtlasDiagnostics(snapshot)
     // USAGE-2 (#2160): whether the daily upload works, with the whole record when it does not.

@@ -1020,6 +1020,10 @@ internal class PeopleDiscoveryHost(
     private var homeCoversStaleSinceMs: Long? = null
     /** #2157: aggregate counts and times of People reads (numbers only). */
     internal val readStats = PeopleReadStats()
+    /** #2192: per-model visual indexing throughput for diagnostics v2 (aggregate numbers only). */
+    internal val visualThroughput = VisualIndexThroughput()
+    /** #2192: live visual opt-in state for diagnostics capture when UI status is absent. */
+    internal fun isVisualOptedIn(): Boolean = synchronized(lock) { visualOptedIn }
     /**
      * HIDE-1 (#585): canonical face-index keys of hidden media. People home
      * counts and covers skip them; the index itself keeps its full inventory.
@@ -2377,9 +2381,11 @@ internal class PeopleDiscoveryHost(
                             Bitmap::recycle, visualVideoBudget, clockElapsedMs, canContinue)
                     }
                 }, clockElapsedMs)
+            val batchStartMs = clockElapsedMs()
             val result = try {
                 stage.runBatch(visual.epoch, selected.map { it.first }, canContinue = canContinue)
             } catch (e: CancellationException) {
+                visualThroughput.recordInterrupted(embedder.modelVersion)
                 throw e
             } catch (_: Exception) {
                 // An SQLite error or an unexpected stage failure: the stage already
@@ -2387,6 +2393,8 @@ internal class PeopleDiscoveryHost(
                 // afterBatch, which keeps faces on their own cadence.
                 VisualScanResult(0, 0, held = true, stop = VisualScanStop.HELD)
             }
+            val batchEndMs = clockElapsedMs()
+            visualThroughput.recordBatch(embedder.modelVersion, result, batchStartMs, batchEndMs)
             // Nothing in this window could be claimed: look past it next time.
             // Move only past what this step tried (review #486 note 4), so the
             // other authorized items of a video-only window keep their turn.
