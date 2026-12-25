@@ -304,6 +304,7 @@ class FaceIndexStore(
                 MIN(CASE WHEN f.confirmed=1 THEN f.face_uid END)
             FROM people_names n CROSS JOIN people_face f ON f.person_key=n.person_key
             WHERE NOT EXISTS (SELECT 1 FROM people_hidden h WHERE h.person_key=n.person_key)
+                AND NOT EXISTS (SELECT 1 FROM people_ignored i WHERE i.person_key=n.person_key)
             GROUP BY n.person_key,n.name HAVING SUM(f.confirmed)>0"""
 
         /** Who a face belongs to: said by the user, or matched by the last publication. */
