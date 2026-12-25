@@ -21,6 +21,7 @@ import nl.atlas.gallery.featuremedia.video.VideoKeyframeSampler
 import nl.atlas.gallery.featuremedia.video.VideoMediaRevision
 import nl.atlas.gallery.featuremedia.video.VideoSkipReason
 import nl.atlas.gallery.testkit.awaitInputBuffer
+import nl.atlas.gallery.testkit.closeTestClip
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -182,10 +183,7 @@ class VideoKeyframeSamplerTest {
                 MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             drain(expectEnd = true)
         } finally {
-            if (startedMuxer) muxer.stop()
-            muxer.release()
-            if (startedEncoder) encoder.stop()
-            encoder.release()
+            closeTestClip(muxer, startedMuxer, encoder, startedEncoder)
         }
     }
 
