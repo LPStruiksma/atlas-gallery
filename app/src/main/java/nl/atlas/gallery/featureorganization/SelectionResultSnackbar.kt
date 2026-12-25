@@ -315,8 +315,10 @@ fun GestureTipInSelectionSlot(
     LaunchedEffect(paintedGeneration) {
         if (paintedGeneration > 0L) onActuallyShown()
     }
-    LaunchedEffect(fits) {
-        if (!fits) onDoesNotFit()
+    // The value it was started for: an effect can start after the first measure has already said no.
+    val tooTall = !fits
+    LaunchedEffect(tooTall) {
+        if (tooTall) onDoesNotFit()
     }
     val accessibility = LocalAccessibilityManager.current
     LaunchedEffect(tip) {
