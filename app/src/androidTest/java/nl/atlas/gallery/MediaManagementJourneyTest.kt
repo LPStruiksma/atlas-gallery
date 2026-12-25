@@ -68,6 +68,8 @@ class MediaManagementJourneyTest : AcceptanceJourney() {
             saveUiEvidence("manage-media-1648-trashed.png")
             compose.tap(UNDO)
             awaitState("the photo back after Undo", photo, TrashRowState.ACTIVE)
+            // Atlas has looked at the photo before it goes to the Trash again.
+            compose.waitForNode(hasText("Restored 1 item"))
 
             seedTrash(photo)
             openTrash(photo)
@@ -139,7 +141,9 @@ class MediaManagementJourneyTest : AcceptanceJourney() {
 
     // ---- Android ----
 
+    /** Android's own screen writes its answer for the app's uid, and that one goes before the package's. */
     private fun askEachTime() {
+        testShell("appops set --uid ${context.packageName} MANAGE_MEDIA default")
         testShell("appops set ${context.packageName} MANAGE_MEDIA default")
         check(!MediaStore.canManageMedia(context)) {
             "still allowed: ${testShell("appops get ${context.packageName} MANAGE_MEDIA")}"
