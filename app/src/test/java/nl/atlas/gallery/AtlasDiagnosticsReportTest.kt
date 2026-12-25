@@ -116,6 +116,7 @@ class AtlasDiagnosticsReportTest {
         val text = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
             peopleDirty = true, peoplePending = 8, peopleOptIn = true,
             lastPublicationMs = 1_799_900_123_000L, publicationDurationMs = 754,
+            publicationWay = "3 new faces, next to 5 groups",
             visualModelPresent = true, visualModelVerified = false
         ))
         assertTrue(text.contains("People dirty: yes"))
@@ -123,6 +124,7 @@ class AtlasDiagnosticsReportTest {
         assertTrue(text.contains("People opted in: yes"))
         assertTrue(text.contains("Last People publication epoch ms: 1799900123000"))
         assertTrue(text.contains("Last People publication duration ms: 754"))
+        assertTrue(text.contains("Last People publication placed: 3 new faces, next to 5 groups"))
         assertTrue(text.contains("Visual model verified: no"))
     }
 
