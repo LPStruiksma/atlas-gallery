@@ -43,9 +43,10 @@ import org.robolectric.RuntimeEnvironment
  * with the hands and eyes that a test of the sorted pages needs (SORT-1S, #177). The colour of a
  * picture goes round the wheel with its size, so an order can be seen on a render as well.
  */
-internal abstract class SortedPagesDriver(pictures: List<FakePicture> = SIXTY, videos: List<FakeVideo> = emptyList()) {
+internal abstract class SortedPagesDriver(pictures: List<FakePicture> = SIXTY, videos: List<FakeVideo> = emptyList(),
+    startStop: String? = "SMALL") {
     protected val compose = createAndroidComposeRule<MainActivity>()
-    protected val library = FakeMediaLibrary(pictures)
+    protected val library = FakeMediaLibrary(pictures, startStop)
     protected val people = FakePeople()
 
     /** Vera comes from an imported list, on the first twelve pictures. */

@@ -87,7 +87,7 @@ class HeadlineScrollsAwayJvmTest {
     }
 
     private fun scrollTo(dp: Float) {
-        compose.runOnIdle { grid.dispatchRawDelta(dp * density - grid.scrolledPx()) }
+        compose.runOnIdle { grid.dispatchRawDelta(dp * density - GridScroll(grid).scrolledPx()) }
         compose.waitForIdle()
     }
 

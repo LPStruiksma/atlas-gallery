@@ -50,7 +50,9 @@ internal abstract class PersonYearsDriver(
     /** People, with a group of each of these many faces named so. */
     protected fun openPeople(names: Map<Int, String> = mapOf(MILAS.toInt() to "Mila", DAANS to "Daan")) {
         waitFor("the slab") { exists("atlas-nav-albums") }
-        waitFor("People follows the library") { people.follows(library.pictures.size) }
+        waitFor("People follows the library", { "${library.pictures.size} photos, handed over: ${people.publications()}" }) {
+            people.follows(library.pictures.size)
+        }
         people.scanPhotos(library.pictures.associate { it.id to facesOf(it.id) })
         names.forEach { (faces, name) -> people.nameGroup(faces, name) }
         click("atlas-nav-albums")
@@ -172,10 +174,10 @@ internal abstract class PersonYearsDriver(
     protected fun settle() = frames(30)
 
     /** The app reads and sorts on its own threads: real time passes between two looks. */
-    protected fun waitFor(what: String, millis: Long = 30_000L, reached: () -> Boolean) {
+    protected fun waitFor(what: String, found: () -> String = { "" }, millis: Long = 30_000L, reached: () -> Boolean) {
         val until = System.nanoTime() + millis * 1_000_000L
         while (!reached()) {
-            if (System.nanoTime() > until) throw AssertionError("not reached in $millis ms: $what; on screen: " +
+            if (System.nanoTime() > until) throw AssertionError("not reached in $millis ms: $what; ${found()}; on screen: " +
                 nodes(SemanticsMatcher("tagged") { it.config.getOrNull(SemanticsProperties.TestTag) != null })
                     .map { it.config[SemanticsProperties.TestTag] }.distinct())
             frames(2)

@@ -30,6 +30,7 @@ import nl.atlas.gallery.featurevisual.search.VisualSearchResultsScreen
 import nl.atlas.gallery.featurevisual.search.VisualSearchUiState
 import nl.atlas.gallery.featurevisual.store.VisualMedia
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -76,9 +77,10 @@ class SimilarPhotosTitleJvmTest {
             val laidOut = mutableListOf<TextLayoutResult>()
             val title = compose.onNode(hasText(TITLE), useUnmergedTree = true).fetchSemanticsNode()
             compose.runOnIdle { title.config[SemanticsActions.GetTextLayoutResult].action!!(laidOut) }
-            assertEquals("lines at $scale", 1, laidOut.single().lineCount)
-            val width = laidOut.single().multiParagraph.intrinsics.maxIntrinsicWidth
-            assertTrue("$width of it at $scale: ${title.boundsInRoot}", title.boundsInRoot.width >= width - 1)
+            val lines = laidOut.single()
+            assertFalse("all of it at $scale", lines.hasVisualOverflow)
+            for (line in 0 until lines.lineCount - 1)
+                assertEquals("line $line ends between two words at $scale", ' ', TITLE[lines.getLineEnd(line) - 1])
             for (button in listOf("atlas-visual-search-back", "atlas-search-expand"))
                 assertTrue("$button beside the title at $scale", !title.boundsInRoot.overlaps(
                     compose.onNodeWithTag(button).fetchSemanticsNode().boundsInRoot))

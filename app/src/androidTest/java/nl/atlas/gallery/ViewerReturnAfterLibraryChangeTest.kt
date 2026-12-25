@@ -110,7 +110,7 @@ class ViewerReturnAfterLibraryChangeTest {
     @Test fun backLeavesTheRowsWhereTheyWereOnAnUnchangedLibrary() =
         rowsStay("unchanged library", TIMELINE, toItem = 13) { }
 
-    /** Ten newer photos fill two and a half rows in front of everything on screen. */
+    /** Ten newer photos fill a row and a half in front of everything on screen. */
     @Test fun backLeavesTheRowsWhereTheyWereAfterTenIncomingImages() =
         rowsStay("ten incoming images", TIMELINE, toItem = 13) { insertTenAndAwait() }
 
@@ -443,7 +443,8 @@ class ViewerReturnAfterLibraryChangeTest {
     private companion object {
         const val TIMELINE = "atlas-timeline-grid"
         const val ORIGINAL_ROWS = "atlas-ratio-gallery"
-        const val FIXTURES = 40
+        /** Pictures opens in squares of 7 columns, about 70 photos on a screen: there is more to scroll to. */
+        const val FIXTURES = 120
         const val FOLDER = "ATLAS-View-R1-Return"
         const val PREFIX = "IMG_VIEW_R1_FIXTURE_"
     }

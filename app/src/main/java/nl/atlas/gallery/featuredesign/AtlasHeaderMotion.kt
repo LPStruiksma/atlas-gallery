@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -50,7 +51,7 @@ import androidx.compose.ui.zIndex
  * of them have; nothing in between, and never the header as a whole.
  */
 @Stable
-class AtlasHeaderMotion internal constructor(private val grid: LazyGridState, private val open: OpenHeaderHeight) {
+class AtlasHeaderMotion internal constructor(private val photos: HeaderScroll, private val open: OpenHeaderHeight) {
     /** The moved part's own coordinates, so a place inside it does not depend on the scroll. */
     internal var body: LayoutCoordinates? = null
 
@@ -66,17 +67,17 @@ class AtlasHeaderMotion internal constructor(private val grid: LazyGridState, pr
     internal val barBottomPx: Int get() = open.barPx
 
     /** True when nothing under the bar is in view any more. */
-    internal val passed: Boolean get() = grid.scrolledPx().let { it > 0f && it >= leavingPx }
+    internal val passed: Boolean get() = photos.scrolledPx().let { it > 0f && it >= leavingPx }
 
     /** The lower edge of the headline under the bar; 0 in a header without one. */
     internal var headlinePx by mutableIntStateOf(0)
 
     /** True when the page's headline is not in view any more: the bar then says what this page is. */
     internal val headlinePassed: Boolean
-        get() = passed || follows && headlinePx > 0 && grid.scrolledPx() >= headlinePx
+        get() = passed || follows && headlinePx > 0 && photos.scrolledPx() >= headlinePx
 
     /** How far the part under the bar has moved up by now. */
-    internal fun shiftPx(): Float = grid.scrolledPx().coerceIn(0f, leavingPx.toFloat())
+    internal fun shiftPx(): Float = photos.scrolledPx().coerceIn(0f, leavingPx.toFloat())
 
     /** The upper edge of [part], counted from the lower edge of the bar at the top of the page. */
     internal fun underBarPx(part: LayoutCoordinates): Float =
@@ -89,29 +90,52 @@ class AtlasHeaderMotion internal constructor(private val grid: LazyGridState, pr
     }
 
     internal fun sizeChanged(size: IntSize, pinned: Boolean) = Snapshot.withoutReadObservation {
+        open.shownPx = size.height
         // #1797, #2241: the photos keep the room they had. A header that gets lower while they are
         // scrolled, or while a selection bar stands in its place, may not pull them up.
-        if (!grid.scrolledFromTop() && !pinned || size.height > open.px) open.px = size.height
+        if (!photos.scrolledFromTop() && !pinned || size.height > open.px) open.px = size.height
     }
 }
 
 /** The motion of the header this is drawn in; null in one that does not lie over a grid, or stays put. */
 val LocalAtlasHeaderMotion = compositionLocalOf<AtlasHeaderMotion?> { null }
 
-/** How far the first item has moved up from its place at the top; infinite once it is not laid out any more. */
-internal fun LazyGridState.scrolledPx(): Float {
-    val first = layoutInfo.visibleItemsInfo.firstOrNull()
-    return when {
-        !scrolledFromTop() -> 0f
-        first?.index == 0 -> (-first.offset.y).coerceAtLeast(0).toFloat()
-        firstVisibleItemIndex == 0 -> firstVisibleItemScrollOffset.toFloat()
-        else -> Float.POSITIVE_INFINITY
-    }
+/** Where the photos under a header are: squares in a grid, or rows in a list. */
+internal interface HeaderScroll {
+    fun scrolledFromTop(): Boolean
+
+    /** How far the first item has moved up from its place at the top; infinite once it is not laid out any more. */
+    fun scrolledPx(): Float
+}
+
+internal class GridScroll(private val grid: LazyGridState) : HeaderScroll {
+    override fun scrolledFromTop() = grid.scrolledFromTop()
+    override fun scrolledPx(): Float = scrolledPx(scrolledFromTop(),
+        grid.layoutInfo.visibleItemsInfo.firstOrNull()?.takeIf { it.index == 0 }?.offset?.y,
+        grid.firstVisibleItemIndex, grid.firstVisibleItemScrollOffset)
+}
+
+private class RowsScroll(private val rows: LazyListState) : HeaderScroll {
+    override fun scrolledFromTop() = rows.scrolledFromTop()
+    override fun scrolledPx(): Float = scrolledPx(scrolledFromTop(),
+        rows.layoutInfo.visibleItemsInfo.firstOrNull()?.takeIf { it.index == 0 }?.offset,
+        rows.firstVisibleItemIndex, rows.firstVisibleItemScrollOffset)
+}
+
+private fun scrolledPx(offTop: Boolean, firstItemY: Int?, firstIndex: Int, firstOffset: Int): Float = when {
+    !offTop -> 0f
+    firstItemY != null -> (-firstItemY).coerceAtLeast(0).toFloat()
+    firstIndex == 0 -> firstOffset.toFloat()
+    else -> Float.POSITIVE_INFINITY
 }
 
 @Composable
 internal fun rememberAtlasHeaderMotion(grid: LazyGridState, open: OpenHeaderHeight): AtlasHeaderMotion =
-    remember(grid, open) { AtlasHeaderMotion(grid, open) }
+    remember(grid, open) { AtlasHeaderMotion(GridScroll(grid), open) }
+
+@Composable
+internal fun rememberAtlasHeaderMotion(rows: LazyListState, open: OpenHeaderHeight): AtlasHeaderMotion =
+    remember(rows, open) { AtlasHeaderMotion(RowsScroll(rows), open) }
 
 /**
  * Draws [header] over the top of a grid whose content starts [OpenHeaderHeight.px] lower. [pinned]:

@@ -5,9 +5,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
@@ -22,10 +25,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import java.util.concurrent.CountDownLatch
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
+import nl.atlas.gallery.CatalogSourceKey
 import nl.atlas.gallery.JVM_SCREENSHOT_QUALIFIERS
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.displayAspectRatioOrNull
@@ -70,6 +75,8 @@ class KeptPhotosJvmTest(private val view: View) {
     private lateinit var glides: CoroutineScope
     /** Per list the page reported as its layout: how many photos that layout has. */
     private val reported = mutableListOf<Pair<List<MediaRecord>, Int>>()
+    /** What the page's host has of the rows on screen, as MainActivity keeps it. */
+    private var hosted by mutableStateOf<Pair<List<MediaRecord>, Int>?>(null, referentialEqualityPolicy())
 
     @Volatile private var layingOutWaits = false
     private val goOn = CountDownLatch(1)
@@ -105,8 +112,8 @@ class KeptPhotosJvmTest(private val view: View) {
         assertTrue("photo 300 is on no frame: $seen", 300L !in seen)
     }
 
-    /** The host of the rows forgets their layout with every other list, so it must hear of it again. */
-    @Test fun photosThatComeBackBeforeTheOthersWereLaidOutAreReportedAgain() {
+    /** The host of the rows forgets their layout with every other list, and must have it for the ones on screen. */
+    @Test fun photosThatComeBackBeforeTheOthersWereLaidOutHaveTheirLayout() {
         assumeTrue(view.rows)
         open()
         reported.clear()
@@ -116,10 +123,13 @@ class KeptPhotosJvmTest(private val view: View) {
         repeat(10) { compose.mainClock.advanceTimeByFrame() }
         assertEquals(300L, newest())
         assertEquals("nothing to report yet", emptyList<Any>(), reported)
+        assertEquals(300 to 300, hosted?.let { it.first.size to it.second })
         inTheNextFrame { items = former }
         repeat(10) { compose.mainClock.advanceTimeByFrame() }
         goOn.countDown()
-        assertEquals(300 to 300, reported.last().let { it.first.size to it.second })
+        repeat(60) { compose.mainClock.advanceTimeByFrame(); Thread.sleep(3) }
+        assertEquals(300L, newest())
+        assertEquals(300 to 300, hosted?.let { it.first.size to it.second })
     }
 
     @Test fun nothingChangesUnderAPinch() {
@@ -173,6 +183,20 @@ class KeptPhotosJvmTest(private val view: View) {
         }
     }
 
+    /** #576: each new photo moves the others a column on; placed by another one every time, the page would creep. */
+    @Test fun photosThatComeInOneByOneLeaveOnePhotoWhereItIs() {
+        search = "the folder"
+        open()
+        compose.onNodeWithTag(view.tag).performScrollToIndex(if (view.rows) 30 else 90)
+        compose.waitForIdle()
+        fun heights() = tiles().associate { idOf(it) to it.positionInRoot.y }
+        val before = heights()
+        for (last in 301L..308L) newestAfter { items = photos(1L..last); epoch++ }
+        val now = heights()
+        assertTrue("photos at their height: before $before, now $now",
+            before.any { (photo, height) -> now[photo]?.let { abs(it - height) <= 1f } == true })
+    }
+
     private fun photos(ids: LongRange) = ids.reversed().map { id ->
         MediaRecord(id, "content://atlas.test/2303/$id", "Photo $id", "DCIM/ATLAS-TEST/", 1_000L,
             1_760_000_000_000L + id * 1_000L, isVideo = false, widthPixels = 800, heightPixels = 600)
@@ -186,24 +210,26 @@ class KeptPhotosJvmTest(private val view: View) {
 
     private fun open() {
         compose.setContent {
-            MaterialTheme {
-                val shown = items
-                glides = rememberCoroutineScope()
+            val page = remember { PicturesKeeper() }.show(items, epoch, epoch, keepFor = scope, pending = false)
+            val shown = page.items
+            LaunchedEffect(CatalogSourceKey(shown)) { if (hosted?.first !== shown) hosted = null }
+            glides = rememberCoroutineScope()
+            MaterialTheme { CompositionLocalProvider(LocalPicturesKeeper provides page.keeper) {
                 if (view == View.PLAIN) AtlasFeatureGrid(shown, grid, busy = false, onOpen = {},
-                    modifier = Modifier.fillMaxSize(), viewKey = "kept-test", catalogueEpoch = epoch,
-                    keepPlaceFor = search, keepShownFor = scope)
+                    modifier = Modifier.fillMaxSize(), viewKey = "kept-test", catalogueEpoch = page.publicationEpoch,
+                    keepPlaceFor = search)
                 else if (view == View.SQUARES) AtlasTimelineGallery(shown, TimelineSort.NEWEST, grid, onOpen = {},
-                    modifier = Modifier.fillMaxSize(), viewKey = "kept-test", catalogueEpoch = epoch,
-                    preserveScrollOnIncremental = search != null, keepPlaceFor = search, keepShownFor = scope,
+                    modifier = Modifier.fillMaxSize(), viewKey = "kept-test", catalogueEpoch = page.publicationEpoch,
+                    preserveScrollOnIncremental = search != null, keepPlaceFor = search,
                     onOriginalProportionsRequested = {},
                     onDisplayedSlots = { slots -> slots?.let { reported += it.source to it.timeline.mediaCount } })
                 else AtlasRatioGallery(shown, ::shapeOf, onOpen = {},
-                    modifier = Modifier.fillMaxSize(), state = rows, catalogueEpoch = epoch,
-                    keepPlaceFor = search, keepShownFor = scope,
+                    modifier = Modifier.fillMaxSize(), state = rows, catalogueEpoch = page.catalogueEpoch,
+                    keepPlaceFor = search,
                     onCompactGridRequested = {}, dateMillisOf = { it.takenAtMillis },
                     dayStop = GalleryZoomStop.MEDIUM.takeIf { view == View.DAY_ROWS }, onDayStopChange = {},
-                    onLayoutReady = { reported += shown to it.mediaCount })
-            }
+                    onLayoutReady = { (shown to it.mediaCount).let { layout -> reported += layout; hosted = layout } })
+            } }
         }
         compose.waitUntil(10_000L) { compose.waitForIdle(); newest() == 300L }
         compose.mainClock.advanceTimeBy(2_000L)

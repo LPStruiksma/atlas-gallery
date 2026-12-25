@@ -288,7 +288,7 @@ private fun checkVisibleTiles(
         .firstOrNull()?.boundsInRoot?.top
     val galleryBounds = gallery.boundsInRoot.let { b ->
         if (pillTop != null && pillTop < b.bottom) b.copy(bottom = pillTop) else b
-    }
+    }.let { b -> b.copy(top = visibleTop(compose, b.top)) }
     val maxRowPx = gallery.layoutInfo.density.run { 240f * density }
     val gapPx = gallery.layoutInfo.density.run { RATIO_GAP_DP * density }
     // boundsInRoot is the clipped rectangle: a tile half scrolled off the top
@@ -463,9 +463,17 @@ private fun letTheScrollHandleGo(compose: ComposeTestRule) {
 
 /**
  * BRAND-L8 (#661): performScrollToNode only brings a tile partly into view; a
- * tall ORIGINAL photo may stay clipped at an edge. Scroll its top to the list top.
+ * tall ORIGINAL photo may stay clipped at an edge. Scroll its top to the list top,
+ * or to the title bar that lies over it. The bar folds up on the first scroll, hence twice.
  */
-private fun alignTileTop(compose: ComposeTestRule, step: Int) {
+private fun alignTileTop(compose: ComposeTestRule, step: Int) = repeat(2) { alignTileTopOnce(compose, step) }
+
+/** #1439: the page's title bar lies over the top of the rows, as it does on the squares. */
+private fun visibleTop(compose: ComposeTestRule, listTop: Float): Float =
+    maxOf(listTop, compose.onAllNodes(hasTestTag("atlas-scrolling-header"), useUnmergedTree = true)
+        .fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.bottom ?: listTop)
+
+private fun alignTileTopOnce(compose: ComposeTestRule, step: Int) {
     val node = compose.onAllNodes(fixtureTile and
         hasContentDescription("IMG_HEADER_FIXTURE_$step.", substring = true))
         .fetchSemanticsNodes().firstOrNull() ?: return
@@ -475,7 +483,7 @@ private fun alignTileTop(compose: ComposeTestRule, step: Int) {
     val h = node.size.height
     // boundsInRoot is clipped: a tile cut at the top has its real top above the list.
     val top = if (b.height < h - 1f && b.top <= listTop + 0.5f) b.bottom - h else b.top
-    val delta = top - listTop
+    val delta = top - visibleTop(compose, listTop)
     if (abs(delta) <= 0.5f) return
     val scrollBy = gallery.config.getOrNull(SemanticsActions.ScrollBy) ?: return
     compose.runOnIdle { scrollBy.action?.invoke(0f, delta) }

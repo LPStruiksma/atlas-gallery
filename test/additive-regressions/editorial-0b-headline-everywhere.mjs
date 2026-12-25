@@ -84,7 +84,8 @@ test('the headline folds above the original-proportion rows while they scroll', 
 test('a selection bar in the headline\'s place never shrinks the rows\' top padding', () => {
   // One place since #2353: Pictures and every page with a scroll-away header draw it this way.
   assert.match(read('featuredesign/AtlasHeaderMotion.kt'),
-    /if \(!grid\.scrolledFromTop\(\) && !pinned \|\| size\.height > open\.px\) open\.px = size\.height/);
+    /if \(!photos\.scrolledFromTop\(\) && !pinned \|\| size\.height > open\.px\) open\.px = size\.height/);
   assert.match(read('featuregrid/AtlasTimelineGallery.kt'), /AtlasHeaderOverGrid\(rememberAtlasHeaderMotion\(gridState, openHeader\), pinHeader\)/);
+  assert.match(read('featuregrid/AtlasRatioGallery.kt'), /AtlasHeaderOverGrid\(rememberAtlasHeaderMotion\(state, openHeader\), pinHeader, header\)/);
   assert.match(read('featuredesign/AtlasGalleryDesign.kt'), /AtlasHeaderOverGrid\(rememberAtlasHeaderMotion\(gridState, openHeader\), pinned, header\)/);
 });

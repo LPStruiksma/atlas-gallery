@@ -1,77 +1,61 @@
 package nl.atlas.gallery.featurevisual.search
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Density
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.GridSortState
 import nl.atlas.gallery.KeyboardLeavesForSelection
+import nl.atlas.gallery.MediaPreview
 import nl.atlas.gallery.MediaRecord
-import nl.atlas.gallery.PhotosOrderLine
+import nl.atlas.gallery.Quiet
 import nl.atlas.gallery.ResultsSelection
-import nl.atlas.gallery.ResultsSelectionTopBar
-import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
 import nl.atlas.gallery.featuredesign.AtlasSpace
-import nl.atlas.gallery.featuregrid.gridSelection
-import nl.atlas.gallery.featureorganization.SelectionCheckCircle
-import nl.atlas.gallery.featurevisual.store.VisualMedia
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
+import nl.atlas.gallery.featuresearch.ResultBadge
+import nl.atlas.gallery.featuresearch.ResultTile
+import nl.atlas.gallery.featuresearch.ResultsGrid
+import nl.atlas.gallery.featuresearch.ResultsHeading
+import nl.atlas.gallery.featuresearch.ResultsLoading
+import nl.atlas.gallery.featuresearch.ResultsMessage
+import nl.atlas.gallery.featuresearch.ResultsQuestion
+import nl.atlas.gallery.featuresearch.SearchResultsPage
+import nl.atlas.gallery.featuresearch.resultCount
+import nl.atlas.gallery.featuresearch.resultsLine
+import nl.atlas.gallery.featurevisual.store.VisualMedia
 import nl.atlas.gallery.restsWhileSelecting
-import nl.atlas.gallery.resultTile
-import nl.atlas.gallery.selectionPillRoom
 
 private const val TITLE = "Similar photos"
 
 /**
- * VS-S2a (#468): results of "find similar", not yet wired into the host
- * (VS-S2b adds the viewer and Search entry points). Shows typed states for
- * an index that is not ready, a version mismatch and a revoked grant; else a
- * grid of hits with their band and the "emphasise pose" switch. A video hit
- * (VS-V2) carries a badge with its best moment's time.
+ * VS-S2a (#468): results of "find similar". Shows typed states for an index
+ * that is not ready, a version mismatch and a revoked grant; else the photo that
+ * was asked with, the "emphasise pose" switch and the hits at their real shape
+ * under the name of their band (BRAND-V13 #799). A video hit (VS-V2) carries a
+ * badge with its best moment's time.
  *
  * Stateless: the host runs [VisualQueryEngine] off the main thread and passes
  * the [state]. [poseEnabled] is the switch; while it is on and the shown result
@@ -105,22 +89,30 @@ fun VisualSearchResultsScreen(
     /** SELECT-2 (#1187): the app's selection on these results; null turns selecting off. */
     selection: ResultsSelection? = null,
     /** The gallery's own row of a hit, which is what a selection holds. */
-    recordOf: (VisualMedia) -> MediaRecord? = { null }
+    recordOf: (VisualMedia) -> MediaRecord? = { null },
+    /** The photo that was asked with, as long as it is in the library. */
+    asked: MediaRecord? = null,
+    /** Why the search ended without results, as the session gave it. */
+    reason: String? = null,
+    onChooseAnother: (() -> Unit)? = null
 ) {
-    val selecting = selection?.selecting == true
-    KeyboardLeavesForSelection(selecting)
-    Column(modifier.fillMaxSize().padding(16.dp).testTag("atlas-visual-search")) {
-        val beside = titleFitsBeside()
-        // The selection bar takes the title's place in the same row, so the photos stay where they are.
-        Row(Modifier.heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (selecting) ResultsSelectionTopBar(selection, Modifier.weight(1f)) else {
-                TextButton(onClick = onBack, modifier = Modifier.testTag("atlas-visual-search-back")) {
-                    Text("Back")
-                }
-                if (beside) Title(Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
-            }
-            if (onSearchQueryChange != null) {
-                AtlasSearch(modifier = Modifier.restsWhileSelecting(selecting), query = searchQuery, onQueryChange = onSearchQueryChange,
+    KeyboardLeavesForSelection(selection?.selecting == true)
+    val result = (state as? VisualSearchUiState.Results)?.result
+    // The route has already filtered this authorized, ranked hit set.
+    val shown = remember(result, hits, searchQuery.isBlank(), facetsActive, visibleMedia, filtering, recordOf) {
+        if (result == null || filtering) null
+        else ShownHits.of(if (searchQuery.isBlank() && !facetsActive) hits
+            else hits?.filter { it.media in visibleMedia.orEmpty() }, recordOf)
+    }
+    // Pose emphasis re-ranks by likeness, so it has nothing to do in another order.
+    val ranked = sort?.mediaSort == null
+    SearchResultsPage(TITLE, "atlas-visual-search-back", onBack, gridState, modifier.testTag("atlas-visual-search"),
+        subtitle = resultCount(shown?.hits) { it.media.frameMs != null }, folds = shown?.hits?.isNotEmpty() == true,
+        waits = result != null && shown == null,
+        sort = sort.takeIf { result != null }, selection = selection,
+        search = if (onSearchQueryChange == null || result == null) null else {
+            {
+                AtlasSearch(query = searchQuery, onQueryChange = onSearchQueryChange,
                     onScopeChange = { next ->
                         if (next == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                     },
@@ -128,186 +120,156 @@ fun VisualSearchResultsScreen(
                     chipsActive = facetsActive,
                     suggestionsTool = searchSuggestionsTool)
             }
+        }) { top ->
+        val pose = if (!ranked || result == null) null else PoseSwitch(poseEnabled, onPoseToggle, result.pose)
+        when {
+            state == VisualSearchUiState.Loading ->
+                ResultsLoading(top, "atlas-visual-search-loading", "Comparing photos on this device…")
+            state == VisualSearchUiState.NotIndexed -> ResultsMessage(top, "atlas-visual-search-not-indexed",
+                "Your photos are still being prepared for similar-photo search.",
+                "Try again once indexing has finished.", reason)
+            state == VisualSearchUiState.VersionMismatch -> ResultsMessage(top, "atlas-visual-search-version-mismatch",
+                "Similar-photo search is being rebuilt for an updated model.", "Try again later.", reason)
+            state == VisualSearchUiState.Revoked -> ResultsMessage(top, "atlas-visual-search-revoked",
+                "Photo access was withdrawn, so nothing is shown.", "Allow access again to search.", reason,
+                "Close", onAction = onBack)
+            result == null || filtering ->
+                ResultsLoading(top, "atlas-visual-scoped-searching", "Searching these results…")
+            shown == null -> ResultsLoading(top, "atlas-visual-search-sorting", "Sorting your results…")
+            shown.hits.isEmpty() && hits?.isEmpty() == false ->
+                ResultsMessage(top, "atlas-visual-search-none", "No results in this search")
+            shown.hits.isEmpty() -> ResultsMessage(top, "atlas-visual-search-empty", "No similar photos found.",
+                action = "Choose another photo".takeIf { onChooseAnother != null }, onAction = onChooseAnother ?: {},
+                above = {
+                    Column(Modifier.padding(horizontal = AtlasSpace.Gutter)) {
+                        if (asked != null) Question(asked, null, false)
+                        Copies(result.nearDuplicates)
+                    }
+                })
+            else -> Hits(top, shown, ranked, pose, asked, result.nearDuplicates, gridState, selection, onOpen, thumbnail)
         }
-        if (!beside) {
-            Title()
-            Spacer(Modifier.height(8.dp))
+    }
+}
+
+/** The hits on this page in its order, with the gallery's own row of each. */
+private class ShownHits(val hits: List<VisualHit>, val photos: List<MediaRecord?>) {
+    /** How many "Very similar" ones come first; -1 where a pose order mixes them with the rest. */
+    val strong = hits.count { it.band == VisualMatchBand.STRONG }
+        .let { all -> if (hits.take(all).all { it.band == VisualMatchBand.STRONG }) all else -1 }
+    val strongPhotos = photos.take(strong.coerceAtLeast(0))
+    val relatedPhotos = photos.drop(strong.coerceAtLeast(0))
+
+    companion object {
+        fun of(hits: List<VisualHit>?, recordOf: (VisualMedia) -> MediaRecord?) =
+            hits?.let { all -> ShownHits(all, all.map { recordOf(it.media) }) }
+    }
+}
+
+private class PoseSwitch(val on: Boolean, val onChange: (Boolean) -> Unit, private val state: VisualPoseState) {
+    /** What the switch did, when that is not simply the new order: the tag of the line, and its words. */
+    val says: Pair<String, String>? get() = if (!on) null else when (state) {
+        VisualPoseState.OFF -> "running" to "Matching body poses…"
+        VisualPoseState.NO_BODY -> "no-body" to "No body found in this photo, so the order is unchanged."
+        VisualPoseState.UNAVAILABLE -> "unavailable" to "Pose matching is unavailable, so the order is unchanged."
+        VisualPoseState.APPLIED -> null
+    }
+}
+
+@Composable
+private fun Hits(
+    top: Dp, shown: ShownHits, ranked: Boolean, pose: PoseSwitch?, asked: MediaRecord?, copies: Int,
+    gridState: LazyGridState, selection: ResultsSelection?, onOpen: (VisualMedia) -> Unit,
+    thumbnail: suspend (VisualMedia) -> ImageBitmap?
+) {
+    val grouped = ranked && shown.strong >= 0
+    val question = asked != null || pose != null
+    // The photo in each slot of the grid below; null for a line between them.
+    val slots = remember(question, copies > 0, grouped, shown) {
+        buildList<MediaRecord?> {
+            if (question) add(null)
+            if (copies > 0) add(null)
+            for (group in if (grouped) listOf(shown.strongPhotos, shown.relatedPhotos) else listOf(shown.photos))
+                if (group.isNotEmpty()) {
+                    if (grouped) add(null)
+                    addAll(group)
+                }
         }
-        when (state) {
-            VisualSearchUiState.Loading -> Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.testTag("atlas-visual-search-loading"))
-                Spacer(Modifier.width(12.dp))
-                Text("Comparing photos on this device…")
+    }
+    ResultsGrid(top, gridState, selection, slots, "atlas-visual-search-grid") { tilesOf ->
+        fun group(band: VisualMatchBand?, photos: List<MediaRecord?>, from: Int) {
+            if (photos.isEmpty()) return
+            if (band != null) "atlas-visual-search-${band.name.lowercase()}-header".let { tag ->
+                resultsLine(tag) { ResultsHeading(bandLabel(band), photos.size, tag) }
             }
-            VisualSearchUiState.NotIndexed -> Message("atlas-visual-search-not-indexed",
-                "Your photos are still being prepared for similar-photo search. " +
-                    "Try again once indexing has finished.")
-            VisualSearchUiState.VersionMismatch -> Message("atlas-visual-search-version-mismatch",
-                "Similar-photo search is being rebuilt for an updated model. Try again later.")
-            VisualSearchUiState.Revoked -> Message("atlas-visual-search-revoked",
-                "Photo access was withdrawn, so nothing is shown. Allow access again to search.")
-            is VisualSearchUiState.Results -> {
-                if (filtering) {
-                    CircularProgressIndicator(Modifier.testTag("atlas-visual-scoped-searching"))
-                } else {
-                    // The route has already filtered this authorized, ranked hit set.
-                    val shown = if (searchQuery.isBlank() && !facetsActive) hits
-                        else hits?.filter { it.media in visibleMedia.orEmpty() }
-                    Results(state.result, shown, sort, gridState, poseEnabled, onPoseToggle, onOpen, thumbnail,
-                        selection, recordOf)
+            with(tilesOf(photos)) {
+                // Positional keys: never a private content URI as a saveable key.
+                tiles({ "r${from + it}" }) { at, size ->
+                    HitTile(from + at, shown.hits[from + at], size, saysStrong = band == null, onOpen, thumbnail,
+                        selection, photos[at])
                 }
             }
         }
+        if (question) resultsLine("question") {
+            Question(asked, pose, selection?.selecting == true)
+        }
+        if (copies > 0) resultsLine("copies") { Copies(copies) }
+        if (grouped) {
+            group(VisualMatchBand.STRONG, shown.strongPhotos, 0)
+            group(VisualMatchBand.RELATED, shown.relatedPhotos, shown.strong)
+        } else group(null, shown.photos, 0)
     }
 }
 
+/** The photo that was asked with, and beside it the switch that ranks by its pose. */
 @Composable
-private fun Title(modifier: Modifier = Modifier) {
-    Text(TITLE, modifier, style = MaterialTheme.typography.headlineSmall)
-}
-
-/** #2303: with large text the title goes under Back and Search instead of breaking between them. */
-@Composable
-private fun titleFitsBeside(): Boolean {
-    val words = rememberTextMeasurer()
-    val type = MaterialTheme.typography
-    val taken = words.measure("Back", type.labelLarge).size.width + words.measure(TITLE, type.headlineSmall).size.width
-    val window = LocalWindowInfo.current.containerSize.width
-    // The page's own margins, the room around "Back" and the search icon.
-    return with(LocalDensity.current) { taken + (32.dp + 24.dp + 48.dp).toPx() } <= window
-}
-
-@Composable
-private fun Message(tag: String, text: String) {
-    Text(text, Modifier.testTag(tag), style = MaterialTheme.typography.bodyLarge)
-}
-
-@Composable
-private fun Results(
-    result: VisualQueryResult,
-    hits: List<VisualHit>?,
-    sort: GridSortState?,
-    gridState: LazyGridState,
-    poseEnabled: Boolean,
-    onPoseToggle: (Boolean) -> Unit,
-    onOpen: (VisualMedia) -> Unit,
-    thumbnail: suspend (VisualMedia) -> ImageBitmap?,
-    selection: ResultsSelection?,
-    recordOf: (VisualMedia) -> MediaRecord?
-) {
-    val selecting = selection?.selecting == true
-    // The line brings its own page margin; this page already has one.
-    if (sort != null && hits?.isEmpty() != true) PhotosOrderLine(sort,
-        Modifier.offset(x = -AtlasSpace.Gutter).restsWhileSelecting(selecting, "Order"))
-    // Pose emphasis re-ranks by likeness, so it has nothing to do in another order.
-    val ranked = sort?.mediaSort == null
-    if (ranked) Row(Modifier.fillMaxWidth().restsWhileSelecting(selecting, "Emphasise pose"),
-        verticalAlignment = Alignment.CenterVertically) {
-        Text("Emphasise pose", Modifier.weight(1f))
-        Switch(checked = poseEnabled, onCheckedChange = onPoseToggle,
-            modifier = Modifier.testTag("atlas-visual-search-pose-toggle"))
-    }
-    if (ranked && poseEnabled) when (result.pose) {
-        VisualPoseState.OFF -> Text("Matching body poses…",
-            Modifier.testTag("atlas-visual-search-pose-running"))
-        VisualPoseState.NO_BODY -> Text("No body found in this photo, so the order is unchanged.",
-            Modifier.testTag("atlas-visual-search-pose-no-body"))
-        VisualPoseState.UNAVAILABLE -> Text("Pose matching is unavailable, so the order is unchanged.",
-            Modifier.testTag("atlas-visual-search-pose-unavailable"))
-        VisualPoseState.APPLIED -> Unit
-    }
-    if (result.nearDuplicates > 0) {
-        Text(if (result.nearDuplicates == 1) "1 copy of this photo is left out."
-            else "${result.nearDuplicates} copies of this photo are left out.",
-            Modifier.testTag("atlas-visual-search-duplicates"),
-            style = MaterialTheme.typography.bodySmall)
-    }
-    Spacer(Modifier.height(8.dp))
-    if (hits == null) {
-        AtlasGalleryLoading("Sorting your results…", bottomInset = 0.dp)
-        return
-    }
-    if (hits.isEmpty()) {
-        Message("atlas-visual-search-empty", "No similar photos found.")
-        return
-    }
-    val slots = remember(hits, recordOf) { hits.map { recordOf(it.media) } }
-    // With large text the tiles grow too, so "Very similar" stays on one line and
-    // leaves the photo visible (three columns become two at 200%).
-    val tileMin = 104.dp * LocalDensity.current.fontScale.coerceIn(1f, MAX_TILE_TEXT_SCALE)
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(tileMin),
-        state = gridState,
-        modifier = Modifier.fillMaxSize()
-            .gridSelection(gridState, selection?.uris, selection?.let { it::select }, slots)
-            .testTag("atlas-visual-search-grid"),
-        contentPadding = PaddingValues(bottom = selectionPillRoom(selection)),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        itemsIndexed(hits, key = { _, hit -> hit.media.key + "#" + (hit.media.frameMs ?: -1L) }) { index, hit ->
-            HitTile(index, hit, onOpen, thumbnail, selection, recordOf(hit.media))
+private fun Question(asked: MediaRecord?, pose: PoseSwitch?, selecting: Boolean) =
+    ResultsQuestion(ASKED, asked?.let { photo ->
+        { MediaPreview(photo, Modifier.fillMaxSize().clearAndSetSemantics {}, ContentScale.Crop, 256) }
+    }, Modifier.restsWhileSelecting(selecting, if (pose == null) ASKED else "Emphasise pose")) {
+        if (pose == null) Text(ASKED, style = MaterialTheme.typography.bodyLarge) else {
+            Row(Modifier.fillMaxWidth().heightIn(min = AtlasSpace.MinimumTarget)
+                .toggleable(pose.on, role = Role.Switch, onValueChange = pose.onChange)
+                .testTag("atlas-visual-search-pose-toggle"), verticalAlignment = Alignment.CenterVertically) {
+                Text("Emphasise pose", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                Switch(pose.on, onCheckedChange = null)
+            }
+            pose.says?.let { (tag, words) -> Quiet(words, Modifier.testTag("atlas-visual-search-pose-$tag")) }
         }
     }
-}
 
-private const val MAX_TILE_TEXT_SCALE = 1.5f
+/** Near copies of the photo itself are not results: how many there are is said once. */
+@Composable
+private fun Copies(count: Int) {
+    if (count > 0) Quiet(if (count == 1) "1 copy of this photo is left out." else "$count copies of this photo are left out.",
+        Modifier.padding(vertical = 4.dp).testTag("atlas-visual-search-duplicates"))
+}
 
 @Composable
 private fun HitTile(
     index: Int,
     hit: VisualHit,
+    modifier: Modifier,
+    /** Without groups a very similar photo says so itself. */
+    saysStrong: Boolean,
     onOpen: (VisualMedia) -> Unit,
     thumbnail: suspend (VisualMedia) -> ImageBitmap?,
     selection: ResultsSelection?,
     record: MediaRecord?
 ) {
     val image by produceState<ImageBitmap?>(null, hit.media) { value = thumbnail(hit.media) }
-    val label = bandLabel(hit.band)
     val moment = hit.frameMs?.let(::formatMomentTime)
-    val description = if (moment == null) "Result ${index + 1}, $label"
-        else "Result ${index + 1}, $label, video at $moment"
-    Box(
-        Modifier.aspectRatio(1f).clip(RoundedCornerShape(8.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .resultTile(selection, record) { onOpen(hit.media) }
-            .semantics { contentDescription = description }
-            .testTag("atlas-visual-hit-$index")
-    ) {
-        image?.let {
-            Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        }
-        if (selection?.selecting == true) SelectionCheckCircle(record?.uri in selection.uris.orEmpty(),
-            Modifier.align(Alignment.TopStart).padding(5.dp))
-        // The labels lie on the photo, so they grow to 150% at most, like the ones in Trash.
-        val density = LocalDensity.current
-        CompositionLocalProvider(LocalDensity provides
-            Density(density.density, density.fontScale.coerceAtMost(MAX_TILE_TEXT_SCALE))) {
-            // VS-V2: a video hit shows its best moment's time; opening passes
-            // hit.media (with frame_ms) so the viewer can seek there (VS-S2b).
-            if (moment != null) {
-                val more = if (hit.secondary.isEmpty()) "" else " · +${hit.secondary.size}"
-                Text("▶ $moment$more",
-                    Modifier.align(Alignment.TopEnd).padding(4.dp)
-                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.7f),
-                            RoundedCornerShape(4.dp))
-                        .padding(horizontal = 4.dp)
-                        .testTag("atlas-visual-hit-$index-video"),
-                    // White in both themes: the backing is dark in both.
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelSmall)
-            }
-            Text(label,
-                Modifier.align(Alignment.BottomStart).padding(4.dp)
-                    .background(bandColor(hit.band), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 4.dp)
-                    .testTag("atlas-visual-hit-$index-${hit.band.name.lowercase()}"),
-                color = MaterialTheme.colorScheme.onPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.labelSmall)
-        }
-    }
+    ResultTile(selection, record,
+        "Result ${index + 1}, ${bandLabel(hit.band)}" + if (moment == null) "" else ", video at $moment",
+        modifier.testTag("atlas-visual-hit-$index"), { onOpen(hit.media) },
+        badges = {
+            // VS-V2: a video hit shows its best moment's time; opening passes hit.media (with
+            // frame_ms) so the viewer can seek there (VS-S2b).
+            if (moment != null) ResultBadge("▶ $moment" + if (hit.secondary.isEmpty()) "" else "  +${hit.secondary.size}",
+                Modifier.align(Alignment.BottomEnd).testTag("atlas-visual-hit-$index-video"))
+            // On the right: the check circle of a selection has the left corner on every page.
+            if (saysStrong && hit.band == VisualMatchBand.STRONG) ResultBadge(bandLabel(hit.band),
+                Modifier.align(Alignment.TopEnd).testTag("atlas-visual-hit-$index-strong"))
+        }) { fill -> image?.let { Image(it, null, fill, contentScale = ContentScale.Crop) } }
 }
 
 private fun bandLabel(band: VisualMatchBand): String = when (band) {
@@ -315,8 +277,4 @@ private fun bandLabel(band: VisualMatchBand): String = when (band) {
     VisualMatchBand.RELATED -> "Related"
 }
 
-@Composable
-private fun bandColor(band: VisualMatchBand) = when (band) {
-    VisualMatchBand.STRONG -> MaterialTheme.colorScheme.primary
-    VisualMatchBand.RELATED -> MaterialTheme.colorScheme.secondary
-}
+private const val ASKED = "The photo you chose"

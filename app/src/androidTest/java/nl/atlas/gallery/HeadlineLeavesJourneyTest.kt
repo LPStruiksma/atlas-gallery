@@ -19,6 +19,7 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -44,22 +45,22 @@ abstract class HeadlineLeavesJourney(dark: Boolean, fontScale: Float) {
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
         .around(DisplayPrefsRule(dark = dark, fontScale = fontScale))
+        .around(PicturesTestStopRule("MEDIUM")) // Pictures as on a first start: rows per day. An album is in squares.
         .around(SyntheticHeaderFixtures(sizes = List(FIXTURES) { 120 to 90 },
             folderOf = { step -> if (step <= IN_ALBUM) ALBUM else "ATLAS-Shore-" + (step - IN_ALBUM + 1) / 2 }))
         .around(compose)
 
     @Test fun theHeadlineOfPicturesAlbumsAndAnAlbumLeavesWithThePhotos() {
         compose.awaitThat("Pictures", timeoutMs = 60_000L) { compose.exists(TILE) }
-        // Other tests' photos can still arrive in pages: each page of them may move the grid.
-        var seen = 0f
+        // Other tests' photos can still arrive in pages: each page of them may move the rows.
+        var seen = emptyList<String>()
         var since = SystemClock.uptimeMillis()
-        compose.awaitThat("a library that stays the same", timeoutMs = 180_000L) {
-            val length = compose.onNodeWithTag(PHOTOS).fetchSemanticsNode()
-                .config[SemanticsProperties.VerticalScrollAxisRange].maxValue()
-            if (length != seen) { seen = length; since = SystemClock.uptimeMillis() }
+        compose.awaitThat("the same photos on the screen", timeoutMs = 180_000L) {
+            val now = compose.onAllNodes(TILE).fetchSemanticsNodes().map { it.config[SemanticsProperties.TestTag] }
+            if (now != seen) { seen = now; since = SystemClock.uptimeMillis() }
             SystemClock.uptimeMillis() - since >= 8_000L
         }
-        compose.headlineLeaves("pictures", look, PHOTOS, TILE)
+        compose.headlineLeaves("pictures", look, "atlas-ratio-gallery", TILE)
 
         compose.openAlbumsSection()
         val card = hasTestTag("atlas-album-card")
@@ -67,6 +68,8 @@ abstract class HeadlineLeavesJourney(dark: Boolean, fontScale: Float) {
         compose.headlineLeaves("albums", look, "atlas-album-grid", card)
 
         val album = card and hasText(ALBUM, substring = true)
+        // At 200 per cent the card stands lower than the first screen.
+        compose.onNodeWithTag("atlas-album-grid").performScrollToNode(album)
         compose.liftAboveNavPill(album, "atlas-album-grid")
         compose.tap(album) { compose.exists(hasTestTag("atlas-header-back")) }
         compose.awaitThat("the photos of the album", timeoutMs = 60_000L) { compose.exists(TILE) }
@@ -126,8 +129,9 @@ class PersonHeaderLeavesTest {
 }
 
 private const val PHOTOS = "atlas-timeline-grid"
+private val MEDIA = Regex("atlas-(?:timeline|ratio)-media-\\d+(?:-photo)?")
 private val TILE = SemanticsMatcher("a photo") { node ->
-    node.config.getOrNull(SemanticsProperties.TestTag).orEmpty().startsWith("atlas-timeline-media-")
+    MEDIA.matches(node.config.getOrNull(SemanticsProperties.TestTag).orEmpty())
 }
 
 /** Scrolls the page to each distance, holds the room under its header against that at the top, and back. */
