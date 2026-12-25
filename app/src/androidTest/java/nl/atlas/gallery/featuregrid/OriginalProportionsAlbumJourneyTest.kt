@@ -328,6 +328,7 @@ private fun checkVisibleTiles(
         }
         val stableTile = fixtureTile and
             hasContentDescription("IMG_HEADER_FIXTURE_$step.", substring = true)
+        letTheScrollHandleGo(compose)
         var lastRedraw = android.os.SystemClock.uptimeMillis()
         var nudges = 0
         var captureError: AssertionError? = null
@@ -397,6 +398,7 @@ private fun checkVisibleTiles(
                         compose.waitForIdle()
                         alignTileTop(compose, step)
                     }
+                    letTheScrollHandleGo(compose)
                 }
             }
         } catch (timeout: ComposeTimeoutException) {
@@ -445,6 +447,17 @@ private fun nudgeGalleryFrame(compose: ComposeTestRule) {
     compose.runOnIdle { scrollBy.action?.invoke(0f, -1f) }
     compose.waitForIdle()
     redrawResumedWindows()
+    compose.waitForIdle()
+}
+
+/**
+ * After a scroll the handle for fast scrolling ("Dec") stands over the tile for 1.5 s of the TEST's clock, and
+ * a wait moves that clock one frame (16 ms) per look. A look here takes a picture of the tile: on a slow
+ * emulator 5 s held too few of them, the next nudge brought the handle back, and after 30 s it was still
+ * there (run 51783142527, shard 1: tile 11).
+ */
+private fun letTheScrollHandleGo(compose: ComposeTestRule) {
+    compose.mainClock.advanceTimeBy(2_000L)
     compose.waitForIdle()
 }
 

@@ -152,13 +152,8 @@ class FakeMediaLibrary(
             addCategory(Intent.CATEGORY_DEFAULT)
             addDataScheme("package")
         })
-        allowChanges(app, on == true)
+        androidAllowsChanges(on == true)
     }
-
-    private fun allowChanges(app: Application, on: Boolean) =
-        shadowOf(app.getSystemService(AppOpsManager::class.java)).setMode(
-            checkNotNull(AppOpsManager.permissionToOp(Manifest.permission.MANAGE_MEDIA)), app.applicationInfo.uid,
-            app.packageName, if (on) AppOpsManager.MODE_ALLOWED else AppOpsManager.MODE_ERRORED)
 
     /** What Android lets the app read from now on, as after a visit to Settings; Android tells nobody. */
     fun access(images: Boolean, videos: Boolean, selected: Boolean) {
@@ -222,7 +217,7 @@ class FakeMediaLibrary(
     override fun before() {
         val app = RuntimeEnvironment.getApplication()
         // Robolectric allows every special access that is not named; a new phone allows none.
-        allowChanges(app, false)
+        androidAllowsChanges(false)
         startPicturesAt(startStop)
         // AndroidX keeps the first Application of the process for every view model. Without this the
         // app starts from the library and the lists that an earlier test class left in its files.
@@ -447,4 +442,15 @@ class FakeMediaLibrary(
         /** Whoever listens to MediaStore hears of this row. */
         private fun tell(row: Row) = RuntimeEnvironment.getApplication().contentResolver.notifyChange(row.uri, null)
     }
+}
+
+/**
+ * #1648: what Android's switch for this app says. Robolectric allows everything a manifest names; on a
+ * phone it is off until the user turns it on.
+ */
+internal fun androidAllowsChanges(on: Boolean) {
+    val app = RuntimeEnvironment.getApplication()
+    shadowOf(app.getSystemService(AppOpsManager::class.java)).setMode(
+        checkNotNull(AppOpsManager.permissionToOp(Manifest.permission.MANAGE_MEDIA)), app.applicationInfo.uid,
+        app.packageName, if (on) AppOpsManager.MODE_ALLOWED else AppOpsManager.MODE_ERRORED)
 }

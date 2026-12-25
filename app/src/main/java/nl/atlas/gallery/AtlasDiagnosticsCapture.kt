@@ -151,6 +151,7 @@ internal suspend fun captureAtlasDiagnostics(
         peopleOptIn = peopleDiagnostics?.optedIn,
         lastPublicationMs = peopleDiagnostics?.lastPublicationMs,
         publicationDurationMs = peopleDiagnostics?.publicationDurationMs,
+        publicationWay = peopleDiagnostics?.publicationWay,
         peopleStep = faceHost.lastPeopleStep(),
         peopleReads = faceHost.readStats.snapshot(),
         swapTimings = PerformanceAggregates.SWAP_KEYS.associateWith { PerformanceSession.aggregate.snapshot(it) },
@@ -187,7 +188,7 @@ internal suspend fun captureAtlasDiagnostics(
             peoplePhase = "UNAVAILABLE", peopleEligible = null, peopleProcessed = null,
             peopleFaces = null, peopleClusters = null, peopleDirty = null,
             peoplePending = null, peopleOptIn = null, lastPublicationMs = null,
-            publicationDurationMs = null, visualOptIn = null,
+            publicationDurationMs = null, publicationWay = null, visualOptIn = null,
             visualDone = null, visualTotal = null, visualSkipped = null,
             visualThroughput = emptyList()
         ))
