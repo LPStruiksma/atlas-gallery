@@ -56,6 +56,16 @@ data class VisualIndexedVector(
     val vector: FloatArray, val cursor: VisualVectorCursor
 )
 
+/** #2322: a point in the store's processed-row history ([VisualIndexStore.rowStamp]). */
+data class VisualRowStamp(val generation: Long, val seq: Long)
+
+/**
+ * #2322: what changed after a [VisualRowStamp]: every media key a write
+ * journaled, and the current processed rows of those keys in (key, frame)
+ * order. [now] is the stamp these rows are current at.
+ */
+class VisualRowDelta(val keys: Set<String>, val rows: List<VisualVectorCode>, val now: VisualRowStamp)
+
 /**
  * #2322: one stored row as the store keeps it, int8 codes plus their scale,
  * without decoding. A scan that ranks every row reads these and decodes only
@@ -89,6 +99,7 @@ class VisualVectorCode(
 class VisualIndexStore(context: Context) :
     SQLiteOpenHelper(context, "atlas_visual_index.db", null, SCHEMA_VERSION),
     VisualScanIndexPort {
+    private val appContext: Context = context.applicationContext ?: context
     companion object {
         /**
          * v2 (VS-S1c): `skips` records unreadable items per revision and model (#480).
@@ -125,6 +136,24 @@ class VisualIndexStore(context: Context) :
                 AND m.model_version=? AND m.dimension=?""" +
                 (if (continued) " AND (m.media_key,m.frame_ms)>(?,?)" else "") +
                 " ORDER BY m.media_key,m.frame_ms LIMIT ?"
+        /** [changedSince]: the processed photo rows and moments of up to [KEY_CHUNK] keys. */
+        internal fun activePhotoKeysSql(marks: String): String =
+            """SELECT c.media_key,c.revision,c.frame_ms,v.vector,v.scale
+            FROM catalog c CROSS JOIN vectors v ON c.media_key=v.media_key
+                AND c.frame_ms=v.frame_ms
+            WHERE c.state='processed' AND c.revision=v.revision
+                AND v.model_version=? AND v.dimension=? AND c.media_key IN ($marks)"""
+
+        internal fun activeMomentKeysSql(marks: String): String =
+            """SELECT m.media_key,m.revision,m.frame_ms,m.vector,m.scale
+            FROM moments m CROSS JOIN catalog c ON c.media_key=m.media_key AND c.frame_ms=-1
+            WHERE c.state='processed' AND c.revision=m.revision
+                AND m.model_version=? AND m.dimension=? AND m.media_key IN ($marks)"""
+
+        /** Journaled keys kept; an older stamp than the oldest kept one rebuilds. */
+        internal const val MAX_JOURNAL = 16_384
+        private const val KEY_CHUNK = 400
+        private const val SNAPSHOT_EPOCH = "resident"
         const val MAX_MEDIA = 500_000
         const val MAX_BATCH = 1024
         const val DEFAULT_DIMENSION = 768
@@ -252,7 +281,29 @@ class VisualIndexStore(context: Context) :
         }
     }
 
-    private inline fun <T> write(block: (SQLiteDatabase) -> T): T {
+    /**
+     * #2322: what a write can do to the processed rows a scene scan reads
+     * (catalogue state `processed` with its vector or moments). Every write
+     * names one, so [VisualCodeSnapshots] knows when its resident copy of
+     * those rows is still whole.
+     */
+    internal enum class RowEffect {
+        /** Touches only control, stage, leases, failures or queued/running state. */
+        NONE,
+        /** Changes the processed rows of the media keys it journals. */
+        KEYS,
+        /** May change any processed row. */
+        ALL
+    }
+
+    // #2322: guarded by this store's monitor, like every public method.
+    private var rowGeneration = 0L
+    private var journalSeq = 0L
+    private var journalFloor = 0L
+    private val journal = ArrayDeque<Pair<Long, String>>()
+
+    private inline fun <T> write(effect: RowEffect, keys: () -> Collection<String> = { emptyList() },
+                                 block: (SQLiteDatabase) -> T): T {
         val db = writableDatabase
         db.beginTransaction()
         try {
@@ -260,8 +311,94 @@ class VisualIndexStore(context: Context) :
             db.setTransactionSuccessful()
             return result
         } finally {
-            db.endTransaction()
+            try {
+                db.endTransaction()
+            } finally {
+                // Counted whether the transaction committed or rolled back: a
+                // key named here is only read again, never trusted from before.
+                when (effect) {
+                    RowEffect.NONE -> Unit
+                    RowEffect.ALL -> rowGeneration++
+                    RowEffect.KEYS -> journalKeys(keys())
+                }
+            }
         }
+    }
+
+    private fun journalKeys(keys: Collection<String>) {
+        val seq = ++journalSeq
+        for (key in keys) journal.addLast(seq to key)
+        while (journal.size > MAX_JOURNAL) journalFloor = journal.removeFirst().first
+    }
+
+    /** #2322: where the processed rows stand now, for [changedSince]. */
+    @Synchronized internal fun rowStamp(): VisualRowStamp = VisualRowStamp(rowGeneration, journalSeq)
+
+    /**
+     * #2322: the media keys whose processed rows may have changed since
+     * [stamp], with their current rows, read in one step under this store's
+     * monitor. Null when any row may have changed (a whole-catalogue write,
+     * a deleted index, a journal that no longer reaches back to [stamp]), when
+     * more than [maxKeys] changed, or when [epoch] is not the active epoch of
+     * [modelVersion].
+     */
+    @Synchronized internal fun changedSince(
+        stamp: VisualRowStamp, epoch: String, modelVersion: String, maxKeys: Int
+    ): VisualRowDelta? {
+        validToken(epoch); validToken(modelVersion)
+        if (stamp.generation != rowGeneration || stamp.seq < journalFloor) return null
+        val keys = HashSet<String>()
+        for ((seq, key) in journal) if (seq > stamp.seq) {
+            keys += key
+            if (keys.size > maxKeys) return null
+        }
+        val db = readableDatabase
+        val active = activeModel(db, epoch)
+        if (active == null || active.first != modelVersion) return null
+        val rows = ArrayList<VisualVectorCode>()
+        for (chunk in keys.sorted().chunked(KEY_CHUNK)) {
+            val marks = chunk.joinToString(",") { "?" }
+            val args = (listOf(modelVersion, active.second.toString()) + chunk).toTypedArray()
+            val (photos, moments) = readCodes(db, epoch, modelVersion, active.second, args,
+                activePhotoKeysSql(marks), activeMomentKeysSql(marks))
+            rows += photos
+            rows += moments
+        }
+        rows.sortWith(compareBy(ORDER) { it.cursor })
+        return VisualRowDelta(keys, rows, VisualRowStamp(rowGeneration, journalSeq))
+    }
+
+    /** #2322: the model and dimension [epoch] is active for, or null. */
+    @Synchronized internal fun activeShape(epoch: String): Pair<String, Int>? {
+        validToken(epoch)
+        return activeModel(readableDatabase, epoch)
+    }
+
+    /**
+     * #2322: one page of ALL processed rows of [modelVersion]/[dimension] in
+     * (key, frame) order, whichever epoch is active, for building a resident
+     * copy. It is never served on its own: [changedSince] answers only for
+     * the active epoch, and a row that changes while the copy is built is
+     * journaled and read again.
+     */
+    @Synchronized internal fun processedCodePage(
+        modelVersion: String, dimension: Int, after: VisualVectorCursor?, limit: Int
+    ): List<VisualVectorCode> {
+        require(limit in 1..512)
+        val params = mutableListOf(modelVersion, dimension.toString())
+        if (after != null) {
+            params += after.mediaKey
+            params += (after.frameMs ?: IMAGE_FRAME).toString()
+        }
+        params += limit.toString()
+        return mergePages(readCodes(readableDatabase, after?.permissionEpoch ?: SNAPSHOT_EPOCH, modelVersion,
+            dimension, params.toTypedArray(), activePhotoPageSql(after != null),
+            activeMomentPageSql(after != null)), limit)
+    }
+
+    /** #2322: the resident copy of this store's processed rows. */
+    internal val codeSnapshots by lazy {
+        VisualCodeSnapshots(this, java.io.File(appContext.noBackupFilesDir, "visual-scan-snapshot"))
     }
 
     private fun validToken(value: String) {
@@ -305,7 +442,7 @@ class VisualIndexStore(context: Context) :
     @Synchronized fun reviveDormantEpoch(modelVersion: String, dimension: Int): String? {
         validToken(modelVersion)
         require(dimension in 1..4096)
-        return write { db ->
+        return write(RowEffect.NONE) { db ->
             val record = db.rawQuery("""SELECT active_epoch, staging_epoch, dormant_epoch,
                 model_version, dimension FROM control WHERE singleton=1""", null).use { c ->
                 check(c.moveToFirst())
@@ -323,13 +460,13 @@ class VisualIndexStore(context: Context) :
 
     /** Must be called on loss/uncertainty of Android permission, not deferred. */
     @Synchronized fun invalidatePermissionScope() {
-        write(::clearScope)
+        write(RowEffect.NONE, block = ::clearScope)
     }
 
     /** A stale worker's finally block must not revoke a newer epoch. */
     @Synchronized fun invalidateSnapshotIfCurrent(epoch: String): Boolean {
         validToken(epoch)
-        return write { db ->
+        return write(RowEffect.NONE) { db ->
             val current = db.rawQuery("""SELECT 1 FROM control WHERE singleton=1
                 AND (active_epoch=? OR staging_epoch=?)""", arrayOf(epoch, epoch))
                 .use { it.moveToFirst() }
@@ -352,7 +489,7 @@ class VisualIndexStore(context: Context) :
      */
     @Synchronized fun beginSnapshot(epoch: String, keepActiveReadable: Boolean = false) {
         validToken(epoch)
-        val accepted = write { db ->
+        val accepted = write(RowEffect.NONE) { db ->
             val used = db.rawQuery("SELECT 1 FROM epoch_history WHERE epoch=?",
                 arrayOf(epoch)).use { it.moveToFirst() }
             if (used) {
@@ -382,7 +519,7 @@ class VisualIndexStore(context: Context) :
         validToken(epoch)
         require(rows.size <= MAX_BATCH)
         val valid = runCatching { rows.forEach(::validMedia) }.isSuccess
-        val accepted = write { db ->
+        val accepted = write(RowEffect.NONE) { db ->
             require(stageEpoch(db) == epoch) { "Stale staging epoch" }
             var consistent = valid
             var count = db.rawQuery("SELECT staged_count FROM control WHERE singleton=1", null).use {
@@ -435,7 +572,7 @@ class VisualIndexStore(context: Context) :
         validToken(previousEpoch); validToken(epoch); validToken(modelVersion)
         require(dimension in 1..4096)
         return try {
-            write { db ->
+            write(RowEffect.KEYS, { goneKeys + changed.map { it.key } }) { db ->
                 changeRefusal(db, previousEpoch, epoch, modelVersion, dimension, changed, catalogueRows)
                     ?.let { throw ChangesRefused(it) }
                 fun delete(key: String): Int = db.delete("catalog", "media_key=? AND frame_ms=?",
@@ -507,7 +644,7 @@ class VisualIndexStore(context: Context) :
                                      dimension: Int = DEFAULT_DIMENSION) {
         validToken(epoch); validToken(modelVersion)
         require(dimension in 1..4096)
-        write { db ->
+        write(RowEffect.ALL) { db ->
             require(stageEpoch(db) == epoch) { "Stale or missing snapshot" }
             db.execSQL("""DELETE FROM catalog WHERE NOT EXISTS(
                 SELECT 1 FROM stage s WHERE s.media_key=catalog.media_key
@@ -576,7 +713,7 @@ class VisualIndexStore(context: Context) :
         validToken(epoch); validToken(modelVersion)
         require(maxItems in 1..MAX_BATCH && authorized.size <= MAX_BATCH)
         authorized.forEach(::validMedia)
-        return write { db ->
+        return write(RowEffect.NONE) { db ->
             val active = activeModel(db, epoch)
             if (active == null || active.first != modelVersion) return@write emptyList()
             val results = ArrayList<VisualIndexLease>(maxItems)
@@ -650,7 +787,7 @@ class VisualIndexStore(context: Context) :
                 moment.frameMs to VisualVectorCodec.encode(moment.vector)
             }
         }
-        return write { db ->
+        return write(RowEffect.KEYS, { leases.map { it.media.key } }) { db ->
             if (activeModel(db, lease0.permissionEpoch) !=
                 (lease0.modelVersion to lease0.dimension)) return@write false
             for (lease in leases) {
@@ -734,7 +871,7 @@ class VisualIndexStore(context: Context) :
     @Synchronized override fun recordFailure(lease: VisualIndexLease): Int {
         validMedia(lease.media)
         validToken(lease.permissionEpoch); validToken(lease.modelVersion)
-        return write { db ->
+        return write(RowEffect.NONE) { db ->
             if (activeModel(db, lease.permissionEpoch) !=
                 (lease.modelVersion to lease.dimension)) return@write 0
             val key = lease.media.key
@@ -765,7 +902,7 @@ class VisualIndexStore(context: Context) :
     @Synchronized override fun releaseBatch(leases: List<VisualIndexLease>): Int {
         require(leases.size <= MAX_BATCH)
         if (leases.isEmpty()) return 0
-        return write { db ->
+        return write(RowEffect.NONE) { db ->
             var released = 0
             for (lease in leases) {
                 if (activeModel(db, lease.permissionEpoch) !=
@@ -817,9 +954,17 @@ class VisualIndexStore(context: Context) :
             params += (after.frameMs ?: IMAGE_FRAME).toString()
         }
         params += limit.toString()
-        val dimension = active.second
+        return mergePages(readCodes(db, epoch, modelVersion, active.second, params.toTypedArray(),
+            activePhotoPageSql(after != null), activeMomentPageSql(after != null)), limit)
+    }
+
+    /** Photos and moments of one query pair, each in (key, frame) order. */
+    private fun readCodes(
+        db: SQLiteDatabase, epoch: String, modelVersion: String, dimension: Int,
+        params: Array<String>, photoSql: String, momentSql: String
+    ): Pair<List<VisualVectorCode>, List<VisualVectorCode>> {
         fun read(sql: String): List<VisualVectorCode> =
-            db.rawQuery(sql, params.toTypedArray()).use { cursor ->
+            db.rawQuery(sql, params).use { cursor ->
                 val result = ArrayList<VisualVectorCode>()
                 while (cursor.moveToNext()) {
                     val key = cursor.getString(0)
@@ -835,12 +980,15 @@ class VisualIndexStore(context: Context) :
                 }
                 result
             }
-        val photos = read(activePhotoPageSql(after != null))
         // VS-V2: a processed video's moments, in the same (key, frame) order.
-        val moments = read(activeMomentPageSql(after != null))
+        return read(photoSql) to read(momentSql)
+    }
+
+    /** Two keyset pages in the same order: merge and keep the first [limit]. */
+    private fun mergePages(pages: Pair<List<VisualVectorCode>, List<VisualVectorCode>>, limit: Int): List<VisualVectorCode> {
+        val (photos, moments) = pages
         if (moments.isEmpty()) return photos
         if (photos.isEmpty()) return moments
-        // Two keyset pages in the same order: merge and keep the first [limit].
         val merged = ArrayList<VisualVectorCode>(minOf(limit, photos.size + moments.size))
         var i = 0
         var j = 0
@@ -941,7 +1089,7 @@ class VisualIndexStore(context: Context) :
      * epochs stay consumed, so an old worker can never revive a scope.
      */
     @Synchronized fun deleteIndex() {
-        write { db ->
+        write(RowEffect.ALL) { db ->
             clearScope(db)
             db.delete("skips", null, null)
             db.delete("failures", null, null)
