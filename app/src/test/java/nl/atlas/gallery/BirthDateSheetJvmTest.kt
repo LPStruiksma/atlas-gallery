@@ -48,8 +48,13 @@ class BirthDateSheetJvmTest {
     @Test fun aSavedDateIsReplacedByTypingAndCanBeCleared() = open(BirthDateDraft(LocalDate.of(2003, 8, 20))) {
         assertEquals(listOf("20", "8", "2003"), listOf("day", "month", "year").map { text("$SHEET-$it") })
         assertEquals("the number is selected", TextRange(0, 2), selection("$SHEET-day"))
+        assertEquals("the other two are not", listOf(TextRange(1), TextRange(4)), listOf("month", "year").map { selection("$SHEET-$it") })
         type("$SHEET-day", "1")
         assertEquals("1 August 2003", note())
+        type("$SHEET-day", "2")
+        assertEquals("the next one is, once you are there", TextRange(0, 1), selection("$SHEET-month"))
+        type("$SHEET-month", "9")
+        assertEquals("12 September 2003", note())
         click("$SHEET-clear")
         assertEquals(listOf<LocalDate?>(null), saved)
     }

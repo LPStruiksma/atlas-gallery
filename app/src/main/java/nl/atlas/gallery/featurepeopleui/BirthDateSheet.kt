@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,6 +50,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -76,7 +78,7 @@ internal class BirthDateDraft(val saved: LocalDate?) {
     /** Why a real date could not be saved; the sheet covers the app's own message line. */
     var problem by mutableStateOf<String?>(null)
     /** The field the owner is in. */
-    var field = 0
+    var field by mutableIntStateOf(0)
 
     val typed: LocalDate? get() = birthDateOf(day, month, year)
     /** All three are filled in, so a date that does not exist may be called wrong. */
@@ -129,10 +131,10 @@ internal fun BirthDateSheetContent(name: String, draft: BirthDateDraft, today: L
                   // Above the field, not in its frame: "Month" has to fit at 200 % text.
                   Text(label, Modifier.padding(start = 2.dp, bottom = 4.dp).clearAndSetSemantics { }, maxLines = 1,
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                  // Opens with a saved number selected, so typing replaces it.
+                  // Opens with a saved number selected, so typing replaces it. Drawn so only where you type.
                   val field = rememberNameFieldText(when (part) { 'd' -> draft.day; 'M' -> draft.month; else -> draft.year })
                   OutlinedTextField(
-                    value = field.value,
+                    value = field.value.let { if (at == draft.field) it else it.copy(selection = TextRange(it.text.length)) },
                     onValueChange = { next -> field.edit(next) { raw ->
                         val digits = raw.filter(Char::isDigit).take(length)
                         when (part) { 'd' -> draft.day = digits; 'M' -> draft.month = digits; else -> draft.year = digits }
