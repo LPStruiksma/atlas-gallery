@@ -59,9 +59,11 @@ test("Stories, Photo DNA, search, People covers, albums and Declutter all read t
     /declutterSource = /,
   ]) assert.match(main, call);
   // Nothing derives a user-visible list from the unfiltered catalogue except the
-  // face-index host and the Hidden collection itself.
+  // face-index host and the Hidden collection itself. The thumbnail warmer also gets
+  // it, only to know whose saved copies to keep: a hidden photo is not a deleted one (#2323).
+  assert.match(main, /MicroThumbnailWarmer\.warm\(context\.contentResolver, media,/);
   const uses = [...main.matchAll(/\ballMedia\b/g)].length;
-  assert.ok(uses <= 12, `allMedia leaked into ordinary surfaces (${uses} uses)`);
+  assert.ok(uses <= 13, `allMedia leaked into ordinary surfaces (${uses} uses)`);
 });
 
 test("People home counts and covers skip hidden media while the face index stays unfiltered", () => {
