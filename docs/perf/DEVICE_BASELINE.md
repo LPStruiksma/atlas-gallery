@@ -85,6 +85,19 @@ Recent process exits: **two with reason 6 (`ApplicationExitInfo.REASON_ANR`, RSS
 - **The viewer runs at 60 Hz, the grid at 120 Hz.** Every viewer journey reported display mode 10 (60 Hz). Not a bug in itself, but worth knowing when comparing frame times.
 - **Still not measured:** face scanning and visual indexing rate (no work ran), Collections and albums, Trash, sharing.
 
+## People memory at this library size (#2349)
+
+Measured on a JVM, not on the phone: 338,624 synthetic faces in 35,801 groups through the real `FaceIndexStore`, live objects only, above what the process held before. Repeat with `ATLAS_HEAP_PEAK=publish,review,both gradle :app:testDebugUnitTest --tests '*PeopleHeapPeakProbe'`.
+
+| Work | Before | After |
+|---|---:|---:|
+| Placing 200 new faces | 219 MB | 166 MB |
+| Reading the review for a person page | 193 MB | 139 MB |
+| Both at the same time | 334 MB | 179 MB |
+| Review kept in memory after that page | 115 MB | 100 MB |
+
+The heap limit is 512 MB, and the inventory (about 53 MB per copy) and the UI come on top. 0.42.3 crashed with an OutOfMemoryError while People was grouping (2026-12-25, heap at 99%). Its stack was not in the export, so grouping is the likely cause, not a proven one. From #2349 on, the export has a `Crash record` block with the stack, the causes, the main thread, the other threads at work, memory, screen and last People step.
+
 ## Targets
 
 | Metric | 0.37.10 | 0.40.1 | Target |

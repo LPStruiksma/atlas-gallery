@@ -10,7 +10,7 @@ import kotlin.math.sqrt
  *
  * The state holds every face vector it has been given (confirmed and
  * unknown), so later updates can re-place faces after a review change. At
- * 128 dimensions that is about 512 bytes per face.
+ * 128 dimensions that is about 250 bytes per face (int8 vector, id, table slot).
  */
 class FaceClusterState internal constructor(
     val modelVersion: String,
@@ -28,10 +28,10 @@ class FaceClusterState internal constructor(
      */
     val matched: Map<NativeFaceObservationId, PersonMatch> = emptyMap()
 ) {
-    /** Built on first use: a publication never needs it (#508 heap). */
-    private val clusterByFace: Map<NativeFaceObservationId, FaceClusterId> by lazy {
-        HashMap<NativeFaceObservationId, FaceClusterId>().also { map ->
-            for (cluster in unknownClusters) for (m in cluster.members) map[m] = cluster.id
+    /** The place in [unknownClusters]. Built on first use: a publication never needs it (#508 heap). */
+    private val clusterByFace: FaceNumbers by lazy {
+        FaceNumbers(unknownClusters.sumOf { it.members.size }).also { map ->
+            for ((i, cluster) in unknownClusters.withIndex()) for (m in cluster.members) map[m] = i
         }
     }
 
@@ -39,7 +39,7 @@ class FaceClusterState internal constructor(
 
     /** The unknown cluster holding [observation], or null if confirmed, matched or absent. */
     fun clusterOf(observation: NativeFaceObservationId): FaceClusterId? =
-        clusterByFace[observation]
+        clusterByFace[observation].takeIf { it != FaceNumbers.NONE }?.let { unknownClusters[it].id }
 
     operator fun contains(observation: NativeFaceObservationId): Boolean =
         observation in faces
@@ -111,14 +111,17 @@ object FaceClusterer {
         approvedUnknownGroups: List<List<NativeFaceObservationId>> = emptyList()
     ): FaceClusterState {
         val removeSet = remove.toHashSet()
-        val faces = HashMap(state.faces)
-        for (r in removeSet) faces.remove(r)
+        // A state never changes, so without a change of faces the next one shares the table (#2349).
+        val changed = if (add.isEmpty() && removeSet.isEmpty()) null
+            else FaceTable.copyOf(state.faces, more = add.size)
+        val faces = changed ?: state.faces
+        for (r in removeSet) changed!!.remove(r)
         for (e in add) {
             require(e.modelVersion == state.modelVersion) {
                 "Embedding model version differs from the cluster state; start a new state"
             }
             require(e.dimension == state.dimension) { "Embedding dimension mismatch" }
-            require(faces.put(e.observation, e) == null) {
+            require(changed!!.add(e)) {
                 "Duplicate face observation; a rescan must mint a new observation ID"
             }
         }
@@ -205,11 +208,11 @@ object FaceClusterer {
     ): FaceClusterState {
         require(faces.isNotEmpty() || clusters.isEmpty()) { "Clusters without faces" }
         val dimension = faces.firstOrNull()?.dimension ?: 1
-        val byId = HashMap<NativeFaceObservationId, FaceEmbedding>(faces.size)
+        val byId = FaceTable(faces.size)
         for (f in faces) {
             require(f.modelVersion == modelVersion) { "Embedding model version mismatch" }
             require(f.dimension == dimension) { "Embedding dimension mismatch" }
-            require(byId.put(f.observation, f) == null) { "Duplicate face observation" }
+            require(byId.add(f)) { "Duplicate face observation" }
         }
         require(byId.size <= FaceClusterState.MAX_FACES) { "Face clustering limit exceeded" }
         val seen = HashSet<NativeFaceObservationId>()
@@ -389,7 +392,7 @@ object FaceClusterer {
          * only for a cluster of two or more faces: a singleton's key is its
          * face's (#508: most clusters of a large library are singletons).
          */
-        private var frames = arrayOfNulls<HashSet<Long>>(capacity)
+        private var frames = arrayOfNulls<FrameKeys>(capacity)
         /** [UNSURE_SIDE] and [GROUP_SIDE] of the members (SPLIT-2A, #233). */
         private var sides = IntArray(capacity)
         /** Sum of a cluster with two or more faces; null for a singleton. */
@@ -428,7 +431,7 @@ object FaceClusterer {
         private var slotCount = 0
         private var clock = 0L
 
-        private val handleOf = HashMap<NativeFaceObservationId, Int>()
+        private val handleOf = FaceNumbers(faces.size)
         private val dirty = java.util.TreeMap<String, Int>()
         private val probe = FloatArray(dimension)
         private val nearScratch = IntList()
@@ -496,8 +499,8 @@ object FaceClusterer {
             var crowd = 0.0
             for (f in group) crowd += faces.getValue(f).crowd
             crowdSums[h] = crowd
-            frames[h] = if (!frameVeto || group.size == 1) null else HashSet<Long>().also { set ->
-                for (f in group) faces.getValue(f).frame.let { if (it != 0L) set.add(it) }
+            frames[h] = if (!frameVeto || group.size == 1) null else FrameKeys(group.size).also { set ->
+                for (f in group) set.add(faces.getValue(f).frame)
             }
             members[h] = group.toMutableList()
             sides[h] = group.fold(0) { all, f -> all or side(f) }
@@ -725,7 +728,7 @@ object FaceClusterer {
             members[best]!!.add(face.observation)
             sides[best] = sides[best] or side(face.observation)
             crowdSums[best] += face.crowd
-            if (frameVeto) ownFrames(best).let { if (face.frame != 0L) it.add(face.frame) }
+            if (frameVeto) ownFrames(best).add(face.frame)
             val sum = ownSum(best)
             for (i in 0 until dimension) sum[i] += unit[i]
             handleOf[face.observation] = best
@@ -844,7 +847,7 @@ object FaceClusterer {
                 val target = ownFrames(into)
                 val set = frames[from]
                 if (set != null) target.addAll(set)
-                else single[from]!!.frame.let { if (it != 0L) target.add(it) }
+                else target.add(single[from]!!.frame)
             }
             val target = ownSum(into)
             val source = sumOf(from, sumScratchA)
@@ -862,8 +865,9 @@ object FaceClusterer {
          * human answer. Faces that are confirmed or gone are skipped.
          */
         fun link(a: NativeFaceObservationId, b: NativeFaceObservationId) {
-            val ha = handleOf[a] ?: return
-            val hb = handleOf[b] ?: return
+            val ha = handleOf[a]
+            val hb = handleOf[b]
+            if (ha == FaceNumbers.NONE || hb == FaceNumbers.NONE) return
             if (ha == hb) return
             // "Not the same person" and two faces in one picture both beat a
             // stored yes: it is replayed on every publication, and a face
@@ -912,10 +916,10 @@ object FaceClusterer {
             frames[h]?.contains(key) ?: (single[h]!!.frame == key)
 
         /** Slot [h]'s own frame set, allocated from its singleton face if needed (before [ownSum]). */
-        private fun ownFrames(h: Int): HashSet<Long> {
+        private fun ownFrames(h: Int): FrameKeys {
             frames[h]?.let { return it }
-            val set = HashSet<Long>()
-            single[h]?.frame?.let { if (it != 0L) set.add(it) }
+            val set = FrameKeys(2)
+            single[h]?.let { set.add(it.frame) }
             frames[h] = set
             return set
         }
