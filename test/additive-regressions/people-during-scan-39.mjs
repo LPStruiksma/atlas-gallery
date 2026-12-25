@@ -29,7 +29,7 @@ assert.match(store, /return !gen\.dirty \|\| matchedCurrent\(db\)/);
 // Every face removal moves the review revision on, so a snapshot that still
 // holds a removed face is refused at commit.
 assert.match(store, /if \(pruned\) \{\s*db\.execSQL\("UPDATE cluster_generation SET dirty=1 WHERE singleton=1"\)\s*retirePublishedRevision\(db\)/);
-assert.equal((store.match(/delete\("faces", ?"media_key=\?", ?arrayOf\(lease\.media\.key\)\) > 0\)\s*retirePublishedRevision\(db\)/g) ?? []).length, 2);
+assert.equal((store.match(/delete\("faces", ?"media_key=\?", ?arrayOf\(lease\.media\.key\)\) > 0(?:\)|\s*if \(removed\))\s*retirePublishedRevision\(db\)/g) ?? []).length, 2);
 
 // Search and photo details still hide anchors while dirty (unchanged here).
 assert.match(body('faceSearchCorpus'), /val published = clusterGenerationClean\(db\)/);
