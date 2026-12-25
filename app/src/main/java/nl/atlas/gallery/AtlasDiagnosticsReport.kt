@@ -76,6 +76,8 @@ internal data class AtlasDiagnosticsSnapshot(
     val peopleOptIn: Boolean? = null,
     val lastPublicationMs: Long? = null,
     val publicationDurationMs: Long? = null,
+    /** #2380: whether that was a few new faces or every one, and why: numbers and fixed words. */
+    val publicationWay: String? = null,
     /** #1546: the last long People step, kept across process death. */
     val peopleStep: PeopleStepRecord? = null,
     /** #2157: People home served vs rebuilt and visual-count times, numbers only. */
@@ -263,6 +265,7 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     line("People opted in", yesNo(s.peopleOptIn))
     line("Last People publication epoch ms", count(s.lastPublicationMs))
     line("Last People publication duration ms", count(s.publicationDurationMs))
+    line("Last People publication placed", s.publicationWay ?: "unavailable")
     // #1546: a STARTED step with no later DONE/FAILED was cut off by process death.
     line("People last step", code(s.peopleStep?.step, PeopleStepRecord.STEPS))
     line("People last step state", code(s.peopleStep?.state, PeopleStepRecord.STATES))

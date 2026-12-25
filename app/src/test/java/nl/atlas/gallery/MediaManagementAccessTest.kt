@@ -2,11 +2,11 @@ package nl.atlas.gallery
 
 import android.Manifest
 import android.app.Activity
-import android.app.AppOpsManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
 import android.provider.Settings
+import nl.atlas.gallery.testkit.androidAllowsChanges
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -43,9 +43,7 @@ class MediaManagementAccessTest {
         })
     }
 
-    private fun android(allows: Boolean) = shadowOf(app.getSystemService(AppOpsManager::class.java)).setMode(
-        checkNotNull(AppOpsManager.permissionToOp(Manifest.permission.MANAGE_MEDIA)), app.applicationInfo.uid,
-        app.packageName, if (allows) AppOpsManager.MODE_ALLOWED else AppOpsManager.MODE_ERRORED)
+    private fun android(allows: Boolean) = androidAllowsChanges(allows)
 
     @Test fun withoutTheManifestLineThereIsNothingToTurnOn() {
         manifestAsks(false)
