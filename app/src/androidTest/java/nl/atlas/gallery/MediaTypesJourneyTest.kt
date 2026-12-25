@@ -100,7 +100,8 @@ abstract class MediaTypesJourney(dark: Boolean, fontScale: Float) {
         val tile = hasTestTag("atlas-timeline-media-${idOf(NO_SELFIE)}")
         compose.awaitScreenStill("opening a found photo")
         compose.tap(tile, timeoutMs = WAIT_MS) { compose.exists(VIEWER) }
-        compose.backChain(BackStop("the search", TITLE and hasText("Recently added"), tile), timeoutMs = WAIT_MS)
+        // While you search, the field stands where the title was.
+        compose.backChain(BackStop("the search with its words", FIELD and hasText("beach576"), tile), timeoutMs = WAIT_MS)
         compose.tap(hasTestTag("atlas-search-close")) { !compose.exists(FIELD) }
         compose.backChain(BackStop("Collections at its row", LANDING, row("recently_added")), timeoutMs = WAIT_MS)
 
