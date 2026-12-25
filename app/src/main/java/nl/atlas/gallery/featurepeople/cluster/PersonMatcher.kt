@@ -221,6 +221,38 @@ internal object PersonMatcher {
         return resolve(score(people, added, added.keys, ClusterReviewFacts.NONE, dim, policy.crowdWeight, floor))
     }
 
+    /**
+     * #2389: [all], when that gave each of [matched] its person: only how alike they are is worked out, against
+     * that one person. Null when these are not people, or not faces of theirs, that [all] would have given.
+     */
+    fun stored(
+        matched: Collection<Pair<FaceEmbedding, PersonKey>>, faces: Map<NativeFaceObservationId, FaceEmbedding>,
+        reviews: ClusterReviewFacts, dim: Int, policy: ClusterPolicy
+    ): Map<NativeFaceObservationId, PersonMatch>? {
+        val floor = policy.personMatchFloor
+        if (floor <= 0f || policy.linkage != ClusterLinkage.MEAN_PAIR) return emptyMap<NativeFaceObservationId, PersonMatch>()
+            .takeIf { matched.isEmpty() }
+        val held = held(faces, reviews, dim, policy.crowdWeight)
+        val people = people(faces, reviews, dim, held)
+        val out = HashMap<NativeFaceObservationId, PersonMatch>(matched.size * 2)
+        val unit = FloatArray(dim)
+        var kept = 0
+        for ((face, person) in matched) {
+            val id = face.observation
+            if (reviews.placed.isNotEmpty() && id in reviews.placed) {
+                out[id] = held[id] ?: return null
+                kept++
+                continue
+            }
+            val k = people?.indexOf?.get(person) ?: return null
+            face.unitInto(unit)
+            val mean = mean(people, k, unit, face.crowd, dim, policy.crowdWeight)
+            if (mean < floor) return null
+            out[id] = PersonMatch(person, mean)
+        }
+        return out.takeIf { kept == held.size }
+    }
+
     fun all(
         faces: Map<NativeFaceObservationId, FaceEmbedding>, reviews: ClusterReviewFacts,
         dim: Int, policy: ClusterPolicy, floor: Float = policy.personMatchFloor

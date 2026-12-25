@@ -19,21 +19,25 @@ private fun slotsFor(size: Int): Int {
 
 private fun spread(hash: Int): Int = hash xor (hash ushr 16)
 
-/** Every face by its observation. The face carries its own key, so an entry is one reference. */
+/**
+ * Every face by its observation. The face carries its own key, so an entry is one reference, and the hash of
+ * that key: a face is only looked at when it is the one asked for (#2389).
+ */
 internal class FaceTable private constructor(
-    private var slots: Array<FaceEmbedding?>, private var count: Int
+    private var slots: Array<FaceEmbedding?>, private var hashes: IntArray, private var count: Int
 ) : AbstractMap<NativeFaceObservationId, FaceEmbedding>() {
-    constructor(expected: Int) : this(arrayOfNulls(slotsFor(expected)), 0)
+    constructor(expected: Int) : this(arrayOfNulls(slotsFor(expected)), IntArray(slotsFor(expected)), 0)
 
     override val size: Int get() = count
 
     /** The slot of [hex], or the free one where it belongs. */
     private fun slotOf(hex: String): Int {
         val mask = slots.size - 1
-        var i = spread(hex.hashCode()) and mask
+        val hash = spread(hex.hashCode())
+        var i = hash and mask
         while (true) {
             val face = slots[i] ?: return i
-            if (face.observation.localHex == hex) return i
+            if (hashes[i] == hash && face.observation.localHex == hex) return i
             i = (i + 1) and mask
         }
     }
@@ -47,6 +51,7 @@ internal class FaceTable private constructor(
         val at = slotOf(face.observation.localHex)
         if (slots[at] != null) return false
         slots[at] = face
+        hashes[at] = spread(face.observation.localHex.hashCode())
         count++
         return true
     }
@@ -62,19 +67,28 @@ internal class FaceTable private constructor(
             slots[hole] = null
             while (true) {
                 i = (i + 1) and mask
-                val face = slots[i] ?: return
-                val home = spread(face.observation.localHex.hashCode()) and mask
+                if (slots[i] == null) return
+                val home = hashes[i] and mask
                 if (((i - home) and mask) >= ((i - hole) and mask)) break
             }
             slots[hole] = slots[i]
+            hashes[hole] = hashes[i]
             hole = i
         }
     }
 
     private fun resize(size: Int) {
         val before = slots
+        val hash = hashes
         slots = arrayOfNulls(size)
-        for (face in before) if (face != null) slots[slotOf(face.observation.localHex)] = face
+        hashes = IntArray(size)
+        for (at in before.indices) {
+            val face = before[at] ?: continue
+            var i = hash[at] and (size - 1)
+            while (slots[i] != null) i = (i + 1) and (size - 1)
+            slots[i] = face
+            hashes[i] = hash[at]
+        }
     }
 
     private inner class Faces<T>(private val of: (FaceEmbedding) -> T) : Iterator<T> {
@@ -110,7 +124,7 @@ internal class FaceTable private constructor(
         /** A table of its own with the faces of [faces] and room for [more]. */
         fun copyOf(faces: Map<NativeFaceObservationId, FaceEmbedding>, more: Int): FaceTable {
             if (faces is FaceTable && slotsFor(faces.count + more) <= faces.slots.size)
-                return FaceTable(faces.slots.copyOf(), faces.count)
+                return FaceTable(faces.slots.copyOf(), faces.hashes.copyOf(), faces.count)
             return FaceTable(faces.size + more).also { for (face in faces.values) it.add(face) }
         }
     }

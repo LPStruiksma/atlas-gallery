@@ -222,13 +222,7 @@ object FaceClusterer {
     ): FaceClusterState {
         require(faces.isNotEmpty() || clusters.isEmpty()) { "Clusters without faces" }
         val dimension = faces.firstOrNull()?.dimension ?: 1
-        val byId = FaceTable(faces.size)
-        for (f in faces) {
-            require(f.modelVersion == modelVersion) { "Embedding model version mismatch" }
-            require(f.dimension == dimension) { "Embedding dimension mismatch" }
-            require(byId.add(f)) { "Duplicate face observation" }
-        }
-        require(byId.size <= FaceClusterState.MAX_FACES) { "Face clustering limit exceeded" }
+        val byId = tableOf(modelVersion, dimension, faces)
         val seen = HashSet<NativeFaceObservationId>()
         val restored = ArrayList<UnknownFaceCluster>(clusters.size)
         for (members in clusters) {
@@ -244,6 +238,72 @@ object FaceClusterer {
             ClusterReviewFacts.NONE)
         return update(base, reviews = reviews)
     }
+
+    private fun tableOf(modelVersion: String, dimension: Int, faces: Collection<FaceEmbedding>): FaceTable {
+        val byId = FaceTable(faces.size)
+        for (f in faces) {
+            require(f.modelVersion == modelVersion) { "Embedding model version mismatch" }
+            require(f.dimension == dimension) { "Embedding dimension mismatch" }
+            require(byId.add(f)) { "Duplicate face observation" }
+        }
+        require(byId.size <= FaceClusterState.MAX_FACES) { "Face clustering limit exceeded" }
+        return byId
+    }
+
+    /**
+     * #2389: [restore] of what an [update] with these [reviews] left, and nothing has changed since: then no face
+     * and no group moves, and only what is not stored is worked out. Every one of [faces] is confirmed, or in one
+     * of [groups], or one of [matched] with its person. Null when the matches cannot be those of these faces.
+     */
+    internal fun restoreAtRest(
+        modelVersion: String, policy: ClusterPolicy, faces: Collection<FaceEmbedding>,
+        groups: Collection<List<FaceEmbedding>>, matched: Collection<Pair<FaceEmbedding, PersonKey>>,
+        reviews: ClusterReviewFacts
+    ): FaceClusterState? {
+        val dimension = faces.first().dimension
+        val byId = tableOf(modelVersion, dimension, faces)
+        val matches = PersonMatcher.stored(matched, byId, reviews, dimension, policy) ?: return null
+        val suggestions = Suggestions(byId, reviews, dimension, policy)
+        val clusters = groups.mapTo(ArrayList(groups.size), suggestions::cluster)
+        clusters.sortWith(LARGEST_FIRST)
+        return FaceClusterState(modelVersion, dimension, policy, byId, clusters, reviews, matches)
+    }
+
+    /**
+     * #2389: [state] after [steps], placements of new faces in the library it was of, one after the other. The
+     * same as [restore] of that library now. Null when a step is not about [state].
+     */
+    internal fun follow(state: FaceClusterState, steps: List<PlacedFaces>): FaceClusterState? {
+        if (steps.isEmpty()) return state
+        val added = steps.sumOf { it.new.size }
+        if (state.faceCount + added > FaceClusterState.MAX_FACES) return null
+        val faces = FaceTable.copyOf(state.faces, more = added)
+        val anchors = steps.flatMapTo(HashSet()) { step -> step.groups.flatMap { it.anchors } }
+        val before = state.unknownClusters.filter { it.id.anchor in anchors }.associateTo(HashMap()) { it.id.anchor to it.members }
+        val gone = before.keys.toHashSet()
+        val now = before // The groups any step is about, by their anchors at that step.
+        val matched = HashMap(state.matched)
+        for (step in steps) {
+            for (face in step.new) if (face.modelVersion != state.modelVersion || !faces.add(face)) return null
+            for (group in step.groups) {
+                val members = ArrayList(group.new)
+                for (anchor in group.anchors) members += now.remove(anchor) ?: return null
+                now[members.minBy { it.localHex }] = members
+            }
+            matched += step.matched
+        }
+        val mixed = steps.last().mixedGroups
+        val reviews = if (mixed == state.reviews.mixedGroups) state.reviews else state.reviews.copy(mixedGroups = mixed)
+        val suggestions = Suggestions(faces, reviews, state.dimension, state.policy)
+        val clusters = ArrayList<UnknownFaceCluster>(state.unknownClusters.size + added)
+        for (group in state.unknownClusters) if (group.id.anchor !in gone) clusters += group
+        for (members in now.values) clusters += suggestions.cluster(members.map { faces.getValue(it) })
+        clusters.sortWith(LARGEST_FIRST)
+        return FaceClusterState(state.modelVersion, state.dimension, state.policy, faces, clusters, reviews, matched)
+    }
+
+    private val LARGEST_FIRST = compareByDescending<UnknownFaceCluster> { it.members.size }
+        .thenBy { it.id.anchor.localHex }
 
     /**
      * #579 second pass, run after [update] by cluster publication:
@@ -949,47 +1009,65 @@ object FaceClusterer {
         private fun anchorLess(a: Int, b: Int): Boolean = b < 0 || anchors[a]!! < anchors[b]!!
 
         fun export(policy: ClusterPolicy): List<UnknownFaceCluster> {
-            val people = HashMap<PersonKey, DoubleArray>()
-            val confirmedOf = HashMap<NativeFaceObservationId, PersonKey>()
-            for ((face, person) in reviews.confirmed) {
-                val e = faces[face] ?: continue
-                addInto(people.getOrPut(person) { DoubleArray(dimension) }, e.unit)
-                confirmedOf[face] = person
-            }
-            val personKeys = people.keys.toTypedArray()
-            val personSums = Array(personKeys.size) { people.getValue(personKeys[it]) }
-            val personNorms = DoubleArray(personKeys.size) { norm(personSums[it]) }
-            val rejectedBy = HashMap<NativeFaceObservationId, MutableSet<PersonKey>>()
-            for (r in reviews.rejectedPeople) {
-                rejectedBy.getOrPut(r.observation) { HashSet() }.add(r.person)
-            }
+            val suggestions = Suggestions(faces, reviews, dimension, policy)
             val out = ArrayList<UnknownFaceCluster>(liveCount)
             for (k in 0 until liveCount) {
                 val h = live[k]
                 val sorted = members[h]!!.sortedBy { it.localHex }
-                val rejected = HashSet<PersonKey>()
-                for (f in sorted) {
-                    rejectedBy[f]?.let(rejected::addAll)
-                    cannotLink[f]?.forEach { o -> confirmedOf[o]?.let(rejected::add) }
-                }
                 out.add(UnknownFaceCluster(FaceClusterId(sorted.first()), sorted,
-                    suggest(h, personKeys, personSums, personNorms, rejected, policy)))
+                    suggestions.of(sorted, sumOf(h, sumScratchA), norms[h])))
             }
-            out.sortWith(compareByDescending<UnknownFaceCluster> { it.members.size }
-                .thenBy { it.id.anchor.localHex })
+            out.sortWith(LARGEST_FIRST)
             return out
         }
+    }
 
-        private fun suggest(
-            h: Int,
-            personKeys: Array<PersonKey>,
-            personSums: Array<DoubleArray>,
-            personNorms: DoubleArray,
-            rejected: Set<PersonKey>,
-            policy: ClusterPolicy
-        ): PersonSuggestion? {
-            val na = norms[h]
-            val sum = sumOf(h, sumScratchA)
+    /** The named person an unnamed group resembles enough to ask about ([PersonSuggestion]). */
+    private class Suggestions(
+        faces: Map<NativeFaceObservationId, FaceEmbedding>, reviews: ClusterReviewFacts,
+        private val dimension: Int, private val policy: ClusterPolicy
+    ) {
+        private val personKeys: Array<PersonKey>
+        private val personSums: Array<DoubleArray>
+        private val personNorms: DoubleArray
+        /** The people a human answer keeps a face away from. */
+        private val rejectedBy = HashMap<NativeFaceObservationId, MutableSet<PersonKey>>()
+
+        init {
+            val people = HashMap<PersonKey, DoubleArray>()
+            for ((face, person) in reviews.confirmed) {
+                addInto(people.getOrPut(person) { DoubleArray(dimension) }, (faces[face] ?: continue).unit)
+            }
+            personKeys = people.keys.toTypedArray()
+            personSums = Array(personKeys.size) { people.getValue(personKeys[it]) }
+            personNorms = DoubleArray(personKeys.size) { norm(personSums[it]) }
+            fun rejects(face: NativeFaceObservationId, person: PersonKey) {
+                rejectedBy.getOrPut(face) { HashSet() }.add(person)
+            }
+            for (r in reviews.rejectedPeople) rejects(r.observation, r.person)
+            for (p in reviews.cannotLink) {
+                if (p.second in faces) reviews.confirmed[p.second]?.let { rejects(p.first, it) }
+                if (p.first in faces) reviews.confirmed[p.first]?.let { rejects(p.second, it) }
+            }
+        }
+
+        private val sum = DoubleArray(dimension)
+        private val unit = FloatArray(dimension)
+
+        /** The unnamed group of [faces], with its suggestion. */
+        fun cluster(faces: List<FaceEmbedding>): UnknownFaceCluster {
+            val sorted = if (faces.size == 1) faces else faces.sortedBy { it.observation.localHex }
+            // In this order, as [restore] adds them: the last bits of a sum depend on it.
+            sum.fill(0.0)
+            for (face in sorted) { face.unitInto(unit); addInto(sum, unit) }
+            val members = sorted.map { it.observation }
+            return UnknownFaceCluster(FaceClusterId(members.first()), members, of(members, sum, norm(sum)))
+        }
+
+        fun of(members: List<NativeFaceObservationId>, sum: DoubleArray, na: Double): PersonSuggestion? {
+            if (personKeys.isEmpty()) return null
+            val rejected = HashSet<PersonKey>()
+            if (rejectedBy.isNotEmpty()) for (f in members) rejectedBy[f]?.let(rejected::addAll)
             var best: PersonKey? = null
             var bestSim = Double.NEGATIVE_INFINITY
             var secondSim = Double.NEGATIVE_INFINITY

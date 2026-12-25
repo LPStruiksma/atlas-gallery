@@ -29,8 +29,13 @@ data class StoredPeopleReview(
     /** YEARS-1 (#586): ignored people. May hold a key whose name a merge took away: its Undo brings both back. */
     val ignored: Set<PersonKey> = emptySet(),
     /** YEARS-1 (#586): birth dates the owner typed, with the same freedom as [ignored]. */
-    val birthDates: Map<PersonKey, LocalDate> = emptyMap()
+    val birthDates: Map<PersonKey, LocalDate> = emptyMap(),
+    /** #2389: made from the review before it and the faces that came since, without reading the library. */
+    val followed: Boolean = false
 )
+
+/** #2389: a review that was read before, to make the next one of. */
+class EarlierPeopleReview(val generation: String, val clusters: FaceClusterState)
 
 /** YEARS-1 (#586): one edit beside the review facts, with the generation it replaced. */
 data class StoredPersonEdit(val previous: String, val generation: String)

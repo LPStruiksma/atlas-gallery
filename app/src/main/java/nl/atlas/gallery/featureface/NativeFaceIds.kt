@@ -9,7 +9,7 @@ import java.util.UUID
  */
 @JvmInline
 value class NativeFaceObservationId(val localHex: String) {
-    init { require(localHex.matches(Regex("[0-9a-f]{32}"))) }
+    init { require(localHex.length == 32 && localHex.all { it in '0'..'9' || it in 'a'..'f' }) }
 }
 
 object NativeFaceIds {

@@ -157,3 +157,32 @@ internal object NewFacePlacement {
             state.unknownClusters, state.reviews, matched)
     }
 }
+
+/**
+ * #2389: what a [NewFacePlacement] changed, so that a state from before it can follow without reading the
+ * library again ([FaceClusterer.follow]). Holds the new faces only: the groups are told by their anchors.
+ */
+internal class PlacedFaces private constructor(
+    val new: List<FaceEmbedding>, val groups: List<Group>,
+    val matched: Map<NativeFaceObservationId, PersonMatch>, val mixedGroups: Set<MixedGroup>
+) {
+    /** A group with new faces or made of others: all of those with [anchors] before it, and [new]. */
+    class Group(val anchors: List<NativeFaceObservationId>, val new: List<NativeFaceObservationId>)
+
+    companion object {
+        /** Null when a group lost a face, which a placement does not do. */
+        fun of(placed: NewFacePlacement.Placed): PlacedFaces? {
+            val before = placed.before
+            val after = placed.after
+            val old = before.unknownClusters.associateBy { it.id }
+            val groups = after.unknownClusters.mapNotNull { group ->
+                val (known, new) = group.members.partition { it in before }
+                val from = known.mapTo(LinkedHashSet()) { before.clusterOf(it) ?: return null }.map { old.getValue(it) }
+                if (from.sumOf { it.members.size } != known.size) return null
+                if (from.size == 1 && new.isEmpty()) null else Group(from.map { it.id.anchor }, new)
+            }
+            return PlacedFaces(after.faces.values.filter { it.observation !in before }, groups, after.matched,
+                after.reviews.mixedGroups)
+        }
+    }
+}

@@ -336,6 +336,9 @@ data class ClusterPolicy(
                 (metric?.let { ";x=${it.version}" } ?: "") +
                 (if (personMatchFloor > 0f) ";p=$personMatchFloor" else "")
 
+    /** What [embedding] keeps of a picture's key. */
+    internal fun frameOf(frame: Long): Long = if (sameFrameVeto) frame else 0L
+
     /**
      * The embedding this policy groups, from a stored raw vector: through
      * [metric] when the policy has one, with [frame] kept only when
@@ -344,7 +347,7 @@ data class ClusterPolicy(
     fun embedding(
         observation: NativeFaceObservationId, modelVersion: String, raw: FloatArray, frame: Long = 0L
     ): FaceEmbedding {
-        val keptFrame = if (sameFrameVeto) frame else 0L
+        val keptFrame = frameOf(frame)
         val m = metric ?: return FaceEmbedding(observation, modelVersion, raw, frame = keptFrame)
         val face = m.apply(raw)
         return FaceEmbedding(observation, modelVersion, face.vector, face.crowd, keptFrame)

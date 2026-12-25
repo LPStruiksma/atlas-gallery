@@ -175,6 +175,7 @@ import nl.atlas.gallery.featurepersistence.PeopleUndoToken
 import nl.atlas.gallery.featurepeople.identity.PeopleNumbers
 import nl.atlas.gallery.featureidentity.profile.FaceIndexStorePeopleReads
 import nl.atlas.gallery.featureidentity.profile.PeopleFaceReads
+import nl.atlas.gallery.featurepersistence.EarlierPeopleReview
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.featurepersistence.IndexedFacePageCursor
@@ -2993,9 +2994,10 @@ internal class PeopleDiscoveryHost(
         liveReview?.takeIf {
             it.state.permissionEpoch == epoch && it.storeGeneration == generation
         }?.let { reviewServedAt = signalled; if (live) servedReview = it; return it }
-        // OOM fix (264k faces): drop the stale snapshot before reading its
-        // replacement, so a reload after a publication never holds two full
-        // copies. The served one stays only while a restage may still need it.
+        // OOM fix (264k faces): a reload after a publication never holds two full copies. The new
+        // snapshot is made of the stale one's faces (#2389), which is let go of here.
+        // The served one stays only while a restage may still need it.
+        val earlier = liveReview?.let { EarlierPeopleReview(it.storeGeneration, it.state.clusters) }
         liveReview?.let { stale ->
             liveReview = null
             if (live && servedReview === stale && !restageReadGap(epoch)) servedReview = null
@@ -3004,8 +3006,10 @@ internal class PeopleDiscoveryHost(
             // object was last served (a batch still running, say), tell the pages to reload.
             if (stale.state.permissionEpoch == epoch && reviewServedAt == signalled) changed()
         }
-        val stored = store.peopleReview(epoch)
+        val started = clockElapsedMs()
+        val stored = store.peopleReview(epoch, earlier)
             ?: return if (live || held) heldReview(epoch) else null
+        readStats.reviewRead(clockElapsedMs() - started, stored.followed)
         LiveReview(PeopleClusterReviewState(epoch, "$epoch|${stored.generation}",
             stored.clusters, stored.names, hidden = stored.hidden,
             ignored = stored.ignored, birthDates = stored.birthDates), stored.generation)

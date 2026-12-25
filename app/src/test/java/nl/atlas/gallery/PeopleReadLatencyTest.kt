@@ -185,7 +185,9 @@ class PeopleReadLatencyTest {
         stats.homeServed(); stats.homeServed()
         stats.homeBuilt(1_200); stats.homeBuilt(300)
         stats.visualCounts(40)
+        stats.reviewRead(3_100, followed = false); stats.reviewRead(20, followed = true); stats.reviewRead(9, followed = true)
         assertEquals("home served 2, rebuilt 2 (max 1200 ms, total 1500 ms); " +
-            "visual counts 1 (max 40 ms, total 40 ms)", stats.snapshot().line())
+            "visual counts 1 (max 40 ms, total 40 ms); " +
+            "review read 1 (max 3100 ms), followed 2 (max 20 ms)", stats.snapshot().line())
     }
 }

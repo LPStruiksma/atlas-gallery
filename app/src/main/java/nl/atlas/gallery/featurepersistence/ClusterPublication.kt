@@ -116,13 +116,19 @@ object ClusterPublicationCadence {
  * pairs at 400,000 pictures) can only keep two faces apart, never join them.
  */
 object ClusterFrameKey {
-    fun of(mediaKey: String, frameMs: Long?): Long {
+    fun of(mediaKey: String, frameMs: Long?): Long = of(mediaKey.length, frameMs) { mediaKey[it] }
+
+    /** The same, of the first [length] of [mediaKey]. */
+    fun of(mediaKey: CharArray, length: Int, frameMs: Long?): Long = of(length, frameMs) { mediaKey[it] }
+
+    private inline fun of(length: Int, frameMs: Long?, mediaKey: (Int) -> Char): Long {
         var h = -0x340d631b7bdddcdbL // FNV offset basis 0xcbf29ce484222325
-        fun mix(b: Int) { h = (h xor (b and 0xff).toLong()) * 0x100000001b3L }
-        for (ch in mediaKey) { mix(ch.code); mix(ch.code ushr 8) }
-        mix(0xff)
+        for (i in 0 until length) { val ch = mediaKey(i).code; h = mix(mix(h, ch), ch ushr 8) }
+        h = mix(h, 0xff)
         val at = frameMs ?: -1L
-        for (shift in 0 until 64 step 8) mix((at ushr shift).toInt())
+        for (shift in 0 until 64 step 8) h = mix(h, (at ushr shift).toInt())
         return if (h == 0L) 1L else h
     }
+
+    private fun mix(h: Long, b: Int): Long = (h xor (b and 0xff).toLong()) * 0x100000001b3L
 }

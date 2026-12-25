@@ -20,7 +20,7 @@ for (const name of ['peopleHome', 'peopleReviewGeneration', 'personMatchInputs',
 }
 assert.match(body('peopleReview'), /if \(!servable\(db\)\) null/);
 // A dirty snapshot leaves pending faces out, as a publication seeds from it.
-assert.match(body('peopleReview'), /buildClusterState\(db, version, onlyMaterialized = !clean\)/);
+assert.match(body('peopleReview'), /buildClusterState\(db, version, onlyMaterialized = !clean, before\?\.clusters\)/);
 // #1546: between the parts of a split publication the last committed part is
 // served too (a 263k-face regroup is 14+ parts across process deaths); only a
 // stale people_matched (the refill) still hides People.
