@@ -103,6 +103,9 @@ object ClusterPublicationCadence {
         if (scanFinished) return true
         return pendingPhotos >= maxOf(MIN_BATCH_PHOTOS, publishedFaces / GROWTH_DIVISOR)
     }
+
+    /** Whether a publication placed so large a share of [faces] that the whole grouping is news. */
+    fun placedMuch(placed: Int, faces: Int): Boolean = placed > 0 && placed >= faces / GROWTH_DIVISOR
 }
 
 /**
