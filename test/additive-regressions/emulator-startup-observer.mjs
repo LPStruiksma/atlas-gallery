@@ -271,3 +271,12 @@ test('a stop that fails says why: the record and the processes that kept running
   // Killed: nothing is left for the stop at the end of the test.
   await rm(join(f.out, 'observer.pid'));
 });
+
+// #1740: once Bash has lost a child's exit, a wait without a pid spins until stop's deadline.
+// That loss cannot be forced from outside, so the script may not hold such a wait at all.
+test('the observer never waits without naming the process', async () => {
+  const script = await readFile(new URL('../../scripts/ci_emulator_startup_observer.sh', import.meta.url), 'utf8');
+  const code = script.split('\n').filter(line => !line.trim().startsWith('#')).join('\n');
+  assert.doesNotMatch(code, /(?:^|[;&|{(]|\bdo|\bthen)\s*wait\s*(?:[;&|})'\n]|$)/m);
+  assert.match(code, /\bwait "\$log_pid"/);
+});

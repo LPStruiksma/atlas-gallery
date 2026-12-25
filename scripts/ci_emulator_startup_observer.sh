@@ -211,8 +211,21 @@ snapshot_loop() {
     record "snapshot supervisor exit=0"
 }
 
+# Until the process is gone, by /proc only. A `wait` without a pid never comes
+# back once Bash has lost a child's exit (127 above): the job stays "Running" and
+# wait spins on it until stop's deadline (#1740, seen in run 51718042253).
+ended() {
+    local stat
+    [[ -n $1 ]] || return 0
+    while IFS= read -r stat 2>/dev/null < "/proc/$1/stat" && [[ ${stat##*) } != Z* ]]; do
+        sleep 0.1
+    done
+}
+
 worker() {
-    local info start pgid state stopping=0 rc log_pid snap_pid log_rc snap_rc
+    local info start pgid state stopping=0 rc log_rc snap_rc
+    # Not local: the EXIT trap runs after this function has returned.
+    log_pid='' snap_pid=''
     info=$(proc_info "$$") || return 1
     read -r start pgid state <<< "$info"
     if [[ $pgid != "$$" ]]; then
@@ -221,7 +234,7 @@ worker() {
     fi
     trap 'stopping=1' TERM INT HUP
     # Even on an unexpected shell exit, signal only this isolated group.
-    trap 'rc=$?; trap "" TERM INT HUP; kill -TERM -- "-$$" 2>> "$out/observer.log" || :; wait; record "worker exit=$rc"; printf "%s\n" "$rc" > "$donefile"' EXIT
+    trap 'rc=$?; trap "" TERM INT HUP; kill -TERM -- "-$$" 2>> "$out/observer.log" || :; ended "$log_pid"; ended "$snap_pid"; record "worker exit=$rc"; printf "%s\n" "$rc" > "$donefile"' EXIT
     record "worker begin pid=$$ start=$start pgid=$pgid"
     : > "$out/logcat.raw"
     : > "$out/logcat.stderr"
