@@ -6,6 +6,8 @@ const albums = read('featurealbums/AlbumCatalog.kt');
 const collection = read('featurealbums/FavouritesCollection.kt');
 const search = read('featuresearch/LocalFacetedSearch.kt');
 const main = read('MainActivity.kt');
+const overview = read('OverviewSearchHost.kt');
+const searchTab = read('SearchTab.kt');
 
 // A typed route no MediaStore path can equal, so a folder called "Favourites" stays its own album.
 assert.match(albums, /object FavouritesRoute \{\n    const val PATH = "\\u0000favourites"\n    const val VOLUME = "\\u0000favourites"/);
@@ -25,12 +27,14 @@ assert.match(main, /settled = media\.isNotEmpty\(\) \|\| !busy, favourites\.scop
 assert.match(collection, /scope != null && counted\.scope == scope/);
 assert.match(collection, /if \(!enabled\) completed = null/);
 // The page stays mounted and keeps its place when photos leave it, except in Shuffle.
-// A folder's timeline is keyed on the page before its search, so its header field outlives a letter (#1920).
-assert.match(main, /key\(if \(albumRoute == null\) "photos-timeline" else if \(favouritesOpen\) grants\s+else CatalogSourceKey\(overviewBase\)\)/);
+// A folder's timeline stays the same one through a search in it (#1920) and an import (#2303).
+assert.match(main, /key\(if \(favouritesOpen\) grants else openFolder \?: "photos-timeline"\)/);
 assert.match(main, /preserveScrollOnIncremental = if \(favouritesOpen\) sort\.key != MediaSortKey\.RANDOM\s+else publishedGallery\.incremental && albumRoute == null,/);
-// In every layout, within one visit, one search and one order of its own (#177).
-assert.match(main, /val keepPlaceFor = if \(favouritesOpen\) \{\s+val order = pageSorts\.album\(albumRoute\)\s+listOf\(grants, order\?\.shownSort, order\?\.seed,\s+overviewSearch, overviewSearch\.query, overviewSearch\.facets\)\s+\} else pictures\.takeIf \{ albumRoute == null && !scopedActive \}/);
-assert.equal(main.split('keepPlaceFor = keepPlaceFor,').length - 1, 3);
+// In every layout, within one visit, one search and one order of its own (#177), as every page's search (#2266).
+assert.match(main, /val keepPlaceFor = pageSearch\.placeIn\(grants, sort,\s+\(pageSorts\.album\(albumRoute, insightsReturn\)\?\.seed \?: pageSorts\.seed\),\s+album = albumRoute != null, visit = favouritesOpen\)/);
+assert.match(overview, /active \|\| visit -> listOf\(grants, sort, seed, search, search\.query, search\.facets, scenes\?\.sorting\)\s+album -> null\s+else -> Triple\(grants, sort, seed\)/);
+// The three layouts of Pictures' own page; an imported person's page hands its own key on (#2266).
+assert.equal(main.split(`\n${' '.repeat(36)}keepPlaceFor = keepPlaceFor,`).length - 1, 3);
 // An opened album starts at its top: a scroll of a grid that was never shown would wait forever before that.
 assert.match(main, /LaunchedEffect\(albumRoute, sort, albumOrder\?\.seed, pageSorts\.pictures, pageSorts\.seed, albumWaits\) \{/);
 assert.match(main, /if \(orderChanged \|\| pageChanged\) photosGridState\.requestScrollToItem\(0\)/);
@@ -51,5 +55,6 @@ assert.match(main, /val searchSource = searchFacets\.searchedLibrary\(sorted, ph
 assert.match(main, /rememberAsyncFacetedSearch\(searchSource\.orEmpty\(\), people, searchFacets,/);
 assert.match(main, /active = searchActive && searchSource != null,/);
 assert.match(main, /rememberSearchTabScenes\([^)]*\bsearchSource\b/);
+assert.match(searchTab, /library\.orEmpty\(\), people, epoch,\s*nativePersonUris\.takeIf \{ library != null \}, waiting = library == null\)/);
 assert.match(main, /rememberSearchStartSummary\(\s+media, curationSource,/);
 console.log('FAV-1 favourites contract passed');

@@ -750,6 +750,8 @@ class PeopleDiscoveryHostTest {
         val db = store.writableDatabase
         fun republish() {
             db.execSQL("UPDATE cluster_generation SET dirty=1 WHERE singleton=1")
+            // The rows were changed behind the store's back: its counted ones (#1805) are no longer exact.
+            db.execSQL("UPDATE people_face_generation SET revision=NULL WHERE singleton=1")
             // #39: a dirty generation keeps serving the last published People home.
             assertNotNull("dirty generation keeps People home", store.peopleHome(epoch))
             assertTrue(store.materializeClusters(epoch))

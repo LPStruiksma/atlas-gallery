@@ -62,8 +62,10 @@ import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featuregrid.TimelineDisplayedSlots
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -79,6 +81,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
@@ -92,6 +95,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -102,6 +106,7 @@ import nl.atlas.gallery.featuredesign.AtlasMotion
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.AtlasHeadline
 import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
+import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
 import nl.atlas.gallery.featureorganization.SamsungSelectionTopBar
 import nl.atlas.gallery.featuredesign.NameFieldFocus
 import nl.atlas.gallery.featuredesign.rememberNameFieldText
@@ -115,6 +120,7 @@ import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.ScopedSearchState
+import nl.atlas.gallery.featuresearch.atlasBarSaysNoMatch
 import nl.atlas.gallery.featuresearch.scopedNamedMatches
 
 /**
@@ -212,7 +218,12 @@ internal fun PersonPageScreen(
     /** Search words or chips narrow [ui]'s items: an empty list keeps the order line in place. */
     narrowed: Boolean = false,
     /** FIND-1A (#2098): null while no scene search is shown. */
-    scene: PersonPageScene? = null
+    scene: PersonPageScene? = null,
+    /**
+     * KEEP-2 (#2266): the opening, search and order that [ui]'s photos belong to. As long as it is
+     * the same, a changed library leaves the photos on screen where they are.
+     */
+    place: Any? = null
 ) {
     val items = ui.items
     val selecting = selectedUris != null
@@ -240,6 +251,7 @@ internal fun PersonPageScreen(
     // Real-ratio rows (#527) are a zoom stop of this page, not a separate route.
     var originalProportions by rememberSaveable(opening) { mutableStateOf(false) }
     var returnDensity by remember(opening) { mutableStateOf<GridDensity?>(null) }
+    val menuOpen = remember(opening) { mutableStateOf(false) }
     val ratioRows = originalProportions && (hostedSelection || !selecting)
     val marked = scene?.marked?.takeIf { !selecting }
     // #584: the app root colour, like Photos and People (one dark theme).
@@ -267,7 +279,7 @@ internal fun PersonPageScreen(
                 } else if (selecting) {
                     SelectionBar(selectedUris.orEmpty().size) { onSelectionChange(null) }
                 } else {
-                    AtlasGalleryHeader(title = "", onBack = onBack, menuItems = menu,
+                    AtlasGalleryHeader(title = "", onBack = onBack, menuItems = menu, menuOpen = menuOpen,
                         actions = { searchAction?.invoke() })
                 }
                 PersonHeader(ui, title, items, portrait,
@@ -364,6 +376,9 @@ internal fun PersonPageScreen(
                 onReturnApplied(target)
             }
             val ranked = scene?.ranked == true
+            val shownPlace = remember { arrayOfNulls<Any>(1) }
+            val samePlace = place != null && shownPlace[0] == place
+            SideEffect { if (!searching) shownPlace[0] = place }
             AtlasTimelineGallery(
                 items = items,
                 // Best first is no date order: no date headers, and the scrub
@@ -373,10 +388,13 @@ internal fun PersonPageScreen(
                 gridState = gridState,
                 onOpen = onOpen,
                 // Under a scene panel an empty list is still a search, never "No photos yet".
-                busy = searching || (scene != null && items.isEmpty()),
+                busy = searching || (items.isEmpty() && (scene != null || narrowed && atlasBarSaysNoMatch())),
+                emptyTitle = if (narrowed) "No matching pictures" else null,
                 onDisplayedSlots = { displayed = it },
                 viewKey = "people",
                 catalogueEpoch = catalogueEpoch,
+                preserveScrollOnIncremental = samePlace && sort.key != MediaSortKey.RANDOM,
+                keepPlaceFor = place,
                 // #642: a person's photos are spread over many days; merge the
                 // sparse ones so they fill rows instead of one photo per header.
                 mergeSparseDays = true,
@@ -426,10 +444,11 @@ internal fun PersonPageScreen(
 /**
  * FIND-1A (#2098): scrolls a header that is taller than its page. It lies over
  * [grid], so a drag it does not need itself still scrolls the photos, as it does
- * on the plain header; null when no grid lies under it.
+ * on the plain header; null when no grid lies under it. A header that reaches under
+ * the floating bar gets room after its end, so its last button scrolls clear of it.
  */
 @Composable
-private fun Modifier.scrollingHeader(grid: LazyGridState?): Modifier {
+internal fun Modifier.scrollingHeader(grid: LazyGridState?): Modifier {
     val fling = ScrollableDefaults.flingBehavior()
     val toGrid = remember(grid, fling) {
         object : NestedScrollConnection {
@@ -444,7 +463,20 @@ private fun Modifier.scrollingHeader(grid: LazyGridState?): Modifier {
             }
         }
     }
-    return nestedScroll(toGrid).verticalScroll(rememberScrollState())
+    val bar = LocalAtlasBottomChrome.current
+    var window by remember { mutableIntStateOf(Constraints.Infinity) }
+    return nestedScroll(toGrid)
+        .layout { measurable, constraints ->
+            window = constraints.maxHeight
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+        }
+        .verticalScroll(rememberScrollState())
+        .layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints)
+            val end = placeable.height + bar.roundToPx()
+            layout(placeable.width, if (end > window) end else placeable.height) { placeable.place(0, 0) }
+        }
 }
 
 @Composable
@@ -965,7 +997,9 @@ internal fun HiddenPeopleScreen(
         }
         if (visiblePeople.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(if (searchText.isBlank()) "No hidden people" else "No matching people",
+                // Without hidden people the bar has nothing to say about a word.
+                if (searchText.isBlank() || people.isEmpty() || !atlasBarSaysNoMatch()) Text(
+                    if (searchText.isBlank()) "No hidden people" else "No matching people",
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             return@Column
