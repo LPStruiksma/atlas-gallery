@@ -71,7 +71,10 @@ import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.restoreSoftInputMode
 import nl.atlas.gallery.featureface.FaceInventoryDelta
 import nl.atlas.gallery.featureface.MediaRecordFaceView
+import nl.atlas.gallery.featureface.CatalogueChanges
 import nl.atlas.gallery.featureface.CatalogueDeltaResult
+import nl.atlas.gallery.featureface.StoredCatalogueRow
+import nl.atlas.gallery.featureface.StoredComparison
 import nl.atlas.gallery.featureface.FaceAuthorizedMediaDirectory
 import nl.atlas.gallery.featureface.FaceBatchResult
 import nl.atlas.gallery.featureface.FaceBatchStop
@@ -447,6 +450,7 @@ internal data class PublishedFaceScope(
  * split publication), kept across process death so diagnostics can say which
  * step a low-memory kill interrupted. [failure] is the raw exception class and
  * message (standing rule: never a generic label); steps and states are codes.
+ * A restage that is DONE keeps in it why the changes alone were refused first.
  */
 internal data class PeopleStepRecord(
     val step: String, val state: String, val atMs: Long,
@@ -1579,9 +1583,33 @@ internal class PeopleDiscoveryHost(
         if (optedIn && visualOptedIn) visualCatalogued = value
     }
 
+    /**
+     * The visual catalogue of an earlier face scope under the same full grant,
+     * readable behind [faceEpoch]'s own directory until [publishVisual] has
+     * brought it up to date. The scan worker holds meanwhile.
+     */
+    private fun keepVisualBehind(faceEpoch: String, token: String) {
+        val saved = optInMemory.loadPublishedVisual() ?: return
+        if (saved.grant != token || !synchronized(lock) { visualOptedIn } || !scopeCurrent(faceEpoch)) return
+        val current = visualScope?.takeIf { it.epoch == saved.epoch }?.epoch
+            ?: try { visualStore?.reviveDormantEpoch(visualModelVersion, visualDimension) }
+            catch (_: SQLException) { null }
+        if (current == saved.epoch && photoGrantCurrent() && photoGrantToken() == token)
+            visualScope = VisualScope(faceEpoch, current, saved.leftOutPhotos, staging = true)
+        else if (current != null) try { visualStore?.invalidateSnapshotIfCurrent(current) }
+            catch (_: SQLException) { }
+    }
+
+    /**
+     * Over a visual catalogue that stayed readable, only what changed is
+     * written: [delta] when that catalogue was made from its old list (#1211),
+     * else what differs between the stored rows and [directory] (#2375), whose
+     * inventory [admitted] counts.
+     */
     private fun publishVisual(faceEpoch: String, inventory: List<FaceVisibleMedia>,
-                              keepReadable: Boolean = false,
-                              delta: FaceInventoryDelta? = null, catalogueRows: Int = 0): Boolean {
+                              keepReadable: Boolean = false, delta: FaceInventoryDelta? = null,
+                              directory: FaceAuthorizedMediaDirectory<FaceVisibleMedia>? = null,
+                              admitted: FaceCatalogPublication? = null): Boolean {
         val store = visualStore ?: return false
         if (!synchronized(lock) { visualOptedIn }) return false
         val epoch = "atlas-visual-" + UUID.randomUUID()
@@ -1592,30 +1620,40 @@ internal class PeopleDiscoveryHost(
             liveEpoch == faceEpoch && synchronized(lock) { optedIn && visualOptedIn } &&
                 photoGrantCurrent()
         }
-        var begun = false
+        // Only of the same rows as the face catalogue: every photo, every complete video.
+        val behind = visualScope?.takeIf {
+            keepReadable && it.staging && it.faceEpoch == faceEpoch &&
+                visualVideoFramesFor != null && admitted?.deferredPhotoRows == 0 &&
+                admitted.sourceVideoRows <= VisualVideoBudget.MAX_CATALOG_VIDEOS
+        }
         var done = false
         try {
             var leftOutPhotos = 0
-            // #1211: only over a catalogue that stayed readable, and only of the
-            // same rows as the face catalogue (every photo, every complete video).
-            val leftOutBefore = visualScope?.takeIf {
-                keepReadable && it.staging && it.faceEpoch == faceEpoch && it.epoch == base?.epoch
-            }?.leftOutPhotos
-            val changedOnly = delta != null && base != null && leftOutBefore != null &&
-                visualVideoFramesFor != null && delta.before === base.inventory &&
-                delta.mostVideos <= VisualVideoBudget.MAX_CATALOG_VIDEOS && run {
-                    begun = true
-                    check(current()) { "Visual catalogue scope changed" }
-                    leftOutPhotos = delta.leftOutPhotos(leftOutBefore)
-                    committingVisual = VisualScope(faceEpoch, epoch, leftOutPhotos)
-                    val result = store.commitChanges(base.epoch, epoch, visualModelVersion,
-                        visualDimension, delta.changedMedia.map { VisualMedia(it.key, it.revision) },
-                        delta.goneKeys, catalogueRows)
-                    if (result is CatalogueDeltaResult.Refused)
-                        Log.w("ATLAS_VISUAL", "visual_update refused reason=${result.reason}")
-                    result is CatalogueDeltaResult.Committed
+            val changes: CatalogueChanges? = when {
+                behind == null || directory == null -> null
+                delta != null && behind.epoch == base?.epoch && delta.before === base.inventory &&
+                    delta.mostVideos <= VisualVideoBudget.MAX_CATALOG_VIDEOS -> delta
+                else -> when (val found = storedChanges(directory, current) { row ->
+                    store.storedCatalogue(behind.epoch, row)
+                }) {
+                    is StoredComparison.Changes -> found
+                    is StoredComparison.Unknown -> {
+                        Log.w("ATLAS_VISUAL", "visual_update refused reason=${found.reason}")
+                        null
+                    }
                 }
-            begun = true
+            }
+            val changedOnly = changes != null && run {
+                check(current()) { "Visual catalogue scope changed" }
+                leftOutPhotos = admitted!!.ignoredPhotoRows
+                committingVisual = VisualScope(faceEpoch, epoch, leftOutPhotos)
+                val result = store.commitChanges(behind!!.epoch, epoch, visualModelVersion,
+                    visualDimension, changes.changedMedia.map { VisualMedia(it.key, it.revision) },
+                    changes.goneKeys, directory!!.mediaCount)
+                if (result is CatalogueDeltaResult.Refused)
+                    Log.w("ATLAS_VISUAL", "visual_update refused reason=${result.reason}")
+                result is CatalogueDeltaResult.Committed
+            }
             if (!changedOnly) leftOutPhotos = stageVisual(store, epoch, faceEpoch, inventory,
                 keepReadable, current)
             // #684: the committed catalogue is the only readable one now, so
@@ -1624,7 +1662,7 @@ internal class PeopleDiscoveryHost(
             check(current()) { "Visual catalogue scope changed" }
             rememberVisual(Catalogued(epoch, inventory))
             Log.i("ATLAS_VISUAL", "visual_published mode=${if (changedOnly) "update" else "restage"} " +
-                "items=${inventory.size} rows=${if (changedOnly) delta!!.changedRows else inventory.size} " +
+                "items=${inventory.size} rows=${if (changedOnly) changes!!.changedRows else inventory.size} " +
                 "ms=${clockElapsedMs() - started}")
             val token = photoGrantToken()
             optInMemory.savePublishedVisual(
@@ -1659,12 +1697,12 @@ internal class PeopleDiscoveryHost(
             return false
         } finally {
             committingVisual = null
-            if (begun && !done) {
+            if (!done) {
                 // A scope that is in doubt leaves nothing readable, the catalogue
                 // the changes would have gone into (#1211) included.
                 try {
-                    if (!store.invalidateSnapshotIfCurrent(epoch) && base != null)
-                        store.invalidateSnapshotIfCurrent(base.epoch)
+                    if (!store.invalidateSnapshotIfCurrent(epoch))
+                        (behind?.epoch ?: base?.epoch)?.let(store::invalidateSnapshotIfCurrent)
                 } catch (_: SQLException) { }
             }
             // #684: a failed or superseded staging leaves no stale scope.
@@ -1816,8 +1854,14 @@ internal class PeopleDiscoveryHost(
                     val epoch = synchronized(lock) { scope }!!.epoch
                     if (synchronized(lock) { visualOptedIn } && visualScope?.faceEpoch != epoch) {
                         // Restore visual progress before the potentially long face regroup.
-                        if (token == null || !reviveVisual(epoch, token, sorted))
-                            publishVisual(epoch, sorted)
+                        if (token == null || !reviveVisual(epoch, token, sorted)) {
+                            // #2375: of an earlier list when the app died before it followed.
+                            if (token != null) keepVisualBehind(epoch, token)
+                            val now = synchronized(lock) { scope }
+                            publishVisual(epoch, sorted,
+                                keepReadable = visualScope?.faceEpoch == epoch,
+                                directory = now?.directory, admitted = now?.provenance)
+                        }
                     }
                     regroupIfRulesChanged(epoch)
                     true
@@ -1828,30 +1872,8 @@ internal class PeopleDiscoveryHost(
                     changed() // #676: as above, before the visual and restage work
                     // The previous visual catalogue may remain readable only
                     // behind this still-authorized face inventory; worker holds.
-                    if (token != null && synchronized(lock) { visualOptedIn }) {
-                        val saved = optInMemory.loadPublishedVisual()
-                        val carriedEpoch = synchronized(lock) { scope?.epoch }
-                        if (saved != null && saved.faceEpoch == carriedEpoch &&
-                            saved.grant == token && carriedEpoch != null &&
-                            scopeCurrent(carriedEpoch)) {
-                            // A fresh publication is imminent: the old visual
-                            // read remains gated by the carried face directory,
-                            // while the scan worker is suspended.
-                            val currentVisual = visualScope?.takeIf {
-                                it.faceEpoch == carriedEpoch && it.epoch == saved.epoch
-                            }?.epoch ?: try {
-                                visualStore?.reviveDormantEpoch(visualModelVersion, visualDimension)
-                            } catch (_: SQLException) { null }
-                            if (currentVisual == saved.epoch && photoGrantCurrent() &&
-                                photoGrantToken() == token) {
-                                visualScope = VisualScope(saved.faceEpoch, currentVisual,
-                                    saved.leftOutPhotos, staging = true)
-                            } else if (currentVisual != null) {
-                                try { visualStore?.invalidateSnapshotIfCurrent(currentVisual) }
-                                    catch (_: SQLException) { }
-                            }
-                        }
-                    }
+                    val carriedEpoch = synchronized(lock) { scope?.epoch }
+                    if (token != null && carriedEpoch != null) keepVisualBehind(carriedEpoch, token)
                     changed() // the carried catalogue shows now; the restage follows
                     publish(galleryGrant, sorted, keepReadable = true,
                         known = token!! to digest!!, delta = delta)
@@ -1975,14 +1997,14 @@ internal class PeopleDiscoveryHost(
         var building = true
         val live = { if (building) epoch else liveEpoch }
         val base = catalogued?.takeIf { it.epoch == epoch }
+        val unchanged = digest == saved.inventory
         val directory = (if (delta == null) null else base?.directory?.let {
             FaceAuthorizedMediaDirectory.update(it, delta, epoch, live, photoGrantCurrent)
         }) ?: FaceAuthorizedMediaDirectory.build(epoch, sorted, { it },
             activeEpoch = live,
             providerSnapshotCurrent = photoGrantCurrent,
-            maxPhotoRows = maxCatalogPhotos)
+            maxPhotoRows = maxCatalogPhotos, toCompare = !unchanged && base == null)
         building = false
-        val unchanged = digest == saved.inventory
         // After a relaunch the counts come from the directory just built (#1211):
         // the changes published after this one only adjust them.
         val provenance = existing?.provenance ?: directory.publication(detectorVersion)
@@ -2050,6 +2072,8 @@ internal class PeopleDiscoveryHost(
      * [known] is the grant token and inventory digest the caller computed.
      * [delta] (#1211) is what changed since [catalogued]: then only those rows
      * are written, unless the store finds that its catalogue is another one.
+     * A process that has published nothing yet has no such list, and compares
+     * with the rows the store holds (#2375).
      */
     private fun publish(
         galleryGrant: String,
@@ -2060,8 +2084,9 @@ internal class PeopleDiscoveryHost(
     ): Boolean {
         // The directory just carried over for this same list, if any: it serves
         // the new epoch too, instead of being built from every row again.
-        val carried = synchronized(lock) { scope }
-            ?.takeIf { keepReadable && it.inventory === unordered }?.directory
+        val carriedScope = synchronized(lock) { scope }
+            ?.takeIf { keepReadable && it.inventory === unordered }
+        val carried = carriedScope?.directory
         // #508: newest first, so the photo cap keeps the newest photos and
         // the publisher, directory and visual catalogue all see one order.
         val inventory = if (carried != null) unordered else newestFirst(unordered)
@@ -2084,11 +2109,12 @@ internal class PeopleDiscoveryHost(
                 if (!synchronized(lock) { optedIn }) optInMemory.savePublished(null)
             }
         }
-        val changes = delta?.takeIf {
+        val known = delta?.takeIf {
             keepReadable && carried != null && carried.repeatedRows == 0 &&
                 base?.directory?.repeatedRows == 0 && it.before === base.inventory
         }
-        var step = if (changes == null) "restage" else "update"
+        val counted = if (base == null && carried != null) carried.publication(detectorVersion) else null
+        var step = if (known == null && counted == null) "restage" else "update"
         var stepAt = stepStarted(step)
         val restageStarted = clockElapsedMs()
         return try {
@@ -2101,20 +2127,28 @@ internal class PeopleDiscoveryHost(
                 maxPhotoRows = maxCatalogPhotos,
                 keepActiveReadable = keepReadable
             )
-            val refused = changes?.let {
-                publisher.publishChanges(base!!.epoch, epoch, detectorVersion, it, carried!!.mediaCount)
-            } as? CatalogueDeltaResult.Refused
-            if (refused != null) {
+            val found = if (counted == null) null
+                else storedChanges(carried!!, { stillWanted(epoch) && photoGrantCurrent() }) { row ->
+                    store.storedCatalogue(carriedScope!!.epoch, row)
+                }
+            val changes: CatalogueChanges? = known ?: found as? StoredComparison.Changes
+            val refused = (found as? StoredComparison.Unknown)?.reason ?: (changes?.let {
+                publisher.publishChanges(carriedScope!!.epoch, epoch, detectorVersion, it, carried!!.mediaCount)
+            } as? CatalogueDeltaResult.Refused)?.reason
+            val refusal = refused?.let { IllegalStateException("refused: $it") }
+            if (refusal != null) {
                 // Nothing was written: the whole catalogue is staged instead.
-                Log.w("ATLAS_FACE", "publication_update refused reason=${refused.reason}")
-                stepEnded(step, stepAt, IllegalStateException("refused: ${refused.reason}"))
+                Log.w("ATLAS_FACE", "publication_update refused reason=$refused")
+                stepEnded(step, stepAt, refusal)
                 step = "restage"
                 stepAt = stepStarted(step)
             }
             val updated = changes != null && refused == null
-            val publication = if (updated)
-                synchronized(lock) { scope }?.provenance?.let { changes!!.publicationAfter(epoch, it) }
-            else publisher.publish(epoch, detectorVersion, inventory.asSequence())
+            val publication = when {
+                !updated -> publisher.publish(epoch, detectorVersion, inventory.asSequence())
+                counted != null -> counted.copy(permissionEpoch = epoch)
+                else -> carriedScope?.provenance?.let { known!!.publicationAfter(epoch, it) }
+            }
             publication?.let(::logPhotoProvenance)
             // Staged behind (#31), the new epoch is committed in the store but
             // not yet live here: validate against it until the swap below.
@@ -2151,7 +2185,7 @@ internal class PeopleDiscoveryHost(
                 // Opted out meanwhile: the opt-out's own clearing may have come first.
                 if (!synchronized(lock) { optedIn }) optInMemory.savePublished(null)
             }
-            stepEnded(step, stepAt)
+            stepEnded(step, stepAt, refusedBefore = refusal)
             Log.i("ATLAS_FACE", "publication_$step items=${inventory.size} " +
                 "rows=${if (updated) changes!!.changedRows else inventory.size} " +
                 "readable=$keepReadable ms=${clockElapsedMs() - restageStarted}")
@@ -2166,7 +2200,7 @@ internal class PeopleDiscoveryHost(
                 if (!keptVisual) visualScope = null
                 if (synchronized(lock) { visualOptedIn })
                     publishVisual(epoch, inventory, keepReadable = keptVisual,
-                        delta = changes, catalogueRows = directory.mediaCount)
+                        delta = known, directory = carried ?: directory, admitted = publication)
                 else visualScope = null
             }
             published
@@ -2193,6 +2227,27 @@ internal class PeopleDiscoveryHost(
             fail("The private face index could not be written. No photo was changed.",
                 galleryGrant)
             false
+        }
+    }
+
+    /**
+     * #2375: what differs between [directory]'s media and the rows [page] reads
+     * from a store. A comparison that fails is no reason to fail the publication:
+     * staging the whole library needs none, and reports what is really wrong.
+     */
+    private fun storedChanges(
+        directory: FaceAuthorizedMediaDirectory<FaceVisibleMedia>, wanted: () -> Boolean,
+        page: (Long) -> List<StoredCatalogueRow>?
+    ): StoredComparison {
+        val started = clockElapsedMs()
+        return try {
+            directory.changesFrom { row -> if (wanted()) page(row) else null }.also {
+                Log.i("ATLAS_FACE", "publication_compared items=${directory.mediaCount} " +
+                    "differ=${(it as? StoredComparison.Changes)?.changedRows} ms=${clockElapsedMs() - started}")
+            }
+        } catch (e: RuntimeException) {
+            Log.w("ATLAS_FACE", "publication_compared failed ms=${clockElapsedMs() - started}", e)
+            StoredComparison.Unknown("the comparison failed: $e")
         }
     }
 
@@ -2257,13 +2312,14 @@ internal class PeopleDiscoveryHost(
         return now
     }
 
-    private fun stepEnded(step: String, startedAtMs: Long, failure: Throwable? = null) {
+    private fun stepEnded(step: String, startedAtMs: Long, failure: Throwable? = null,
+                          refusedBefore: Throwable? = null) {
         val now = System.currentTimeMillis().coerceAtLeast(0L)
         runCatching {
             optInMemory.saveStep(PeopleStepRecord(step,
                 if (failure == null) PeopleStepRecord.DONE else PeopleStepRecord.FAILED,
                 now, (now - startedAtMs).coerceAtLeast(0L),
-                failure?.let(PeopleStepRecord::failureOf)))
+                (failure ?: refusedBefore)?.let(PeopleStepRecord::failureOf)))
         }
     }
 

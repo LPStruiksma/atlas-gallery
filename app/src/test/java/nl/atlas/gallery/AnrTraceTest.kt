@@ -72,6 +72,39 @@ class AnrTraceTest {
         assertEquals("open <app file>", withoutPrivateText("open /data/user/0/nl.atlas.gallery/files/x y.db"))
     }
 
+    /** #2331: a folder may be called anything, and what stands behind the path is not private. */
+    @Test fun aPathIsReplacedWholeWhateverItsFoldersAreCalled() {
+        for (folder in listOf("Tom's trip", "Rome (2024) family", "[private] family", "a \"b\" family", "a > b: c, family")) {
+            val path = "/storage/emulated/0/DCIM/$folder/secret name.jpg"
+            assertEquals("  - waiting on <<storage path>> (a java.io.File)",
+                withoutPrivateText("  - waiting on <$path> (a java.io.File)"))
+            assertEquals("  - waiting to lock <<storage path>> (a java.io.File) held by thread 14",
+                withoutPrivateText("  - waiting to lock <$path> (a java.io.File) held by thread 14"))
+            assertEquals("\"<storage path>\" daemon prio=5 tid=15 Waiting",
+                withoutPrivateText("\"$path\" daemon prio=5 tid=15 Waiting"))
+            assertEquals("<storage path>: open failed: ENOENT (No such file or directory)",
+                withoutPrivateText("$path: open failed: ENOENT (No such file or directory)"))
+            for (line in listOf("open '$path' now", "file://$path", "content://files/root$path"))
+                assertFalse(line, Regex("trip|family|secret|2024").containsMatchIn(withoutPrivateText(line)))
+            assertEquals("open <app file>", withoutPrivateText("open /data/user/0/nl.atlas.gallery/files/$folder/x.db"))
+        }
+    }
+
+    @Test fun aClassInAPackageCalledLikeAMediaTypeKeepsItsName() {
+        for (code in listOf(
+            "androidx.media3.extractor.mp4.Mp4Extractor.read",
+            "  at androidx.media3.extractor.mp4.Mp4Extractor.read(Mp4Extractor.java:301)",
+            "  at com.bumptech.glide.load.resource.gif.GifDrawable\$State.<init>(GifDrawable.java:12)",
+            "  - locked <0x0a1b2c3d> (a androidx.media3.extractor.mp4.Mp4Extractor)",
+            "  native: #03 pc 00000000000f0f0f  /data/app/x/base.odex (androidx.media3.extractor.mp4.Mp4Extractor.read+120)"
+        )) assertEquals(code, withoutPrivateText(code))
+        assertEquals("<media file name>", withoutPrivateText("rome.trip.mp4"))
+        assertEquals("<media file name>.Backup", withoutPrivateText("rome.trip.jpg.Backup"))
+        assertEquals("<media file name>", withoutPrivateText("com.rome.gif.Trip.jpg"))
+        assertEquals("(a androidx.media3.extractor.mp4.Mp4Extractor)<media file name>",
+            withoutPrivateText("(a androidx.media3.extractor.mp4.Mp4Extractor) rome trip.mp4"))
+    }
+
     @Test fun anExitWithoutADumpSaysWhy() {
         val text = report(anr.copy(trace = null, traceMissing = "Android kept no dump for this exit", version = null))
         assertTrue(text, text.contains("version=not_recorded"))
