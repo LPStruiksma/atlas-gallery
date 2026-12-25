@@ -13,6 +13,8 @@ import java.util.UUID
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import nl.atlas.gallery.featureface.CatalogueDeltaResult
+import nl.atlas.gallery.featureface.StoredCatalogueRow
+import nl.atlas.gallery.featureface.StoredFaceRow
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featureface.FaceQuality
 import nl.atlas.gallery.featureface.FaceMediaKey
@@ -1941,6 +1943,25 @@ class FaceIndexStore(
             CatalogueDeltaResult.Committed
         } catch (refused: ChangesRefused) {
             CatalogueDeltaResult.Refused(refused.message.orEmpty())
+        }
+    }
+
+    /**
+     * #2375: up to [StoredCatalogueRow.PAGE] rows of the readable catalogue [epoch] after
+     * [afterRow], in the order they lie on disk; null when it is another one.
+     * By row number: Android reads a long cursor again from its first row for
+     * every 2 MB of it.
+     */
+    internal fun storedCatalogue(epoch: String, afterRow: Long): List<StoredFaceRow>? {
+        val db = readableDatabase
+        if (currentEpoch(db) != epoch) return null
+        return db.rawQuery("""SELECT rowid,media_key,revision,content_sig IS NOT NULL,taken_ms FROM catalog
+            WHERE rowid>? ORDER BY rowid LIMIT ${StoredCatalogueRow.PAGE}""", arrayOf(afterRow.toString())).use { c ->
+            List(c.count) {
+                c.moveToNext()
+                StoredFaceRow(c.getLong(0), c.getString(1), c.getString(2), c.getInt(3) != 0,
+                    if (c.isNull(4)) null else c.getLong(4))
+            }
         }
     }
 

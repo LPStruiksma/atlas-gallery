@@ -290,8 +290,8 @@ class PeopleCatalogueCarryOverTest {
         assertNotEquals(epoch, next)
         val after = requireNotNull(memory.published)
         assertEquals(next, after.epoch)
-        assertNull("a finished restage leaves no staged record", after.stagedEpoch)
-        assertEquals("restage", memory.step?.step)
+        assertNull("a finished publication leaves no staged record", after.stagedEpoch)
+        assertEquals("only the new photo is written (#2375)", "update", memory.step?.step)
         assertEquals(PeopleStepRecord.DONE, memory.step?.state)
         // What the kill left: the staged record written before the commit,
         // the save after it never happened.
