@@ -219,6 +219,64 @@ class UploadTest(base.ProviderTest):
         last = (size-1)//4096*4096
         self.assertIn("chunk length must be", self.reason(self.chunk(self.b, up, blobs, 0, last, data=data), 400))
         self.assertEqual(self.ok(self.status(self.b, up))["upload"]["items"][0]["received"], [])
+    def test_refused_chunk_at_the_default_size_says_why(self):
+        self.options = {}
+        self.restart()
+        album, blobs = self.member(), [self.video(2*8*MiB)]
+        first = blobs[0].read(0, 8*MiB)
+        sha = hashlib.sha256(first).hexdigest()
+        up = self.begin(self.b, album, blobs)
+        self.assertEqual(up["chunkSize"], 8*MiB)
+        def send(client, offset=0, ctype="application/octet-stream", headers=None, data=first):
+            query = "item=0&offset=%d&length=%d&sha256=%s" % (offset, len(data), sha)
+            status, _, body = self.raw(client, "POST", "uploads/%s/chunk?%s" % (up["id"], query), data, ctype, headers)
+            return status, json.loads(body)
+        with contextlib.redirect_stderr(io.StringIO()):
+            for _ in range(5):
+                self.assertIn("chunk grid", self.reason(send(self.b, offset=5), 400))
+                self.reason(send(self.c), 403)
+                self.reason(send(self.b, headers={"Authorization": "Bearer "+"x"*43}), 401)
+                self.assertIn("octet-stream required", self.reason(send(self.b, ctype="application/json"), 400))
+                self.assertIn("chunk size", self.reason(send(self.b, data=first+b"x"), 413))
+            self.assertFalse(self.ok(send(self.b))["chunk"]["duplicate"])
+            self.now += 24*60*60*1000
+            for _ in range(5):
+                self.assertIn("expired", self.reason(send(self.b), 410))
+    def test_failed_deletion_of_a_removed_item_is_reported_and_retried(self):
+        album, blobs = self.member(), [self.video(5000)]
+        _, outcome = self.upload_all(self.b, album, blobs)
+        name = os.listdir(self.provider.files+"/items")[0]
+        stderr = io.StringIO()
+        with mock.patch.object(provider_module.os, "unlink", side_effect=PermissionError(13, "not allowed")), contextlib.redirect_stderr(stderr):
+            self.ok(self.send(self.b, "REMOVE_OWN_ITEM", album, self.rev(album), payload={"target": outcome["items"][0]}))
+        records = [json.loads(line) for line in stderr.getvalue().splitlines()]
+        self.assertEqual([r["path"] for r in records], [self.provider.files+"/items/"+name])
+        self.assertIn("PermissionError: [Errno 13] not allowed", records[0]["reason"])
+        self.assertIn("Traceback", records[0]["trace"])
+        self.assertEqual(os.listdir(self.provider.files+"/items"), [name])
+        quiet = io.StringIO()
+        with contextlib.redirect_stderr(quiet):
+            self.provider.sweep()
+        self.assertEqual((os.listdir(self.provider.files+"/items"), quiet.getvalue()), ([], ""))
+    def test_failed_sweep_and_staging_cleanup_are_reported(self):
+        album, blobs = self.member(), [self.video(5000)]
+        up = self.begin(self.b, album, blobs)
+        self.push(self.b, up, blobs)
+        stage = self.stage(up)
+        def refuse(*_, **__):
+            raise PermissionError(13, "not allowed")
+        stderr = io.StringIO()
+        with mock.patch.object(provider_module.os, "unlink", refuse), contextlib.redirect_stderr(stderr):
+            outcome = self.ok(self.finalize(self.b, up))["outcome"]
+        self.assertIn(stage, stderr.getvalue())
+        self.assertIn("PermissionError: [Errno 13] not allowed", stderr.getvalue())
+        self.assertEqual(self.staged(), [stage])
+        stderr = io.StringIO()
+        with mock.patch.object(self.provider, "sweep_orphans", side_effect=sqlite3.OperationalError("disk I/O error")), contextlib.redirect_stderr(stderr):
+            self.ok(self.send(self.b, "REMOVE_OWN_ITEM", album, self.rev(album), payload={"target": outcome["items"][0]}))
+        self.assertIn("cleanup failed: OperationalError: disk I/O error", stderr.getvalue())
+        self.provider.sweep()
+        self.assertEqual(self.staged(), [])
     def test_gap_at_finalize(self):
         album, blobs = self.member(), [self.video(9000)]
         up = self.begin(self.b, album, blobs)

@@ -794,11 +794,10 @@ class Provider:
                                                     "inviteRole":None,"title":None}}
             except BaseException:
                 for target in linked:
-                    with contextlib.suppress(OSError):
-                        os.unlink(target)
+                    self.discard_file(target)
                 raise
         with self.stage_lock(stage):
-            shutil.rmtree(self.stage_path(stage),ignore_errors=True)
+            self.discard_tree(self.stage_path(stage))
         return {"outcome":result,"authority":authority}
     def cancel(self,auth,uid,holder):
         with self.transaction() as db:
@@ -840,6 +839,25 @@ class Provider:
         for uid in freeing:
             self.finish_free(uid)
         self.sweep_orphans()
+    def discard_file(self,path):
+        """Delete a file no row refers to. The next sweep retries a failure; the reason goes to stderr."""
+        try:
+            os.unlink(path)
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            cleanup_failed(self,path,exc)
+    def discard_tree(self,path):
+        """The same for a staging directory: remove what can be removed, report each path that cannot."""
+        def failed(_,at,exc):
+            exc=exc[1] if isinstance(exc,tuple) else exc
+            if not isinstance(exc,FileNotFoundError):
+                cleanup_failed(self,at,exc)
+        try:
+            # onexc replaced onerror in Python 3.12.
+            shutil.rmtree(path,**{"onexc" if sys.version_info>=(3,12) else "onerror":failed})
+        except OSError as exc:
+            cleanup_failed(self,path,exc)
     def sweep_orphans(self):
         with self.files_lock:
             staged=os.listdir(self.files+"/stage")
@@ -849,11 +867,10 @@ class Provider:
                 kept={r[0] for r in db.execute("SELECT fpath FROM items WHERE fpath IS NOT NULL")}
             for name in staged:
                 if name not in stages:
-                    shutil.rmtree(self.files+"/stage/"+name,ignore_errors=True)
+                    self.discard_tree(self.files+"/stage/"+name)
             for name in stored:
                 if name not in kept:
-                    with contextlib.suppress(OSError):
-                        os.unlink(self.files+"/items/"+name)
+                    self.discard_file(self.files+"/items/"+name)
             with self.transaction() as db:
                 db.execute("DELETE FROM chunks WHERE stage NOT IN (SELECT stage FROM uploads WHERE stage IS NOT NULL)")
     # ---- streamed media ----------------------------------------------------
@@ -927,8 +944,11 @@ class Provider:
                 raise value
             if path=="/v1/command":
                 # Removed items leave unreachable files behind; reclaim them now.
-                with contextlib.suppress(OSError,sqlite3.Error):
+                # The command is committed, so a failure here is reported, not answered.
+                try:
                     self.sweep_orphans()
+                except (OSError,sqlite3.Error) as exc:
+                    cleanup_failed(self,self.files,exc)
             if isinstance(value,tuple):
                 return 200,value[0],value[1],principal_id(actor)
             return 200,"application/json",{"principal":principal_id(actor),**value},principal_id(actor)
@@ -999,6 +1019,29 @@ def omit_diagnostic_credentials(provider,fields):
     return {key:CREDENTIAL_RUN.sub(omit_run,value) if isinstance(value,str) else value
             for key,value in texts.items()}
 
+def cleanup_failed(provider,path,exc):
+    """Bytes that should be gone are still on disk: keep the path and the original error."""
+    diagnostic=omit_diagnostic_credentials(provider,{
+        "reason":"cleanup failed: "+type(exc).__name__+": "+str(exc),"path":str(path),
+        "trace":"".join(traceback.format_exception(type(exc),exc,exc.__traceback__))})
+    print(canonical(diagnostic),file=sys.stderr,flush=True)
+
+class RequestBody:
+    """The declared request body; knows how much of it is still unread."""
+    def __init__(self,stream,length):
+        self.stream,self.left=stream,length
+    def read(self,n):
+        try:
+            data=self.stream.read(min(n,self.left))
+        except OSError:
+            self.left=0   # timed out or reset: nothing more can be read
+            raise
+        self.left=self.left-len(data) if data else 0
+        return data
+    def drop_rest(self):
+        while self.left:
+            self.read(STREAM_PIECE)
+
 class LoopbackServer(ThreadingHTTPServer):
     daemon_threads=True
     # Limit simultaneous buffered requests on a synthetic fixture process.
@@ -1055,6 +1098,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         self.dispatch("POST")
     def dispatch(self,method):
+        request_body=None
         try:
             url=urlsplit(self.path)
             if url.scheme or url.netloc or url.fragment:
@@ -1070,19 +1114,21 @@ class Handler(BaseHTTPRequestHandler):
                 if not re.fullmatch(r"[0-9]{1,9}",raw_length):
                     bad("invalid Content-Length")
                 n=int(raw_length)
+                if n<=max(MAX_BODY,self.server.provider.chunk_size):
+                    request_body=RequestBody(self.rfile,n)
                 if re.fullmatch(r"/v1/uploads/[0-9a-f]{32}/chunk",url.path):
                     # A chunk body is raw bytes, streamed to disk in pieces, never buffered whole.
                     if n>self.server.provider.chunk_size:
                         raise Fault(413,"chunk exceeds the chunk size of "+str(self.server.provider.chunk_size)+" bytes")
                     if self.headers.get_content_type()!="application/octet-stream":
                         bad("application/octet-stream required")
-                    body,stream=n,self.rfile
+                    body,stream=n,request_body
                 else:
                     if n>MAX_BODY:
                         raise Fault(413,"request exceeds bounded payload")
                     if self.headers.get_content_type()!="application/json":
                         bad("application/json required")
-                    data=self.rfile.read(n)
+                    data=request_body.read(n)
                     if len(data)!=n:
                         bad("interrupted request body")
                     try:
@@ -1097,6 +1143,16 @@ class Handler(BaseHTTPRequestHandler):
             response=failure(exc.status,str(exc))
         except (OSError,ValueError) as exc:
             response=failure(400,str(exc),trace=traceback.format_exc())
+        if request_body is not None:
+            # Closing with unread bytes resets the connection, and the client would
+            # lose the reason of the refusal. Read and drop what it still sends.
+            try:
+                request_body.drop_rest()
+            except OSError:
+                print(canonical(omit_diagnostic_credentials(self.server.provider,{
+                    "reason":"rest of a refused request body not read","trace":traceback.format_exc(),
+                    "requestLine":getattr(self,"requestline",""),"client":self.address_string()})),
+                    file=sys.stderr,flush=True)
         self.respond(response)
     def stream_media(self,url):
         """Serve one item in fixed-size pieces, honouring one Range, rechecking authority between pieces."""
