@@ -103,7 +103,9 @@ class ChangingMediaLibrary(start: List<ChangingPicture>) : ExternalResource() {
         clock?.interrupt()
         clock?.join()
         clock = null
+        stopReadingPlaces()
         awaitAppThreads()
+        forgetOpenedFiles()
         // A read the app left open keeps this library reachable for the rest of the test run.
         pictures = emptyList()
     }
