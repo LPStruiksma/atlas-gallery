@@ -130,8 +130,8 @@ class FaceCatalogPublisher(
     }
 
     /**
-     * #1211: publishes [delta]'s new inventory under [permissionEpoch] by
-     * writing only its changed rows over the catalogue [previousEpoch] holds.
+     * #1211: publishes a new inventory under [permissionEpoch] by writing only
+     * its [changes] over the catalogue [previousEpoch] holds.
      * The same scope checks before and after the commit as [publish], and the
      * same rows as a result. [catalogueRows] is the number of distinct media
      * the new inventory admits. When the store refuses, it wrote nothing and
@@ -139,14 +139,14 @@ class FaceCatalogPublisher(
      */
     internal fun publishChanges(
         previousEpoch: String, permissionEpoch: String, detectorVersion: String,
-        delta: FaceInventoryDelta, catalogueRows: Int
+        changes: CatalogueChanges, catalogueRows: Int
     ): CatalogueDeltaResult {
         require(permissionEpoch.isNotBlank() && detectorVersion.isNotBlank())
         var finished = false
         try {
             checkScope(permissionEpoch)
             val result = store.commitChanges(previousEpoch, permissionEpoch, detectorVersion,
-                delta.changedMedia, delta.changedTakenAtMillis, delta.goneKeys, catalogueRows)
+                changes.changedMedia, changes.changedTakenAtMillis, changes.goneKeys, catalogueRows)
             // Revocation may race with the commit, exactly as in [publish].
             if (result is CatalogueDeltaResult.Committed) checkScope(permissionEpoch)
             finished = true
