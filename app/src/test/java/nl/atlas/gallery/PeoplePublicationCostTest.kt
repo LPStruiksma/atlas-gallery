@@ -11,6 +11,7 @@ import nl.atlas.gallery.featureface.onnx.SFaceModel
 import nl.atlas.gallery.featureface.onnx.YuNetModel
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
+import nl.atlas.gallery.featurevisual.VisualVideoBudget
 import nl.atlas.gallery.featurevisual.store.VisualIndexStore
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -23,12 +24,13 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.io.File
 import java.util.Random
 
 /**
- * #1211: what one gallery publication costs People and the visual index, seen
- * from the host: which step ran, and how many database rows it wrote. Invented
- * rows only; nothing is scanned.
+ * #1211, #2375: what one gallery publication costs People and the visual index,
+ * seen from the host: which step ran, and how many database rows it wrote, in a
+ * running app and after a relaunch. Invented rows only; nothing is scanned.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -60,19 +62,21 @@ class PeoplePublicationCostTest {
     private var faces = FaceIndexStore(context)
     private var visual = VisualIndexStore(context)
     private var token: String? = "images+videos"
+    private var photoCap = PeopleDiscoveryHost.MAX_CATALOG_PHOTOS
     private var publications = 0
     /** Runs at every look at the photo permission, so a test can act in the middle of a publication. */
     private var onGrantCheck: () -> Unit = {}
+    private var granted = true
 
     private fun newHost() = PeopleDiscoveryHost(
         store = faces, visualStore = visual,
         visualModelVersion = "synthetic-visual-v1", visualDimension = 4,
-        photoGrantCurrent = { onGrantCheck(); true }, photoGrantToken = { token },
+        photoGrantCurrent = { onGrantCheck(); granted }, photoGrantToken = { token },
         inferenceFactory = { OnDeviceFaceLocator { emptyList() } },
         readerFor = { FaceFrameReader { _, _ -> error("no scan in this test") } },
         visualVideoFramesFor = { _ -> { error("no scan in this test") } },
         power = { PeoplePowerState(true, batteryNotLow = true, storageNotLow = true) },
-        optInMemory = memory,
+        optInMemory = memory, maxCatalogPhotos = photoCap,
         scheduler = object : PeopleScanScheduling {
             override fun start() = Unit
             override fun next() = Unit
@@ -81,8 +85,9 @@ class PeoplePublicationCostTest {
         })
     private var host = newHost()
 
-    private fun relaunch() {
+    private fun relaunch(whileClosed: () -> Unit = {}) {
         close()
+        whileClosed()
         faces = FaceIndexStore(context)
         visual = VisualIndexStore(context)
         host = newHost()
@@ -148,6 +153,7 @@ class PeoplePublicationCostTest {
 
     @Test fun aSequenceOfLibraryChangesIsServedExactlyAndWritesOnlyWhatChanged() {
         val random = Random(1211)
+        var restarts = 0
         var rows = List(40) { record(it + 1L) }
         var nextId = 41L
         host.start("gallery-0", MediaRecordFaceView(rows))
@@ -177,10 +183,9 @@ class PeoplePublicationCostTest {
                     assertEquals(published, memory.published)
                     assertTrue("${cost.faceRows}+${cost.visualRows}", cost.faceRows <= 4 && cost.visualRows <= 4)
                 }
-                // The first change after a restart has no list to compare with yet.
-                restarted -> assertEquals("round $round", "restage", cost.step)
                 else -> {
                     updates++
+                    if (restarted) restarts++
                     assertEquals("round $round", "update", cost.step)
                     assertNotEquals(published?.epoch, memory.published?.epoch)
                     // A changed row, its re-queue and the epoch; never the library.
@@ -190,7 +195,7 @@ class PeoplePublicationCostTest {
             }
             assertServes(rows)
         }
-        assertTrue("updates=$updates", updates > 25)
+        assertTrue("updates=$updates restarts=$restarts", updates > 25 && restarts > 3)
     }
 
     @Test fun anotherGrantOrALostListIsAFullRestage() {
@@ -234,7 +239,7 @@ class PeoplePublicationCostTest {
     private fun MediaRecord.favourite() =
         copy(isFavorite = !isFavorite, generationModified = generationModified + 5_000)
 
-    @Test fun aCatalogueFromAnOlderAppIsWrittenOnceInFullBeforeOnlyChangesAre() {
+    @Test fun aCatalogueFromAnOlderAppIsFilledInWithTheFirstPublication() {
         val rows = List(12) { record(it + 1L) }
         host.start("gallery-0", MediaRecordFaceView(rows))
         assertEquals(12, scanAll())
@@ -245,7 +250,8 @@ class PeoplePublicationCostTest {
             newestFirst(MediaRecordFaceView(rows)),
             "${YuNetModel.DETECTOR_VERSION}|${SFaceModel.EMBEDDER_VERSION}|${PeopleDiscoveryHost.MAX_CATALOG_PHOTOS}"))
         relaunch()
-        assertEquals("restage", publish(rows).step)
+        assertEquals("update", publish(rows).step)
+        assertEquals("only a video has no signature", 1, count("SELECT COUNT(*) FROM catalog WHERE content_sig IS NULL"))
         assertEquals("update", publish(rows + record(13)).step)
         // Now a favourite, which only another generation tells apart: its face stays.
         assertEquals("update", publish(rows.map { if (it.id == 5L) it.favourite() else it } + record(13)).step)
@@ -261,7 +267,7 @@ class PeoplePublicationCostTest {
         scanAll()
         assertTrue(faces.materializeClusters(requireNotNull(faces.activeEpoch())))
         assertTrue(current())
-        // Carried unchanged after a restart, and staged again because a photo was added.
+        // Carried unchanged after a restart, and changed because a photo was added.
         for (next in listOf(rows, rows + record(13))) {
             faces.writableDatabase.execSQL("UPDATE people_face_generation SET revision=NULL")
             relaunch()
@@ -287,7 +293,7 @@ class PeoplePublicationCostTest {
         assertEquals(first, shown())
         assertEquals("update", publish(rows.drop(2) + record(13).copy(sizeBytes = 0L)).step)
         val changed = shown()
-        assertEquals("restage", run { relaunch(); publish(rows.drop(2) + record(13).copy(sizeBytes = 0L) + record(14)) }.step)
+        assertEquals("update", run { relaunch(); publish(rows.drop(2) + record(13).copy(sizeBytes = 0L) + record(14)) }.step)
         assertEquals(changed.copy(permissionEpoch = "", sourcePhotoRows = changed.sourcePhotoRows + 1,
             observedPhotoRows = changed.observedPhotoRows + 1), shown().copy(permissionEpoch = ""))
     }
@@ -310,25 +316,163 @@ class PeoplePublicationCostTest {
         assertServes(rows)
     }
 
-    @Test fun turningPeopleOffInTheMiddleOfAChangeLeavesNothingReadableOrRemembered() {
+    @Test fun theVisualIndexFollowsWhenAtlasWasClosedBetweenTheTwoCatalogues() {
         val rows = List(12) { record(it + 1L) }
-        fun remembered(name: String): Any? = PeopleDiscoveryHost::class.java.getDeclaredField(name)
-            .apply { isAccessible = true }.get(host)
         host.start("gallery-0", MediaRecordFaceView(rows))
         assertTrue(host.setVisualIndex(true))
-        var checks = 0
-        onGrantCheck = { checks++ }
-        assertEquals("update", publish(rows + record(13)).step)
-        val during = checks
-        assertTrue("checks=$during", during >= 4)
-        var next = rows + record(13)
-        for (at in 1..during) {
+        for (more in listOf(emptyList(), listOf(record(14)))) {
+            // The visual store and what is remembered of it, from before photo 13.
+            assertEquals(if (more.isEmpty()) "none" else "update", publish(rows).step)
+            val file = context.getDatabasePath("atlas_visual_index.db")
+            val old = File(file.path + ".old")
+            val then = requireNotNull(memory.publishedVisual)
+            relaunch { file.copyTo(old, overwrite = true) }
+            assertEquals("update", publish(rows + record(13)).step)
+            relaunch {
+                old.copyTo(file, overwrite = true)
+                File(file.path + "-wal").delete()
+                File(file.path + "-shm").delete()
+            }
+            memory.publishedVisual = then
+            assertNotEquals(memory.published?.epoch, then.faceEpoch)
+            val cost = publish(rows + record(13) + more)
+            assertEquals(if (more.isEmpty()) "none" else "update", cost.step)
+            assertTrue("${cost.visualRows} rows", cost.visualRows <= 8)
+            assertServes(rows + record(13) + more)
+            // One of another permission is not looked at, let alone shown.
+            relaunch { old.copyTo(file, overwrite = true) }
+            memory.publishedVisual = then.copy(grant = "images")
+            assertTrue(publish(rows + record(13) + more).visualRows > rows.size)
+            assertServes(rows + record(13) + more)
+        }
+    }
+
+    private fun remembered(name: String): Any? = PeopleDiscoveryHost::class.java.getDeclaredField(name)
+        .apply { isAccessible = true }.get(host)
+
+    @Test fun aLookAtThePermissionThatFailsHalfwayLeavesNoWrongCatalogue() {
+        val rows = List(12) { record(it + 1L) }
+        fun visualEpoch() = visual.readableDatabase.rawQuery("SELECT active_epoch FROM control", null)
+            .use { check(it.moveToFirst()); it.getString(0) }
+        host.start("gallery-0", MediaRecordFaceView(rows))
+        assertTrue(host.setVisualIndex(true))
+        var next = rows
+        fun other() { next = if (next.size > 12) rows else rows + record(13) }
+        for (restarted in listOf(false, true)) {
+            var at = 0
+            do {
+                at++
+                other()
+                if (restarted) relaunch()
+                var asked = 0
+                onGrantCheck = { granted = ++asked != at }
+                // Building the list of what may be shown stops with this exception.
+                try { publish(next) } catch (stopped: IllegalStateException) {
+                    assertTrue("$stopped", "media permission" in stopped.message.orEmpty())
+                }
+                onGrantCheck = {}
+                granted = true
+                val moment = "look $at of $asked failed, restarted=$restarted"
+                // Committed but not shown yet (#1546): the next publication sorts that out.
+                assertTrue(moment, faces.activeEpoch() in
+                    listOf(null, memory.published?.epoch, memory.published?.stagedEpoch))
+                if (remembered("visualScope") == null) assertNull(moment, visualEpoch())
+                if (memory.optIn == null) {
+                    host.start("gallery-$publications", MediaRecordFaceView(next))
+                    assertTrue(host.setVisualIndex(true))
+                } else {
+                    other()
+                    publish(next)
+                }
+                assertServes(next)
+            } while (asked >= at)
+            assertTrue("looks=$at", at > 4)
+        }
+    }
+
+    @Test fun aLibraryAboveACapKeepsItsNewestPhotosAndEverythingInTheVisualIndex() {
+        val rows = List(12) { record(it + 1L, video = false) }
+        photoCap = 8
+        relaunch()
+        host.start("gallery-0", MediaRecordFaceView(rows))
+        assertTrue(host.setVisualIndex(true))
+        relaunch()
+        assertEquals("update", publish(rows + record(13, video = false)).step)
+        fun keys(of: List<MediaRecord>) = MediaRecordFaceView(of).map {
+            requireNotNull(it.durableFaceKeyOrNull()).let { key -> key.canonicalMediaKey to key.sourceRevision }
+        }.sortedBy { it.first }
+        val all = rows + record(13, video = false)
+        assertEquals(keys(all.takeLast(8)), catalogue(faces.readableDatabase))
+        assertEquals(keys(all), catalogue(visual.readableDatabase))
+    }
+
+    @Test fun moreVideosThanTheVisualIndexTakesStayOutOfIt() {
+        val videos = VisualVideoBudget.MAX_CATALOG_VIDEOS + 2
+        val rows = List(videos) { record(it + 1L, video = true) }
+        host.start("gallery-0", MediaRecordFaceView(rows))
+        assertTrue(host.setVisualIndex(true))
+        relaunch()
+        assertEquals("update", publish(rows + record(videos + 1L, video = false)).step)
+        assertEquals(videos + 1, catalogue(faces.readableDatabase).size)
+        assertEquals(VisualVideoBudget.MAX_CATALOG_VIDEOS + 1, catalogue(visual.readableDatabase).size)
+    }
+
+    @Test fun whenTheStoredRowsCannotTellTheWholeLibraryIsStagedAndTheReasonKept() {
+        val rows = List(12) { record(it + 1L) }
+        host.start("gallery-0", MediaRecordFaceView(rows))
+        assertTrue(host.setVisualIndex(true))
+        fun refusedFor(reason: String, next: List<MediaRecord>) {
+            relaunch()
+            assertEquals("restage", publish(next).step)
+            val refused = memory.steps.single { it.state == PeopleStepRecord.FAILED }
+            assertEquals("update", refused.step)
+            assertTrue("${refused.failure}", reason in refused.failure.orEmpty())
+            // Kept with the restage too, which is the step diagnostics show.
+            assertEquals(refused.failure, memory.steps.last { it.step == "restage" }.failure)
+            assertServes(next)
+        }
+        refusedFor("more than 10000 rows differ", rows + List(10_001) { record(it + 13L, video = false) })
+        refusedFor("more than 10000 rows differ", rows)
+        // With a list of its own the app knows that already, and reads no rows for it.
+        assertEquals("restage", publish(rows + List(10_001) { record(it + 13L, video = false) }).step)
+        assertTrue(memory.steps.all { it.failure == null })
+        assertEquals("restage", publish(rows).step)
+        // Something reads badly in the middle of the comparison, and nowhere else.
+        onGrantCheck = {
+            if (Throwable().stackTrace.any { "storedChanges" in it.methodName }) error("a synthetic fault")
+        }
+        refusedFor("a synthetic fault", rows + record(13))
+        onGrantCheck = {}
+        // Another catalogue than the one that is remembered as this one's list.
+        relaunch()
+        faces.writableDatabase.execSQL("UPDATE control SET detector_version='another'")
+        assertEquals("restage", publish(rows).step)
+        assertTrue(memory.steps.any { "made by detector" in it.failure.orEmpty() || "another" in it.failure.orEmpty() })
+        assertServes(rows)
+    }
+
+    @Test fun turningPeopleOffInTheMiddleOfAChangeLeavesNothingReadableOrRemembered() {
+        val rows = List(12) { record(it + 1L) }
+        host.start("gallery-0", MediaRecordFaceView(rows))
+        assertTrue(host.setVisualIndex(true))
+        var next = rows
+        for (restarted in listOf(false, true)) {
+          next = if (next.size > 12) rows else rows + record(13)
+          var checks = 0
+          if (restarted) relaunch()
+          onGrantCheck = { checks++ }
+          assertEquals("update", publish(next).step)
+          val during = checks
+          assertTrue("checks=$during", during >= 4)
+          for (at in 1..during) {
             next = if (next.size > 12) rows else rows + record(13)
+            onGrantCheck = {}
+            if (restarted) relaunch()
             var asked = 0
             onGrantCheck = { if (++asked == at) host.revoke() }
             publish(next)
             onGrantCheck = {}
-            val moment = "off at look $at of $during"
+            val moment = "off at look $at of $during, restarted=$restarted"
             assertTrue(moment, asked >= at)
             assertNull(moment, faces.activeEpoch())
             assertNull(moment, host.publishedAvatarEpoch("gallery-$publications"))
@@ -343,6 +487,7 @@ class PeoplePublicationCostTest {
             host.start("gallery-$publications", MediaRecordFaceView(next))
             assertTrue(host.setVisualIndex(true))
             assertServes(next)
+          }
         }
         // Off while the finished publication is being remembered, after all looks at the permission.
         var remembers = 0
@@ -366,7 +511,7 @@ class PeoplePublicationCostTest {
     }
 
     @Test fun oneNewPhotoInAQuarterMillion() {
-        val n = 250_000
+        val n = 272_000
         val rows = List(n) { record(it + 1L, video = it % 40 == 0) }
         val full = System.nanoTime().let { started ->
             host.start("gallery-0", MediaRecordFaceView(rows))
@@ -384,14 +529,23 @@ class PeoplePublicationCostTest {
         assertEquals("update", removed.step)
         val same = publish(added.drop(1).map { it.copy() })
         assertEquals("none", same.step)
+        // #2375: photos taken while Atlas was closed.
         relaunch()
-        // What every change cost before: the whole library staged and compared again.
         val afterRestart = publish(added)
-        assertEquals("restage", afterRestart.step)
-        assertTrue(afterRestart.faceRows > n)
+        assertEquals("update", afterRestart.step)
+        assertTrue("${afterRestart.faceRows}+${afterRestart.visualRows} rows",
+            afterRestart.faceRows <= 8 && afterRestart.visualRows <= 8)
         assertEquals(n + 1, visual.progress(requireNotNull(memory.publishedVisual).epoch)?.total)
-        println("PERF-PUB-2 rows=$n first_face_ms=$full first_visual_ms=$visualFull " +
-            "restage_ms=${afterRestart.ms} restage_rows=${afterRestart.faceRows}+${afterRestart.visualRows} " +
+        // What that cost before: the whole library staged and compared again.
+        relaunch()
+        onGrantCheck = { if (Throwable().stackTrace.any { "storedChanges" in it.methodName }) error("not this time") }
+        val staged = publish(rows)
+        onGrantCheck = {}
+        assertEquals("restage", staged.step)
+        assertTrue(staged.faceRows > n)
+        println("PERF-PUB-3 rows=$n first_face_ms=$full first_visual_ms=$visualFull " +
+            "restage_ms=${staged.ms} restage_rows=${staged.faceRows}+${staged.visualRows} " +
+            "after_restart_ms=${afterRestart.ms} after_restart_rows=${afterRestart.faceRows}+${afterRestart.visualRows} " +
             "one_added_ms=${one.ms} one_added_rows=${one.faceRows}+${one.visualRows} " +
             "one_removed_ms=${removed.ms} one_removed_rows=${removed.faceRows}+${removed.visualRows} " +
             "unchanged_ms=${same.ms} unchanged_rows=${same.faceRows}+${same.visualRows}")

@@ -7221,10 +7221,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     discovery.status, discoveryHost, searchGrant)
                             },
                             onCopyDiagnostics = { report ->
-                                val clipboard = context.getSystemService(
-                                    android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                clipboard.setPrimaryClip(ClipData.newPlainText("ATLAS diagnostics", report))
-                                Toast.makeText(context, "Diagnostics copied", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, copyReport(context, "Diagnostics", report, "Use Share text file."),
+                                    Toast.LENGTH_SHORT).show()
                             },
                             onShareDiagnostics = { report ->
                                 try {
@@ -7268,17 +7266,13 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 report + "\n" + block
                             },
                             onCopySpeedTest = { report ->
-                                val clipboard = context.getSystemService(
-                                    android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                clipboard.setPrimaryClip(ClipData.newPlainText("ATLAS speed test", report))
-                                Toast.makeText(context, "Speed test copied", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, copyReport(context, "Speed test", report),
+                                    Toast.LENGTH_SHORT).show()
                             },
                             onReadLastCrash = { LastCrashRecorder.read(context) },
                             onCopyLastCrash = { report ->
-                                val clipboard = context.getSystemService(
-                                    android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                clipboard.setPrimaryClip(ClipData.newPlainText("ATLAS last crash", report))
-                                Toast.makeText(context, "Last crash copied", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, copyReport(context, "Last crash", report, "Use Share."),
+                                    Toast.LENGTH_SHORT).show()
                             },
                             onShareLastCrash = { report ->
                                 try {
