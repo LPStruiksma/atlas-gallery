@@ -18,6 +18,7 @@ import android.os.UserHandle
 import android.os.storage.StorageManager
 import android.provider.MediaStore
 import android.provider.Settings
+import androidx.lifecycle.ViewModelProvider
 import java.io.File
 import java.io.FileNotFoundException
 import java.time.Duration
@@ -70,6 +71,10 @@ class ChangingMediaLibrary(start: List<ChangingPicture>) : ExternalResource() {
         // Robolectric's native buffers must be set up from the test thread: first used from one of
         // the app's own threads, they abort the test process ("Class not found: java/nio/FloatBuffer").
         Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.ByteBuffer.allocate(4))
+        // As in FakeMediaLibrary: AndroidX keeps the first Application of the process for every view model,
+        // and with it the library and the lists that an earlier test class left in its files.
+        ViewModelProvider.AndroidViewModelFactory::class.java.getDeclaredField("_instance")
+            .apply { isAccessible = true }.set(null, null)
         // As on the emulator: animations are off.
         for (scale in listOf(Settings.Global.ANIMATOR_DURATION_SCALE, Settings.Global.TRANSITION_ANIMATION_SCALE,
             Settings.Global.WINDOW_ANIMATION_SCALE)) Settings.Global.putFloat(app.contentResolver, scale, 0f)
