@@ -30,6 +30,7 @@ import nl.atlas.gallery.testkit.ChangingPicture
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -65,6 +66,17 @@ class ViewerReturnInAppJvmTest {
     private var paged = emptyList<ChangingPicture>()
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(library).around(compose)
+
+    /**
+     * The app opens on the library it kept, which is that of the test before: with one photo more, a tap on
+     * photo 1 opened "2 of 81", and the viewer went on paging that list (red once on #2386).
+     */
+    @Before fun opensOnItsOwnLibrary() {
+        val vm = ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
+        waitFor("the library of this test") {
+            vm.publishedInventory.value.items.map { it.id } == library.pictures.map { it.id }
+        }
+    }
 
     /** The reported case: a heart in the viewer, with animations off. */
     @Test fun backInTheMomentAHeartLandsShowsThePhotoWithoutAnimations() {
