@@ -19,13 +19,13 @@ class PeopleSafBackupIO(private val resolver: ContentResolver) {
         const val SUGGESTED_NAME = "atlas-people.atlaspeople"
         const val NAMES_SUGGESTED_NAME = "atlas-people-names.atlasnames"
         const val NAMES_EXPORT_WARNING =
-            "This file contains private People names and opaque review keys. " +
+            "This file contains private People names, birth dates you set and opaque review keys. " +
             "It contains no photos, face vectors, file names or media paths. " +
             "Your chosen document provider may sync the unencrypted file to a cloud. " +
             "Choose local storage for an offline copy."
         const val NAMES_IMPORT_WARNING =
-            "Import only applies names, hidden flags and review decisions for " +
-            "existing local People keys. Matching names may be updated. Unknown " +
+            "Import only applies names, birth dates, hidden and ignored flags and review " +
+            "decisions for existing local People keys. Matching names may be updated. Unknown " +
             "keys and conflicting decisions are skipped; photos stay untouched."
         const val EXPORT_WARNING =
             "The selected document provider may upload this unencrypted backup to a cloud. " +

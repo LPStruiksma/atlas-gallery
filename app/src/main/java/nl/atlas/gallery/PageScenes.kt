@@ -47,6 +47,8 @@ internal class PageScenes(
     private val host: SceneSearchHost,
     val state: SceneSearchState,
     private val merge: PageSceneMerge?,
+    /** What the page still shows while [awaited]: the list the scenes were in before its photos changed. */
+    before: PageSceneMerge?,
     /** Relevance at first; another key sorts the words' matches and the scenes together (#177). */
     private val chosen: GridSortState,
     /**
@@ -61,8 +63,11 @@ internal class PageScenes(
     /** Words and scenes together, or null while either is unknown. */
     val items: List<MediaRecord>? get() = merge?.items
 
+    /** The list on the page, so that its order and dates never change for the moment another is made. */
+    private val onPage = merge ?: before
+
     /** Scenes added photos the words did not find. */
-    private val added: Boolean get() = merge?.added == true
+    private val added: Boolean get() = onPage?.added == true
 
     /** The order of a list with scenes in it, which the page's line then shows and sets; else null. */
     val order: GridSortState? get() = chosen.takeIf { added }
@@ -71,13 +76,13 @@ internal class PageScenes(
     val sorting: Any get() = chosen.selection to chosen.seed
 
     /** What [items] are sorted by: null is Relevance, which is no date order; [page] without scenes. */
-    fun sortOf(page: MediaSort): MediaSort? = if (added) merge?.sort else page
+    fun sortOf(page: MediaSort): MediaSort? = if (added) onPage?.sort else page
 
     /** The scenes found, best first, as the page's photos are now; null while unknown. */
     val tiles: List<SceneTile>? get() = merge?.results?.tiles
 
     /** Where a video opens: its best matching moment. */
-    val startPositions: Map<String, Long> get() = merge?.results?.startPositions.orEmpty()
+    val startPositions: Map<String, Long> get() = onPage?.results?.startPositions.orEmpty()
 
     /** The Search key took these very words: what they found is for the page to say, not for the bar. */
     val answers: Boolean get() = search.asked > 0
@@ -218,7 +223,8 @@ internal fun rememberPageScenes(
             (before.sort != current.sort || before.seed != current.seed)) toTop()
         drawn[0] = current
     }
-    return PageScenes(search, host, state, current, order, awaited, matches = !words.isNullOrEmpty())
+    return PageScenes(search, host, state, current, drawn[0].takeIf { awaited }, order, awaited,
+        matches = !words.isNullOrEmpty())
 }
 
 /** Done of total while the visual index is still being built, read only when the panel says so. */

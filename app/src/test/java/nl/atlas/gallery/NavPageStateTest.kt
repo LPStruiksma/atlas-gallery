@@ -93,7 +93,7 @@ class NavPageStateTest {
         val failure = restoredNavigation(listOf("garbage")).exceptionOrNull()
         assertEquals(true, failure?.message?.isNotBlank())
         val tooShort = runCatching { NavPageState.decode(listOf("0")) }.exceptionOrNull()
-        assertEquals("saved page state has 1 fields, this version writes 20", tooShort?.message)
+        assertEquals("saved page state has 1 fields, this version writes 21", tooShort?.message)
     }
 
     @Test fun rosterChangeClearsPersonFiltersAndCollapsesEqualEntries() {
