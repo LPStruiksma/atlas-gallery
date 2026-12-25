@@ -6286,7 +6286,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                     val hidden = hiddenKeys
                     if (current != null && hidden != null && galleryAccessCurrent() &&
                         mayOpenResults(items, record, hidden, current::holds)) {
-                        openViewer(items, record.uri)
+                        openViewer(items, record.uri, startPositions = current.startPositions)
                     }
                 },
                 onOpenAlbum = { person, name ->

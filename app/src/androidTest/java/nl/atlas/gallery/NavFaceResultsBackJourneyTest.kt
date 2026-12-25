@@ -3,7 +3,6 @@ package nl.atlas.gallery
 import android.Manifest
 import android.content.ContentUris
 import android.content.ContentValues
-import android.content.Context
 import android.content.ContextWrapper
 import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
@@ -182,11 +181,11 @@ abstract class NavFaceResultsBackJourney {
         // Navigate to a tile farther down: this Back comparison must preserve
         // a genuinely nonzero position rather than only the top-of-grid state.
         compose.onNodeWithTag("atlas-face-results-grid")
-            .performScrollToNode(hasTestTag("atlas-face-result-12"))
+            .performScrollToNode(hasTestTag("atlas-face-result-20"))
         compose.waitForIdle()
         val beforePhoto = gridScrollAnchor()
         check(beforePhoto > 0) { "Photo navigation began at zero face-results scroll" }
-        compose.tap(hasTestTag("atlas-face-result-12"))
+        compose.tap(hasTestTag("atlas-face-result-20"))
         shown("photo from restored results", hasTestTag("atlas-viewer"))
         saveUiEvidence("nav-1884-face-results-photo.png")
         systemBack()
