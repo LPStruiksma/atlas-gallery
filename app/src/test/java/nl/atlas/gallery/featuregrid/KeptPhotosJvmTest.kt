@@ -29,7 +29,9 @@ import kotlinx.coroutines.launch
 import nl.atlas.gallery.JVM_SCREENSHOT_QUALIFIERS
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.displayAspectRatioOrNull
+import nl.atlas.gallery.featuremedia.ThumbnailPipeline
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -40,7 +42,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * #2303: photos that take over on an open page, on the squares, on day rows and on the original rows.
+ * #2303, #576: photos that take over on an open page, on the squares with and without days, on day rows and on the original rows.
  * Under the same access, hidden photos and order the ones on screen stay until the new ones are laid
  * out; under another they are gone in the next frame. #2266: a page that keeps its place shows the
  * photos that stay where they were, however many before them come or go.
@@ -50,7 +52,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = JVM_SCREENSHOT_QUALIFIERS)
 class KeptPhotosJvmTest(private val view: View) {
     enum class View(val tag: String) {
-        SQUARES("atlas-timeline-grid"), DAY_ROWS("atlas-ratio-gallery"), ORIGINAL_ROWS("atlas-ratio-gallery");
+        SQUARES("atlas-timeline-grid"), PLAIN("atlas-feature-grid"), DAY_ROWS("atlas-ratio-gallery"), ORIGINAL_ROWS("atlas-ratio-gallery");
 
         val rows get() = tag == "atlas-ratio-gallery"
     }
@@ -76,7 +78,9 @@ class KeptPhotosJvmTest(private val view: View) {
         open()
         val seen = newestAfter { items = newer; epoch = 2L }
         assertEquals("the photos before, then the new ones, and no empty page between", listOf(300L, 301L),
-            seen.distinct())
+            (listOf(300L) + seen).distinct())
+        // Squares without days need no layout of their own.
+        if (view == View.PLAIN) return
         assertTrue("laid out on another thread, so they stayed a moment: $seen", seen.first() == 300L)
         assertEquals("a layout is only reported with its own photos", listOf(300 to 300, 301 to 301),
             reported.map { it.first.size to it.second }.distinct())
@@ -145,9 +149,12 @@ class KeptPhotosJvmTest(private val view: View) {
         compose.waitForIdle()
         val during = newestAfter { items = newer; epoch = 2L }
         assertEquals("while it glides", listOf(300L), during.distinct())
+        // #576. The squares say it from their own prefetch, which is not running here.
+        if (view != View.SQUARES) assertTrue("and no files are read behind it", ThumbnailPipeline.gridScrolling)
         compose.runOnUiThread { glide.cancel() }
         newestAfter { }
         assertEquals("once it lies still", 301L, newest())
+        assertFalse("nothing holds the reading up any more", ThumbnailPipeline.gridScrolling)
     }
 
     @Test fun thePhotosThatStayKeepTheirHeight() {
@@ -182,9 +189,12 @@ class KeptPhotosJvmTest(private val view: View) {
             MaterialTheme {
                 val shown = items
                 glides = rememberCoroutineScope()
-                if (view == View.SQUARES) AtlasTimelineGallery(shown, TimelineSort.NEWEST, grid, onOpen = {},
+                if (view == View.PLAIN) AtlasFeatureGrid(shown, grid, busy = false, onOpen = {},
                     modifier = Modifier.fillMaxSize(), viewKey = "kept-test", catalogueEpoch = epoch,
-                    keepPlaceFor = search, keepShownFor = scope,
+                    keepPlaceFor = search, keepShownFor = scope)
+                else if (view == View.SQUARES) AtlasTimelineGallery(shown, TimelineSort.NEWEST, grid, onOpen = {},
+                    modifier = Modifier.fillMaxSize(), viewKey = "kept-test", catalogueEpoch = epoch,
+                    preserveScrollOnIncremental = search != null, keepPlaceFor = search, keepShownFor = scope,
                     onOriginalProportionsRequested = {},
                     onDisplayedSlots = { slots -> slots?.let { reported += it.source to it.timeline.mediaCount } })
                 else AtlasRatioGallery(shown, ::shapeOf, onOpen = {},
@@ -226,7 +236,7 @@ class KeptPhotosJvmTest(private val view: View) {
     private fun idOf(tile: SemanticsNode) = TILE.find(tile.config[SemanticsProperties.TestTag])!!.groupValues[1].toLong()
 
     companion object {
-        private val TILE = Regex("^atlas-(?:timeline|ratio)-media-(\\d+)")
+        private val TILE = Regex("^atlas-(?:timeline|ratio|grid)-media-(\\d+)")
 
         @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
         fun views(): List<Array<Any>> = View.entries.map { arrayOf<Any>(it) }

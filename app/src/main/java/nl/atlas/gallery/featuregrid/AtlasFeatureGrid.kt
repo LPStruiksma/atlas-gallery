@@ -8,6 +8,12 @@ import android.content.Context
 import android.content.res.Configuration
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
+import nl.atlas.gallery.featuremedia.ThumbnailPipeline
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.Dispatchers
 import androidx.compose.animation.core.animate
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -168,8 +174,15 @@ fun AtlasFeatureGrid(
     /** VIEW-R2 (#2241): as on the timeline; the grid opens on the photos that were on screen. */
     keepPlaceFor: Any? = null,
     /** #1187: what of this grid is out of sight on a page that lets it slide under its bar or its end. */
-    cover: GridCover? = null
+    cover: GridCover? = null,
+    /** #576: as on the timeline; the photos on screen stay until the page is at rest. */
+    keepShownFor: Any? = null
 ) {
+    val given = rememberGridPhotos(items, catalogueEpoch)
+    val kept = rememberKeptPhotos<Unit>(given, keepShownFor)
+    val next = kept.next(given)
+    @Suppress("NAME_SHADOWING") val items = kept.shown.items
+    @Suppress("NAME_SHADOWING") val catalogueEpoch = kept.shown.epoch
     val context = LocalContext.current
     val prefs = remember(context) {
         context.applicationContext.getSharedPreferences(DENSITY_PREFS, Context.MODE_PRIVATE)
@@ -339,7 +352,15 @@ fun AtlasFeatureGrid(
     }
 
     val pinch = rememberGalleryPinchLadder()
-    val dragSelect = rememberDragSelectHold(items, enabled = onSelectionChange != null)
+    val dragSelect = rememberDragSelectHold(given.items, enabled = onSelectionChange != null)
+    // As in the other two layouts: files are not read in the background while the photos scroll.
+    LaunchedEffect(state) {
+        try {
+            snapshotFlow { state.isScrollInProgress }.collect { ThumbnailPipeline.gridScrolling = it }
+        } finally {
+            ThumbnailPipeline.gridScrolling = false
+        }
+    }
     Column(modifier) {
         if (showViewAs) GridViewAsControl(density, onChoose = ::chooseAtCentre)
         if (items.isEmpty()) {
@@ -371,10 +392,38 @@ fun AtlasFeatureGrid(
                     .cellSidePx(columnsFor(GridDensity.entries[level.coerceIn(0, PLAIN_CROSS_MAX_LEVEL)], viewportWidthPx, heightPx))
                 return gridPreviewRequestPixels(side, side)
             }
-            fun levelGeometry(level: Int) = UniformGridLevel(items.size,
+            fun levelGeometry(level: Int, count: Int = items.size) = UniformGridLevel(count,
                 composeGridColumnSlots(contentWidthPx, tileGapPx,
                     columnsFor(GridDensity.entries[level.coerceIn(0, PLAIN_CROSS_MAX_LEVEL)], viewportWidthPx, heightPx)),
                 tileGapPx, startPadPx, heightPx, bottomPadPx + resultRoom.heightPxNow())
+            // As in the other two layouts: not under a finger, a fling or a pinch, and the photos keep their place.
+            if (next != null) LaunchedEffect(next, density, viewportWidthPx, heightPx) {
+                val resting = snapshotFlow {
+                    cross == null && commitScroll == null && pendingAnchor == null &&
+                        !state.isScrollInProgress && !dragSelect.touched
+                }
+                while (kept.next(next) != null) {
+                    resting.first { it }
+                    val index = state.firstVisibleItemIndex
+                    val offset = state.firstVisibleItemScrollOffset
+                    val info = state.layoutInfo
+                    val marks = if (keepPlaceCurrent == null || !state.scrolledFromTop() || info.totalItemsCount != items.size) null
+                        else kept.marksFor(info.visibleItemsInfo.map { PlaceMark(items[it.index].uri, it.offset.y) })
+                    val place = if (marks == null) null else withContext(Dispatchers.Default) {
+                        val worker = coroutineContext
+                        placeAnchorOrNull(marks, next.items.size, { next.items[it].uriHashCodeWithoutAllocation() },
+                            { next.items[it].uri }) { worker.ensureActive() }
+                    }
+                    if (!resting.first() || index != state.firstVisibleItemIndex ||
+                        offset != state.firstVisibleItemScrollOffset) continue
+                    kept.show(next, Unit, marks)
+                    val target = place?.let {
+                        levelGeometry(density.ordinal, next.items.size).target(it.mediaIndex, 0f, it.topPx.toFloat())
+                    }
+                    if (target != null) state.requestScrollToItem(target.firstSlotIndex, target.firstSlotScrollOffsetPx)
+                    else if (!state.scrolledFromTop()) state.requestScrollToItem(0)
+                }
+            }
             // VIEW-R2: before the grid's first measure, so no frame shows other photos.
             if (leftPlace[0] != null) SideEffect {
                 val place = leftPlace[0]

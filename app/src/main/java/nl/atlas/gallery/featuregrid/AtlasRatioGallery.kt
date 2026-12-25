@@ -174,6 +174,14 @@ fun AtlasRatioGallery(
     val shownRows = remember { arrayOfNulls<Pair<RatioLayout, List<MediaRecord>>>(1) }
     val dayStopCurrent by rememberUpdatedState(dayStop)
     val keepPlaceCurrent by rememberUpdatedState(keepPlaceFor)
+    // #576: as on the square grids, reading files in the background waits while the rows scroll.
+    LaunchedEffect(state) {
+        try {
+            snapshotFlow { state.isScrollInProgress }.collect { ThumbnailPipeline.gridScrolling = it }
+        } finally {
+            ThumbnailPipeline.gridScrolling = false
+        }
+    }
     /** The photos on screen and how high each stands, or null when other rows are measured than the ones shown. */
     fun marksOnScreen(): List<PlaceMark>? {
         val (rows, photos) = shownRows[0] ?: return null

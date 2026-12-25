@@ -40,19 +40,25 @@ internal fun LazyListScope.favouritesRow(
     if (state == CollectionSourceState.FAILED) item(key = "collections-source-favourites") {
         CollectionsSourceFailed("favourites", "Favourites", onRetry, failure)
     } else if (favourites != null) item(key = "collections-favourites") {
-        CollectionMemberRow(
-            name = favourites.name,
-            countLabel = favourites.countLabel,
-            latestDateLabel = favourites.latestDateLabel,
-            photos = favourites.photos,
-            onOpen = favourites.onOpen,
-            modifier = Modifier.testTag("atlas-collections-favourites")
-        ) { media, modifier ->
-            Box(modifier) {
-                preview(media, Modifier.fillMaxSize())
-                if (media.isVideo) StripVideoBadge(media.durationMillis)
-            }
-        }
+        CollectionMixedRow(favourites, Modifier.testTag("atlas-collections-favourites"), preview)
+    }
+}
+
+/** A row whose strip can hold videos too: Favourites, and every type (CollectionsTypeRows.kt). */
+@Composable
+internal fun CollectionMixedRow(
+    member: CollectionLandingMember, modifier: Modifier, preview: @Composable (MediaRecord, Modifier) -> Unit
+) = CollectionMemberRow(
+    name = member.name,
+    countLabel = member.countLabel,
+    latestDateLabel = member.latestDateLabel,
+    photos = member.photos,
+    onOpen = member.onOpen,
+    modifier = modifier
+) { media, tile ->
+    Box(tile) {
+        preview(media, Modifier.fillMaxSize())
+        if (media.isVideo) StripVideoBadge(media.durationMillis)
     }
 }
 
