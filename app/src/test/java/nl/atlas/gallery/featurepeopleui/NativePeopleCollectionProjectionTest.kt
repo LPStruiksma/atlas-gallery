@@ -159,4 +159,31 @@ class NativePeopleCollectionProjectionTest {
         assertTrue("first partial $firstMs ms vs total $totalMs ms", firstMs <= totalMs)
         assertTrue("projection over budget: $totalMs ms", totalMs < 10_000)
     }
+
+    /** #2349: the lookup without a map of every URI gives what the map gave, for equal URIs and equal hashes too. */
+    @Test fun lookupIsTheOneOfAMapOfEveryUri() {
+        val random = kotlin.random.Random(2349)
+        val hiddenAlbum = AlbumBucketKey("external_primary", "Private/")
+        // "Aa" and "BB" have the same hash.
+        val uris = (1..60).map { "content://media/external_primary/images/media/$it" } +
+            listOf("AaAa", "AaBB", "BBAa", "BBBB").map { "content://other/$it" }
+        repeat(50) { round ->
+            val source = List(120) { n ->
+                photo(1L + random.nextInt(60)).let { it.copy(uri = uris.random(random), name = "$n.jpg",
+                    volumeName = "external_primary", relativePath = if (random.nextInt(8) == 0) "Private/" else "DCIM/",
+                    isVideo = random.nextInt(8) == 0, takenAtMillis = random.nextLong(5) * 1000) }
+            }
+            val order = compareByDescending<MediaRecord> { it.takenAtMillis }
+                .thenByDescending { it.id }.thenBy { it.uri }
+            val expected = source.groupBy { it.uri }
+                .filterValues { all -> all.none { it.isVideo || it.relativePath == "Private/" } }
+                .mapValues { (_, all) -> all.sortedWith(order).first() }
+            val asked = uris.associate { PersonKey("p" + uris.indexOf(it)) to it }
+            val rows = buildNativePeopleCollectionProjection(source, PeopleHomeSummary("e", "g",
+                asked.mapValues { PeopleHomePerson("Synthetic", 1, "cover") }), "grant", setOf(hiddenAlbum),
+                authorizedUris = { setOf(asked.getValue(it)) })!!.rows
+            for (row in rows) assertEquals("round $round", listOfNotNull(expected[asked.getValue(row.person)]?.name),
+                row.photos.map { it.name })
+        }
+    }
 }

@@ -1067,6 +1067,7 @@ internal class PeopleDiscoveryHost(
     }
     private val reviewLock = Any()
     @Volatile private var liveReview: LiveReview? = null
+        set(value) { field = value; PeopleHeld.note((value ?: servedReview)?.state) }
     /** #447: [changes] when [currentReview] last served [liveReview] as current. Under [reviewLock]. */
     private var reviewServedAt = -1L
     private val _changes = MutableStateFlow(0L)

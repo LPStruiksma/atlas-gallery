@@ -95,6 +95,7 @@ import nl.atlas.gallery.featurepeopleui.matchesNamingPair
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepeopleui.samePersonQueueMixedSides
+import nl.atlas.gallery.featurepeopleui.SamePersonSkipTokens
 import nl.atlas.gallery.featurepeopleui.samePersonSkipFingerprint
 import nl.atlas.gallery.featurepeopleui.SamePersonSkipPreferences
 import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
@@ -135,7 +136,7 @@ internal fun SamePersonQueueRoute(
     val skipScope = epoch?.let(host::stableSamePersonSkipScope)
     val context = LocalContext.current
     val skipPreferences = remember(context) { SamePersonSkipPreferences.forApp(context) }
-    var cursor by remember { mutableStateOf(state?.let(SamePersonQueueMemo::cursor)) }
+    var cursor by remember { mutableStateOf(state?.questions) }
     // How many of this screen's answers [cursor]'s snapshot already holds.
     var cursorSeq by remember { mutableIntStateOf(0) }
     var found by remember { mutableStateOf(cursor?.items.orEmpty()) }
@@ -164,11 +165,10 @@ internal fun SamePersonQueueRoute(
     val skipSnapshot = cursor?.state?.takeIf {
         it.permissionEpoch == epoch && skipScope != null && host.scopeCurrent(it.permissionEpoch)
     }
-    val skipTokenFor: (SamePersonQueueItem) -> String? = { question ->
-        if (skipSnapshot != null && skipScope != null)
-            samePersonSkipFingerprint(skipSnapshot, question, skipScope)
-        else null
+    val skipTokens = remember(ReviewReferenceKey(skipSnapshot), skipScope) {
+        if (skipSnapshot != null && skipScope != null) SamePersonSkipTokens(skipSnapshot, skipScope) else null
     }
+    val skipTokenFor: (SamePersonQueueItem) -> String? = { skipTokens?.of(it) }
     val visible = remember(found, skipped, answers, cursorSeq, lastMixedQuestion, skipSnapshot, skipScope) {
         val notInList = answers.drop(cursorSeq)
         found.filter { item ->
@@ -196,7 +196,7 @@ internal fun SamePersonQueueRoute(
     LaunchedEffect(ReviewReferenceKey(state)) {
         val snapshot = state ?: return@LaunchedEffect
         if (cursor?.state === snapshot) return@LaunchedEffect
-        if (answers.isEmpty()) SamePersonQueueMemo.cursor(snapshot)?.let {
+        if (answers.isEmpty()) snapshot.questions?.let {
             cursor = it; cursorSeq = 0; found = it.items; listDone = it.done
             return@LaunchedEffect
         }
@@ -210,7 +210,7 @@ internal fun SamePersonQueueRoute(
             val worker = currentCoroutineContext()
             while (!next.done && next.items.isEmpty()) next.step { worker.ensureActive() }
         }
-        if (seq == answers.size) SamePersonQueueMemo.keep(next)
+        if (seq == answers.size) next.state.questions = next
         cursor = next
         cursorSeq = seq
         found = next.items
@@ -605,8 +605,8 @@ internal object SamePersonQueueCommits {
                         // generation. The just-appended checkpoint must be ours.
                         val post = host.liveReview(request.epoch)
                         val checkpoint = post?.undoHistory?.lastOrNull()
-                        val own = post != null && post.undoHistory.size == live.undoHistory.size + 1 &&
-                            checkpoint != null && checkpoint.clusters === live.clusters &&
+                        val own = post != null && checkpoint != null &&
+                            checkpoint !== live.undoHistory.lastOrNull() && checkpoint.clusters === live.clusters &&
                             checkpoint.names == live.names && checkpoint.hidden == live.hidden
                         QueueNameResult.Saved(post?.sourceGeneration?.takeIf { own }, action)
                     } else QueueNameResult.Refused
@@ -675,16 +675,6 @@ internal object SamePersonQueueCommits {
             }
         }
     }
-}
-
-/** Answers for one review snapshot, kept while the app runs (the list is costly). */
-internal object SamePersonQueueMemo {
-    private var kept: SamePersonQueueCursor? = null
-
-    @Synchronized fun cursor(state: PeopleClusterReviewState): SamePersonQueueCursor? =
-        kept?.takeIf { it.state === state }
-
-    @Synchronized fun keep(cursor: SamePersonQueueCursor) { kept = cursor }
 }
 
 /** Questions kept ready beyond the one on screen before the list is read again. */

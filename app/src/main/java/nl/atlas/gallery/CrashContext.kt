@@ -5,6 +5,7 @@ import android.os.Debug
 import android.os.Looper
 import android.os.SystemClock
 import nl.atlas.gallery.featuremedia.MicroThumbnails
+import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState
 
 /**
  * #2349: what the app was doing when it crashed, next to the crash's own stack. An
@@ -47,7 +48,7 @@ internal class CrashContext(
         private fun memory(): String {
             val rows = AtlasDiagnosticsRing.scans().lastOrNull { it.rows != null }?.rows
             return "Memory: " + memoryFields(Debug.getNativeHeapAllocatedSize(),
-                MicroThumbnails.memory.sizeBytes(), rows)
+                MicroThumbnails.memory.sizeBytes(), rows, PeopleHeld.faces, PeopleHeld.undoSteps)
         }
 
         private fun peopleStep(context: Context): String? =
@@ -65,14 +66,29 @@ internal class CrashContext(
 }
 
 /** Numbers only. The inventory is estimated from its row count, so that nothing has to be walked now. */
-internal fun memoryFields(nativeBytes: Long, thumbnailBytes: Long, inventoryRows: Int?): String {
+internal fun memoryFields(
+    nativeBytes: Long, thumbnailBytes: Long, inventoryRows: Int?, peopleFaces: Int = 0, peopleUndoSteps: Int = 0
+): String {
     val mib = 1024L * 1024L
     return "native_heap_mb=${nativeBytes.coerceAtLeast(0L) / mib} " +
         "micro_thumbnails_mb=${thumbnailBytes.coerceAtLeast(0L) / mib}" +
         (inventoryRows?.let {
             " inventory_rows=$it inventory_min_mb=" +
                 it * (HeapEstimate.RECORD_BYTES + HeapEstimate.STRING_BYTES) / mib
-        } ?: "")
+        } ?: "") + " people_faces=$peopleFaces people_undo_steps=$peopleUndoSteps"
+}
+
+/** #2349: what the People review last put in memory: how many faces, and how many earlier states for Undo. */
+internal object PeopleHeld {
+    @Volatile var faces = 0
+        private set
+    @Volatile var undoSteps = 0
+        private set
+
+    fun note(review: PeopleClusterReviewState?) {
+        faces = review?.clusters?.faceCount ?: 0
+        undoSteps = review?.undoHistory?.size ?: 0
+    }
 }
 
 private fun UsageDwellTracker.now(): String? = current(SystemClock.elapsedRealtime())?.let { (screen, seconds, visible) ->
@@ -120,7 +136,8 @@ internal object CrashRecordLines {
         Regex("Time: \\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z"),
         Regex("Version: [0-9]+(?:\\.[0-9]+){1,5}(?:-[a-z0-9]{1,20}){0,4}|Version: unknown"),
         Regex("Heap: heap_used_mb=[0-9]{1,7} heap_max_mb=[0-9]{1,7}"),
-        Regex("Memory:(?: (?:native_heap_mb|micro_thumbnails_mb|inventory_rows|inventory_min_mb)=[0-9]{1,10}){1,4}"),
+        Regex("Memory:(?: (?:native_heap_mb|micro_thumbnails_mb|inventory_rows|inventory_min_mb|" +
+            "people_faces|people_undo_steps)=[0-9]{1,10}){1,6}"),
         Regex("Screen: D[0-9]{1,2} (?:visible|in_background) for_s=[0-9]{1,10}"),
         Regex("People step: (?:${PeopleStepRecord.STEPS.joinToString("|")}) " +
             "(?:${PeopleStepRecord.STATES.joinToString("|")}) epoch_ms=[0-9]{1,16}"),
