@@ -115,7 +115,7 @@ internal class SharedAdapter(private val transport: ProviderTransport,
             }
             val mediaRequest = request.path.contains("/media/")
             if ((!mediaRequest && request.chunk == null) ||
-                ((!mediaRequest || response.status >= 400) && mime.singleOrNull()?.second == "application/json")) {
+                ((!mediaRequest || response.status !in setOf(200, 206)) && mime.singleOrNull()?.second == "application/json")) {
                 val body = response.bytes.toString(Charsets.UTF_8)
                 // Secret fields may be echoed even in an invalid envelope.
                 Regex(""""(?:bearer|token|authorization|data)"\s*:\s*"([^"\\]*(?:\\.[^"\\]*)*)"""",
