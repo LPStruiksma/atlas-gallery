@@ -3051,6 +3051,9 @@ internal class PeopleDiscoveryHost(
         scopeCurrent(roster.permissionEpoch) &&
             currentHome(roster.permissionEpoch)?.state?.sourceGeneration == roster.sourceGeneration
 
+    /** #2349: how many faces the review in memory holds; 0 without one. A number for diagnostics only. */
+    fun reviewFacesHeld(): Int = (liveReview ?: servedReview)?.state?.clusters?.faceCount ?: 0
+
     /** As [liveReview], for the People home snapshot (names with present faces). */
     private fun currentCachedHome(epoch: String?): LiveHome? =
         liveHome?.takeIf { epoch != null && it.state.permissionEpoch == epoch &&

@@ -209,6 +209,14 @@ class PeopleHeapPeakProbe {
                 when (scenario) {
                     "publish" -> measure(scenario) { store.materializeClusters(epoch) }
                     "review" -> measure(scenario) { store.peopleReview(epoch) }
+                    // An answer on a review the store does not know as its own compares every row (0.42.3 crashed there).
+                    "answer" -> {
+                        val held = checkNotNull(store.peopleReview(epoch))
+                        val names = held.names + (held.names.keys.first() to "Synthetic renamed")
+                        measure(scenario) {
+                            checkNotNull(store.commitPeopleReview(epoch, held.generation, held.clusters, names))
+                        }
+                    }
                     // The page's read starts while the worker places the new faces.
                     "both" -> measure(scenario) {
                         var review: StoredPeopleReview? = null

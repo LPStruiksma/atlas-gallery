@@ -419,7 +419,17 @@ internal class SpeedTestRunner(
         val used = runtime.totalMemory() - runtime.freeMemory()
         if (used <= (peak?.usedBytes ?: -1L)) return
         peak = SpeedTestReport.HeapPeak(step, used, runtime.maxMemory(),
-            runCatching { android.os.Debug.getNativeHeapAllocatedSize() }.getOrNull(), heapParts())
+            runCatching { android.os.Debug.getNativeHeapAllocatedSize() }.getOrNull(), heapParts(), held())
+    }
+
+    /**
+     * #2349: a full scan leaves whole libraries of garbage behind, which counts as used until the
+     * next collection. Between two steps, so no timing holds the collection.
+     */
+    private fun held(): Long {
+        val runtime = Runtime.getRuntime()
+        runtime.gc()
+        return runtime.totalMemory() - runtime.freeMemory()
     }
 
     private fun heapParts(): List<SpeedTestReport.HeapPart> = listOf(
@@ -432,8 +442,9 @@ internal class SpeedTestRunner(
         part("inventory", "estimate: ${media.size} rows from their fields and name lengths") {
             HeapEstimate.inventoryBytes(media)
         },
-        SpeedTestReport.HeapPart("People cache", null,
-            "not measured: People reads its catalogue from its database and keeps no byte count"),
+        part("People review", "estimate: ${people.reviewFacesHeld()} faces kept for person pages") {
+            people.reviewFacesHeld() * HeapEstimate.REVIEW_FACE_BYTES
+        },
         // #2322 slice 2: the resident copy is file-mapped, so its pages are not Java heap.
         nl.atlas.gallery.featurevisual.store.VisualCodeSnapshots.stats.let { visual ->
             SpeedTestReport.HeapPart("visual store", null,
