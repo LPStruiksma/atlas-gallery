@@ -96,7 +96,11 @@ Measured on a JVM, not on the phone: 338,624 synthetic faces in 35,801 groups th
 | Both at the same time | 334 MB | 179 MB |
 | Review kept in memory after that page | 115 MB | 100 MB |
 
-The heap limit is 512 MB, and the inventory (about 53 MB per copy) and the UI come on top. 0.42.3 crashed with an OutOfMemoryError while People was grouping (2026-12-25, heap at 99%). Its stack was not in the export, so grouping is the likely cause, not a proven one. From #2349 on, the export has a `Crash record` block with the stack, the causes, the main thread, the other threads at work, memory, screen and last People step.
+An answer that is compared with every stored row ("Same person?", a name) needs 47 MB on top of the review it was given on; 75 MB before.
+
+The heap limit is 512 MB, and the inventory (about 53 MB per copy) and the UI come on top. **Where 0.42.3 crashed** (2026-12-25, heap at 509 of 512 MB, stack from the 0.47.3 export): `FaceIndexStore.commitPeopleReview` was reading back the whole membership after a "Same person?" answer, not grouping, as was first assumed.
+
+The speed test of 0.47.3 (2026-12-26) peaked at 75% (381.8 MB) after `library_refresh`. That counts the garbage of the full scans before it. From the next version on the line also says how much is still in use after a collection.
 
 ## Targets
 
