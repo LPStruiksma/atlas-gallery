@@ -98,6 +98,14 @@ Measured on a JVM, not on the phone: 338,624 synthetic faces in 35,801 groups th
 
 An answer that is compared with every stored row ("Same person?", a name) needs 47 MB on top of the review it was given on; 75 MB before.
 
+Answers in a row and the People page, same library (`ATLAS_HEAP_PEAK=answers,strips`):
+
+| Work | 0.48.5 | Before | After |
+|---|---:|---:|---:|
+| Kept after each "Same person?" answer | 11 MB, no limit | up to 2.5 MB, no limit | last 5 only |
+| Kept over 12 answers | about 125 MB (from 6) | 12 MB | 7 MB |
+| Table of photos while the People strips are made (272,055 photos) | 35 MB | 35 MB | 2 MB |
+
 The heap limit is 512 MB, and the inventory (about 53 MB per copy) and the UI come on top. **Where 0.42.3 crashed** (2026-12-25, heap at 509 of 512 MB, stack from the 0.47.3 export): `FaceIndexStore.commitPeopleReview` was reading back the whole membership after a "Same person?" answer, not grouping, as was first assumed.
 
 The speed test of 0.47.3 (2026-12-26) peaked at 75% (381.8 MB) after `library_refresh`. That counts the garbage of the full scans before it. From the next version on the line also says how much is still in use after a collection.

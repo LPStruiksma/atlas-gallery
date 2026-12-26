@@ -5,7 +5,6 @@ import android.os.Debug
 import android.os.Looper
 import android.os.SystemClock
 import nl.atlas.gallery.featuremedia.MicroThumbnails
-import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState
 
 /**
  * #2349: what the app was doing when it crashed, next to the crash's own stack. An
@@ -78,16 +77,16 @@ internal fun memoryFields(
         } ?: "") + " people_faces=$peopleFaces people_undo_steps=$peopleUndoSteps"
 }
 
-/** #2349: what the People review last put in memory: how many faces, and how many earlier states for Undo. */
+/** #2349: what the People review holds in memory now: how many faces, and how many earlier states for Undo. */
 internal object PeopleHeld {
     @Volatile var faces = 0
         private set
     @Volatile var undoSteps = 0
         private set
 
-    fun note(review: PeopleClusterReviewState?) {
-        faces = review?.clusters?.faceCount ?: 0
-        undoSteps = review?.undoHistory?.size ?: 0
+    fun note(faces: Int, undoSteps: Int) {
+        this.faces = faces
+        this.undoSteps = undoSteps
     }
 }
 
