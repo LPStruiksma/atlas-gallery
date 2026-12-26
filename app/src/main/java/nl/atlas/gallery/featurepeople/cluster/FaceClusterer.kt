@@ -26,7 +26,12 @@ class FaceClusterState internal constructor(
      * are not confirmed: only [reviews] holds what a human said. Recomputed
      * by every update from the confirmed faces alone.
      */
-    val matched: Map<NativeFaceObservationId, PersonMatch> = emptyMap()
+    val matched: Map<NativeFaceObservationId, PersonMatch> = emptyMap(),
+    /**
+     * #2392: these groups and matches are what [FaceClusterer] makes of these faces and [reviews], so only what
+     * a later answer changes has to be worked out ([AnswerPlacement]).
+     */
+    internal val settled: Boolean = false
 ) {
     /** The place in [unknownClusters]. Built on first use: a publication never needs it (#508 heap). */
     private val clusterByFace: FaceNumbers by lazy {
@@ -109,7 +114,9 @@ object FaceClusterer {
         remove: Collection<NativeFaceObservationId> = emptyList(),
         reviews: ClusterReviewFacts = state.reviews,
         approvedUnknownGroups: List<List<NativeFaceObservationId>> = emptyList()
-    ): FaceClusterState = updated(state, add, remove, reviews, approvedUnknownGroups, outside = null)
+    ): FaceClusterState = (if (add.isEmpty() && remove.isEmpty())
+        AnswerPlacement.place(state, reviews, approvedUnknownGroups) else null)
+        ?: updated(state, add, remove, reviews, approvedUnknownGroups, outside = null)
 
     /**
      * #2380: [update] of a [state] that holds only some of the unnamed groups. [outside] is told every
@@ -155,7 +162,35 @@ object FaceClusterer {
             else -> PersonMatcher.all(faces, reviews, state.dimension, state.policy)
         }
 
-        val work = Work(state.dimension, faces, reviews, state.policy, outside)
+        val work = grouped(faces, faces.size, state.unknownClusters, faces.keys, reviews, matched,
+            state.dimension, state.policy, approvedUnknownGroups, outside)
+        return FaceClusterState(state.modelVersion, state.dimension, state.policy,
+            faces, work.export(state.policy), reviews, matched, settled = outside == null)
+    }
+
+    /**
+     * #2392: the unnamed groups that [clusters] become under [reviews], as the members of each, when these are all
+     * that change or come near something that does; [others] are faces in none of them. [outside] as in [updateSome].
+     */
+    internal fun regrouped(
+        state: FaceClusterState, clusters: Collection<UnknownFaceCluster>, others: Collection<NativeFaceObservationId>,
+        reviews: ClusterReviewFacts, matched: Map<NativeFaceObservationId, PersonMatch>,
+        approvedUnknownGroups: List<List<NativeFaceObservationId>>, outside: (FaceSum) -> Unit
+    ): List<List<NativeFaceObservationId>> {
+        val all = ArrayList(others)
+        for (cluster in clusters) all += cluster.members
+        return grouped(state.faces, all.size, clusters, all, reviews, matched, state.dimension, state.policy,
+            approvedUnknownGroups, outside).groups()
+    }
+
+    /** [count]: how many faces [all] and [clusters] are of; [faces] may hold more. */
+    private fun grouped(
+        faces: Map<NativeFaceObservationId, FaceEmbedding>, count: Int, clusters: Collection<UnknownFaceCluster>,
+        all: Iterable<NativeFaceObservationId>, reviews: ClusterReviewFacts,
+        matched: Map<NativeFaceObservationId, PersonMatch>, dimension: Int, policy: ClusterPolicy,
+        approvedUnknownGroups: List<List<NativeFaceObservationId>>, outside: ((FaceSum) -> Unit)?
+    ): Work {
+        val work = Work(dimension, faces, count, reviews, policy, outside)
         val approved = HashSet<NativeFaceObservationId>()
         for (group in approvedUnknownGroups) {
             require(group.isNotEmpty() && group.all {
@@ -167,7 +202,7 @@ object FaceClusterer {
         }
 
         // Carry surviving unknown clusters over, applying removals and reviews.
-        for (cluster in state.unknownClusters) {
+        for (cluster in clusters) {
             val kept = cluster.members.filter {
                 it in faces && it !in reviews.confirmed && it !in matched && it !in approved
             }
@@ -178,11 +213,11 @@ object FaceClusterer {
 
         // Everything unknown and not yet in a cluster: new faces, dissolved
         // clusters, and faces whose confirmation was undone.
-        val toPlace = faces.keys
+        val toPlace = all
             .filter { it !in reviews.confirmed && it !in matched && it !in approved &&
                 !work.isPlaced(it) }
             .sortedBy { it.localHex }
-        for (face in toPlace) work.place(faces.getValue(face), state.policy)
+        for (face in toPlace) work.place(faces.getValue(face), policy)
         // After placement, so no other face joins an approved group here.
         for (group in approvedUnknownGroups) work.newCluster(group, dirty = false)
         // #580 human "same person" answers, in a fixed order, before the
@@ -193,10 +228,8 @@ object FaceClusterer {
                 work.link(pair.first, pair.second)
             }
         }
-        if (approvedUnknownGroups.isEmpty()) work.mergeDirty(state.policy)
-
-        return FaceClusterState(state.modelVersion, state.dimension, state.policy,
-            faces, work.export(state.policy), reviews, matched)
+        if (approvedUnknownGroups.isEmpty()) work.mergeDirty(policy)
+        return work
     }
 
     /**
@@ -266,7 +299,7 @@ object FaceClusterer {
         val suggestions = Suggestions(byId, reviews, dimension, policy)
         val clusters = groups.mapTo(ArrayList(groups.size), suggestions::cluster)
         clusters.sortWith(LARGEST_FIRST)
-        return FaceClusterState(modelVersion, dimension, policy, byId, clusters, reviews, matches)
+        return FaceClusterState(modelVersion, dimension, policy, byId, clusters, reviews, matches, settled = true)
     }
 
     /**
@@ -299,10 +332,11 @@ object FaceClusterer {
         for (group in state.unknownClusters) if (group.id.anchor !in gone) clusters += group
         for (members in now.values) clusters += suggestions.cluster(members.map { faces.getValue(it) })
         clusters.sortWith(LARGEST_FIRST)
-        return FaceClusterState(state.modelVersion, state.dimension, state.policy, faces, clusters, reviews, matched)
+        return FaceClusterState(state.modelVersion, state.dimension, state.policy, faces, clusters, reviews, matched,
+            state.settled)
     }
 
-    private val LARGEST_FIRST = compareByDescending<UnknownFaceCluster> { it.members.size }
+    internal val LARGEST_FIRST = compareByDescending<UnknownFaceCluster> { it.members.size }
         .thenBy { it.id.anchor.localHex }
 
     /**
@@ -452,6 +486,8 @@ object FaceClusterer {
     private class Work(
         private val dimension: Int,
         private val faces: Map<NativeFaceObservationId, FaceEmbedding>,
+        /** How many of [faces] this is about, so how many clusters there can be. */
+        private val count: Int,
         private val reviews: ClusterReviewFacts,
         private val policy: ClusterPolicy,
         private val outside: ((FaceSum) -> Unit)? = null
@@ -479,7 +515,7 @@ object FaceClusterer {
         // A clean restore needs norms for suggestions but never compares clusters.
         // Materialize directions only at the first scan. With 128 dimensions each
         // new page costs at most 128 KiB without copying any existing directions.
-        private val directionPages = arrayOfNulls<FloatArray>((faces.size + PAGE_SIZE - 1) / PAGE_SIZE)
+        private val directionPages = arrayOfNulls<FloatArray>((count + PAGE_SIZE - 1) / PAGE_SIZE)
         private var comparing = false
         private var norms = DoubleArray(capacity)
         private var members = arrayOfNulls<MutableList<NativeFaceObservationId>>(capacity)
@@ -506,7 +542,7 @@ object FaceClusterer {
         private var slotCount = 0
         private var clock = 0L
 
-        private val handleOf = FaceNumbers(faces.size)
+        private val handleOf = FaceNumbers(count)
         private val dirty = java.util.TreeMap<String, Int>()
         private val probe = FloatArray(dimension)
         private val nearScratch = IntList()
@@ -617,7 +653,7 @@ object FaceClusterer {
         private fun writeDirection(h: Int) {
             val page = h / PAGE_SIZE
             val dirs = directionPages[page] ?: FloatArray(
-                minOf(PAGE_SIZE, faces.size - page * PAGE_SIZE) * dimension
+                minOf(PAGE_SIZE, count - page * PAGE_SIZE) * dimension
             ).also { directionPages[page] = it }
             val base = (h % PAGE_SIZE) * dimension
             val sum = sumOf(h, sumScratchA)
@@ -1008,6 +1044,8 @@ object FaceClusterer {
 
         private fun anchorLess(a: Int, b: Int): Boolean = b < 0 || anchors[a]!! < anchors[b]!!
 
+        fun groups(): List<List<NativeFaceObservationId>> = List(liveCount) { members[live[it]]!! }
+
         fun export(policy: ClusterPolicy): List<UnknownFaceCluster> {
             val suggestions = Suggestions(faces, reviews, dimension, policy)
             val out = ArrayList<UnknownFaceCluster>(liveCount)
@@ -1023,7 +1061,7 @@ object FaceClusterer {
     }
 
     /** The named person an unnamed group resembles enough to ask about ([PersonSuggestion]). */
-    private class Suggestions(
+    internal class Suggestions(
         faces: Map<NativeFaceObservationId, FaceEmbedding>, reviews: ClusterReviewFacts,
         private val dimension: Int, private val policy: ClusterPolicy
     ) {
@@ -1061,7 +1099,9 @@ object FaceClusterer {
             sum.fill(0.0)
             for (face in sorted) { face.unitInto(unit); addInto(sum, unit) }
             val members = sorted.map { it.observation }
-            return UnknownFaceCluster(FaceClusterId(members.first()), members, of(members, sum, norm(sum)))
+            return UnknownFaceCluster(FaceClusterId(members.first()), members, of(members, sum, norm(sum))).also {
+                if (sorted.size > 1) it.sum = SmallSum.of(sum, sorted)
+            }
         }
 
         fun of(members: List<NativeFaceObservationId>, sum: DoubleArray, na: Double): PersonSuggestion? {

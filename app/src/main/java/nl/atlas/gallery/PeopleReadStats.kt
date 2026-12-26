@@ -35,13 +35,16 @@ internal class PeopleReadStats {
         val visualCounts: Long, val visualCountsMaxMs: Long, val visualCountsTotalMs: Long,
         /** #2389: whole reads of the review, and those that only took in the faces that came since. */
         val reviewsRead: Long = 0L, val reviewReadMaxMs: Long = 0L,
-        val reviewsFollowed: Long = 0L, val reviewFollowMaxMs: Long = 0L
+        val reviewsFollowed: Long = 0L, val reviewFollowMaxMs: Long = 0L,
+        /** #2392: answers and Undos, from the tap until they are stored. */
+        val answers: Long = 0L, val answerMaxMs: Long = 0L, val answerTotalMs: Long = 0L
     ) {
         /** One line for diagnostics, numbers and fixed words only. */
         fun line(): String =
             "home served $homeServed, rebuilt $homeBuilt (max $homeBuildMaxMs ms, total $homeBuildTotalMs ms); " +
                 "visual counts $visualCounts (max $visualCountsMaxMs ms, total $visualCountsTotalMs ms); " +
-                "review read $reviewsRead (max $reviewReadMaxMs ms), followed $reviewsFollowed (max $reviewFollowMaxMs ms)"
+                "review read $reviewsRead (max $reviewReadMaxMs ms), followed $reviewsFollowed (max $reviewFollowMaxMs ms); " +
+                "answers $answers (max $answerMaxMs ms, total $answerTotalMs ms)"
     }
 
     private var homeServed = 0L
@@ -55,6 +58,9 @@ internal class PeopleReadStats {
     private var reviewReadMaxMs = 0L
     private var reviewsFollowed = 0L
     private var reviewFollowMaxMs = 0L
+    private var answers = 0L
+    private var answerMaxMs = 0L
+    private var answerTotalMs = 0L
 
     @Synchronized fun homeServed() { homeServed++ }
 
@@ -78,7 +84,15 @@ internal class PeopleReadStats {
         else { reviewsRead++; reviewReadMaxMs = maxOf(reviewReadMaxMs, d) }
     }
 
+    @Synchronized fun answered(ms: Long) {
+        val d = ms.coerceAtLeast(0L)
+        answers++
+        answerTotalMs += d
+        answerMaxMs = maxOf(answerMaxMs, d)
+    }
+
     @Synchronized fun snapshot(): Snapshot = Snapshot(homeServed, homeBuilt, homeBuildMaxMs, homeBuildTotalMs,
         visualCounts, visualCountsMaxMs, visualCountsTotalMs,
-        reviewsRead, reviewReadMaxMs, reviewsFollowed, reviewFollowMaxMs)
+        reviewsRead, reviewReadMaxMs, reviewsFollowed, reviewFollowMaxMs,
+        answers, answerMaxMs, answerTotalMs)
 }

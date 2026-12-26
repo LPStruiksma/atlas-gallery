@@ -133,9 +133,12 @@ internal class PeopleFaceSums(private val statement: () -> Unit, private val row
         for (anchor in left) drop(db, GROUPS, anchor)
     }
 
-    fun writePeople(db: SQLiteDatabase, state: FaceClusterState) {
-        val stored = people(db)
-        val examples = PersonMatcher.examples(state.faces, state.reviews, state.dimension)
+    /** [only]: the people whose confirmed faces may not be what they were; null for all. */
+    fun writePeople(db: SQLiteDatabase, state: FaceClusterState, only: Set<String>? = null) {
+        if (only?.isEmpty() == true) return
+        val asked = only?.mapTo(HashSet(), ::PersonKey)
+        val stored = people(db).filterKeys { asked == null || it in asked }
+        val examples = PersonMatcher.examples(state.faces, state.reviews, state.dimension, asked)
         for (person in stored.keys - examples.keys) drop(db, PEOPLE, person.value)
         for ((person, sum) in examples) {
             if (stored[person]?.let { same(it, sum) } != true) put(db, PEOPLE, person.value, sum)

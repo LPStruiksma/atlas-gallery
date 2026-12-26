@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -144,8 +145,14 @@ class ResultsUnderPhotoJvmTest {
         waitFor("the slab") { exists(hasTestTag("atlas-nav-albums")) }
         if (!exists(hasTestTag("atlas-collections-landing"))) compose.onNodeWithTag("atlas-nav-albums").performClick()
         waitFor("Collections") { exists(hasTestTag("atlas-collections-landing")) }
-        compose.onNodeWithTag("atlas-collections-list").performScrollToNode(hasTestTag("atlas-albums-hidden-row"))
-        compose.onNodeWithTag("atlas-albums-hidden-row").performClick()
+        // The albums and types come in above this row while the app still reads, and push it off the screen
+        // again: found and opened in one go.
+        val row = hasTestTag("atlas-albums-hidden-row")
+        waitFor("the Hidden row") {
+            runCatching { compose.onNodeWithTag("atlas-collections-list").performScrollToNode(row) }
+            val open = compose.onAllNodes(row).fetchSemanticsNodes().singleOrNull()?.config?.get(SemanticsActions.OnClick)?.action
+            open != null && compose.runOnUiThread(open)
+        }
         waitFor("Hidden") { hiddenTiles().size > 3 }
     }
 

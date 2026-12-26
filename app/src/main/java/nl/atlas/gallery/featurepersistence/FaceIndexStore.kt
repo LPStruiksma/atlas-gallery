@@ -362,13 +362,15 @@ class FaceIndexStore(
     /**
      * D2-5p work meter (#419): SQL statements issued, rows read through
      * cursors, and rows written as SQLite total_changes() counts them. Filled
-     * by [completeEmbeddings] and cluster publication only; test evidence,
+     * by [completeEmbeddings], cluster publication and [commitPeopleReview] only; test evidence,
      * not a product API.
      */
     data class Work(val statements: Int, val rowsRead: Long, val rowsWritten: Long)
     @Volatile var lastCompletionWork: Work? = null
         private set
     @Volatile var lastPublicationWork: Work? = null
+        private set
+    @Volatile var lastReviewWork: Work? = null
         private set
     /** #2380: what the last publication grouped, and why if that was every face. Numbers and fixed words only. */
     @Volatile var lastPublicationWay: String? = null
@@ -1225,9 +1227,9 @@ class FaceIndexStore(
         return (delta.delete + delta.insert).mapTo(HashSet()) { it.first }
     }
 
-    /** Reconcile only changed person matches between two committed parts. */
+    /** Reconcile only changed person matches between two committed parts. Returns the faces of those rows. */
     private fun writeMatchedDelta(db: SQLiteDatabase, old: Map<String, String>,
-                                  expected: Map<String, String>) {
+                                  expected: Map<String, String>): Set<String> {
         val delta = PeopleReviewRecords.mapDelta(old, expected)
         for ((face, _) in delta.delete) {
             meteredStatements++
@@ -1239,20 +1241,10 @@ class FaceIndexStore(
                 put("face_uid", face); put("person_key", person)
             })
         }
-        for ((face, person) in delta.insert) {
-            meteredStatements++
-            check(db.rawQuery("SELECT person_key FROM people_matched WHERE face_uid=?",
-                arrayOf(face)).use { it.moveToFirst() && it.getString(0) == person }) {
-                "People matches were not persisted"
-            }
+        check(holds(db, "people_matched", "person_key", delta.delete.toMap(), delta.insert.toMap())) {
+            "People matches were not persisted"
         }
-        for ((face, _) in delta.delete) {
-            meteredStatements++
-            check(!db.rawQuery("SELECT 1 FROM people_matched WHERE face_uid=?",
-                arrayOf(face)).use { it.moveToFirst() }) {
-                "People matches were not persisted"
-            }
-        }
+        return (delta.delete + delta.insert).mapTo(HashSet()) { it.first }
     }
 
     /** Record that `people_matched` is current for the revision [db] now holds. */
@@ -1433,10 +1425,10 @@ class FaceIndexStore(
         markPeopleFacesCurrent(db)
     }
 
-    /** The rows [table] has and `people_face` lacks, for face uids after [after] up to [through], or [only] one. */
+    /** The rows [table] has and `people_face` lacks, for face uids after [after] up to [through], or [only] these. */
     private fun addPeopleFaces(
         db: SQLiteDatabase, version: String, table: String, after: String = "", through: String? = null,
-        only: String? = null
+        only: Array<String> = emptyArray()
     ) {
         meteredStatements++
         db.execSQL("""INSERT INTO people_face(person_key,media_key,face_uid,taken_ms,is_video,confirmed)
@@ -1448,10 +1440,10 @@ class FaceIndexStore(
             CROSS JOIN catalog c ON c.media_key=f.media_key
                 AND c.state='processed' AND c.revision=e.source_revision
             WHERE p.face_uid>? AND ${if (through == null) "" else "p.face_uid<=? AND"}
-                ${if (only == null) "" else "p.face_uid=? AND"}
+                ${if (only.isEmpty()) "" else "p.face_uid IN (${only.joinToString(",") { "?" }}) AND"}
                 NOT EXISTS(SELECT 1 FROM people_face x WHERE x.face_uid=p.face_uid)
             ORDER BY p.person_key,c.media_key,p.face_uid""",
-            listOfNotNull(version, after, through, only).toTypedArray())
+            (listOfNotNull(version, after, through) + only).toTypedArray())
     }
 
     /** Follow capture times that changed in the catalogue. */
@@ -2451,7 +2443,9 @@ class FaceIndexStore(
             version, SFaceModel.DIMENSION, ClusterPolicy.DEFAULT), reviews = facts)
         val atRest = library.plain && matchedCurrent(db) && faceSums.atRest(db, version, reviewRevision(db))
         val state = (if (atRest) FaceClusterer.restoreAtRest(version, ClusterPolicy.DEFAULT, library.all,
-            library.groups, library.matched, facts) else null)
+            library.groups, library.matched, facts)?.also {
+                storedReview = StoredReview(it, PeopleReviewRecords.generation(reviewRevision(db)))
+            } else null)
             ?: FaceClusterer.restore(version, ClusterPolicy.DEFAULT, library.all,
                 library.groups.map { group -> group.map { it.observation } } +
                     library.matched.map { listOf(it.first.observation) }, facts)
@@ -3116,7 +3110,10 @@ class FaceIndexStore(
                 val generation = PeopleReviewRecords.generation(revision)
                 // At rest: since the last placement no face went, which moves no generation by itself.
                 val followed = before?.takeIf { faceSums.atRest(db, version, revision) }
-                    ?.let { placements.follow(it, version, generation) }?.also(sharedFaces::remember)
+                    ?.let { placements.follow(it, version, generation) }?.also {
+                        sharedFaces.remember(it)
+                        storedReview = StoredReview(it, generation)
+                    }
                 StoredPeopleReview(generation,
                     followed ?: buildClusterState(db, version, onlyMaterialized = !clean, before?.clusters), names,
                     // A name dropped outside a commit never leaves a dangling hide.
@@ -3594,9 +3591,24 @@ class FaceIndexStore(
 
     /** As [refreshPeopleHome], when all that is new since the home before are the faces [matched] to a person. */
     private fun addToPeopleHome(db: SQLiteDatabase, version: String, matched: Map<String, String>) {
-        for (face in matched.keys) addPeopleFaces(db, version, "people_matched", only = face)
+        inParts(matched.keys) { _, faces -> addPeopleFaces(db, version, "people_matched", only = faces) }
         markPeopleFacesCurrent(db)
         refreshPeopleHomeOf(db, version, matched.values.toSet())
+        markPeopleHomeCurrent(db)
+    }
+
+    /**
+     * #2392: as [refreshPeopleHome], when nothing changed since the home before but which of [faces] are
+     * somebody's, and [people]: who they were or are, and who was named, renamed, hidden or shown.
+     */
+    private fun changePeopleHome(db: SQLiteDatabase, version: String, faces: Set<String>, people: Set<String>) {
+        inParts(faces) { marks, part ->
+            meteredStatements++
+            db.execSQL("DELETE FROM people_face WHERE face_uid IN ($marks)", part)
+            for (table in PERSON_FACE_TABLES) addPeopleFaces(db, version, table, only = part)
+        }
+        markPeopleFacesCurrent(db)
+        refreshPeopleHomeOf(db, version, people)
         markPeopleHomeCurrent(db)
     }
 
@@ -3654,6 +3666,8 @@ class FaceIndexStore(
      * rolled-back commit counts nothing; an undo also takes the undone tap
      * off its kind. With [pendingUndo] the chosen covers this commit drops are
      * added to the Undo journal; an Undo hands them back as [restoredCovers].
+     * [from] (#2392): the state the command was given on. When that is what the
+     * rows still say, only the rows in which [clusters] differs are touched.
      */
     fun commitPeopleReview(
         epoch: String, expectedGeneration: String,
@@ -3662,18 +3676,25 @@ class FaceIndexStore(
         tally: ReviewTally? = null,
         pendingUndo: PendingPeopleUndo? = null,
         requiredUndoId: String? = null,
-        restoredCovers: Map<String, String> = emptyMap()
+        restoredCovers: Map<String, String> = emptyMap(),
+        from: FaceClusterState? = null
     ): String? {
         require(requiredUndoId == null || pendingUndo == null) {
             "Undo cannot create another Undo token"
         }
         validEpoch(epoch)
-        PeopleReviewRecords.requireConsistent(clusters, names, hidden)
+        PeopleReviewRecords.requireNames(clusters, names, hidden)
+        val change = from?.takeIf { storedReview?.isOf(it, expectedGeneration) == true }
+            ?.let { ReviewChange.between(it, clusters) }
+        fun everyRow(): Map<String, String> {
+            PeopleReviewRecords.requireConsistent(clusters, names, hidden)
+            return ClusterPublication.membership(clusters)
+        }
+        val everyMember = if (change == null) everyRow() else null
         val hiddenRows = hidden.mapTo(HashSet()) { it.value }
         val newRows = PeopleReviewRecords.rows(clusters.reviews)
-        val membership = ClusterPublication.membership(clusters)
         val nameRows = names.entries.associate { it.key.value to it.value }
-        return write { db ->
+        val committed = write { db -> metered(db, { lastReviewWork = it }) {
             // #39: allowed while new faces wait for publication; the
             // snapshot leaves them out and the commit writes no row for them.
             if (currentEpoch(db) != epoch ||
@@ -3688,7 +3709,9 @@ class FaceIndexStore(
                     arrayOf(epoch, expectedGeneration, requiredUndoId)).use { it.moveToFirst() }
                 if (!stillCurrent) return@write null
             }
-            val old = reviewRows(db)
+            // What was at rest then and is now has not been touched: the rows are those of [from].
+            val part = change?.takeIf { atRest }
+            val old = reviewRows(db, confirmed = part == null)
             fun pairDelta(table: String, a: String, b: String,
                           delta: PeopleReviewRecords.SetDelta<Pair<String, String>>) {
                 for ((x, y) in delta.delete)
@@ -3697,7 +3720,8 @@ class FaceIndexStore(
                     db.insertOrThrow(table, null, ContentValues().apply { put(a, x); put(b, y) })
             }
             pairDelta("people_confirmed", "face_uid", "person_key",
-                PeopleReviewRecords.mapDelta(old.confirmed, newRows.confirmed))
+                PeopleReviewRecords.mapDelta(part?.confirmedBefore ?: old.confirmed,
+                    part?.confirmedAfter ?: newRows.confirmed))
             pairDelta("people_cannot_link", "face_a", "face_b",
                 PeopleReviewRecords.setDelta(old.cannotLink, newRows.cannotLink))
             pairDelta("people_rejected", "face_uid", "person_key",
@@ -3711,7 +3735,8 @@ class FaceIndexStore(
             pairDelta("people_split_apart", "face_a", "face_b",
                 PeopleReviewRecords.setDelta(old.splitApart, newRows.splitApart))
             val oldNames = personNames(db).entries.associate { it.key.value to it.value }
-            pairDelta("people_names", "person_key", "name", PeopleReviewRecords.mapDelta(oldNames, nameRows))
+            val nameDelta = PeopleReviewRecords.mapDelta(oldNames, nameRows)
+            pairDelta("people_names", "person_key", "name", nameDelta)
             // An Undo brings a name back with what was said about that person.
             if (requiredUndoId == null && tally?.tap != ReviewTap.UNDONE)
                 for (person in nameRows.keys - oldNames.keys) forgetPersonNotes(db, person)
@@ -3721,8 +3746,9 @@ class FaceIndexStore(
             for (person in hiddenDelta.insert)
                 db.insertOrThrow("people_hidden", null,
                     ContentValues().apply { put("person_key", person) })
-            val oldMembership = membershipRows(db)
-            val memberDelta = ClusterPublication.delta(oldMembership, membership)
+            val membership = if (part != null) null else everyMember ?: everyRow()
+            val oldMembership = part?.membersBefore ?: membershipRows(db)
+            val memberDelta = ClusterPublication.delta(oldMembership, part?.membersAfter ?: membership!!)
             for (face in memberDelta.delete)
                 db.delete("cluster_members", "face_uid=?", arrayOf(face))
             for ((face, anchor) in memberDelta.upsert)
@@ -3730,17 +3756,28 @@ class FaceIndexStore(
                     put("face_uid", face); put("anchor_uid", anchor)
                 }, SQLiteDatabase.CONFLICT_REPLACE) != -1L) { "Review membership write failed" }
             // A suppressed write must roll the whole review back, not half-apply it.
-            check(reviewRows(db) == newRows) { "Review facts were not persisted" }
+            check(if (part == null) reviewRows(db) == newRows
+                else reviewRows(db, confirmed = false) == newRows.copy(confirmed = emptyMap()) &&
+                    holds(db, "people_confirmed", "person_key", part.confirmedBefore, part.confirmedAfter)) {
+                "Review facts were not persisted"
+            }
             check(personNames(db).entries.associate { it.key.value to it.value } == nameRows) {
                 "Person names were not persisted"
             }
-            check(membershipRows(db) == membership) { "Review membership was not persisted" }
-            val rematched = writeMatched(db, PeopleReviewRecords.matchedRows(clusters))
+            check(if (part == null) membershipRows(db) == membership
+                else holds(db, "cluster_members", "anchor_uid", part.membersBefore, part.membersAfter)) {
+                "Review membership was not persisted"
+            }
+            val rematched = if (part == null) writeMatched(db, PeopleReviewRecords.matchedRows(clusters))
+                else writeMatchedDelta(db, part.matchedBefore, part.matchedAfter)
             check(hiddenPeople(db) == hiddenRows) { "Hidden people were not persisted" }
-            db.execSQL("UPDATE cluster_generation SET published=? WHERE singleton=1",
-                arrayOf<Any>(membership.size))
+            db.execSQL("UPDATE cluster_generation SET published=? WHERE singleton=1", arrayOf<Any>(
+                membership?.size ?: (generation(db).published + part!!.membersAfter.size - part.membersBefore.size)))
+            val homeStands = part != null && peopleHomeRevision(db) == revision && peopleFacesCurrent(db)
             bumpReviewRevision(db, revision)
-            refreshPeopleHome(db, clusters.modelVersion)
+            if (homeStands) changePeopleHome(db, clusters.modelVersion, part!!.facesOfPeople, part.people +
+                (nameDelta.delete + nameDelta.insert).map { it.first } + hiddenDelta.delete + hiddenDelta.insert)
+            else refreshPeopleHome(db, clusters.modelVersion)
             // Only a face that is that person's again is accepted as its cover.
             for ((person, uid) in restoredCovers)
                 storePersonCover(db, clusters.modelVersion, person, uid)
@@ -3753,7 +3790,7 @@ class FaceIndexStore(
                 val moved = memberDelta.delete + memberDelta.upsert.keys
                 faceSums.writeSome(db, clusters, moved.mapNotNullTo(HashSet()) { oldMembership[it] } +
                     memberDelta.upsert.values + rematched)
-                faceSums.writePeople(db, clusters)
+                faceSums.writePeople(db, clusters, part?.people)
                 faceSums.markAtRest(db, clusters.modelVersion, revision + 1)
             }
             if (tally != null) {
@@ -3776,7 +3813,35 @@ class FaceIndexStore(
             persistPeopleUndo(db, epoch, committedGeneration, pendingUndo)
             invalidatePublicationSeed()
             committedGeneration
+        } }
+        if (committed != null) storedReview = StoredReview(clusters, committed)
+        return committed
+    }
+
+    /** #2392: a state that is what the rows say at a generation, for as long as the library is at rest. */
+    private class StoredReview(state: FaceClusterState, val generation: String) {
+        private val state = java.lang.ref.WeakReference(state)
+        fun isOf(state: FaceClusterState, generation: String) =
+            this.generation == generation && this.state.get() === state
+    }
+    @Volatile private var storedReview: StoredReview? = null
+
+    /** True when [table] has the rows of [after], and none for the other faces of [before]. */
+    private fun holds(db: SQLiteDatabase, table: String, column: String,
+                      before: Map<String, String>, after: Map<String, String>): Boolean {
+        val found = HashMap<String, String>(after.size * 2)
+        inParts(before.keys + after.keys) { marks, faces ->
+            meteredStatements++
+            db.rawQuery("SELECT face_uid,$column FROM $table WHERE face_uid IN ($marks)", faces).use { c ->
+                while (c.moveToNext()) { meteredRowsRead++; found[c.getString(0)] = c.getString(1) }
+            }
         }
+        return found == after
+    }
+
+    /** [work] gets the marks for a list in SQL, and as many faces: at most 500 at a time. */
+    private inline fun inParts(faces: Collection<String>, work: (String, Array<String>) -> Unit) {
+        for (part in faces.chunked(500)) work(part.joinToString(",") { "?" }, part.toTypedArray())
     }
 
     /**

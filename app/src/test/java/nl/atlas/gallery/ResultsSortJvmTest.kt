@@ -283,6 +283,9 @@ class ResultsSortJvmTest {
         val place = field()
         screen.filter("xyz")
         compose.waitUntil(10_000L) { faceTiles().isEmpty() }
+        assertEquals("while it looks", place, field())
+        // Looking is work on another thread: until it is done the page says that it searches.
+        compose.waitUntil(10_000L) { screen.has("atlas-face-results-none") }
         compose.onNodeWithText("No results in this search").assertExists()
         assertEquals(place, field())
         assertTrue("the order line stays too", screen.has("atlas-photos-sort"))

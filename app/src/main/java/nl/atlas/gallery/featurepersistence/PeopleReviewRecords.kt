@@ -198,9 +198,11 @@ object PeopleReviewRecords {
         SetDelta(old.filter { it !in new }, new.filter { it !in old })
 
     /** Map rows: a changed value is a delete plus an insert of that key. */
-    fun <K, V> mapDelta(old: Map<K, V>, new: Map<K, V>): SetDelta<Pair<K, V>> =
-        setDelta(old.entries.mapTo(HashSet()) { it.key to it.value },
-            new.entries.mapTo(HashSet()) { it.key to it.value })
+    fun <K, V : Any> mapDelta(old: Map<K, V>, new: Map<K, V>): SetDelta<Pair<K, V>> {
+        fun rows(of: Map<K, V>, other: Map<K, V>) =
+            of.entries.mapNotNull { (key, value) -> if (other[key] == value) null else key to value }
+        return SetDelta(rows(old, new), rows(new, old))
+    }
 
     /**
      * Commit-time invariants the store checks before writing: valid names,
@@ -211,13 +213,8 @@ object PeopleReviewRecords {
         clusters: FaceClusterState, names: Map<PersonKey, String>,
         hidden: Set<PersonKey> = emptySet()
     ) {
-        require(names.size <= ClusterReviewFacts.MAX_FACTS) { "Too many person names" }
-        require(names.keys.containsAll(hidden)) { "A hidden person must be named" }
-        require(names.values.all(::validName)) { "Invalid reviewed person name" }
+        requireNames(clusters, names, hidden)
         val facts = clusters.reviews
-        require(facts.confirmed.values.all { it in names }) {
-            "A confirmed face belongs to an unnamed person"
-        }
         val confirmedPresent = facts.confirmed.keys.count { it in clusters }
         val membership = ClusterPublication.membership(clusters)
         require(membership.keys.none { NativeFaceObservationId(it) in facts.confirmed }) {
@@ -225,6 +222,16 @@ object PeopleReviewRecords {
         }
         require(membership.size + confirmedPresent == clusters.faceCount) {
             "Unknown clusters and confirmed faces do not cover every face"
+        }
+    }
+
+    /** The part of [requireConsistent] about who the faces are confirmed for. */
+    fun requireNames(clusters: FaceClusterState, names: Map<PersonKey, String>, hidden: Set<PersonKey>) {
+        require(names.size <= ClusterReviewFacts.MAX_FACTS) { "Too many person names" }
+        require(names.keys.containsAll(hidden)) { "A hidden person must be named" }
+        require(names.values.all(::validName)) { "Invalid reviewed person name" }
+        require(clusters.reviews.confirmed.values.all { it in names }) {
+            "A confirmed face belongs to an unnamed person"
         }
     }
 }

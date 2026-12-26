@@ -56,12 +56,8 @@ internal class GroupSums(capacity: Int, private val dimension: Int) {
      */
     fun near(probe: FaceSum, joining: Boolean, policy: ClusterPolicy, found: (Int) -> Unit) {
         val vector = probe.vector
-        val grouped = policy.groupMinSize > 0
         for (group in 0 until size) {
-            val large = grouped && sizes[group] >= policy.groupMinSize
-            var cut = policy.mergeThreshold
-            if (large && probe.faces >= policy.groupMinSize) cut = minOf(cut, policy.groupThreshold)
-            if (joining) cut = minOf(cut, if (large) policy.groupThreshold else policy.joinThreshold)
+            val cut = cut(policy, probe.faces, sizes[group], joining)
             val base = group * dimension
             var a0 = 0f; var a1 = 0f; var a2 = 0f; var a3 = 0f
             var i = 0
@@ -76,6 +72,17 @@ internal class GroupSums(capacity: Int, private val dimension: Int) {
             val mean = ((a0 + a1) + (a2 + a3)) / (probe.faces.toFloat() * sizes[group])
             val score = mean - policy.crowdWeight * (probe.crowd + crowds[group]) / 2f
             if (score >= cut - FaceClusterer.FILTER_SLACK) found(group)
+        }
+    }
+
+    companion object {
+        /** The lowest score at which [faces] can be joined with a group of [size] or, with [joining], be taken in. */
+        fun cut(policy: ClusterPolicy, faces: Int, size: Int, joining: Boolean): Float {
+            val large = policy.groupMinSize > 0 && size >= policy.groupMinSize
+            var cut = policy.mergeThreshold
+            if (large && faces >= policy.groupMinSize) cut = minOf(cut, policy.groupThreshold)
+            if (joining) cut = minOf(cut, if (large) policy.groupThreshold else policy.joinThreshold)
+            return cut
         }
     }
 }

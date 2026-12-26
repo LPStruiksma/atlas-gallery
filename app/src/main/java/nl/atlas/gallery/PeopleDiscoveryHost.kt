@@ -3075,8 +3075,14 @@ internal class PeopleDiscoveryHost(
      */
     fun reviewWithResult(command: PeopleClusterReviewCommand): PeopleReviewOutcome {
         val before = liveReview?.state
-        return commitReview(command).also { if (it is PeopleReviewOutcome.Refused) logReviewRefused(
+        return answered { commitReview(command) }.also { if (it is PeopleReviewOutcome.Refused) logReviewRefused(
             command.action.javaClass.simpleName, hostRefusalReason(command.expectedState, before, it.code), it) }
+    }
+
+    /** #2392: how long the person who answered waited. */
+    private inline fun answered(answer: () -> PeopleReviewOutcome): PeopleReviewOutcome {
+        val started = clockElapsedMs()
+        return answer().also { if (it is PeopleReviewOutcome.Accepted) readStats.answered(clockElapsedMs() - started) }
     }
 
     private fun commitReview(command: PeopleClusterReviewCommand): PeopleReviewOutcome {
@@ -3102,7 +3108,7 @@ internal class PeopleDiscoveryHost(
             scopeRefusal(epoch)?.let { return@synchronized it }
             val generation = try {
                 store.commitPeopleReview(epoch, live.storeGeneration, next.clusters,
-                    next.names, next.hidden, originalTally, pendingUndo = pending)
+                    next.names, next.hidden, originalTally, pendingUndo = pending, from = live.state.clusters)
             } catch (error: Exception) {
                 Log.e("PeopleDiscoveryHost", "People review commit failed", error)
                 return@synchronized PeopleReviewOutcome.Refused(
@@ -3184,7 +3190,9 @@ internal class PeopleDiscoveryHost(
     }
 
     /** Undo only the operation identified by [token]; repeated taps refuse. */
-    fun undoReview(token: PeopleUndoToken): PeopleReviewOutcome {
+    fun undoReview(token: PeopleUndoToken): PeopleReviewOutcome = answered { undoCommitted(token) }
+
+    private fun undoCommitted(token: PeopleUndoToken): PeopleReviewOutcome {
         if (!scopeCurrent(token.epoch)) return PeopleReviewOutcome.Refused(
             "SCOPE_REPLACED", "People permission or repository scope changed before Undo")
         val result = synchronized(reviewLock) {
@@ -3216,7 +3224,7 @@ internal class PeopleDiscoveryHost(
             val generation = try {
                 store.commitPeopleReview(token.epoch, live.storeGeneration,
                     restored.clusters, restored.names, restored.hidden, tally,
-                    requiredUndoId = token.id, restoredCovers = saved.delta.covers)
+                    requiredUndoId = token.id, restoredCovers = saved.delta.covers, from = live.state.clusters)
             } catch (error: Exception) {
                 Log.e("PeopleDiscoveryHost", "People Undo commit failed", error)
                 return@synchronized PeopleReviewOutcome.Refused(
