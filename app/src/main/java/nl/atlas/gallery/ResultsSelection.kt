@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -39,6 +41,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.featurealbums.AlbumRoute
 import nl.atlas.gallery.featuredesign.AtlasTabPillHeight
+import nl.atlas.gallery.featuredesign.atlasHeaderBar
 import nl.atlas.gallery.featureorganization.GalleryBatchSelection
 import nl.atlas.gallery.featureorganization.SamsungSelectionTopBar
 import nl.atlas.gallery.featureorganization.SelectionResultMessages
@@ -159,6 +162,11 @@ internal fun ReportShownResults(selection: ResultsSelection?, records: List<Medi
 internal fun ResultsSelectionTopBar(selection: ResultsSelection, modifier: Modifier = Modifier) =
     SamsungSelectionTopBar(count = selection.count, allSelected = selection.allSelected,
         onToggleAll = selection::toggleAll, modifier = modifier, enabled = selection.canChange)
+
+/** The same bar over the bar of a page header that leaves with the photos ([atlasHeaderBar]). */
+@Composable
+internal fun ResultsSelectionOverHeader(selection: ResultsSelection) = ResultsSelectionTopBar(selection,
+    Modifier.atlasHeaderBar(overBar = true).background(MaterialTheme.colorScheme.background))
 
 /**
  * The selection top bar takes the place of the row right above the photos, [resting], at the height

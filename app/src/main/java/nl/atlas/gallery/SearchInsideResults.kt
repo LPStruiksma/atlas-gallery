@@ -224,8 +224,7 @@ internal fun SearchInsideResults(
                     subtitle = shown.records.count { it.isVideo }.let { albumCountWords(shown.records.size - it, it) },
                     onBack = onBack, headline = AtlasHeadline.Sub, wrapTitle = true,
                     orderLine = sort?.let { { PhotosOrderLine(it) } })
-                if (selection != null && selecting)
-                    ResultsSelectionTopBar(selection, Modifier.background(MaterialTheme.colorScheme.background))
+                if (selection != null && selecting) ResultsSelectionOverHeader(selection)
             }
         }) { top ->
             // The photo in each slot of the grid below; null for a line between them.

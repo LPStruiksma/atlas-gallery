@@ -1,10 +1,5 @@
 package nl.atlas.gallery
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
@@ -23,8 +18,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import nl.atlas.gallery.featuredesign.AtlasMotion
-import nl.atlas.gallery.featuredesign.LocalAtlasHeaderCollapsed
+import nl.atlas.gallery.featuredesign.AtlasHeaderPart
+import nl.atlas.gallery.featuredesign.HoldAtlasHeader
 import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featuresearch.scene.Panel
 import nl.atlas.gallery.featuresearch.scene.SceneFeedbackUi
@@ -112,13 +107,9 @@ internal class PageScenes(
         if (state == SceneSearchState.Idle) return
         val version by people.changes.collectAsState()
         val progress = visualIndexProgress(people, galleryGrant, version, state)
-        AnimatedVisibility(
-            // The end of marking is in the panel: it stays within reach.
-            visible = !LocalAtlasHeaderCollapsed.current || marked != null,
-            modifier = modifier,
-            enter = fadeIn(AtlasMotion.rigid(200)) + expandVertically(AtlasMotion.rigid(200)),
-            exit = fadeOut(AtlasMotion.rigid(200)) + shrinkVertically(AtlasMotion.rigid(200))
-        ) {
+        // The end of marking is in the panel: it stays within reach.
+        if (marked != null) HoldAtlasHeader()
+        AtlasHeaderPart(modifier, stays = marked != null) {
             host.Panel(granted = galleryGrant != null, epoch = epoch, indexProgress = progress,
                 onOpenLibraryStatus = onOpenLibraryStatus,
                 // Without scenes of its own the list is still the page's.

@@ -104,6 +104,10 @@ import androidx.compose.ui.window.DialogProperties
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import nl.atlas.gallery.featuredesign.AtlasMotion
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.atlasHeaderBar
+import nl.atlas.gallery.featuredesign.atlasHeadlineTitle
+import nl.atlas.gallery.featuredesign.fadesUnderAtlasBar
+import nl.atlas.gallery.featuredesign.leavesWithAtlasHeader
 import nl.atlas.gallery.featuredesign.AtlasHeadline
 import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
@@ -282,6 +286,7 @@ internal fun PersonPageScreen(
                     val shown = items.orEmpty()
                     val allSelected = shown.isNotEmpty() && chosen.size >= shown.size
                     SamsungSelectionTopBar(
+                        modifier = Modifier.atlasHeaderBar(),
                         count = chosen.size,
                         allSelected = allSelected,
                         onToggleAll = {
@@ -290,17 +295,18 @@ internal fun PersonPageScreen(
                         }
                     )
                 } else if (selecting) {
-                    SelectionBar(selectedUris.orEmpty().size) { onSelectionChange(null) }
+                    SelectionBar(selectedUris.orEmpty().size, Modifier.atlasHeaderBar()) { onSelectionChange(null) }
                 } else {
                     AtlasGalleryHeader(title = "", onBack = onBack, menuItems = menu, menuOpen = menuOpen,
-                        actions = { searchAction?.invoke() })
+                        passedTitle = ui.name.orEmpty(), actions = { searchAction?.invoke() })
                 }
-                PersonHeader(ui, title, items, portrait,
+                Column(Modifier.leavesWithAtlasHeader()) {
+                Box(Modifier.fadesUnderAtlasBar()) { PersonHeader(ui, title, items, portrait,
                     onName = if (selecting) null else ({ onDialog(PersonPageDialog.EditName) }),
                     // #1649: the face opens the picture chooser, except while
                     // selecting, when the selected photos stay the focus.
                     onPortrait = if (selecting) null else onChangePortrait,
-                    compact = compactHeader)
+                    compact = compactHeader) }
                 if (!selecting && scene == null && !narrowed) years?.invoke()
                 // SORT-UI #1797: the same order line as Pictures, under the
                 // person's name and count (no separate sort popup).
@@ -324,6 +330,7 @@ internal fun PersonPageScreen(
                         )
                     }
                 } else if (!selecting) samePerson?.invoke()
+                } // Leaves with the photos (#2353).
             }
         }
         if (ratioRows) {
@@ -494,9 +501,9 @@ internal fun Modifier.scrollingHeader(grid: LazyGridState?): Modifier {
 }
 
 @Composable
-private fun SelectionBar(count: Int, onClose: () -> Unit) {
+private fun SelectionBar(count: Int, modifier: Modifier = Modifier, onClose: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 4.dp, end = 16.dp),
+        modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 4.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = onClose, modifier = Modifier.testTag("atlas-person-select-close")) {
@@ -526,7 +533,7 @@ private fun PersonHeader(
         ) {
             Text(title, style = MaterialTheme.typography.titleMedium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).semantics { heading() }
+                modifier = Modifier.weight(1f).atlasHeadlineTitle().semantics { heading() }
                     .testTag("atlas-person-name"))
             if (items != null) {
                 val videos = items.count { it.isVideo }
@@ -589,7 +596,7 @@ private fun PersonHeader(
             color = if (ui.name == null) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.onBackground,
             maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 24.dp)
+            modifier = Modifier.padding(horizontal = 24.dp).atlasHeadlineTitle()
                 .then(if (onName != null) Modifier.clickable(onClickLabel =
                     if (ui.name == null) "Add name" else "Edit name") { onName() } else Modifier)
                 .semantics { heading() }

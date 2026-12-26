@@ -195,12 +195,17 @@ class PicturesStartupJvmTest {
     @Test fun foldingTheHeaderLeavesThePhotosWhereTheyAre() {
         waitFor("the day rows") { tiles().size >= 8 }
         val open = bounds(HEADER)
-        // Row 1 goes to the top of the list, which lies under the open header.
-        compose.onNodeWithTag(ROWS).performScrollToIndex(1)
-        frames(40)
-        assertTrue("the header folded: $open, now ${bounds(HEADER)}", bounds(HEADER).height < open.height - 10f)
-        val tops = compose.onAllNodes(TILE, useUnmergedTree = true).fetchSemanticsNodes().map { it.positionInRoot.y }
-        assertTrue("row 1 stays where the open header ended (${open.bottom}): $tops",
+        // The first of these rows that lies farther down than the header is high: the header has left then.
+        val row = (1..20).first { index ->
+            // It goes to the top of the list, which lies under the open header.
+            compose.onNodeWithTag(ROWS).performScrollToIndex(index)
+            frames(40)
+            bounds(HEADER).height < open.height - 10f
+        }
+        val tops = (compose.onAllNodes(TILE, useUnmergedTree = true).fetchSemanticsNodes() +
+            compose.onAllNodes(hasTestTag("atlas-day-heading"), useUnmergedTree = true).fetchSemanticsNodes())
+            .map { it.positionInRoot.y }
+        assertTrue("row $row stays where the open header ended (${open.bottom}): $tops",
             tops.any { abs(it - open.bottom) <= 1f })
         screenshot("pictures-startup-scrolled")
     }

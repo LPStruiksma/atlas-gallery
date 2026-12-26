@@ -1,8 +1,6 @@
 package nl.atlas.gallery.featuregrid
 
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
-import nl.atlas.gallery.featuredesign.LocalAtlasHeaderCollapsed
-import androidx.compose.ui.layout.onSizeChanged
 import nl.atlas.gallery.featuredesign.LocalAtlasResultClearance
 import nl.atlas.gallery.featuredesign.aboveResultCards
 import nl.atlas.gallery.featuredesign.atOwnEnd
@@ -97,6 +95,8 @@ import nl.atlas.gallery.featureorganization.DragSelectRange
 import nl.atlas.gallery.featureorganization.SelectionCheckCircle
 import kotlin.coroutines.coroutineContext
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
+import nl.atlas.gallery.featuredesign.AtlasHeaderOverGrid
+import nl.atlas.gallery.featuredesign.rememberAtlasHeaderMotion
 import nl.atlas.gallery.featuredesign.AtlasMotion
 import nl.atlas.gallery.featureperf.GridFramePath
 import nl.atlas.gallery.featuredesign.OpenHeaderHeight
@@ -250,9 +250,8 @@ fun AtlasRatioGallery(
     // same page at every zoom stop. The rows keep the open header's height as
     // their top padding, so folding the headline never moves a photo.
     val openHeader = rememberRowsHeaderHeight(state, if (allowFirstViewportPrefix) "pictures" else "album")
-    remember(landing) { landing?.let { openHeader.px = it.topPaddingPx } }
+    remember(landing) { landing?.let { openHeader.landOn(it.topPaddingPx) } }
     val shellHeaderPx = if (header == null) 0 else openHeader.px
-    val headerCollapsed by remember(state) { derivedStateOf { state.scrolledFromTop() } }
     // PINCH-FLOW-1 (#1912): the FLOW-1 two-layer pinch from these rows. While
     // it runs, the live rows and the stop(s) it passes, rows or squares, are
     // drawn as still layers posed on the pinched photo and crossfaded; nothing
@@ -1136,14 +1135,8 @@ fun AtlasRatioGallery(
         }
         if (header != null) {
             // Above the pinch layers, which are raised while they cross.
-            Box(Modifier.zIndex(2f).fillMaxWidth()
-                .onSizeChanged {
-                    if (!headerCollapsed && !pinHeader || it.height > openHeader.px) openHeader.px = it.height
-                }
-                .testTag("atlas-scrolling-header")) {
-                CompositionLocalProvider(LocalAtlasHeaderCollapsed provides (headerCollapsed && !pinHeader)) {
-                    header()
-                }
+            Box(Modifier.zIndex(2f)) { // #2353: its bar stays, the rest leaves with the rows.
+                AtlasHeaderOverGrid(rememberAtlasHeaderMotion(state, openHeader), pinHeader, header)
             }
         }
     }
@@ -1188,9 +1181,8 @@ private fun rememberRowsHeaderHeight(state: LazyListState, screen: String): Open
     val config = androidx.compose.ui.platform.LocalConfiguration.current
     val window = "${config.screenWidthDp}x${config.screenHeightDp}|${config.densityDpi}|${config.fontScale}"
     return remember(state, screen, window) {
-        OpenHeaderHeight(OpenHeaderHeights.last(state, screen, window)) {
-            OpenHeaderHeights.record(state, screen, window, it)
-        }
+        // The rows show no hint under their header (#1439): no room is kept for one.
+        OpenHeaderHeights.open(state, screen, window).also { it.hasHint = false }
     }
 }
 

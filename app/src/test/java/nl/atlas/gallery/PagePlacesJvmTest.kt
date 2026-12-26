@@ -176,24 +176,46 @@ internal class PagePlacesJvmTest : SortedPagesDriver() {
         waitFor("Ada") { exists(ada) }
         compose.onNode(ada).performClick()
         awaitGrid("Ada, newest first", hers)
-        val place = down(TIMELINE)
+        fun startsAtItsTop(what: String, order: List<Int>) {
+            awaitGrid(what, order)
+            val start = topOf(order.first())
+            up(TIMELINE)
+            assertEquals("$what: nothing above it", start, topOf(order.first()), 1f)
+        }
+        // The order line leaves with her photos (#2353): from the middle of the page it is one way up.
+        down(TIMELINE)
+        waitFor("no order line over her photos") { !exists(ORDER) }
+        up(TIMELINE)
+        fun aLittleDown() {
+            val start = topOf(ids()[4])
+            compose.onNodeWithTag(TIMELINE).performScrollToIndex(5) // past one row
+            frames(20)
+            assertTrue("the order line is still there", exists(ORDER))
+            assertTrue("the page has moved", topOf(ids()[4]) < start - 100f)
+        }
+        aLittleDown()
+        val place = ids().map { it to topOf(it) }
         pick("date_created")
         frames(40)
-        assertEquals("the order it has is no other order", place, ids())
+        assertEquals("the order it has is no other order", place, ids().map { it to topOf(it) })
         flip()
-        awaitGrid("oldest first", hers.asReversed())
+        startsAtItsTop("oldest first", hers.asReversed())
+        aLittleDown()
         flip()
-        awaitGrid("newest first", hers)
-        down(TIMELINE)
+        startsAtItsTop("newest first", hers)
+        aLittleDown()
         pick("size")
-        awaitGrid("largest first", largest(hers))
-        down(TIMELINE)
+        startsAtItsTop("largest first", largest(hers))
+        aLittleDown()
         pick("random")
-        awaitGrid("shuffled", shuffled(hers, 12345L))
-        down(TIMELINE)
+        startsAtItsTop("shuffled", shuffled(hers, 12345L))
+        aLittleDown()
         flip()
-        awaitGrid("another shuffle", shuffled(hers, 12346L))
+        startsAtItsTop("another shuffle", shuffled(hers, 12346L))
     }
+
+    private fun topOf(id: Int): Float =
+        compose.onNode(tile(id), useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
 
     // ---------------------------------------------------------------- hands
 
@@ -218,6 +240,7 @@ internal class PagePlacesJvmTest : SortedPagesDriver() {
         const val TIMELINE = "atlas-timeline-grid"
         const val PLAIN = "atlas-feature-grid"
         const val ROWS = "atlas-ratio-gallery"
+        val ORDER = hasTestTag("atlas-photos-sort")
         val ROW = hasTestTag("atlas-insights-row") and hasContentDescription(HARBOUR, substring = true)
     }
 }
