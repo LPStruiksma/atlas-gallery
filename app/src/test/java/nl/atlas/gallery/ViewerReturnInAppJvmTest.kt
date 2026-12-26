@@ -79,6 +79,30 @@ class ViewerReturnInAppJvmTest {
         everyMoment(::photoArrives)
     }
 
+    /**
+     * #97: the new library stands, the return prepared on the old one is dropped and the new one is
+     * not prepared yet. Back in that gap, with animations off, used to close on a grid that stayed at its top.
+     */
+    @Test fun backWhileTheReturnIsBeingPreparedAgainShowsThePhoto() {
+        animations(0f)
+        val ended = open(FAR)
+        waitFor("the grid under the photo") { gridUnderPhoto() }
+        ShadowLog.clear()
+        publish(ended, ::heart)
+        var gap = false
+        val until = System.nanoTime() + 30_000_000_000L
+        while (!gap && exists("atlas-viewer")) {
+            check(System.nanoTime() < until) { "no gap seen" }
+            compose.mainClock.advanceTimeByFrame()
+            shadowOf(Looper.getMainLooper()).idle()
+            if (!gridUnderPhoto()) { gap = true; back() }
+        }
+        waitFor("Pictures after Back") { !exists("atlas-viewer") && shown().isNotEmpty() }
+        frames(60)
+        assertTrue("the gap was seen", gap)
+        assertTrue("photo $ended, on screen ${shown()}, ${ShadowLog.getLogsForTag("ATLAS_RETURN").orEmpty().map { it.msg }}", ended in shown())
+    }
+
     @Test fun aPhotoThatArrivesUnderTheOpenPhotoLeavesItsWayBack() =
         travelsAfter(0 to listOf(::photoArrives, ::photoArrives), FAR to listOf(::photoArrives, ::photoArrives))
 

@@ -4136,6 +4136,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         lastSettledViewerUri = null
         viewerExitShared = false
         if (returnPreparation != null && !keepReturnAnchor) {
+            if (pendingViewerReturn != null) android.util.Log.i("ATLAS_RETURN",
+                "outcome=dropped_on_close epoch=${pendingViewerReturn?.accessEpoch}/${publishedGallery.epoch}")
             pendingViewerReturn = null
             pendingRatioReturn = null
             pendingRatioAnchor = null
@@ -5418,9 +5420,21 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     // If the library has moved on since that seek was prepared (a heart, and Back in the same
     // moment), the photo is looked up in the new list instead (#2301).
     fun cutToGallery() {
+        // #97: a new library drops the preparation of the old one until the grid of the new one can
+        // stand (sort, busy). Back in that gap used to close with no return at all: Pictures stayed
+        // at the place it had, without the photo. Prepare the return now, as the animated Back does.
+        if (returnPreparation == null && pendingViewerReturn == null && pendingRatioReturn == null)
+            lastSettledViewerUri?.let { prepareViewerReturn(it) }
         val request = returnPreparation?.request
-        if (request == null || canKeepReturnAnchor()) closeViewer(keepReturnAnchor = true)
-        else closeViewerWithPlainReturn(request)
+        if (request == null || canKeepReturnAnchor()) {
+            if (request == null && pendingViewerReturn == null && pendingRatioReturn == null)
+                android.util.Log.i("ATLAS_RETURN", "outcome=no_return settled=${lastSettledViewerUri != null} " +
+                    "allowed=$viewerAllowed tab=$tab grant_same=${viewerGrantAtOpen == grants} " +
+                    "scope_same=${viewerReturnScopeAtOpen == viewerReturnScope} " +
+                    "epoch=${viewerAccessEpoch}/${publishedGallery.epoch} busy=$busy sortPending=$sortPending " +
+                    "same_list=${contextItems === visible}")
+            closeViewer(keepReturnAnchor = true)
+        } else closeViewerWithPlainReturn(request)
     }
     fun finishViewerReturn() {
         val request = returnPreparation?.request
