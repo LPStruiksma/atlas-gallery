@@ -48,13 +48,15 @@ def validate(data, catalogue, require_complete=False):
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         return ["inventory candidates must be a list of objects"]
     errors = []
-    expected = {r["id"] for r in catalogue["candidates"]}
+    by_id = {r["id"]: r for r in catalogue["candidates"]}
+    expected = by_id.keys()
     ids = [r.get("id") for r in rows]
     if type(data.get("schema_version")) is not int or data["schema_version"] != 1:
         errors.append("unsupported schema")
     if not https_url(data.get("source_pin_receipt")):
         errors.append("invalid source pin receipt")
     if (not all(isinstance(key, str) for key in ids)
+            or len(expected) != len(catalogue["candidates"])
             or len(ids) != len(expected) or set(ids) != expected):
         errors.append("inventory must contain exactly one row per catalogue candidate")
     for row in rows:
@@ -83,8 +85,24 @@ def validate(data, catalogue, require_complete=False):
         if row.get("original_url_kind") not in ("discovery", "checkpoint"):
             fail("unknown original URL kind")
         status = row.get("status")
-        if status not in ("missing", "blocked", "recorded"):
+        if status not in ("missing", "blocked", "recorded", "pruned"):
             fail("unknown status")
+        candidate = by_id.get(key, {}) if isinstance(key, str) else {}
+        disposition = candidate.get("disposition", "active")
+        if disposition != ("pruned" if status == "pruned" else "active"):
+            fail("catalogue disposition conflicts with provenance status")
+        if status == "pruned":
+            evidence = row.get("pruning_evidence")
+            if not https_url(evidence) or evidence != candidate.get("pruning_evidence"):
+                fail("pruning requires matching HTTPS evidence in catalogue and manifest")
+            if not nonblank(row.get("pruning_reason")):
+                fail("missing pruning reason")
+            if not pin or any(not row.get(field) for field in LINKS):
+                fail("pruning requires pinned project, licence, checkpoint and training evidence")
+            if candidate.get("artifact_sha256") is not None:
+                fail("pruned candidate must not claim a catalogue hash")
+        elif "pruning_evidence" in candidate or "pruning_evidence" in row or "pruning_reason" in row:
+            fail("pruning details require pruned status")
         if status != "recorded":
             if any(row.get(field) is not None for field in BYTE_FIELDS):
                 fail("unrecorded candidate must not claim byte evidence")
