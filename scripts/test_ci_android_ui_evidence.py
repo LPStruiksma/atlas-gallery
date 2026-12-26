@@ -28,6 +28,8 @@ a = sys.argv[1:]
 remote = Path(os.environ["FAKE_REMOTE"])
 if a[:3] == ["shell", "test", "-d"]:
     sys.exit(0 if os.environ["FAKE_DIR_EXISTS"] == "1" else 1)
+if a[:3] == ["shell", "test", "-f"]:
+    sys.exit(0 if (remote / a[-1].rsplit("/", 1)[-1]).is_file() else 1)
 if a[:3] == ["shell", "ls", "-1"]:
     sys.stdout.buffer.write(Path(os.environ["FAKE_LISTING"]).read_bytes())
     sys.exit(int(os.environ["FAKE_LIST_STATUS"]))
@@ -172,6 +174,43 @@ class EvidenceCollectionTest(unittest.TestCase):
             "pull-some", files=remote_names("viewer-after-swipe"), read_status=3)
         self.assertNotEqual(proc.returncode, 0)
         self.assertEqual(copies, [PREFIX + "viewer-after-swipe.png"])
+
+    # --- fixed benchmark pair (only the owning shard produces it) ---
+    def test_benchmark_pair_transfer_and_unrelated_files(self):
+        files = {
+            "atlas-benchmark.json": b'{"schema":1}',
+            "atlas-benchmark.txt": b"ATLAS_BENCHMARK",
+            "other.json": b"{}",
+            "other.txt": b"unrelated",
+            "viewer-609-photo.json": b"{}",
+        }
+        proc, copies, _ = self.run_script("pull-some", files=files)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(set(copies), {
+            "atlas-benchmark.json", "atlas-benchmark.txt", "viewer-609-photo.json",
+        })
+        self.assertIn("Pulled ATLAS benchmark report", proc.stdout)
+
+    def test_benchmark_missing_half_fails(self):
+        for name in ("atlas-benchmark.json", "atlas-benchmark.txt"):
+            with self.subTest(name=name):
+                proc, _, _ = self.run_script("pull-some", files={name: b"{}"})
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn("Incomplete ATLAS benchmark report pair", proc.stdout)
+
+    def test_benchmark_malformed_json_or_failed_copy_fails(self):
+        pair = {"atlas-benchmark.json": b"not-json", "atlas-benchmark.txt": b"table"}
+        proc, _, _ = self.run_script("pull-some", files=pair)
+        self.assertNotEqual(proc.returncode, 0)
+        pair["atlas-benchmark.json"] = b"{}"
+        proc, _, _ = self.run_script("pull-some", files=pair, read_status=3)
+        self.assertNotEqual(proc.returncode, 0)
+
+    def test_benchmark_empty_text_fails(self):
+        proc, _, _ = self.run_script("pull-some", files={
+            "atlas-benchmark.json": b"{}", "atlas-benchmark.txt": b"",
+        })
+        self.assertNotEqual(proc.returncode, 0)
 
     # --- verify against the declared set ---
 
