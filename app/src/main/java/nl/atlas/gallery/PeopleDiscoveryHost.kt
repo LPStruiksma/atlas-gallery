@@ -988,7 +988,9 @@ internal class PeopleDiscoveryHost(
      * command built on it fails the store's own epoch check.
      */
     @Volatile private var servedReview: LiveReview? = null
+        set(value) { field = value; notePeopleHeld() }
     @Volatile private var restagedReview: LiveReview? = null
+        set(value) { field = value; notePeopleHeld() }
     /** True only while a scan batch is actually publishing groups for this epoch. */
     @Volatile private var groupingEpoch: String? = null
     /** Real granted worker-session window, never inferred from queued rows. */
@@ -1067,6 +1069,11 @@ internal class PeopleDiscoveryHost(
     }
     private val reviewLock = Any()
     @Volatile private var liveReview: LiveReview? = null
+        set(value) { field = value; notePeopleHeld() }
+    /** #2349: for a crash record, after every change of a review this host holds. */
+    private fun notePeopleHeld() = (liveReview ?: servedReview ?: restagedReview)?.state.let {
+        PeopleHeld.note(it?.clusters?.faceCount ?: 0, it?.undoHistory?.size ?: 0)
+    }
     /** #447: [changes] when [currentReview] last served [liveReview] as current. Under [reviewLock]. */
     private var reviewServedAt = -1L
     private val _changes = MutableStateFlow(0L)
@@ -3007,7 +3014,9 @@ internal class PeopleDiscoveryHost(
             if (stale.state.permissionEpoch == epoch && reviewServedAt == signalled) changed()
         }
         val started = clockElapsedMs()
-        val stored = store.peopleReview(epoch, earlier)
+        // #2349: until the read ends, the faces of the stale one are still in memory; its Undo is not.
+        if (earlier != null && servedReview == null) PeopleHeld.note(earlier.clusters.faceCount, 0)
+        val stored = try { store.peopleReview(epoch, earlier) } finally { notePeopleHeld() }
             ?: return if (live || held) heldReview(epoch) else null
         readStats.reviewRead(clockElapsedMs() - started, stored.followed)
         LiveReview(PeopleClusterReviewState(epoch, "$epoch|${stored.generation}",
