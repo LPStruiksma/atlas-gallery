@@ -39,6 +39,52 @@ class ProvenanceTests(unittest.TestCase):
         result = self.run_cli(SCRIPT)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_cli_live_complete(self):
+        result = self.run_cli(SCRIPT, "--require-complete")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stdout.count("\trecorded\t"), 12)
+        self.assertIn("errnet\tpruned\t", result.stdout)
+        self.assertIn("ibcln\trecorded\t", result.stdout)
+
+    def test_pruning_requires_matching_decision_and_evidence(self):
+        candidate = next(c for c in self.catalogue["candidates"] if c["id"] == "errnet")
+        row = next(r for r in self.data["candidates"] if r["id"] == "errnet")
+        self.assertEqual(candidate["status"], "not measured")
+        self.assertEqual(candidate["disposition"], "pruned")
+        self.assertEqual(row["pruning_evidence"],
+                         "https://github.com/LPStruiksma/atlas-gallery/issues/876#issuecomment-8039966453")
+        self.assertEqual(self.errors(True), [])
+        for target, field, value in (
+            (candidate, "disposition", "active"),
+            (candidate, "pruning_evidence", None),
+            (row, "pruning_evidence", "https://example.invalid/other"),
+            (row, "pruning_evidence", None),
+            (row, "pruning_reason", " "),
+            (row, "reason", ""),
+            (row, "project_revision", None),
+            (row, "checkpoint_grant_evidence", None),
+            (row, "status", "blocked"),
+            (row, "status", "missing"),
+            (row, "retrieved_url", "https://example.invalid/model"),
+            (row, "retrieved_at_utc", "2026-01-01T12:00:00Z"),
+            (row, "bytes", 1),
+            (row, "sha256", "a" * 64),
+            (candidate, "artifact_sha256", "a" * 64),
+        ):
+            with self.subTest(field=field, value=value):
+                original = target[field]
+                target[field] = value
+                self.assertTrue(self.errors())
+                self.assertTrue(self.errors(True))
+                target[field] = original
+
+    def test_missing_cannot_be_resolved_by_status_alone(self):
+        self.synthetic_complete()
+        row = self.synthetic_missing()
+        row["status"] = "pruned"
+        self.assertTrue(self.errors())
+        self.assertTrue(self.errors(True))
+
     def test_cli_synthetic_incomplete_and_complete(self):
         self.synthetic_complete()
         with tempfile.TemporaryDirectory() as directory:
@@ -65,6 +111,9 @@ class ProvenanceTests(unittest.TestCase):
 
     def synthetic_complete(self):
         # Fictional URLs and bytes: never write these into the live manifest.
+        for candidate in self.catalogue["candidates"]:
+            candidate.pop("disposition", None)
+            candidate.pop("pruning_evidence", None)
         self.data = {
             "schema_version": 1,
             "source_pin_receipt": "https://example.invalid/source-pins",
