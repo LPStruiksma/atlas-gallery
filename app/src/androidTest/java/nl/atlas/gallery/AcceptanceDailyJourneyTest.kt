@@ -251,16 +251,33 @@ class AcceptanceDailyJourneyTest : AcceptanceJourney() {
             step(5, "Share a JPEG with Remove location") { shareWithoutLocation("jpeg") }
             step(6, "Share a HEIC with Remove location") { shareWithoutLocation("heic") }
             step(7, "Tap Pictures again to see the newest photo") {
-                pictures()
-                grid.performScrollToIndex(0)
-                compose.awaitWindowSettled()
-                val newest = library().filterNot { it.isVideo }.maxBy { it.takenAtMillis }.id
-                check(newest in tiles()) { "Newest photo $newest missing at the top of Pictures: ${tiles()}" }
-                scrollDown()
-                check(newest !in tiles()) { "Newest tile $newest never left the screen" }
-                compose.tap(hasTestTag("atlas-nav-photos"))
-                compose.awaitThat("Pictures at the top with newest tile $newest") {
-                    scrollValue() == 0f && newest in tiles()
+                fun newestPhoto() = library().filterNot { it.isVideo }.maxBy { it.takenAtMillis }.id
+                fun visibleTiles() = tiles { !it.boundsInRoot.isEmpty }
+                var target: Long? = null
+                try {
+                    pictures()
+                    awaitLibraryStill(inPictures = true)
+                    val newest = newestPhoto().also { target = it }
+                    grid.performScrollToIndex(0)
+                    compose.awaitWindowSettled()
+                    check(newest in visibleTiles()) { "Newest photo $newest missing at the top of Pictures: ${tiles()}" }
+                    scrollDown()
+                    check(newest !in visibleTiles()) { "Newest tile $newest never left the screen" }
+                    compose.tap(hasTestTag("atlas-nav-photos"))
+                    compose.awaitThat("Pictures at the top with newest tile $newest") {
+                        scrollValue() == 0f && newest in visibleTiles()
+                    }
+                } catch (failure: Throwable) {
+                    fun read(value: () -> Any?) = runCatching(value).getOrElse { it }
+                    val scroll = read { scrollValue() }
+                    val first = read { visibleTiles().firstOrNull() }
+                    val position = read {
+                        val id = target ?: newestPhoto()
+                        val nodes = compose.onAllNodes(tileMatcher(id), useUnmergedTree = true)
+                            .fetchSemanticsNodes(atLeastOneRootRequired = false)
+                        "$id bounds=${nodes.map { it.boundsInRoot }}"
+                    }
+                    throw AssertionError("scroll=$scroll, first=$first, newest=$position: $failure", failure)
                 }
             }
             step(8, "Keep the grid position when a photo arrives in the viewer") {
