@@ -59,7 +59,7 @@ import nl.atlas.gallery.GridSortState
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.PhotosOrderLine
 import nl.atlas.gallery.ResultsSelection
-import nl.atlas.gallery.ResultsSelectionTopBar
+import nl.atlas.gallery.ResultsSelectionOverHeader
 import nl.atlas.gallery.featurecollections.albumCountWords
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
@@ -115,8 +115,7 @@ internal fun SearchResultsPage(
                 subtitle = subtitle,
                 onBack = onBack, backTag = backTag, headline = AtlasHeadline.Sub, wrapTitle = true,
                 orderLine = order, searchOrderLine = order) { search?.invoke() }
-            if (selection != null && selecting)
-                ResultsSelectionTopBar(selection, Modifier.background(MaterialTheme.colorScheme.background))
+            if (selection != null && selecting) ResultsSelectionOverHeader(selection)
         }
     }, content = content)
 }
