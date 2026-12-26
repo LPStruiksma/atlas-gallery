@@ -1583,15 +1583,15 @@ private class LivingAlbumsWiring(
 private fun rememberLivingAlbumsWiring(
     vm: GalleryViewModel,
     stored: List<AlbumEntry>,
-    discovery: PeopleDiscoveryBinding,
+    /** Only the roster and its epoch: this gives a value back, so what it reads recomposes its caller. */
+    summary: PeopleHomeSummary?,
+    epoch: String?,
     discoveryHost: PeopleDiscoveryHost,
     searchGrant: String?,
     published: GalleryPublishedInventory
 ): LivingAlbumsWiring {
     var draftKeys by remember { mutableStateOf(emptySet<String>()) }
     var retry by remember { mutableStateOf(0) }
-    val summary = discovery.status?.people
-    val epoch = discovery.status?.displayEpoch
     val people = remember(summary, epoch) {
         peopleHomeAlbumsForGrant(summary, epoch, summary?.sourceGeneration)
             .filter { it.name.isNotBlank() }
@@ -2108,16 +2108,18 @@ internal class PeopleDisplayModel : androidx.lifecycle.ViewModel() {
     private fun retainable(grant: GalleryMediaGrant) = grant.images && !grant.selectionScoped
 }
 
-/**
- * A restart scope of its own for the part of the app that reads scan progress. A scan tick
- * restarts this block only, not the app body or the Pictures grid around it.
- */
 /** Test-only recomposition counters (AtlasAppRecompositionTest); null, so free, in production. */
 internal object AtlasRecompositionProbe {
     @Volatile var onAppBody: (() -> Unit)? = null
     @Volatile var onPicturesGrid: (() -> Unit)? = null
+    /** Each status that reached a reader of scan progress. */
+    @Volatile var onProgressRead: ((PeopleDiscoveryStatus?) -> Unit)? = null
 }
 
+/**
+ * A restart scope of its own for the part of the app that reads scan progress. A scan tick
+ * restarts this block only, not the app body or the Pictures grid around it.
+ */
 @Composable
 private fun DiscoveryReadScope(content: @Composable () -> Unit) = content()
 
@@ -2777,7 +2779,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             discoveryHost.discoveryOptedIn())
     }
     DiscoveryReadScope {
-        val diagnosticPeople = discovery.status?.ui
+        val progress = discovery.status
+        SideEffect { AtlasRecompositionProbe.onProgressRead?.invoke(progress) }
+        val diagnosticPeople = progress?.ui
         LaunchedEffect(diagnosticPeople?.phase, diagnosticPeople?.processed,
             diagnosticPeople?.eligible) {
             if (diagnosticPeople != null) {
@@ -3095,7 +3099,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     val collectionsSnapshot by vm.collections.snapshot.collectAsState()
     val storedListAlbums = remember(collectionsSnapshot) { albumEntries(collectionsSnapshot) }
     // ORG-LIVE (#1788): living albums fill themselves from their rule (Search's engine).
-    val living = rememberLivingAlbumsWiring(vm, storedListAlbums, discovery, discoveryHost, searchGrant, publishedGallery)
+    val living = rememberLivingAlbumsWiring(vm, storedListAlbums, discoveryPeople, discoveryEpoch,
+        discoveryHost, searchGrant, publishedGallery)
     val listAlbums = living.albums
     val livingNameOf = living.nameOf
     val currentListAlbums = remember(listAlbums, collectionsSnapshot, publishedGallery) {
