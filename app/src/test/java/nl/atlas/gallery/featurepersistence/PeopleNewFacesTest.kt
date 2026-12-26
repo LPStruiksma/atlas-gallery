@@ -6,6 +6,11 @@ import nl.atlas.gallery.featureface.FaceQuality
 import nl.atlas.gallery.featureface.FaceQualityScorer
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featureface.onnx.SFaceModel
+import nl.atlas.gallery.featurepeople.cluster.ClusterPolicy
+import nl.atlas.gallery.featurepeople.cluster.ClusterReviewFacts
+import nl.atlas.gallery.featurepeople.cluster.FaceClusterState
+import nl.atlas.gallery.featurepeople.cluster.FaceClusterer
+import nl.atlas.gallery.featurepeople.cluster.FaceEmbedding
 import nl.atlas.gallery.featurepeople.cluster.FaceMetric
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeople.splitcommit.SplitCommit
@@ -15,6 +20,10 @@ import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepeopleui.reviewPeopleCluster
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -116,6 +125,60 @@ class PeopleNewFacesTest {
             emptyList<String>() to emptyList<String>(), rows - actual[table]!!.toSet() to actual[table]!! - rows.toSet())
     }
 
+    /** Everything a review says, to be compared. */
+    private fun told(state: FaceClusterState): Map<String, Any> = mapOf(
+        "faces" to state.faces.values.associate { it.observation to listOf(it.unit.toList(), it.crowd, it.frame) },
+        "groups" to state.unknownClusters, "matched" to state.matched, "answers" to state.reviews)
+
+    /** The review as one query for all of it reads it, and [FaceClusterer.restore] makes it. */
+    private fun readAtOnce(store: FaceIndexStore, reviews: ClusterReviewFacts): FaceClusterState {
+        val faces = ArrayList<FaceEmbedding>()
+        val groups = HashMap<String, MutableList<NativeFaceObservationId>>()
+        store.writableDatabase.rawQuery("""SELECT e.face_uid,e.vector,m.anchor_uid,f.media_key,f.frame_ms FROM embeddings e
+            JOIN faces f ON f.face_uid=e.face_uid JOIN catalog c ON c.media_key=f.media_key AND c.state='processed'
+                AND c.revision=e.source_revision
+            LEFT JOIN cluster_members m ON m.face_uid=e.face_uid
+            WHERE m.face_uid IS NOT NULL OR EXISTS(SELECT 1 FROM people_confirmed p WHERE p.face_uid=e.face_uid)
+                OR NOT EXISTS(SELECT 1 FROM cluster_generation WHERE dirty=1) ORDER BY e.face_uid""", null).use { c ->
+            while (c.moveToNext()) {
+                val id = NativeFaceObservationId(c.getString(0))
+                faces += ClusterPolicy.DEFAULT.embedding(id, SFaceModel.EMBEDDER_VERSION, FaceEmbeddingVectorCodec.decode(c.getBlob(1)),
+                    ClusterFrameKey.of(c.getString(3), if (c.isNull(4)) null else c.getLong(4)))
+                if (!c.isNull(2)) groups.getOrPut(c.getString(2)) { ArrayList() } += id
+            }
+        }
+        return FaceClusterer.restore(SFaceModel.EMBEDDER_VERSION, ClusterPolicy.DEFAULT, faces, groups.values, reviews)
+    }
+
+    private var earlier: EarlierPeopleReview? = null
+    /** The reviews that new faces, and nothing else, made the one of [now]. */
+    private val followed = HashSet<String>()
+    private var now: String? = null
+    private var suggested = 0
+
+    /** To be called after everything that may move the review; [placed]: that was a publication of a few new faces. */
+    private fun moved(store: FaceIndexStore, epoch: String, placed: Boolean = false) {
+        val generation = checkNotNull(store.peopleReviewGeneration(epoch))
+        if (placed) followed += checkNotNull(now)
+        else if (generation != now || rows(store, "SELECT revision FROM people_sum_generation") == listOf("null")) followed.clear()
+        now = generation
+    }
+
+    /** #2389: the review is what one read of everything gives, also when it is made of an [earlier] one. True when it follows that. */
+    private fun assertReviewHolds(moment: String, store: FaceIndexStore, epoch: String): Boolean {
+        val read = checkNotNull(store.peopleReview(epoch)) { moment }
+        val whole = told(readAtOnce(store, read.clusters.reviews))
+        val follows = store.peopleReview(epoch, earlier)!!
+        for ((way, review) in mapOf("read" to read, "after an earlier one" to follows)) for ((what, all) in told(review.clusters))
+            assertEquals("$moment, review $way, $what", whole[what], all)
+        assertEquals(read, follows.copy(clusters = read.clusters, followed = false))
+        assertFalse(read.followed)
+        assertEquals(moment, earlier?.generation in followed, follows.followed)
+        if (read.clusters.unknownClusters.any { it.suggestion != null }) suggested++
+        earlier = EarlierPeopleReview(follows.generation, follows.clusters)
+        return follows.followed
+    }
+
     private val madeOf = HashMap<String, Set<String>>()
 
     /** Every stored sum is made of faces that are in its group or of its person now, and of no other. */
@@ -207,11 +270,14 @@ class PeopleNewFacesTest {
     @Test fun newFacesAreGroupedAsIfTheWholeLibraryWas() {
         var alone = 0
         var joined = 0
+        var follows = 0
         val answers = HashMap<String, Int>()
         val ways = HashMap<String, Int>()
         for (seed in 1L..SEEDS) {
             app.deleteDatabase("atlas_face_discovery.db")
             madeOf.clear()
+            earlier = null
+            followed.clear()
             val world = World(seed)
             val epoch = "live-$seed"
             FaceIndexStore(app).use { store ->
@@ -223,17 +289,23 @@ class PeopleNewFacesTest {
                 for (step in 1..STEPS) {
                     repeat(world.random.nextInt(3)) {
                         answer(store, epoch, world, 10 * step + it)?.let { done -> answers.merge(done, 1, Int::plus) }
+                        moved(store, epoch)
                         assertNoneGone("seed $seed step $step, answered", store)
+                        if (world.random.nextInt(4) == 0) assertReviewHolds("seed $seed step $step, answered", store, epoch)
                     }
                     if (world.random.nextInt(3) == 0) edit(store, epoch, world)
                     if (world.random.nextInt(9) == 0) store.writableDatabase.execSQL( // A photo is gone.
                         """DELETE FROM catalog WHERE media_key=(SELECT media_key FROM faces
                             ORDER BY media_key LIMIT 1 OFFSET ?)""", arrayOf<Any>(world.random.nextInt(60)))
+                    moved(store, epoch)
                     assertNoneGone("seed $seed step $step, a photo went", store)
+                    if (world.random.nextInt(8) == 0) assertReviewHolds("seed $seed step $step, a photo went", store, epoch)
                     arrives(store, world, 1 + world.random.nextInt(if (world.random.nextInt(4) == 0) 20 else 3))
                     scan(store, epoch, world)
+                    if (world.random.nextInt(8) == 0) assertReviewHolds("seed $seed step $step, faces wait", store, epoch)
                     // Asked about while the new faces wait: the published groups are answered for.
                     if (world.random.nextInt(4) == 0) answer(store, epoch, world, 10 * step + 9)
+                    moved(store, epoch)
                     if (!store.clusterGenerationDiagnostics(epoch)!!.first) continue
                     val expected = regrouped(store, epoch)
                     val groups = rows(store, "SELECT anchor_uid FROM cluster_members GROUP BY 1 HAVING COUNT(*)>1").size
@@ -241,7 +313,9 @@ class PeopleNewFacesTest {
                     val way = store.lastPublicationWay!!
                     val moment = "seed $seed step $step: $way"
                     assertHolds(moment, expected, store)
+                    moved(store, epoch, placed = !way.startsWith("all faces"))
                     assertNoneGone(moment, store)
+                    if (world.random.nextInt(2) == 0 && assertReviewHolds(moment, store, epoch)) follows++
                     if (!way.startsWith("all faces")) {
                         alone++
                         if (rows(store, "SELECT anchor_uid FROM cluster_members GROUP BY 1 HAVING COUNT(*)>1").size != groups) joined++
@@ -251,6 +325,7 @@ class PeopleNewFacesTest {
             }
         }
         assertTrue("alone=$alone joined=$joined $ways", alone > SEEDS * STEPS / 3 && joined > 0)
+        assertTrue("$follows followed, $suggested with suggestions", follows > SEEDS * 2 && suggested > SEEDS)
         assertTrue("$answers", answers.size >= 10)
     }
 
@@ -375,6 +450,167 @@ class PeopleNewFacesTest {
         assertEquals("all faces: 400007 are over the limit", // Six of those are named and one is new.
             way { sql(store, "UPDATE cluster_generation SET published=400000") })
         assertEquals("1 new faces, next to 1 groups", way {})
+    }
+
+    /**
+     * #2389: rows no publication leaves, but which an older Atlas or a photo being looked at again may. The
+     * library still counts as at rest after some of them: only a face that comes or goes ends that by itself.
+     */
+    @Test fun aReviewIsRightWhateverTheRowsSay() {
+        val groups = "SELECT anchor_uid FROM cluster_members GROUP BY 1 HAVING COUNT(*)"
+        val changes = listOf(
+            "UPDATE catalog SET state='queued' WHERE media_key IN (SELECT media_key FROM faces ORDER BY face_uid LIMIT 20)",
+            "UPDATE catalog SET state='queued' WHERE media_key IN (SELECT media_key FROM faces JOIN people_confirmed USING(face_uid) ORDER BY face_uid LIMIT 4)",
+            "UPDATE embeddings SET source_revision='r0' WHERE face_uid IN (SELECT face_uid FROM embeddings ORDER BY face_uid LIMIT 20)",
+            "DELETE FROM embeddings WHERE face_uid IN (SELECT face_uid FROM embeddings ORDER BY face_uid LIMIT 20)",
+            "DELETE FROM embeddings WHERE face_uid IN (SELECT face_uid FROM people_confirmed ORDER BY face_uid LIMIT 4)",
+            // Matched in a group of more, to somebody else or to nobody; grouped and confirmed; and placed nowhere.
+            "INSERT OR REPLACE INTO people_matched SELECT face_uid,(SELECT MIN(person_key) FROM people_names) FROM cluster_members WHERE anchor_uid IN ($groups>1)",
+            "INSERT OR REPLACE INTO people_matched SELECT face_uid,(SELECT MIN(person_key) FROM people_names) FROM cluster_members WHERE anchor_uid IN ($groups=1)",
+            "UPDATE people_matched SET person_key=(SELECT MAX(person_key) FROM people_names)",
+            "INSERT INTO people_confirmed SELECT face_uid,(SELECT MIN(person_key) FROM people_names) FROM cluster_members ORDER BY 1 LIMIT 5",
+            "DELETE FROM cluster_members WHERE face_uid IN (SELECT face_uid FROM cluster_members ORDER BY 1 LIMIT 9)",
+            "INSERT OR REPLACE INTO people_split_placed SELECT face_uid,(SELECT MIN(person_key) FROM people_names) FROM cluster_members ORDER BY 1 LIMIT 9",
+            // Two faces of one frame are two people; in another frame they may be one. Grouped before that was known.
+            "UPDATE people_sum_generation SET revision=NULL; UPDATE faces SET frame_ms=5000 WHERE media_key IN (SELECT media_key FROM faces ORDER BY face_uid LIMIT 20)",
+            "UPDATE people_matched_generation SET revision=NULL; DELETE FROM people_matched",
+            "UPDATE people_sum_generation SET rules='older'",
+        )
+        for (seed in 101L..100L + SEEDS) {
+            app.deleteDatabase("atlas_face_discovery.db")
+            val world = World(seed)
+            FaceIndexStore(app).use { store ->
+                library(store, world)
+                arrives(store, world, 90)
+                scan(store, EPOCH, world)
+                while (store.publishClustersIfDue(EPOCH, scanFinished = true)) Unit
+                repeat(12) { answer(store, EPOCH, world, it) }
+                if (rows(store, "SELECT 1 FROM people_names").isEmpty()) return@use
+                assertEquals(1, rows(store, "SELECT revision FROM people_sum_generation WHERE revision IS NOT NULL").size)
+                earlier = null
+                assertFalse(assertReviewHolds("seed $seed", store, EPOCH))
+                val before = checkNotNull(earlier)
+                val db = store.writableDatabase
+                for (change in changes) {
+                    db.beginTransaction()
+                    try {
+                        change.split(";").forEach(db::execSQL)
+                        earlier = before
+                        assertFalse(assertReviewHolds("seed $seed, $change", store, EPOCH))
+                    } finally { db.endTransaction() }
+                }
+            }
+        }
+    }
+
+    /** #2389: with nobody named, a whole regrouping started without the answers, and stored groups that defied them. */
+    @Test fun anAnswerIsInTheGroupsAWholeRegroupingStores() = FaceIndexStore(app).use { store ->
+        val world = World(12)
+        library(store, world, 3, 2)
+        answers(store) { state ->
+            val (one, other) = state.clusters.unknownClusters
+            PeopleReviewAction.JoinUnknownClusters(one.id, other.id)
+        }
+        sql(store, "UPDATE cluster_policy SET fingerprint='older'")
+        photo(store, listOf(world.photoOf(2)))
+        assertEquals("all faces: faces went or were never summed", publishes(store))
+        assertEquals(listOf("1", "5"), rows(store, "SELECT COUNT(*) FROM cluster_members GROUP BY anchor_uid ORDER BY 1"))
+        assertFalse(assertReviewHolds("regrouped", store, EPOCH))
+    }
+
+    /** #2389: a photo that is looked at again takes a face out of Ann's likeness, and others are like her now. */
+    @Test fun whatAPersonLooksLikeFollowsHerFaces() = FaceIndexStore(app).use { store ->
+        val world = World(11)
+        fun mix(person: Int, share: Double, other: Int): FloatArray {
+            val a = world.photoOf(person)
+            val b = world.photoOf(other)
+            return FloatArray(a.size) { (share * a[it] + sqrt(1 - share * share) * b[it]).toFloat() }
+        }
+        library(store, world, 3, 1)
+        named(store, "ann", faces = 3)
+        answers(store) { PeopleReviewAction.AssignCluster(it.clusters.unknownClusters.single().id, PersonKey("ann")) }
+        repeat(5) { photo(store, listOf(mix(0, 0.50 + 0.03 * it, other = 2 + it))) }
+        publishes(store)
+        fun matched() = store.peopleReview(EPOCH)!!.clusters.matched.size
+        val before = matched()
+        sql(store, "UPDATE catalog SET state='queued' WHERE media_key='photo-3'")
+        assertEquals(1, rows(store, "SELECT 1 FROM people_sum_generation WHERE revision IS NOT NULL").size)
+        assertReviewHolds("her odd face is gone", store, EPOCH)
+        assertTrue("$before to ${matched()}", matched() > before)
+    }
+
+    @Test fun aLibraryIsReadToItsEndInPagesOfAnySize() = FaceIndexStore(app).use { store ->
+        val world = World(10)
+        library(store, world, 12, 5, 1)
+        named(store, "ann", faces = 5)
+        photo(store, listOf(world.photoOf(3)))
+        val db = store.readableDatabase
+        val confirmed = store.peopleReview(EPOCH)!!.clusters.reviews.confirmed.keys
+        fun read(all: Boolean, page: Int?, known: Collection<FaceEmbedding>?): List<Any> {
+            val read = if (page == null) LibraryRead({}, {}) else LibraryRead({}, {}, page, page, page)
+            val faces = read.read(db, SFaceModel.EMBEDDER_VERSION, all, confirmed, known)
+            return listOf(faces.all.associate { it.observation to it.unit.toList() }, faces.plain,
+                faces.groups.map { group -> group.map { it.observation }.toSet() }.toSet(), faces.matched.size)
+        }
+        for (all in listOf(true, false)) {
+            val whole = read(all, null, null)
+            val faces = LibraryRead({}, {}).read(db, SFaceModel.EMBEDDER_VERSION, all, confirmed, null).all
+            assertEquals(if (all) 19 else 18, faces.size)
+            assertEquals("one waits to be placed", !all, whole[1])
+            // One more than there are, as many, a whole number of times, and every rest.
+            for (page in listOf(20, 19, 18, 9, 7, 5, 4, 3, 2, 1)) for (known in listOf(null, faces.take(3), faces.drop(1), faces))
+                assertEquals("$all, pages of $page, ${known?.size} known", whole, read(all, page, known))
+        }
+    }
+
+    @Test fun aReviewKeepsTheFacesOfTheOneBefore() = FaceIndexStore(app).use { store ->
+        val world = World(9)
+        library(store, world, 12, 5)
+        named(store, "ann", faces = 5)
+        fun review(before: StoredPeopleReview) =
+            store.peopleReview(EPOCH, EarlierPeopleReview(before.generation, before.clusters))!!
+        fun assertKept(before: StoredPeopleReview, now: StoredPeopleReview) {
+            val both = now.clusters.faces.values.filter { it.observation in before.clusters }
+            assertTrue("${both.size}", both.size >= 16)
+            for (face in both) assertSame(before.clusters.faces[face.observation], face)
+        }
+        val first = store.peopleReview(EPOCH)!!
+        assertFalse(first.followed)
+        repeat(3) { photo(store, listOf(world.photoOf(0), world.photoOf(1), world.photoOf(2 + it))); publishes(store) }
+        val second = review(first)
+        assertTrue(second.followed)
+        assertEquals(26, second.clusters.faceCount)
+        assertKept(first, second)
+        assertFalse("nobody has seen that one", store.peopleReview(EPOCH, EarlierPeopleReview("0", first.clusters))!!.followed)
+        assertFalse("the same is asked for again", review(second).followed)
+        answers(store) { state -> PeopleReviewAction.MarkMixedGroups(setOf(state.clusters.unknownClusters.first().id)) }
+        val third = review(second)
+        assertFalse("answered since", third.followed)
+        assertKept(second, third)
+        // The faces of the one that is given, also when it was read elsewhere.
+        val elsewhere = FaceIndexStore(app).use {
+            assertEquals(EPOCH, it.reviveDormantEpoch())
+            it.peopleReview(EPOCH)!!
+        }
+        assertNotSame(third.clusters.faces.values.first(), elsewhere.clusters.faces[third.clusters.faces.keys.first()])
+        assertKept(elsewhere, review(elsewhere))
+        // A face that is gone is not in what follows either.
+        photo(store, listOf(world.photoOf(0)))
+        assertEquals("1 new faces, next to 1 groups", publishes(store))
+        // The answer about a group goes with it to the larger one.
+        val joined = review(third)
+        assertTrue(joined.followed)
+        assertNotEquals(third.clusters.reviews.mixedGroups, joined.clusters.reviews.mixedGroups)
+        val read = store.peopleReview(EPOCH)!!
+        assertEquals(told(read.clusters), told(joined.clusters))
+        assertKept(joined, read)
+        photo(store, listOf(world.photoOf(0)))
+        assertEquals("1 new faces, next to 1 groups", publishes(store))
+        sql(store, "DELETE FROM catalog WHERE media_key='photo-1'")
+        val fourth = review(third)
+        assertFalse(fourth.followed)
+        assertEquals(third.clusters.faceCount + 1, fourth.clusters.faceCount)
+        assertKept(third, fourth)
     }
 
     @Test fun moreNewFacesThanOnePartOfAPublicationGoTheFullWay() =

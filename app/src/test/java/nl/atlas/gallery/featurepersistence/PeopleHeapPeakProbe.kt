@@ -217,6 +217,13 @@ class PeopleHeapPeakProbe {
                         page.join()
                         checkNotNull(review)
                     }
+                    // #2389: the page holds a review and gets the next one, when all is read again (a photo went).
+                    "again" -> {
+                        val held = store.peopleReview(epoch)!!
+                        store.writableDatabase.execSQL("DELETE FROM catalog WHERE media_key=(SELECT media_key FROM faces LIMIT 1)")
+                        measure(scenario) { store.peopleReview(epoch, EarlierPeopleReview(held.generation, held.clusters)) }
+                        check(held.clusters.faceCount > 0)
+                    }
                     "regroup" -> {
                         store.writableDatabase.execSQL("DELETE FROM people_matched")
                         store.writableDatabase.execSQL("DELETE FROM cluster_members")

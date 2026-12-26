@@ -39,6 +39,22 @@ class FaceTablesTest {
         }
     }
 
+    @Test fun facesWhoseNumbersHashAlikeAreTwo() {
+        val random = Random(3)
+        val seen = HashMap<Int, NativeFaceObservationId>()
+        var one = id(0)
+        var other: NativeFaceObservationId? = null
+        while (other == null) {
+            one = NativeFaceObservationId("%016x%016x".format(random.nextLong(), random.nextLong()))
+            other = seen.put(one.localHex.hashCode(), one)?.takeIf { it != one }
+        }
+        val table = FaceTable(2)
+        assertTrue(table.add(FaceEmbedding(one, "m", floatArrayOf(1f, 0f))))
+        assertNull(table[other])
+        assertTrue(table.add(FaceEmbedding(other, "m", floatArrayOf(0f, 1f))))
+        assertEquals(listOf(one, other), listOf(one, other).map { table[it]?.observation })
+    }
+
     @Test fun aCopyLeavesTheOriginalAsItWas() {
         val original = FaceTable(3)
         val faces = List(100, ::face).onEach { original.add(it) }
@@ -48,6 +64,13 @@ class FaceTablesTest {
         assertSameAs(faces.associateBy { it.observation }, original, 501)
         assertNull(copy[id(7)])
         assertEquals(100, copy.size)
+        // One with other slots, and one of a map that is no face table.
+        for (from in listOf(original, faces.associateBy { it.observation })) {
+            val larger = FaceTable.copyOf(from, 900)
+            for (n in 100 until 1_000) assertTrue(larger.add(face(n)))
+            for (face in faces) assertSame(face, larger[face.observation])
+            assertEquals(1_000, larger.size)
+        }
     }
 
     @Test fun numbersAnswerAsAMapAndSayWhenThereIsNone() {

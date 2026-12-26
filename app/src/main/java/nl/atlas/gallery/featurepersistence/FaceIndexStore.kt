@@ -29,6 +29,7 @@ import nl.atlas.gallery.featurepeople.cluster.FaceClusterer
 import nl.atlas.gallery.featurepeople.cluster.FaceEmbedding
 import nl.atlas.gallery.featurepeople.cluster.NewFacePlacement
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featurepeople.cluster.PlacedFaces
 import nl.atlas.gallery.featurepeople.identity.ReviewTally
 import nl.atlas.gallery.featurepeople.identity.ReviewTap
 import nl.atlas.gallery.featurepeople.identity.TapCount
@@ -2385,34 +2386,25 @@ class FaceIndexStore(
             if (it.moveToFirst()) it.getString(0) else null
         }
 
-    private enum class ClusterRows(val filter: String) {
-        ALL(""),
-        // Confirmations have no membership row. They feed the person's centroid.
-        PUBLISHED("""AND (m.face_uid IS NOT NULL OR EXISTS
-            (SELECT 1 FROM people_confirmed p WHERE p.face_uid=e.face_uid))"""),
-        PENDING("""AND m.face_uid IS NULL AND NOT EXISTS
-            (SELECT 1 FROM people_confirmed p WHERE p.face_uid=e.face_uid)""")
-    }
-
     /**
+     * The first [limit] faces that no publication has placed yet, in the order of their uids.
      * Within the caller's single SQLite snapshot, seek in face UID order. An unbounded
      * Android cursor can redo the join and vector sort on every window refill. CROSS
      * JOIN keeps the embeddings primary key as the driving index for each short page.
-     * Check membership first so pending reads skip published faces before looking
+     * Check membership first so published faces are skipped before looking
      * up their media. The algorithm still receives one ordered batch across pages.
      */
-    private fun readClusterFaces(
-        db: SQLiteDatabase, version: String, rows: ClusterRows, limit: Int = Int.MAX_VALUE,
-        accept: (FaceEmbedding, String?) -> Unit
-    ) {
+    private fun pendingFaces(db: SQLiteDatabase, version: String, limit: Int): MutableList<FaceEmbedding> {
+        val pending = ArrayList<FaceEmbedding>()
         val prior = sharedFaces.prior(version)
-        val sql = """SELECT e.face_uid,e.vector,m.anchor_uid,f.media_key,f.frame_ms
+        val sql = """SELECT e.face_uid,e.vector,f.media_key,f.frame_ms
             FROM embeddings e
             LEFT JOIN cluster_members m ON m.face_uid=e.face_uid
             CROSS JOIN faces f ON f.face_uid=e.face_uid
             CROSS JOIN catalog c ON c.media_key=f.media_key AND c.state='processed'
                 AND c.revision=e.source_revision
-            WHERE e.face_uid>? AND e.model_version=? ${rows.filter}
+            WHERE e.face_uid>? AND e.model_version=? AND m.face_uid IS NULL AND NOT EXISTS
+                (SELECT 1 FROM people_confirmed p WHERE p.face_uid=e.face_uid)
             ORDER BY e.face_uid LIMIT ?"""
         var after = ""
         var remaining = limit
@@ -2424,11 +2416,10 @@ class FaceIndexStore(
                 while (c.moveToNext()) {
                     meteredRowsRead++
                     val uid = c.getString(0)
-                    val frame = ClusterFrameKey.of(c.getString(3), if (c.isNull(4)) null else c.getLong(4))
-                    val face = SharedClusterFaces.reuse(prior, uid, frame)
+                    val frame = ClusterFrameKey.of(c.getString(2), if (c.isNull(3)) null else c.getLong(3))
+                    pending += SharedClusterFaces.reuse(prior, uid, frame)
                         ?: ClusterPolicy.DEFAULT.embedding(NativeFaceObservationId(uid),
                             version, FaceEmbeddingVectorCodec.decode(c.getBlob(1)), frame)
-                    accept(face, if (c.isNull(2)) null else c.getString(2))
                     after = uid
                     seen++
                 }
@@ -2436,6 +2427,7 @@ class FaceIndexStore(
             if (seen < pageSize) break
             remaining -= seen
         }
+        return pending
     }
 
     /**
@@ -2445,25 +2437,31 @@ class FaceIndexStore(
      * finds the other one's faces in [sharedFaces] instead. Both hold only their
      * own read snapshot while they wait, and nothing here takes another lock.
      */
-    private fun buildClusterState(db: SQLiteDatabase, version: String,
-                                  onlyMaterialized: Boolean = false): FaceClusterState =
-        synchronized(sharedFaces) { buildClusterStateLocked(db, version, onlyMaterialized) }
+    private fun buildClusterState(db: SQLiteDatabase, version: String, onlyMaterialized: Boolean = false,
+                                  before: FaceClusterState? = null): FaceClusterState =
+        synchronized(sharedFaces) { buildClusterStateLocked(db, version, onlyMaterialized, before) }
 
-    private fun buildClusterStateLocked(db: SQLiteDatabase, version: String,
-                                        onlyMaterialized: Boolean): FaceClusterState {
-        val embeddings = ArrayList<FaceEmbedding>()
-        val groups = LinkedHashMap<String, MutableList<NativeFaceObservationId>>()
+    private fun buildClusterStateLocked(db: SQLiteDatabase, version: String, onlyMaterialized: Boolean,
+                                        before: FaceClusterState?): FaceClusterState {
         val facts = reviewFacts(db)
-        val rows = if (onlyMaterialized) ClusterRows.PUBLISHED else ClusterRows.ALL
-        readClusterFaces(db, version, rows) { face, anchor ->
-            embeddings += face
-            if (anchor != null) groups.getOrPut(anchor) { ArrayList() }.add(face.observation)
-        }
-        if (embeddings.isEmpty()) return FaceClusterState.empty(
-            version, SFaceModel.DIMENSION, ClusterPolicy.DEFAULT)
-        return FaceClusterer.restore(version, ClusterPolicy.DEFAULT,
-            embeddings, groups.values, facts).also(sharedFaces::remember)
+        val library = libraryRead.read(db, version, all = !onlyMaterialized, facts.confirmed.keys,
+            sharedFaces.prior(version, before)?.values)
+        // With the answers: a publication groups the faces that wait for it by them (#2389).
+        if (library.all.isEmpty()) return FaceClusterer.update(FaceClusterState.empty(
+            version, SFaceModel.DIMENSION, ClusterPolicy.DEFAULT), reviews = facts)
+        val atRest = library.plain && matchedCurrent(db) && faceSums.atRest(db, version, reviewRevision(db))
+        val state = (if (atRest) FaceClusterer.restoreAtRest(version, ClusterPolicy.DEFAULT, library.all,
+            library.groups, library.matched, facts) else null)
+            ?: FaceClusterer.restore(version, ClusterPolicy.DEFAULT, library.all,
+                library.groups.map { group -> group.map { it.observation } } +
+                    library.matched.map { listOf(it.first.observation) }, facts)
+        return state.also(sharedFaces::remember)
     }
+
+    private val placements = PlacementLog()
+    private var pendingPlacement: PlacementLog.Step? = null
+
+    private val libraryRead = LibraryRead({ meteredStatements++ }, { meteredRowsRead++ })
 
     private val sharedFaces = SharedClusterFaces()
     private val faceSums = PeopleFaceSums({ meteredStatements++ }, { meteredRowsRead++ })
@@ -2733,12 +2731,14 @@ class FaceIndexStore(
                                  scanFinished: Boolean): Boolean {
         pendingPublicationSeed = null
         pendingFinishedPublication = null
+        pendingPlacement = null
         return try {
             val published = write { db -> publish(db, epoch, force, scanFinished) }
             if (published) {
                 // Commit has completed. No other writer can interleave with
                 // this helper's synchronous handoff under the same store lock.
                 publicationSeed = pendingPublicationSeed
+                pendingPlacement?.let(placements::add)
                 if (pendingFinishedReport) pendingFinishedPublication?.let { finishedPublication = it }
                 (pendingFinishedPublication ?: pendingPublicationSeed?.state)
                     ?.let(sharedFaces::remember)
@@ -2771,11 +2771,8 @@ class FaceIndexStore(
             lastPublicationWay = "all faces: $whole"
             val seed = cached?.state
                 ?: buildClusterState(db, version, onlyMaterialized = true)
-            val pending = ArrayList<FaceEmbedding>()
             // One extra face determines whether a further publication part is due.
-            readClusterFaces(db, version, ClusterRows.PENDING, publicationFaceLimit + 1) { face, _ ->
-                pending += face
-            }
+            val pending = pendingFaces(db, version, publicationFaceLimit + 1)
             val more = pending.size > publicationFaceLimit
             if (more) pending.removeAt(pending.size - 1)
             val state = ClusterPublication.publish(seed, pending)
@@ -2926,6 +2923,8 @@ class FaceIndexStore(
         reconcilePersonCovers(db, version, pruneMissing = scanFinished)
         markMatchedCurrent(db)
         faceSums.markAtRest(db, version, reviewRevision(db))
+        pendingPlacement = PlacedFaces.of(placed)?.let { PlacementLog.Step(version,
+            PeopleReviewRecords.generation(revision), PeopleReviewRecords.generation(reviewRevision(db)), it) }
         lastPublicationWay = "${new.size} new faces, next to ${placed.before.unknownClusters.size} groups"
         return null
     }
@@ -3104,20 +3103,27 @@ class FaceIndexStore(
      * epoch-gated transaction. Null while revoked, superseded or unpublished.
      * #39: while new faces wait for publication, the last published clusters
      * (pending faces left out, as a publication seeds from them).
+     * [before]: what an earlier call gave, if still at hand (#2389). When only small publications came
+     * after it, theirs is all that is looked at; otherwise its vectors at least are not read again.
      */
-    fun peopleReview(epoch: String): StoredPeopleReview? =
+    fun peopleReview(epoch: String, before: EarlierPeopleReview? = null): StoredPeopleReview? =
         authorizedEmbeddingRead(epoch, null) { db, version ->
             val clean = clusterGenerationClean(db)
             if (!servable(db)) null
             else {
                 val names = personNames(db)
-                StoredPeopleReview(PeopleReviewRecords.generation(reviewRevision(db)),
-                    buildClusterState(db, version, onlyMaterialized = !clean), names,
+                val revision = reviewRevision(db)
+                val generation = PeopleReviewRecords.generation(revision)
+                // At rest: since the last placement no face went, which moves no generation by itself.
+                val followed = before?.takeIf { faceSums.atRest(db, version, revision) }
+                    ?.let { placements.follow(it, version, generation) }?.also(sharedFaces::remember)
+                StoredPeopleReview(generation,
+                    followed ?: buildClusterState(db, version, onlyMaterialized = !clean, before?.clusters), names,
                     // A name dropped outside a commit never leaves a dangling hide.
                     hiddenPeople(db).mapTo(HashSet()) { PersonKey(it) }.filterTo(HashSet()) {
                         it in names
                     }, ignoredPeople(db).mapTo(HashSet()) { PersonKey(it) },
-                    birthDates(db).mapKeys { PersonKey(it.key) })
+                    birthDates(db).mapKeys { PersonKey(it.key) }, followed != null)
             }
         }
 
