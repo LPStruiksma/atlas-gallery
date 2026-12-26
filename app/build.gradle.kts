@@ -128,6 +128,9 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
         testLogging {
             showStandardStreams = true
         }
+        // 5,700 tests in one process took 20 to 28 of the build job's 30 minutes on a runner with four
+        // processors, and all of them shared one heap of 512 MB. Now two processes share the classes.
+        maxParallelForks = 2
     }
 }
 
