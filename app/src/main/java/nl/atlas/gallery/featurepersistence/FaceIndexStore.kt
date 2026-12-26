@@ -3747,7 +3747,7 @@ class FaceIndexStore(
                 db.insertOrThrow("people_hidden", null,
                     ContentValues().apply { put("person_key", person) })
             val membership = if (part != null) null else everyMember ?: everyRow()
-            val oldMembership = part?.membersBefore ?: membershipRows(db)
+            val oldMembership = part?.membersBefore ?: membershipRows(db, canonical = clusters)
             val memberDelta = ClusterPublication.delta(oldMembership, part?.membersAfter ?: membership!!)
             for (face in memberDelta.delete)
                 db.delete("cluster_members", "face_uid=?", arrayOf(face))
@@ -3764,7 +3764,8 @@ class FaceIndexStore(
             check(personNames(db).entries.associate { it.key.value to it.value } == nameRows) {
                 "Person names were not persisted"
             }
-            check(if (part == null) membershipRows(db) == membership
+            // #2349: compared row by row. A third full map of the rows here ended 0.42.3 out of memory.
+            check(if (part == null) membershipMatches(db, membership!!)
                 else holds(db, "cluster_members", "anchor_uid", part.membersBefore, part.membersAfter)) {
                 "Review membership was not persisted"
             }
