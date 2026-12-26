@@ -11,6 +11,12 @@ Issue [#1305](https://github.com/LPStruiksma/atlas-gallery/issues/1305), discove
 * Invite acceptance/expiry/revocation/replay is provider-authoritative. The device clock may hide a pending invitation early, never authorize one. Invite link/token/auth material is a bearer credential; only non-secret invite references enter these types. The future adapter must classify sensitive values before constructing diagnostics; replace only actual sensitive values with an omission marker, retain all other raw fields and text, including unfamiliar fields. Never log a raw invite URL or auth material. No real private records in GitHub.
 * Contribution uses selected opaque local references only. Revalidate each selected item immediately at submit and again at actual open/transfer; identical Android grant flags do not prove readability. Unknown or unreadable item denies the whole selection. No substitutes, no local mutation.
 
+### Contribution recovery
+
+An offline result clears the visible scope. After authenticated listing and a fresh snapshot with contribution rights, explicit recovery may replace the local epochs and credential generation of the original operation. The stable principal, album and incarnation, operation key, original expected revision, payload and exact ordered manifest must match. Ordinary old-epoch submissions and callbacks remain invalid. Each terminal reservation starts without ALLOW and can be consumed only once.
+
+Re-reserving discovers missing ranges, closed staging or a commit. Uncommitted work requires continued readability of the entire selection. The provider checks generation and membership on each step. A stale finalize or a change of credential generation can require takeover under a new key at a fresh revision. A committed receipt uses the original manifest and a fresh current revision, confers no command authority and requires no new media transfer.
+
 ## Proposed role policy
 
 All operations require current authenticated principal and provider authorization; membership operations require a fresh album revision. Nonmember is an authoritative role, not missing data. Accept is only for a provider-validated pending invite for an album not already joined; invited role is determined by the provider.
