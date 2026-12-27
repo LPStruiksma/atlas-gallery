@@ -121,6 +121,8 @@ internal class PicturesKeeper(private val restMaxMs: Long = REST_MAX_MS) {
     private var shown: PicturesShown? = null
     private var shownFor: Any? = null
     private var keptSince = 0L
+    /** Since when newer photos are being laid out, without a finger on the page in between; 0 when they are not. */
+    private var triedSince = 0L
     private var letGo by mutableIntStateOf(0)
     private val screens = mutableStateListOf<PicturesScreen>()
     private var steady: PictureMark? = null
@@ -157,7 +159,7 @@ internal class PicturesKeeper(private val restMaxMs: Long = REST_MAX_MS) {
         val keep = old != null && old !== newest && old.items.isNotEmpty() &&
             keepFor != null && keepFor == shownFor && (items.isNotEmpty() || pending) &&
             Snapshot.withoutReadObservation { screens.isNotEmpty() }
-        SideEffect { if (!keep) { shown = newest; shownFor = keepFor; keptSince = 0L } }
+        SideEffect { if (!keep) { shown = newest; shownFor = keepFor; keptSince = 0L; triedSince = 0L } }
         LaunchedEffect(newest, keep) {
             if (!keep) return@LaunchedEffect
             if (keptSince == 0L) keptSince = SystemClock.uptimeMillis()
@@ -175,10 +177,14 @@ internal class PicturesKeeper(private val restMaxMs: Long = REST_MAX_MS) {
             if (newest.items.isEmpty()) withContext(Dispatchers.Default) { delay(ORDER_MAX_MS) }
             else do {
                 open = null
+                // The time under the fingers does not count: nothing could be laid out then, and shown
+                // as they are when the finger lets go the photos were gone for a moment.
+                if (screens.any { it.busy }) triedSince = 0L
                 snapshotFlow { overdue || atRest() }.first { it }
                 if (overdue) break
+                if (triedSince == 0L) triedSince = SystemClock.uptimeMillis()
                 // A library that changes again and again (a long sync) is shown unprepared now and then.
-                open = if (SystemClock.uptimeMillis() - keptSince >= KEEP_MAX_MS) ({}) else prepareUndisturbed(newest)
+                open = if (SystemClock.uptimeMillis() - triedSince >= KEEP_MAX_MS) ({}) else prepareUndisturbed(newest)
                 // A pinch that began meanwhile goes first again; one that came and went left the page elsewhere.
             } while (open == null || !atRest())
             limit.cancel()
@@ -212,7 +218,7 @@ internal class PicturesKeeper(private val restMaxMs: Long = REST_MAX_MS) {
         /** An order that never comes shows its real state after this, not old photos for ever. */
         const val ORDER_MAX_MS = 10_000L
 
-        /** How long newer photos may go on replacing each other before one of them is shown as it is. */
+        /** How long newer photos may go on replacing each other, on a page at rest, before one of them is shown as it is. */
         const val KEEP_MAX_MS = 10_000L
 
         /** How long a page may go on without a moment of rest: longer than anyone pinches, scrolls or drags. */

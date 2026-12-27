@@ -124,13 +124,17 @@ class PeopleHeapPeakProbe {
         FaceIndexStore(context(file)).use { store ->
             store.beginSnapshot(epoch)
             val total = faces + pending
-            for (from in 0 until total step 1024)
-                store.stageBatch(epoch, (from until minOf(from + 1024, total)).map { IndexedMedia("content://media/external_primary/images/media/$it#photo", "generation:1") })
+            // One face to a photo, until that would be more photos than the index takes. Then a photo's
+            // faces lie far apart in the seeding order: two of one person in a photo are kept apart.
+            val perPhoto = (total - 1) / 500_000 + 1
+            val photos = (total - 1) / perPhoto + 1
+            for (from in 0 until photos step 1024)
+                store.stageBatch(epoch, (from until minOf(from + 1024, photos)).map { IndexedMedia("content://media/external_primary/images/media/$it#photo", "generation:1") })
             store.commitSnapshot(epoch, "detector", SFaceModel.EMBEDDER_VERSION)
             val db = store.writableDatabase
             db.beginTransaction()
             db.execSQL("UPDATE catalog SET state='processed'")
-            val face = db.compileStatement("INSERT INTO faces(media_key,ordinal,face_uid,l,t,r,b) VALUES(?,0,?,0,0,1,1)")
+            val face = db.compileStatement("INSERT INTO faces(media_key,ordinal,face_uid,l,t,r,b) VALUES(?,?,?,0,0,1,1)")
             val vector = db.compileStatement("INSERT INTO embeddings VALUES(?,'generation:1',?,?)")
             val member = db.compileStatement("INSERT INTO cluster_members VALUES(?,?)")
             val confirmed = db.compileStatement("INSERT INTO people_confirmed VALUES(?,?)")
@@ -140,7 +144,8 @@ class PeopleHeapPeakProbe {
             var at = 0
             fun add(center: FloatArray): String {
                 val id = uid(ids[at])
-                face.bindString(1, "content://media/external_primary/images/media/$at#photo"); face.bindString(2, id)
+                face.bindString(1, "content://media/external_primary/images/media/${at % photos}#photo")
+                face.bindLong(2, (at / photos).toLong()); face.bindString(3, id)
                 face.executeInsert()
                 vector.bindString(1, id); vector.bindString(2, SFaceModel.EMBEDDER_VERSION)
                 vector.bindBlob(3, FaceEmbeddingVectorCodec.encode(FloatArray(dim) { center[it] + 0.04f * rng.gaussian() }))
