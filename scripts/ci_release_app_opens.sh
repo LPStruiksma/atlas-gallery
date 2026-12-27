@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# #2420: opens every main page of the RELEASE app on the running emulator. Every other check runs the
+# debug app, which D8 packs differently: 0.48.9 passed them all and crashed for everybody who opened
+# Collections. Takes an unsigned release APK, signs it with a key made here and thrown away, and
+# leaves the emulator without Atlas.
+set -euo pipefail
+
+UNSIGNED="${1:?usage: ci_release_app_opens.sh <app-release-unsigned.apk>}"
+PACKAGE=nl.atlas.gallery
+BT="$ANDROID_HOME/build-tools/36.0.0"
+EVIDENCE="${ATLAS_RELEASE_EVIDENCE:-ui-evidence}"
+WAIT_SECONDS="${ATLAS_RELEASE_WAIT:-60}"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+mkdir -p "$EVIDENCE"
+
+[[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == "1" || "$(adb shell getprop ro.boot.qemu | tr -d '\r')" == "1" ]] || {
+  echo "::error::The release app check runs on an emulator only"; exit 1; }
+
+keytool -genkeypair -keystore "$WORK/key.p12" -storetype PKCS12 -storepass throwaway -alias throwaway \
+  -keyalg RSA -keysize 2048 -validity 2 -dname CN=throwaway 2>&1
+"$BT/zipalign" -f -p 4 "$UNSIGNED" "$WORK/aligned.apk"
+"$BT/apksigner" sign --ks "$WORK/key.p12" --ks-pass pass:throwaway --out "$WORK/release.apk" "$WORK/aligned.apk"
+rm "$WORK/aligned.apk"
+
+fail() {
+  echo "::error::The release app: $1"
+  adb logcat -d -b crash -v threadtime 2>&1 | tee "$EVIDENCE/release-app-crash.txt"
+  adb logcat -d -v threadtime > "$EVIDENCE/release-app-logcat.txt" 2>&1 || true
+  adb exec-out screencap -p > "$EVIDENCE/release-app-failed.png" || true
+  [[ ! -f "$WORK/screen.xml" ]] || cp "$WORK/screen.xml" "$EVIDENCE/release-app-screen.xml"
+  exit 1
+}
+
+screen() {
+  : > "$WORK/screen.xml"
+  adb shell uiautomator dump /data/local/tmp/atlas-release.xml > "$WORK/dump.txt" 2>&1 || return 0
+  adb shell cat /data/local/tmp/atlas-release.xml > "$WORK/screen.xml" 2> /dev/null || true
+}
+
+# place <words>: the middle of the lowest thing on screen that has or says exactly these words.
+place() {
+  python3 - "$WORK/screen.xml" "$1" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+try:
+    nodes = list(ET.parse(sys.argv[1]).iter("node"))
+except ET.ParseError:
+    sys.exit(0)
+found = [tuple(map(int, re.findall(r"\d+", n.get("bounds")))) for n in nodes
+         if n.get("package") == "nl.atlas.gallery" and sys.argv[2] in (n.get("text"), n.get("content-desc"))]
+if found:
+    l, t, r, b = max(found, key=lambda box: box[1])
+    print((l + r) // 2, (t + b) // 2)
+PY
+}
+
+# see <words> <what it is>: waits for them; a crash meanwhile fails at once.
+AT=""
+see() {
+  local until=$((SECONDS + WAIT_SECONDS))
+  while :; do
+    if adb logcat -d -b crash 2>/dev/null | grep -q "Process: $PACKAGE,"; then fail "crashed before $2 showed"; fi
+    screen
+    AT="$(place "$1")"
+    [[ -z "$AT" ]] || return 0
+    (( SECONDS < until )) || fail "$2 did not show within $WAIT_SECONDS s"
+    sleep 1
+  done
+}
+
+# open <what to tap> <what then shows> <name>
+open() {
+  see "$1" "$1"
+  # shellcheck disable=SC2086
+  adb shell input tap $AT
+  see "$2" "$3"
+  echo "PASS: the release app shows $3"
+}
+
+adb uninstall "$PACKAGE" > /dev/null 2>&1 || true
+adb install -g "$WORK/release.apk"
+adb logcat -b all -c || true
+adb shell am start -W -n "$PACKAGE/.MainActivity"
+see "Sort: Date taken, newest first" "Pictures"
+echo "PASS: the release app shows Pictures"
+open "Collections" "People and pets" "Collections"
+adb exec-out screencap -p > "$EVIDENCE/release-app-collections.png"
+open "People and pets" "People" "People"
+open "Search" "Search" "Search"
+open "Pictures" "Sort: Date taken, newest first" "Pictures again"
+sleep 2
+if adb logcat -d -b crash | grep -q "Process: $PACKAGE,"; then fail "crashed after the last page"; fi
+adb uninstall "$PACKAGE"
