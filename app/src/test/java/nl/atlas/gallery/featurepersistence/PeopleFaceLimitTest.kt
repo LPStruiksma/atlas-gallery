@@ -1,8 +1,10 @@
 package nl.atlas.gallery.featurepersistence
 
+import android.database.Cursor
 import nl.atlas.gallery.featureface.onnx.SFaceModel
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -36,7 +38,10 @@ class PeopleFaceLimitTest {
     private fun rows(store: FaceIndexStore, sql: String): List<String> =
         store.writableDatabase.rawQuery(sql, null).use { c ->
             buildList {
-                while (c.moveToNext()) add((0 until c.columnCount).joinToString("|") { c.getString(it) ?: "null" })
+                while (c.moveToNext()) add((0 until c.columnCount).joinToString("|") {
+                    if (c.getType(it) == Cursor.FIELD_TYPE_BLOB) c.getBlob(it).contentHashCode().toString()
+                    else c.getString(it) ?: "null"
+                })
             }
         }
 
@@ -70,7 +75,51 @@ class PeopleFaceLimitTest {
         assertEquals(10, rows(store, "SELECT face_uid FROM cluster_members").size)
     }
 
-    @Test fun aPersonPageTakesAsManyFacesAsGroupingDoes() = FaceIndexStore(app).use { store ->
+    /** A host runs a publication that continues again at once: one that cannot go on must not say it does. */
+    @Test fun aPublicationInPartsStopsAtTheLimit(): Unit =
+        FaceIndexStore(app, publicationFaceLimit = 4, faceLimit = 10).use { store ->
+            store.beginSnapshot(epoch)
+            store.commitSnapshot(epoch, "detector")
+            repeat(13) { photo(store) }
+            var parts = 0
+            do {
+                assertTrue("still going on after $parts parts", parts++ < 5)
+                assertTrue(store.publishClustersIfDue(epoch, scanFinished = true))
+            } while (store.clusterPublicationContinues(epoch))
+            assertEquals("no new faces placed: 13 faces, over the limit of 10", store.lastPublicationWay)
+            assertEquals(8, rows(store, "SELECT face_uid FROM cluster_members").size)
+            assertNotNull(store.peopleReview(epoch))
+        }
+
+    @Test fun groupsAboveTheLimitCanStillBeRead(): Unit = FaceIndexStore(app, faceLimit = 10).use { store ->
+        store.beginSnapshot(epoch)
+        store.commitSnapshot(epoch, "detector")
+        repeat(8) { photo(store) }
+        assertTrue(store.publishClustersIfDue(epoch, scanFinished = true))
+        val members = rows(store, "SELECT face_uid,anchor_uid FROM cluster_members ORDER BY face_uid")
+        repeat(5) { photo(store) }
+        // As an update that changes what is stored about matches leaves it: nothing is shown until it is written again.
+        store.writableDatabase.execSQL("UPDATE people_matched_generation SET revision=NULL")
+        assertNull(store.peopleReview(epoch))
+        assertTrue(store.publishClustersIfDue(epoch, scanFinished = true))
+        assertEquals("no new faces placed: 13 faces, over the limit of 10", store.lastPublicationWay)
+        assertEquals(members, rows(store, "SELECT face_uid,anchor_uid FROM cluster_members ORDER BY face_uid"))
+        assertNotNull(store.peopleReview(epoch))
+    }
+
+    @Test fun photosThatWentMakeRoom(): Unit = FaceIndexStore(app, faceLimit = 10).use { store ->
+        store.beginSnapshot(epoch)
+        store.commitSnapshot(epoch, "detector")
+        repeat(10) { photo(store) }
+        assertTrue(store.publishClustersIfDue(epoch, scanFinished = true))
+        repeat(5) { store.writableDatabase.execSQL("DELETE FROM catalog WHERE media_key='photo-$it'") }
+        repeat(3) { photo(store) }
+        assertTrue(store.publishClustersIfDue(epoch, scanFinished = true))
+        assertTrue(store.lastPublicationWay, store.lastPublicationWay!!.startsWith("all faces: "))
+        assertEquals(8, rows(store, "SELECT face_uid FROM cluster_members").size)
+    }
+
+    @Test fun aPersonPageTakesAsManyFacesAsGroupingDoes(): Unit = FaceIndexStore(app).use { store ->
         val faces = List(FaceClusterState.MAX_FACES) { "%032x".format(it + 1) }
         // Not readable (nothing is served), but not too many either.
         assertNull(store.servedFaceMedia(epoch, faces))

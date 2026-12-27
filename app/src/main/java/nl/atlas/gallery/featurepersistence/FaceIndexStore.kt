@@ -2425,6 +2425,11 @@ class FaceIndexStore(
         return pending
     }
 
+    private fun count(db: SQLiteDatabase, table: String): Int {
+        meteredStatements++
+        return db.compileStatement("SELECT COUNT(*) FROM $table").use { it.simpleQueryForLong() }.toInt()
+    }
+
     /** How many faces [pendingFaces] would give without a limit; for the report above the limit only. */
     private fun countPendingFaces(db: SQLiteDatabase, version: String): Int {
         meteredStatements++
@@ -2782,16 +2787,24 @@ class FaceIndexStore(
             lastPublicationWay = "all faces: $whole"
             // #2360: above the limit nothing new is placed and the groups stay as they are, so grouping does
             // not throw at every publication. At most one face more than the room is read, so this is cheap.
-            val named = db.compileStatement("SELECT COUNT(*) FROM people_confirmed")
-                .use { it.simpleQueryForLong() }.toInt()
-            val room = faceLimit - gen.published - named
+            // Counted, not [Generation.published]: that still has the faces of photos that went since.
+            val members = count(db, "cluster_members")
+            val named = count(db, "people_confirmed")
+            val room = faceLimit - members - named
             val part = minOf(publicationFaceLimit, maxOf(room, 0))
             // One extra face determines whether a further publication part is due.
             val pending = pendingFaces(db, version, part + 1)
             if (pending.isNotEmpty() && pending.size > room) {
-                val faces = gen.published + named + countPendingFaces(db, version)
+                val faces = members + named + countPendingFaces(db, version)
                 lastPublicationWay = "no new faces placed: $faces faces, over the limit of $faceLimit"
-                return@metered true
+                if (matchedCurrent(db)) {
+                    // The new faces wait, but no further part does: a host would run that one again at once, for ever.
+                    meteredStatements++
+                    db.execSQL("UPDATE cluster_generation SET pending=0 WHERE singleton=1")
+                    return@metered true
+                }
+                // Nobody can read the groups until this is written, so they are published as they are.
+                pending.clear()
             }
             val seed = cached?.state
                 ?: buildClusterState(db, version, onlyMaterialized = true)
