@@ -239,6 +239,33 @@ class PicturesKeeperTest {
         assertSame(last.items, shown.items)
     }
 
+    /** A long drag over photos while more are found: shown as they came, the page was empty for a moment. */
+    @Test fun afterALongTouchTheNewerPhotosAreStillLaidOutFirst() = laidOutAfterATouch { }
+
+    @Test fun soTheyAreWhenTheFingerCameWhileTheyWereBeingLaidOut() = laidOutAfterATouch {
+        publish(Library(photos(4), 2L))
+        assertEquals(listOf(2L), prepared)
+        prepared.clear()
+    }
+
+    private fun laidOutAfterATouch(before: () -> Unit) {
+        open()
+        before()
+        busy = true
+        compose.waitForIdle()
+        for (epoch in 3L..14L) {
+            publish(Library(photos(3 + epoch.toInt()), epoch))
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        }
+        busy = false
+        compose.waitForIdle()
+        assertEquals("laid out where the finger left the page", listOf(14L), prepared)
+        assertSame("and not shown before that", old.items, shown.items)
+        laidOut.complete(Unit)
+        compose.waitForIdle()
+        assertSame(library.items, shown.items)
+    }
+
     /** Whatever keeps a screen busy: a library that changed may not stay hidden behind it. */
     @Test fun aPageThatNeverRestsShowsTheNewerPhotosInTheEnd() {
         keeper = PicturesKeeper(restMaxMs = 400L)
