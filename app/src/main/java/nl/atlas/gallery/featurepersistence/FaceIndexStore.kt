@@ -209,7 +209,9 @@ object FaceEmbeddingVectorCodec {
 class FaceIndexStore(
     context: Context, private val maxCatalogMedia: Int = MAX_CATALOG_MEDIA,
     /** Pending faces placed per publication transaction (#508). */
-    private val publicationFaceLimit: Int = MAX_PUBLICATION_FACES
+    private val publicationFaceLimit: Int = MAX_PUBLICATION_FACES,
+    /** Faces grouping takes; a library above it keeps its groups (#2360). Injected low in tests only. */
+    private val faceLimit: Int = FaceClusterState.MAX_FACES
 ) : SQLiteOpenHelper(context, "atlas_face_discovery.db", null, SCHEMA_VERSION) {
     companion object {
         /**
@@ -352,6 +354,7 @@ class FaceIndexStore(
     init {
         require(maxCatalogMedia in 1..MAX_CATALOG_MEDIA)
         require(publicationFaceLimit in 1..MAX_PUBLICATION_FACES)
+        require(faceLimit in 1..FaceClusterState.MAX_FACES)
         // #47: write-ahead log, so a read outside a transaction takes its own
         // connection and sees the last commit instead of waiting for the
         // scanner's write transaction. Journal mode only: no schema version
@@ -2422,6 +2425,20 @@ class FaceIndexStore(
         return pending
     }
 
+    /** How many faces [pendingFaces] would give without a limit; for the report above the limit only. */
+    private fun countPendingFaces(db: SQLiteDatabase, version: String): Int {
+        meteredStatements++
+        return db.rawQuery("""SELECT COUNT(*) FROM embeddings e
+            LEFT JOIN cluster_members m ON m.face_uid=e.face_uid
+            CROSS JOIN faces f ON f.face_uid=e.face_uid
+            CROSS JOIN catalog c ON c.media_key=f.media_key AND c.state='processed'
+                AND c.revision=e.source_revision
+            WHERE e.model_version=? AND m.face_uid IS NULL AND NOT EXISTS
+                (SELECT 1 FROM people_confirmed p WHERE p.face_uid=e.face_uid)""", arrayOf(version)).use {
+            check(it.moveToFirst()); it.getInt(0)
+        }
+    }
+
     /**
      * Restore the entire review or only the last committed seed for publication.
      * #2349: one at a time. A page's read next to a publication's decoded every
@@ -2763,11 +2780,22 @@ class FaceIndexStore(
             val whole = if (cached != null) "a further part"
                 else placeNewFaces(db, version, gen, revision, scanFinished) ?: return@metered true
             lastPublicationWay = "all faces: $whole"
+            // #2360: above the limit nothing new is placed and the groups stay as they are, so grouping does
+            // not throw at every publication. At most one face more than the room is read, so this is cheap.
+            val named = db.compileStatement("SELECT COUNT(*) FROM people_confirmed")
+                .use { it.simpleQueryForLong() }.toInt()
+            val room = faceLimit - gen.published - named
+            val part = minOf(publicationFaceLimit, maxOf(room, 0))
+            // One extra face determines whether a further publication part is due.
+            val pending = pendingFaces(db, version, part + 1)
+            if (pending.isNotEmpty() && pending.size > room) {
+                val faces = gen.published + named + countPendingFaces(db, version)
+                lastPublicationWay = "no new faces placed: $faces faces, over the limit of $faceLimit"
+                return@metered true
+            }
             val seed = cached?.state
                 ?: buildClusterState(db, version, onlyMaterialized = true)
-            // One extra face determines whether a further publication part is due.
-            val pending = pendingFaces(db, version, publicationFaceLimit + 1)
-            val more = pending.size > publicationFaceLimit
+            val more = pending.size > part
             if (more) pending.removeAt(pending.size - 1)
             val state = ClusterPublication.publish(seed, pending)
             // #2349: read only now, so the grouping above does not run next to 338k more map entries.
@@ -2876,7 +2904,7 @@ class FaceIndexStore(
         val faces = gen.published + named.toInt() + new.size
         // So large a share is worth the full way, which also reports on the whole grouping in the log.
         if (ClusterPublicationCadence.placedMuch(new.size, faces)) return "${new.size} of $faces are new"
-        if (faces > FaceClusterState.MAX_FACES) return "$faces are over the limit"
+        if (faces > faceLimit) return "$faces are over the limit"
         val facts = PeopleReviewRecords.facts(reviewRows(db, confirmed = false))
         val limitNear = maxOf(MIN_NEAR_FACES, faces / ClusterPublicationCadence.GROWTH_DIVISOR)
         var near = 0
@@ -4214,7 +4242,7 @@ class FaceIndexStore(
 
     /** [faceMedia], but null while [epoch] is not the served one: "not readable" is not "no photos". */
     internal fun servedFaceMedia(epoch: String, faces: Collection<String>): Map<String, IndexedMedia>? {
-        require(faces.size <= 400_000) { "Too many faces for one person page" }
+        require(faces.size <= FaceClusterState.MAX_FACES) { "Too many faces for one person page" }
         if (faces.isEmpty()) return emptyMap()
         return authorizedEmbeddingRead<Map<String, IndexedMedia>?>(epoch, null) { db, version ->
             val out = HashMap<String, IndexedMedia>(faces.size * 2)
