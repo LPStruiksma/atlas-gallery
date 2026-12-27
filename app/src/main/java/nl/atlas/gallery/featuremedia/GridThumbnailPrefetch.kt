@@ -23,6 +23,9 @@ import nl.atlas.gallery.mediaPreviewRequest
 import nl.atlas.gallery.featureperf.GridFramePath
 import nl.atlas.gallery.presentationCacheKeyOrNull
 
+/** PERF-10 instrumentation only. Counts actual warm work and completed sharp tiles. */
+@Volatile internal var gridReadProbe: ((String, Long?, coil3.decode.DataSource?) -> Unit)? = null
+
 /**
  * #555: warms tiles about to scroll on screen, so they draw a photo on their
  * first frame instead of a grey cell.
@@ -166,7 +169,10 @@ private suspend fun warmAhead(
             settled += packed
             val work = workFor(slotOf(packed), sharpOf(packed)) ?: continue
             jobs[packed] = launch {
-                try { work() } finally {
+                try {
+                    gridReadProbe?.invoke(if (sharpOf(packed)) "prefetch_sharp" else "prefetch_micro", null, null)
+                    work()
+                } finally {
                     // A cancelled load must not drop the newer one for the same slot.
                     if (jobs[packed] === coroutineContext[Job]) {
                         jobs.remove(packed)

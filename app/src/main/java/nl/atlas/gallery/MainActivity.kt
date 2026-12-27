@@ -97,6 +97,7 @@ import nl.atlas.gallery.featuremedia.microWarmForCatalog
 import nl.atlas.gallery.featuremedia.microWarmCharging
 import nl.atlas.gallery.featuremedia.microThumbnailDiskKey
 import nl.atlas.gallery.featuremedia.ThumbnailPipeline
+import nl.atlas.gallery.featuremedia.gridReadProbe
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.collect
@@ -9022,6 +9023,7 @@ private fun GridTilePreview(
                     sharpLoaded?.value = state is AsyncImagePainter.State.Success
                     probe?.record(mediaUri, isMicroLayer = false, hasImage = state.painter != null)
                     if (state is AsyncImagePainter.State.Success) {
+                        gridReadProbe?.invoke("visible", media.id, state.result.dataSource)
                         drawSignal?.drawn()
                         val image = state.result.image
                         if (image.width > 0 && image.height > 0) currentOnImageSize?.invoke(image.width, image.height)
