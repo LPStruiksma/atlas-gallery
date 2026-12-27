@@ -1,5 +1,8 @@
 package nl.atlas.gallery.featurepeopleui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
@@ -25,6 +28,7 @@ import nl.atlas.gallery.featureface.work.PeopleScanWorkRuntime
 import nl.atlas.gallery.featurepeople.cluster.FaceMetric
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
+import nl.atlas.gallery.testkit.awaitStoreReaders
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -72,7 +76,12 @@ class SamePersonQueueUndoTest {
         })
     private lateinit var epoch: String
 
+    private var shown by mutableStateOf(true)
+
     @After fun cleanup() {
+        shown = false
+        compose.waitForIdle()
+        awaitStoreReaders()
         host.pause()
         PeopleScanWorkRuntime.clear()
         store.close()
@@ -215,7 +224,7 @@ class SamePersonQueueUndoTest {
         assertEquals(listOf(5, 4, 3, 2), state.clusters.unknownClusters.map { it.members.size })
         compose.setContent {
             AtlasGalleryTheme(dark = true) {
-                SamePersonQueueRoute(host, PeopleHomeSummary(epoch, "synthetic", emptyMap(), emptyList())) {}
+                if (shown) SamePersonQueueRoute(host, PeopleHomeSummary(epoch, "synthetic", emptyMap(), emptyList())) {}
             }
         }
         asks(5, 4, "2 open questions")
