@@ -25,7 +25,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import nl.atlas.gallery.featurecollections.AlbumActions
 import nl.atlas.gallery.featureorganization.SelectionResultMessages
+import nl.atlas.gallery.featuresearch.SearchHistoryState
 import nl.atlas.gallery.featuresearch.SearchMediaKind
+import nl.atlas.gallery.featuresearch.searchHistoryStoreFor
 import nl.atlas.gallery.testkit.FakeMediaLibrary
 import nl.atlas.gallery.testkit.FakePeople
 import nl.atlas.gallery.testkit.FakePicture
@@ -59,9 +61,16 @@ internal abstract class SortedPagesDriver(pictures: List<FakePicture> = SIXTY, v
         }
     }
 
+    /** The app keeps one search history per process: what the test before searched would stand under the field. */
+    private val noRecentSearches = object : ExternalResource() {
+        override fun before() {
+            searchHistoryStoreFor(RuntimeEnvironment.getApplication()).update { SearchHistoryState() }
+        }
+    }
+
     @get:Rule(order = -2) val drain = DrainMainLooperRule()
     @get:Rule val chain: RuleChain = RuleChain.outerRule(library).around(FakeVideos(videos))
-        .around(people).around(importedList).around(compose)
+        .around(people).around(importedList).around(noRecentSearches).around(compose)
 
     protected val model get() = ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
     protected val prefs get() = RuntimeEnvironment.getApplication()
