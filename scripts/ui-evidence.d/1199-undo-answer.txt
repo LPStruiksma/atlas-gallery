@@ -1,0 +1,9 @@
+# #1199 Undo after a Yes or a No in Same person? (SamePersonUndoAnswerTest).
+same-1199-after-yes-light
+same-1199-after-yes-dark
+same-1199-after-yes-dark-200
+same-1199-after-undo-light
+same-1199-after-no-light
+same-1199-refused-light
+same-1199-refused-dark
+same-1199-refused-dark-200
