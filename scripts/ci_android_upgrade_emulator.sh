@@ -470,6 +470,9 @@ if [[ "$run_upgrade" == "1" ]]; then
     [[ "$(adb devices | awk '$2 == "device" {n++} END {print n+0}')" == "1" ]] || { echo "::error::Expected one emulator"; exit 1; }
     adb uninstall nl.atlas.gallery.test
     adb uninstall nl.atlas.gallery
+    # #2420: everything else here runs the debug app; people get the release app.
+    gradle :app:assembleRelease --no-daemon --stacktrace
+    bash scripts/ci_release_app_opens.sh app/build/outputs/apk/release/app-release-unsigned.apk
   fi
 fi
 

@@ -1395,6 +1395,16 @@ private class SafeReviewedPeopleCards(
     val authorizedCoversByUri: Map<String, MediaRecord>
 )
 
+/**
+ * [cards] may be null, and is asked for its projection here and not where the rows are used. #2420: in
+ * AtlasApp's largest lambda D8 checked another value for null than [cards], only in the release app, and
+ * 0.48.9 crashed when Collections opened. scripts/ci_release_app_opens.sh opens the release app.
+ */
+private fun currentRowsOf(
+    cards: SafeReviewedPeopleCards?, media: List<MediaRecord>, people: List<PersonEntry>,
+    permissionEpoch: String?, hiddenAlbums: Set<AlbumBucketKey>
+) = currentReviewedPeopleCollectionRowsOrNull(cards?.projection, media, people, permissionEpoch, hiddenAlbums)
+
 @Composable
 private fun rememberAsyncReviewedPeopleCards(
     media: List<MediaRecord>, people: List<PersonEntry>,
@@ -7894,8 +7904,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         val renderedGrant = grants
                         val renderedHidden = hiddenAlbums
                         val renderedAlbumFilter = albumMediaFilter
-                        val reviewedRows = currentReviewedPeopleCollectionRowsOrNull(
-                            collectionCards?.projection, media, renderedPeople,
+                        val reviewedRows = currentRowsOf(
+                            collectionCards, media, renderedPeople,
                             collectionsGrant, renderedHidden)
                         // PEOPLE-OPEN-1 (#1805): a busy library restages faces under a
                         // new epoch on every publication; keep the named people's rows.
@@ -7950,8 +7960,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         collectionsActionCheck("peopleIdentical",
                                             vm.people.value === renderedPeople, refuse) &&
                                         collectionsActionCheck("reviewedMemberPresent",
-                                            currentReviewedPeopleCollectionRowsOrNull(
-                                                collectionCards?.projection, media, renderedPeople,
+                                            currentRowsOf(
+                                                collectionCards, media, renderedPeople,
                                                 collectionsGrant, latestHiddenAlbums.value)?.any {
                                                     it.personId == row.personId
                                                 } == true, refuse)) {
@@ -8509,8 +8519,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             }
                             Column(Modifier.fillMaxSize()) {
                             AtlasCollectionsSections(AtlasCollectionsSection.PEOPLE, onSelectCollectionsSection)
-                            val currentImportedRows = currentReviewedPeopleCollectionRowsOrNull(
-                                collectionCards?.projection, media, people,
+                            val currentImportedRows = currentRowsOf(
+                                collectionCards, media, people,
                                 collectionsGrant, hiddenAlbums)
                             PeopleHomeScreen(
                                 gridState = peoplePlaces.home,
