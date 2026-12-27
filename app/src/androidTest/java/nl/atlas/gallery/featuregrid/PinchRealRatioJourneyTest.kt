@@ -192,27 +192,36 @@ class PinchRealRatioJourneyTest {
             throw AssertionError("Expected the synthetic fixtures in the ratio rows, " +
                 "found ${nodes.size}. Tiles shown: $shown. Timeline dates: ${timelineDates()}")
         }
-        val rootWidth = compose.onNodeWithTag("atlas-ratio-gallery")
-            .fetchSemanticsNode().size.width
-        for ((index, node) in nodes.withIndex()) {
-            val name = node.config[SemanticsProperties.ContentDescription]
-                .first { it.startsWith("IMG_HEADER_FIXTURE_") }
+        val rootNode = compose.onNodeWithTag("atlas-ratio-gallery").fetchSemanticsNode()
+        val rootWidth = rootNode.size.width
+        val galleryHeight = rootNode.boundsInRoot.height.coerceAtLeast(600f)
+        // Snapshot names in top-to-bottom order; scrolling the LazyColumn to
+        // centre one tile can move another out of composition (#2416).
+        val names = nodes
+            .sortedBy { it.boundsInRoot.top }
+            .map { node ->
+                node.config[SemanticsProperties.ContentDescription]
+                    .first { it.startsWith("IMG_HEADER_FIXTURE_") }
+            }
+            .distinct()
+        for (name in names) {
             val step = name.removePrefix("IMG_HEADER_FIXTURE_").substringBefore('.').toInt()
             val (w, h) = FIXTURE_SIZES[step - 1]
-            val bounds = node.size
-            assertTrue("$name tile wider than the screen", bounds.width <= rootWidth)
-            assertEquals("$name tile must keep its ${w}x$h proportions",
-                w.toDouble() / h, bounds.width.toDouble() / bounds.height, 0.06 * w / h)
-            // #423: the rows scroll under the floating tab pill, and a capture
-            // copies what is on screen at the tile's place, pill included. Read
-            // pixels only from a tile that is whole and clear of the chrome.
-            // By name, not by position: scrolling can change which tiles exist.
             val one = SemanticsMatcher("real-ratio tile of $name") { candidate ->
                 tile.matches(candidate) &&
                     candidate.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
                         .any { it == name || it.startsWith(name) }
             }
+            ensureTileComposed(tile, one, step, name, galleryHeight)
+            // #423: the rows scroll under the floating tab pill, and a capture
+            // copies what is on screen at the tile's place, pill included. Read
+            // pixels only from a tile that is whole and clear of the chrome.
+            // By name, not by position: scrolling can change which tiles exist.
             val place = bringTileClearOfChrome(one, name)
+            val bounds = compose.onNode(one).fetchSemanticsNode().size
+            assertTrue("$name tile wider than the screen", bounds.width <= rootWidth)
+            assertEquals("$name tile must keep its ${w}x$h proportions",
+                w.toDouble() / h, bounds.width.toDouble() / bounds.height, 0.06 * w / h)
             // Wait for the decode, then sample just inside all four edges.
             var last = "never sampled"
             try {
@@ -225,6 +234,47 @@ class PinchRealRatioJourneyTest {
                 throw AssertionError("$name: tile edges never matched its centre in 30 s. " +
                     "Last: $last. Before the read: $place. Now: ${tilePlace(one)}", timeout)
             }
+        }
+    }
+
+    /**
+     * #2416: centring one tile in the LazyColumn can scroll another previously
+     * listed tile out of composition. Scroll back toward its step order if needed.
+     */
+    private fun ensureTileComposed(
+        tile: SemanticsMatcher,
+        one: SemanticsMatcher,
+        targetStep: Int,
+        name: String,
+        galleryHeight: Float
+    ) {
+        compose.waitForIdle()
+        var steps = 0
+        while (compose.onAllNodes(one).fetchSemanticsNodes().isEmpty() && steps < 12) {
+            steps++
+            val visibleSteps = compose.onAllNodes(tile).fetchSemanticsNodes().mapNotNull { node ->
+                node.config.getOrNull(SemanticsProperties.ContentDescription)
+                    ?.firstOrNull { it.startsWith("IMG_HEADER_FIXTURE_") }
+                    ?.removePrefix("IMG_HEADER_FIXTURE_")
+                    ?.substringBefore('.')
+                    ?.toIntOrNull()
+            }
+            val dy = if (visibleSteps.isNotEmpty() && targetStep < visibleSteps.min()) {
+                -galleryHeight * 0.5f
+            } else {
+                galleryHeight * 0.5f
+            }
+            compose.onNodeWithTag("atlas-ratio-gallery")
+                .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, dy) }
+            compose.waitForIdle()
+        }
+        if (compose.onAllNodes(one).fetchSemanticsNodes().isEmpty()) {
+            val shown = compose.onAllNodes(tile).fetchSemanticsNodes().map {
+                it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+                    .joinToString("/")
+            }
+            throw AssertionError("$name left the ratio gallery after scrolling " +
+                "(tried $steps scroll(s)). Tiles shown: $shown. Timeline dates: ${timelineDates()}")
         }
     }
 
