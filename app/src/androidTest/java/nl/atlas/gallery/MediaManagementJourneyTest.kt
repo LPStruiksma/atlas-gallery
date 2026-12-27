@@ -13,9 +13,11 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
+import nl.atlas.gallery.featuretrash.TrashLoad
 import nl.atlas.gallery.featuretrash.TrashRowState
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.awaitWindowSettled
@@ -23,6 +25,7 @@ import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.resumedInstance
 import nl.atlas.gallery.testkit.tap
 import nl.atlas.gallery.testkit.testShell
+import nl.atlas.gallery.testkit.visibilityProblem
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -72,14 +75,14 @@ class MediaManagementJourneyTest : AcceptanceJourney() {
             compose.waitForNode(hasText("Restored 1 item"))
 
             seedTrash(photo)
-            openTrash(photo)
+            openSeededTrash(photo)
             preview()
             compose.tap(hasTestTag("atlas-trash-preview-restore"))
             awaitState("the photo restored from the Trash", photo, TrashRowState.ACTIVE)
 
             pictures()
             seedTrash(photo)
-            openTrash(photo)
+            openSeededTrash(photo)
             preview()
             askForever()
             saveUiEvidence("manage-media-1648-forever.png")
@@ -126,6 +129,27 @@ class MediaManagementJourneyTest : AcceptanceJourney() {
         compose.onNode(tile).performTouchInput { longClick() }
         compose.waitForNode(hasText("1 selected"))
         compose.tap(hasTestTag("atlas-selection-trash"))
+    }
+
+    private fun openSeededTrash(photo: Uri) {
+        compose.tap(hasTestTag("atlas-nav-albums")) { compose.exists(hasTestTag("atlas-collections-landing")) }
+        // A refresh can add albums and types above Trash after the lazy list first found it.
+        awaitLibraryStill()
+        val row = hasTestTag("atlas-collections-trash-row")
+        val list = "atlas-collections-list"
+        compose.awaitThat("Trash to stay in view as Collections settles") {
+            compose.onNodeWithTag(list).performScrollToNode(row)
+            compose.liftAboveNavPill(row, list)
+            compose.awaitWindowSettled()
+            compose.onAllNodes(row).fetchSemanticsNodes().singleOrNull()?.let {
+                it.layoutInfo.isPlaced && it.visibilityProblem() == null
+            } == true
+        }
+        compose.tap(row) { compose.exists(hasTestTag("atlas-trash")) }
+        compose.waitForNode(hasTestTag("atlas-trash-tile"))
+        val load = trash.load()
+        check(photo in created && load is TrashLoad.Items && !load.limited &&
+            load.items.singleOrNull()?.uri == photo.toString()) { "Expected only $photo in Trash, got $load" }
     }
 
     private fun preview() =
