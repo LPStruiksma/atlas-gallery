@@ -45,7 +45,7 @@ test('a gesture without a button twin is reference-only, never a contextual tip'
 
 test('a video-only tip is offered only while the focused item is a video, and zoom only on photos', () => {
   const candidates = main.slice(main.indexOf('fun viewerTipCandidates()'), main.indexOf('val renderViewer'));
-  assert.match(candidates, /viewerTipKinds\(viewerItems\?\.firstOrNull \{ it\.uri == \(viewerFocusedUri \?: viewerUri\) \}\?\.isVideo\)/);
+  assert.match(candidates, /viewerTipKinds\(\(viewerFocusedUri \?: viewerUri\)\?\.let \{ viewerItems\?\.firstWithUri\(it\) \}\?\.isVideo\)/);
   const kindsFn = catalog.slice(catalog.indexOf('fun viewerTipKinds'));
   const videoBranch = kindsFn.match(/true -> listOf\(([^)]*)\)/)[1];
   const photoBranch = kindsFn.match(/false -> listOf\(([^)]*)\)/)[1];
