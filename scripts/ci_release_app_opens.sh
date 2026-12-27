@@ -34,8 +34,8 @@ fail() {
 
 screen() {
   : > "$WORK/screen.xml"
-  adb shell uiautomator dump /sdcard/atlas-release.xml > "$WORK/dump.txt" 2>&1 || return 0
-  adb shell cat /sdcard/atlas-release.xml > "$WORK/screen.xml" 2> /dev/null || true
+  adb shell uiautomator dump /data/local/tmp/atlas-release.xml > "$WORK/dump.txt" 2>&1 || return 0
+  adb shell cat /data/local/tmp/atlas-release.xml > "$WORK/screen.xml" 2> /dev/null || true
 }
 
 # place <words>: the middle of the lowest thing on screen that has or says exactly these words.
