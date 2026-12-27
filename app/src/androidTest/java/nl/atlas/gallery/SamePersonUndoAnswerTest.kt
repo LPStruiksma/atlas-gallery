@@ -8,16 +8,13 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -38,6 +35,7 @@ import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
+import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
@@ -54,10 +52,10 @@ import org.junit.runner.RunWith
  * #1199: Undo after a Yes or a No in "Same person?", with real taps on the real screen, host and
  * store. The faces are drawings; two questions: 5 and 4 photos of the one, 3 and 2 of the other.
  */
-@RunWith(AndroidJUnit4::class)
-class SamePersonUndoAnswerTest {
-    private val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(compose)
+abstract class SamePersonUndoAnswerJourney(fontScale: Float) {
+    protected val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
+        .around(DisplayPrefsRule(dark = false, fontScale = fontScale)).around(compose)
 
     private val target = InstrumentationRegistry.getInstrumentation().targetContext
     private val dir = File(target.cacheDir, "same-undo-" + UUID.randomUUID())
@@ -66,8 +64,7 @@ class SamePersonUndoAnswerTest {
     private lateinit var epoch: String
 
     private var composing by mutableStateOf(true)
-    private var dark by mutableStateOf(false)
-    private var fontScale by mutableStateOf(1f)
+    protected var dark by mutableStateOf(false)
 
     @After fun cleanup() {
         composing = false
@@ -78,42 +75,30 @@ class SamePersonUndoAnswerTest {
         dir.deleteRecursively()
     }
 
-    @Test fun aWrongAnswerIsTakenBack() {
-        open()
-        val before = live()
-
-        compose.tap(hasTestTag(YES))
-        asks(3, 2, "1 open question")
-        offersUndo()
-        look("same-1199-after-yes-light")
-        dark = true
-        look("same-1199-after-yes-dark")
-        fontScale = 2f
-        look("same-1199-after-yes-dark-200")
-        fontScale = 1f
-        dark = false
-
-        compose.tap(hasTestTag(UNDO))
-        asks(5, 4, "2 open questions")
-        assertSamePeople(before, live())
-        compose.awaitThat("one step only", WAIT_MS) { !compose.exists(hasTestTag(UNDO)) }
-        look("same-1199-after-undo-light")
-
-        compose.tap(hasTestTag(NO))
-        asks(3, 2, "1 open question")
-        offersUndo()
-        look("same-1199-after-no-light")
-        compose.tap(hasTestTag(UNDO))
-        asks(5, 4, "2 open questions")
-        assertSamePeople(before, live())
+    /** A new question takes an answer only after a moment, and the test clock does not get there by itself. */
+    protected fun answer(tag: String) {
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.tap(hasTestTag(tag))
     }
 
-    @Test fun nothingIsTakenBackAfterAnotherChange() {
+    protected fun offersUndo() = compose.awaitThat("Undo", WAIT_MS) { compose.exists(hasTestTag(UNDO)) }
+
+    /** A picture of the whole page, once every one of its [faces] is drawn. */
+    protected fun look(name: String, faces: Int) {
+        compose.awaitThat("$faces faces drawn before $name", WAIT_MS) {
+            compose.onAllNodes(hasTestTag("atlas-person-face"), useUnmergedTree = true)
+                .fetchSemanticsNodes(atLeastOneRootRequired = false).size == faces
+        }
+        compose.awaitScreenStill(name)
+        saveUiEvidence("$name.png")
+    }
+
+    /** Somebody is named on another way than this screen, and then Undo is tapped. */
+    protected fun undoAfterAnotherChange() {
         open()
-        compose.tap(hasTestTag(YES))
+        answer(YES)
         offersUndo()
         val answered = live()
-        // Somebody is named on another way than this screen.
         val group = answered.clusters.unknownClusters.first { it.members.size == 3 }
         assertTrue(host.review(PeopleClusterReviewCommand(answered,
             PeopleReviewAction.NameCluster(group.id, PersonKey("native-other"), "Synthetic Ada"))))
@@ -124,24 +109,11 @@ class SamePersonUndoAnswerTest {
         }
         compose.awaitThat("a question", WAIT_MS) { compose.exists(hasTestTag(YES)) }
         assertSamePeople(changed, live())
-        look("same-1199-refused-light")
-        dark = true
-        look("same-1199-refused-dark")
-        fontScale = 2f
-        look("same-1199-refused-dark-200")
     }
 
-    private fun offersUndo() = compose.awaitThat("Undo", WAIT_MS) { compose.exists(hasTestTag(UNDO)) }
+    protected fun live() = checkNotNull(host.liveReview(epoch) ?: host.reviewState(epoch))
 
-    private fun look(name: String) {
-        compose.waitForIdle()
-        compose.awaitScreenStill(name)
-        saveUiEvidence("$name.png")
-    }
-
-    private fun live() = checkNotNull(host.liveReview(epoch) ?: host.reviewState(epoch))
-
-    private fun assertSamePeople(expected: PeopleClusterReviewState, actual: PeopleClusterReviewState) {
+    protected fun assertSamePeople(expected: PeopleClusterReviewState, actual: PeopleClusterReviewState) {
         fun groups(state: PeopleClusterReviewState) =
             state.clusters.unknownClusters.map { it.id to it.members.toSet() }.toSet()
         assertEquals(groups(expected), groups(actual))
@@ -150,7 +122,7 @@ class SamePersonUndoAnswerTest {
         assertEquals(expected.clusters.reviews.cannotLink, actual.clusters.reviews.cannotLink)
     }
 
-    private fun asks(first: Int, second: Int, count: String) =
+    protected fun asks(first: Int, second: Int, count: String) =
         compose.awaitThat("$first and $second faces, $count", WAIT_MS) {
             listOf("$first faces", "$second faces", count).all { compose.exists(hasText(it), useUnmergedTree = true) }
         }
@@ -186,7 +158,7 @@ class SamePersonUndoAnswerTest {
             })
     }
 
-    private fun open() {
+    protected fun open() {
         host = newHost()
         host.start("gallery-1", (1L..14L).map(::photo))
         epoch = checkNotNull(store.activeEpoch())
@@ -204,9 +176,7 @@ class SamePersonUndoAnswerTest {
         compose.setContent {
             if (composing) AtlasGalleryTheme(dark = dark) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
-                        SamePersonQueueRoute(host, people) {}
-                    }
+                    SamePersonQueueRoute(host, people) {}
                 }
             }
         }
@@ -241,10 +211,70 @@ class SamePersonUndoAnswerTest {
         error("no two faces in the range that is asked about")
     }
 
-    private companion object {
+    protected companion object {
         const val WAIT_MS = 30_000L
         const val YES = "atlas-same-queue-yes"
         const val NO = "atlas-same-queue-no"
         const val UNDO = "atlas-same-queue-undo"
+    }
+}
+
+@RunWith(AndroidJUnit4::class)
+class SamePersonUndoAnswerTest : SamePersonUndoAnswerJourney(fontScale = 1f) {
+    @Test fun aWrongAnswerIsTakenBack() {
+        open()
+        val before = live()
+
+        answer(YES)
+        asks(3, 2, "1 open question")
+        offersUndo()
+        look("same-1199-after-yes-light", 5)
+        dark = true
+        look("same-1199-after-yes-dark", 5)
+        dark = false
+
+        compose.tap(hasTestTag(UNDO))
+        asks(5, 4, "2 open questions")
+        assertSamePeople(before, live())
+        compose.awaitThat("one step only", WAIT_MS) { !compose.exists(hasTestTag(UNDO)) }
+        look("same-1199-after-undo-light", 8)
+
+        answer(NO)
+        asks(3, 2, "1 open question")
+        offersUndo()
+        look("same-1199-after-no-light", 5)
+        compose.tap(hasTestTag(UNDO))
+        asks(5, 4, "2 open questions")
+        assertSamePeople(before, live())
+    }
+
+    @Test fun nothingIsTakenBackAfterAnotherChange() {
+        undoAfterAnotherChange()
+        look("same-1199-refused-light", 5)
+        dark = true
+        look("same-1199-refused-dark", 5)
+    }
+}
+
+/** The system's own text size: the screen is a dialog, which does not take a density from the page under it. */
+@RunWith(AndroidJUnit4::class)
+class SamePersonUndoAnswerLargeTextTest : SamePersonUndoAnswerJourney(fontScale = 2f) {
+    @Test fun aWrongYesIsTakenBack() {
+        dark = true
+        open()
+        val before = live()
+        answer(YES)
+        asks(3, 2, "1 open question")
+        offersUndo()
+        look("same-1199-after-yes-dark-200", 5)
+        compose.tap(hasTestTag(UNDO))
+        asks(5, 4, "2 open questions")
+        assertSamePeople(before, live())
+    }
+
+    @Test fun nothingIsTakenBackAfterAnotherChange() {
+        dark = true
+        undoAfterAnotherChange()
+        look("same-1199-refused-dark-200", 5)
     }
 }
