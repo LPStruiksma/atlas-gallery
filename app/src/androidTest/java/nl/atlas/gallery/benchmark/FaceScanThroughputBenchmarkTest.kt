@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -998,23 +999,34 @@ class FaceScanThroughputBenchmarkTest {
     private val threads22 = Setup(yunetThreads = 2, sfaceThreads = 2)
 
     /**
-     * PERF-4D run order: warmups of all three thread setups, idle production parity
-     * reference (`idle_ref_1_1`), then three matched groups idle and three under the
-     * PERF-4B foreground grid fling. Each group chains `1/1_a -> 1/2 -> 1/1_b -> 2/2 -> 1/1_c`
-     * so both candidate 1/2 (`1/1_a`, `1/1_b`) and contemporaneous control 2/2 (`1/1_b`,
-     * `1/1_c`) have immediate matched baseline-candidate-baseline brackets.
+     * PERF-4D run order: idle warmups of all three thread setups, idle production parity
+     * reference (`idle_ref_1_1`), three matched idle groups, then foreground grid warmups
+     * plus foreground warmups of all three setups before `fg_only_a` and three matched
+     * foreground groups. Each group chains `1/1_a -> 1/2 -> 1/1_b -> 2/2 -> 1/1_c` so both
+     * candidate 1/2 (`1/1_a`, `1/1_b`) and contemporaneous control 2/2 (`1/1_b`, `1/1_c`)
+     * have immediate matched baseline-candidate-baseline brackets.
      */
     private val sfaceThreadSetups: List<Pair<String, Setup>> = buildList {
         add("warmup_1_1" to threads11)
         add("warmup_1_2" to threads12)
         add("warmup_2_2" to threads22)
         add("idle_ref_1_1" to threads11)
-        for (mode in listOf("idle", "fg")) for (g in 1..3) {
-            add("${mode}_g${g}_1_1_a" to threads11)
-            add("${mode}_g${g}_1_2" to threads12)
-            add("${mode}_g${g}_1_1_b" to threads11)
-            add("${mode}_g${g}_2_2" to threads22)
-            add("${mode}_g${g}_1_1_c" to threads11)
+        for (g in 1..3) {
+            add("idle_g${g}_1_1_a" to threads11)
+            add("idle_g${g}_1_2" to threads12)
+            add("idle_g${g}_1_1_b" to threads11)
+            add("idle_g${g}_2_2" to threads22)
+            add("idle_g${g}_1_1_c" to threads11)
+        }
+        add("fg_warmup_1_1" to threads11)
+        add("fg_warmup_1_2" to threads12)
+        add("fg_warmup_2_2" to threads22)
+        for (g in 1..3) {
+            add("fg_g${g}_1_1_a" to threads11)
+            add("fg_g${g}_1_2" to threads12)
+            add("fg_g${g}_1_1_b" to threads11)
+            add("fg_g${g}_2_2" to threads22)
+            add("fg_g${g}_1_1_c" to threads11)
         }
     }
 
@@ -1067,8 +1079,8 @@ class FaceScanThroughputBenchmarkTest {
             } >= FG_TILES
         }
         compose.waitUntil(60_000L) {
-            (compose.onNodeWithTag(GRID_TAG).fetchSemanticsNode().config
-                .getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.maxValue?.invoke() ?: 0f) > 50f
+            (compose.onAllNodesWithTag(GRID_TAG).fetchSemanticsNodes().firstOrNull()?.config
+                ?.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.maxValue?.invoke() ?: 0f) > 50f
         }
         compose.waitForIdle()
         assertTrue("PERF-4D must use the explicit SMALL seven-column square workload",
@@ -1092,7 +1104,8 @@ class FaceScanThroughputBenchmarkTest {
             .put("over_budget_rule", "interval > 1.5 x refresh period (at least one vsync skipped), as PERF-A2A")
             .put("foreground_zoom_stop", "SMALL").put("foreground_columns", 7)
             .put("foreground", "MainActivity Pictures SMALL seven-column grid, $FG_TILES synthetic 96x72 PNGs, " +
-                "$FG_WARM_THROWS warm throws, then continuous real-uptime flings (2 down, 2 up) across each fg_ scan")
+                "$FG_WARM_THROWS warm throws and 3 foreground warmup scans, then continuous real-uptime flings " +
+                "(2 down, 2 up) across each fg_ scan")
             .put("scanner_thread", "one instrumentation-process thread at default priority, as the worker's coroutine")
             .put("power_start", powerState())
         val problems = ArrayList<String>()
@@ -1103,11 +1116,14 @@ class FaceScanThroughputBenchmarkTest {
             if (isFg && !fgStarted) {
                 fgStarted = true
                 repeat(FG_WARM_THROWS) { flinger.fling() }
+            }
+            if (name == "fg_g1_1_1_a") {
                 report.put("fg_only_a", foregroundOnly(flinger))
             }
             val run = if (isFg) withForeground(flinger, rows, setup, name)
                 else inProcess(rows, setup, name).also { it.json.put("foreground", "none: activity open, no input") }
             val mode = when {
+                name.startsWith("fg_warmup_") -> "foreground_warmup"
                 isFg -> "foreground"
                 name.startsWith("idle_g") -> "idle"
                 name == "idle_ref_1_1" -> "idle_reference"
