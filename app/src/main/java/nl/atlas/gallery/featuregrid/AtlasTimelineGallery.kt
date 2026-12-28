@@ -107,6 +107,7 @@ import nl.atlas.gallery.displayAspectRatioOrNull
 import nl.atlas.gallery.featuremedia.isAnimatedMedia
 import nl.atlas.gallery.SharedPhotoOrigins
 import nl.atlas.gallery.measureViewerReturn
+import nl.atlas.gallery.timelineSort
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
@@ -1105,8 +1106,9 @@ fun AtlasTimelineGallery(
                     val same = next.items === items && next.publicationEpoch == catalogueEpoch
                     prepareNewer(context, next, warmEpoch, stop, info.beforeContentPadding, marks, same) { index, fraction, y ->
                         withContext(Dispatchers.Default) {
-                            planSquareStop(next.items, sort, mediaSort, level, columnsFor(level),
-                                boundsOf(next.items.size),
+                            // #2453: in their own order, which may not be the one of the photos on screen.
+                            planSquareStop(next.items, next.order?.timelineSort() ?: TimelineSort.RANDOM, next.order,
+                                level, columnsFor(level), boundsOf(next.items.size),
                                 headerHeightPx, zone, locale, mergeSparseDays) { ensureActive() }
                         }.ladderGhost(index, fraction, y, info.beforeContentPadding, endPaddingPx)
                     }

@@ -54,7 +54,7 @@ class PicturesKeeperTest {
     private fun open() {
         compose.setContent {
             val now = library
-            shown = keeper.show(now.items, now.epoch, now.epoch, now.access, now.pending) { selection }
+            shown = keeper.show(now.items, now.epoch, now.epoch, now.access, now.pending, order = null) { selection }
             CompositionLocalProvider(LocalPicturesKeeper provides keeper) {
                 if (onScreen) KeepPictures(busy = { busy }, place = { place }) { next ->
                     prepared += next.publicationEpoch
