@@ -23,6 +23,7 @@ import nl.atlas.gallery.DecodedImageFence
 import nl.atlas.gallery.GalleryMediaGrant
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.ViewerInstantPreview
+import nl.atlas.gallery.featuregrid.gridPreviewRequestPixels
 import nl.atlas.gallery.mayLosePhotos
 import nl.atlas.gallery.mediaPreviewRequest
 import nl.atlas.gallery.viewerBaseRequestOrNull
@@ -87,7 +88,9 @@ class DecodedImageFenceTest {
             viewerBaseRequestOrNull(context, items[3], scope, forceFresh = false, imageRevision = 0L, requireKey = true)!!
 
     /** Shows the pictures and returns how many of them were not in memory. */
-    private fun show(items: List<MediaRecord>, scope: Long): Int {
+    private fun show(items: List<MediaRecord>, scope: Long): Int = load(requests(items, scope))
+
+    private fun load(batch: List<ImageRequest>): Int {
         val before = reads.get()
         val work = Dispatchers.Default
         val done = CountDownLatch(1)
@@ -95,7 +98,7 @@ class DecodedImageFenceTest {
         Thread {
             try {
                 runBlocking(work) {
-                    requests(items, scope).map { async { loader.execute(it) } }.forEach {
+                    batch.map { async { loader.execute(it) } }.forEach {
                         assertTrue("$it", it.await() is SuccessResult)
                     }
                 }
@@ -130,6 +133,36 @@ class DecodedImageFenceTest {
         assertEquals("nothing changed, so nothing is read", 0, unchanged)
         // The opened photo is now the added photo's neighbour: its two sizes are new, and so is the new tile.
         assertEquals("only the new photo and the newly opened one", 1 + 2, oneAdded)
+    }
+
+    @Test fun insertingAtTheTopKeepsEachDecodedTileAtBothGridWidths() {
+        for (columns in listOf(4, 7)) {
+            loader.memoryCache!!.clear()
+            val pixels = gridPreviewRequestPixels(1080 / columns, 1080 / columns)
+            fun window(items: List<MediaRecord>): List<ImageRequest> {
+                fence.publishing(all)
+                return items.take(15 * columns).map {
+                    mediaPreviewRequest(context, it, pixels, fence.generation.value)
+                }
+            }
+            val cold = window(library)
+            assertEquals(cold.size, load(cold))
+            fun image(request: ImageRequest) =
+                checkNotNull(loader.memoryCache!![MemoryCache.Key(request.memoryCacheKey!!)]).image
+            val decoded = cold.associate { it.data to image(it) }
+            assertEquals(0, load(window(library.map { it.copy() })))
+            val inserted = window(listOf(photo(5_001L)) + library)
+            assertEquals("$columns columns", 1, load(inserted))
+            for (tile in inserted.drop(1)) {
+                org.junit.Assert.assertSame(decoded.getValue(tile.data), image(tile))
+            }
+            // Jump away and back. Only the cold window needs fetching.
+            val away = window(library.drop(500))
+            assertEquals(away.size, load(away))
+            assertEquals(0, load(inserted))
+            fence.observe(photosOnly)
+            assertEquals(inserted.size, load(window(listOf(photo(5_001L)) + library)))
+        }
     }
 
     @Test fun anEditedPhotoIsTheOnlyOneReadAgain() {

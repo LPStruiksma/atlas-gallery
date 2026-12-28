@@ -43,7 +43,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onLongClick
-import nl.atlas.gallery.featureorganization.DragSelectRange
 import nl.atlas.gallery.featureorganization.SelectionCheckCircle
 import nl.atlas.gallery.featureorganization.groupFullySelected
 import nl.atlas.gallery.featureorganization.toggleGroup
@@ -335,9 +334,6 @@ fun AtlasTimelineGallery(
     val squareResizeCurrent by rememberUpdatedState(onSquareResizePerformed)
     val haptics = LocalHapticFeedback.current
     val frameScope = rememberCoroutineScope()
-    // One drag at a time; state only for KeepPictures below, nothing is composed from it.
-    val dragHolder = remember { mutableStateOf<DragSelectRange?>(null) }
-    val rangeDragExtended = remember { booleanArrayOf(false) }
     val toggleCurrent by rememberUpdatedState(onMediaToggle)
     // Never leave a host holding slots of a timeline that is no longer mounted.
     DisposableEffect(Unit) { onDispose { displayedSlotsSink?.invoke(null) } }
@@ -1093,7 +1089,7 @@ fun AtlasTimelineGallery(
                 // #1681: newer photos are laid out here first, then replace these in place.
                 KeepPictures(busy = {
                     cross != null || handedOver != null || commitScroll != null ||
-                        draggingState.value != null || dragHolder.value != null || gridState.isScrollInProgress ||
+                        draggingState.value != null || dragSelect.selecting || gridState.isScrollInProgress ||
                         dragSelect.touched
                 }, place = {
                     Triple(density, gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
@@ -1183,35 +1179,13 @@ fun AtlasTimelineGallery(
                 // #2250: timed above the keyed grid too, so a new list never drops it.
                 val slots = ready.geometry.timeline.slots
                 dragSelect.Bind(if (onSelectionChange == null) null else gridDragSelect(
-                    layout = ready,
                     items = items,
                     gridState = gridState,
                     mediaAt = { (slots.getOrNull(it) as? TimelineSlot.Media)?.mediaIndex },
-                    onStart = start@{ mediaIndex ->
-                        val sink = selectionChangeCurrent ?: return@start false
-                        val range = DragSelectRange.start(mediaIndex,
-                            selectionCurrent.orEmpty()) { items.getOrNull(it)?.uri }
-                            ?: return@start false
-                        dragHolder.value = range
-                        rangeDragExtended[0] = false
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        sink(range.selection)
-                        true
-                    },
-                    onExtend = { mediaIndex ->
-                        val range = dragHolder.value
-                        if (range != null) {
-                            if (mediaIndex != range.anchor) rangeDragExtended[0] = true
-                            selectionChangeCurrent?.invoke(range.extendTo(mediaIndex))
-                        }
-                    },
-                    onEnd = {
-                        if (rangeDragExtended[0]) {
-                            dragHolder.value?.selection?.let { rangeDragSelectionCurrent?.invoke(it) }
-                        }
-                        dragHolder.value = null
-                        rangeDragExtended[0] = false
-                    }
+                    selected = { selectionCurrent.orEmpty() },
+                    onStart = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+                    onSelectionChange = { selectionChangeCurrent?.invoke(it) },
+                    onRangeEnd = { rangeDragSelectionCurrent?.invoke(it) }
                 ))
                 key(sourceKey, sort, ready, columnsFor(ready.density)) {
                 LazyVerticalGrid(

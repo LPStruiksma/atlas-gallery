@@ -123,8 +123,13 @@ test('day-select completion comes only from the day-header action', () => {
 });
 
 test('range-select completion needs an extended drag the host accepted', () => {
-  assert.match(timeline, /mediaIndex != range\.anchor\) rangeDragExtended\[0\] = true/);
-  assert.match(timeline, /onEnd = \{\s*if \(rangeDragExtended\[0\]\)/);
+  // #2431: every grid shares one drag; it reports a range only once it went past the photo it began on.
+  const drag = read(`${dir}featuregrid/GridDragSelect.kt`);
+  assert.match(drag, /if \(media != range\.anchor\) extended = true\s*selection = range\.extendTo\(media\)/);
+  assert.equal(drag.match(/\bextended = true/g).length, 1);
+  assert.match(drag, /if \(extended\) \(hold\.grid \?: started\)\.onRangeEnd\?\.invoke\(selection\)/);
+  assert.equal(drag.match(/onRangeEnd\?*\.invoke/g).length, 1);
+  assert.match(timeline, /onRangeEnd = \{ rangeDragSelectionCurrent\?\.invoke\(it\) \}/);
   assert.match(main, /onRangeDragSelection = \{ dragUris ->[\s\S]*?shownSelection\(\)\?\.uris == dragUris[\s\S]*?completeGesture\(GestureTips\.Kind\.RANGE_SELECT\)/);
 });
 
