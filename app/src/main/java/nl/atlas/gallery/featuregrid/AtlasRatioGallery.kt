@@ -91,7 +91,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.selected
-import nl.atlas.gallery.featureorganization.DragSelectRange
 import nl.atlas.gallery.featureorganization.SelectionCheckCircle
 import kotlin.coroutines.coroutineContext
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
@@ -182,7 +181,6 @@ fun AtlasRatioGallery(
     val selectionChangeCurrent by rememberUpdatedState(onSelectionChange)
     val toggleCurrent by rememberUpdatedState(onMediaToggle)
     val haptics = LocalHapticFeedback.current
-    val dragHolder = remember { mutableStateOf<DragSelectRange?>(null) }
     val currentOpen by rememberUpdatedState(onOpen)
     val currentAspect by rememberUpdatedState(aspectRatioOf)
     val currentLayoutReady by rememberUpdatedState(onLayoutReady)
@@ -759,7 +757,7 @@ fun AtlasRatioGallery(
             val fastScrollAt = remember(ready) { mutableStateOf<Float?>(null) }
             KeepPictures(busy = {
                 dayCross != null || dayCommit != null || handedOver != null || pinching || state.isScrollInProgress ||
-                    fastScrollAt.value != null || dragHolder.value != null || dragSelect.touched
+                    fastScrollAt.value != null || dragSelect.selecting || dragSelect.touched
             }, place = {
                 Triple(currentStop, state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset)
             }) { next ->
@@ -771,8 +769,11 @@ fun AtlasRatioGallery(
                 val aspect = currentAspect
                 val learnedNow = learned.toMap()
                 prepareNewer(crossContext, next, imageScope, currentStop, shellHeaderPx, marks, same) { index, fraction, y ->
+                    // #2453: with the headings of their own order, which may not be the one of the photos on screen.
+                    val dates = next.order?.dateMillisOf()
+                    val rows = dayOptions?.copy(dayHeaderPx = dayHeadingPx(density, dates != null))
                     val layout = if (same && completePlan) ready
-                        else planRows(next.items, dayOptions, options, aspect, learnedNow, dateOfCurrent, planZone)
+                        else planRows(next.items, rows, options, aspect, learnedNow, dates, planZone)
                     layout.ladderGhost(index, fraction, y, shellHeaderPx, endPaddingPx)
                 }
             }
@@ -905,27 +906,14 @@ fun AtlasRatioGallery(
             // Samsung long-press drag selection, as on the square grid.
             // #2250: timed above the keyed rows too, so a new list never drops it.
             dragSelect.Bind(if (onSelectionChange == null) null else DragSelectGrid(
-                layout = listKey,
                 items = items,
                 hitSlot = { x, y -> state.ratioHitMedia(ready, x, y) },
                 mediaAt = { it },
                 visibleTop = { shellHeaderPx.toFloat() },
                 scrollBy = { state.scrollBy(it) },
-                onStart = start@{ mediaIndex ->
-                    val sink = selectionChangeCurrent ?: return@start false
-                    val range = DragSelectRange.start(mediaIndex,
-                        selectionCurrent.orEmpty()) { items.getOrNull(it)?.uri }
-                        ?: return@start false
-                    dragHolder.value = range
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    sink(range.selection)
-                    true
-                },
-                onExtend = { mediaIndex ->
-                    val range = dragHolder.value
-                    if (range != null) selectionChangeCurrent?.invoke(range.extendTo(mediaIndex))
-                },
-                onEnd = { dragHolder.value = null }
+                selected = { selectionCurrent.orEmpty() },
+                onStart = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+                onSelectionChange = { selectionChangeCurrent?.invoke(it) }
             ))
             // Layout and grant changes remount positional remembered cells;
             // never serialize a raw MediaStore URI as a lazy saveable key.

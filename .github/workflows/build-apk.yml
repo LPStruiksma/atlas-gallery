@@ -155,6 +155,16 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Retry checkout
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 3
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
@@ -313,6 +323,16 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Retry checkout
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 3
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
@@ -362,18 +382,40 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Retry checkout
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 3
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       # The baseline is checked out independently; avoids git-fetch credentials
       # and makes a real older-APK -> new-APK emulator upgrade test possible.
       - uses: actions/checkout@v4
+        id: baseline
+        timeout-minutes: 3
+        continue-on-error: true
         with:
           # workflow_dispatch has no pull_request.base.sha; use main as
           # independently checked-out baseline for manual RC acceptance.
           ref: ${{ github.event.pull_request.base.sha || 'main' }}
           path: upgrade-baseline
           # A manual run also needs the commit before main, see the next step.
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && 2 || 1 }}
+          persist-credentials: false
+      - name: Retry baseline checkout
+        if: steps.baseline.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 3
+        with:
+          ref: ${{ github.event.pull_request.base.sha || 'main' }}
+          path: upgrade-baseline
           fetch-depth: ${{ github.event_name == 'workflow_dispatch' && 2 || 1 }}
           persist-credentials: false
       - name: Compare a manual run of main with the commit before it
@@ -470,6 +512,16 @@ jobs:
         shard: ${{ fromJSON(needs.emulator-carry.outputs.shards || '[0,1,2,3]') }}
     steps:
       - uses: actions/checkout@v4
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Retry checkout
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 3
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
@@ -477,6 +529,18 @@ jobs:
       # unchanged from the PR base (main for dispatch); shards build no baseline
       # APK, so they check out just the base androidTest sources for that check.
       - uses: actions/checkout@v4
+        id: baseline
+        timeout-minutes: 3
+        continue-on-error: true
+        with:
+          ref: ${{ github.event.pull_request.base.sha || 'main' }}
+          path: retry-baseline
+          sparse-checkout: app/src/androidTest
+          persist-credentials: false
+      - name: Retry baseline checkout
+        if: steps.baseline.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 3
         with:
           ref: ${{ github.event.pull_request.base.sha || 'main' }}
           path: retry-baseline

@@ -10,6 +10,14 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.RoborazziTaskType
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import java.io.File
+import nl.atlas.gallery.featuresearch.SearchHistoryEntry
+import nl.atlas.gallery.featuresearch.SearchHistoryScope
+import nl.atlas.gallery.featuresearch.searchHistoryStoreFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -17,6 +25,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -80,6 +89,71 @@ internal class PagePlacesJvmTest : SortedPagesDriver() {
         frames(40)
         assertEquals(top, ids())
     }
+
+    // ---------------------------------------------------------------- its own search field, with recent searches (#2436)
+
+    @Test fun theSearchFieldOpensOverAnAlbumWhereItIs() = theFieldOpensHalfway("light")
+    @Test fun inTheDark() = theFieldOpensHalfway("dark", night = true)
+    @Test fun at200Percent() = theFieldOpensHalfway("light-font200", font = 2f)
+    @Test fun inTheDarkAt200Percent() = theFieldOpensHalfway("dark-font200", night = true, font = 2f)
+    @Test fun inOriginalProportions() = theFieldOpensHalfway("original", ROWS)
+
+    private fun theFieldOpensHalfway(name: String, grid: String = TIMELINE, night: Boolean = false, font: Float = 1f) {
+        look(night, font)
+        searchHistoryStoreFor(RuntimeEnvironment.getApplication()).update {
+            it.remember(SearchHistoryScope.ALBUM, SearchHistoryEntry("lighthouse"))
+                .remember(SearchHistoryScope.ALBUM, SearchHistoryEntry("low tide"))
+        }
+        openAlbum(HARBOUR)
+        if (grid == ROWS) {
+            choose("atlas-view-original", ROWS)
+            compose.onNodeWithTag("one2-view-close").performClick()
+            waitFor("the View sheet to close") { !exists(hasTestTag("one2-view-close")) }
+        }
+        val first = ids().first()
+        val restingHeader = headerBottom()
+        down(grid)
+        val place = places()
+        fun assertInPlace(how: String) {
+            frames(40)
+            assertEquals("the photos $how", place, places())
+        }
+        compose.onNodeWithTag("atlas-search-expand").performClick()
+        waitFor("the recent searches") { exists(hasTestTag("atlas-search-recents")) }
+        assertInPlace("while the field is open")
+        frame("$name-field-halfway")
+        assertTrue("the open field is the higher header", headerBottom() > restingHeader + 100f)
+
+        compose.onNodeWithTag("atlas-search-scope-library").performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("the Search tab") { exists(hasTestTag(FIELD)) && !exists(album) }
+        frames(30)
+        back()
+        waitFor("the album again") { exists(album) && ids().isNotEmpty() }
+        assertInPlace("after Back from the Search tab")
+        frame("$name-back-at-place")
+
+        compose.onNodeWithTag("atlas-search-expand").performClick()
+        waitFor("the recent searches again") { exists(hasTestTag("atlas-search-recents")) }
+        assertInPlace("with the field open once more")
+        up(grid)
+        frame("$name-field-at-top")
+        assertEquals("the first photo of the page", first, ids().first())
+        assertTrue("the first photo lies whole under the field: ${topOf(first)}, the field ends at ${headerBottom()}",
+            topOf(first) >= headerBottom())
+    }
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun frame(name: String) {
+        val file = File(JVM_SCREENSHOT_DIR, "search-field-2436-$name.png")
+        check(!file.exists() || file.delete()) { "cannot delete previous output ${file.absolutePath}" }
+        captureScreenRoboImage(file.path, RoborazziOptions(taskType = RoborazziTaskType.Record))
+        assertTrue("${file.name} written", file.length() > 0)
+    }
+
+    private fun places(): Map<Int, Float> = ids().associateWith(::topOf)
+
+    private fun headerBottom(): Float = compose.onNodeWithTag("atlas-scrolling-header").fetchSemanticsNode()
+        .let { it.positionInRoot.y + it.size.height }
 
     private fun searchOverTheAlbum(bar: String = "atlas-search-expand", way: String = "atlas-search-scope-library") {
         compose.onNodeWithTag(bar).performClick()

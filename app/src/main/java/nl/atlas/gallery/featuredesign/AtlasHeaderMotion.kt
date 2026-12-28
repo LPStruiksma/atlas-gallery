@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
@@ -68,6 +69,8 @@ class AtlasHeaderMotion internal constructor(private val photos: HeaderScroll, p
 
     internal val barBottomPx: Int get() = open.barPx
 
+    internal val roomPx: Int get() = open.px
+
     /** True when nothing under the bar is in view any more. */
     internal val passed: Boolean get() = photos.scrolledPx().let { it > 0f && it >= leavingPx }
 
@@ -95,12 +98,29 @@ class AtlasHeaderMotion internal constructor(private val photos: HeaderScroll, p
         open.shownPx = size.height
         // #1797, #2241: the photos keep the room they had. A header that gets lower while they are
         // scrolled, or while a selection bar stands in its place, may not pull them up.
+        // #2436: nor may one that gets higher push them down. The room grows, so that the first
+        // photos are whole at the top, and the page is scrolled as much further. Before the header
+        // was ever measured a saved place counts from the room it had then: that grows nothing.
+        if (photos.scrolledFromTop() && open.px in 1 until size.height) grownPx += size.height - open.px
         if (!photos.scrolledFromTop() && !pinned || size.height > open.px) open.px = size.height
+    }
+
+    /** How much [open] has grown over scrolled photos since they were last [kept][keepPhotosInPlace]. */
+    private var grownPx = 0
+
+    /** In the frame that gives the photos their new room, before they are laid out in it. */
+    internal fun keepPhotosInPlace() = Snapshot.withoutReadObservation {
+        val by = grownPx
+        grownPx = 0
+        if (by > 0) photos.scrollFurther(by)
     }
 }
 
 /** The motion of the header this is drawn in; null in one that does not lie over a grid, or stays put. */
 val LocalAtlasHeaderMotion = compositionLocalOf<AtlasHeaderMotion?> { null }
+
+/** The motion of a header over a grid while it is pinned, when [LocalAtlasHeaderMotion] is null; it moves nothing. */
+private val LocalAtlasHeaderPinned = compositionLocalOf<AtlasHeaderMotion?> { null }
 
 /** Where the photos under a header are: squares in a grid, or rows in a list. */
 internal interface HeaderScroll {
@@ -108,6 +128,9 @@ internal interface HeaderScroll {
 
     /** How far the first item has moved up from its place at the top; infinite once it is not laid out any more. */
     fun scrolledPx(): Float
+
+    /** The next layout starts [px] further down the page. */
+    fun scrollFurther(px: Int)
 }
 
 internal class GridScroll(private val grid: LazyGridState) : HeaderScroll {
@@ -115,6 +138,8 @@ internal class GridScroll(private val grid: LazyGridState) : HeaderScroll {
     override fun scrolledPx(): Float = scrolledPx(scrolledFromTop(),
         grid.layoutInfo.visibleItemsInfo.firstOrNull()?.takeIf { it.index == 0 }?.offset?.y,
         grid.firstVisibleItemIndex, grid.firstVisibleItemScrollOffset)
+    override fun scrollFurther(px: Int) =
+        grid.requestScrollToItem(grid.firstVisibleItemIndex, grid.firstVisibleItemScrollOffset + px)
 }
 
 private class RowsScroll(private val rows: LazyListState) : HeaderScroll {
@@ -122,6 +147,8 @@ private class RowsScroll(private val rows: LazyListState) : HeaderScroll {
     override fun scrolledPx(): Float = scrolledPx(scrolledFromTop(),
         rows.layoutInfo.visibleItemsInfo.firstOrNull()?.takeIf { it.index == 0 }?.offset,
         rows.firstVisibleItemIndex, rows.firstVisibleItemScrollOffset)
+    override fun scrollFurther(px: Int) =
+        rows.requestScrollToItem(rows.firstVisibleItemIndex, rows.firstVisibleItemScrollOffset + px)
 }
 
 private fun scrolledPx(offTop: Boolean, firstItemY: Int?, firstIndex: Int, firstOffset: Int): Float = when {
@@ -146,12 +173,16 @@ internal fun rememberAtlasHeaderMotion(rows: LazyListState, open: OpenHeaderHeig
 @Composable
 internal fun AtlasHeaderOverGrid(motion: AtlasHeaderMotion, pinned: Boolean, header: @Composable () -> Unit) {
     val passed by remember(motion) { derivedStateOf { motion.passed } }
+    // Composed again with the photos when their room grows, and so in time for their layout.
+    val roomPx = motion.roomPx
+    SideEffect { if (roomPx > 0) motion.keepPhotosInPlace() }
     Box(Modifier.fillMaxWidth()
         .onSizeChanged { motion.sizeChanged(it, pinned) }
         .testTag("atlas-scrolling-header")) {
         CompositionLocalProvider(
             LocalAtlasHeaderCollapsed provides (passed && !pinned),
-            LocalAtlasHeaderMotion provides motion.takeUnless { pinned }
+            LocalAtlasHeaderMotion provides motion.takeUnless { pinned },
+            LocalAtlasHeaderPinned provides motion.takeIf { pinned }
         ) {
             Box(Modifier.fillMaxWidth()
                 .graphicsLayer { translationY = if (pinned) 0f else -motion.shiftPx() }
@@ -233,7 +264,7 @@ fun Modifier.leavesWithAtlasHeader(): Modifier =
 /** Keeps the header in its place while this is composed: an open search field, a question's last step. */
 @Composable
 internal fun HoldAtlasHeader() {
-    val motion = LocalAtlasHeaderMotion.current ?: return
+    val motion = LocalAtlasHeaderMotion.current ?: LocalAtlasHeaderPinned.current ?: return
     DisposableEffect(motion) {
         motion.holds++
         onDispose { motion.holds-- }
@@ -247,7 +278,9 @@ internal fun HoldAtlasHeader() {
 @Composable
 fun AtlasHeaderPart(modifier: Modifier = Modifier, stays: Boolean = false, content: @Composable () -> Unit) {
     val folded = LocalAtlasHeaderCollapsed.current && !stays
-    if (LocalAtlasHeaderMotion.current?.follows == true) {
+    // The same place in the page while the header is pinned: an open menu stays open, and a tap goes on.
+    val motion = LocalAtlasHeaderMotion.current ?: LocalAtlasHeaderPinned.current
+    if (motion?.follows == true) {
         if (!folded) Box(Modifier.leavesWithAtlasHeader().then(modifier)) { content() }
     } else AnimatedVisibility(
         visible = !folded,

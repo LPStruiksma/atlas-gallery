@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 import nl.atlas.gallery.CatalogSourceKey
 import nl.atlas.gallery.JVM_SCREENSHOT_QUALIFIERS
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.MediaSort
 import nl.atlas.gallery.displayAspectRatioOrNull
 import nl.atlas.gallery.featuremedia.ThumbnailPipeline
 import org.junit.Assert.assertEquals
@@ -210,7 +211,8 @@ class KeptPhotosJvmTest(private val view: View) {
 
     private fun open() {
         compose.setContent {
-            val page = remember { PicturesKeeper() }.show(items, epoch, epoch, keepFor = scope, pending = false)
+            val page = remember { PicturesKeeper() }.show(items, epoch, epoch, keepFor = scope, pending = false,
+                order = MediaSort.default)
             val shown = page.items
             LaunchedEffect(CatalogSourceKey(shown)) { if (hosted?.first !== shown) hosted = null }
             glides = rememberCoroutineScope()

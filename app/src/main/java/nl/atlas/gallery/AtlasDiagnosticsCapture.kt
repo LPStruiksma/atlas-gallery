@@ -4,6 +4,8 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.MediaMetadataRetriever
+import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
@@ -12,15 +14,20 @@ import androidx.work.WorkManager
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import nl.atlas.gallery.featurealbums.HiddenAlbums
 import nl.atlas.gallery.featureface.work.PeopleScanWorkScheduler
 import nl.atlas.gallery.featuremedia.MicroThumbnails
+import nl.atlas.gallery.featureplaces.ExifPhotoLocationReader
+import nl.atlas.gallery.featureplaces.PhotoLocationRead
+import nl.atlas.gallery.featureplaces.hasMediaLocationAccess
 import nl.atlas.gallery.featurevisual.onnx.SiglipImageEmbedder
 import nl.atlas.gallery.featurevisual.onnx.SiglipModel
 import nl.atlas.gallery.featurevisual.onnx.SiglipModelFile
 
 /**
- * Strictly read-only system and already-published ATLAS aggregates. The scan,
+ * Read-only system, published library and media metadata aggregates. The scan,
  * FaceIndexStore, GalleryRepository and review data are never opened or changed.
  * Missing instrumentation is represented as unavailable, never fabricated.
  * Runs on IO: reading WorkManager, large inventory distinct counts and file sizes
@@ -120,7 +127,25 @@ internal suspend fun captureAtlasDiagnostics(
     }.getOrNull()
     val ui = status?.ui?.takeIf { current }
     val visual = status?.visual?.takeIf { current }
+    // The daily worker has no publication. The speed test also captures diagnostics
+    // for its saved report, but only the explicit export should open media.
+    val sound = if (current && authorized != null && !SpeedTestSession.state.value.running) {
+        val places = hasMediaLocationAccess(context)
+        val reader = ExifPhotoLocationReader(context)
+        val hidden = HiddenAlbums.read(HiddenAlbums.preferences(context))
+        countNearbySound(authorized, hidden, places, readPhoto = { photo ->
+            coroutineContext.ensureActive()
+            reader.read(photo).also {
+                if (it is PhotoLocationRead.Unavailable)
+                    android.util.Log.w("ATLAS_SCAN", "Nearby sound photo location unavailable: ${it.reason}")
+            }
+        }, readVideo = { video ->
+            coroutineContext.ensureActive()
+            readSoundVideo(context, video, places)
+        }).takeIf { places == hasMediaLocationAccess(context) }
+    } else null
     val snapshot = AtlasDiagnosticsSnapshot(
+        nearbySound = sound,
         version = info?.versionName ?: "unknown",
         build = info?.longVersionCode ?: 0L,
         androidApi = Build.VERSION.SDK_INT,
@@ -183,6 +208,7 @@ internal suspend fun captureAtlasDiagnostics(
     val none = if (published == null) null else 0
     val report = if (runCatching { readGalleryMediaGrant(context) }.getOrNull() != grantedAtStart) {
         formatAtlasDiagnostics(snapshot.copy(
+            nearbySound = null,
             images = none, videos = none, mediaStoreImages = null, mediaStoreVideos = null,
             volumes = none, folders = none, photoAccess = "NONE",
             peoplePhase = "UNAVAILABLE", peopleEligible = null, peopleProcessed = null,
@@ -233,3 +259,27 @@ private fun queryUniqueWork(context: Context, name: String): AtlasWorkDiagnostic
     }.onFailure {
         android.util.Log.w("ATLAS_PERF", "WorkManager diagnostic failed for $name", it)
     }.getOrNull()
+
+/** Container metadata only. A missing audio flag means silence only on a recognised video. */
+private fun readSoundVideo(context: Context, video: MediaRecord, places: Boolean): SoundVideo? {
+    return try {
+        val uri = Uri.parse(video.uri)
+        val source = if (places) MediaStore.setRequireOriginal(uri) else uri
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, source)
+            if (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) != "yes")
+                return null
+            val audio = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
+            val place = if (audio && places)
+                videoPlace(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION))
+            else null
+            SoundVideo(audio, place)
+        } finally {
+            retriever.release()
+        }
+    } catch (failure: Exception) {
+        android.util.Log.w("ATLAS_SCAN", "Nearby sound video metadata unavailable", failure)
+        null
+    }
+}

@@ -12,6 +12,7 @@ import nl.atlas.gallery.featurepersistence.NativePeopleNamesPreview
 
 import android.Manifest
 import android.app.Activity
+import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
@@ -44,6 +45,8 @@ import nl.atlas.gallery.featureintents.pickResultIntent
 import nl.atlas.gallery.featureintents.ExternalIntentParser
 import nl.atlas.gallery.featureintents.ExternalIntentReader
 import nl.atlas.gallery.featureintents.ExternalViewerHost
+import nl.atlas.gallery.featureintents.SecureReviewRule
+import nl.atlas.gallery.featureintents.readSecureReviewItem
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.imePadding
@@ -80,6 +83,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
@@ -97,6 +101,7 @@ import nl.atlas.gallery.featuremedia.microWarmForCatalog
 import nl.atlas.gallery.featuremedia.microWarmCharging
 import nl.atlas.gallery.featuremedia.microThumbnailDiskKey
 import nl.atlas.gallery.featuremedia.ThumbnailPipeline
+import nl.atlas.gallery.featuremedia.gridReadProbe
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.collect
@@ -905,7 +910,9 @@ internal class PerfA1FrameProbe(
 class MainActivity : ComponentActivity() {
     // BENCH-2 (#573): what the starting (or newest) intent asks for. Re-read from
     // getIntent() on every recreation; the caller's URI is never saved anywhere.
-    private var externalEntry by mutableStateOf<ExternalEntry>(ExternalEntry.Library)
+    private var externalEntry by mutableStateOf<ExternalEntry?>(null)
+    private var secureReviewJob: kotlinx.coroutines.Job? = null
+    internal var reviewNowSeconds: () -> Long = { System.currentTimeMillis() / 1000L }
 
     /** The last value passed to setShowWhenLocked (the platform has no getter); read by tests. */
     @Volatile internal var showWhenLockedApplied: Boolean = false
@@ -954,7 +961,7 @@ class MainActivity : ComponentActivity() {
         android.os.Trace.beginSection("atlas_activity_content")
         try {
             setContent {
-                val entry = externalEntry
+                val entry = externalEntry ?: return@setContent
                 if (entry.opensExternalViewer()) {
                     // Open with / camera review: one item, no catalogue, no scan,
                     // no permission prompt. Back finishes straight to the caller.
@@ -1024,9 +1031,32 @@ class MainActivity : ComponentActivity() {
      * with RESULT_CANCELED. Returns false when the Activity is finishing.
      */
     private fun acceptExternalIntent(intent: Intent?, newRequest: Boolean = false): Boolean {
+        secureReviewJob?.cancel()
+        secureReviewJob = null
+        setShowWhenLocked(false)
+        showWhenLockedApplied = false
         val entry = ExternalIntentReader.entry(intent)
-        showWhenLockedApplied = ExternalIntentParser.showWhenLocked(entry)
-        setShowWhenLocked(showWhenLockedApplied)
+        if (entry is ExternalEntry.Viewer && entry.kind.secure) {
+            // The Activity can be stopped behind the keyguard, with Compose paused.
+            // Check independently of frames. Cancellation drops a previous intent's IO result.
+            externalEntry = null
+            secureReviewJob = lifecycleScope.launch {
+                val item = withContext(Dispatchers.IO) {
+                    readSecureReviewItem(contentResolver, entry.uri)
+                }
+                if (isFinishing) return@launch
+                val decision = SecureReviewRule.decide(item, reviewNowSeconds())
+                if (ExternalIntentParser.showWhenLocked(entry, decision)) {
+                    setShowWhenLocked(true)
+                    showWhenLockedApplied = true
+                } else {
+                    requestReviewUnlock(decision.name)
+                }
+                externalEntry = entry
+            }
+            return true
+        }
+        if (entry is ExternalEntry.Rejected && entry.secure) requestReviewUnlock(entry.reason.name)
         if (entry is ExternalEntry.Rejected && entry.pick) {
             setResult(RESULT_CANCELED)
             finish()
@@ -1040,6 +1070,12 @@ class MainActivity : ComponentActivity() {
         }
         externalEntry = entry
         return true
+    }
+
+    private fun requestReviewUnlock(reason: String) {
+        Log.i("AtlasSecureReview", "Review behind keyguard: $reason")
+        val keyguard = getSystemService(KeyguardManager::class.java) ?: return
+        if (keyguard.isKeyguardLocked) keyguard.requestDismissKeyguard(this, null)
     }
 
     private companion object {
@@ -3641,13 +3677,13 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     val pictures = remember { PicturesKeeper() }.show(visible, publishedGallery.catalogueEpoch, publishedGallery.epoch,
         keepFor = when {
             tab != 0 || personFilter != null || visible !== scopedVisible -> null
-            // Scenes among the photos have an order of their own (#180): that is another list.
-            albumRoute != null -> listOf(folderScope, pageSearch.sortOf(sort))
+            // Another order picked for the scenes among the photos (#180) is another list; their arrival is not.
+            albumRoute != null -> listOf(folderScope, pageSearch.pickedOrder(sort))
                 .takeIf { publishedGallery.showable(grants) }
             scopedActive -> null
             else -> keepPicturesFor(publishedGallery, grants, pageSorts.pictures, pageSorts.seed,
                 hiddenAlbums, hiddenKeys)
-        }, pending = browsingPending && !scopedActive) { batchSelection }
+        }, pending = browsingPending && !scopedActive, order = pageSearch.sortOf(sort)) { batchSelection }
     // VIEW-R1: stable route/scope identity, intentionally without publication epoch
     // or list identity. A fresh catalogue within this same scope stays eligible.
     val viewerReturnScope =
@@ -7473,7 +7509,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         val keepPlaceFor = pageSearch.placeIn(grants, openOrder?.sourceSort ?: sort,
                             openOrder?.seed ?: pageSorts.seed, visit = albumRoute != null)
                         // #180: null for best first.
-                        val pageOrder = pageSearch.sortOf(sort)
+                        val pageOrder = pictures.order
                         val selectedOnPage = pageSearch.marked ?: shownSelection()?.uris
                         val openTapped = { tapped: MediaRecord ->
                             pictures.viewerPhotosFor(tapped.uri, visible, media)?.let {
@@ -9043,6 +9079,7 @@ private fun GridTilePreview(
                     sharpLoaded?.value = state is AsyncImagePainter.State.Success
                     probe?.record(mediaUri, isMicroLayer = false, hasImage = state.painter != null)
                     if (state is AsyncImagePainter.State.Success) {
+                        gridReadProbe?.invoke("visible", media.id, state.result.dataSource)
                         drawSignal?.drawn()
                         val image = state.result.image
                         if (image.width > 0 && image.height > 0) currentOnImageSize?.invoke(image.width, image.height)

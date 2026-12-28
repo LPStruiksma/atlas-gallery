@@ -19,6 +19,11 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.lifecycle.ViewModelProvider
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import nl.atlas.gallery.testkit.AppDriver
 import nl.atlas.gallery.testkit.FakeMediaLibrary
 import nl.atlas.gallery.testkit.FakePeople
@@ -138,6 +143,37 @@ class PageSearchScenesJvmTest {
         app.waitFor("name first, then the scenes") {
             assertTrue(13L in app.photos())
             app.photos() == listOf(13L) + HARBOUR_BEST
+        }
+    }
+
+    /** Every worker thread is busy, so whatever the page works out takes many frames: none of them is without the photo. */
+    @Test fun theWordsOwnMatchStaysWhileTheScenesArePutBesideIt() {
+        library.add(picture("$WORDS.png", 20, HARBOUR))
+        app.waitFor("the new photo") { app.photos().size == 13 }
+        app.waitFor("People follows it") { people.ready }
+        app.openCollection("albums", "atlas-album-card")
+        val folder = hasTestTag("atlas-album-card") and hasText(HARBOUR, substring = true)
+        app.waitFor("the folder") { app.exists(folder) }
+        compose.onNode(folder).performClick()
+        app.awaitPhotos("Harbour", HARBOUR_IDS + 13L)
+        app.tap("atlas-search-expand")
+        app.waitFor("its field") { app.exists(FIELD) }
+        app.node(FIELD).performTextInput(WORDS)
+        app.awaitPhotos("the photo with that name", listOf(13L))
+        val busy = AtomicBoolean(true)
+        // Each holds its thread for a moment and then queues again behind the page's own work.
+        repeat(2 * Runtime.getRuntime().availableProcessors()) {
+            CoroutineScope(Dispatchers.Default).launch { while (busy.get()) { Thread.sleep(20); yield() } }
+        }
+        try {
+            app.node(FIELD).performImeAction()
+            val seen = LinkedHashSet<List<Long>>()
+            app.waitFor("name first, then the scenes") {
+                app.photos().also { seen += it } == listOf(13L) + HARBOUR_BEST
+            }
+            assertEquals("what the page showed on the way", listOf(listOf(13L), listOf(13L) + HARBOUR_BEST), seen.toList())
+        } finally {
+            busy.set(false)
         }
     }
 
