@@ -12,7 +12,7 @@ A memory is the typed note a person keeps on the back of a photo — who was the
   - `created_at` and `updated_at` timestamps (when the memory was written and last changed),
   - the photo it belongs to as a `MediaRef` (row locator, folder/name hints, capture signature, optional sampled byte fingerprint, and local installation binding).
 - `PhotoNoteStore` shares the installation id (`noBackupFilesDir/collections-installation`) and the `MediaRef` SQLite row codec with `CollectionLedger`, so a database copied from another installation never carries local row authority.
-- Write, change, clear and undo of a clear each write one small record. Reading the memory of one photo queries only that photo's indexed `(volume, media_id)` row(s) without scanning other memories, off the main thread, and verifies identity through `MediaRefResolver` before returning it.
+- Write, change, clear and undo of a clear each write one small record. Reading the memory of one photo queries only that photo's indexed `(volume, media_id)` row(s) without scanning other memories, off the main thread, and verifies identity through `MediaRefResolver` before returning it. A single-photo read accepts only `ROW`, `ROW_CONFIRMED` or `FINGERPRINT`. Matches that require checking for lookalikes wait for `resolveAll` across the library.
 
 ## How a memory stays with the right photo
 
@@ -27,7 +27,7 @@ Which photo a memory belongs to is decided solely by `MediaRefResolver` with the
 | Restored on another installation | Local row binding is cleared on open. Reattaches only on independent proof (fingerprint or camera capture signature); otherwise stays **photo unknown** until chosen. |
 | Deleted (or in Trash) | Kept as **photo missing** (`PHOTO_MISSING` / `MISSING`). Returns automatically when the photo comes back. |
 | Card unmounted or photo access limited / revoked | Kept as **photo inaccessible** (`PHOTO_INACCESSIBLE` / `INACCESSIBLE`). Returns automatically when the card or access comes back. |
-| Person chooses a photo for an unknown memory | Attached to the chosen photo (`assignToPhoto`), keeping the memory's uid, text and timestamps intact. |
+| Person chooses a photo for an unknown memory | Attached to the chosen photo (`assignToPhoto`), keeping the memory's uid, text and timestamps intact. If a catalogue scan was already running, it skips the outdated result for that memory. |
 
 ## Damaged database and privacy
 

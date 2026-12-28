@@ -240,6 +240,42 @@ class PhotoNoteStoreTest {
     }
 
     @Test
+    fun singlePhotoReadCannotProveARecycledRowIsTheOnlyLookalike() {
+        val original = photo(30, name = "DUP.jpg")
+        store.write(original, "The real sunset", nowMillis = 10L)
+        val copy = original.copy(relativePath = "Pictures/Copy/", providerVersion = VERSION_B)
+        val rescanned = photo(31, name = original.name, size = original.sizeBytes,
+            taken = original.takenAtMillis, version = VERSION_B)
+
+        assertNull(store.readForPhoto(copy, FULL))
+        assertTrue(store.readAllForPhoto(copy, FULL).isEmpty())
+
+        val unknown = store.resolveAll(listOf(copy, rescanned), FULL).single()
+        assertEquals(PhotoNoteLinkState.PHOTO_UNKNOWN, unknown.linkState)
+        assertEquals(MediaRefReason.SEVERAL_LOOKALIKES, unknown.reason)
+        assertNull(store.readForPhoto(copy, FULL))
+    }
+
+    @Test
+    fun assignmentDuringResolutionWinsOverTheOlderCatalogueResult() {
+        val original = photo(70)
+        val saved = store.write(original, "The canal", nowMillis = 700L)
+        val chosen = photo(71)
+        val other = photo(72)
+        val unaffected = store.write(other, "The bridge", nowMillis = 701L)
+        var assigned = false
+        val results = store.resolveAll(listOf(chosen, other), FULL, checkActive = {
+            if (!assigned) {
+                assertNotNull(store.assignToPhoto(saved.id, chosen))
+                assigned = true
+            }
+        })
+
+        assertEquals(saved.uid, store.readForPhoto(chosen, FULL)?.note?.uid)
+        assertEquals(unaffected.uid, results.single().note.uid)
+    }
+
+    @Test
     fun recycledRowIdNeverAttachesMemoryToReplacementPhoto() {
         val original = photo(40, name = "old.jpg", size = 800_000L, version = VERSION_A).copy(generationModified = 40)
         val fp = fingerprint(40, original.sizeBytes)
