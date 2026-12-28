@@ -10,13 +10,13 @@ const cols = [1,3,4,7,12,28];
 const sorts = ['Date taken','Size','Name','Random'];
 const directions = [['newest first','oldest first'],['largest first','smallest first'],['A to Z','Z to A']];
 const fixtures = [
-  ['2026-09-20','Coast','Camera','s-coast santorini s-cliff s-sand p77 s-steps'],
-  ['2026-09-18','Mountain lakes','Camera','daan-lake garda s-fjord s-bay s-river s-valley'],
-  ['2026-08-03','Hills','Walks','s-hills s-falls mila-sun p103 p95'],
-  ['2026-06-11','In bloom','Walks','p106 p82 p365'],
-  ['2025-12-04','Breakfast','Table','p42 p431 p1080 p1060 p63 p225 p292'],
-  ['2025-08-02','At home','Downloads','bo p160'],
-  ['2024-06-09','Shore','Downloads','p1084']
+  ["2026-09-20","Coast","Camera","s-coast santorini s-cliff s-sand p77 s-steps"],
+  ["2026-09-18","Mountain lakes","Camera","daan-lake garda s-fjord s-bay s-river s-valley"],
+  ["2026-08-03","Hills","Walks","s-hills s-falls mila-sun p103 p95"],
+  ["2026-06-11","In bloom","Walks","p106 p82 p365"],
+  ["2025-12-04","Breakfast","Table","p42 p431 p1080 p1060 p63 p225 p292"],
+  ["2025-08-02","At home","Downloads","bo p160"],
+  ["2024-06-09","Shore","Downloads","p1084"]
 ];
 const assets = {}; // Filled by the optional offline packer.
 const library = fixtures.flatMap(([day,series,album,keys],n)=>keys.split(' ').map((key,i)=>{
@@ -409,6 +409,12 @@ function viewer(photo,withDetails=false){
   if(carry)carry();
   (withDetails?$('.detail button'):media).focus({preventScroll:true});
   if(!cuts())$('.viewer').animate([{opacity:0},{opacity:1}],{duration:200,easing:'ease-in-out'});
+  // Stop a live glide without discarding focus, zoom, chromeless mode or Undo.
+  strip.finishMotion=()=>{
+    cancelAnimationFrame(tick);
+    track.style.transition='none';
+    position(i);
+  };
   function tap(n){
     show(n);
     track.style.transition=cuts()?'none':'transform 260ms cubic-bezier(.22,.25,0,1)';
@@ -690,14 +696,20 @@ $('#restart').onclick=()=>setup(route);
 for(const [id,key] of [['theme','dark'],['scale','big'],['reduce','cut']]){
   $('#'+id).onclick=e=>{
     e.currentTarget.setAttribute('aria-pressed',phone.classList.toggle(key));
-    if(cuts()&&state.photo)viewer(state.photo,state.details);
+    if(key==='cut')finishReducedMotion();
   };
 }
+function finishReducedMotion(){
+  if(!cuts())return;
+  phone.querySelector('.strip')?.finishMotion();
+  for(const animation of phone.getAnimations({subtree:true}))animation.finish();
+}
+motion.addEventListener('change',finishReducedMotion);
 $('#rating').onclick=e=>{
   if(e.target.tagName!=='BUTTON')return;
   const {page,photo,anchor,level,seed,sort,rev}=state;
   Object.assign(records[route],{result:e.target.textContent,
-    observed:{page,photo:photo?.key||null,anchor,size:sizes[level],seed,sort:sorts[sort],reverse:rev,controls:phone.className,viewport:[phone.clientWidth,phone.clientHeight],motionReduced:cuts()}});
+    observed:{page,selectedIds:[...state.selected],selecting:state.select,photo:photo?.key||null,anchor,size:sizes[level],seed,sort:sorts[sort],reverse:rev,controls:phone.className,viewport:[phone.clientWidth,phone.clientHeight],motionReduced:cuts()}});
   checkRating();
 };
 $('#notes').oninput=e=>records[route].note=e.target.value;

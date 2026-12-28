@@ -49,6 +49,8 @@ def replay(browser, source, width, height, reduced):
         assert abs(midpoint(find('.thumb[aria-current=true]'))[0] - midpoint(find('.strip'))[0]) < 1
 
     assert js('library.length') == 30
+    if source.name == 'standalone.html':
+        assert js('Object.keys(assets).length===30 && library.every(p=>assets[p.key])')
     assert js("Array.from(document.fonts).every(f=>f.status==='loaded')")
     assert js("Array.from(document.querySelectorAll('.tile img')).every(i=>i.naturalWidth>0)")
     assert js('cuts()') == reduced
@@ -128,6 +130,13 @@ def replay(browser, source, width, height, reduced):
     same()
     find('.media').dblclick()
     assert js('state.zoom') == 2.31
+    find('.media').click()
+    page.wait_for_timeout(330)
+    assert js('state.quiet')
+    for control in ['reduce', 'theme', 'scale', 'theme', 'scale', 'reduce']:
+        page.click('#' + control)
+        assert js('state.quiet && state.zoom===2.31')
+    page.evaluate('window.scrollTo(0,0)')
     drag('.media', 0, 100)
     assert js('state.zoom===2.31 && !!state.photo')
     find('.media').dblclick()
@@ -159,11 +168,17 @@ def replay(browser, source, width, height, reduced):
     start(5)
     drag('.hero', 0, 112, True)
     assert js("state.select && state.selected.size>1")
+    selected_ids = js('[...state.selected]')
+    find('#rating button').nth(2).click()
     choose('saveSelection')
+    assert js('!state.select && state.selected.size===0')
     find('.tile').first.click()
     before = js('state.photo.key')
     choose('trash')
     assert js('current.length') == 29
+    for control in ['reduce', 'theme', 'scale', 'theme', 'scale', 'reduce']:
+        page.click('#' + control)
+        assert find('[data-a=undo]').count() == 1
     choose('undo')
     assert js('current.length') == 30 and js('state.photo.key') == before
 
@@ -192,6 +207,12 @@ def replay(browser, source, width, height, reduced):
         page.click('#download')
     receipt = json.loads(save.value.path().read_bytes())
     assert len(receipt['records']) == 7
+    selection = receipt['records'][5]
+    assert selection['result'] == 'Differs'
+    assert selection['observed']['selecting'] is True
+    assert selection['observed']['selectedIds'] == selected_ids
+    assert receipt['records'][6]['observed']['selecting'] is False
+    assert receipt['records'][6]['observed']['selectedIds'] == []
     assert receipt['records'][6]['note'] == 'A test observation'
     assert receipt['records'][6]['result'] == 'Matches'
     assert 'data:' not in json.dumps(receipt)
