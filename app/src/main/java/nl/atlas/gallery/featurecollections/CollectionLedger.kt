@@ -131,30 +131,7 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
     @Volatile internal var sampleNewRef: (MediaRecord) -> MediaFingerprint? = { null }
 
     // Restoring the database on another installation must not restore its row authority.
-    private val installation by lazy {
-        synchronized(CollectionLedger::class.java) {
-            val file = File(context.noBackupFilesDir, "collections-installation")
-            val stored = if (file.exists()) file.readText() else null
-            if (stored != null && isInstallationId(stored)) stored else {
-                // An empty or damaged file must not keep every album closed. A new ID only unbinds
-                // the rows, so each photo is proven again.
-                if (stored != null) Log.w("ATLAS_COLLECTIONS",
-                    "Collections installation ID is not a UUID (${stored.length} characters: '$stored'); writing a new one")
-                val fresh = newUid()
-                val temporary = File.createTempFile("installation", ".tmp", context.noBackupFilesDir)
-                try {
-                    temporary.outputStream().use { it.write(fresh.toByteArray()); it.fd.sync() }
-                    check(temporary.renameTo(file)) { "Cannot persist collections installation in $file" }
-                } finally {
-                    temporary.delete()
-                }
-                fresh
-            }
-        }
-    }
-
-    private fun isInstallationId(text: String): Boolean =
-        runCatching { UUID.fromString(text).toString() }.getOrNull() == text
+    private val installation by lazy { MediaRefRowCodec.installationId(context) }
 
     override fun onOpen(db: SQLiteDatabase) {
         super.onOpen(db)
@@ -803,34 +780,10 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
     private fun insertRef(db: SQLiteDatabase, ref: MediaRef, state: MediaRefState, reason: MediaRefReason?): Long =
         db.insertOrThrow("refs", null, refValues(ref, state, reason).apply { put("uid", ref.uid) })
 
-    private fun ContentValues.clearBinding() {
-        putNull("installation")
-        putNull("bound_generation")
-        putNull("bound_modified")
-    }
+    private fun ContentValues.clearBinding() = MediaRefRowCodec.clearBinding(this)
 
-    private fun refValues(ref: MediaRef, state: MediaRefState, reason: MediaRefReason?) = ContentValues().apply {
-        put("is_video", if (ref.isVideo) 1 else 0)
-        put("volume", ref.row.volumeName); put("media_id", ref.row.mediaId)
-        put("provider_version", ref.row.providerVersion)
-        val binding = ref.binding
-        if (binding == null) clearBinding() else {
-            put("installation", installation)
-            put("bound_generation", binding.generationModified)
-            put("bound_modified", binding.modifiedAtSeconds)
-        }
-        put("relative_path", ref.path.relativePath); put("display_name", ref.path.displayName)
-        put("size_bytes", ref.signature.sizeBytes); put("taken_at", ref.signature.takenAtMillis)
-        put("taken_is_capture", if (ref.signature.takenIsCaptureEvidence) 1 else 0)
-        put("width", ref.signature.widthPixels); put("height", ref.signature.heightPixels)
-        put("duration", ref.signature.durationMillis)
-        val fingerprint = ref.fingerprint
-        put("fp_algorithm", fingerprint?.algorithm); put("fp_view", fingerprint?.view?.name)
-        if (fingerprint != null) put("fp_size", fingerprint.sizeBytes) else putNull("fp_size")
-        put("fp_sha256", fingerprint?.sha256Hex)
-        put("state", state.name); put("reason", reason?.name)
-        put("live_before_update", 0)
-    }
+    private fun refValues(ref: MediaRef, state: MediaRefState, reason: MediaRefReason?) =
+        MediaRefRowCodec.refValues(ref, state, reason, installation).apply { put("live_before_update", 0) }
 
     private fun insertExclusion(db: SQLiteDatabase, collectionId: Long, refId: Long, at: Long): Boolean =
         db.insertWithOnConflict("exclusions", null, ContentValues().apply {
@@ -853,22 +806,8 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
     }
 
     private fun storedRef(c: Cursor): StoredMediaRef {
-        val fingerprint = if (c.isNull(16)) null else MediaFingerprint(
-            c.getString(13), MediaByteView.valueOf(c.getString(14)), c.getLong(15), c.getString(16))
-        val ref = MediaRef(
-            uid = c.getString(1), isVideo = c.getInt(2) != 0,
-            row = MediaRowLocator(c.getString(3), c.getLong(4), if (c.isNull(5)) null else c.getString(5)),
-            path = MediaPathHint(c.getString(6), c.getString(7)),
-            signature = MediaSignature(c.getLong(8), c.getLong(9), c.getInt(10) != 0,
-                c.getInt(11), c.getInt(12), c.getLong(17)),
-            fingerprint = fingerprint,
-            binding = if (c.isNull(20) || c.getString(20) != installation) null
-                else LocalRowBinding(c.getLong(21), c.getLong(22)),
-            ownWrite = if (c.isNull(26)) null else MediaFingerprint(
-                c.getString(23), MediaByteView.valueOf(c.getString(24)), c.getLong(25), c.getString(26))
-        )
-        val reason = if (c.isNull(19)) null else runCatching { MediaRefReason.valueOf(c.getString(19)) }.getOrNull()
-        return StoredMediaRef(c.getLong(0), ref, MediaRefState.valueOf(c.getString(18)), reason, c.getInt(27) != 0)
+        val decoded = MediaRefRowCodec.readRef(c, offset = 1, installation = installation)
+        return StoredMediaRef(c.getLong(0), decoded.ref, decoded.state, decoded.reason, c.getInt(27) != 0)
     }
 
     private fun <T> transaction(block: (SQLiteDatabase) -> T): T {
@@ -898,12 +837,122 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
         const val ADDED_WINDOW_MILLIS = 7L * 24 * 60 * 60 * 1000
         const val MAX_TITLE_CHARS = 100
         private const val REF_COLUMN_COUNT = 28
-        private const val REF_COLUMNS = "r.id, r.uid, r.is_video, r.volume, r.media_id, r.provider_version, " +
-            "r.relative_path, r.display_name, r.size_bytes, r.taken_at, r.taken_is_capture, r.width, r.height, " +
-            "r.fp_algorithm, r.fp_view, r.fp_size, r.fp_sha256, r.duration, r.state, r.reason, " +
-            "r.installation, r.bound_generation, r.bound_modified, " +
-            "r.own_algorithm, r.own_view, r.own_size, r.own_sha256, r.live_before_update"
+        private val REF_COLUMNS = "r.id, ${MediaRefRowCodec.selectColumns("r")}, r.live_before_update"
 
         fun newUid(): String = UUID.randomUUID().toString()
+    }
+}
+
+/**
+ * Shared SQLite row codec and installation id for stores that link records to a photo via [MediaRef].
+ * Keeps local row binding, fingerprint storage and state/reason decoding identical to [CollectionLedger].
+ */
+internal object MediaRefRowCodec {
+    data class DecodedRef(val ref: MediaRef, val state: MediaRefState, val reason: MediaRefReason?)
+
+    /**
+     * One installation id stored outside Android backup (`noBackupFilesDir/collections-installation`),
+     * so restoring a database on another installation never carries row authority.
+     */
+    fun installationId(context: Context): String = synchronized(CollectionLedger::class.java) {
+        val file = File(context.noBackupFilesDir, "collections-installation")
+        val stored = if (file.exists()) file.readText() else null
+        if (stored != null && isInstallationId(stored)) stored else {
+            // An empty or damaged file must not keep every album closed. A new ID only unbinds
+            // the rows, so each photo is proven again.
+            if (stored != null) Log.w("ATLAS_COLLECTIONS",
+                "Collections installation ID is not a UUID (${stored.length} characters: '$stored'); writing a new one")
+            val fresh = CollectionLedger.newUid()
+            val temporary = File.createTempFile("installation", ".tmp", context.noBackupFilesDir)
+            try {
+                temporary.outputStream().use { it.write(fresh.toByteArray()); it.fd.sync() }
+                check(temporary.renameTo(file)) { "Cannot persist collections installation in $file" }
+            } finally {
+                temporary.delete()
+            }
+            fresh
+        }
+    }
+
+    private fun isInstallationId(text: String): Boolean =
+        runCatching { UUID.fromString(text).toString() }.getOrNull() == text
+
+    fun selectColumns(alias: String): String =
+        "$alias.uid, $alias.is_video, $alias.volume, $alias.media_id, $alias.provider_version, " +
+            "$alias.relative_path, $alias.display_name, $alias.size_bytes, $alias.taken_at, $alias.taken_is_capture, " +
+            "$alias.width, $alias.height, $alias.fp_algorithm, $alias.fp_view, $alias.fp_size, $alias.fp_sha256, " +
+            "$alias.duration, $alias.state, $alias.reason, " +
+            "$alias.installation, $alias.bound_generation, $alias.bound_modified, " +
+            "$alias.own_algorithm, $alias.own_view, $alias.own_size, $alias.own_sha256"
+
+    fun clearBinding(values: ContentValues) {
+        values.putNull("installation")
+        values.putNull("bound_generation")
+        values.putNull("bound_modified")
+    }
+
+    fun clearOwnWrite(values: ContentValues) {
+        values.putNull("own_algorithm")
+        values.putNull("own_view")
+        values.putNull("own_size")
+        values.putNull("own_sha256")
+    }
+
+    fun putFingerprint(values: ContentValues, prefix: String, value: MediaFingerprint) {
+        values.put("${prefix}_algorithm", value.algorithm)
+        values.put("${prefix}_view", value.view.name)
+        values.put("${prefix}_size", value.sizeBytes)
+        values.put("${prefix}_sha256", value.sha256Hex)
+    }
+
+    fun refValues(ref: MediaRef, state: MediaRefState, reason: MediaRefReason?, installation: String): ContentValues =
+        ContentValues().apply {
+            put("is_video", if (ref.isVideo) 1 else 0)
+            put("volume", ref.row.volumeName); put("media_id", ref.row.mediaId)
+            put("provider_version", ref.row.providerVersion)
+            val binding = ref.binding
+            if (binding == null) clearBinding(this) else {
+                put("installation", installation)
+                put("bound_generation", binding.generationModified)
+                put("bound_modified", binding.modifiedAtSeconds)
+            }
+            put("relative_path", ref.path.relativePath); put("display_name", ref.path.displayName)
+            put("size_bytes", ref.signature.sizeBytes); put("taken_at", ref.signature.takenAtMillis)
+            put("taken_is_capture", if (ref.signature.takenIsCaptureEvidence) 1 else 0)
+            put("width", ref.signature.widthPixels); put("height", ref.signature.heightPixels)
+            put("duration", ref.signature.durationMillis)
+            val fingerprint = ref.fingerprint
+            put("fp_algorithm", fingerprint?.algorithm); put("fp_view", fingerprint?.view?.name)
+            if (fingerprint != null) put("fp_size", fingerprint.sizeBytes) else putNull("fp_size")
+            put("fp_sha256", fingerprint?.sha256Hex)
+            put("state", state.name); put("reason", reason?.name)
+        }
+
+    fun readRef(c: Cursor, offset: Int, installation: String): DecodedRef {
+        val fingerprint = if (c.isNull(offset + 15)) null else MediaFingerprint(
+            c.getString(offset + 12), MediaByteView.valueOf(c.getString(offset + 13)),
+            c.getLong(offset + 14), c.getString(offset + 15)
+        )
+        val ref = MediaRef(
+            uid = c.getString(offset + 0), isVideo = c.getInt(offset + 1) != 0,
+            row = MediaRowLocator(
+                c.getString(offset + 2), c.getLong(offset + 3),
+                if (c.isNull(offset + 4)) null else c.getString(offset + 4)
+            ),
+            path = MediaPathHint(c.getString(offset + 5), c.getString(offset + 6)),
+            signature = MediaSignature(
+                c.getLong(offset + 7), c.getLong(offset + 8), c.getInt(offset + 9) != 0,
+                c.getInt(offset + 10), c.getInt(offset + 11), c.getLong(offset + 16)
+            ),
+            fingerprint = fingerprint,
+            binding = if (c.isNull(offset + 19) || c.getString(offset + 19) != installation) null
+                else LocalRowBinding(c.getLong(offset + 20), c.getLong(offset + 21)),
+            ownWrite = if (c.isNull(offset + 25)) null else MediaFingerprint(
+                c.getString(offset + 22), MediaByteView.valueOf(c.getString(offset + 23)),
+                c.getLong(offset + 24), c.getString(offset + 25)
+            )
+        )
+        val reason = if (c.isNull(offset + 18)) null else runCatching { MediaRefReason.valueOf(c.getString(offset + 18)) }.getOrNull()
+        return DecodedRef(ref, MediaRefState.valueOf(c.getString(offset + 17)), reason)
     }
 }

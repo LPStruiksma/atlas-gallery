@@ -104,10 +104,14 @@ fun VisualSearchResultsScreen(
         else ShownHits.of(if (searchQuery.isBlank() && !facetsActive) hits
             else hits?.filter { it.media in visibleMedia.orEmpty() }, recordOf)
     }
+    // How many there are is known before their order is: without its count the header is a line shorter
+    // for that moment, and a tap on the order line then ends beside it.
+    val counted = shown?.hits ?: result?.hits?.takeUnless { filtering }
+        ?.filter { searchQuery.isBlank() && !facetsActive || it.media in visibleMedia.orEmpty() }
     // Pose emphasis re-ranks by likeness, so it has nothing to do in another order.
     val ranked = sort?.mediaSort == null
     SearchResultsPage(TITLE, "atlas-visual-search-back", onBack, gridState, modifier.testTag("atlas-visual-search"),
-        subtitle = resultCount(shown?.hits) { it.media.frameMs != null }, folds = shown?.hits?.isNotEmpty() == true,
+        subtitle = resultCount(counted) { it.media.frameMs != null }, folds = shown?.hits?.isNotEmpty() == true,
         waits = result != null && shown == null,
         sort = sort.takeIf { result != null }, selection = selection,
         search = if (onSearchQueryChange == null || result == null) null else {

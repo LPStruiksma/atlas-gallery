@@ -102,6 +102,9 @@ class AtlasHeaderMotion internal constructor(private val photos: HeaderScroll, p
 /** The motion of the header this is drawn in; null in one that does not lie over a grid, or stays put. */
 val LocalAtlasHeaderMotion = compositionLocalOf<AtlasHeaderMotion?> { null }
 
+/** The motion of a header over a grid while it is pinned, when [LocalAtlasHeaderMotion] is null; it moves nothing. */
+private val LocalAtlasHeaderPinned = compositionLocalOf<AtlasHeaderMotion?> { null }
+
 /** Where the photos under a header are: squares in a grid, or rows in a list. */
 internal interface HeaderScroll {
     fun scrolledFromTop(): Boolean
@@ -151,7 +154,8 @@ internal fun AtlasHeaderOverGrid(motion: AtlasHeaderMotion, pinned: Boolean, hea
         .testTag("atlas-scrolling-header")) {
         CompositionLocalProvider(
             LocalAtlasHeaderCollapsed provides (passed && !pinned),
-            LocalAtlasHeaderMotion provides motion.takeUnless { pinned }
+            LocalAtlasHeaderMotion provides motion.takeUnless { pinned },
+            LocalAtlasHeaderPinned provides motion.takeIf { pinned }
         ) {
             Box(Modifier.fillMaxWidth()
                 .graphicsLayer { translationY = if (pinned) 0f else -motion.shiftPx() }
@@ -233,7 +237,7 @@ fun Modifier.leavesWithAtlasHeader(): Modifier =
 /** Keeps the header in its place while this is composed: an open search field, a question's last step. */
 @Composable
 internal fun HoldAtlasHeader() {
-    val motion = LocalAtlasHeaderMotion.current ?: return
+    val motion = LocalAtlasHeaderMotion.current ?: LocalAtlasHeaderPinned.current ?: return
     DisposableEffect(motion) {
         motion.holds++
         onDispose { motion.holds-- }
@@ -247,7 +251,9 @@ internal fun HoldAtlasHeader() {
 @Composable
 fun AtlasHeaderPart(modifier: Modifier = Modifier, stays: Boolean = false, content: @Composable () -> Unit) {
     val folded = LocalAtlasHeaderCollapsed.current && !stays
-    if (LocalAtlasHeaderMotion.current?.follows == true) {
+    // The same place in the page while the header is pinned: an open menu stays open, and a tap goes on.
+    val motion = LocalAtlasHeaderMotion.current ?: LocalAtlasHeaderPinned.current
+    if (motion?.follows == true) {
         if (!folded) Box(Modifier.leavesWithAtlasHeader().then(modifier)) { content() }
     } else AnimatedVisibility(
         visible = !folded,
