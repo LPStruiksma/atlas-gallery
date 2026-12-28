@@ -209,15 +209,19 @@ class CoOccurrenceGraphTest {
             val runtime = Runtime.getRuntime()
             return runtime.totalMemory() - runtime.freeMemory()
         }
+        // This thread's own work: what runs beside it, in another test process too, does not count.
+        val clock = Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null)
+        val read = Class.forName("java.lang.management.ThreadMXBean").getMethod("getCurrentThreadCpuTime")
+        fun cpuNanos() = read.invoke(clock) as Long
         // Warmup and reference computation are excluded from measured builds.
         compare(moments, CoOccurrenceGraph.build(snapshot), listOf(setOf(keys[0]), setOf(keys[0],keys[7]), setOf(keys[0],keys[7],keys[14]), setOf("unknown")))
         val times = mutableListOf<Long>()
         val deltas = mutableListOf<Long>()
         repeat(3) {
             val before = used()
-            val start = System.nanoTime()
+            val start = cpuNanos()
             val g = CoOccurrenceGraph.build(snapshot)
-            times += System.nanoTime() - start
+            times += cpuNanos() - start
             deltas += used() - before
             Reference.reachabilityFence(g)
             Reference.reachabilityFence(snapshot)

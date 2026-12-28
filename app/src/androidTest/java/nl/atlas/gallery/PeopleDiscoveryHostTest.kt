@@ -57,6 +57,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotEquals
 import nl.atlas.gallery.testkit.KeyboardRule
+import nl.atlas.gallery.testkit.LeftoverMessage
 import nl.atlas.gallery.testkit.TestKeyboard
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
@@ -373,6 +374,9 @@ class PeopleDiscoveryHostTest {
             store.peopleReview(epoch)?.names?.values?.contains("Synthetic Ada") == true
         }
         assertEquals("no other refusal", before + 1, refusals().size)
+        // #2340: this test has no gallery page to show it. Kept, it covers a row in the next test.
+        assertEquals("the reason waits for a page that can show it",
+            "People was updating. Nothing was changed. Try again.", LeftoverMessage.drop())
     }
 
     @Test fun optInScanProgressClustersReviewThenRevokeStops() {

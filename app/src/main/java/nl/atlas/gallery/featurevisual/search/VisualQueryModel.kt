@@ -87,6 +87,16 @@ interface VisualVectorCodeSource : VisualVectorSource {
 }
 
 /**
+ * #2322 slice 2: a source that can also hand a scene scan a resident copy of
+ * its rows ([nl.atlas.gallery.featurevisual.store.VisualCodeSnapshots]).
+ * Null means none can serve now; the scan then reads [codePage] pages.
+ * [keepGoing] false stops building a copy (grant lost, thread interrupted).
+ */
+interface VisualResidentCodeSource : VisualVectorCodeSource {
+    fun residentCodes(keepGoing: () -> Boolean): nl.atlas.gallery.featurevisual.store.ResidentCodes?
+}
+
+/**
  * The reference to search from. [media] is set when the reference is a library
  * item: its stored vector is reused when indexed at the same revision, and the
  * item itself is excluded from the results. [embed] computes a fresh vector

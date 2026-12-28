@@ -483,6 +483,9 @@ class BatchRoundCoordinatorTest {
         single.run()
         assertEquals("Opening Android confirmation",
             batchProgressDetail(single.seen.first { it.phase == BatchPhase.CONSENT }))
+        // #1648: where Android answers by itself there is no confirmation to open.
+        assertEquals("Moving to Trash",
+            batchProgressDetail(single.seen.first { it.phase == BatchPhase.CONSENT }, silent = true))
         var last = 0f
         batch.seen.map(::batchProgressFraction).forEach { assertTrue(it >= last); last = it }
         assertEquals(1f, last)

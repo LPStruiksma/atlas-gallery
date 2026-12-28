@@ -7,6 +7,7 @@ import nl.atlas.gallery.featurepeople.cluster.FaceClusterState
 import nl.atlas.gallery.featurepeople.cluster.MixedGroup
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeople.cluster.RejectedPerson
+import java.time.LocalDate
 
 /**
  * D2-5c part 1 (#434): durable identity review, stored by [FaceIndexStore]
@@ -24,7 +25,33 @@ data class StoredPeopleReview(
     val clusters: FaceClusterState,
     val names: Map<PersonKey, String>,
     /** Named people hidden from People (#551); always a subset of [names]. */
-    val hidden: Set<PersonKey> = emptySet()
+    val hidden: Set<PersonKey> = emptySet(),
+    /** YEARS-1 (#586): ignored people. May hold a key whose name a merge took away: its Undo brings both back. */
+    val ignored: Set<PersonKey> = emptySet(),
+    /** YEARS-1 (#586): birth dates the owner typed, with the same freedom as [ignored]. */
+    val birthDates: Map<PersonKey, LocalDate> = emptyMap(),
+    /** #2389: made from the review before it and the faces that came since, without reading the library. */
+    val followed: Boolean = false
+)
+
+/** #2389: a review that was read before, to make the next one of. */
+class EarlierPeopleReview(val generation: String, val clusters: FaceClusterState)
+
+/** YEARS-1 (#586): one edit beside the review facts, with the generation it replaced. */
+data class StoredPersonEdit(val previous: String, val generation: String)
+
+/** YEARS-1 (#586): what [FaceIndexStore.servedPersonYears] reads for "Through the years". */
+data class StoredPersonYears(val born: LocalDate?, val faces: List<StoredYearsFace>)
+
+/** YEARS-1 (#586): one of a person's faces in a photo. */
+data class StoredYearsFace(
+    val media: IndexedMedia,
+    /** Confirmed by the owner, or else added by the grouping above its floor. */
+    val confirmed: Boolean,
+    /** Best-shot quality 0..1, or null when it has not been computed. */
+    val quality: Float?,
+    val belowSizeFloor: Boolean,
+    val box: IndexedFaceBox
 )
 
 /**
@@ -78,6 +105,14 @@ data class StoredPeopleHome(
  */
 object PeopleReviewRecords {
     const val MAX_NAME_LENGTH = 80
+
+    /** YEARS-1 (#586): a birth date as it is stored and backed up, such as 2009-03-14. */
+    fun bornText(date: LocalDate): String {
+        require(validBorn(date)) { "Not a birth date: $date" }
+        return date.toString()
+    }
+
+    fun validBorn(date: LocalDate): Boolean = date.year in 1900..9999
 
     /** Same rule as the review reducer: trimmed, 1..80 chars, no control chars. */
     fun validName(value: String): Boolean {
@@ -163,9 +198,11 @@ object PeopleReviewRecords {
         SetDelta(old.filter { it !in new }, new.filter { it !in old })
 
     /** Map rows: a changed value is a delete plus an insert of that key. */
-    fun <K, V> mapDelta(old: Map<K, V>, new: Map<K, V>): SetDelta<Pair<K, V>> =
-        setDelta(old.entries.mapTo(HashSet()) { it.key to it.value },
-            new.entries.mapTo(HashSet()) { it.key to it.value })
+    fun <K, V : Any> mapDelta(old: Map<K, V>, new: Map<K, V>): SetDelta<Pair<K, V>> {
+        fun rows(of: Map<K, V>, other: Map<K, V>) =
+            of.entries.mapNotNull { (key, value) -> if (other[key] == value) null else key to value }
+        return SetDelta(rows(old, new), rows(new, old))
+    }
 
     /**
      * Commit-time invariants the store checks before writing: valid names,
@@ -176,13 +213,8 @@ object PeopleReviewRecords {
         clusters: FaceClusterState, names: Map<PersonKey, String>,
         hidden: Set<PersonKey> = emptySet()
     ) {
-        require(names.size <= ClusterReviewFacts.MAX_FACTS) { "Too many person names" }
-        require(names.keys.containsAll(hidden)) { "A hidden person must be named" }
-        require(names.values.all(::validName)) { "Invalid reviewed person name" }
+        requireNames(clusters, names, hidden)
         val facts = clusters.reviews
-        require(facts.confirmed.values.all { it in names }) {
-            "A confirmed face belongs to an unnamed person"
-        }
         val confirmedPresent = facts.confirmed.keys.count { it in clusters }
         val membership = ClusterPublication.membership(clusters)
         require(membership.keys.none { NativeFaceObservationId(it) in facts.confirmed }) {
@@ -190,6 +222,16 @@ object PeopleReviewRecords {
         }
         require(membership.size + confirmedPresent == clusters.faceCount) {
             "Unknown clusters and confirmed faces do not cover every face"
+        }
+    }
+
+    /** The part of [requireConsistent] about who the faces are confirmed for. */
+    fun requireNames(clusters: FaceClusterState, names: Map<PersonKey, String>, hidden: Set<PersonKey>) {
+        require(names.size <= ClusterReviewFacts.MAX_FACTS) { "Too many person names" }
+        require(names.keys.containsAll(hidden)) { "A hidden person must be named" }
+        require(names.values.all(::validName)) { "Invalid reviewed person name" }
+        require(clusters.reviews.confirmed.values.all { it in names }) {
+            "A confirmed face belongs to an unnamed person"
         }
     }
 }

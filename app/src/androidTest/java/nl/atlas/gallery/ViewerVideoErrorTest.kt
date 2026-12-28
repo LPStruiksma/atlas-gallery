@@ -22,6 +22,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.testkit.*
 import nl.atlas.gallery.testkit.awaitInputBuffer
+import nl.atlas.gallery.testkit.closeTestClip
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -202,10 +203,7 @@ abstract class ViewerVideoErrorJourney(private val fontScale: Float) {
                 MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             drain(true)
         } finally {
-            if (muxerStarted) muxer.stop()
-            muxer.release()
-            if (encoderStarted) encoder.stop()
-            encoder.release()
+            closeTestClip(muxer, muxerStarted, encoder, encoderStarted)
         }
     }
 

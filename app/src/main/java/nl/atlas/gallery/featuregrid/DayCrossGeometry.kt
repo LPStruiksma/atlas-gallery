@@ -96,57 +96,39 @@ internal class DayCrossGhost(
     val anchor: Rect
 )
 
-internal fun RatioLayout.dayCrossGhost(mediaIndex: Int, fractionY: Float, focusY: Float): DayCrossGhost? {
+/**
+ * [topPaddingPx]: the list's top content padding (the header drawn over it), [bottomPaddingPx] the one
+ * under its last row; [focusY] is a screen y.
+ */
+internal fun RatioLayout.dayCrossGhost(
+    mediaIndex: Int, fractionY: Float, focusY: Float, topPaddingPx: Int = 0, bottomPaddingPx: Int = 0
+): DayCrossGhost? {
     if (mediaIndex !in 0 until mediaCount || !focusY.isFinite() || !fractionY.isFinite()) return null
-    val target = scrollTarget(mediaIndex, fractionY, focusY)
-    val top = scrollTopFor(target)
+    val target = scrollTarget(mediaIndex, fractionY, focusY - topPaddingPx, topPaddingPx + bottomPaddingPx)
+    val top = scrollTopFor(target) - topPaddingPx
     return DayCrossGhost(this, target, dayCrossVisibleCells(top, options.viewportHeightPx),
         dayCrossAnchorRect(mediaIndex, top))
 }
 
 /**
- * Pinch position on the day ladder, in stop ordinals (ORIGINAL 0, LARGE 1,
- * MEDIUM 2). Past either end the boundary stop is drawn alone, scaled about
- * the fingers by one [CROSS_STOP_ZOOM] per stop of overshoot (elastic edge,
- * and the zoom out toward the 7-column squares that the host hands over to).
+ * Pinch position in stop ordinals (ORIGINAL 0, LARGE 1, MEDIUM 2, then the
+ * squares SMALL 3, MONTH 4, YEAR 5). A host without squares behind its rows
+ * ends at MEDIUM. Past either end the boundary stop is drawn alone, scaled
+ * about the fingers by one [CROSS_STOP_ZOOM] per stop of overshoot.
  */
 internal const val DAY_CROSS_FIRST = 0
 internal const val DAY_CROSS_LAST = 2
 
-internal fun dayCrossFrame(position: Float): CrossFrame {
-    val v = if (position.isFinite()) position else 0f
-    val clamped = v.coerceIn(DAY_CROSS_FIRST.toFloat(), DAY_CROSS_LAST.toFloat())
-    val lower = kotlin.math.floor(clamped).toInt().coerceIn(DAY_CROSS_FIRST, DAY_CROSS_LAST)
-    val upper = minOf(lower + 1, DAY_CROSS_LAST)
-    val fraction = if (upper == lower) 0f else clamped - lower
-    return CrossFrame(lower, upper, fraction, 0f)
-}
+internal fun dayCrossFrame(position: Float, last: Int = DAY_CROSS_LAST): CrossFrame =
+    crossFrame(if (position.isFinite()) position.coerceAtLeast(DAY_CROSS_FIRST.toFloat()) else 0f, last)
 
-/** Scale of the boundary stop past the day ladder's ends: >1 past ORIGINAL, <1 past MEDIUM. */
-internal fun dayCrossOvershootScale(position: Float): Float {
+/** Scale of the boundary stop past the ladder's ends: >1 past ORIGINAL, <1 past [last]. */
+internal fun dayCrossOvershootScale(position: Float, last: Int = DAY_CROSS_LAST): Float {
     val v = if (position.isFinite()) position else 0f
     val beyond = when {
         v < DAY_CROSS_FIRST -> v - DAY_CROSS_FIRST
-        v > DAY_CROSS_LAST -> v - DAY_CROSS_LAST
+        v > last -> v - last
         else -> 0f
     }
     return Math.pow(CROSS_STOP_ZOOM.toDouble(), (-beyond).toDouble()).toFloat()
-}
-
-/**
- * #1912 (Codex on #1914): the tiles a pinch to this day stop would draw when
- * it starts on any of [anchors] (media index to its centre y on screen now),
- * as media index to the request size of its cell here. The idle warm puts
- * these in the memory cache, so the entering layer is never blank cells.
- */
-internal fun RatioLayout.dayCrossWarmTargets(anchors: List<Pair<Int, Float>>): Map<Int, Int> {
-    val out = LinkedHashMap<Int, Int>()
-    for ((mediaIndex, centreY) in anchors) {
-        val ghost = dayCrossGhost(mediaIndex, 0.5f, centreY) ?: continue
-        for (cell in ghost.cells) {
-            if (cell.header || cell.slotIndex in out) continue
-            out[cell.slotIndex] = gridPreviewRequestPixels(cell.width, cell.height)
-        }
-    }
-    return out
 }

@@ -19,6 +19,7 @@ import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.testkit.awaitInputBuffer
+import nl.atlas.gallery.testkit.stopAndRelease
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -598,8 +599,7 @@ class OrgMediaStoreIdentityProbeTest {
             drain(true)
             return file.readBytes()
         } finally {
-            if (encoderStarted) runCatching { encoder.stop() }
-            runCatching { encoder.release() }
+            encoder.stopAndRelease(encoderStarted)
             if (muxerStarted) runCatching { muxer.stop() }
             runCatching { muxer.release() }
             file.delete()

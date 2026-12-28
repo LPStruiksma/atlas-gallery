@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.performScrollTo
 import nl.atlas.gallery.testkit.awaitInputBuffer
+import nl.atlas.gallery.testkit.closeTestClip
 import nl.atlas.gallery.testkit.awaitWindowSettled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -620,10 +621,7 @@ class MainActivityRotationJourneyTest {
                     MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                 drain(true)
             } finally {
-                if (muxerStarted) muxer.stop()
-                muxer.release()
-                if (encoderStarted) encoder.stop()
-                encoder.release()
+                closeTestClip(muxer, muxerStarted, encoder, encoderStarted)
             }
         }
 

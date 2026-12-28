@@ -34,7 +34,7 @@ class PinchContinuityEvidenceTest {
         sizes = listOf(90 to 160, 160 to 90, 240 to 80, 100 to 100, 90 to 120, 160 to 100),
         beforeLaunch = { context ->
             check(context.getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE)
-                .edit().clear().commit()) { "Cannot reset grid density" }
+                .edit().clear().putString("photos.zoom.v1", "SMALL").commit()) { "Cannot reset grid density" }
         })
     private val compose = createAndroidComposeRule<MainActivity>()
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(fixtures).around(compose)

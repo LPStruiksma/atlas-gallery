@@ -3,6 +3,7 @@ package nl.atlas.gallery
 import android.Manifest
 import android.app.Activity
 import android.provider.MediaStore
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -425,9 +426,12 @@ class ViewerFoldersInAppJvmTest {
         assertFalse("hidden from the grid", back { tiles().any { it.endsWith("-$id") } })
         compose.onNodeWithTag("atlas-nav-albums").performClick()
         val row = hasTestTag("atlas-albums-hidden-row")
+        // Found and opened in one go: rows that come in above it push it off the screen again.
         waitFor("the Hidden row") {
-            runCatching { compose.onNodeWithTag("atlas-collections-list").performScrollToNode(row) }.isSuccess }
-        compose.onNode(row).performClick()
+            runCatching { compose.onNodeWithTag("atlas-collections-list").performScrollToNode(row) }
+            val open = compose.onAllNodes(row).fetchSemanticsNodes().singleOrNull()?.config?.get(SemanticsActions.OnClick)?.action
+            open != null && compose.runOnUiThread(open)
+        }
         waitFor("the hidden photo") { exists("atlas-hidden-tile") }
         openTile("atlas-hidden-tile")
     }

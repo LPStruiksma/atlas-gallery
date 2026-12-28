@@ -42,6 +42,7 @@ import java.io.File
 import java.security.MessageDigest
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.testkit.awaitInputBuffer
+import nl.atlas.gallery.testkit.closeTestClip
 import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.awaitWindowSettled
@@ -675,10 +676,7 @@ class Viewer142GestureNavigationEvidenceTest {
                 MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             drain(true)
         } finally {
-            if (muxerStarted) muxer.stop()
-            muxer.release()
-            if (encoderStarted) encoder.stop()
-            encoder.release()
+            closeTestClip(muxer, muxerStarted, encoder, encoderStarted)
         }
     }
 

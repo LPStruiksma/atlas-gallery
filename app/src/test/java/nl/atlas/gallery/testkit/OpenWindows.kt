@@ -155,6 +155,8 @@ internal class OpenWindows(content: @Composable () -> Unit) : Closeable {
         controller.pause().stop().destroy()
         recomposer.cancel()
         scope.cancel()
+        // It ends on the main thread. Until then Compose keeps it, and with it the activity.
+        shadowOf(Looper.getMainLooper()).idle()
         writes.dispose()
     }
 

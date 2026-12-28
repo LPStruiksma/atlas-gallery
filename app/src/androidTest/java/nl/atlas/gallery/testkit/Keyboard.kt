@@ -133,8 +133,8 @@ fun ComposeTestRule.hideKeyboard(
     showExpected: Boolean = false,
     arrivalMs: Long = 3_000L
 ) {
-    val roots = rootViews()
-    val view = keyboardWindow(roots) ?: return
+    var roots = rootViews()
+    var view = keyboardWindow(roots) ?: return
     val noKeyboard = selectedInputMethod().endsWith(TestKeyboard.None.service)
     logKeyboardWindows("hideKeyboard", roots, view)
     if (showExpected && !noKeyboard) {
@@ -151,6 +151,12 @@ fun ComposeTestRule.hideKeyboard(
         awaitThat("the keyboard to be hidden", timeoutMs) {
             val now = SystemClock.uptimeMillis()
             if (now - asked >= 1_000L) {
+                // A dialog that is only just opening has no focus yet, and the page under it cannot
+                // hide the keyboard its field asks for: each time the window that has the focus now.
+                if (asked > 0L) {
+                    roots = rootViews()
+                    view = keyboardWindow(roots) ?: view
+                }
                 asked = now
                 InstrumentationRegistry.getInstrumentation().runOnMainSync {
                     view.windowInsetsController?.hide(WindowInsets.Type.ime())

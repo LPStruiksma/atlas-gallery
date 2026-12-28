@@ -52,17 +52,22 @@ internal class PagePlacesJvmTest : SortedPagesDriver() {
 
     private fun keepsItsPlaceIn(layout: String, grid: String) {
         openAlbum(HARBOUR)
-        compose.onNodeWithTag("atlas-photos-view").performClick()
-        waitFor("the View sheet") { exists(hasTestTag(layout)) }
-        compose.onNodeWithTag(layout).performSemanticsAction(SemanticsActions.OnClick)
-        waitFor(grid) { exists(hasTestTag(grid)) && !exists(hasTestTag(TIMELINE)) && ids().isNotEmpty() }
-        frames(30)
+        choose(layout, grid)
         val place = down(grid)
         searchOverTheAlbum()
         back()
         assertBackAt(place, "Back in $grid")
         rotate()
         assertBackAt(place, "turning the phone in $grid")
+    }
+
+    /** The page on screen in another layout, from its View sheet. */
+    private fun choose(layout: String, grid: String) {
+        compose.onNodeWithTag("atlas-photos-view").performClick()
+        waitFor("the View sheet") { exists(hasTestTag(layout)) }
+        compose.onNodeWithTag(layout).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(grid) { exists(hasTestTag(grid)) && !exists(hasTestTag(TIMELINE)) && ids().isNotEmpty() }
+        frames(30)
     }
 
     /** Search is open over the album, and the tab bar then leaves both: the next visit is a new one. */
@@ -95,7 +100,9 @@ internal class PagePlacesJvmTest : SortedPagesDriver() {
     /** The row's own order is no new order of Pictures, whose place it once reset. */
     @Test fun picturesKeepsItsPlaceAndItsOrderUnderLibraryInsights() {
         waitFor("Pictures") { ids().isNotEmpty() && exists(hasTestTag(TIMELINE)) }
-        val place = down(TIMELINE)
+        // All sixty fit on one screen of its small squares.
+        choose("atlas-view-original", ROWS)
+        val place = down(ROWS)
         openInsights()
         openRow()
         awaitGrid("largest first", largest(harbour))
@@ -104,11 +111,12 @@ internal class PagePlacesJvmTest : SortedPagesDriver() {
         assertFalse(exists(album))
         back()
         back()
-        waitFor("Pictures again") { exists(hasTestTag(TIMELINE)) && ids().isNotEmpty() }
+        waitFor("Pictures again") { exists(hasTestTag(ROWS)) && ids().isNotEmpty() }
         frames(40)
         assertEquals("Pictures' place", place, ids())
-        up(TIMELINE)
-        awaitGrid("newest first", newest((1..60).toList()))
+        up(ROWS)
+        val newestFirst = newest((1..60).toList())
+        waitFor("newest first") { ids().let { it.isNotEmpty() && it == newestFirst.take(it.size) } }
     }
 
     @Test fun aGridFromLibraryInsightsKeepsItsOrderForTheWholeVisit() {
@@ -168,24 +176,46 @@ internal class PagePlacesJvmTest : SortedPagesDriver() {
         waitFor("Ada") { exists(ada) }
         compose.onNode(ada).performClick()
         awaitGrid("Ada, newest first", hers)
-        val place = down(TIMELINE)
+        fun startsAtItsTop(what: String, order: List<Int>) {
+            awaitGrid(what, order)
+            val start = topOf(order.first())
+            up(TIMELINE)
+            assertEquals("$what: nothing above it", start, topOf(order.first()), 1f)
+        }
+        // The order line leaves with her photos (#2353): from the middle of the page it is one way up.
+        down(TIMELINE)
+        waitFor("no order line over her photos") { !exists(ORDER) }
+        up(TIMELINE)
+        fun aLittleDown() {
+            val start = topOf(ids()[4])
+            compose.onNodeWithTag(TIMELINE).performScrollToIndex(5) // past one row
+            frames(20)
+            assertTrue("the order line is still there", exists(ORDER))
+            assertTrue("the page has moved", topOf(ids()[4]) < start - 100f)
+        }
+        aLittleDown()
+        val place = ids().map { it to topOf(it) }
         pick("date_created")
         frames(40)
-        assertEquals("the order it has is no other order", place, ids())
+        assertEquals("the order it has is no other order", place, ids().map { it to topOf(it) })
         flip()
-        awaitGrid("oldest first", hers.asReversed())
+        startsAtItsTop("oldest first", hers.asReversed())
+        aLittleDown()
         flip()
-        awaitGrid("newest first", hers)
-        down(TIMELINE)
+        startsAtItsTop("newest first", hers)
+        aLittleDown()
         pick("size")
-        awaitGrid("largest first", largest(hers))
-        down(TIMELINE)
+        startsAtItsTop("largest first", largest(hers))
+        aLittleDown()
         pick("random")
-        awaitGrid("shuffled", shuffled(hers, 12345L))
-        down(TIMELINE)
+        startsAtItsTop("shuffled", shuffled(hers, 12345L))
+        aLittleDown()
         flip()
-        awaitGrid("another shuffle", shuffled(hers, 12346L))
+        startsAtItsTop("another shuffle", shuffled(hers, 12346L))
     }
+
+    private fun topOf(id: Int): Float =
+        compose.onNode(tile(id), useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
 
     // ---------------------------------------------------------------- hands
 
@@ -210,6 +240,7 @@ internal class PagePlacesJvmTest : SortedPagesDriver() {
         const val TIMELINE = "atlas-timeline-grid"
         const val PLAIN = "atlas-feature-grid"
         const val ROWS = "atlas-ratio-gallery"
+        val ORDER = hasTestTag("atlas-photos-sort")
         val ROW = hasTestTag("atlas-insights-row") and hasContentDescription(HARBOUR, substring = true)
     }
 }

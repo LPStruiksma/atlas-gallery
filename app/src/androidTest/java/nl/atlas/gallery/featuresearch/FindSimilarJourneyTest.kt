@@ -10,6 +10,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -160,9 +161,11 @@ class FindSimilarJourneyTest {
 
         waitFor(hasTestTag("atlas-visual-search-grid"))
         // Photo 2, then the video at its best moment, then photo 3; never the reference.
-        compose.onNodeWithTag("atlas-visual-hit-0-strong", useUnmergedTree = true).assertExists()
-        compose.onNodeWithTag("atlas-visual-hit-1-strong", useUnmergedTree = true).assertExists()
-        compose.onNodeWithTag("atlas-visual-hit-2-related", useUnmergedTree = true).assertExists()
+        compose.onNodeWithContentDescription("Very similar, 2 results").assertExists()
+        compose.onNodeWithContentDescription("Result 1, Very similar").assertExists()
+        compose.onNodeWithContentDescription("Result 2, Very similar, video at 0:04").assertExists()
+        compose.onNodeWithContentDescription("Related, 1 result").assertExists()
+        compose.onNodeWithContentDescription("Result 3, Related").assertExists()
         compose.onNodeWithTag("atlas-visual-hit-3").assertDoesNotExist()
 
         // The pose switch: a reference without a body keeps the order, with a hint.

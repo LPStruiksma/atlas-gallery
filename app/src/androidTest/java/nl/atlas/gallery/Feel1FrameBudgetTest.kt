@@ -287,18 +287,25 @@ class Feel1FrameBudgetTest {
         injectGesture(listOf(point(fromX, fromY) to point(toX, toY)), durationMs)
     }
 
+    /**
+     * Ten seconds of the app's own clock, which goes on one frame per turn of this loop. Counted in real time, a
+     * slow machine was given up on while a fling still ran: with the screen recorder on, 155 frames of it took
+     * 10 s, and it opened the next photos until the end (red once on #2391, the replay green).
+     */
     private fun awaitMeasuredSettle(recorder: FrameRecorder, name: String) {
-        val deadline = SystemClock.uptimeMillis() + 10_000L
+        val clock = compose.mainClock
+        val startedAt = clock.currentTime
+        val deadline = SystemClock.uptimeMillis() + 60_000L
         // FrameMetrics quiet time alone is insufficient with a manually advanced
         // Compose clock: a fling may still have pending spring frames even when
         // no real window frame has been rendered for 400 ms.
         var quietSince = 0L
         var lastCount = -1
-        while (SystemClock.uptimeMillis() < deadline) {
+        while (clock.currentTime - startedAt < 10_000L && SystemClock.uptimeMillis() < deadline) {
             // Drive the test clock continuously, but never call Espresso's
             // waitForIdle while real-uptime frame callbacks are arriving:
             // Espresso can time out on an active Choreographer frame stream.
-            compose.mainClock.advanceTimeByFrame()
+            clock.advanceTimeByFrame()
             val now = SystemClock.uptimeMillis()
             val count = recorder.frameCount()
             if (count != lastCount || !recorder.quietFor(400L)) {
@@ -315,7 +322,8 @@ class Feel1FrameBudgetTest {
                 )
             }
         }
-        error("$name did not settle within 10 seconds; frames=${recorder.frameCount()}")
+        error("$name did not settle within ${clock.currentTime - startedAt} ms of the app's clock, " +
+            "${SystemClock.uptimeMillis() - deadline + 60_000L} ms of real time; frames=${recorder.frameCount()}")
     }
 
     /** Measured pass: FrameMetrics only, no screen recorder running. */

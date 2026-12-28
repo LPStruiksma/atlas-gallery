@@ -156,6 +156,10 @@ internal class SearchTabScenesJvmTest : SortedPagesDriver() {
         assertTrue("in another order the scenes stand between them", waits(words = 2_000, place = 300, scenesLast = false))
         assertTrue("near their end the scenes are on screen", waits(words = 2_000, place = 1_900))
         assertFalse("answered", waits(words = 0, place = 12, awaited = false))
+        fun waitsFor(vararg chosen: Int) = SearchTabScenes(null, awaited = true, place = 0,
+            chosen = chosen.mapTo(HashSet()) { photos(9)[it - 1].uri }).awaitedBy(photos(6), scenesLast = true)
+        assertTrue("a selected photo that only the scenes have", waitsFor(1, 9))
+        assertFalse("a selection among the words' own photos", waitsFor(1, 6))
     }
 
     private companion object {

@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.yield
+import nl.atlas.gallery.featuregrid.LARGER_TILES_ACTION
 import nl.atlas.gallery.testkit.ChangingMediaLibrary
 import nl.atlas.gallery.testkit.ChangingPicture
 import org.junit.Assert.assertEquals
@@ -116,6 +117,16 @@ class ViewerReturnInAppJvmTest {
         travelsAfter(0 to listOf(::photoArrives, ::heart), FAR to listOf(::heart, ::photoArrives))
     }
 
+    @Test fun dayRowsStandUnderTheOpenPhotoAgain() {
+        waitFor("Pictures in squares") { exists("atlas-timeline-grid") && shown().isNotEmpty() }
+        val larger = compose.onNodeWithTag("atlas-timeline-grid").fetchSemanticsNode()
+            .config[SemanticsActions.CustomActions].first { it.label == LARGER_TILES_ACTION }
+        compose.runOnUiThread { assertTrue("larger", larger.action()) }
+        waitFor("the day rows alone") { GRIDS.filter(::exists) == listOf("atlas-ratio-gallery") && shown().isNotEmpty() }
+        staysInPlace(scroll = DAY_ROW)
+        travelsAfter(0 to listOf(::photoArrives, ::heart), FAR to listOf(::heart, ::photoArrives))
+    }
+
     @Test fun originalProportionsStandUnderTheOpenPhotoAgain() {
         choose("atlas-view-original", "atlas-ratio-gallery")
         staysInPlace()
@@ -140,6 +151,8 @@ class ViewerReturnInAppJvmTest {
         val ended = open(FAR)
         waitFor("the grid under the photo") { gridUnderPhoto() }
         publish(ended) { library.pictures = library.pictures.filter { picture -> picture.id != it } }
+        // A busy machine lists and sorts the changed library later than any number of frames.
+        waitFor("no grid without the photo") { !gridUnderPhoto() }
         frames(120)
         assertFalse("a grid without the photo", gridUnderPhoto())
         assertFalse("it travels to no tile", travels())
@@ -209,10 +222,11 @@ class ViewerReturnInAppJvmTest {
     }
 
     /** Halfway down Pictures, its tile on screen: a changed library is no reason to scroll. */
-    private fun staysInPlace() {
+    private fun staysInPlace(scroll: Int = HALFWAY) {
         animations(1f)
-        waitFor("Pictures") { GRIDS.any(::exists) }
-        scrollTo(HALFWAY)
+        // The app opens on what it kept, here the photos of the test before, and then finds these.
+        waitFor("Pictures of this library") { shown().let { it.isNotEmpty() && library.pictures[0].id == it.first() } }
+        scrollTo(scroll)
         waitFor("photos halfway") { library.pictures[HALFWAY + 1].id in shown() && !ownTop(library.pictures[0].id).isFinite() }
         frames(30)
         val tapped = shown().let { it[it.size / 2] }
@@ -420,9 +434,12 @@ class ViewerReturnInAppJvmTest {
     }
 
     private companion object {
-        const val PICTURES = 80
-        const val FAR = 45
-        const val HALFWAY = 30
+        /** Pictures opens in squares of 7 columns, 70 photos on a screen: there is a second screen and more. */
+        const val PICTURES = 160
+        const val FAR = 90
+        const val HALFWAY = 70
+        /** The day rows hold several photos each: this one has photo [HALFWAY] on its screen. */
+        const val DAY_ROW = 16
         const val FOLDER = "Pictures/ATLAS-Return-2301/"
         const val NEWEST = 1_790_000_000_000L
         const val FRAME_MS = 16L

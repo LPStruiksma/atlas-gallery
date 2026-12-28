@@ -43,22 +43,22 @@ internal fun LocalSearchFacets.searchedLibrary(
     library: List<MediaRecord>, picturesShown: List<MediaRecord>?
 ): List<MediaRecord>? = if (favouritesOn) picturesShown else library
 
-/** Whether [picturesShown] holds a favourite; false until that is known. Read off the main thread. */
+/**
+ * Whether [picturesShown] holds a favourite; false until that is known. Read off the main thread. The
+ * last answer stays while a changed library is read, so the chip row does not jump (#2266).
+ */
 @Composable
 internal fun rememberFavouriteShown(picturesShown: List<MediaRecord>?): Boolean {
-    var foundIn by remember { mutableStateOf<CatalogSourceKey?>(null) }
-    val key = picturesShown?.let { CatalogSourceKey(it) }
-    LaunchedEffect(key) {
-        foundIn = null
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(picturesShown?.let { CatalogSourceKey(it) }) {
         if (picturesShown == null) return@LaunchedEffect
         val job = currentCoroutineContext()
-        val found = withContext(Dispatchers.Default) {
+        shown = withContext(Dispatchers.Default) {
             var index = 0
             picturesShown.any { if ((index++ and 511) == 0) job.ensureActive(); it.isKnownFavourite() }
         }
-        if (found) foundIn = key
     }
-    return key != null && foundIn == key
+    return shown
 }
 
 /** The Favourites chip and shortcut go when the only favourites are in hidden albums. */

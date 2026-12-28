@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
@@ -21,32 +22,70 @@ import java.util.WeakHashMap
  * lands higher than the user left it. So the open height outlives the grid.
  */
 @Stable
-class OpenHeaderHeight internal constructor(initialPx: Int, private val onChange: (Int) -> Unit) {
+class OpenHeaderHeight internal constructor(
+    initialPx: Int, initialBarPx: Int, initialHint: Boolean, private val onChange: (OpenHeaderHeight) -> Unit
+) {
     private var current by mutableIntStateOf(initialPx)
+    private var bar by mutableIntStateOf(initialBarPx)
+    private var hint by mutableStateOf(initialHint)
     var px: Int
         get() = current
         set(value) {
             current = value
-            onChange(value)
+            onChange(this)
+        }
+
+    /** The height of the header on the screen now, folded or not; 0 before it was ever drawn. */
+    internal var shownPx = 0
+
+    /**
+     * The photos come from a page whose header was [topPaddingPx] high (#1439). A header that stands
+     * here already, and has grown since, keeps its room: nothing would measure it again.
+     */
+    fun landOn(topPaddingPx: Int) {
+        if (shownPx == 0) hasHint = false
+        px = maxOf(topPaddingPx, shownPx)
+    }
+
+    /** [px] has room for a hint under the header. It comes and goes at the top only: the photos would jump. */
+    var hasHint: Boolean
+        get() = hint
+        set(value) {
+            if (value == hint) return
+            hint = value
+            onChange(this)
+        }
+
+    /** #2353: the lower edge of the bar that stays while the rest of the header leaves; 0 until measured. */
+    var barPx: Int
+        get() = bar
+        set(value) {
+            if (value == bar) return
+            bar = value
+            onChange(this)
         }
 }
 
 /** Main thread only, like the grid state it is keyed by. */
 internal object OpenHeaderHeights {
-    private class Known(val window: String, val px: Int)
+    private class Known(val window: String, val px: Int, val barPx: Int, val hint: Boolean)
 
     private val byGrid = WeakHashMap<Any, Known>()
 
     // An activity recreated under an open photo restores the grid's position in
     // a new state object: fall back to this screen's last open height.
-    private val byScreen = HashMap<String, Int>()
+    private val byScreen = HashMap<String, Known>()
 
-    fun last(grid: Any, screen: String, window: String): Int =
-        byGrid[grid]?.takeIf { it.window == window }?.px ?: byScreen["$screen|$window"] ?: 0
+    private fun last(grid: Any, screen: String, window: String): Known? =
+        byGrid[grid]?.takeIf { it.window == window } ?: byScreen["$screen|$window"]
 
-    fun record(grid: Any, screen: String, window: String, px: Int) {
-        byGrid[grid] = Known(window, px)
-        byScreen["$screen|$window"] = px
+    fun open(grid: Any, screen: String, window: String): OpenHeaderHeight {
+        val last = last(grid, screen, window)
+        return OpenHeaderHeight(last?.px ?: 0, last?.barPx ?: 0, last?.hint == true) { now ->
+            val known = Known(window, now.px, now.barPx, now.hasHint)
+            byGrid[grid] = known
+            byScreen["$screen|$window"] = known
+        }
     }
 }
 
@@ -59,9 +98,5 @@ internal object OpenHeaderHeights {
 fun rememberOpenHeaderHeight(gridState: LazyGridState, screen: String): OpenHeaderHeight {
     val config = LocalConfiguration.current
     val window = "${config.screenWidthDp}x${config.screenHeightDp}|${config.densityDpi}|${config.fontScale}"
-    return remember(gridState, screen, window) {
-        OpenHeaderHeight(OpenHeaderHeights.last(gridState, screen, window)) {
-            OpenHeaderHeights.record(gridState, screen, window, it)
-        }
-    }
+    return remember(gridState, screen, window) { OpenHeaderHeights.open(gridState, screen, window) }
 }

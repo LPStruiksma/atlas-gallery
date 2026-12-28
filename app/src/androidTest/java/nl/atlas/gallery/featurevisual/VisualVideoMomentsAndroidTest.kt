@@ -59,6 +59,7 @@ import nl.atlas.gallery.featurevisual.store.VisualIndexStore
 import nl.atlas.gallery.featurevisual.store.VisualIndexedVector
 import nl.atlas.gallery.featurevisual.store.VisualMedia
 import nl.atlas.gallery.sampleVisualVideo
+import nl.atlas.gallery.testkit.closeTestClip
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -314,7 +315,7 @@ class VisualVideoMomentsAndroidTest {
                 thumbnail = { sceneBitmap(1).asImageBitmap() })
         }
         compose.onNodeWithTag("atlas-visual-hit-0-video", useUnmergedTree = true)
-            .assertTextEquals("▶ 0:04 · +1")
+            .assertTextEquals("▶ 0:04  +1")
         compose.onNodeWithTag("atlas-visual-hit-1-video", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("atlas-visual-hit-0").performClick()
         compose.waitForIdle()
@@ -516,10 +517,7 @@ class VisualVideoMomentsAndroidTest {
                 MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             drain(expectEnd = true)
         } finally {
-            if (startedMuxer) muxer.stop()
-            muxer.release()
-            if (startedEncoder) encoder.stop()
-            encoder.release()
+            closeTestClip(muxer, startedMuxer, encoder, startedEncoder)
         }
         return file
     }

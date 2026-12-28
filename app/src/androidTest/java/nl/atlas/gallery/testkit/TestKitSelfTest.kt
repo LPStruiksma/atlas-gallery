@@ -37,6 +37,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.delay
+import nl.atlas.gallery.UserEditFeedback
+import nl.atlas.gallery.featureorganization.SelectionResultMessages
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -162,10 +164,24 @@ class TestKitSelfTest {
         compose.tap(hasTestTag("button")) { pressed == 1 }
         covered = true
         compose.waitForIdle()
-        expectFailure("had no effect") {
+        expectFailure("at the touch, on top there: 'scrim'") {
             compose.tap(hasTestTag("button"), timeoutMs = 1_000L) { pressed == 2 }
         }
         assertEquals("the scrim took the second tap", 1, pressed)
+    }
+
+    // #2340: the listener drops what the app still wants to tell from the test before.
+    @Test fun aMessageThatNoPageShowedIsDroppedAndOneOnAPageStays() {
+        val feedback = UserEditFeedback()
+        val shown = SelectionResultMessages()
+        feedback.show("left by the test before")
+        assertEquals("left by the test before", LeftoverMessage.drop(feedback))
+        feedback.attach(shown)
+        assertEquals("the next page opens without it", null, shown.current)
+
+        feedback.show("for this page")
+        assertEquals(null, LeftoverMessage.drop(feedback))
+        assertEquals("for this page", shown.current?.text)
     }
 
     // Rule 3: a node that moves while the pointer is down is a failed tap,
@@ -215,6 +231,29 @@ class TestKitSelfTest {
         compose.hideKeyboard()
         assertEquals(0, compose.keyboardInsetPx())
         compose.awaitWindowSettled()
+    }
+
+    // #2365: a page or dialog that is lifted a moment after its keyboard comes up can be tapped;
+    // tap() waits for it instead of refusing at the first look.
+    @Test fun tapWaitsForANodeThatIsLiftedAboveTheKeyboard() {
+        var pressed by mutableIntStateOf(0)
+        var lifted by mutableStateOf(false)
+        drawEdgeToEdge()
+        compose.setContent {
+            Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                BasicTextField("", { }, Modifier.fillMaxWidth().testTag("field"))
+                Button({ pressed++ }, Modifier.align(if (lifted) Alignment.TopEnd else Alignment.BottomCenter)
+                    .navigationBarsPadding().testTag("bottom")) { Text("Bottom") }
+            }
+        }
+        withTestKeyboard(TestKeyboard.Fixed) {
+            compose.typeText(hasTestTag("field"), "a", KeyboardAfter.Shown)
+            onMainThread { compose.activity.window.decorView.postDelayed({ lifted = true }, 700L) }
+            compose.tap(hasTestTag("bottom"))
+            compose.waitForIdle()
+            assertEquals(1, pressed)
+            compose.hideKeyboard()
+        }
     }
 
     // The fixed test keyboard opens at one known height, every time: 918 px

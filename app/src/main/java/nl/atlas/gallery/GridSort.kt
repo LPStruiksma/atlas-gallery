@@ -24,7 +24,7 @@ import kotlinx.coroutines.withContext
  * screen shows its list exactly as it comes.
  */
 internal class GridSort(
-    private val prefix: String,
+    val prefix: String,
     val options: List<MediaSortOption>,
     val default: MediaSortSelection,
     /** The shuffle a screen starts on; its list comes in this one when [default] is Random. */
@@ -65,6 +65,15 @@ internal fun resultsSort(prefix: String) = GridSort(prefix,
     options = listOf(MediaSortOption(RELEVANCE, "Relevance", directionSupported = false)) +
         standardMediaSortOptions,
     default = MediaSortSelection(RELEVANCE, SortDirection.DESCENDING))
+
+/** The order of the page that a search stayed inside (FIND-2 #181). */
+internal const val PAGE_ORDER = "page"
+
+/** [results]' keys for a search inside a page, and that page's own order, which the line calls [name]. */
+internal fun insideSort(results: GridSort, name: String): GridSort = GridSort(results.prefix,
+    options = results.options.take(1) + MediaSortOption(PAGE_ORDER, name, directionSupported = false) +
+        results.options.drop(1),
+    default = results.default)
 
 /** A screen's live sort: what its order line shows and its grid follows. Every change is kept at once. */
 @Stable
@@ -134,7 +143,7 @@ internal fun <T : Any> sortedByMedia(
         .map { byUri.getValue(it.uri) }
 }
 
-/** What the grid draws: [items] in the order of [selection]. [flat] when that is a media key. */
+/** What the grid draws: [items] in the order of [selection]. [flat] when that is not the screen's own order. */
 internal class GridOrder<T>(val items: List<T>, val selection: MediaSortSelection, val flat: Boolean)
 
 /** One order that is ready to draw; [uris] is null for the screen's own order. */
@@ -151,24 +160,29 @@ private class ReadyOrder(val selection: MediaSortSelection, val seed: Long, val 
  *
  * [toTop] runs when a newly chosen order is drawn, in the same frame. Items that arrive, change
  * or go under the same choice never call it, so the grid stays where the finger left it.
+ *
+ * [pageOrder] is an item's place in the page the search stayed inside, for [PAGE_ORDER].
  */
 @Composable
 internal fun <T : Any> GridSortState.order(
-    items: List<T>, toTop: () -> Unit, record: (T) -> MediaRecord
+    items: List<T>, toTop: () -> Unit, pageOrder: ((T) -> Int)? = null, record: (T) -> MediaRecord
 ): GridOrder<T>? {
     val chosen = selection
     val chosenSort = mediaSort
+    val byPlace = pageOrder?.takeIf { chosen.key == PAGE_ORDER }
     val chosenSeed = seed
     var ready by remember(this) { mutableStateOf<ReadyOrder?>(null) }
     LaunchedEffect(this, items, chosen, chosenSeed) {
-        ready = ReadyOrder(chosen, chosenSeed, chosenSort?.let { sort ->
+        ready = ReadyOrder(chosen, chosenSeed, if (chosenSort == null && byPlace == null) null else
             withContext(Dispatchers.Default) {
-                sortedByMedia(items, sort, chosenSeed, { ensureActive() }, record).map { record(it).uri }
-            }
-        })
+                val arranged = if (chosenSort == null) items.sortedBy(checkNotNull(byPlace))
+                    else sortedByMedia(items, chosenSort, chosenSeed, { ensureActive() }, record)
+                arranged.map { record(it).uri }
+            })
     }
     val last = remember(this) { arrayOfNulls<Any>(1) }
-    val drawn = (if (chosenSort == null) ReadyOrder(chosen, chosenSeed, null) else ready) ?: return null
+    val drawn = (if (chosenSort == null && byPlace == null) ReadyOrder(chosen, chosenSeed, null) else ready)
+        ?: return null
     val rows = remember(items, drawn.uris) {
         drawn.uris?.let { uris ->
             val live = items.associateBy { record(it).uri }

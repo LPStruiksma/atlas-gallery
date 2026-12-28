@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -47,6 +48,7 @@ import nl.atlas.gallery.PeopleDiscoveryHost
 import nl.atlas.gallery.PeoplePowerState
 import nl.atlas.gallery.PeopleScanScheduling
 import nl.atlas.gallery.S24DisplayRule
+import nl.atlas.gallery.PicturesTestStopRule
 import nl.atlas.gallery.SyntheticHeaderFixtures
 import nl.atlas.gallery.featureface.AndroidBitmapFaceFrame
 import nl.atlas.gallery.featureface.AndroidMediaFaceFrameReader
@@ -138,13 +140,14 @@ class FaceScanThroughputBenchmarkTest {
         InstrumentationRegistry.getArguments().getString(ARG) == "true"
 
     /**
-     * One setup: ORT intra-op threads of YuNet and SFace. PERF-4C (#1461): [reuse] runs
-     * SFace on the opt-in reusable input tensor, [profile] times its sub-stages; both off
-     * is the production path.
+     * One setup: ORT intra-op threads of YuNet and SFace (independent for PERF-4D #125;
+     * defaults to matching counts for PERF-4A/B/C). PERF-4C (#1461): [reuse] runs SFace
+     * on the opt-in reusable input tensor, [profile] times its sub-stages; both off is
+     * the production path.
      */
     private data class Setup(
-        val threads: Int, val quality: Boolean = true,
-        val reuse: Boolean = false, val profile: Boolean = false
+        val yunetThreads: Int, val sfaceThreads: Int = yunetThreads,
+        val quality: Boolean = true, val reuse: Boolean = false, val profile: Boolean = false
     )
 
     private val production = Setup(FaceOnnxThreads.intraOp)
@@ -400,15 +403,15 @@ class FaceScanThroughputBenchmarkTest {
     private fun timedPipeline(t: Timers, setup: Setup): FaceEmbeddingPipeline {
         val l0 = System.nanoTime()
         val detector = OnnxFaceDetector.fromAssets(target.assets, scoreThreshold = 0.6f,
-            intraOpThreads = setup.threads)
+            intraOpThreads = setup.yunetThreads)
         val embedder = if (!setup.reuse && !setup.profile) {
-            OnnxFaceEmbedder.fromAssets(target.assets, intraOpThreads = setup.threads)
+            OnnxFaceEmbedder.fromAssets(target.assets, intraOpThreads = setup.sfaceThreads)
         } else {
             val timer = if (!setup.profile) null else SFaceStageTimer { stage, nanos ->
                 t.stageNs[stage.ordinal].addAndGet(nanos)
                 t.stageCalls[stage.ordinal].incrementAndGet()
             }
-            OnnxFaceEmbedder.forMeasurement(target.assets, setup.threads, setup.reuse, timer)
+            OnnxFaceEmbedder.forMeasurement(target.assets, setup.sfaceThreads, setup.reuse, timer)
         }
         t.loadNs.addAndGet(System.nanoTime() - l0)
         t.loads.incrementAndGet()
@@ -583,7 +586,10 @@ class FaceScanThroughputBenchmarkTest {
                     f.vectorBits.any { !Float.fromBits(it).isFinite() }) } }
             if (badVectors != 0) problems += "vectors with wrong dimension or non-finite values $badVectors"
             val json = summary(t, wallMs, progress.processed).put("name", name)
-                .put("setup", setup.toString()).put("failed", progress.failed)
+                .put("setup", setup.toString())
+                .put("yunet_intra_op_threads", setup.yunetThreads)
+                .put("sface_intra_op_threads", setup.sfaceThreads)
+                .put("failed", progress.failed)
                 .put("queued", progress.pending).put("running", progress.running)
                 .put("observations", progress.observations).put("embeddings", stored - missing)
                 .put("batch_stops", JSONObject(stops as Map<*, *>)).put("ended", ended)
@@ -695,7 +701,7 @@ class FaceScanThroughputBenchmarkTest {
         val body = object : Statement() {
             override fun evaluate() = foregroundBody(compose, rows)
         }
-        RuleChain.outerRule(S24DisplayRule()).around(fixtures).around(benchPhotos).around(compose)
+        RuleChain.outerRule(S24DisplayRule()).around(PicturesTestStopRule("SMALL")).around(fixtures).around(benchPhotos).around(compose)
             .apply(body, Description.createTestDescription(javaClass, "measureFaceScanUnderForegroundFling"))
             .evaluate()
     }
@@ -717,6 +723,9 @@ class FaceScanThroughputBenchmarkTest {
                 .getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.maxValue?.invoke() ?: 0f) > 50f
         }
         compose.waitForIdle()
+        assertTrue("PERF-4B must use the explicit SMALL seven-column square workload",
+            compose.onNodeWithTag(GRID_TAG).fetchSemanticsNode().config
+                .getOrNull(SemanticsProperties.StateDescription) == "7 columns")
         val flinger = GridFlinger(compose)
         val display = target.resources.displayMetrics
         val report = JSONObject().put("bench", "face_scan_fg_1390").put("unit", "perf_4b_1390")
@@ -729,7 +738,8 @@ class FaceScanThroughputBenchmarkTest {
             .put("refresh_hz", flinger.hz.toDouble())
             .put("frame_budget_ms", flinger.budgetNs / 1e6)
             .put("over_budget_rule", "interval > 1.5 x refresh period (at least one vsync skipped), as PERF-A2A")
-            .put("foreground", "MainActivity Pictures grid, $FG_TILES synthetic 96x72 PNGs, " +
+            .put("foreground_zoom_stop", "SMALL").put("foreground_columns", 7)
+            .put("foreground", "MainActivity Pictures SMALL seven-column grid, $FG_TILES synthetic 96x72 PNGs, " +
                 "$FG_WARM_THROWS warm throws, then continuous real-uptime flings (2 down, 2 up) across each scan")
             .put("scanner_thread", "one instrumentation-process thread at default priority, as the worker's coroutine")
             .put("power_start", powerState())
@@ -974,6 +984,276 @@ class FaceScanThroughputBenchmarkTest {
                 .put("p95_ms_base_b", finite(p95[2])).put("p95_ms_delta", finite(dP95)))
         }
         return JSONObject().put("groups", groups).put("valid_groups", overDeltas.size)
+            .put("median_over_budget_pct_delta", finite(median(overDeltas)))
+            .put("median_p95_ms_delta", finite(median(p95Deltas)))
+            .put("verdict", "reported_only")
+    }
+
+    // ---------------------------------------------------------------------
+    // PERF-4D (#125): isolate SFace intra-op threads (1/2 vs 1/1, with 2/2 control).
+    // ---------------------------------------------------------------------
+
+    /** Production 1/1, candidate 1/2 (YuNet=1, SFace=2) and contemporaneous 2/2 control. */
+    private val threads11 = Setup(yunetThreads = 1, sfaceThreads = 1)
+    private val threads12 = Setup(yunetThreads = 1, sfaceThreads = 2)
+    private val threads22 = Setup(yunetThreads = 2, sfaceThreads = 2)
+
+    /**
+     * PERF-4D run order: idle warmups of all three thread setups, idle production parity
+     * reference (`idle_ref_1_1`), three matched idle groups, then foreground grid warmups
+     * plus foreground warmups of all three setups before `fg_only_a` and three matched
+     * foreground groups. Each group chains `1/1_a -> 1/2 -> 1/1_b -> 2/2 -> 1/1_c` so both
+     * candidate 1/2 (`1/1_a`, `1/1_b`) and contemporaneous control 2/2 (`1/1_b`, `1/1_c`)
+     * have immediate matched baseline-candidate-baseline brackets.
+     */
+    private val sfaceThreadSetups: List<Pair<String, Setup>> = buildList {
+        add("warmup_1_1" to threads11)
+        add("warmup_1_2" to threads12)
+        add("warmup_2_2" to threads22)
+        add("idle_ref_1_1" to threads11)
+        for (g in 1..3) {
+            add("idle_g${g}_1_1_a" to threads11)
+            add("idle_g${g}_1_2" to threads12)
+            add("idle_g${g}_1_1_b" to threads11)
+            add("idle_g${g}_2_2" to threads22)
+            add("idle_g${g}_1_1_c" to threads11)
+        }
+        add("fg_warmup_1_1" to threads11)
+        add("fg_warmup_1_2" to threads12)
+        add("fg_warmup_2_2" to threads22)
+        for (g in 1..3) {
+            add("fg_g${g}_1_1_a" to threads11)
+            add("fg_g${g}_1_2" to threads12)
+            add("fg_g${g}_1_1_b" to threads11)
+            add("fg_g${g}_2_2" to threads22)
+            add("fg_g${g}_1_1_c" to threads11)
+        }
+    }
+
+    /**
+     * PERF-4D (#125): measure whether retaining YuNet at 1 intra-op thread while giving
+     * dominant SFace 2 intra-op threads (1/2) improves throughput under foreground contention
+     * compared with production 1/1, with 2/2 measured contemporaneously as a control.
+     * Opt-in (`-e atlasFaceScanBench true`) and API 35 emulators only.
+     *
+     * Quality stays enabled, ordinary input allocation, CPU execution provider, pinned models,
+     * decode bounds, scanner budgets, eligibility, corpus and source order stay identical.
+     * Asserted: every run processes 24/24 photos with 48 expected faces, no failures or
+     * outstanding work, NO_PENDING termination, and raw-bit identical persisted observations,
+     * quality, model/revision and finite embeddings against `idle_ref_1_1`; foreground runs
+     * must overlap real grid frames. Timings and frame deltas are reported, never asserted.
+     * Logcat `ATLAS_SCALE`: `face_sface_threads_run` per pass and `face_sface_threads_summary <i>`.
+     */
+    @Test fun measureSFaceThreadBudget() {
+        assumeTrue("opt-in: -e $ARG true", enabled)
+        assumeTrue("PERF-4D writes synthetic media on API 35 emulators only", api35Emulator())
+        var rows: List<FaceVisibleMedia> = emptyList()
+        val benchPhotos = TestRule { base, _ ->
+            object : Statement() {
+                override fun evaluate() {
+                    rows = insertSyntheticPhotos()
+                    try {
+                        base.evaluate()
+                    } finally {
+                        for (row in rows) target.contentResolver.delete(Uri.parse(row.uri), null, null)
+                    }
+                }
+            }
+        }
+        val fixtures = SyntheticHeaderFixtures(sizes = List(FG_TILES) { 96 to 72 }, folderOf = { FG_FOLDER })
+        val compose = createAndroidComposeRule<MainActivity>()
+        val body = object : Statement() {
+            override fun evaluate() = sfaceThreadsBody(compose, rows)
+        }
+        RuleChain.outerRule(S24DisplayRule()).around(PicturesTestStopRule("SMALL")).around(fixtures).around(benchPhotos).around(compose)
+            .apply(body, Description.createTestDescription(javaClass, "measureSFaceThreadBudget"))
+            .evaluate()
+    }
+
+    private fun sfaceThreadsBody(compose: AndroidComposeTestRule<*, MainActivity>, rows: List<FaceVisibleMedia>) {
+        val vm = ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
+        compose.waitUntil(120_000L) {
+            val pub = vm.publishedInventory.value
+            !vm.busy.value && pub.observedGrant?.images == true && pub.items.count {
+                it.name.startsWith("IMG_HEADER_FIXTURE_") && it.relativePath == "Pictures/$FG_FOLDER/"
+            } >= FG_TILES
+        }
+        compose.waitUntil(60_000L) {
+            (compose.onAllNodesWithTag(GRID_TAG).fetchSemanticsNodes().firstOrNull()?.config
+                ?.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.maxValue?.invoke() ?: 0f) > 50f
+        }
+        compose.waitForIdle()
+        assertTrue("PERF-4D must use the explicit SMALL seven-column square workload",
+            compose.onNodeWithTag(GRID_TAG).fetchSemanticsNode().config
+                .getOrNull(SemanticsProperties.StateDescription) == "7 columns")
+        val flinger = GridFlinger(compose)
+        val display = target.resources.displayMetrics
+        val report = JSONObject().put("bench", "face_scan_sface_threads_125").put("unit", "perf_4d_125")
+            .put("photos", rows.size).put("source_px", "${WIDTH}x$HEIGHT")
+            .put("cpus", Runtime.getRuntime().availableProcessors())
+            .put("intra_op_threads_production", FaceOnnxThreads.intraOp)
+            .put("configurations", JSONObject()
+                .put("1/1", JSONObject().put("yunet", 1).put("sface", 1).put("role", "production_baseline"))
+                .put("1/2", JSONObject().put("yunet", 1).put("sface", 2).put("role", "candidate"))
+                .put("2/2", JSONObject().put("yunet", 2).put("sface", 2).put("role", "control")))
+            .put("api", Build.VERSION.SDK_INT).put("abi", Build.SUPPORTED_ABIS.firstOrNull())
+            .put("cpu_model", cpuModel()).put("device", "${Build.MANUFACTURER}/${Build.MODEL}")
+            .put("screen", "${display.widthPixels}x${display.heightPixels}@${display.densityDpi}")
+            .put("refresh_hz", flinger.hz.toDouble())
+            .put("frame_budget_ms", flinger.budgetNs / 1e6)
+            .put("over_budget_rule", "interval > 1.5 x refresh period (at least one vsync skipped), as PERF-A2A")
+            .put("foreground_zoom_stop", "SMALL").put("foreground_columns", 7)
+            .put("foreground", "MainActivity Pictures SMALL seven-column grid, $FG_TILES synthetic 96x72 PNGs, " +
+                "$FG_WARM_THROWS warm throws and 3 foreground warmup scans, then continuous real-uptime flings " +
+                "(2 down, 2 up) across each fg_ scan")
+            .put("scanner_thread", "one instrumentation-process thread at default priority, as the worker's coroutine")
+            .put("power_start", powerState())
+        val problems = ArrayList<String>()
+        val results = LinkedHashMap<String, Run>()
+        var fgStarted = false
+        for ((name, setup) in sfaceThreadSetups) {
+            val isFg = name.startsWith("fg_")
+            if (isFg && !fgStarted) {
+                fgStarted = true
+                repeat(FG_WARM_THROWS) { flinger.fling() }
+            }
+            if (name == "fg_g1_1_1_a") {
+                report.put("fg_only_a", foregroundOnly(flinger))
+            }
+            val run = if (isFg) withForeground(flinger, rows, setup, name)
+                else inProcess(rows, setup, name).also { it.json.put("foreground", "none: activity open, no input") }
+            val mode = when {
+                name.startsWith("fg_warmup_") -> "foreground_warmup"
+                isFg -> "foreground"
+                name.startsWith("idle_g") -> "idle"
+                name == "idle_ref_1_1" -> "idle_reference"
+                else -> "warmup"
+            }
+            run.json.put("config", "${setup.yunetThreads}/${setup.sfaceThreads}").put("mode", mode)
+            results[name] = run
+            Log.i("ATLAS_SCALE", "face_sface_threads_run " + run.json)
+        }
+        report.put("fg_only_b", foregroundOnly(flinger))
+        val reference = results.getValue("idle_ref_1_1")
+        val equality = JSONObject()
+        for ((name, run) in results) {
+            val diff = firstDifference(reference.faces, run.faces)
+            equality.put(name, diff ?: "equal")
+            if (diff != null) run.problems += "differs from idle_ref_1_1: $diff"
+            run.json.put("valid", run.problems.isEmpty())
+            problems += run.problems.map { "$name: $it" }
+        }
+        val runs = JSONObject()
+        for ((name, run) in results) runs.put(name, run.json)
+        val idleGate12 = sfaceThreadGate(results, "idle", "1_2", "1_1_a", "1_1_b")
+        val idleGate22 = sfaceThreadGate(results, "idle", "2_2", "1_1_b", "1_1_c")
+        val fgGate12 = sfaceThreadGate(results, "fg", "1_2", "1_1_a", "1_1_b")
+        val fgGate22 = sfaceThreadGate(results, "fg", "2_2", "1_1_b", "1_1_c")
+        report.put("in_process", runs)
+            .put("equality_vs_idle_ref_1_1", equality)
+            .put("equality_all", equality.keys().asSequence().all { equality.get(it) == "equal" })
+            .put("idle_gate_1_2", idleGate12)
+            .put("idle_gate_2_2", idleGate22)
+            .put("fg_gate_1_2", fgGate12)
+            .put("fg_gate_2_2", fgGate22)
+            .put("fg_frame_pairs_1_2", sfaceThreadFramePairs(results, "1_2", "1_1_a", "1_1_b"))
+            .put("fg_frame_pairs_2_2", sfaceThreadFramePairs(results, "2_2", "1_1_b", "1_1_c"))
+            .put("power_end", powerState())
+            .put("problems", JSONArray(problems))
+        val text = report.toString()
+        text.chunked(3000).forEachIndexed { i, part -> Log.i("ATLAS_SCALE", "face_sface_threads_summary $i $part") }
+        Log.i("ATLAS_FACE", "sface_threads_gate idle_1_2=$idleGate12 fg_1_2=$fgGate12 idle_2_2=$idleGate22 fg_2_2=$fgGate22")
+        println(text)
+        assertTrue("PERF-4D validity/equality: $problems", problems.isEmpty())
+    }
+
+    /**
+     * PERF-4D paired throughput verdict (reported only): candidate rate over the mean of its
+     * two bracketing 1/1 baseline runs; valid when all three runs are valid and absolute
+     * baseline drift is at most 5%; `meets_30pct` needs median gain >= 30% over 3 valid groups.
+     */
+    private fun sfaceThreadGate(
+        results: Map<String, Run>, mode: String, candidate: String, leftBase: String, rightBase: String
+    ): JSONObject {
+        val groups = JSONArray()
+        val gains = ArrayList<Double>()
+        val yunetChanges = ArrayList<Double>()
+        val sfaceChanges = ArrayList<Double>()
+        for (g in 1..3) {
+            val a = results.getValue("${mode}_g${g}_$leftBase")
+            val c = results.getValue("${mode}_g${g}_$candidate")
+            val b = results.getValue("${mode}_g${g}_$rightBase")
+            val ra = a.json.getDouble("photos_per_min")
+            val rc = c.json.getDouble("photos_per_min")
+            val rb = b.json.getDouble("photos_per_min")
+            val base = (ra + rb) / 2.0
+            val gain = if (base > 0.0) 100.0 * (rc / base - 1.0) else Double.NaN
+            val drift = if (ra > 0.0) 100.0 * (rb / ra - 1.0) else Double.NaN
+            val ya = a.json.getDouble("yunet_ms_per_photo")
+            val yc = c.json.getDouble("yunet_ms_per_photo")
+            val yb = b.json.getDouble("yunet_ms_per_photo")
+            val yBase = (ya + yb) / 2.0
+            val yunetChange = if (yBase > 0.0) 100.0 * (yc / yBase - 1.0) else Double.NaN
+            val sa = a.json.getDouble("sface_ms_per_face")
+            val sc = c.json.getDouble("sface_ms_per_face")
+            val sb = b.json.getDouble("sface_ms_per_face")
+            val sBase = (sa + sb) / 2.0
+            val sfaceChange = if (sBase > 0.0) 100.0 * (sc / sBase - 1.0) else Double.NaN
+            val valid = a.problems.isEmpty() && c.problems.isEmpty() && b.problems.isEmpty() &&
+                drift.isFinite() && Math.abs(drift) <= 5.0 && gain.isFinite()
+            if (valid) {
+                gains += gain
+                if (yunetChange.isFinite()) yunetChanges += yunetChange
+                if (sfaceChange.isFinite()) sfaceChanges += sfaceChange
+            }
+            groups.put(JSONObject().put("group", g)
+                .put("base_a_per_min", ra).put("candidate_per_min", rc).put("base_b_per_min", rb)
+                .put("baseline_per_min", base).put("gain_percent", finite(gain))
+                .put("baseline_drift_percent", finite(drift))
+                .put("yunet_ms_per_photo_base_a", ya).put("yunet_ms_per_photo_candidate", yc)
+                .put("yunet_ms_per_photo_base_b", yb).put("yunet_change_percent", finite(yunetChange))
+                .put("sface_ms_per_face_base_a", sa).put("sface_ms_per_face_candidate", sc)
+                .put("sface_ms_per_face_base_b", sb).put("sface_change_percent", finite(sfaceChange))
+                .put("valid", valid))
+        }
+        val m = median(gains)
+        val verdict = when {
+            gains.size < 3 -> "inconclusive"
+            m >= 30.0 -> "meets_30pct"
+            else -> "below_30pct"
+        }
+        return JSONObject().put("candidate", candidate.replace('_', '/'))
+            .put("groups", groups).put("valid_groups", gains.size)
+            .put("median_gain_percent", finite(m))
+            .put("median_yunet_change_percent", finite(median(yunetChanges)))
+            .put("median_sface_change_percent", finite(median(sfaceChanges)))
+            .put("verdict", verdict)
+    }
+
+    /** Per foreground group: candidate frame numbers minus the mean of its 1/1 brackets (positive = worse). */
+    private fun sfaceThreadFramePairs(
+        results: Map<String, Run>, candidate: String, leftBase: String, rightBase: String
+    ): JSONObject {
+        val groups = JSONArray()
+        val overDeltas = ArrayList<Double>()
+        val p95Deltas = ArrayList<Double>()
+        for (g in 1..3) {
+            val names = listOf("fg_g${g}_$leftBase", "fg_g${g}_$candidate", "fg_g${g}_$rightBase")
+            val frames = names.map { results.getValue(it).json.optJSONObject("foreground")?.optJSONObject("frames") }
+            val valid = names.all { results.getValue(it).problems.isEmpty() } && frames.all { it != null }
+            fun pick(key: String) = frames.map { it?.optDouble(key, Double.NaN) ?: Double.NaN }
+            val over = pick("over_budget_pct"); val p95 = pick("interval_p95_ms")
+            val dOver = over[1] - (over[0] + over[2]) / 2.0
+            val dP95 = p95[1] - (p95[0] + p95[2]) / 2.0
+            if (valid && dOver.isFinite() && dP95.isFinite()) { overDeltas += dOver; p95Deltas += dP95 }
+            groups.put(JSONObject().put("group", g).put("valid", valid)
+                .put("over_budget_pct_base_a", finite(over[0])).put("over_budget_pct_candidate", finite(over[1]))
+                .put("over_budget_pct_base_b", finite(over[2])).put("over_budget_pct_delta", finite(dOver))
+                .put("p95_ms_base_a", finite(p95[0])).put("p95_ms_candidate", finite(p95[1]))
+                .put("p95_ms_base_b", finite(p95[2])).put("p95_ms_delta", finite(dP95)))
+        }
+        return JSONObject().put("candidate", candidate.replace('_', '/'))
+            .put("groups", groups).put("valid_groups", overDeltas.size)
             .put("median_over_budget_pct_delta", finite(median(overDeltas)))
             .put("median_p95_ms_delta", finite(median(p95Deltas)))
             .put("verdict", "reported_only")

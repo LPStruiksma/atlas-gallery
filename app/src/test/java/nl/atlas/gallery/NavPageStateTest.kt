@@ -93,7 +93,7 @@ class NavPageStateTest {
         val failure = restoredNavigation(listOf("garbage")).exceptionOrNull()
         assertEquals(true, failure?.message?.isNotBlank())
         val tooShort = runCatching { NavPageState.decode(listOf("0")) }.exceptionOrNull()
-        assertEquals("saved page state has 1 fields, this version writes 20", tooShort?.message)
+        assertEquals("saved page state has 1 fields, this version writes 21", tooShort?.message)
     }
 
     @Test fun rosterChangeClearsPersonFiltersAndCollapsesEqualEntries() {
@@ -152,6 +152,10 @@ class NavPageStateTest {
             })
         assertEquals(pictures.copy(tab = 3), dropped.state)
         assertEquals(person, dropped.popped()!!.state.nativePersonAlbum)
+        // #2266: on the same People list the page of an imported person stays, with a search inside it.
+        assertEquals("the person's page too", nav.mapEntries { it.copy(personFilter = 7L) }.pages.map { it.pageState },
+            nav.mapEntries { it.copy(personFilter = 7L)
+                .withoutComposeOnly(keepDeclutter = true, keepSearch = true, keepPerson = true) }.pages.map { it.pageState })
         // The default is still: nothing that lived in the old Activity's memory.
         assertEquals(pictures, face.withoutComposeOnly())
     }

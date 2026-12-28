@@ -37,6 +37,7 @@ import nl.atlas.gallery.featureface.toDurableFaceKey
 import nl.atlas.gallery.featuremedia.video.VideoKeyframeSampler
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.testkit.awaitInputBuffer
+import nl.atlas.gallery.testkit.closeTestClip
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -279,10 +280,7 @@ class VideoFaceScanAndroidTest {
                 MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             drain(expectEnd = true)
         } finally {
-            if (startedMuxer) muxer.stop()
-            muxer.release()
-            if (startedEncoder) encoder.stop()
-            encoder.release()
+            closeTestClip(muxer, startedMuxer, encoder, startedEncoder)
         }
     }
 

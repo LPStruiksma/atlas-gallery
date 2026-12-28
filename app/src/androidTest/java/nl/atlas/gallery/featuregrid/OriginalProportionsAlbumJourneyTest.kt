@@ -288,7 +288,7 @@ private fun checkVisibleTiles(
         .firstOrNull()?.boundsInRoot?.top
     val galleryBounds = gallery.boundsInRoot.let { b ->
         if (pillTop != null && pillTop < b.bottom) b.copy(bottom = pillTop) else b
-    }
+    }.let { b -> b.copy(top = visibleTop(compose, b.top)) }
     val maxRowPx = gallery.layoutInfo.density.run { 240f * density }
     val gapPx = gallery.layoutInfo.density.run { RATIO_GAP_DP * density }
     // boundsInRoot is the clipped rectangle: a tile half scrolled off the top
@@ -328,6 +328,7 @@ private fun checkVisibleTiles(
         }
         val stableTile = fixtureTile and
             hasContentDescription("IMG_HEADER_FIXTURE_$step.", substring = true)
+        letTheScrollHandleGo(compose)
         var lastRedraw = android.os.SystemClock.uptimeMillis()
         var nudges = 0
         var captureError: AssertionError? = null
@@ -397,6 +398,7 @@ private fun checkVisibleTiles(
                         compose.waitForIdle()
                         alignTileTop(compose, step)
                     }
+                    letTheScrollHandleGo(compose)
                 }
             }
         } catch (timeout: ComposeTimeoutException) {
@@ -449,10 +451,32 @@ private fun nudgeGalleryFrame(compose: ComposeTestRule) {
 }
 
 /**
- * BRAND-L8 (#661): performScrollToNode only brings a tile partly into view; a
- * tall ORIGINAL photo may stay clipped at an edge. Scroll its top to the list top.
+ * After a scroll the handle for fast scrolling ("Dec") stands over the tile for 1.5 s of the TEST's clock, and
+ * a wait moves that clock one frame (16 ms) per look. A look here takes a picture of the tile: on a slow
+ * emulator 5 s held too few of them, the next nudge brought the handle back, and after 30 s it was still
+ * there (run 51783142527, shard 1: tile 11).
  */
-private fun alignTileTop(compose: ComposeTestRule, step: Int) {
+private fun letTheScrollHandleGo(compose: ComposeTestRule) {
+    compose.mainClock.advanceTimeBy(2_000L)
+    compose.waitForIdle()
+}
+
+/**
+ * BRAND-L8 (#661): performScrollToNode only brings a tile partly into view; a
+ * tall ORIGINAL photo may stay clipped at an edge. Scroll its top to the list top,
+ * or to the title bar that lies over it. Twice: the list may not get there in one go.
+ */
+private fun alignTileTop(compose: ComposeTestRule, step: Int) = repeat(2) { alignTileTopOnce(compose, step) }
+
+/**
+ * #1439: the page's title bar lies over the top of the rows, as it does on the squares. The headline and
+ * the order line under it never cover a photo: they stand above the first row and leave with it (#2353).
+ */
+private fun visibleTop(compose: ComposeTestRule, listTop: Float): Float =
+    maxOf(listTop, compose.onAllNodes(hasTestTag("atlas-header"), useUnmergedTree = true)
+        .fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.bottom ?: listTop)
+
+private fun alignTileTopOnce(compose: ComposeTestRule, step: Int) {
     val node = compose.onAllNodes(fixtureTile and
         hasContentDescription("IMG_HEADER_FIXTURE_$step.", substring = true))
         .fetchSemanticsNodes().firstOrNull() ?: return
@@ -462,7 +486,7 @@ private fun alignTileTop(compose: ComposeTestRule, step: Int) {
     val h = node.size.height
     // boundsInRoot is clipped: a tile cut at the top has its real top above the list.
     val top = if (b.height < h - 1f && b.top <= listTop + 0.5f) b.bottom - h else b.top
-    val delta = top - listTop
+    val delta = top - visibleTop(compose, listTop)
     if (abs(delta) <= 0.5f) return
     val scrollBy = gallery.config.getOrNull(SemanticsActions.ScrollBy) ?: return
     compose.runOnIdle { scrollBy.action?.invoke(0f, delta) }

@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
@@ -22,6 +23,10 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -48,7 +53,7 @@ import kotlin.math.roundToInt
  * caller scales, moves and fades it with a graphicsLayer, so a gesture frame
  * redraws nothing here: the drawing is recorded once per set of cells.
  *
- * While selecting, the check circles are the same [SelectionCheckCircle]
+ * While selecting, the check circles are the picture of the [SelectionCheckCircle]
  * composable the grid uses, so a selection restyle reaches both layers.
  */
 @Composable
@@ -69,8 +74,15 @@ internal fun PinchCrossLayer(
     /** #1912: day-row headings (AtlasRatioGallery) use their own size and inset. */
     headerStyleOverride: androidx.compose.ui.text.TextStyle? = null,
     headerInsetDp: Float = 8f,
-    /** #1912 rev 2: headings fade separately from the photos (calmer than double headings). */
-    headerAlpha: () -> Float = { 1f }
+    /** Corner of a photo: the day rows' are square. */
+    cornerDp: Float = 3f,
+    /**
+     * #1912: photos and date headings are layers of their own, so headings can
+     * fade by themselves (never twice on screen) while the photos' picture is
+     * drawn once and only moved after that.
+     */
+    photoLayer: Modifier = Modifier,
+    headingLayer: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val epoch = LocalGalleryPublicationEpoch.current
@@ -104,75 +116,100 @@ internal fun PinchCrossLayer(
             }?.let { bitmaps = it }
         }
     }
-    val cornerPx = with(density) { 3.dp.toPx() }
+    val cornerPx = with(density) { cornerDp.dp.toPx() }
     val headerStartPx = with(density) { (if (selecting) 36.dp else headerInsetDp.dp).toPx() }
     Box(modifier.testTag("atlas-pinch-cross-layer")) {
-        Canvas(Modifier.fillMaxSize()) { PinchCrossTiming.measure("draw") {
-            val path = Path()
-            cells.forEachIndexed { i, cell ->
-                if (cell.header) {
-                    val label = headerAt(cell.slotIndex)?.label ?: return@forEachIndexed
-                    val layout = measurer.measure(label, headerStyle, maxLines = 1)
-                    drawText(layout, topLeft = Offset(cell.left + headerStartPx,
-                        cell.top + (cell.height - layout.size.height) / 2f),
-                        alpha = headerAlpha().coerceIn(0f, 1f))
-                    return@forEachIndexed
-                }
-                val topLeft = Offset(cell.left.toFloat(), cell.top.toFloat())
-                val size = Size(cell.width.toFloat(), cell.height.toFloat())
-                val corner = CornerRadius(cornerPx, cornerPx)
-                drawRoundRect(surface, topLeft, size, corner)
-                val image = bitmaps.getOrNull(i)
-                if (image != null && image.width > 0 && image.height > 0) {
-                    path.reset()
-                    path.addRoundRect(RoundRect(topLeft.x, topLeft.y, topLeft.x + size.width,
-                        topLeft.y + size.height, corner))
-                    // ContentScale.Crop: fill the cell, crop the centre.
-                    val scale = max(size.width / image.width, size.height / image.height)
-                    val srcW = (size.width / scale).roundToInt().coerceIn(1, image.width)
-                    val srcH = (size.height / scale).roundToInt().coerceIn(1, image.height)
-                    clipPath(path) {
-                        drawImage(image,
+        Box(Modifier.fillMaxSize().then(photoLayer)) {
+            Canvas(Modifier.fillMaxSize()) { PinchCrossTiming.measure("draw") {
+                val path = Path()
+                cells.forEachIndexed { i, cell ->
+                    if (cell.header) return@forEachIndexed
+                    val topLeft = Offset(cell.left.toFloat(), cell.top.toFloat())
+                    val size = Size(cell.width.toFloat(), cell.height.toFloat())
+                    val corner = CornerRadius(cornerPx, cornerPx)
+                    if (cornerPx > 0f) drawRoundRect(surface, topLeft, size, corner)
+                    else drawRect(surface, topLeft, size)
+                    val image = bitmaps.getOrNull(i)
+                    if (image != null && image.width > 0 && image.height > 0) {
+                        // ContentScale.Crop: fill the cell, crop the centre.
+                        val scale = max(size.width / image.width, size.height / image.height)
+                        val srcW = (size.width / scale).roundToInt().coerceIn(1, image.width)
+                        val srcH = (size.height / scale).roundToInt().coerceIn(1, image.height)
+                        fun photo() = drawImage(image,
                             srcOffset = IntOffset((image.width - srcW) / 2, (image.height - srcH) / 2),
                             srcSize = IntSize(srcW, srcH),
                             dstOffset = IntOffset(cell.left, cell.top),
                             dstSize = IntSize(cell.width, cell.height))
+                        if (cornerPx > 0f) {
+                            path.reset()
+                            path.addRoundRect(RoundRect(topLeft.x, topLeft.y, topLeft.x + size.width,
+                                topLeft.y + size.height, corner))
+                            clipPath(path) { photo() }
+                        } else photo()
+                    }
+                    val media = mediaAt(cell.slotIndex)
+                    if (media?.isVideo == true) {
+                        drawVideoMark(tileRight = (cell.left + cell.width).toFloat(),
+                            tileBottom = (cell.top + cell.height).toFloat())
                     }
                 }
-                val media = mediaAt(cell.slotIndex)
-                if (media?.isVideo == true) {
-                    drawVideoMark(tileRight = (cell.left + cell.width).toFloat(),
-                        tileBottom = (cell.top + cell.height).toFloat())
+            } }
+            if (selecting) PhotoCheckCircles(cells, mediaAt, selectedMediaUris.orEmpty())
+        }
+        val headings = remember(cells) { cells.filter { it.header } }
+        if (headings.isNotEmpty()) Box(Modifier.fillMaxSize().then(headingLayer)) {
+            Canvas(Modifier.fillMaxSize()) { PinchCrossTiming.measure("draw") {
+                for (cell in headings) {
+                    val label = headerAt(cell.slotIndex)?.label ?: continue
+                    val layout = measurer.measure(label, headerStyle, maxLines = 1)
+                    drawText(layout, topLeft = Offset(cell.left + headerStartPx,
+                        cell.top + (cell.height - layout.size.height) / 2f))
                 }
-            }
-        } }
-        if (selecting) {
-            val selected = selectedMediaUris.orEmpty()
-            val headerCirclePx = with(density) { 8.dp.roundToPx() }
-            cells.forEach { cell ->
-                val header = if (cell.header) headerAt(cell.slotIndex) else null
-                val media = if (cell.header) null else mediaAt(cell.slotIndex)
-                when {
-                    media != null -> {
-                        Box(Modifier.offset { IntOffset(cell.left, cell.top) }.padding(5.dp)) {
-                            SelectionCheckCircle(media.uri in selected)
-                        }
+            } }
+            if (selecting) {
+                val selected = selectedMediaUris.orEmpty()
+                val headerCirclePx = with(density) { 8.dp.roundToPx() }
+                headings.forEach { cell ->
+                    val header = headerAt(cell.slotIndex) ?: return@forEach
+                    val checked = groupFullySelected(header.firstMediaIndex, header.mediaCount,
+                        selected) { mediaUriAt?.invoke(it) }
+                    Box(Modifier.offset { IntOffset(cell.left + headerCirclePx, cell.top) }
+                        .padding(top = with(density) { ((cell.height - 20.dp.roundToPx()) / 2)
+                            .coerceAtLeast(0).toDp() })) {
+                        SelectionCheckCircle(checked, size = 20, onPage = true)
                     }
-                    header != null -> {
-                        val slot = header
-                        val checked = groupFullySelected(slot.firstMediaIndex, slot.mediaCount,
-                            selected) { mediaUriAt?.invoke(it) }
-                        Box(Modifier.offset { IntOffset(cell.left + headerCirclePx, cell.top) }
-                            .padding(top = with(density) { ((cell.height - 20.dp.roundToPx()) / 2)
-                                .coerceAtLeast(0).toDp() })) {
-                            SelectionCheckCircle(checked, size = 20, onPage = true)
-                        }
-                    }
-                    else -> Unit
                 }
             }
         }
     }
+}
+
+/**
+ * The grid's own check circle on every photo of a layer. The year shows about 1,700 photos, and a
+ * circle composed for each made the pinch's first frame wait: one empty and one checked circle are
+ * composed, and their picture is drawn at every photo.
+ */
+@Composable
+private fun PhotoCheckCircles(cells: List<CrossCell>, mediaAt: (slotIndex: Int) -> MediaRecord?, selected: Set<String>) {
+    val checked = remember(cells, mediaAt, selected) {
+        cells.map { cell -> if (cell.header) null else mediaAt(cell.slotIndex)?.let { it.uri in selected } }
+    }
+    val empty = rememberGraphicsLayer()
+    val full = rememberGraphicsLayer()
+    if (false in checked) SelectionCheckCircle(false, Modifier.drawnInto(empty))
+    if (true in checked) SelectionCheckCircle(true, Modifier.drawnInto(full))
+    Canvas(Modifier.fillMaxSize()) { PinchCrossTiming.measure("draw") {
+        val inset = 5.dp.toPx()
+        cells.forEachIndexed { i, cell ->
+            val circle = when (checked[i]) { null -> return@forEachIndexed; true -> full; false -> empty }
+            translate(cell.left + inset, cell.top + inset) { drawLayer(circle) }
+        }
+    } }
+}
+
+/** Draws only into [layer], not on the screen. */
+private fun Modifier.drawnInto(layer: GraphicsLayer) = drawWithContent {
+    layer.record { this@drawWithContent.drawContent() }
 }
 
 /** #1912: what a pinch layer needs of a date heading, from the square timeline or the day rows. */

@@ -1,6 +1,8 @@
 package nl.atlas.gallery.testkit
 
+import android.graphics.Bitmap
 import android.os.Looper
+import android.provider.MediaStore
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -11,12 +13,23 @@ import nl.atlas.gallery.PeoplePowerState
 import nl.atlas.gallery.PeopleScanScheduling
 import nl.atlas.gallery.PhotoPerson
 import nl.atlas.gallery.PublishedFaceScope
+import nl.atlas.gallery.featureface.AndroidBitmapFaceFrame
+import nl.atlas.gallery.featureface.BoundedFaceFrame
+import nl.atlas.gallery.featureface.FaceEmbeddedDetection
+import nl.atlas.gallery.featureface.FaceEmbeddingReservation
 import nl.atlas.gallery.featureface.FaceFrameReader
+import nl.atlas.gallery.featureface.FaceInferenceReservation
+import nl.atlas.gallery.featureface.FacePixelBounds
+import nl.atlas.gallery.featureface.FaceMediaSourceKey
+import nl.atlas.gallery.featureface.FaceQuality
 import nl.atlas.gallery.featureface.OnDeviceFaceLocator
 import nl.atlas.gallery.featureface.onnx.SFaceModel
+import nl.atlas.gallery.featureface.onnx.YuNetModel
 import nl.atlas.gallery.featureface.work.PeopleScanWorkRuntime
+import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeople.cluster.UnknownFaceCluster
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
+import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
@@ -32,8 +45,13 @@ import org.robolectric.shadows.ShadowLog
  * the grouping and the host are the app's own. Synthetic people only.
  */
 internal class FakePeople : ExternalResource() {
+    /** One face on a photo: whose it is, where, and how good the picture of it is. */
+    class FakeFace(val identity: Int, val box: IndexedFaceBox = IndexedFaceBox(0.2f, 0.2f, 0.8f, 0.8f),
+                   val quality: FaceQuality? = null)
+
     private lateinit var store: FaceIndexStore
-    private lateinit var host: PeopleDiscoveryHost
+    lateinit var host: PeopleDiscoveryHost
+        private set
 
     /** The catalogue People serves now; another one after each library change it has followed. */
     val epoch: String? get() = store.activeEpoch()
@@ -51,6 +69,19 @@ internal class FakePeople : ExternalResource() {
             it.startsWith("publication_ready") || it.startsWith("publication_carry") }
     }
 
+    /**
+     * [ready], with a library of this many photos. A scan the test before this one left running can
+     * still hand its photos to the new People, just before this test's own.
+     */
+    fun follows(photos: Int): Boolean = ready && publications().last { it.contains("published=true") }.contains(" items=$photos ")
+
+    /** What the app wrote each time it handed People a library, oldest first. */
+    fun publications(): List<String> = ShadowLog.getLogsForTag("ATLAS_FACE").orEmpty().map { it.msg }
+        .filter { it.startsWith("publication_done") }
+
+    /** The photos scanned so far, the newest of each scan first. */
+    private val scanned = ArrayList<String>()
+
     /** Scans everything: the photos at [positions] (0 is the newest) show [person], the others nobody. */
     fun name(person: String, positions: Set<Int>) {
         scan { if (it in positions) 0 else null }
@@ -61,19 +92,69 @@ internal class FakePeople : ExternalResource() {
         check(host.nameUnknownCluster(PhotoPerson.Unnamed(epoch, anchor, anchor), person))
     }
 
-    /** Scans everything and groups it: [identityOf] a position (0 is the newest) is who is on it, or nobody. */
+    /**
+     * Scans what People has not read yet: the photos at [positions] of those (0 is the newest) show
+     * the one person of this test, the others nobody. The app hears of it, as after a real scan.
+     */
+    fun scan(positions: Set<Int>) {
+        val before = scanned.size
+        scan { if (it in positions) 0 else null }
+        check(scanned.size > before) { "People has nothing new to scan" }
+        host.resume()
+    }
+
+    /** Scans what People has not read yet and groups it: [identityOf] a position (0 is the newest) is who is on it. */
     fun scan(identityOf: (Int) -> Int?) {
-        val epoch = checkNotNull(epoch) { "People has no catalogue yet" }
         var position = 0
+        scanKeys { listOfNotNull(identityOf(position++)?.let { FakeFace(it) }) }
+    }
+
+    /** Scans what is not scanned yet: who is on the photos with these MediaStore ids, and where. */
+    fun scanPhotos(faces: Map<Long, List<FakeFace>>) {
+        val byKey = faces.flatMap { (id, shown) ->
+            FaceMediaSourceKey.canonicalKeysForMediaStoreRow(MediaStore.VOLUME_EXTERNAL_PRIMARY, id).map { it to shown }
+        }.toMap()
+        val before = scanned.size
+        scanKeys { byKey[it].orEmpty() }
+        val now = scanned.drop(before).toSet()
+        check(byKey.keys.any { it in now }) { "People does not have the photos ${faces.keys} yet" }
+    }
+
+    private fun scanKeys(facesOf: (String) -> List<FakeFace>) {
+        val epoch = checkNotNull(epoch) { "People has no catalogue yet" }
         while (true) {
             val lease = store.claim(epoch, 1_000) ?: break
-            val shown = listOfNotNull(identityOf(position++))
-            check(store.completeEmbeddings(lease, shown.map { IndexedFaceBox(0.2f, 0.2f, 0.8f, 0.8f) },
-                shown.map { identity -> FloatArray(SFaceModel.DIMENSION) { axis -> if (axis == identity) 1f else 0f } },
-                SFaceModel.EMBEDDER_VERSION)) { "photo ${position - 1} refused; ${following(epoch)}" }
+            scanned += lease.media.key
+            val shown = facesOf(lease.media.key)
+            check(store.completeEmbeddings(lease, shown.map { it.box },
+                shown.map { face -> FloatArray(SFaceModel.DIMENSION) { axis -> if (axis == face.identity) 1f else 0f } },
+                SFaceModel.EMBEDDER_VERSION, qualityScores = shown.map { it.quality })) {
+                "${lease.media.key} refused; ${following(epoch)}"
+            }
         }
         check(store.materializeClusters(epoch)) { "no groups; ${following(epoch)}" }
     }
+
+    /**
+     * Search by face is ready, and finds the person of [name] on whichever photo is picked for it.
+     * The app loads its face model with the first step of a scan; this opens one and scans nothing.
+     */
+    fun readyForFaceSearch() {
+        checkNotNull(PeopleScanWorkRuntime.acquire(RuntimeEnvironment.getApplication())) { "no scan can start" }.close()
+    }
+
+    /** Names the group nobody has named yet that has [faces] faces. */
+    fun nameGroup(faces: Int, person: String) {
+        val epoch = checkNotNull(epoch)
+        val anchor = unknown().single { it.members.size == faces }.id.anchor.localHex
+        check(host.nameUnknownCluster(PhotoPerson.Unnamed(epoch, anchor, anchor), person))
+    }
+
+    /** Ignores somebody on another way than the page that is open, or no longer. */
+    fun ignore(person: PersonKey, on: Boolean = true) = check(host.setPersonIgnored(person, on) == null) { "refused" }
+
+    /** What the review knows now. */
+    fun review(): PeopleClusterReviewState = checkNotNull(host.reviewState(checkNotNull(epoch)))
 
     /** The groups nobody has named, as the review knows them. */
     fun unknown(): List<UnknownFaceCluster> = checkNotNull(host.reviewState(checkNotNull(epoch))).clusters.unknownClusters
@@ -87,6 +168,18 @@ internal class FakePeople : ExternalResource() {
 
     private fun following(scanned: String) = "scanned catalogue $scanned, People serves ${this.epoch}; its log:\n" +
         ShadowLog.getLogsForTag("ATLAS_FACE").orEmpty().joinToString("\n") { it.msg }
+
+    /** The face on the photo that was scanned as number [photo] is taken out of the named person. */
+    fun takeOut(photo: Int) {
+        val state = checkNotNull(host.reviewState(checkNotNull(epoch))) { "People cannot be read" }
+        val faces = state.clusters.reviews.confirmed.keys + state.clusters.matched.keys
+        val media = checkNotNull(store.servedFaceMedia(state.permissionEpoch, faces.map { it.localHex }))
+        val face = faces.single { media[it.localHex]?.key == scanned[photo] }
+        check(host.review(PeopleClusterReviewCommand(state, PeopleReviewAction.UnassignFace(face))))
+    }
+
+    /** False: People answers nobody, as while it is off or has lost photo access. */
+    @Volatile var answers = true
 
     private val asked = AtomicInteger()
     @Volatile private var held: CountDownLatch? = null
@@ -113,7 +206,7 @@ internal class FakePeople : ExternalResource() {
             asked.incrementAndGet()
             wait.await(30, TimeUnit.SECONDS)
         }
-        return true
+        return answers
     }
 
     override fun before() {
@@ -124,8 +217,10 @@ internal class FakePeople : ExternalResource() {
             photoGrantCurrent = ::granted,
             photoGrantToken = { "synthetic-full-grant" },
             optInMemory = Memory(),
-            inferenceFactory = { OnDeviceFaceLocator { emptyList() } },
-            readerFor = { FaceFrameReader { _, _ -> error("nothing is scanned in this test") } },
+            inferenceFactory = { SameFaceEverywhere },
+            readerFor = {
+                FaceFrameReader { _, _ -> AndroidBitmapFaceFrame(Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)) }
+            },
             power = { PeoplePowerState(true, batteryNotLow = true, storageNotLow = true) },
             scheduler = object : PeopleScanScheduling {
                 override fun start() = Unit
@@ -144,6 +239,19 @@ internal class FakePeople : ExternalResource() {
         store.close()
     }
 
+    /** In place of the face model: one face on every picture, always the same one. */
+    private object SameFaceEverywhere : OnDeviceFaceLocator {
+        override fun locate(frame: BoundedFaceFrame) = listOf(FacePixelBounds(20, 20, 80, 80))
+        override fun tryReserve(): FaceInferenceReservation = object : FaceEmbeddingReservation {
+            override val detectorVersion = YuNetModel.DETECTOR_VERSION
+            override val embedderVersion = SFaceModel.EMBEDDER_VERSION
+            override fun locate(frame: BoundedFaceFrame) = this@SameFaceEverywhere.locate(frame)
+            override fun detectAndEmbed(frame: BoundedFaceFrame) =
+                locate(frame).map { FaceEmbeddedDetection(it, FACE.copyOf()) }
+            override fun close() = Unit
+        }
+    }
+
     /** People was turned on before the app started. */
     private class Memory : PeopleOptInMemory {
         private var optIn: PeopleOptIn? = PeopleOptIn(paused = false)
@@ -152,5 +260,9 @@ internal class FakePeople : ExternalResource() {
         override fun save(value: PeopleOptIn?) { optIn = value }
         override fun loadPublished() = published
         override fun savePublished(value: PublishedFaceScope?) { published = value }
+    }
+
+    private companion object {
+        val FACE = FloatArray(SFaceModel.DIMENSION) { axis -> if (axis == 0) 1f else 0f }
     }
 }

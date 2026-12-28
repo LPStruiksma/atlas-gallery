@@ -59,9 +59,6 @@ internal fun AtlasWindowStaysPut(active: Boolean) {
         val previous = window.attributes.softInputMode
         window.setSoftInputMode((previous and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or
             WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        onDispose {
-            // setSoftInputMode ignores 0, the unspecified mode that MainActivity starts with.
-            window.attributes = window.attributes.apply { softInputMode = previous }
-        }
+        onDispose { window.restoreSoftInputMode(previous) }
     }
 }

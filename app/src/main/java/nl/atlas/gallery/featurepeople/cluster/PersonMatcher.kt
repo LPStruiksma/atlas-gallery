@@ -192,6 +192,68 @@ internal object PersonMatcher {
         return out
     }
 
+    /** #2380: what a new face is compared with: the people with enough confirmed faces, by those alone. */
+    fun examples(
+        faces: Map<NativeFaceObservationId, FaceEmbedding>, reviews: ClusterReviewFacts, dim: Int,
+        only: Set<PersonKey>? = null
+    ): Map<PersonKey, FaceSum> {
+        val people = people(faces, reviews, dim, only = only) ?: return emptyMap()
+        return people.keys.withIndex().associate { (k, person) ->
+            person to FaceSum(people.sums.copyOfRange(k * dim, (k + 1) * dim), people.crowd[k], people.counts[k])
+        }
+    }
+
+    /**
+     * #2380: the matches [extend] adds for [added], from the [examples] of the state they come into.
+     * No human answer is about a new face, and no older face is in its picture.
+     */
+    fun matchNew(
+        examples: Map<PersonKey, FaceSum>, added: Map<NativeFaceObservationId, FaceEmbedding>,
+        dim: Int, policy: ClusterPolicy
+    ): Map<NativeFaceObservationId, PersonMatch> {
+        val floor = policy.personMatchFloor
+        if (floor <= 0f || policy.linkage != ClusterLinkage.MEAN_PAIR || examples.isEmpty()) return emptyMap()
+        val keys = examples.keys.sortedBy { it.value }
+        val sums = FloatArray(keys.size * dim)
+        keys.forEachIndexed { k, person -> examples.getValue(person).vector.copyInto(sums, k * dim) }
+        val people = People(keys, keys.withIndex().associate { it.value to it.index }, sums,
+            FloatArray(keys.size) { examples.getValue(keys[it]).crowd },
+            IntArray(keys.size) { examples.getValue(keys[it]).faces }, List(keys.size) { emptySet() })
+        return resolve(score(people, added, added.keys, ClusterReviewFacts.NONE, dim, policy.crowdWeight, floor))
+    }
+
+    /**
+     * #2389: [all], when that gave each of [matched] its person: only how alike they are is worked out, against
+     * that one person. Null when these are not people, or not faces of theirs, that [all] would have given.
+     */
+    fun stored(
+        matched: Collection<Pair<FaceEmbedding, PersonKey>>, faces: Map<NativeFaceObservationId, FaceEmbedding>,
+        reviews: ClusterReviewFacts, dim: Int, policy: ClusterPolicy
+    ): Map<NativeFaceObservationId, PersonMatch>? {
+        val floor = policy.personMatchFloor
+        if (floor <= 0f || policy.linkage != ClusterLinkage.MEAN_PAIR) return emptyMap<NativeFaceObservationId, PersonMatch>()
+            .takeIf { matched.isEmpty() }
+        val held = held(faces, reviews, dim, policy.crowdWeight)
+        val people = people(faces, reviews, dim, held)
+        val out = HashMap<NativeFaceObservationId, PersonMatch>(matched.size * 2)
+        val unit = FloatArray(dim)
+        var kept = 0
+        for ((face, person) in matched) {
+            val id = face.observation
+            if (reviews.placed.isNotEmpty() && id in reviews.placed) {
+                out[id] = held[id] ?: return null
+                kept++
+                continue
+            }
+            val k = people?.indexOf?.get(person) ?: return null
+            face.unitInto(unit)
+            val mean = mean(people, k, unit, face.crowd, dim, policy.crowdWeight)
+            if (mean < floor) return null
+            out[id] = PersonMatch(person, mean)
+        }
+        return out.takeIf { kept == held.size }
+    }
+
     fun all(
         faces: Map<NativeFaceObservationId, FaceEmbedding>, reviews: ClusterReviewFacts,
         dim: Int, policy: ClusterPolicy, floor: Float = policy.personMatchFloor
@@ -201,6 +263,41 @@ internal object PersonMatcher {
         val people = people(faces, reviews, dim, held) ?: return held
         val scored = resolve(score(people, faces, faces.keys, reviews, dim, policy.crowdWeight, floor))
         return if (held.isEmpty()) scored else scored + held
+    }
+
+    /**
+     * #2392: [all] under the facts [after] an answer, when [old] is that under those [before] it. [named] are the
+     * faces that something is said about otherwise, [people] those who gained or lost a confirmed face. Another face
+     * can only change its person when it is near one of [people], or in one picture with a face that may do so.
+     */
+    fun answered(
+        old: Map<NativeFaceObservationId, PersonMatch>, faces: Map<NativeFaceObservationId, FaceEmbedding>,
+        before: ClusterReviewFacts, after: ClusterReviewFacts,
+        named: Set<NativeFaceObservationId>, people: Set<PersonKey>, dim: Int, policy: ClusterPolicy
+    ): Map<NativeFaceObservationId, PersonMatch> {
+        val w = policy.crowdWeight
+        val leftBefore = if (before.placed.isEmpty()) emptyMap() else old.filterKeys { it in before.placed }
+        val left = held(faces, after, dim, w)
+        val near = named.toHashSet()
+        for (examples in listOf(before, after).mapNotNull { people(faces, it, dim, only = people) }) {
+            for (face in faces.values) if ((0 until examples.keys.size).any { k ->
+                    dot(face.quantized, examples.sums, k * dim) * face.scale / examples.counts[k] -
+                        w * (face.crowd + examples.crowd[k]) / 2f >= policy.personMatchFloor - FaceClusterer.FILTER_SLACK
+                }) near += face.observation
+        }
+        val pictures = FrameKeys(near.size)
+        for (id in near) faces[id]?.let { pictures.add(it.frame) }
+        if (pictures.any { true }) for (face in faces.values) if (face.frame in pictures) near += face.observation
+
+        val fresh = people(faces, after, dim, left)
+            ?.let { resolve(score(it, faces, near, after, dim, w, policy.personMatchFloor)) }.orEmpty()
+        if (left == leftBefore && near.all { it in leftBefore || old[it] == fresh[it] }) return old
+        val out = HashMap(old)
+        out.keys.removeAll(leftBefore.keys)
+        out.keys.removeAll(near)
+        out += fresh
+        out += left
+        return out
     }
 
     /**

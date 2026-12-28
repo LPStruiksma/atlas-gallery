@@ -24,6 +24,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.S24DisplayRule
 import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.awaitInputBuffer
+import nl.atlas.gallery.testkit.closeTestClip
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
@@ -255,10 +256,7 @@ private object SyntheticClip {
                 MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             drain(expectEnd = true)
         } finally {
-            if (startedMuxer) muxer.stop()
-            muxer.release()
-            if (startedEncoder) encoder.stop()
-            encoder.release()
+            closeTestClip(muxer, startedMuxer, encoder, startedEncoder)
         }
     }
 

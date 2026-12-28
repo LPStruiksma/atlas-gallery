@@ -1,6 +1,8 @@
 package nl.atlas.gallery.featureface
 
 import java.util.Arrays
+import java.util.BitSet
+import nl.atlas.gallery.featurepersistence.IndexedMedia
 import java.io.IOException
 import java.util.concurrent.CancellationException
 
@@ -44,7 +46,9 @@ class FaceAuthorizedMediaDirectory<T> private constructor(
      */
     val repeatedRows: Int = 0,
     /** What [build] admitted and left out; null for an index made from another one. */
-    private val admission: FaceCatalogAdmission? = null
+    private val admission: FaceCatalogAdmission? = null,
+    /** #2375: the [tail] of each row's revision by row offset, when [build] was asked for it. */
+    private val revisionTails: LongArray? = null
 ) {
     companion object {
         /** 20 bits: room for every admitted photo and video (600k). */
@@ -63,7 +67,9 @@ class FaceAuthorizedMediaDirectory<T> private constructor(
             providerSnapshotCurrent: () -> Boolean,
             checkActive: () -> Unit = {},
             /** The publisher's photo cap (#508): the same rows on both sides. */
-            maxPhotoRows: Int = FaceCatalogLimits.MAX_PHOTOS
+            maxPhotoRows: Int = FaceCatalogLimits.MAX_PHOTOS,
+            /** Eight more bytes a row, so [changesFrom] need not hash every row again. */
+            toCompare: Boolean = false
         ): FaceAuthorizedMediaDirectory<T> {
             require(permissionEpoch.isNotBlank())
             fun validate() {
@@ -88,6 +94,8 @@ class FaceAuthorizedMediaDirectory<T> private constructor(
             // offset table, not another full-library object list.
             val sourceOffsets = if (sharedGallery && sourceRows.size > MAX_OFFSET + 1)
                 IntArray(capacity) else null
+            val tails = if (!toCompare) null
+                else LongArray(if (sharedGallery && sourceOffsets == null) sourceRows.size else capacity)
             val admission = FaceCatalogAdmission(maxPhotoRows = maxPhotoRows)
             var admittedCount = 0
             for ((i, item) in sourceRows.withIndex()) {
@@ -103,6 +111,7 @@ class FaceAuthorizedMediaDirectory<T> private constructor(
                 if (offset > MAX_OFFSET) {
                     throw IllegalArgumentException("Media resolver exceeds native index cap")
                 }
+                tails?.set(offset, requireNotNull(tail(media.sourceRevision)))
                 keys[admittedCount++] =
                     (fingerprint(media.canonicalMediaKey) shl OFFSET_BITS) or offset.toLong()
                 frozen?.add(item)
@@ -146,7 +155,7 @@ class FaceAuthorizedMediaDirectory<T> private constructor(
             return FaceAuthorizedMediaDirectory(
                 permissionEpoch, frozen ?: sourceRows, projection, sorted,
                 sourceOffsets?.copyOf(admittedCount), activeEpoch,
-                providerSnapshotCurrent, repeated, admission
+                providerSnapshotCurrent, repeated, admission, tails
             )
         }
 
@@ -222,6 +231,18 @@ class FaceAuthorizedMediaDirectory<T> private constructor(
             val prefix = canonicalKey.substring(PREFIX.length, PREFIX.length + 12)
             require(prefix.all { it in '0'..'9' || it in 'a'..'f' })
             return prefix.toLong(16) ushr 4
+        }
+
+        /** The last 64 bits of a revision's digest; null when it is no digest. */
+        private fun tail(revision: String): Long? {
+            if (revision.length < 16) return null
+            var bits = 0L
+            for (i in revision.length - 16 until revision.length) {
+                val digit = Character.digit(revision[i], 16)
+                if (digit < 0) return null
+                bits = (bits shl 4) or digit.toLong()
+            }
+            return bits
         }
     }
 
@@ -345,24 +366,106 @@ class FaceAuthorizedMediaDirectory<T> private constructor(
     }
 
     /** The row for [media] in this index, without a scope check; null when absent or stale. */
-    private fun lookup(media: FaceMediaKey): FaceVisibleMedia? {
-        val prefix = try { fingerprint(media.canonicalMediaKey) }
+    private fun lookup(media: FaceMediaKey): FaceVisibleMedia? =
+        find(media.canonicalMediaKey)?.takeIf { it.key.sourceRevision == media.sourceRevision }?.source
+
+    private class Found(val position: Int, val source: FaceVisibleMedia, val key: FaceMediaKey)
+
+    /** The one row of this index with [canonicalKey], at whatever revision it has now. */
+    private fun find(canonicalKey: String): Found? {
+        val prefix = try { fingerprint(canonicalKey) }
         catch (_: IllegalArgumentException) { return null }
-        val target = prefix shl OFFSET_BITS
-        var pos = Arrays.binarySearch(packedIndex, target)
-        if (pos < 0) pos = -pos - 1
-        else {
-            while (pos > 0 && packedIndex[pos - 1] ushr OFFSET_BITS == prefix) pos--
-        }
+        var pos = firstAt(prefix)
         while (pos < packedIndex.size && packedIndex[pos] ushr OFFSET_BITS == prefix) {
-            val offset = (packedIndex[pos] and OFFSET_MASK).toInt()
-            val source = projection(sources[sourceOffsets?.get(offset) ?: offset])
+            val source = sourceAt(pos)
             val actual = try { source.toDurableFaceKey() } catch (_: IllegalArgumentException) { return null }
-            if (actual.canonicalMediaKey == media.canonicalMediaKey &&
-                actual.sourceRevision == media.sourceRevision) return source
+            if (actual.canonicalMediaKey == canonicalKey) return Found(pos, source, actual)
             pos++
         }
         return null
+    }
+
+    /** Where the rows with this key [prefix] start in the index, or would. */
+    private fun firstAt(prefix: Long): Int {
+        var pos = Arrays.binarySearch(packedIndex, prefix shl OFFSET_BITS)
+        if (pos < 0) return -pos - 1
+        while (pos > 0 && packedIndex[pos - 1] ushr OFFSET_BITS == prefix) pos--
+        return pos
+    }
+
+    /**
+     * The position of the row [stored] was made from, or -1 when that takes a
+     * full look. Told by 44 bits of the key's digest, which one row here has,
+     * and 64 of the revision's: neither is hashed again. Were it another row
+     * after all, the store would count one row too many and refuse.
+     */
+    private fun unchangedAt(stored: StoredCatalogueRow): Int {
+        val tails = revisionTails ?: return -1
+        val prefix = try { fingerprint(stored.key) } catch (_: IllegalArgumentException) { return -1 }
+        val at = firstAt(prefix)
+        if (at >= packedIndex.size || packedIndex[at] ushr OFFSET_BITS != prefix ||
+            (at + 1 < packedIndex.size && packedIndex[at + 1] ushr OFFSET_BITS == prefix)) return -1
+        return if (tails[(packedIndex[at] and OFFSET_MASK).toInt()] == tail(stored.revision) &&
+            stored.holds(sourceAt(at))) at else -1
+    }
+
+    private fun sourceAt(position: Int): FaceVisibleMedia {
+        val offset = (packedIndex[position] and OFFSET_MASK).toInt()
+        return projection(sources[sourceOffsets?.get(offset) ?: offset])
+    }
+
+    /**
+     * #2375: what differs between the catalogue a store holds and the media of
+     * this index, for a process that has no list of what it was made from.
+     * [page] gives the stored rows after a row number, none at the end, and
+     * null when that catalogue may no longer be compared with. It grants
+     * nothing: the store checks that its catalogue is still the same one.
+     */
+    internal fun changesFrom(
+        maxChangedRows: Int = FaceInventoryDelta.MAX_CHANGED_ROWS,
+        page: (afterRow: Long) -> List<StoredCatalogueRow>?
+    ): StoredComparison {
+        if (repeatedRows != 0) return StoredComparison.Unknown("$repeatedRows rows name media listed before")
+        val changes = StoredChanges()
+        fun tooMany() = StoredComparison.Unknown("more than $maxChangedRows rows differ")
+        val seen = BitSet(mediaCount)
+        var after = Long.MIN_VALUE
+        while (true) {
+            val rows = page(after)
+                ?: return StoredComparison.Unknown("the stored catalogue or the grant changed meanwhile")
+            if (rows.isEmpty()) break
+            for (stored in rows) {
+                val same = unchangedAt(stored)
+                if (same >= 0) { seen.set(same); continue }
+                val found = find(stored.key)
+                if (found == null) { changes.goneKeys += stored.key; continue }
+                seen.set(found.position)
+                if (stored.revision != found.key.sourceRevision || !stored.holds(found.source))
+                    changes.write(found.source, found.key)
+            }
+            if (changes.changedRows > maxChangedRows) return tooMany()
+            after = rows.last().row
+        }
+        if (changes.changedRows + mediaCount - seen.cardinality() > maxChangedRows) return tooMany()
+        var new = seen.nextClearBit(0)
+        while (new < mediaCount) {
+            val media = sourceAt(new)
+            changes.write(media, media.toDurableFaceKey())
+            new = seen.nextClearBit(new + 1)
+        }
+        return changes
+    }
+
+    private class StoredChanges : StoredComparison.Changes {
+        override val goneKeys = ArrayList<String>()
+        override val changedMedia = ArrayList<IndexedMedia>()
+        private val taken = ArrayList<Long>()
+        override val changedTakenAtMillis: LongArray get() = taken.toLongArray()
+        override val changedRows: Int get() = goneKeys.size + changedMedia.size
+        fun write(source: FaceVisibleMedia, key: FaceMediaKey) {
+            changedMedia += source.toIndexedMedia(key)
+            taken += source.takenAtMillis
+        }
     }
 
     /** P's FaceScanEngine sourceRevisionCurrent callback. */

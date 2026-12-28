@@ -31,6 +31,7 @@ sealed interface GalleryPage {
     data object CollectionsLanding : GalleryPage
     data object PeopleReview : GalleryPage
     data object HiddenPeople : GalleryPage
+    data object IgnoredPeople : GalleryPage
     data object NeedsSplitting : GalleryPage
     data object HiddenNeedsSplitting : GalleryPage
     data class SearchResults(val key: String) : GalleryPage
@@ -216,6 +217,7 @@ object GalleryNavigationCodec {
             GalleryPage.CollectionsLanding -> { tag = "collections"; args = emptyList() }
             GalleryPage.PeopleReview -> { tag = "review"; args = emptyList() }
             GalleryPage.HiddenPeople -> { tag = "hidden-people"; args = emptyList() }
+            GalleryPage.IgnoredPeople -> { tag = "ignored-people"; args = emptyList() }
             GalleryPage.NeedsSplitting -> { tag = "split"; args = emptyList() }
             GalleryPage.HiddenNeedsSplitting -> { tag = "hidden-split"; args = emptyList() }
             is GalleryPage.SearchResults -> { tag = "search"; args = listOf(page.key) }
@@ -261,6 +263,7 @@ object GalleryNavigationCodec {
                 "collections" -> GalleryPage.CollectionsLanding
                 "review" -> GalleryPage.PeopleReview
                 "hidden-people" -> GalleryPage.HiddenPeople
+                "ignored-people" -> GalleryPage.IgnoredPeople
                 "split" -> GalleryPage.NeedsSplitting
                 "hidden-split" -> GalleryPage.HiddenNeedsSplitting
                 "search" -> GalleryPage.SearchResults(arg(0))

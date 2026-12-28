@@ -528,11 +528,10 @@ class UnknownFacesKeyboardInsetsTest {
             }
             val signalled = ready.await(15, java.util.concurrent.TimeUnit.SECONDS)
             if (reported.none { it in intermediate }) {
-                // The keyboard did open, but no frame came while it was mid-way.
-                check(signalled && full in reported) {
-                    "$theme keyboard did not finish opening; ended=$signalled reported=$reported"
-                }
-                return "reported=$reported"
+                // No frame came while it was mid-way, or Android told this window nothing after the first
+                // one (seen once: the keyboard was shown 3 s later). [captureOpening] waits until it is
+                // really open before it closes it and tries again.
+                return "ended=$signalled reported=$reported"
             }
             // Only publish an acquisition bracketed by actual animated insets.
             // No synthetic frame or final-state substitution.

@@ -34,7 +34,8 @@ test('the details sheet is a state of the viewer, reachable without a gesture', 
   const sheet = readFileSync(new URL('../../app/src/main/java/nl/atlas/gallery/ViewerDetailsSheet.kt', import.meta.url), 'utf8');
   const parts = readFileSync(new URL('../../app/src/main/java/nl/atlas/gallery/ViewerSheetParts.kt', import.meta.url), 'utf8');
   // Both library viewers open photos with it; other hosts keep full screen.
-  assert.equal((activity.match(/sheetFirst = true/g) || []).length, 2);
+  // #2303: the main one remembers a sheet that was closed before AI Edit (ViewerSheetInAppJvmTest).
+  assert.equal((activity.match(/ sheetFirst = (true|viewerSheetFirst)\b/g) || []).length, 2);
   assert.match(viewer, /sheetFirst: Boolean = false/);
   // Back never needs two presses: only the viewer's own handler exists.
   assert.equal((viewer.match(/BackHandler\(/g) || []).length, 1);

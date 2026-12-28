@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featurepeopleui
 
+import java.time.LocalDate
 import java.util.Locale
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeople.identity.ReviewTally
@@ -40,13 +41,32 @@ data class PeopleClusterReviewState(
      * person"). Their photos and facts are untouched; People ⋮ → Hidden
      * lists them and can show them again.
      */
-    val hidden: Set<PersonKey> = emptySet()
+    val hidden: Set<PersonKey> = emptySet(),
+    /**
+     * YEARS-1 (#586): people the owner ignores ("Ignore this person"). Stronger than [hidden],
+     * who can still be found by name: an ignored person leaves People and its search, the names
+     * and people offered while naming or merging, every "Same person?" question and Stories.
+     * Their name, faces and photos stay, and People ⋮ → Ignored people brings them back.
+     *
+     * Stored beside the review, not in it: no review action and no Undo of one changes it, so
+     * Hide and Ignore never undo each other.
+     */
+    val ignored: Set<PersonKey> = emptySet(),
+    /** YEARS-1 (#586): the birth dates the owner typed. Never guessed, not from a face either. */
+    val birthDates: Map<PersonKey, LocalDate> = emptyMap()
 ) {
     init {
         require(permissionEpoch.isNotBlank() && sourceGeneration.isNotBlank())
         require(names.values.all(::validReviewedName))
         require(names.keys.containsAll(hidden)) { "A hidden person must be named" }
     }
+
+    /** The "Same person?" list of this review. It took long to make, and goes when the review goes (#2349). */
+    @Volatile internal var questions: SamePersonQueueCursor? = null
+
+    /** Atlas asks questions about, and suggests, only named people who are not hidden or ignored. */
+    fun asksAbout(person: PersonKey): Boolean =
+        person in names && person !in hidden && person !in ignored
 }
 
 /**
@@ -114,6 +134,12 @@ fun peopleHomeSearchForGrant(
         .asSequence().filter { search.isEmpty() || it.name.lowercase(Locale.ROOT).contains(search) }
         .take(40).toList()
 }
+
+/**
+ * How many answers in a row Undo can take back. Each step keeps the whole library's groups as they were
+ * (up to 11 MB at 338,000 faces), so without a limit a row of answers filled the memory (#2349).
+ */
+const val MAX_UNDO_STEPS = 5
 
 /** Previous *complete* immutable cluster snapshot, not an inverse similarity guess. */
 data class PeopleReviewCheckpoint(
@@ -485,7 +511,7 @@ fun reviewPeopleCluster(
                     is PersonPageTarget.Unnamed ->
                         state.unknown(side.cluster)?.members ?: return null
                     is PersonPageTarget.Named -> {
-                        if (side.person !in names || side.person in hidden) return null
+                        if (!state.asksAbout(side.person)) return null
                         confirmed.filterValues { it == side.person }.keys.toList()
                     }
                 }
@@ -547,8 +573,11 @@ fun reviewPeopleCluster(
             FaceClusterer.update(state.clusters, reviews = newFacts,
                 approvedUnknownGroups = approvedGroups))
     }
+    // #586: a new name is somebody new, also under a key that a merge has freed. The store does the same.
+    val new = names.keys - state.names.keys
     return state.copy(clusters = updated, names = names.toMap(), hidden = hidden.toSet(),
-        undoHistory = state.undoHistory +
+        ignored = state.ignored - new, birthDates = state.birthDates - new,
+        undoHistory = state.undoHistory.takeLast(MAX_UNDO_STEPS - 1) +
             PeopleReviewCheckpoint(state.clusters, state.names, state.hidden,
                 reviewTally(state, action)))
 }
@@ -572,6 +601,8 @@ data class NativePersonSearchEntry(
 /**
  * The named people People shows. Hidden people (#551) are left out unless
  * [includeHidden]; [hiddenOnly] lists just them (People ⋮ → Hidden).
+ * An ignored person (#586), hidden or not, is only in the [ignoredOnly] list
+ * (People ⋮ → Ignored people).
  */
 fun peopleAlbumsForGrant(
     state: PeopleClusterReviewState?,
@@ -579,7 +610,8 @@ fun peopleAlbumsForGrant(
     currentSourceGeneration: String?,
     authorizedMediaByFace: Map<NativeFaceObservationId, String> = emptyMap(),
     includeHidden: Boolean = false,
-    hiddenOnly: Boolean = false
+    hiddenOnly: Boolean = false,
+    ignoredOnly: Boolean = false
 ): List<NativePersonAlbum> {
     if (state == null || state.permissionEpoch != currentPermissionEpoch ||
         state.sourceGeneration != currentSourceGeneration ||
@@ -589,7 +621,8 @@ fun peopleAlbumsForGrant(
     val addedTo = state.clusters.matched.entries.groupBy({ it.value.person }, { it.key })
     return state.names.mapNotNull { (person, name) ->
         val isHidden = person in state.hidden
-        if (hiddenOnly && !isHidden || !hiddenOnly && !includeHidden && isHidden)
+        if (ignoredOnly != (person in state.ignored)) return@mapNotNull null
+        if (!ignoredOnly && (hiddenOnly && !isHidden || !hiddenOnly && !includeHidden && isHidden))
             return@mapNotNull null
         // Confirmed faces first (the cover is one of them), then the faces
         // the engine added on its own (#580).

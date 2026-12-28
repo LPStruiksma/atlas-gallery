@@ -3,6 +3,7 @@ package nl.atlas.gallery
 import android.app.Application
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import nl.atlas.gallery.featureface.CatalogueChanges
 import nl.atlas.gallery.featureface.CatalogueDeltaResult
 import nl.atlas.gallery.featureface.FaceAuthorizedMediaDirectory
 import nl.atlas.gallery.featureface.FaceCatalogPublication
@@ -10,6 +11,7 @@ import nl.atlas.gallery.featureface.FaceCatalogPublisher
 import nl.atlas.gallery.featureface.FaceInventoryDelta
 import nl.atlas.gallery.featureface.FaceVisibleMedia
 import nl.atlas.gallery.featureface.MediaRecordFaceView
+import nl.atlas.gallery.featureface.StoredComparison
 import nl.atlas.gallery.featureface.durableFaceKeyOrNull
 import nl.atlas.gallery.featureface.onnx.SFaceModel
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
@@ -38,7 +40,8 @@ import java.util.Random
 
 /**
  * #1211: a publication that writes only the changed rows leaves both stores and
- * the directory exactly as a full restage of the same library would. Random
+ * the directory exactly as a full restage of the same library would, whether
+ * the changes come from two lists or from the stored rows (#2375). Random
  * libraries and scans; invented rows only.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -180,8 +183,8 @@ class PeopleChangedRowsTest {
 
     private fun unit4(random: Random) = FloatArray(4).also { it[random.nextInt(4)] = 1f }
 
-    private fun build(epoch: String, rows: List<FaceVisibleMedia>) =
-        FaceAuthorizedMediaDirectory.build(epoch, rows, { it }, { epoch }, { true })
+    private fun build(epoch: String, rows: List<FaceVisibleMedia>, toCompare: Boolean = false) =
+        FaceAuthorizedMediaDirectory.build(epoch, rows, { it }, { epoch }, { true }, toCompare = toCompare)
 
     private fun packed(directory: FaceAuthorizedMediaDirectory<*>): LongArray =
         directory.javaClass.getDeclaredField("packedIndex").apply { isAccessible = true }
@@ -213,7 +216,7 @@ class PeopleChangedRowsTest {
                     val delta = requireNotNull(FaceInventoryDelta.between(before, after))
                     val updated = requireNotNull(FaceAuthorizedMediaDirectory.update(directory, delta, next,
                         { next }, { true }))
-                    val built = build(next, after)
+                    val built = build(next, after, toCompare = random.nextBoolean())
                     assertArrayEquals("step $step: directory", packed(built), packed(updated))
                     after.mapNotNull { row -> row.durableFaceKeyOrNull()?.let { row to it } }.forEach { (row, key) ->
                         assertEquals(row, updated.authorizedSource(key))
@@ -238,15 +241,33 @@ class PeopleChangedRowsTest {
                     assertEquals(CatalogueDeltaResult.Committed, visualResult)
                     assertSame(step, visualFull, visualPartial)
 
-                    // Both ways are the same, so the next step may build on either.
+                    // A new process has no earlier list, only the stored rows; here five a page.
+                    val stored = built.changesFrom { faces.storedCatalogue(previous, it)?.take(5) }
+                        as StoredComparison.Changes
+                    assertEquals("step $step", delta.goneKeys.toSet(), stored.goneKeys.toSet())
+                    assertTrue("step $step", delta.changedMedia.toSet().containsAll(stored.changedMedia))
+                    val (byRows, fromRows) = tried(faces) {
+                        publisher(faces).publishChanges(previous, next, detector, stored, built.mediaCount)
+                    }
+                    assertEquals(CatalogueDeltaResult.Committed, byRows)
+                    assertSame(step, full, fromRows)
+                    assertEquals("step $step: provenance", expected, built.publication(detector))
+                    val seen = built.changesFrom { visual.storedCatalogue("visual-$previous", it)?.take(5) }
+                        as StoredComparison.Changes
+                    val (visualByRows, visualFromRows) = tried(visual) { change(visual, previous, next, seen, built.mediaCount) }
+                    assertEquals(CatalogueDeltaResult.Committed, visualByRows)
+                    assertSame(step, visualFull, visualFromRows)
+
+                    // Every way is the same, so the next step may build on any of them.
                     if (random.nextInt(4) == 0) {
                         publisher(faces).publish(next, detector, after.asSequence())
                         stage(visual, "visual-$next", after)
                     } else {
+                        val rows = random.nextBoolean()
+                        assertEquals(CatalogueDeltaResult.Committed, publisher(faces).publishChanges(
+                            epoch, next, detector, if (rows) stored else delta, updated.mediaCount))
                         assertEquals(CatalogueDeltaResult.Committed,
-                            publisher(faces).publishChanges(epoch, next, detector, delta, updated.mediaCount))
-                        assertEquals(CatalogueDeltaResult.Committed,
-                            change(visual, epoch, next, delta, updated.mediaCount))
+                            change(visual, epoch, next, if (rows) seen else delta, updated.mediaCount))
                         updates++
                     }
                     directory = updated
@@ -267,7 +288,7 @@ class PeopleChangedRowsTest {
     }
 
     private fun change(store: VisualIndexStore, previous: String, epoch: String,
-                       delta: FaceInventoryDelta, rows: Int) =
+                       delta: CatalogueChanges, rows: Int) =
         store.commitChanges("visual-$previous", "visual-$epoch", model, 4,
             delta.changedMedia.map { VisualMedia(it.key, it.revision) }, delta.goneKeys, rows)
 
@@ -331,6 +352,34 @@ class PeopleChangedRowsTest {
         // Everything on one capture time and id cannot be paired off cheaply.
         val tied = view(*Array(100) { photo(1).copy(generationModified = it + 1L) })
         assertNull(FaceInventoryDelta.between(tied, tied))
+    }
+
+    @Test fun theStoredRowsSayWhyTheyCannotBeComparedWith() {
+        FaceIndexStore(RuntimeEnvironment.getApplication()).use { faces ->
+            publisher(faces).publish("one", detector, view(photo(1), photo(2), photo(3)).asSequence())
+            var quick = false
+            fun compare(most: Int, vararg rows: MediaRecord, epoch: String = "one") =
+                build("a", view(*rows), quick).changesFrom(most) { faces.storedCatalogue(epoch, it) }
+            fun differ(most: Int, vararg rows: MediaRecord) =
+                (compare(most, *rows) as? StoredComparison.Changes)?.let { it.goneKeys.size to it.changedMedia.size }
+            quick = true
+            assertEquals(0 to 0, differ(0, photo(1), photo(2), photo(3)))
+            assertEquals(1 to 2, differ(3, photo(2).copy(sizeBytes = 5L), photo(3), photo(4)))
+            quick = false
+            assertEquals(0 to 0, differ(0, photo(1), photo(2), photo(3)))
+            // Gone, stored differently and new rows count alike.
+            assertEquals(1 to 2, differ(3, photo(2).copy(sizeBytes = 5L), photo(3), photo(4)))
+            assertNull(differ(2, photo(2).copy(sizeBytes = 5L), photo(3), photo(4)))
+            assertNull(differ(0, photo(1), photo(2)))
+            var pages = 0
+            build("a", view()).changesFrom(1) { pages++; faces.storedCatalogue("one", it)?.take(1) }
+            assertEquals("nothing is read past the limit", 2, pages)
+            fun reason(found: StoredComparison) = (found as StoredComparison.Unknown).reason
+            assertEquals("more than 2 rows differ", reason(compare(2)))
+            assertEquals("the stored catalogue or the grant changed meanwhile",
+                reason(compare(9, photo(1), epoch = "older")))
+            assertEquals("1 rows name media listed before", reason(compare(9, photo(1), photo(1))))
+        }
     }
 
     @Test fun aDirectoryFollowsOnlyTheScopeItIsGiven() {
@@ -431,6 +480,10 @@ class PeopleChangedRowsTest {
         FaceIndexStore(context).use { faces -> VisualIndexStore(context).use { visual ->
             publisher(faces).publish("one", detector, before.asSequence())
             stage(visual, "visual-one", before)
+            assertEquals(3, faces.storedCatalogue("one", 0L)?.size)
+            assertEquals(3, visual.storedCatalogue("visual-one", 0L)?.size)
+            assertNull(faces.storedCatalogue("older", 0L))
+            assertNull(visual.storedCatalogue("visual-older", 0L))
             fun refused(reason: String, previous: String = "one", next: String = "two",
                         by: String = detector, rows: Int = 3, visualToo: Boolean = true) {
                 val stored = dump(faces.readableDatabase)

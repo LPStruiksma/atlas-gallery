@@ -63,6 +63,20 @@ class DayCrossGeometryTest {
     }
 
     @Test
+    fun ghostUnderAHeaderDrawnOverTheRowsStaysAtTheFingers() {
+        // #1439: the header covers the list's top padding, so row 0 rests below it.
+        val layout = plan(GalleryZoomStop.LARGE)
+        val padded = layout.dayCrossGhost(201, 0.5f, 900f, topPaddingPx = 300)!!
+        assertEquals(900f, padded.anchor.center.y, 1f)
+        assertTrue(padded.cells.any { !it.header && it.slotIndex == 201 && it.top.toFloat() == padded.anchor.top })
+        // The list is told the same place: its offsets count from below the padding.
+        assertEquals(padded.anchor,
+            layout.dayCrossAnchorRect(201, layout.scrollTopFor(padded.target) - 300))
+        val top = layout.dayCrossGhost(0, 0.5f, 1500f, topPaddingPx = 300)!!
+        assertEquals("the first row rests under the header", 300, top.cells.first().top)
+    }
+
+    @Test
     fun ghostClampsAtTheLibraryTopInsteadOfShowingSpaceAbove() {
         val layout = plan(GalleryZoomStop.MEDIUM)
         val ghost = layout.dayCrossGhost(0, 0.5f, 1500f)!!
@@ -93,12 +107,16 @@ class DayCrossGeometryTest {
         assertEquals(CrossFrame(0, 1, 0.25f, 0f), dayCrossFrame(0.25f))
         assertEquals(CrossFrame(1, 2, 0.5f, 0f), dayCrossFrame(1.5f))
         assertEquals(CrossFrame(2, 2, 0f, 0f), dayCrossFrame(3.4f))
-        assertEquals(CrossFrame(0, 1, 0f, 0f), dayCrossFrame(-1f))
+        assertEquals(CrossFrame(0, 0, 0f, 0f), dayCrossFrame(-1f))
         assertEquals(1f, dayCrossOvershootScale(1.3f), 0f)
         // Pinching in past MEDIUM toward the squares shrinks it, one 1.5x per stop.
         assertEquals(1f / 1.5f, dayCrossOvershootScale(3f), 1e-4f)
         assertEquals(1.5f, dayCrossOvershootScale(-1f), 1e-4f)
         assertEquals(1f, dayCrossOvershootScale(Float.NaN), 0f)
+        // With the squares behind the rows the ladder runs on to the year.
+        assertEquals(CrossFrame(3, 4, 0.5f, 0f), dayCrossFrame(3.5f, last = 5))
+        assertEquals(1f, dayCrossOvershootScale(3f, last = 5), 0f)
+        assertEquals(1f / 1.5f, dayCrossOvershootScale(6f, last = 5), 1e-4f)
     }
 
     @Test
@@ -117,31 +135,5 @@ class DayCrossGeometryTest {
             last = now
             v += 0.02f
         }
-    }
-
-    @Test
-    fun candidateSizesAreLargestFirstAndIncludeTheGridMaximum() {
-        val layout = plan(GalleryZoomStop.LARGE)
-        val cells = layout.dayCrossVisibleCells(0, viewport)
-        val sizes = dayCrossCandidatePixels(cells, emptyList())
-        assertEquals(900, sizes.first())
-        assertTrue(sizes.toList().zipWithNext().all { (a, b) -> a > b })
-    }
-
-    @Test
-    fun warmTargetsCoverEveryTileTheEnteringLayerDrawsAtItsOwnSize() {
-        val plan = plan(GalleryZoomStop.MEDIUM)
-        val anchors = listOf(10 to 200f, 40 to 900f)
-        val targets = plan.dayCrossWarmTargets(anchors)
-        for ((index, y) in anchors) {
-            val ghost = plan.dayCrossGhost(index, 0.5f, y)
-            assertNotNull(ghost)
-            for (cell in ghost!!.cells.filter { !it.header }) {
-                assertEquals(gridPreviewRequestPixels(cell.width, cell.height), targets[cell.slotIndex])
-            }
-        }
-        assertTrue(targets.keys.all { it in 0 until plan.mediaCount })
-        assertTrue(plan.dayCrossWarmTargets(emptyList()).isEmpty())
-        assertTrue(plan.dayCrossWarmTargets(listOf(-1 to 0f)).isEmpty())
     }
 }

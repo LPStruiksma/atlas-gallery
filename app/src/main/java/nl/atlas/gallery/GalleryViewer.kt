@@ -596,6 +596,7 @@ private fun GalleryViewerSnapshot(
         renamed(file, name)
     } })
 
+    val mediaManagement = currentMediaManagement()
     var pendingTrashUri by rememberSaveable { mutableStateOf<String?>(null) }
     val latestTrashed by rememberUpdatedState(onTrashed)
     val trashLauncher = rememberLauncherForActivityResult(
@@ -604,8 +605,13 @@ private fun GalleryViewerSnapshot(
         val uri = pendingTrashUri
         pendingTrashUri = null
         val gone = uri?.let { u -> items.firstOrNull { it.uri == u } }
-        if (result.resultCode == android.app.Activity.RESULT_OK && gone != null)
+        // Without Android's question nobody chose No: then say that the photo stayed.
+        if (result.resultCode == android.app.Activity.RESULT_OK && gone != null) {
+            mediaManagement.nextPhotoShown()
             latestTrashed?.invoke(gone)
+        } else mediaManagement.refusal(result.resultCode)?.let {
+            Toast.makeText(context, "Not moved to Trash. $it.", Toast.LENGTH_LONG).show()
+        }
     }
 
     // #509 scrub sync. While the user drags/flings the filmstrip the pager is
@@ -961,15 +967,16 @@ private fun GalleryViewerSnapshot(
         return top + (next - top) * abs(offset)
     }
     // "Moved to Trash", Undo: over the photo, above the strip and slab (and a portrait video's
-    // play row), and above or beside the sheet.
+    // play row, or "Can't play this video"), and above or beside the sheet.
     if (messagePlace != null) DisposableEffect(messagePlace, density) {
         messagePlace.value = {
             val width = viewerWidthPx.intValue.toFloat()
             val height = viewerHeightPx.intValue.toFloat()
             val open = max(detailsProgress.floatValue, videoMore.progress.floatValue)
             val safe = sheetInsets.getBottom(density)
-            val playRow = if (width <= height && items[pagerState.currentPage.coerceIn(items.indices)].isVideo)
-                16.dp + VIEWER_TARGET else 0.dp
+            val row = maxOf(if (width <= height) VIEWER_TARGET else 0.dp, with(density) { videoControls.errorPanelPx.toDp() })
+            val playRow = if (row > 0.dp && items[pagerState.currentPage.coerceIn(items.indices)].isVideo)
+                16.dp + row else 0.dp
             val aboveSlab = safe + with(density) { (chromeHeight + playRow).toPx() }
             var right = sheetInsets.getRight(density, safeDirection).toFloat()
             val bottom = if (width > height) {
@@ -1489,9 +1496,11 @@ private fun GalleryViewerSnapshot(
                 Toast.makeText(context, "Couldn't change favourite", Toast.LENGTH_SHORT).show()
             }
         }
-        // Trash is always Android's own consent dialog (createTrashRequest);
+        // Trash is always a request to Android (createTrashRequest), which asks first unless it
+        // lets Atlas manage media (#1648); the message with Undo is then the way back.
         // ATLAS never deletes directly. Only RESULT_OK changes anything.
         fun moveToTrash() {
+            if (mediaManagement.meantForTheLastPhoto()) return
             try {
                 val request = MediaStore.createTrashRequest(
                     context.contentResolver, listOf(Uri.parse(current.uri)), true)
@@ -4320,11 +4329,13 @@ internal fun VideoPage(
                         WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
                     .padding(start = 14.dp, end = 14.dp, bottom = bottomClearance)
                     .fillMaxWidth()
+                    .onSizeChanged { controls?.errorPanelPx = it.height }
                     .clip(RoundedCornerShape(AtlasTokens.Radii.Slab))
                     .background(AtlasTokens.Colors.Viewer.MediaTrack)
                     .padding(vertical = 12.dp)
                     .semantics { liveRegion = LiveRegionMode.Polite }
                     .testTag("atlas-video-error-panel")
+                if (controls != null) DisposableEffect(controls) { onDispose { controls.errorPanelPx = 0 } }
                 if (retrying) {
                     AtlasGalleryLoading(
                         message = "Trying again…", modifier = panel, bottomInset = 0.dp,

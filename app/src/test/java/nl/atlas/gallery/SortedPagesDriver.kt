@@ -25,10 +25,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import nl.atlas.gallery.featurecollections.AlbumActions
 import nl.atlas.gallery.featureorganization.SelectionResultMessages
+import nl.atlas.gallery.featuresearch.SearchHistoryState
 import nl.atlas.gallery.featuresearch.SearchMediaKind
+import nl.atlas.gallery.featuresearch.searchHistoryStoreFor
 import nl.atlas.gallery.testkit.FakeMediaLibrary
 import nl.atlas.gallery.testkit.FakePeople
 import nl.atlas.gallery.testkit.FakePicture
+import nl.atlas.gallery.testkit.FakeVideo
+import nl.atlas.gallery.testkit.FakeVideos
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -41,8 +45,10 @@ import org.robolectric.RuntimeEnvironment
  * with the hands and eyes that a test of the sorted pages needs (SORT-1S, #177). The colour of a
  * picture goes round the wheel with its size, so an order can be seen on a render as well.
  */
-internal abstract class SortedPagesDriver {
+internal abstract class SortedPagesDriver(pictures: List<FakePicture> = SIXTY, videos: List<FakeVideo> = emptyList(),
+    startStop: String? = "SMALL") {
     protected val compose = createAndroidComposeRule<MainActivity>()
+    protected val library = FakeMediaLibrary(pictures, startStop)
     protected val people = FakePeople()
 
     /** Vera comes from an imported list, on the first twelve pictures. */
@@ -55,11 +61,16 @@ internal abstract class SortedPagesDriver {
         }
     }
 
+    /** The app keeps one search history per process: what the test before searched would stand under the field. */
+    private val noRecentSearches = object : ExternalResource() {
+        override fun before() {
+            searchHistoryStoreFor(RuntimeEnvironment.getApplication()).update { SearchHistoryState() }
+        }
+    }
+
     @get:Rule(order = -2) val drain = DrainMainLooperRule()
-    @get:Rule val chain: RuleChain = RuleChain.outerRule(FakeMediaLibrary((1..60).map { n ->
-        FakePicture(name(n), "Pictures/${if (n <= 45) HARBOUR else HILLS}/", NOW - days(n) * 3_600_000L,
-            color = android.graphics.Color.HSVToColor(floatArrayOf(n * 5f, 0.55f, 0.35f + n / 100f)))
-    })).around(people).around(importedList).around(compose)
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(library).around(FakeVideos(videos))
+        .around(people).around(importedList).around(noRecentSearches).around(compose)
 
     protected val model get() = ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
     protected val prefs get() = RuntimeEnvironment.getApplication()
@@ -214,6 +225,11 @@ internal abstract class SortedPagesDriver {
         val BEACHES = (1..60).filter { it % 2 == 1 }
         val CLIFFS = (1..60).filter { it % 2 == 0 }
         val VERA = (1..12).toList()
+
+        val SIXTY get() = (1..60).map { n ->
+            FakePicture(name(n), "Pictures/${if (n <= 45) HARBOUR else HILLS}/", NOW - days(n) * 3_600_000L,
+                color = android.graphics.Color.HSVToColor(floatArrayOf(n * 5f, 0.55f, 0.35f + n / 100f)))
+        }
 
         // Three orders that have nothing to do with each other. The fake library's sizes grow with the id.
         fun days(n: Int) = n * 7L % 61L

@@ -79,8 +79,36 @@ Recent process exits: **two with reason 6 (`ApplicationExitInfo.REASON_ANR`, RSS
 - **People's first open takes over 10 s.** The People steps were skipped because the page showed "Restoring people" for more than the test's 10 s wait. This is the app, not the test: diagnostics record one People home rebuild of 12.6 s. Once built, reads are fast (`people_status` 472 ms, `swap_person_photos` 186 ms, `person_open` max 391 ms). #1805.
 - **The library scan is fixed.** `library_read` 38.1 s to 3.8 s, the app's own scan 884 ms, and the real refresh path 347 ms (#1547, #1929).
 - **Two ANRs since the last update.** The 0.40.1 diagnostics kept the exit reason but not the ANR trace, so nobody can tell yet which screen froze. From [#2324](https://github.com/LPStruiksma/atlas-gallery/issues/2324) on, every exit is printed with its name, time, version and importance, and an ANR also with Android's description, the whole main thread and the first frames plus every Atlas frame of the other threads. Android keeps the dump itself, so the next export can still show these two if it has not dropped them. When a trace arrives, file one fix unit per distinct main-thread stack.
+- **Diagnostics v2 fields ([#2192](https://github.com/LPStruiksma/atlas-gallery/issues/2192)).** Exports after 0.40.1 carry the header `ATLAS diagnostics v2 (aggregate-only)` while preserving all v1 fields and the combined `visual_photos_min` metric in `PerformanceAggregates`.
+  - **Per-model visual indexing throughput:** Each embedding model that ran batches in the current process gets its own `Visual indexing throughput (<modelVersion>):` line (for example `siglip2_b16_224.int8:74da3ac2b46e`), showing aggregate `items/min`, committed item count, elapsed batch ms, mean `ms/item`, and measured batch count from actual batch counts and positive elapsed batch time (excluding one-time model load and tag sweeps). Measurements stay separate across model changes. Interrupted, skipped-only, or invalid-timing batches are reported separately and shown as `unmeasured (...)` instead of `0 items/min`. When no batches ran, a single `Visual indexing throughput:` line gives the explicit reason (`no photo access`, `visual indexing opted out`, `visual model not present`, `visual model not verified`, `visual index complete; no batches ran this session`, or `no visual indexing batches completed this session`).
+  - **Swap person phases:** Every recorded phase in `PerformanceAggregates.SWAP_KEYS` (`swap_people_ms`, `swap_refs_ms`, `swap_target_ms`, `swap_first_version_ms`, `swap_version_ms`) keeps its `p50 / p90 / max` ms and sample count. Absent phases explicitly distinguish `no samples (not run in this version)` from `no samples (phase not reached)` rather than reporting 0 ms.
 - **The viewer runs at 60 Hz, the grid at 120 Hz.** Every viewer journey reported display mode 10 (60 Hz). Not a bug in itself, but worth knowing when comparing frame times.
 - **Still not measured:** face scanning and visual indexing rate (no work ran), Collections and albums, Trash, sharing.
+
+## People memory at this library size (#2349)
+
+Measured on a JVM, not on the phone: 338,624 synthetic faces in 35,801 groups through the real `FaceIndexStore`, live objects only, above what the process held before. Repeat with `ATLAS_HEAP_PEAK=publish,review,both gradle :app:testDebugUnitTest --tests '*PeopleHeapPeakProbe'`.
+
+| Work | Before | After |
+|---|---:|---:|
+| Placing 200 new faces | 219 MB | 166 MB |
+| Reading the review for a person page | 193 MB | 139 MB |
+| Both at the same time | 334 MB | 179 MB |
+| Review kept in memory after that page | 115 MB | 100 MB |
+
+An answer that is compared with every stored row ("Same person?", a name) needs 47 MB on top of the review it was given on; 75 MB before.
+
+Answers in a row and the People page, same library (`ATLAS_HEAP_PEAK=answers,strips`):
+
+| Work | 0.48.5 | Before | After |
+|---|---:|---:|---:|
+| Kept after each "Same person?" answer | 11 MB, no limit | up to 2.5 MB, no limit | last 5 only |
+| Kept over 12 answers | about 125 MB (from 6) | 12 MB | 7 MB |
+| Table of photos while the People strips are made (272,055 photos) | 35 MB | 35 MB | 2 MB |
+
+The heap limit is 512 MB, and the inventory (about 53 MB per copy) and the UI come on top. **Where 0.42.3 crashed** (2026-12-25, heap at 509 of 512 MB, stack from the 0.47.3 export): `FaceIndexStore.commitPeopleReview` was reading back the whole membership after a "Same person?" answer, not grouping, as was first assumed.
+
+The speed test of 0.47.3 (2026-12-26) peaked at 75% (381.8 MB) after `library_refresh`. That counts the garbage of the full scans before it. From the next version on the line also says how much is still in use after a collection.
 
 ## Targets
 

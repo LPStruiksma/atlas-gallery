@@ -101,6 +101,17 @@ class JustifiedRowsTest {
         assertTrue(end.firstRowScrollOffsetPx >= 0)
     }
 
+    /** A turned phone has lower rows: a photo that was mostly scrolled off is not lost above the line. */
+    @Test fun aPlacedPhotoStaysInViewInALowerRow() {
+        val layout = planRatioRows(List(600) { RatioMedia("$it", 1.0f) }, options)
+        val row = layout.rows[layout.rowIndexOf(300)]
+        fun topAfter(topPx: Int): Int = layout.placeMedia(300, topPx).let {
+            (row.cellsTopPx - layout.rows[it.firstRowIndex].topPx - it.firstRowScrollOffsetPx).toInt()
+        }
+        for (top in listOf(200, 0, 1 - row.heightPx)) assertEquals(top, topAfter(top))
+        assertEquals(-row.heightPx / 2, topAfter(-row.heightPx * 3))
+    }
+
     @Test fun cancelledBuildDoesNotPublishPartialRows() {
         var checkpoints = 0
         try {

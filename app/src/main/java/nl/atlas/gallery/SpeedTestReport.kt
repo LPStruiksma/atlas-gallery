@@ -111,7 +111,9 @@ internal object SpeedTestReport {
 
     /** The run's highest Java heap sample and the named stores read at that same moment. */
     data class HeapPeak(val step: String, val usedBytes: Long, val maxBytes: Long, val nativeBytes: Long?,
-                        val parts: List<HeapPart>)
+                        val parts: List<HeapPart>,
+                        /** #2349: what was still there after a collection; the rest of [usedBytes] was garbage. */
+                        val heldBytes: Long? = null)
 
     private fun mb(bytes: Long) = if (bytes in 0 until 1024L * 1024L)
         String.format(Locale.US, "%.0f KB", bytes / 1024.0)
@@ -124,6 +126,10 @@ internal object SpeedTestReport {
     fun heapPeak(p: HeapPeak): String = buildString {
         append(if (p.maxBytes > 0) "${Math.round(100.0 * p.usedBytes / p.maxBytes)} % of maximum " else "")
         append("(").append(mb(p.usedBytes)).append(" of ").append(mb(p.maxBytes)).append(") after ").append(p.step)
+        p.heldBytes?.let {
+            append(" · still in use after a collection ").append(mb(it))
+            if (p.maxBytes > 0) append(" (${Math.round(100.0 * it / p.maxBytes)} %)")
+        }
         p.nativeBytes?.let { append(" · native ").append(mb(it)) }
         p.parts.forEach { part ->
             append(" · ").append(part.label).append(' ')

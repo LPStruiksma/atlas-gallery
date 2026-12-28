@@ -91,7 +91,10 @@ import nl.atlas.gallery.featurepeopleui.FaceDiscoveryUiState
 import nl.atlas.gallery.featurepeopleui.PeopleHomeScreen
 import nl.atlas.gallery.featurepeopleui.PeopleHomeUiState
 import nl.atlas.gallery.featurepeopleui.PeopleProfileUi
+import nl.atlas.gallery.featuretrash.TrashItem
+import nl.atlas.gallery.featuretrash.TrashLoad
 import nl.atlas.gallery.featuretrash.TrashRowState
+import nl.atlas.gallery.featuretrash.TrashScreen
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -132,6 +135,8 @@ class ResultCardClearanceJvmTest {
     private var fontScale by mutableStateOf(1f)
     private var dark by mutableStateOf(false)
     private var room by mutableStateOf(true)
+    /** Trash shows its own buttons in the pill's place. */
+    private var ownBar by mutableStateOf(false)
     private var selection by mutableStateOf<Set<String>?>(null)
     private var opened: Any? = null
     private var previewsComposed = 0
@@ -224,7 +229,7 @@ class ResultCardClearanceJvmTest {
                     HiddenUndoSnackbarHost(hidden)
                 }
             },
-            bottomBar = { AtlasGalleryNavigation(if (page.name.startsWith("PICTURES")) AtlasDestination.PHOTOS
+            bottomBar = { if (!ownBar) AtlasGalleryNavigation(if (page.name.startsWith("PICTURES")) AtlasDestination.PHOTOS
                 else AtlasDestination.ALBUMS, {}) }
         ) { insets ->
             val under = page != Page.PEOPLE
@@ -609,6 +614,54 @@ class ResultCardClearanceJvmTest {
     /** Hidden draws under the bar too: its last photos and its Unhide row were covered by it. */
     @Test fun hiddenPageStaysFreeAt100() = hiddenPageStaysFree(1f)
     @Test fun hiddenPageStaysFreeAt200() = hiddenPageStaysFree(2f)
+
+    /** Trash draws under the bar as well (#2303): its last row, its buttons while selecting and those of a preview. */
+    private fun trashPageStaysFree(scale: Float) {
+        val list = "atlas-trash-grid"
+        val deleted = photos.take(30).map { photo ->
+            TrashItem(photo.uri, photo.id, isVideo = false, expiresAtSeconds = 1_700_000_000L + 20 * 86_400L,
+                width = photo.widthPixels, height = photo.heightPixels, durationMs = null)
+        }
+        fontScale = scale
+        mount {
+            App {
+                TrashScreen(onClose = {}, onChanged = {}, onOwnBarChange = { own -> ownBar = own },
+                    tileRenderer = { item, m -> Still(photos[item.id.toInt()], m) },
+                    previewRenderer = { item, m -> Still(photos[item.id.toInt()], m) }, modifier = it,
+                    nowSeconds = { 1_700_000_000L }, loader = { TrashLoad.Items(deleted, limited = false) })
+            }
+        }
+        awaitPage(list)
+        val tiles = compose.onAllNodesWithTag("atlas-trash-tile")
+        fun lowest() = tiles.fetchSemanticsNodes().maxOf { it.boundsInRoot.bottom }
+        repeat(14) { dragUp(list) }
+        val pill = bounds("atlas-nav-pill")
+        assertTrue("last photo ${lowest()} under the bar $pill", lowest() <= pill.top)
+        copied()
+        compose.waitForIdle()
+        repeat(2) { dragUp(list) }
+        capture("polish-2303-10-trash-light${(scale * 100).toInt()}")
+        assertTrue("last photo ${lowest()} under card ${bounds(CARD)}", lowest() <= bounds(CARD).top)
+        val last = tiles.fetchSemanticsNodes().let { all -> all.indexOf(all.maxBy { it.boundsInRoot.bottom }) }
+        tiles[last].performClick()
+        compose.waitForIdle()
+        for (button in listOf("atlas-trash-preview-restore", "atlas-trash-preview-delete"))
+            assertTrue("$button under the card", bounds(button).bottom <= bounds(CARD).top)
+        compose.onNodeWithTag("atlas-header-back").performClick()
+        compose.waitForIdle()
+        tiles[0].performTouchInput { longClick() }
+        compose.waitForIdle()
+        capture("polish-2303-10-trash-selecting-light${(scale * 100).toInt()}")
+        for (button in listOf("atlas-trash-restore", "atlas-trash-delete"))
+            assertTrue("$button under the card", bounds(button).bottom <= bounds(CARD).top)
+        dismiss()
+        compose.waitForIdle()
+        assertTrue("the buttons go back down", bounds("atlas-trash-delete").bottom >
+            rootHeight() - NAVIGATION_BAR_PX - px(20))
+    }
+
+    @Test fun trashPageStaysFreeAt100() = trashPageStaysFree(1f)
+    @Test fun trashPageStaysFreeAt200() = trashPageStaysFree(2f)
 
     /** The keyboard covers the bar and the card alike; it must not add room of its own. */
     @Test fun theKeyboardAddsNoRoom() {

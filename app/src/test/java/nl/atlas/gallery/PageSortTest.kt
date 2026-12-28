@@ -183,7 +183,7 @@ class PageSortTest {
         var pictures by mutableStateOf(MediaSort.default)
         var words by mutableStateOf<List<MediaRecord>?>(listOf(b, c, a))
         var tiles by mutableStateOf(emptyList<SceneTile>())
-        compose.setContent { note(sort.orderSearch(words, tiles, pictures) { tops++ }) }
+        compose.setContent { note(sort.orderSearch(words, tiles, pictures) { tops++ }?.photos) }
         await("newest first", b, c, a)
         assertSame("the list itself, not a copy", words, drawn.last())
 

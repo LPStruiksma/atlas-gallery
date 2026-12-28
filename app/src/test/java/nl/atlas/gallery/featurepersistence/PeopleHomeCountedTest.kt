@@ -112,7 +112,10 @@ class PeopleHomeCountedTest {
         var compared = 0
         var people = 0
         var afterRemoval = 0
-        for (seed in 1L..10L) {
+        // The store gives every face a new random id, so the same seed meets other people each time (900 to 1,829 in 25 runs
+        // of ten seeds). A walk that met too few goes on with the next seeds.
+        for (seed in 1L..40L) {
+            if (seed > 10 && people > 1_000 && afterRemoval > 60) break
             val random = Random(seed)
             context.deleteDatabase("atlas_face_discovery.db")
             var next = 0
@@ -134,8 +137,12 @@ class PeopleHomeCountedTest {
                                 PeopleReviewAction.NameCluster(it.id, PersonKey("person-$step"), "Synthetic $step")
                             }
                         }
-                        4 -> store.peopleReview(epoch)?.names?.keys?.sortedBy { it.value }?.randomOrNull(random)
-                            ?.let { person -> review(store, epoch, hide = person) { null } }
+                        4 -> store.peopleReview(epoch)?.let { now ->
+                            now.names.keys.sortedBy { it.value }.randomOrNull(random)?.let { person ->
+                                if (random.nextBoolean()) review(store, epoch, hide = person) { null }
+                                else store.setPersonIgnored(epoch, person, person !in now.ignored)
+                            }
+                        }
                         5 -> store.peopleHome(epoch)?.people?.entries?.randomOrNull(random)?.let { (person, summary) ->
                             store.setPersonCoverOverride(epoch, person,
                                 if (random.nextBoolean()) summary.coverFaceUid else null)

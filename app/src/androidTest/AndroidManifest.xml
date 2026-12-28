@@ -8,6 +8,14 @@
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Merged into the runner entry Gradle generates; adds to any `-e listener` argument. -->
+    <instrumentation
+        android:name="androidx.test.runner.AndroidJUnitRunner"
+        android:targetPackage="nl.atlas.gallery">
+        <meta-data
+            android:name="listener"
+            android:value="nl.atlas.gallery.testkit.PicturesStopListener" />
+    </instrumentation>
     <application>
         <activity
             android:name="nl.atlas.gallery.testkit.UsageShareTargetActivity"

@@ -1,0 +1,7027 @@
+{
+  "themes": {
+    "light": [
+      "#FBFBF8",
+      "#0E1030",
+      "#5A5F7A",
+      "#E3E4EC",
+      "#2639C9",
+      "#2639C9"
+    ],
+    "dark": [
+      "#000000",
+      "#F2F3F8",
+      "#9AA0B8",
+      "#24263A",
+      "#8C9BFF",
+      "#3448E0"
+    ]
+  },
+  "notes": {
+    "entry": "Collections at library care. Clean up stays when access is off. Back to Pictures.",
+    "off": "Collections without access. Clean up remains a destination. Back to Pictures.",
+    "ready": "One summary, five buttons. Only redundant copies carry potential savings. Back to Collections.",
+    "huge": "Long numbers and a deferred pass. Counts are provisional. Back to Collections.",
+    "small": "Eight visible files. Largest includes all eight. Back to Collections.",
+    "unstarted": "Start checking runs the shared planner. File tools work now. Back to Collections.",
+    "running": "Arc and live count share one group. File tools stay live. Back to Collections.",
+    "partial": "Only checked results shown. Continue within the existing budget. Back to Collections.",
+    "zero": "Both completed zeros open their reviews. Back to Collections.",
+    "empty": "Authorised and empty. No scan or grant prompt. Back to Collections.",
+    "limited": "Selected subset only. Change access through the existing flow. Back to Collections.",
+    "denied": "No totals or stale previews. Allow access re-enters the grant flow. Back to Collections.",
+    "failed": "One planner failure affects both match rows. Try again retries it alone. Back to Collections.",
+    "refreshed": "After confirmed removal and re-query. Same row anchor, revised totals. Back to Collections.",
+    "chooser": "Browse sheet. Tap a source, or dismiss to row four. Last month clears gesture area.",
+    "resume": "Next unsaved picture. Start again uses existing reset confirmation. Back or Not now to row four.",
+    "deck": "Same source and order. Back through leave guard to row four or the actual contextual source.",
+    "source": "Contextual return to Coast, same filter, order and position. Back to Albums.",
+    "exact": "Keeper excluded from selection. One other copy picked for review. Back to row one.",
+    "similar": "Two versions of one view. Compare opens the pair. Back to row two.",
+    "largest": "Descending size. Viewer returns here. Back to row three.",
+    "storage": "Choose folder, type or year. Back to row five.",
+    "drill": "Camera only, descending size. Back to Storage at Camera, then row five."
+  },
+  "frames": [
+    {
+      "file": "entry-tall-light-100-top.png",
+      "state": "entry",
+      "theme": "light",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Screenshots",
+        "Videos",
+        "Look after your library",
+        "Clean up",
+        "Hidden",
+        "Trash"
+      ]
+    },
+    {
+      "file": "entry-tall-dark-100-top.png",
+      "state": "entry",
+      "theme": "dark",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Screenshots",
+        "Videos",
+        "Look after your library",
+        "Clean up",
+        "Hidden",
+        "Trash"
+      ]
+    },
+    {
+      "file": "entry-tall-light-200-top.png",
+      "state": "entry",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Screenshots",
+        "Videos",
+        "Look after your library",
+        "Clean up",
+        "Hidden"
+      ]
+    },
+    {
+      "file": "entry-tall-light-200-end.png",
+      "state": "entry",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 43,
+      "visible": [
+        "Videos",
+        "Look after your library",
+        "Clean up",
+        "Hidden",
+        "Trash"
+      ]
+    },
+    {
+      "file": "entry-tall-dark-200-top.png",
+      "state": "entry",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Screenshots",
+        "Videos",
+        "Look after your library",
+        "Clean up",
+        "Hidden"
+      ]
+    },
+    {
+      "file": "entry-tall-dark-200-end.png",
+      "state": "entry",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 43,
+      "visible": [
+        "Videos",
+        "Look after your library",
+        "Clean up",
+        "Hidden",
+        "Trash"
+      ]
+    },
+    {
+      "file": "off-tall-light-100-top.png",
+      "state": "off",
+      "theme": "light",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Collections need photo access",
+        "Allow access",
+        "Look after your library",
+        "Clean up"
+      ]
+    },
+    {
+      "file": "off-tall-dark-100-top.png",
+      "state": "off",
+      "theme": "dark",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Collections need photo access",
+        "Allow access",
+        "Look after your library",
+        "Clean up"
+      ]
+    },
+    {
+      "file": "off-tall-light-200-top.png",
+      "state": "off",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Collections need photo access",
+        "Allow access",
+        "Look after your library",
+        "Clean up"
+      ]
+    },
+    {
+      "file": "off-tall-dark-200-top.png",
+      "state": "off",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Collections need photo access",
+        "Allow access",
+        "Look after your library",
+        "Clean up"
+      ]
+    },
+    {
+      "file": "ready-tall-light-100-top.png",
+      "state": "ready",
+      "theme": "light",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "ready-tall-dark-100-top.png",
+      "state": "ready",
+      "theme": "dark",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "ready-tall-light-200-top.png",
+      "state": "ready",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos",
+        "Largest files"
+      ]
+    },
+    {
+      "file": "ready-tall-light-200-end.png",
+      "state": "ready",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 397,
+      "visible": [
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "ready-tall-dark-200-top.png",
+      "state": "ready",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos",
+        "Largest files"
+      ]
+    },
+    {
+      "file": "ready-tall-dark-200-end.png",
+      "state": "ready",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 397,
+      "visible": [
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "huge-tall-light-100-top.png",
+      "state": "huge",
+      "theme": "light",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "huge-tall-dark-100-top.png",
+      "state": "huge",
+      "theme": "dark",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "huge-tall-light-200-top.png",
+      "state": "huge",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "huge-tall-light-200-end.png",
+      "state": "huge",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 557,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "huge-tall-dark-200-top.png",
+      "state": "huge",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "huge-tall-dark-200-end.png",
+      "state": "huge",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 557,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "small-tall-light-100-top.png",
+      "state": "small",
+      "theme": "light",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "small-tall-dark-100-top.png",
+      "state": "small",
+      "theme": "dark",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "small-tall-light-200-top.png",
+      "state": "small",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos",
+        "Largest files"
+      ]
+    },
+    {
+      "file": "small-tall-light-200-end.png",
+      "state": "small",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 357,
+      "visible": [
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "small-tall-dark-200-top.png",
+      "state": "small",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos",
+        "Largest files"
+      ]
+    },
+    {
+      "file": "small-tall-dark-200-end.png",
+      "state": "small",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 357,
+      "visible": [
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "unstarted-tall-light-100-top.png",
+      "state": "unstarted",
+      "theme": "light",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Start checking",
+        "Exact copies",
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "unstarted-tall-dark-100-top.png",
+      "state": "unstarted",
+      "theme": "dark",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Start checking",
+        "Exact copies",
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "unstarted-tall-light-200-top.png",
+      "state": "unstarted",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Start checking",
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "unstarted-tall-light-200-end.png",
+      "state": "unstarted",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 429,
+      "visible": [
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "unstarted-tall-dark-200-top.png",
+      "state": "unstarted",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Start checking",
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "unstarted-tall-dark-200-end.png",
+      "state": "unstarted",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 429,
+      "visible": [
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "running-tall-light-100-top.png",
+      "state": "running",
+      "theme": "light",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "running-tall-dark-100-top.png",
+      "state": "running",
+      "theme": "dark",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "running-tall-light-200-top.png",
+      "state": "running",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "running-tall-light-200-end.png",
+      "state": "running",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 487,
+      "visible": [
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "running-tall-dark-200-top.png",
+      "state": "running",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "running-tall-dark-200-end.png",
+      "state": "running",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 487,
+      "visible": [
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "partial-tall-light-100-top.png",
+      "state": "partial",
+      "theme": "light",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Continue checking",
+        "Exact copies",
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "partial-tall-dark-100-top.png",
+      "state": "partial",
+      "theme": "dark",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Continue checking",
+        "Exact copies",
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "partial-tall-light-200-top.png",
+      "state": "partial",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Continue checking",
+        "Exact copies"
+      ]
+    },
+    {
+      "file": "partial-tall-light-200-end.png",
+      "state": "partial",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 549,
+      "visible": [
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "partial-tall-dark-200-top.png",
+      "state": "partial",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Continue checking",
+        "Exact copies"
+      ]
+    },
+    {
+      "file": "partial-tall-dark-200-end.png",
+      "state": "partial",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 549,
+      "visible": [
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "zero-tall-light-100-top.png",
+      "state": "zero",
+      "theme": "light",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "zero-tall-dark-100-top.png",
+      "state": "zero",
+      "theme": "dark",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "zero-tall-light-200-top.png",
+      "state": "zero",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos",
+        "Largest files"
+      ]
+    },
+    {
+      "file": "zero-tall-light-200-end.png",
+      "state": "zero",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 357,
+      "visible": [
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "zero-tall-dark-200-top.png",
+      "state": "zero",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos",
+        "Largest files"
+      ]
+    },
+    {
+      "file": "zero-tall-dark-200-end.png",
+      "state": "zero",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 357,
+      "visible": [
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "empty-tall-light-100-top.png",
+      "state": "empty",
+      "theme": "light",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "No photos or videos yet"
+      ]
+    },
+    {
+      "file": "empty-tall-dark-100-top.png",
+      "state": "empty",
+      "theme": "dark",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "No photos or videos yet"
+      ]
+    },
+    {
+      "file": "empty-tall-light-200-top.png",
+      "state": "empty",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "No photos or videos yet"
+      ]
+    },
+    {
+      "file": "empty-tall-dark-200-top.png",
+      "state": "empty",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "No photos or videos yet"
+      ]
+    },
+    {
+      "file": "limited-tall-light-100-top.png",
+      "state": "limited",
+      "theme": "light",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Manage access",
+        "Exact copies",
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "limited-tall-dark-100-top.png",
+      "state": "limited",
+      "theme": "dark",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Manage access",
+        "Exact copies",
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "limited-tall-light-200-top.png",
+      "state": "limited",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Manage access",
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "limited-tall-light-200-end.png",
+      "state": "limited",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 477,
+      "visible": [
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "limited-tall-dark-200-top.png",
+      "state": "limited",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Manage access",
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "limited-tall-dark-200-end.png",
+      "state": "limited",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 477,
+      "visible": [
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "denied-tall-light-100-top.png",
+      "state": "denied",
+      "theme": "light",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "No access to photos or videos",
+        "Allow access"
+      ]
+    },
+    {
+      "file": "denied-tall-dark-100-top.png",
+      "state": "denied",
+      "theme": "dark",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "No access to photos or videos",
+        "Allow access"
+      ]
+    },
+    {
+      "file": "denied-tall-light-200-top.png",
+      "state": "denied",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "No access to photos or videos",
+        "Allow access"
+      ]
+    },
+    {
+      "file": "denied-tall-dark-200-top.png",
+      "state": "denied",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "No access to photos or videos",
+        "Allow access"
+      ]
+    },
+    {
+      "file": "failed-tall-light-100-top.png",
+      "state": "failed",
+      "theme": "light",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Try again",
+        "Exact copies",
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "failed-tall-dark-100-top.png",
+      "state": "failed",
+      "theme": "dark",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Try again",
+        "Exact copies",
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "failed-tall-light-200-top.png",
+      "state": "failed",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Try again",
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "failed-tall-light-200-end.png",
+      "state": "failed",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 509,
+      "visible": [
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "failed-tall-dark-200-top.png",
+      "state": "failed",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Try again",
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "failed-tall-dark-200-end.png",
+      "state": "failed",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 509,
+      "visible": [
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "refreshed-tall-light-100-top.png",
+      "state": "refreshed",
+      "theme": "light",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "refreshed-tall-dark-100-top.png",
+      "state": "refreshed",
+      "theme": "dark",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "refreshed-tall-light-200-top.png",
+      "state": "refreshed",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos",
+        "Largest files"
+      ]
+    },
+    {
+      "file": "refreshed-tall-light-200-end.png",
+      "state": "refreshed",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 397,
+      "visible": [
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "refreshed-tall-dark-200-top.png",
+      "state": "refreshed",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos",
+        "Largest files"
+      ]
+    },
+    {
+      "file": "refreshed-tall-dark-200-end.png",
+      "state": "refreshed",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 397,
+      "visible": [
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "chooser-tall-light-100-top.png",
+      "state": "chooser",
+      "theme": "light",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 912,
+      "offset": 0,
+      "visible": [
+        "Albums",
+        "Coast",
+        "Summer on the west coast of Scotland",
+        "Camera",
+        "Months",
+        "December 2026",
+        "November 2026",
+        "October 2026",
+        "September 2026"
+      ]
+    },
+    {
+      "file": "chooser-tall-light-100-end.png",
+      "state": "chooser",
+      "theme": "light",
+      "font": 100,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 912,
+      "offset": 18,
+      "visible": [
+        "Albums",
+        "Coast",
+        "Summer on the west coast of Scotland",
+        "Camera",
+        "Months",
+        "December 2026",
+        "November 2026",
+        "October 2026",
+        "September 2026",
+        "August 2025"
+      ]
+    },
+    {
+      "file": "chooser-tall-dark-100-top.png",
+      "state": "chooser",
+      "theme": "dark",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 912,
+      "offset": 0,
+      "visible": [
+        "Albums",
+        "Coast",
+        "Summer on the west coast of Scotland",
+        "Camera",
+        "Months",
+        "December 2026",
+        "November 2026",
+        "October 2026",
+        "September 2026"
+      ]
+    },
+    {
+      "file": "chooser-tall-dark-100-end.png",
+      "state": "chooser",
+      "theme": "dark",
+      "font": 100,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 912,
+      "offset": 18,
+      "visible": [
+        "Albums",
+        "Coast",
+        "Summer on the west coast of Scotland",
+        "Camera",
+        "Months",
+        "December 2026",
+        "November 2026",
+        "October 2026",
+        "September 2026",
+        "August 2025"
+      ]
+    },
+    {
+      "file": "chooser-tall-light-200-top.png",
+      "state": "chooser",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 912,
+      "offset": 0,
+      "visible": [
+        "Albums",
+        "Coast",
+        "Summer on the west coast of Scotland",
+        "Camera"
+      ]
+    },
+    {
+      "file": "chooser-tall-light-200-end.png",
+      "state": "chooser",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 912,
+      "offset": 702,
+      "visible": [
+        "Months",
+        "December 2026",
+        "November 2026",
+        "October 2026",
+        "September 2026",
+        "August 2025"
+      ]
+    },
+    {
+      "file": "chooser-tall-dark-200-top.png",
+      "state": "chooser",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 912,
+      "offset": 0,
+      "visible": [
+        "Albums",
+        "Coast",
+        "Summer on the west coast of Scotland",
+        "Camera"
+      ]
+    },
+    {
+      "file": "chooser-tall-dark-200-end.png",
+      "state": "chooser",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 912,
+      "offset": 702,
+      "visible": [
+        "Months",
+        "December 2026",
+        "November 2026",
+        "October 2026",
+        "September 2026",
+        "August 2025"
+      ]
+    },
+    {
+      "file": "resume-tall-light-100-top.png",
+      "state": "resume",
+      "theme": "light",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 912,
+      "offset": 0,
+      "visible": [
+        "Next photo",
+        "Resume",
+        "Start again",
+        "Not now"
+      ]
+    },
+    {
+      "file": "resume-tall-dark-100-top.png",
+      "state": "resume",
+      "theme": "dark",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 912,
+      "offset": 0,
+      "visible": [
+        "Next photo",
+        "Resume",
+        "Start again",
+        "Not now"
+      ]
+    },
+    {
+      "file": "resume-tall-light-200-top.png",
+      "state": "resume",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 912,
+      "offset": 0,
+      "visible": [
+        "Next photo",
+        "Resume",
+        "Start again",
+        "Not now"
+      ]
+    },
+    {
+      "file": "resume-tall-dark-200-top.png",
+      "state": "resume",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 912,
+      "offset": 0,
+      "visible": [
+        "Next photo",
+        "Resume",
+        "Start again",
+        "Not now"
+      ]
+    },
+    {
+      "file": "deck-tall-light-100-top.png",
+      "state": "deck",
+      "theme": "light",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 912,
+      "offset": 0,
+      "visible": [
+        "Next photo",
+        "Keep",
+        "Set aside",
+        "Undo",
+        "Review set aside (1)",
+        "Compare similar",
+        "File to folder"
+      ]
+    },
+    {
+      "file": "deck-tall-dark-100-top.png",
+      "state": "deck",
+      "theme": "dark",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 912,
+      "offset": 0,
+      "visible": [
+        "Next photo",
+        "Keep",
+        "Set aside",
+        "Undo",
+        "Review set aside (1)",
+        "Compare similar",
+        "File to folder"
+      ]
+    },
+    {
+      "file": "deck-tall-light-200-top.png",
+      "state": "deck",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 912,
+      "offset": 0,
+      "visible": [
+        "Next photo",
+        "Keep",
+        "Set aside",
+        "Undo",
+        "Review set aside (1)"
+      ]
+    },
+    {
+      "file": "deck-tall-light-200-end.png",
+      "state": "deck",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 912,
+      "offset": 154,
+      "visible": [
+        "Next photo",
+        "Keep",
+        "Set aside",
+        "Undo",
+        "Review set aside (1)",
+        "Compare similar",
+        "File to folder"
+      ]
+    },
+    {
+      "file": "deck-tall-dark-200-top.png",
+      "state": "deck",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 912,
+      "offset": 0,
+      "visible": [
+        "Next photo",
+        "Keep",
+        "Set aside",
+        "Undo",
+        "Review set aside (1)"
+      ]
+    },
+    {
+      "file": "deck-tall-dark-200-end.png",
+      "state": "deck",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 912,
+      "offset": 154,
+      "visible": [
+        "Next photo",
+        "Keep",
+        "Set aside",
+        "Undo",
+        "Review set aside (1)",
+        "Compare similar",
+        "File to folder"
+      ]
+    },
+    {
+      "file": "source-tall-light-100-top.png",
+      "state": "source",
+      "theme": "light",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Next photo",
+        "Coast strip",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "source-tall-dark-100-top.png",
+      "state": "source",
+      "theme": "dark",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Next photo",
+        "Coast strip",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "source-tall-light-200-top.png",
+      "state": "source",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Next photo",
+        "Coast strip",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "source-tall-dark-200-top.png",
+      "state": "source",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Next photo",
+        "Coast strip",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "exact-tall-light-100-top.png",
+      "state": "exact",
+      "theme": "light",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Pair and captions",
+        "Review selected…",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "exact-tall-dark-100-top.png",
+      "state": "exact",
+      "theme": "dark",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Pair and captions",
+        "Review selected…",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "exact-tall-light-200-top.png",
+      "state": "exact",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Pair and captions",
+        "Review selected…",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "exact-tall-dark-200-top.png",
+      "state": "exact",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Pair and captions",
+        "Review selected…",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "similar-tall-light-100-top.png",
+      "state": "similar",
+      "theme": "light",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Pair and captions",
+        "Compare photos",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "similar-tall-dark-100-top.png",
+      "state": "similar",
+      "theme": "dark",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Pair and captions",
+        "Compare photos",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "similar-tall-light-200-top.png",
+      "state": "similar",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Pair and captions",
+        "Compare photos",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "similar-tall-dark-200-top.png",
+      "state": "similar",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Pair and captions",
+        "Compare photos",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "largest-tall-light-100-top.png",
+      "state": "largest",
+      "theme": "light",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Hills.mp4",
+        "Shore.mp4",
+        "Village.mp4",
+        "Pass.mp4",
+        "Canal.mp4"
+      ]
+    },
+    {
+      "file": "largest-tall-dark-100-top.png",
+      "state": "largest",
+      "theme": "dark",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Hills.mp4",
+        "Shore.mp4",
+        "Village.mp4",
+        "Pass.mp4",
+        "Canal.mp4"
+      ]
+    },
+    {
+      "file": "largest-tall-light-200-top.png",
+      "state": "largest",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Hills.mp4",
+        "Shore.mp4",
+        "Village.mp4",
+        "Pass.mp4"
+      ]
+    },
+    {
+      "file": "largest-tall-light-200-end.png",
+      "state": "largest",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 113,
+      "visible": [
+        "Hills.mp4",
+        "Shore.mp4",
+        "Village.mp4",
+        "Pass.mp4",
+        "Canal.mp4"
+      ]
+    },
+    {
+      "file": "largest-tall-dark-200-top.png",
+      "state": "largest",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Hills.mp4",
+        "Shore.mp4",
+        "Village.mp4",
+        "Pass.mp4"
+      ]
+    },
+    {
+      "file": "largest-tall-dark-200-end.png",
+      "state": "largest",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 113,
+      "visible": [
+        "Hills.mp4",
+        "Shore.mp4",
+        "Village.mp4",
+        "Pass.mp4",
+        "Canal.mp4"
+      ]
+    },
+    {
+      "file": "storage-tall-light-100-top.png",
+      "state": "storage",
+      "theme": "light",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Folders",
+        "Camera",
+        "Summer on the west coast of Scotland",
+        "Coast",
+        "Types",
+        "Photos",
+        "Videos",
+        "Years"
+      ]
+    },
+    {
+      "file": "storage-tall-light-100-end.png",
+      "state": "storage",
+      "theme": "light",
+      "font": 100,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 195,
+      "visible": [
+        "Summer on the west coast of Scotland",
+        "Coast",
+        "Types",
+        "Photos",
+        "Videos",
+        "Years",
+        "2026",
+        "2025",
+        "Review exact copies"
+      ]
+    },
+    {
+      "file": "storage-tall-dark-100-top.png",
+      "state": "storage",
+      "theme": "dark",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Folders",
+        "Camera",
+        "Summer on the west coast of Scotland",
+        "Coast",
+        "Types",
+        "Photos",
+        "Videos",
+        "Years"
+      ]
+    },
+    {
+      "file": "storage-tall-dark-100-end.png",
+      "state": "storage",
+      "theme": "dark",
+      "font": 100,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 195,
+      "visible": [
+        "Summer on the west coast of Scotland",
+        "Coast",
+        "Types",
+        "Photos",
+        "Videos",
+        "Years",
+        "2026",
+        "2025",
+        "Review exact copies"
+      ]
+    },
+    {
+      "file": "storage-tall-light-200-top.png",
+      "state": "storage",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Folders",
+        "Camera",
+        "Summer on the west coast of Scotland"
+      ]
+    },
+    {
+      "file": "storage-tall-light-200-mid1.png",
+      "state": "storage",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "mid1",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 675,
+      "visible": [
+        "Coast",
+        "Types",
+        "Photos",
+        "Videos",
+        "Years",
+        "2026"
+      ]
+    },
+    {
+      "file": "storage-tall-light-200-end.png",
+      "state": "storage",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 857,
+      "visible": [
+        "Photos",
+        "Videos",
+        "Years",
+        "2026",
+        "2025",
+        "Review exact copies"
+      ]
+    },
+    {
+      "file": "storage-tall-dark-200-top.png",
+      "state": "storage",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Folders",
+        "Camera",
+        "Summer on the west coast of Scotland"
+      ]
+    },
+    {
+      "file": "storage-tall-dark-200-mid1.png",
+      "state": "storage",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "mid1",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 675,
+      "visible": [
+        "Coast",
+        "Types",
+        "Photos",
+        "Videos",
+        "Years",
+        "2026"
+      ]
+    },
+    {
+      "file": "storage-tall-dark-200-end.png",
+      "state": "storage",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 857,
+      "visible": [
+        "Photos",
+        "Videos",
+        "Years",
+        "2026",
+        "2025",
+        "Review exact copies"
+      ]
+    },
+    {
+      "file": "drill-tall-light-100-top.png",
+      "state": "drill",
+      "theme": "light",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Hills.mp4",
+        "Shore.mp4",
+        "Village.mp4",
+        "Pass.mp4",
+        "Canal.mp4"
+      ]
+    },
+    {
+      "file": "drill-tall-dark-100-top.png",
+      "state": "drill",
+      "theme": "dark",
+      "font": 100,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 836,
+      "offset": 0,
+      "visible": [
+        "Hills.mp4",
+        "Shore.mp4",
+        "Village.mp4",
+        "Pass.mp4",
+        "Canal.mp4"
+      ]
+    },
+    {
+      "file": "drill-tall-light-200-top.png",
+      "state": "drill",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Hills.mp4",
+        "Shore.mp4",
+        "Village.mp4",
+        "Pass.mp4"
+      ]
+    },
+    {
+      "file": "drill-tall-light-200-end.png",
+      "state": "drill",
+      "theme": "light",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 113,
+      "visible": [
+        "Hills.mp4",
+        "Shore.mp4",
+        "Village.mp4",
+        "Pass.mp4",
+        "Canal.mp4"
+      ]
+    },
+    {
+      "file": "drill-tall-dark-200-top.png",
+      "state": "drill",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "top",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 0,
+      "visible": [
+        "Hills.mp4",
+        "Shore.mp4",
+        "Village.mp4",
+        "Pass.mp4"
+      ]
+    },
+    {
+      "file": "drill-tall-dark-200-end.png",
+      "state": "drill",
+      "theme": "dark",
+      "font": 200,
+      "wide": false,
+      "fold": "end",
+      "width": 1080,
+      "height": 2340,
+      "top": 88,
+      "bottom": 778,
+      "offset": 113,
+      "visible": [
+        "Hills.mp4",
+        "Shore.mp4",
+        "Village.mp4",
+        "Pass.mp4",
+        "Canal.mp4"
+      ]
+    },
+    {
+      "file": "entry-wide-light-100-top.png",
+      "state": "entry",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Screenshots",
+        "Videos",
+        "Look after your library"
+      ]
+    },
+    {
+      "file": "entry-wide-light-100-end.png",
+      "state": "entry",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 179,
+      "visible": [
+        "Clean up",
+        "Hidden",
+        "Trash"
+      ]
+    },
+    {
+      "file": "entry-wide-dark-100-top.png",
+      "state": "entry",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Screenshots",
+        "Videos",
+        "Look after your library"
+      ]
+    },
+    {
+      "file": "entry-wide-dark-100-end.png",
+      "state": "entry",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 179,
+      "visible": [
+        "Clean up",
+        "Hidden",
+        "Trash"
+      ]
+    },
+    {
+      "file": "entry-wide-light-200-top.png",
+      "state": "entry",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": [
+        "Screenshots",
+        "Videos"
+      ]
+    },
+    {
+      "file": "entry-wide-light-200-mid1.png",
+      "state": "entry",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 224,
+      "visible": [
+        "Look after your library",
+        "Clean up"
+      ]
+    },
+    {
+      "file": "entry-wide-light-200-end.png",
+      "state": "entry",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 365,
+      "visible": [
+        "Hidden",
+        "Trash"
+      ]
+    },
+    {
+      "file": "entry-wide-dark-200-top.png",
+      "state": "entry",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": [
+        "Screenshots",
+        "Videos"
+      ]
+    },
+    {
+      "file": "entry-wide-dark-200-mid1.png",
+      "state": "entry",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 224,
+      "visible": [
+        "Look after your library",
+        "Clean up"
+      ]
+    },
+    {
+      "file": "entry-wide-dark-200-end.png",
+      "state": "entry",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 365,
+      "visible": [
+        "Hidden",
+        "Trash"
+      ]
+    },
+    {
+      "file": "off-wide-light-100-top.png",
+      "state": "off",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Collections need photo access",
+        "Allow access",
+        "Look after your library",
+        "Clean up"
+      ]
+    },
+    {
+      "file": "off-wide-dark-100-top.png",
+      "state": "off",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Collections need photo access",
+        "Allow access",
+        "Look after your library",
+        "Clean up"
+      ]
+    },
+    {
+      "file": "off-wide-light-200-top.png",
+      "state": "off",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": [
+        "Collections need photo access",
+        "Allow access",
+        "Look after your library"
+      ]
+    },
+    {
+      "file": "off-wide-light-200-end.png",
+      "state": "off",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 61,
+      "visible": [
+        "Allow access",
+        "Look after your library",
+        "Clean up"
+      ]
+    },
+    {
+      "file": "off-wide-dark-200-top.png",
+      "state": "off",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": [
+        "Collections need photo access",
+        "Allow access",
+        "Look after your library"
+      ]
+    },
+    {
+      "file": "off-wide-dark-200-end.png",
+      "state": "off",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 61,
+      "visible": [
+        "Allow access",
+        "Look after your library",
+        "Clean up"
+      ]
+    },
+    {
+      "file": "ready-wide-light-100-top.png",
+      "state": "ready",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "ready-wide-light-100-end.png",
+      "state": "ready",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 193,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "ready-wide-dark-100-top.png",
+      "state": "ready",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "ready-wide-dark-100-end.png",
+      "state": "ready",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 193,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "ready-wide-light-200-top.png",
+      "state": "ready",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": []
+    },
+    {
+      "file": "ready-wide-light-200-mid1.png",
+      "state": "ready",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 129,
+      "visible": [
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "ready-wide-light-200-mid2.png",
+      "state": "ready",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid2",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 353,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "ready-wide-light-200-end.png",
+      "state": "ready",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 465,
+      "visible": [
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "ready-wide-dark-200-top.png",
+      "state": "ready",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": []
+    },
+    {
+      "file": "ready-wide-dark-200-mid1.png",
+      "state": "ready",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 129,
+      "visible": [
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "ready-wide-dark-200-mid2.png",
+      "state": "ready",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid2",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 353,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "ready-wide-dark-200-end.png",
+      "state": "ready",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 465,
+      "visible": [
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "huge-wide-light-100-top.png",
+      "state": "huge",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "huge-wide-light-100-end.png",
+      "state": "huge",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 213,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "huge-wide-dark-100-top.png",
+      "state": "huge",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "huge-wide-dark-100-end.png",
+      "state": "huge",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 213,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "huge-wide-light-200-top.png",
+      "state": "huge",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": []
+    },
+    {
+      "file": "huge-wide-light-200-mid1.png",
+      "state": "huge",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 169,
+      "visible": [
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "huge-wide-light-200-mid2.png",
+      "state": "huge",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid2",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 393,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "huge-wide-light-200-end.png",
+      "state": "huge",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 505,
+      "visible": [
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "huge-wide-dark-200-top.png",
+      "state": "huge",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": []
+    },
+    {
+      "file": "huge-wide-dark-200-mid1.png",
+      "state": "huge",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 169,
+      "visible": [
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "huge-wide-dark-200-mid2.png",
+      "state": "huge",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid2",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 393,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "huge-wide-dark-200-end.png",
+      "state": "huge",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 505,
+      "visible": [
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "small-wide-light-100-top.png",
+      "state": "small",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "small-wide-light-100-end.png",
+      "state": "small",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 193,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "small-wide-dark-100-top.png",
+      "state": "small",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "small-wide-dark-100-end.png",
+      "state": "small",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 193,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "small-wide-light-200-top.png",
+      "state": "small",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": []
+    },
+    {
+      "file": "small-wide-light-200-mid1.png",
+      "state": "small",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 129,
+      "visible": [
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "small-wide-light-200-mid2.png",
+      "state": "small",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid2",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 353,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "small-wide-light-200-end.png",
+      "state": "small",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 465,
+      "visible": [
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "small-wide-dark-200-top.png",
+      "state": "small",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": []
+    },
+    {
+      "file": "small-wide-dark-200-mid1.png",
+      "state": "small",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 129,
+      "visible": [
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "small-wide-dark-200-mid2.png",
+      "state": "small",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid2",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 353,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "small-wide-dark-200-end.png",
+      "state": "small",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 465,
+      "visible": [
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "unstarted-wide-light-100-top.png",
+      "state": "unstarted",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Start checking",
+        "Exact copies"
+      ]
+    },
+    {
+      "file": "unstarted-wide-light-100-mid1.png",
+      "state": "unstarted",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 217,
+      "visible": [
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "unstarted-wide-light-100-end.png",
+      "state": "unstarted",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 261,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "unstarted-wide-dark-100-top.png",
+      "state": "unstarted",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Start checking",
+        "Exact copies"
+      ]
+    },
+    {
+      "file": "unstarted-wide-dark-100-mid1.png",
+      "state": "unstarted",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 217,
+      "visible": [
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "unstarted-wide-dark-100-end.png",
+      "state": "unstarted",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 261,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "unstarted-wide-light-200-top.png",
+      "state": "unstarted",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": [
+        "Start checking"
+      ]
+    },
+    {
+      "file": "unstarted-wide-light-200-mid1.png",
+      "state": "unstarted",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 201,
+      "visible": [
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "unstarted-wide-light-200-mid2.png",
+      "state": "unstarted",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid2",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 425,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "unstarted-wide-light-200-end.png",
+      "state": "unstarted",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 537,
+      "visible": [
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "unstarted-wide-dark-200-top.png",
+      "state": "unstarted",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": [
+        "Start checking"
+      ]
+    },
+    {
+      "file": "unstarted-wide-dark-200-mid1.png",
+      "state": "unstarted",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 201,
+      "visible": [
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "unstarted-wide-dark-200-mid2.png",
+      "state": "unstarted",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid2",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 425,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "unstarted-wide-dark-200-end.png",
+      "state": "unstarted",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 537,
+      "visible": [
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "running-wide-light-100-top.png",
+      "state": "running",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Exact copies"
+      ]
+    },
+    {
+      "file": "running-wide-light-100-mid1.png",
+      "state": "running",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 179,
+      "visible": [
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "running-wide-light-100-end.png",
+      "state": "running",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 223,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "running-wide-dark-100-top.png",
+      "state": "running",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Exact copies"
+      ]
+    },
+    {
+      "file": "running-wide-dark-100-mid1.png",
+      "state": "running",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 179,
+      "visible": [
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "running-wide-dark-100-end.png",
+      "state": "running",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 223,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "running-wide-light-200-top.png",
+      "state": "running",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": []
+    },
+    {
+      "file": "running-wide-light-200-mid1.png",
+      "state": "running",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 179,
+      "visible": [
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "running-wide-light-200-mid2.png",
+      "state": "running",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid2",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 403,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "running-wide-light-200-end.png",
+      "state": "running",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 515,
+      "visible": [
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "running-wide-dark-200-top.png",
+      "state": "running",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": []
+    },
+    {
+      "file": "running-wide-dark-200-mid1.png",
+      "state": "running",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 179,
+      "visible": [
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "running-wide-dark-200-mid2.png",
+      "state": "running",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid2",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 403,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "running-wide-dark-200-end.png",
+      "state": "running",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 515,
+      "visible": [
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "partial-wide-light-100-top.png",
+      "state": "partial",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Continue checking",
+        "Exact copies"
+      ]
+    },
+    {
+      "file": "partial-wide-light-100-mid1.png",
+      "state": "partial",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 237,
+      "visible": [
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "partial-wide-light-100-end.png",
+      "state": "partial",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 281,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "partial-wide-dark-100-top.png",
+      "state": "partial",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Continue checking",
+        "Exact copies"
+      ]
+    },
+    {
+      "file": "partial-wide-dark-100-mid1.png",
+      "state": "partial",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 237,
+      "visible": [
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "partial-wide-dark-100-end.png",
+      "state": "partial",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 281,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "partial-wide-light-200-top.png",
+      "state": "partial",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": []
+    },
+    {
+      "file": "partial-wide-light-200-mid1.png",
+      "state": "partial",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 169,
+      "visible": [
+        "Continue checking",
+        "Exact copies"
+      ]
+    },
+    {
+      "file": "partial-wide-light-200-mid2.png",
+      "state": "partial",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid2",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 353,
+      "visible": [
+        "Similar photos",
+        "Largest files"
+      ]
+    },
+    {
+      "file": "partial-wide-light-200-end.png",
+      "state": "partial",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 577,
+      "visible": [
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "partial-wide-dark-200-top.png",
+      "state": "partial",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": []
+    },
+    {
+      "file": "partial-wide-dark-200-mid1.png",
+      "state": "partial",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 169,
+      "visible": [
+        "Continue checking",
+        "Exact copies"
+      ]
+    },
+    {
+      "file": "partial-wide-dark-200-mid2.png",
+      "state": "partial",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid2",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 353,
+      "visible": [
+        "Similar photos",
+        "Largest files"
+      ]
+    },
+    {
+      "file": "partial-wide-dark-200-end.png",
+      "state": "partial",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 577,
+      "visible": [
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "zero-wide-light-100-top.png",
+      "state": "zero",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "zero-wide-light-100-end.png",
+      "state": "zero",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 193,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "zero-wide-dark-100-top.png",
+      "state": "zero",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "zero-wide-dark-100-end.png",
+      "state": "zero",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 193,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "zero-wide-light-200-top.png",
+      "state": "zero",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": []
+    },
+    {
+      "file": "zero-wide-light-200-mid1.png",
+      "state": "zero",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 129,
+      "visible": [
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "zero-wide-light-200-mid2.png",
+      "state": "zero",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid2",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 353,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "zero-wide-light-200-end.png",
+      "state": "zero",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 465,
+      "visible": [
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "zero-wide-dark-200-top.png",
+      "state": "zero",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": []
+    },
+    {
+      "file": "zero-wide-dark-200-mid1.png",
+      "state": "zero",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 129,
+      "visible": [
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "zero-wide-dark-200-mid2.png",
+      "state": "zero",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid2",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 353,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "zero-wide-dark-200-end.png",
+      "state": "zero",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 465,
+      "visible": [
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "empty-wide-light-100-top.png",
+      "state": "empty",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "No photos or videos yet"
+      ]
+    },
+    {
+      "file": "empty-wide-dark-100-top.png",
+      "state": "empty",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "No photos or videos yet"
+      ]
+    },
+    {
+      "file": "empty-wide-light-200-top.png",
+      "state": "empty",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": [
+        "No photos or videos yet"
+      ]
+    },
+    {
+      "file": "empty-wide-dark-200-top.png",
+      "state": "empty",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": [
+        "No photos or videos yet"
+      ]
+    },
+    {
+      "file": "limited-wide-light-100-top.png",
+      "state": "limited",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Manage access",
+        "Exact copies"
+      ]
+    },
+    {
+      "file": "limited-wide-light-100-mid1.png",
+      "state": "limited",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 241,
+      "visible": [
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "limited-wide-light-100-end.png",
+      "state": "limited",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 285,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "limited-wide-dark-100-top.png",
+      "state": "limited",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Manage access",
+        "Exact copies"
+      ]
+    },
+    {
+      "file": "limited-wide-dark-100-mid1.png",
+      "state": "limited",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 241,
+      "visible": [
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "limited-wide-dark-100-end.png",
+      "state": "limited",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 285,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "limited-wide-light-200-top.png",
+      "state": "limited",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": []
+    },
+    {
+      "file": "limited-wide-light-200-mid1.png",
+      "state": "limited",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 177,
+      "visible": [
+        "Manage access",
+        "Exact copies"
+      ]
+    },
+    {
+      "file": "limited-wide-light-200-mid2.png",
+      "state": "limited",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid2",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 361,
+      "visible": [
+        "Similar photos",
+        "Largest files"
+      ]
+    },
+    {
+      "file": "limited-wide-light-200-end.png",
+      "state": "limited",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 585,
+      "visible": [
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "limited-wide-dark-200-top.png",
+      "state": "limited",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": []
+    },
+    {
+      "file": "limited-wide-dark-200-mid1.png",
+      "state": "limited",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 177,
+      "visible": [
+        "Manage access",
+        "Exact copies"
+      ]
+    },
+    {
+      "file": "limited-wide-dark-200-mid2.png",
+      "state": "limited",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid2",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 361,
+      "visible": [
+        "Similar photos",
+        "Largest files"
+      ]
+    },
+    {
+      "file": "limited-wide-dark-200-end.png",
+      "state": "limited",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 585,
+      "visible": [
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "denied-wide-light-100-top.png",
+      "state": "denied",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "No access to photos or videos",
+        "Allow access"
+      ]
+    },
+    {
+      "file": "denied-wide-dark-100-top.png",
+      "state": "denied",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "No access to photos or videos",
+        "Allow access"
+      ]
+    },
+    {
+      "file": "denied-wide-light-200-top.png",
+      "state": "denied",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": [
+        "No access to photos or videos",
+        "Allow access"
+      ]
+    },
+    {
+      "file": "denied-wide-dark-200-top.png",
+      "state": "denied",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": [
+        "No access to photos or videos",
+        "Allow access"
+      ]
+    },
+    {
+      "file": "failed-wide-light-100-top.png",
+      "state": "failed",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Try again",
+        "Exact copies"
+      ]
+    },
+    {
+      "file": "failed-wide-light-100-mid1.png",
+      "state": "failed",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 237,
+      "visible": [
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "failed-wide-light-100-end.png",
+      "state": "failed",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 281,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "failed-wide-dark-100-top.png",
+      "state": "failed",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Try again",
+        "Exact copies"
+      ]
+    },
+    {
+      "file": "failed-wide-dark-100-mid1.png",
+      "state": "failed",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 237,
+      "visible": [
+        "Similar photos",
+        "Largest files",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "failed-wide-dark-100-end.png",
+      "state": "failed",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 281,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "failed-wide-light-200-top.png",
+      "state": "failed",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": []
+    },
+    {
+      "file": "failed-wide-light-200-mid1.png",
+      "state": "failed",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 169,
+      "visible": [
+        "Try again",
+        "Exact copies"
+      ]
+    },
+    {
+      "file": "failed-wide-light-200-mid2.png",
+      "state": "failed",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid2",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 353,
+      "visible": [
+        "Similar photos",
+        "Largest files"
+      ]
+    },
+    {
+      "file": "failed-wide-light-200-end.png",
+      "state": "failed",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 577,
+      "visible": [
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "failed-wide-dark-200-top.png",
+      "state": "failed",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": []
+    },
+    {
+      "file": "failed-wide-dark-200-mid1.png",
+      "state": "failed",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 169,
+      "visible": [
+        "Try again",
+        "Exact copies"
+      ]
+    },
+    {
+      "file": "failed-wide-dark-200-mid2.png",
+      "state": "failed",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid2",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 353,
+      "visible": [
+        "Similar photos",
+        "Largest files"
+      ]
+    },
+    {
+      "file": "failed-wide-dark-200-end.png",
+      "state": "failed",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 577,
+      "visible": [
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "refreshed-wide-light-100-top.png",
+      "state": "refreshed",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "refreshed-wide-light-100-end.png",
+      "state": "refreshed",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 193,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "refreshed-wide-dark-100-top.png",
+      "state": "refreshed",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "refreshed-wide-dark-100-end.png",
+      "state": "refreshed",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 193,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "refreshed-wide-light-200-top.png",
+      "state": "refreshed",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": []
+    },
+    {
+      "file": "refreshed-wide-light-200-mid1.png",
+      "state": "refreshed",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 129,
+      "visible": [
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "refreshed-wide-light-200-mid2.png",
+      "state": "refreshed",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid2",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 353,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "refreshed-wide-light-200-end.png",
+      "state": "refreshed",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 465,
+      "visible": [
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "refreshed-wide-dark-200-top.png",
+      "state": "refreshed",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": []
+    },
+    {
+      "file": "refreshed-wide-dark-200-mid1.png",
+      "state": "refreshed",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 129,
+      "visible": [
+        "Exact copies",
+        "Similar photos"
+      ]
+    },
+    {
+      "file": "refreshed-wide-dark-200-mid2.png",
+      "state": "refreshed",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid2",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 353,
+      "visible": [
+        "Largest files",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "refreshed-wide-dark-200-end.png",
+      "state": "refreshed",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 465,
+      "visible": [
+        "Keep or delete, one by one",
+        "Storage"
+      ]
+    },
+    {
+      "file": "chooser-wide-light-100-top.png",
+      "state": "chooser",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 0,
+      "visible": [
+        "Albums",
+        "Coast",
+        "Summer on the west coast of Scotland",
+        "Camera"
+      ]
+    },
+    {
+      "file": "chooser-wide-light-100-mid1.png",
+      "state": "chooser",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 297,
+      "visible": [
+        "Months",
+        "December 2026",
+        "November 2026",
+        "October 2026"
+      ]
+    },
+    {
+      "file": "chooser-wide-light-100-end.png",
+      "state": "chooser",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 456,
+      "visible": [
+        "October 2026",
+        "September 2026",
+        "August 2025"
+      ]
+    },
+    {
+      "file": "chooser-wide-dark-100-top.png",
+      "state": "chooser",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 0,
+      "visible": [
+        "Albums",
+        "Coast",
+        "Summer on the west coast of Scotland",
+        "Camera"
+      ]
+    },
+    {
+      "file": "chooser-wide-dark-100-mid1.png",
+      "state": "chooser",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 297,
+      "visible": [
+        "Months",
+        "December 2026",
+        "November 2026",
+        "October 2026"
+      ]
+    },
+    {
+      "file": "chooser-wide-dark-100-end.png",
+      "state": "chooser",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 456,
+      "visible": [
+        "October 2026",
+        "September 2026",
+        "August 2025"
+      ]
+    },
+    {
+      "file": "chooser-wide-light-200-top.png",
+      "state": "chooser",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 0,
+      "visible": [
+        "Albums",
+        "Coast",
+        "Summer on the west coast of Scotland"
+      ]
+    },
+    {
+      "file": "chooser-wide-light-200-mid1.png",
+      "state": "chooser",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 296,
+      "visible": [
+        "Camera",
+        "Months",
+        "December 2026"
+      ]
+    },
+    {
+      "file": "chooser-wide-light-200-mid2.png",
+      "state": "chooser",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid2",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 592,
+      "visible": [
+        "November 2026",
+        "October 2026"
+      ]
+    },
+    {
+      "file": "chooser-wide-light-200-end.png",
+      "state": "chooser",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 736,
+      "visible": [
+        "September 2026",
+        "August 2025"
+      ]
+    },
+    {
+      "file": "chooser-wide-dark-200-top.png",
+      "state": "chooser",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 0,
+      "visible": [
+        "Albums",
+        "Coast",
+        "Summer on the west coast of Scotland"
+      ]
+    },
+    {
+      "file": "chooser-wide-dark-200-mid1.png",
+      "state": "chooser",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 296,
+      "visible": [
+        "Camera",
+        "Months",
+        "December 2026"
+      ]
+    },
+    {
+      "file": "chooser-wide-dark-200-mid2.png",
+      "state": "chooser",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid2",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 592,
+      "visible": [
+        "November 2026",
+        "October 2026"
+      ]
+    },
+    {
+      "file": "chooser-wide-dark-200-end.png",
+      "state": "chooser",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 736,
+      "visible": [
+        "September 2026",
+        "August 2025"
+      ]
+    },
+    {
+      "file": "resume-wide-light-100-top.png",
+      "state": "resume",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 0,
+      "visible": [
+        "Next photo",
+        "Resume"
+      ]
+    },
+    {
+      "file": "resume-wide-light-100-end.png",
+      "state": "resume",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 126,
+      "visible": [
+        "Resume",
+        "Start again",
+        "Not now"
+      ]
+    },
+    {
+      "file": "resume-wide-dark-100-top.png",
+      "state": "resume",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 0,
+      "visible": [
+        "Next photo",
+        "Resume"
+      ]
+    },
+    {
+      "file": "resume-wide-dark-100-end.png",
+      "state": "resume",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 126,
+      "visible": [
+        "Resume",
+        "Start again",
+        "Not now"
+      ]
+    },
+    {
+      "file": "resume-wide-light-200-top.png",
+      "state": "resume",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 0,
+      "visible": [
+        "Next photo"
+      ]
+    },
+    {
+      "file": "resume-wide-light-200-end.png",
+      "state": "resume",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 182,
+      "visible": [
+        "Resume",
+        "Start again",
+        "Not now"
+      ]
+    },
+    {
+      "file": "resume-wide-dark-200-top.png",
+      "state": "resume",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 0,
+      "visible": [
+        "Next photo"
+      ]
+    },
+    {
+      "file": "resume-wide-dark-200-end.png",
+      "state": "resume",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 182,
+      "visible": [
+        "Resume",
+        "Start again",
+        "Not now"
+      ]
+    },
+    {
+      "file": "deck-wide-light-100-top.png",
+      "state": "deck",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 0,
+      "visible": [
+        "Next photo",
+        "Keep"
+      ]
+    },
+    {
+      "file": "deck-wide-light-100-mid1.png",
+      "state": "deck",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 294,
+      "visible": [
+        "Set aside",
+        "Undo",
+        "Review set aside (1)",
+        "Compare similar"
+      ]
+    },
+    {
+      "file": "deck-wide-light-100-end.png",
+      "state": "deck",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 330,
+      "visible": [
+        "Undo",
+        "Review set aside (1)",
+        "Compare similar",
+        "File to folder"
+      ]
+    },
+    {
+      "file": "deck-wide-dark-100-top.png",
+      "state": "deck",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 0,
+      "visible": [
+        "Next photo",
+        "Keep"
+      ]
+    },
+    {
+      "file": "deck-wide-dark-100-mid1.png",
+      "state": "deck",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 294,
+      "visible": [
+        "Set aside",
+        "Undo",
+        "Review set aside (1)",
+        "Compare similar"
+      ]
+    },
+    {
+      "file": "deck-wide-dark-100-end.png",
+      "state": "deck",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 330,
+      "visible": [
+        "Undo",
+        "Review set aside (1)",
+        "Compare similar",
+        "File to folder"
+      ]
+    },
+    {
+      "file": "deck-wide-light-200-top.png",
+      "state": "deck",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 0,
+      "visible": [
+        "Next photo"
+      ]
+    },
+    {
+      "file": "deck-wide-light-200-mid1.png",
+      "state": "deck",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 270,
+      "visible": [
+        "Keep",
+        "Set aside",
+        "Undo",
+        "Review set aside (1)"
+      ]
+    },
+    {
+      "file": "deck-wide-light-200-end.png",
+      "state": "deck",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 398,
+      "visible": [
+        "Undo",
+        "Review set aside (1)",
+        "Compare similar",
+        "File to folder"
+      ]
+    },
+    {
+      "file": "deck-wide-dark-200-top.png",
+      "state": "deck",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 0,
+      "visible": [
+        "Next photo"
+      ]
+    },
+    {
+      "file": "deck-wide-dark-200-mid1.png",
+      "state": "deck",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 270,
+      "visible": [
+        "Keep",
+        "Set aside",
+        "Undo",
+        "Review set aside (1)"
+      ]
+    },
+    {
+      "file": "deck-wide-dark-200-end.png",
+      "state": "deck",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 408,
+      "offset": 398,
+      "visible": [
+        "Undo",
+        "Review set aside (1)",
+        "Compare similar",
+        "File to folder"
+      ]
+    },
+    {
+      "file": "source-wide-light-100-top.png",
+      "state": "source",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Next photo"
+      ]
+    },
+    {
+      "file": "source-wide-light-100-end.png",
+      "state": "source",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 208,
+      "visible": [
+        "Coast strip",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "source-wide-dark-100-top.png",
+      "state": "source",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Next photo"
+      ]
+    },
+    {
+      "file": "source-wide-dark-100-end.png",
+      "state": "source",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 208,
+      "visible": [
+        "Coast strip",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "source-wide-light-200-top.png",
+      "state": "source",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": []
+    },
+    {
+      "file": "source-wide-light-200-mid1.png",
+      "state": "source",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 92,
+      "visible": [
+        "Next photo"
+      ]
+    },
+    {
+      "file": "source-wide-light-200-end.png",
+      "state": "source",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 256,
+      "visible": [
+        "Coast strip",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "source-wide-dark-200-top.png",
+      "state": "source",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": []
+    },
+    {
+      "file": "source-wide-dark-200-mid1.png",
+      "state": "source",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 92,
+      "visible": [
+        "Next photo"
+      ]
+    },
+    {
+      "file": "source-wide-dark-200-end.png",
+      "state": "source",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 256,
+      "visible": [
+        "Coast strip",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "exact-wide-light-100-top.png",
+      "state": "exact",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": []
+    },
+    {
+      "file": "exact-wide-light-100-mid1.png",
+      "state": "exact",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 40,
+      "visible": [
+        "Pair and captions"
+      ]
+    },
+    {
+      "file": "exact-wide-light-100-end.png",
+      "state": "exact",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 158,
+      "visible": [
+        "Review selected…",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "exact-wide-dark-100-top.png",
+      "state": "exact",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": []
+    },
+    {
+      "file": "exact-wide-dark-100-mid1.png",
+      "state": "exact",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 40,
+      "visible": [
+        "Pair and captions"
+      ]
+    },
+    {
+      "file": "exact-wide-dark-100-end.png",
+      "state": "exact",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 158,
+      "visible": [
+        "Review selected…",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "exact-wide-light-200-top.png",
+      "state": "exact",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": []
+    },
+    {
+      "file": "exact-wide-light-200-mid1.png",
+      "state": "exact",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 64,
+      "visible": [
+        "Pair and captions"
+      ]
+    },
+    {
+      "file": "exact-wide-light-200-end.png",
+      "state": "exact",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 216,
+      "visible": [
+        "Review selected…",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "exact-wide-dark-200-top.png",
+      "state": "exact",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": []
+    },
+    {
+      "file": "exact-wide-dark-200-mid1.png",
+      "state": "exact",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 64,
+      "visible": [
+        "Pair and captions"
+      ]
+    },
+    {
+      "file": "exact-wide-dark-200-end.png",
+      "state": "exact",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 216,
+      "visible": [
+        "Review selected…",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "similar-wide-light-100-top.png",
+      "state": "similar",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Pair and captions"
+      ]
+    },
+    {
+      "file": "similar-wide-light-100-end.png",
+      "state": "similar",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 106,
+      "visible": [
+        "Compare photos",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "similar-wide-dark-100-top.png",
+      "state": "similar",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Pair and captions"
+      ]
+    },
+    {
+      "file": "similar-wide-dark-100-end.png",
+      "state": "similar",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 106,
+      "visible": [
+        "Compare photos",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "similar-wide-light-200-top.png",
+      "state": "similar",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": []
+    },
+    {
+      "file": "similar-wide-light-200-mid1.png",
+      "state": "similar",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 64,
+      "visible": [
+        "Pair and captions"
+      ]
+    },
+    {
+      "file": "similar-wide-light-200-end.png",
+      "state": "similar",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 164,
+      "visible": [
+        "Compare photos",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "similar-wide-dark-200-top.png",
+      "state": "similar",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": []
+    },
+    {
+      "file": "similar-wide-dark-200-mid1.png",
+      "state": "similar",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 64,
+      "visible": [
+        "Pair and captions"
+      ]
+    },
+    {
+      "file": "similar-wide-dark-200-end.png",
+      "state": "similar",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 164,
+      "visible": [
+        "Compare photos",
+        "Keep or delete, one by one"
+      ]
+    },
+    {
+      "file": "largest-wide-light-100-top.png",
+      "state": "largest",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Hills.mp4",
+        "Shore.mp4"
+      ]
+    },
+    {
+      "file": "largest-wide-light-100-mid1.png",
+      "state": "largest",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 199,
+      "visible": [
+        "Village.mp4",
+        "Pass.mp4"
+      ]
+    },
+    {
+      "file": "largest-wide-light-100-end.png",
+      "state": "largest",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 220,
+      "visible": [
+        "Pass.mp4",
+        "Canal.mp4"
+      ]
+    },
+    {
+      "file": "largest-wide-dark-100-top.png",
+      "state": "largest",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Hills.mp4",
+        "Shore.mp4"
+      ]
+    },
+    {
+      "file": "largest-wide-dark-100-mid1.png",
+      "state": "largest",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 199,
+      "visible": [
+        "Village.mp4",
+        "Pass.mp4"
+      ]
+    },
+    {
+      "file": "largest-wide-dark-100-end.png",
+      "state": "largest",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 220,
+      "visible": [
+        "Pass.mp4",
+        "Canal.mp4"
+      ]
+    },
+    {
+      "file": "largest-wide-light-200-top.png",
+      "state": "largest",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": [
+        "Hills.mp4"
+      ]
+    },
+    {
+      "file": "largest-wide-light-200-mid1.png",
+      "state": "largest",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 165,
+      "visible": [
+        "Shore.mp4",
+        "Village.mp4"
+      ]
+    },
+    {
+      "file": "largest-wide-light-200-end.png",
+      "state": "largest",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 389,
+      "visible": [
+        "Pass.mp4",
+        "Canal.mp4"
+      ]
+    },
+    {
+      "file": "largest-wide-dark-200-top.png",
+      "state": "largest",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": [
+        "Hills.mp4"
+      ]
+    },
+    {
+      "file": "largest-wide-dark-200-mid1.png",
+      "state": "largest",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 165,
+      "visible": [
+        "Shore.mp4",
+        "Village.mp4"
+      ]
+    },
+    {
+      "file": "largest-wide-dark-200-end.png",
+      "state": "largest",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 389,
+      "visible": [
+        "Pass.mp4",
+        "Canal.mp4"
+      ]
+    },
+    {
+      "file": "storage-wide-light-100-top.png",
+      "state": "storage",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Folders",
+        "Camera"
+      ]
+    },
+    {
+      "file": "storage-wide-light-100-mid1.png",
+      "state": "storage",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 185,
+      "visible": [
+        "Summer on the west coast of Scotland",
+        "Coast",
+        "Types"
+      ]
+    },
+    {
+      "file": "storage-wide-light-100-mid2.png",
+      "state": "storage",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "mid2",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 369,
+      "visible": [
+        "Photos",
+        "Videos",
+        "Years"
+      ]
+    },
+    {
+      "file": "storage-wide-light-100-end.png",
+      "state": "storage",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 529,
+      "visible": [
+        "2026",
+        "2025",
+        "Review exact copies"
+      ]
+    },
+    {
+      "file": "storage-wide-dark-100-top.png",
+      "state": "storage",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Folders",
+        "Camera"
+      ]
+    },
+    {
+      "file": "storage-wide-dark-100-mid1.png",
+      "state": "storage",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 185,
+      "visible": [
+        "Summer on the west coast of Scotland",
+        "Coast",
+        "Types"
+      ]
+    },
+    {
+      "file": "storage-wide-dark-100-mid2.png",
+      "state": "storage",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "mid2",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 369,
+      "visible": [
+        "Photos",
+        "Videos",
+        "Years"
+      ]
+    },
+    {
+      "file": "storage-wide-dark-100-end.png",
+      "state": "storage",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 529,
+      "visible": [
+        "2026",
+        "2025",
+        "Review exact copies"
+      ]
+    },
+    {
+      "file": "storage-wide-light-200-top.png",
+      "state": "storage",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": [
+        "Folders"
+      ]
+    },
+    {
+      "file": "storage-wide-light-200-mid1.png",
+      "state": "storage",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 189,
+      "visible": [
+        "Camera",
+        "Summer on the west coast of Scotland"
+      ]
+    },
+    {
+      "file": "storage-wide-light-200-mid2.png",
+      "state": "storage",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid2",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 413,
+      "visible": [
+        "Coast",
+        "Types"
+      ]
+    },
+    {
+      "file": "storage-wide-light-200-mid3.png",
+      "state": "storage",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid3",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 597,
+      "visible": [
+        "Photos",
+        "Videos"
+      ]
+    },
+    {
+      "file": "storage-wide-light-200-mid4.png",
+      "state": "storage",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid4",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 821,
+      "visible": [
+        "Years",
+        "2026"
+      ]
+    },
+    {
+      "file": "storage-wide-light-200-end.png",
+      "state": "storage",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 965,
+      "visible": [
+        "2025",
+        "Review exact copies"
+      ]
+    },
+    {
+      "file": "storage-wide-dark-200-top.png",
+      "state": "storage",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": [
+        "Folders"
+      ]
+    },
+    {
+      "file": "storage-wide-dark-200-mid1.png",
+      "state": "storage",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 189,
+      "visible": [
+        "Camera",
+        "Summer on the west coast of Scotland"
+      ]
+    },
+    {
+      "file": "storage-wide-dark-200-mid2.png",
+      "state": "storage",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid2",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 413,
+      "visible": [
+        "Coast",
+        "Types"
+      ]
+    },
+    {
+      "file": "storage-wide-dark-200-mid3.png",
+      "state": "storage",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid3",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 597,
+      "visible": [
+        "Photos",
+        "Videos"
+      ]
+    },
+    {
+      "file": "storage-wide-dark-200-mid4.png",
+      "state": "storage",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid4",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 821,
+      "visible": [
+        "Years",
+        "2026"
+      ]
+    },
+    {
+      "file": "storage-wide-dark-200-end.png",
+      "state": "storage",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 965,
+      "visible": [
+        "2025",
+        "Review exact copies"
+      ]
+    },
+    {
+      "file": "drill-wide-light-100-top.png",
+      "state": "drill",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Hills.mp4",
+        "Shore.mp4"
+      ]
+    },
+    {
+      "file": "drill-wide-light-100-mid1.png",
+      "state": "drill",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 199,
+      "visible": [
+        "Village.mp4",
+        "Pass.mp4"
+      ]
+    },
+    {
+      "file": "drill-wide-light-100-end.png",
+      "state": "drill",
+      "theme": "light",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 220,
+      "visible": [
+        "Pass.mp4",
+        "Canal.mp4"
+      ]
+    },
+    {
+      "file": "drill-wide-dark-100-top.png",
+      "state": "drill",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 0,
+      "visible": [
+        "Hills.mp4",
+        "Shore.mp4"
+      ]
+    },
+    {
+      "file": "drill-wide-dark-100-mid1.png",
+      "state": "drill",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 199,
+      "visible": [
+        "Village.mp4",
+        "Pass.mp4"
+      ]
+    },
+    {
+      "file": "drill-wide-dark-100-end.png",
+      "state": "drill",
+      "theme": "dark",
+      "font": 100,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 332,
+      "offset": 220,
+      "visible": [
+        "Pass.mp4",
+        "Canal.mp4"
+      ]
+    },
+    {
+      "file": "drill-wide-light-200-top.png",
+      "state": "drill",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": [
+        "Hills.mp4"
+      ]
+    },
+    {
+      "file": "drill-wide-light-200-mid1.png",
+      "state": "drill",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 165,
+      "visible": [
+        "Shore.mp4",
+        "Village.mp4"
+      ]
+    },
+    {
+      "file": "drill-wide-light-200-end.png",
+      "state": "drill",
+      "theme": "light",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 389,
+      "visible": [
+        "Pass.mp4",
+        "Canal.mp4"
+      ]
+    },
+    {
+      "file": "drill-wide-dark-200-top.png",
+      "state": "drill",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "top",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 0,
+      "visible": [
+        "Hills.mp4"
+      ]
+    },
+    {
+      "file": "drill-wide-dark-200-mid1.png",
+      "state": "drill",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "mid1",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 165,
+      "visible": [
+        "Shore.mp4",
+        "Village.mp4"
+      ]
+    },
+    {
+      "file": "drill-wide-dark-200-end.png",
+      "state": "drill",
+      "theme": "dark",
+      "font": 200,
+      "wide": true,
+      "fold": "end",
+      "width": 2340,
+      "height": 1080,
+      "top": 88,
+      "bottom": 328,
+      "offset": 389,
+      "visible": [
+        "Pass.mp4",
+        "Canal.mp4"
+      ]
+    }
+  ]
+}

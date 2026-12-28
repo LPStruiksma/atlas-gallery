@@ -240,15 +240,12 @@ internal class LargeSelectionSteps(private val compose: AndroidComposeTestRule<*
         compose.awaitThat("shown: ${matcher.description}", 60_000L) { compose.exists(matcher) }
 
     /**
-     * After a stopped round MediaStore reports its rows one after another, and Atlas publishes the library for
-     * each. An action tapped in the middle of that is refused, because the selection is of the library before
-     * (run 51314512989: 24 publications in 10 s, and Delete did nothing).
+     * The button works again once the stopped batch has ended. MediaStore still reports its rows one after
+     * another then, and Atlas publishes the library for each (24 times in 10 s): the tap comes in the
+     * middle of that on purpose, and may not be lost (#2317).
      */
-    fun awaitRetry(action: String, tag: String) {
-        compose.awaitCatalogueAtRest()
-        compose.awaitThat("$action is available again", 60_000L) {
-            compose.exists(hasTestTag(tag) and androidx.compose.ui.test.isEnabled())
-        }
+    fun awaitRetry(action: String, tag: String) = compose.awaitThat("$action is available again", 60_000L) {
+        compose.exists(hasTestTag(tag) and androidx.compose.ui.test.isEnabled())
     }
 
     fun resultSays(part: String) =

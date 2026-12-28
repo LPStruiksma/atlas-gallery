@@ -54,6 +54,7 @@ import nl.atlas.gallery.CurrentDeclutterMedia
 import nl.atlas.gallery.GalleryMediaGrant
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.TRANSFER_LOG
+import nl.atlas.gallery.currentMediaManagement
 import nl.atlas.gallery.readGalleryMediaGrant
 import nl.atlas.gallery.sameReviewedMedia
 import nl.atlas.gallery.viewerCanChangeInMediaStore
@@ -474,8 +475,11 @@ class BatchOperations(application: Application) : AndroidViewModel(application) 
     /**
      * False for a result of any other round, batch or process: it changes nothing here.
      * [notSent] is why Android could not open the confirmation: nobody was asked anything.
+     * Not [asked] (#1648): the answer is Android's own, so a No is no "canceled" but gives its reason.
      */
-    internal fun consentResult(token: String, resultCode: Int, notSent: Exception? = null): Boolean {
+    internal fun consentResult(
+        token: String, resultCode: Int, notSent: Exception? = null, asked: Boolean = true
+    ): Boolean {
         val now = waiting
         if (now == null || now.token != token || !now.launched) {
             Log.w(BATCH_LOG, "late confirmation ignored token=$token code=$resultCode waiting=${now?.token}")
@@ -486,8 +490,12 @@ class BatchOperations(application: Application) : AndroidViewModel(application) 
             return now.answer.complete(BatchConsent.Refused(notSent.toString()))
         }
         Log.i(BATCH_LOG, "confirmation token=$token code=$resultCode")
-        return now.answer.complete(if (resultCode == Activity.RESULT_OK) BatchConsent.Accepted
-            else BatchConsent.Declined("Android's confirmation returned result code $resultCode"))
+        val reason = "Android's confirmation returned result code $resultCode"
+        return now.answer.complete(when {
+            resultCode == Activity.RESULT_OK -> BatchConsent.Accepted
+            asked -> BatchConsent.Declined(reason)
+            else -> BatchConsent.Lost(reason)
+        })
     }
 
     /** Atlas is in front again but Android returned nothing: ask the library, never assume. */
@@ -565,6 +573,7 @@ class BatchScreen(
 @Composable
 fun BatchOperationHost(operations: BatchOperations, screen: BatchScreen) {
     val owner = LocalLifecycleOwner.current
+    val media = currentMediaManagement()
     val live by rememberUpdatedState(screen)
     // Saved, because Android can return a result to a recreated activity.
     var launchedToken by rememberSaveable { mutableStateOf("") }
@@ -577,8 +586,13 @@ fun BatchOperationHost(operations: BatchOperations, screen: BatchScreen) {
         val trash = launchedTrash
         launchedToken = ""
         launchedTrash = ArrayList()
+        val action = operations.progress.value?.action
+        // #1648: the permission changes nothing about a heart, so that is no reason for the offer.
+        if (result.resultCode == Activity.RESULT_OK && (trash.isNotEmpty() || action.deletesOrMoves()))
+            media.answeredYes()
         // Whatever a late answer changed is read from the library, not guessed.
-        if (!operations.consentResult(token, result.resultCode, notSentReason(result.data))) {
+        if (!operations.consentResult(token, result.resultCode, notSentReason(result.data),
+                asked = action != BatchRoundAction.TRASH || media.refusal(result.resultCode) == null)) {
             live.onLibraryChanged()
             if (result.resultCode == Activity.RESULT_OK && trash.isNotEmpty() && !operations.running) {
                 openOperation = "" // This result says more than "Atlas restarted".
@@ -671,10 +685,15 @@ fun BatchOperationHost(operations: BatchOperations, screen: BatchScreen) {
             }
         }
         showBatchResult(settled, live)
-        if ((outcome?.counts?.confirmed ?: 0) > 0) live.onLibraryChanged()
+        if ((outcome?.counts?.confirmed ?: 0) > 0) {
+            live.onLibraryChanged()
+            if (outcome?.stop == null && settled.action.deletesOrMoves()) media.offer.succeeded()
+        }
         operations.consumed(settled)
     }
 }
+
+private fun BatchRoundAction?.deletesOrMoves() = this == BatchRoundAction.TRASH || this == BatchRoundAction.MOVE
 
 private const val FIRST_RESULT_WAIT_MILLIS = 30_000L
 private const val RETURNED_RESULT_WAIT_MILLIS = 1_500L

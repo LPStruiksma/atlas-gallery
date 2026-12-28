@@ -10,6 +10,46 @@ internal sealed interface CatalogueDeltaResult {
 }
 
 /**
+ * What a publication writes over the catalogue a store holds, instead of all of
+ * it (#1211): found by comparing two libraries ([FaceInventoryDelta]) or the
+ * library with the stored rows ([FaceAuthorizedMediaDirectory.changesFrom]).
+ */
+internal interface CatalogueChanges {
+    /** Media the catalogue holds and the library does not. */
+    val goneKeys: List<String>
+    /** Media that is new or stored differently, with its capture time. */
+    val changedMedia: List<IndexedMedia>
+    val changedTakenAtMillis: LongArray
+    val changedRows: Int
+}
+
+/** What a comparison with the stored rows (#2375) found. */
+internal sealed interface StoredComparison {
+    interface Changes : StoredComparison, CatalogueChanges
+    /** Nothing to build on, for this [reason]: the whole library is staged. */
+    class Unknown(val reason: String) : StoredComparison
+}
+
+/** One row of a stored catalogue; [row] is its place there, for the next page. */
+internal open class StoredCatalogueRow(val row: Long, val key: String, val revision: String) {
+    /** Whether a publication of [media], at this same revision, leaves the row as it is. */
+    open fun holds(media: FaceVisibleMedia): Boolean = true
+
+    companion object {
+        /** Rows read at a time: as many as fit one 2 MB cursor window. */
+        const val PAGE = 4_000
+    }
+}
+
+/** A face row has a capture time too, and a content signature that is written once (#1765). */
+internal class StoredFaceRow(
+    row: Long, key: String, revision: String, private val signed: Boolean, private val takenAtMillis: Long?
+) : StoredCatalogueRow(row, key, revision) {
+    override fun holds(media: FaceVisibleMedia): Boolean = takenAtMillis == media.takenAtMillis &&
+        (signed || media.toIndexedMedia(FaceMediaKey(key, revision)).contentSig == null)
+}
+
+/**
  * #1211: what changed between two newest-first readings of the library, so a
  * publication writes the changed rows instead of the whole catalogue.
  *
@@ -31,10 +71,10 @@ internal class FaceInventoryDelta private constructor(
     private val inOrder: Boolean,
     /** The most videos either reading holds, for a catalogue with a smaller video cap. */
     val mostVideos: Int
-) {
+) : CatalogueChanges {
     /** The two readings hold the same rows in the same order. */
     val unchanged: Boolean get() = removed.isEmpty() && added.isEmpty() && inOrder
-    val changedRows: Int get() = removed.size + added.size
+    override val changedRows: Int get() = removed.size + added.size
 
     private val removedAdmission = FaceCatalogAdmission()
     private val addedAdmission = FaceCatalogAdmission()
@@ -44,10 +84,10 @@ internal class FaceInventoryDelta private constructor(
     internal val addedKeys: List<FaceMediaKey?> = added.map { addedAdmission.admit(after[it]) }
 
     /** Catalogued rows of [before] whose media is no longer in [after]. */
-    val goneKeys: List<String>
+    override val goneKeys: List<String>
     /** Catalogued rows of [after] that are new or differ, with their capture time. */
-    val changedMedia: List<IndexedMedia>
-    val changedTakenAtMillis: LongArray
+    override val changedMedia: List<IndexedMedia>
+    override val changedTakenAtMillis: LongArray
 
     init {
         val kept = addedKeys.mapNotNullTo(HashSet()) { it?.canonicalMediaKey }
@@ -56,10 +96,6 @@ internal class FaceInventoryDelta private constructor(
         changedMedia = rows.map { after[added[it]].toIndexedMedia(addedKeys[it]!!) }
         changedTakenAtMillis = LongArray(rows.size) { after[added[rows[it]]].takenAtMillis }
     }
-
-    /** Photos left out of a catalogue of [after], from the [count] left out of [before]'s. */
-    fun leftOutPhotos(count: Int): Int =
-        count - removedAdmission.ignoredPhotoRows + addedAdmission.ignoredPhotoRows
 
     fun positionAfter(beforePosition: Int): Int = moved[beforePosition]
 

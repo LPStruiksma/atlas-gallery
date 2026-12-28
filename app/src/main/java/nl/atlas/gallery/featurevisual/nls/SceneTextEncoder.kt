@@ -52,8 +52,10 @@ object ScenePhaseTimings {
     const val ENCODE = "scene_encode_ms"
     const val ALLOWED = "scene_allowed_ms"
     const val SCAN = "scene_scan_ms"
+    /** #2322 slice 2: getting the resident copy (building it when needed); part of [SCAN]. */
+    const val RESIDENT = "scene_resident_ms"
     const val TOTAL = "scene_total_ms"
-    val KEYS = listOf(TOTAL, ALLOWED, TOKENIZER, MODEL_VERIFY, SESSION, ENCODE, SCAN)
+    val KEYS = listOf(TOTAL, ALLOWED, TOKENIZER, MODEL_VERIFY, SESSION, ENCODE, SCAN, RESIDENT)
 
     @Volatile var sink: ((String, Double) -> Unit)? = null
 

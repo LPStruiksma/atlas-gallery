@@ -21,6 +21,7 @@ class SortCoverageStaticTest {
         "PersonPageScreen.kt:PersonMergePicker", // Merge target picker.
         "QueryFacePickerScreen.kt:QueryFacePickerScreen", // Query face picker.
         "FaceSearchResultsScreen.kt:FaceReferenceChooser", // Reference picker, separate from results.
+        "SearchInsideChooser.kt:SearchInsideChooser", // Reference picker, separate from results (#181).
         "PersonPickerSheet.kt:PersonPickerSheet", // Swap target picker.
         "ReferencePhotosSheet.kt:ChoosePhotosSheet", // Swap reference picker.
         "ReferencePhotosSheet.kt:PhotosUsedSheet", // Editor reference inputs.

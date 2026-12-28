@@ -11,6 +11,8 @@ import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Display
 import androidx.test.platform.app.InstrumentationRegistry
+import nl.atlas.gallery.AtlasApplication
+import nl.atlas.gallery.UserEditFeedback
 import nl.atlas.gallery.clearSystemAnrDialogs
 import org.junit.runner.Description
 import org.junit.runner.Result
@@ -29,6 +31,8 @@ const val DIAG_LOG_TAG = "ATLAS_DIAG"
  * whole suite with the runner argument
  * `listener=nl.atlas.gallery.testkit.AtlasRunListener`; no Gradle change.
  *
+ * - At the start of the run it brings the navigation bar back on a device that started without one
+ *   ([MissingNavigationBar], #2143).
  * - At the start of the run it takes the launcher's place with an empty home screen ([QuietHome],
  *   #1368), and gives it back at the end.
  * - Then it records the baseline: keyboard hidden, display
@@ -37,6 +41,8 @@ const val DIAG_LOG_TAG = "ATLAS_DIAG"
  *   different is logged as one `ATLAS_BASELINE drift <what> left by <previous test>`
  *   line and put back: the keyboard is hidden (Back), a non-ATLAS app on top
  *   gets Back, settings and display size are restored.
+ * - It also drops a message for the user that the app still keeps from the previous test
+ *   ([LeftoverMessage], #2340), and logs it as drift.
  * - When the app that was on top at the start is gone and the home screen shows
  *   instead, Back cannot bring it back. The home screen becomes the baseline
  *   and that is logged once (#2187: the wait repeated before 250 tests, 14 min).
@@ -62,6 +68,7 @@ class AtlasRunListener : RunListener() {
     private val hangWatch = SuiteHangWatch()
 
     override fun testRunStarted(description: Description?) = guarded("testRunStarted") {
+        guarded("navigation bar") { MissingNavigationBar.repair() }
         guarded("home screen") { QuietHome.start() }
         DeviceBaseline.resetImeCounters()
         baseline = DeviceBaseline.baseline()
@@ -71,12 +78,20 @@ class AtlasRunListener : RunListener() {
     override fun testStarted(description: Description) = guarded("testStarted") {
         val started = SystemClock.uptimeMillis()
         try {
+            guarded("leftover message") { dropLeftoverMessage() }
             checkBaseline()
         } finally {
             checkedTests++
             checkMillis += SystemClock.uptimeMillis() - started
             hangWatch.testStarted(description.name())
         }
+    }
+
+    private fun dropLeftoverMessage() {
+        val message = LeftoverMessage.drop() ?: return
+        Log.w(BASELINE_LOG_TAG, "drift the message '$message' that no page had shown yet left by $previousTest")
+        val owner = previousTest.substringBefore('#')
+        driftByClass[owner] = (driftByClass[owner] ?: 0) + 1
     }
 
     private fun checkBaseline() {
@@ -272,6 +287,21 @@ class AtlasRunListener : RunListener() {
     }
 }
 
+/**
+ * #2340: what the app has to tell about a save is kept by the process when no page can show it,
+ * and the next page shows it. All tests share one process: a refusal in a test that shows only a
+ * part of the app came up as a card in the next test, on top of the row that test tapped.
+ */
+internal object LeftoverMessage {
+    /** Forgets the message that waits for a page, and returns it. A page that is open keeps its own. */
+    fun drop(feedback: UserEditFeedback = app().editFeedback): String? = synchronized(feedback) {
+        val pending = UserEditFeedback::class.java.getDeclaredField("pending").apply { isAccessible = true }
+        (pending.get(feedback) as String?).also { pending.set(feedback, null) }
+    }
+
+    private fun app() =
+        InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as AtlasApplication
+}
 
 internal enum class ImeState { SHOWN, HIDDEN, UNKNOWN }
 

@@ -2,7 +2,7 @@ package nl.atlas.gallery
 
 /**
  * A reversible, in-memory review plan. No operation here modifies MediaStore.
- * The UI must still request the Android system's Trash confirmation separately.
+ * The UI must still ask the Android system to move anything to Trash separately.
  */
 internal const val DECLUTTER_TRASH_BATCH_SIZE = 200
 

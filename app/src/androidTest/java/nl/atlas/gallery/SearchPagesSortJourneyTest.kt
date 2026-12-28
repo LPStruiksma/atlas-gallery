@@ -99,11 +99,11 @@ abstract class SearchPagesSortJourney(dark: Boolean, fontScale: Float) {
         saveUiEvidence("sort-177-$name-$mode.png")
     }
 
-    /** The names behind the shown tiles, top to bottom and left to right. */
+    /** The names behind the laid out tiles, top to bottom and left to right, also of those below the window. */
     private fun shown(): List<String> {
         val byId = stored()
         return compose.onAllNodes(TILE, useUnmergedTree = true).fetchSemanticsNodes()
-            .sortedWith(compareBy({ it.boundsInRoot.top }, { it.boundsInRoot.left }))
+            .sortedWith(compareBy({ it.positionInRoot.y }, { it.positionInRoot.x }))
             .mapNotNull { byId[TAG.matchEntire(it.config[SemanticsProperties.TestTag])!!.groupValues[1].toLong()] }
     }
 

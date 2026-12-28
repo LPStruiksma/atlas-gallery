@@ -238,7 +238,18 @@ class AcceptanceM2JourneyTest : AcceptanceJourney(traces = true) {
                 home()
                 openAlbum(ALBUM)
                 compose.tap(navSearch) { compose.exists(hasTestTag(JourneyTags.SEARCH_BAR)) }
-                compose.tap(hasTestTag(JourneyTags.SEARCH_BAR_FACES)) { compose.exists(hasTestTag(JourneyTags.INSIDE)) }
+                compose.awaitScreenStill("the open search bar")
+                val faces = hasTestTag(JourneyTags.SEARCH_BAR_FACES)
+                val facesNode = compose.onNode(faces).fetchSemanticsNode()
+                val facesBottom = facesNode.positionInWindow.y + facesNode.size.height
+                val height = compose.activity.window.decorView.height
+                val keyboard = compose.keyboardInsetPx()
+                val keyboardTop = height - keyboard
+                check(facesBottom <= keyboardTop) {
+                    "The Faces button's bottom is at ${facesBottom.toInt()} px; the keyboard's top is at " +
+                        "$keyboardTop px of a window of $height px"
+                }
+                compose.tap(faces) { compose.exists(hasTestTag(JourneyTags.INSIDE)) }
                 // Newest first: 0 is the photo without a face, 1 and 2 are of the person.
                 val photo = hasTestTag(JourneyTags.INSIDE_PHOTO + 1)
                 compose.onNodeWithTag(JourneyTags.INSIDE_PHOTOS).performScrollToNode(photo)

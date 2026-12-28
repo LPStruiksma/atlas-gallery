@@ -29,6 +29,9 @@ internal class GridPlace(
     /** False once something else scrolled the grid (a tap on Pictures goes to the top): that wins. */
     fun stillAt(index: Int, offsetPx: Int): Boolean = index == firstIndex && offsetPx == firstOffsetPx
 
+    /** The same photos, for a grid that opened on them and now stands at [index]. */
+    fun movedTo(index: Int, offsetPx: Int, source: Any) = GridPlace(scope, layout, index, offsetPx, marks, source)
+
     /** The marks to look for in [items]; null on the very list the grid left, where the raw position is exact. */
     fun marksFor(items: Any): List<PlaceMark>? = marks.takeIf { leftSource.get() !== items }
 }

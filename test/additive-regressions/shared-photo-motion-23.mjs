@@ -43,9 +43,11 @@ test("return still uses the settled Viewer URI, and never shrinks to a different
 
 test("square, dated and ratio grids measure only the requested return tile", () => {
   const ratio = readFileSync(new URL("../../app/src/main/java/nl/atlas/gallery/featuregrid/AtlasRatioGallery.kt", import.meta.url), "utf8");
-  for (const source of [grid, timeline, ratio]) {
+  for (const source of [grid, timeline]) {
     assert.match(source, /\.measureViewerReturn\(media, catalogueEpoch\)/);
   }
+  // The rows keep their catalogue over an unchanged rescan; the viewer knows only the publication's epoch.
+  assert.match(ratio, /\.measureViewerReturn\(media, publicationEpoch\)/);
   assert.match(motion, /target\.request\.uri != media\.uri \|\| target\.request\.accessEpoch != epoch \|\| media\.isVideo/);
   assert.match(motion, /target\.offer\(media, epoch, coordinates\.boundsInWindow\(\)/);
   assert.match(motion, /onDispose \{ target\.clear\(\) \}/);
@@ -189,7 +191,7 @@ test("FLOW-3 ratio rows offer measured entry only on open and return to the same
   const journey = readFileSync(new URL("../../app/src/androidTest/java/nl/atlas/gallery/GalleryViewerSharedTransitionJourneyTest.kt", import.meta.url), "utf8");
   // PERF-GRID-3 (#1216): coordinates are kept via onPlaced and bounds are read only at tap time.
   assert.match(ratio, /\.onPlaced \{ tileCoordinates\[0\] = it \}/);
-  assert.match(ratio, /if \(selectionCurrent != null && toggle != null\) toggle\(media\)\s*else \{\s*val bounds = tileCoordinates\[0\]\?\.takeIf \{ it\.isAttached \}\?\.boundsInWindow\(\)\s*SharedPhotoOrigins\.offer\(media, catalogueEpoch, bounds\)\s*currentOpen\(media\)/);
+  assert.match(ratio, /if \(selectionCurrent != null && toggle != null\) toggle\(media\)\s*else \{\s*val bounds = tileCoordinates\[0\]\?\.takeIf \{ it\.isAttached \}\?\.boundsInWindow\(\)\s*SharedPhotoOrigins\.offer\(media, publicationEpoch, bounds\)\s*currentOpen\(media\)/);
   assert.match(journey, /fun originalRatioPhotoTravelsBackToSameTile\(/);
   for (const frame of ["flow3-ratio-before", "flow3-ratio-enter", "flow3-ratio-back-mid", "flow3-ratio-returned"]) assert.ok(journey.includes(frame), frame);
 });

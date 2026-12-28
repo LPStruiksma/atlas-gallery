@@ -1,5 +1,6 @@
 package nl.atlas.gallery.testkit
 
+import android.os.SystemClock
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
@@ -28,11 +29,13 @@ import kotlin.math.abs
  * caused.
  *
  * tap() waits until the node exists, scrolls it into its scroll parent, and
- * requires it to be enabled, whole on screen, above the keyboard and at the
- * same place on two frames in a row. Then it sends a pointer DOWN and UP at
- * the node's centre, so hit testing still happens and an overlay that
- * swallows the touch is caught by the missing effect. If the node moved
- * while the pointer was down it fails with both positions. It never retries.
+ * requires it to be enabled, whole on screen, above the keyboard (it waits up
+ * to three seconds for that: a dialog is lifted a moment after its keyboard
+ * comes up) and at the same place on two frames in a row. Then it sends a
+ * pointer DOWN and UP at the node's centre, so hit testing still happens and
+ * an overlay that swallows the touch is caught by the missing effect. If the
+ * node moved while the pointer was down it fails with both positions. It
+ * never retries.
  *
  * Compose test pointers go straight to the Compose view. They do not pass the
  * window, so the keyboard window cannot take them and a Window.Callback never
@@ -46,7 +49,7 @@ fun ComposeTestRule.tap(matcher: SemanticsMatcher, useUnmergedTree: Boolean = fa
  * [tap], then [effect] must become true within [timeoutMs]. For tests about
  * touch delivery (TOUCH-1, gestures, hit targets) and wherever the next step
  * depends on the tap having landed. No effect is a failure that says where
- * the pointer went and what is at that point now.
+ * the pointer went, what was on top there at the touch and what is there now.
  */
 fun ComposeTestRule.tap(
     matcher: SemanticsMatcher,
@@ -54,24 +57,30 @@ fun ComposeTestRule.tap(
     timeoutMs: Long = 10_000L,
     effect: () -> Boolean
 ) {
-    val point = pointerTap(matcher, useUnmergedTree)
+    var onTop = "nothing"
+    val point = pointerTap(matcher, useUnmergedTree) { onTop = topmostAt(it) }
     try {
         awaitThat("the effect of tap(${matcher.description})", timeoutMs, effect)
     } catch (timeout: AssertionError) {
-        val under = runCatching {
-            onAllNodes(SemanticsMatcher("any") { true }, useUnmergedTree = true)
-                .fetchSemanticsNodes(atLeastOneRootRequired = false)
-                .lastOrNull { it.boundsInRoot.contains(point) }?.let { "${it.label()} ${it.place()}" }
-        }.getOrNull() ?: "nothing"
         throw AssertionError("tap(${matcher.description}) had no effect. The pointer went " +
-            "to ${point.x.toInt()},${point.y.toInt()} px; now at that point: $under. " +
-            timeout.message, timeout)
+            "to ${point.x.toInt()},${point.y.toInt()} px; at the touch, on top there: $onTop; " +
+            "now at that point: ${topmostAt(point)}. " + timeout.message, timeout)
     }
 }
 
+/** What is drawn last at [point], as far as it has semantics. A card that took a touch may be gone later. */
+private fun ComposeTestRule.topmostAt(point: Offset): String = runCatching {
+    onAllNodes(SemanticsMatcher("any") { true }, useUnmergedTree = true)
+        .fetchSemanticsNodes(atLeastOneRootRequired = false)
+        .lastOrNull { it.boundsInRoot.contains(point) }?.let { "${it.label()} ${it.place()}" }
+}.getOrNull() ?: "nothing"
+
 /** Sends the checked pointer tap and returns the point it went to, in root px. */
-private fun ComposeTestRule.pointerTap(matcher: SemanticsMatcher, useUnmergedTree: Boolean): Offset {
+private fun ComposeTestRule.pointerTap(
+    matcher: SemanticsMatcher, useUnmergedTree: Boolean, beforeTouch: (Offset) -> Unit = {}
+): Offset {
     val target = awaitTappable(matcher, useUnmergedTree)
+    beforeTouch(target.fetchSemanticsNode().wholeInRoot().center)
     val before = target.fetchSemanticsNode().wholeInRoot()
     // The click advances the Compose clock by one frame between DOWN and UP.
     // Hold the clock otherwise, so the position read after UP is the one the
@@ -127,15 +136,27 @@ private fun ComposeTestRule.awaitTappable(
     fun refuse(why: String): Nothing = throw AssertionError("$what() refused: " +
         "${matcher.description} $why. Device: ${describeDevice()}")
     if (SemanticsProperties.Disabled in node.config) refuse("is disabled (${node.place()})")
-    node.visibilityProblem()?.let { refuse(it) }
+    // #2365: a dialog that opens with its keyboard knows the keyboard's height a moment before
+    // Android moves the dialog above it. A node that stays under the keyboard is still refused.
+    val latest = SystemClock.uptimeMillis() + ABOVE_KEYBOARD_MS
+    fun requireTouchable() {
+        var problem = target.fetchSemanticsNode("$what(): the node disappeared").visibilityProblem()
+        while (problem != null && problem.startsWith(UNDER_KEYBOARD) && SystemClock.uptimeMillis() < latest) {
+            sampleOnFrames { }
+            problem = target.fetchSemanticsNode("$what(): the node disappeared").visibilityProblem()
+        }
+        problem?.let { refuse(it) }
+    }
+    requireTouchable()
+    node = target.fetchSemanticsNode("$what(): the node disappeared")
     // Still: the same place on two display frames in a row, checked a few times.
     var before = node.wholeInRoot()
     repeat(STILL_ATTEMPTS) {
         sampleOnFrames { }
         val after = target.fetchSemanticsNode("$what(): the node disappeared").wholeInRoot()
         if (after == before) {
-            target.fetchSemanticsNode().visibilityProblem()?.let { refuse(it) }
-            return target
+            requireTouchable()
+            if (target.fetchSemanticsNode("$what(): the node disappeared").wholeInRoot() == before) return target
         }
         before = after
     }
@@ -143,6 +164,11 @@ private fun ComposeTestRule.awaitTappable(
 }
 
 private const val STILL_ATTEMPTS = 30
+
+/** How long [tap] gives a node to come out from under a keyboard that is still opening. */
+private const val ABOVE_KEYBOARD_MS = 3_000L
+
+private const val UNDER_KEYBOARD = "is under the keyboard"
 
 /**
  * Why a person could not see or touch the whole node, or null when they can:
@@ -167,7 +193,7 @@ fun SemanticsNode.visibilityProblem(): String? {
         val bottom = positionInWindow.y + size.height
         val keyboardTop = windowHeight - keyboard
         if (bottom > keyboardTop + 1f) {
-            return "is under the keyboard: its bottom is at ${bottom.toInt()} px in the " +
+            return "$UNDER_KEYBOARD: its bottom is at ${bottom.toInt()} px in the " +
                 "window and the keyboard starts at $keyboardTop px"
         }
     }

@@ -75,14 +75,14 @@ class RatioLayout(
         error("No row for current catalogue index $mediaIndex")
     }
 
-    /** Keeps the same *media* under the gesture after square-to-ratio reflow. */
-    fun scrollTarget(mediaIndex: Int, insideMediaFractionY: Float, focusYPx: Float): RatioScrollTarget {
+    /** Keeps the same *media* under the gesture after square-to-ratio reflow. [paddingPx]: the list's own, above and below. */
+    fun scrollTarget(mediaIndex: Int, insideMediaFractionY: Float, focusYPx: Float, paddingPx: Int = 0): RatioScrollTarget {
         require(focusYPx.isFinite() && insideMediaFractionY.isFinite())
         val rowIndex = rowIndexOf(mediaIndex)
         val row = rows[rowIndex]
         val wanted = row.cellsTopPx.toDouble() + row.heightPx.toDouble() *
             insideMediaFractionY.coerceIn(0f, 1f).toDouble() - focusYPx.toDouble()
-        val maxScroll = (contentHeightPx - options.viewportHeightPx).coerceAtLeast(0)
+        val maxScroll = (contentHeightPx + paddingPx - options.viewportHeightPx).coerceAtLeast(0)
         val bounded = wanted.coerceIn(0.0, maxScroll.toDouble()).roundToLong()
         return scrolledTo(bounded, clampedByBounds = abs(wanted - bounded) > 0.501)
     }
@@ -91,9 +91,11 @@ class RatioLayout(
      * VIEW-R2 (#2241): the scroll that puts [mediaIndex]'s photo row at [topPx],
      * the height the user left it at. Not clamped at the end of the list: the lazy
      * list knows its own bottom padding and corrects an overscroll itself.
+     * A row that is lower now (the phone was turned) stays half in view.
      */
     fun placeMedia(mediaIndex: Int, topPx: Int): RatioScrollTarget {
-        val wanted = rows[rowIndexOf(mediaIndex)].cellsTopPx - topPx
+        val row = rows[rowIndexOf(mediaIndex)]
+        val wanted = row.cellsTopPx - (if (topPx <= -row.heightPx) -row.heightPx / 2 else topPx)
         return scrolledTo(wanted.coerceAtLeast(0L), clampedByBounds = wanted < 0L)
     }
 

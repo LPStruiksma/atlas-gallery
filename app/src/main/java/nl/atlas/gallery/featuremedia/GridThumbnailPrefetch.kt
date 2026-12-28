@@ -155,7 +155,7 @@ private suspend fun warmAhead(
             { loader.execute(request) }
         } else {
             // Micro thumbnails load into their own cache.
-            MicroThumbnails.prefetchWork(media, epoch)
+            MicroThumbnails.prefetchWork(media, epoch, pixels)
         }
     }
 

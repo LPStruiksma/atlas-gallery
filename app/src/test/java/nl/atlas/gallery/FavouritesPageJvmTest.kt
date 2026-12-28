@@ -250,8 +250,7 @@ class FavouritesPageJvmTest {
         compose.runOnIdle { pictures = media }
         await("offered after Unhide") { SearchStartChoice.FAVOURITES in summary!!.available }
         compose.runOnIdle { pictures = listOf(other) }
-        compose.waitForIdle()
-        assertTrue("gone after Hide", SearchStartChoice.FAVOURITES !in summary!!.available)
+        await("gone after Hide") { SearchStartChoice.FAVOURITES !in summary!!.available } // counted off the UI thread
     }
 
     @Test fun aFailedCountSaysSoAndRetryBringsTheRow() {

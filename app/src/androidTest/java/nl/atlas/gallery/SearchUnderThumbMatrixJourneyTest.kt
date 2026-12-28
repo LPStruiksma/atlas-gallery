@@ -118,7 +118,10 @@ class SearchUnderThumbStoriesJourneyTest {
     }
 }
 
-/** Row 2: Faces, With a picture and Details open their existing flows; the scoped query resets. */
+/**
+ * Row 2: Faces and With a picture stay inside the filtered page (#181) and say so; Back brings the bar
+ * back with its words. Details opens the Search tab, and the page's query resets.
+ */
 @RunWith(AndroidJUnit4::class)
 class SearchUnderThumbSuiteJourneyTest {
     private val compose = createAndroidComposeRule<MainActivity>()
@@ -131,24 +134,27 @@ class SearchUnderThumbSuiteJourneyTest {
         compose.waitForNode(hasTestTag("atlas-timeline-grid"))
         compose.awaitThat("all fixture tiles") { tileCount(compose) == MATRIX_FIXTURES }
 
-        // Faces: the existing search-by-face route (its reference step).
+        // Faces: the beach pictures stay the place it searches in. People is off here, and the page says so.
         filterThenTap("atlas-bottom-search-faces")
-        compose.awaitThat("search by face open") { compose.exists(hasTestTag("atlas-face-search")) }
+        compose.awaitThat("search by face inside the page") { compose.exists(insidePage()) }
+        compose.waitForNode(hasText("Pictures with “beach”", substring = true))
         assertBarAndSlabGone()
         compose.awaitScreenStill("l7-660-suite-faces")
         saveUiEvidence("l7-660-suite-faces-light.png")
-        backToPicturesUnfiltered()
+        backToTheFilteredPicturesThenClose()
 
-        // With a picture: the existing Find similar route (choose a reference photo).
+        // With a picture: only the beach pictures are offered to start from.
         filterThenTap("atlas-bottom-search-picture")
-        compose.awaitThat("Find similar open") {
-            compose.exists(hasTestTag("atlas-find-similar")) ||
-                compose.exists(hasTestTag("atlas-face-reference-chooser"))
+        compose.awaitThat("search with a picture inside the page") {
+            compose.exists(hasTestTag("atlas-search-inside-photo-${MATRIX_BEACH - 1}"))
         }
+        compose.waitForNode(hasText("Pictures with “beach”", substring = true))
+        assertTrue("no other picture is offered",
+            !compose.exists(hasTestTag("atlas-search-inside-photo-$MATRIX_BEACH")))
         assertBarAndSlabGone()
         compose.awaitScreenStill("l7-660-suite-picture")
         saveUiEvidence("l7-660-suite-picture-light.png")
-        backToPicturesUnfiltered()
+        backToTheFilteredPicturesThenClose()
 
         // Details: the Search tab, blank, with its filters open.
         filterThenTap("atlas-bottom-search-details")
@@ -179,12 +185,19 @@ class SearchUnderThumbSuiteJourneyTest {
         assertTrue("the flow owns the screen", !compose.exists(hasTestTag("atlas-nav-pill")))
     }
 
-    private fun backToPicturesUnfiltered() {
+    /** The chooser, or the page that says why there is none. */
+    private fun insidePage() = hasTestTag("atlas-search-inside") or hasTestTag("atlas-search-inside-results")
+
+    /** Back: the page as it was left, its words visible in the bar. Closing the bar shows everything again. */
+    private fun backToTheFilteredPicturesThenClose() {
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.waitForNode(hasTestTag("atlas-timeline-grid"))
-        compose.awaitThat("the scoped query reset with the route") {
-            tileCount(compose) == MATRIX_FIXTURES && !compose.exists(hasTestTag("atlas-bottom-search"))
+        compose.awaitThat("the beach pictures with their bar") {
+            tileCount(compose) == MATRIX_BEACH && compose.exists(hasTestTag("atlas-bottom-search")) &&
+                compose.exists(hasTestTag("atlas-scoped-search-field") and hasText("beach"))
         }
+        compose.tap(hasTestTag("atlas-search-close")) { !compose.exists(hasTestTag("atlas-bottom-search")) }
+        compose.awaitThat("all tiles back") { tileCount(compose) == MATRIX_FIXTURES }
         compose.onNodeWithTag("atlas-nav-photos").assertIsSelected()
     }
 }

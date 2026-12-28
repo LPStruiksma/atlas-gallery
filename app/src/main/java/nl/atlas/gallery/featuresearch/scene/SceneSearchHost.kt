@@ -1,11 +1,13 @@
 package nl.atlas.gallery.featuresearch.scene
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -85,8 +87,9 @@ class SceneSearchHost internal constructor(
         this(scope, session, SceneSearchDevice(tokenizer, ledger, scope))
 
     private val ledger get() = device.ledger
-    var declined by mutableStateOf(false)
-        private set
+    /** "Not now", kept with the search it was said in: a turned phone asks for the scenes again, not for the file. */
+    internal var declinedIn: MutableState<Boolean> by mutableStateOf(mutableStateOf(false))
+    val declined: Boolean get() = declinedIn.value
     var feedback by mutableStateOf<SceneFeedbackUi>(SceneFeedbackUi.Closed)
         private set
     private var search: Job? = null
@@ -102,10 +105,22 @@ class SceneSearchHost internal constructor(
         val locale: Locale
     )
 
-    /** The Search key: rank [text] inside the chips' set (lexical words left out). */
+    /**
+     * The Search key: rank [text] inside the chips' set (lexical words left out). KEEP-2 (#2266):
+     * [again] is the same question to a newer library. It is asked in the background: the answer
+     * on screen stays, found scenes with their notes, until the new one replaces it.
+     */
     fun submit(text: String, facets: LocalSearchFacets, media: List<MediaRecord>,
                people: List<PersonEntry>, epoch: String,
-               nativePersonUris: Map<String, Set<String>>?, locale: Locale) {
+               nativePersonUris: Map<String, Set<String>>?, locale: Locale, again: Boolean = false) {
+        if (again && session.state.value.answers(text.trim()) && last?.facets == facets && last?.locale == locale) {
+            // Photos or a chosen person that are still being read hold nothing to rank yet.
+            if (media.isEmpty() || nativePersonUris == null || epoch.isBlank()) return
+            val request = Request(text.trim(), facets, media, people, epoch, nativePersonUris, locale)
+            last = request
+            run(request, keepShown = true)
+            return
+        }
         feedback = SceneFeedbackUi.Closed
         if (text.isBlank() || nativePersonUris == null || epoch.isBlank()) { clear(); return }
         val request = Request(text.trim(), facets, media, people, epoch, nativePersonUris, locale)
@@ -113,7 +128,7 @@ class SceneSearchHost internal constructor(
         run(request)
     }
 
-    private fun run(request: Request) {
+    private fun run(request: Request, keepShown: Boolean = false) {
         search?.cancel()
         search = scope.launch {
             val job = coroutineContext
@@ -124,7 +139,7 @@ class SceneSearchHost internal constructor(
                     cancellationCheckpoint = { job.ensureActive() },
                     nativePersonUris = request.nativePersonUris).results
             }
-            session.search(request.text, request.locale, allowed)
+            session.search(request.text, request.locale, allowed, keepShown = keepShown)
         }
     }
 
@@ -136,10 +151,10 @@ class SceneSearchHost internal constructor(
         session.clear()
     }
 
-    fun retry() { last?.let(::run) }
+    fun retry() { last?.let { run(it) } }
 
     fun download() {
-        declined = false
+        declinedIn.value = false
         if (download?.isActive == true) return
         download = scope.launch {
             if (device.setUpLanguageFile() == TokenizerSetupState.Ready) retry()
@@ -151,7 +166,7 @@ class SceneSearchHost internal constructor(
         download?.cancel()
     }
 
-    fun notNow() { declined = true }
+    fun notNow() { declinedIn.value = true }
 
     // Feedback (#231): explicit, opt-in, on-device, fenced to the current grant.
     private fun permission(granted: Boolean, epoch: Long) =
@@ -226,7 +241,7 @@ class SceneSearchHost internal constructor(
     val languageFileState get() = device.tokenizer.state
 }
 
-/** An instrumented test puts a made-up index and text model around the app's port; app code never sets it. */
+/** A test of the whole app puts a made-up index and text model around the app's port; app code never sets it. */
 @VisibleForTesting
 @Volatile
 internal var sceneSearchPortForTest: ((SceneSearchPort) -> SceneSearchPort)? = null
@@ -235,6 +250,8 @@ internal var sceneSearchPortForTest: ((SceneSearchPort) -> SceneSearchPort)? = n
 fun rememberSceneSearchHost(
     context: Context,
     faces: FaceSearchPort,
+    /** Where "Not now" is kept: with the page's own search, which outlives a rotation. */
+    declinedIn: MutableState<Boolean>,
     visualSource: (faceEpoch: String) -> VisualVectorSource?
 ): SceneSearchHost {
     val scope = rememberCoroutineScope()
@@ -244,6 +261,7 @@ fun rememberSceneSearchHost(
         val port = AppSceneSearchPort(app, faces, device.tokenizer, visualSource)
         SceneSearchHost(scope, SceneSearchSession(sceneSearchPortForTest?.invoke(port) ?: port), device)
     }
+    if (host.declinedIn !== declinedIn) host.declinedIn = declinedIn
     DisposableEffect(host) { onDispose { host.clear() } }
     return host
 }
@@ -259,17 +277,29 @@ fun SceneSearchHost.Panel(
     indexProgress: Pair<Int, Int>?,
     onOpenLibraryStatus: () -> Unit,
     modifier: Modifier = Modifier,
-    ranked: Boolean = true
+    ranked: Boolean = true,
+    /** FIND-1 (#180): what the line says instead of the number of scenes, for a page that shows no photos (Stories). */
+    found: ((Int) -> String)? = null,
+    /** Photos the words found themselves stand under the panel. */
+    matches: Boolean = false
 ) {
     val state by session.state.collectAsState()
     val file by languageFileState.collectAsState()
-    // A grant change drops results at once (same rule as Find similar).
+    // Another photo access drops results at once (same rule as Find similar).
     LaunchedEffect(granted, epoch) { withContext(Dispatchers.IO) { session.revalidate() } }
     val host = this
     // The language file can arrive through another page, or one the user left meanwhile.
     val waitsForFile = (state as? SceneSearchState.Unavailable)?.problem == SceneSearchProblem.NEEDS_LANGUAGE_FILE
     LaunchedEffect(host, waitsForFile, file == TokenizerSetupState.Ready) {
         if (waitsForFile && file == TokenizerSetupState.Ready) host.retry()
+    }
+    // Back while photos are marked ends the marking as Done does, and nothing else: the search stays.
+    // It is there for that time only, so it comes before the Back of the page.
+    (feedback as? SceneFeedbackUi.Marking)?.let { marking ->
+        BackHandler {
+            if (marking.marked.isEmpty()) host.closeFeedback()
+            else host.finishMarking(state as? SceneSearchState.Results, granted, epoch)
+        }
     }
     Column(modifier) {
         if (feedback !is SceneFeedbackUi.Marking) SceneSearchPanel(state,
@@ -282,7 +312,8 @@ fun SceneSearchHost.Panel(
                 onRetry = host::retry,
                 onFeedback = { host.openFeedback(granted, epoch) }
             ),
-            indexProgress = indexProgress, setupDeclined = declined, ranked = ranked)
+            indexProgress = indexProgress, setupDeclined = declined, ranked = ranked, found = found,
+            matches = matches)
         SceneFeedbackPanel(feedback, SceneFeedbackActions(
             onAgree = { host.agree(granted, epoch) },
             onClose = host::closeFeedback,
@@ -297,7 +328,7 @@ fun SceneSearchHost.Panel(
 
 /**
  * Runs the scene query after each Search key ([submits]), again when the chips
- * or the grant change under the same words, and clears it when the words change
+ * or the library change under the same words, and clears it when the words change
  * or Search closes. Declared before the submit effect so a Search key that also
  * turns a name into a chip clears first, then searches with the new words.
  */
@@ -310,18 +341,23 @@ fun SceneSearchEffects(
     media: List<MediaRecord>,
     people: List<PersonEntry>,
     epoch: String,
-    nativePersonUris: Map<String, Set<String>>?
+    nativePersonUris: Map<String, Set<String>>?,
+    /** KEEP-2 (#2266): People still reads this library, so its scenes are asked in a moment; found ones stay. */
+    waiting: Boolean = false
 ) {
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0] ?: Locale.ROOT
     val text = facets.text.trim()
+    val asked = remember(host) { intArrayOf(0) }
     LaunchedEffect(host, text, active) {
         // Also a search that was asked for and shows nothing yet.
         val shown = host.session.state.value.queryOrNull ?: host.requested
         if (!active || (shown != null && shown != text)) host.clear()
     }
-    LaunchedEffect(host, submits, active, facets.copy(text = ""), epoch,
+    LaunchedEffect(host, submits, active, waiting, facets.copy(text = ""), epoch,
         nativePersonUris?.let { nl.atlas.gallery.CatalogSourceKey(it) }, nl.atlas.gallery.CatalogSourceKey(media)) {
-        if (submits == 0 || !active || text.isEmpty()) return@LaunchedEffect
-        host.submit(text, facets, media, people, epoch, nativePersonUris, locale)
+        if (submits == 0 || !active || waiting || text.isEmpty()) return@LaunchedEffect
+        val again = submits == asked[0]
+        asked[0] = submits
+        host.submit(text, facets, media, people, epoch, nativePersonUris, locale, again)
     }
 }

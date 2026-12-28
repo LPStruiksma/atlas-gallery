@@ -18,7 +18,9 @@ import android.os.UserHandle
 import android.os.storage.StorageManager
 import android.provider.MediaStore
 import android.provider.Settings
+import androidx.lifecycle.ViewModelProvider
 import java.io.File
+import java.io.FileNotFoundException
 import java.time.Duration
 import kotlin.concurrent.thread
 import org.junit.rules.ExternalResource
@@ -30,7 +32,11 @@ import org.robolectric.shadows.StorageVolumeBuilder
 
 /** One synthetic picture of a [ChangingMediaLibrary]; its [id] is its MediaStore row. */
 data class ChangingPicture(val id: Long, val name: String, val folder: String, val takenAtMillis: Long,
-    val favourite: Boolean = false, val generation: Long = 1L)
+    val favourite: Boolean = false, val generation: Long = 1L,
+    /** What is on it, with its real [width] and [height]; one plain colour without. */
+    val image: File? = null, val width: Int = 120, val height: Int = 90,
+    /** False: its row is there and its file is not, as just after another app deleted it. */
+    val readable: Boolean = true)
 
 /**
  * The real MainActivity in a JVM test, over a library that can change while the app is open: a
@@ -46,6 +52,9 @@ class ChangingMediaLibrary(start: List<ChangingPicture>) : ExternalResource() {
     /** What a scan finds from now on. */
     @Volatile var pictures: List<ChangingPicture> = start
 
+    /** While true, whoever reads a picture waits: a slow phone, or a very large photo. */
+    @Volatile var holdImages: Boolean = false
+
     @Volatile private var generation = 1L
     private var clock: Thread? = null
 
@@ -58,9 +67,14 @@ class ChangingMediaLibrary(start: List<ChangingPicture>) : ExternalResource() {
 
     override fun before() {
         val app = RuntimeEnvironment.getApplication()
+        startPicturesAt("SMALL")
         // Robolectric's native buffers must be set up from the test thread: first used from one of
         // the app's own threads, they abort the test process ("Class not found: java/nio/FloatBuffer").
         Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.ByteBuffer.allocate(4))
+        // As in FakeMediaLibrary: AndroidX keeps the first Application of the process for every view model,
+        // and with it the library and the lists that an earlier test class left in its files.
+        ViewModelProvider.AndroidViewModelFactory::class.java.getDeclaredField("_instance")
+            .apply { isAccessible = true }.set(null, null)
         // As on the emulator: animations are off.
         for (scale in listOf(Settings.Global.ANIMATOR_DURATION_SCALE, Settings.Global.TRANSITION_ANIMATION_SCALE,
             Settings.Global.WINDOW_ANIMATION_SCALE)) Settings.Global.putFloat(app.contentResolver, scale, 0f)
@@ -70,7 +84,7 @@ class ChangingMediaLibrary(start: List<ChangingPicture>) : ExternalResource() {
         shadowOf(app.getSystemService(StorageManager::class.java)).addStorageVolume(
             StorageVolumeBuilder("primary", Environment.getExternalStorageDirectory(), "Internal storage",
                 UserHandle.getUserHandleForUid(0), Environment.MEDIA_MOUNTED).setIsPrimary(true).build())
-        ContentProviderController.of(Provider(app, { pictures }) { generation }).create(ProviderInfo().apply {
+        ContentProviderController.of(Provider(app, { pictures }, { generation }) { holdImages }).create(ProviderInfo().apply {
             authority = MediaStore.AUTHORITY
             name = Provider::class.java.name
             exported = true
@@ -91,10 +105,13 @@ class ChangingMediaLibrary(start: List<ChangingPicture>) : ExternalResource() {
     }
 
     override fun after() {
+        holdImages = false
         clock?.interrupt()
         clock?.join()
         clock = null
+        stopReadingPlaces()
         awaitAppThreads()
+        forgetOpenedFiles()
         // A read the app left open keeps this library reachable for the rest of the test run.
         pictures = emptyList()
     }
@@ -107,16 +124,24 @@ class ChangingMediaLibrary(start: List<ChangingPicture>) : ExternalResource() {
     private fun awaitAppThreads() {
         val until = System.nanoTime() + 20_000_000_000L
         var quiet = 0
-        while (quiet < 3 && System.nanoTime() < until) {
-            val busy = Thread.getAllStackTraces().any { (thread, stack) -> thread !== Thread.currentThread() &&
-                stack.any { it.className.startsWith("nl.atlas.gallery.") } }
-            quiet = if (busy) 0 else quiet + 1
+        while (quiet < 3) {
+            val busy = Thread.getAllStackTraces().filter { (thread, stack) -> thread !== Thread.currentThread() &&
+                stack.any { it.className.startsWith("nl.atlas.gallery.") } &&
+                // The thread of an executor stays, and waits there for its next task.
+                stack.none { it.className == "java.util.concurrent.ThreadPoolExecutor" && it.methodName == "getTask" } }
+            if (busy.isNotEmpty() && System.nanoTime() > until) {
+                System.err.println("Still busy 20 s after the test: " + busy.entries.joinToString("\n") { (thread, stack) ->
+                    "${thread.name} ${thread.state}\n" + stack.joinToString("\n") { "    at $it" } })
+                return
+            }
+            quiet = if (busy.isEmpty()) quiet + 1 else 0
             Thread.sleep(10)
         }
     }
 
     private class Provider(
-        private val app: Application, private val pictures: () -> List<ChangingPicture>, private val generation: () -> Long
+        private val app: Application, private val pictures: () -> List<ChangingPicture>, private val generation: () -> Long,
+        private val held: () -> Boolean
     ) : ContentProvider() {
         override fun onCreate() = true
 
@@ -148,8 +173,8 @@ class ChangingMediaLibrary(start: List<ChangingPicture>) : ExternalResource() {
             MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns.DATE_ADDED -> picture.takenAtMillis / 1000L
             "datetaken" -> picture.takenAtMillis
             MediaStore.MediaColumns.VOLUME_NAME -> MediaStore.VOLUME_EXTERNAL_PRIMARY
-            MediaStore.MediaColumns.WIDTH -> WIDTH
-            MediaStore.MediaColumns.HEIGHT -> HEIGHT
+            MediaStore.MediaColumns.WIDTH -> picture.width
+            MediaStore.MediaColumns.HEIGHT -> picture.height
             MediaStore.MediaColumns.ORIENTATION -> 0
             MediaStore.MediaColumns.GENERATION_MODIFIED, MediaStore.MediaColumns.GENERATION_ADDED -> picture.generation
             MediaStore.MediaColumns.IS_FAVORITE -> if (picture.favourite) 1 else 0
@@ -159,7 +184,12 @@ class ChangingMediaLibrary(start: List<ChangingPicture>) : ExternalResource() {
         }
 
         override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+            val until = System.nanoTime() + 30_000_000_000L
+            while (held() && System.nanoTime() < until) Thread.sleep(5)
             val id = ContentUris.parseId(uri)
+            val picture = pictures().firstOrNull { it.id == id }
+            if (picture?.readable == false) throw FileNotFoundException("synthetic: the file of $uri is gone")
+            picture?.image?.let { return ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_ONLY) }
             val file = File(app.cacheDir, "fake-media-$id.png")
             synchronized(this) {
                 if (!file.exists()) Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888).run {

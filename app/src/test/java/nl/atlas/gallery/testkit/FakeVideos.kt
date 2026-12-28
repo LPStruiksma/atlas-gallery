@@ -15,7 +15,10 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.android.controller.ContentProviderController
 
 /** One synthetic video beside the pictures of a [FakeMediaLibrary]: a catalogue row without footage. */
-data class FakeVideo(val id: Long, val name: String, val folder: String, val takenAtMillis: Long, val millis: Long)
+data class FakeVideo(val id: Long, val name: String, val folder: String, val takenAtMillis: Long, val millis: Long,
+    val addedAtMillis: Long = takenAtMillis, val sizeBytes: Long = 1_000_000L + id,
+    /** What the camera recorded at; null when MediaStore does not know. */
+    val captureFps: Int? = null)
 
 /**
  * Adds [videos] to the [FakeMediaLibrary] around it, which holds pictures only. The player gets
@@ -56,8 +59,10 @@ class FakeVideos(private val videos: List<FakeVideo>) : ExternalResource() {
             MediaStore.MediaColumns._ID -> video.id
             MediaStore.MediaColumns.DISPLAY_NAME -> video.name
             MediaStore.MediaColumns.RELATIVE_PATH -> video.folder
-            MediaStore.MediaColumns.SIZE -> 1_000_000L + video.id
-            MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns.DATE_ADDED -> video.takenAtMillis / 1000L
+            MediaStore.MediaColumns.SIZE -> video.sizeBytes
+            MediaStore.MediaColumns.DATE_MODIFIED -> video.takenAtMillis / 1000L
+            MediaStore.MediaColumns.DATE_ADDED -> video.addedAtMillis / 1000L
+            MediaStore.MediaColumns.CAPTURE_FRAMERATE -> video.captureFps
             "datetaken" -> video.takenAtMillis
             MediaStore.MediaColumns.DURATION -> video.millis
             MediaStore.MediaColumns.VOLUME_NAME -> MediaStore.VOLUME_EXTERNAL_PRIMARY

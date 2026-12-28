@@ -184,7 +184,24 @@ class VisualQueryEngine(
         val codeSource = source as? VisualVectorCodeSource
         var shortlisted: SceneCodeShortlist.Result? = null
         val ranked = ScenePhaseTimings.timed(ScenePhaseTimings.SCAN) {
-            val candidates: Iterator<SceneCandidateRanking.Candidate> = if (codeSource != null && excluded != null) {
+            // #2322 slice 2: the resident copy, when the store can serve this epoch from it.
+            val resident = if (excluded == null) null else (source as? VisualResidentCodeSource)
+                ?.let { ScenePhaseTimings.timed(ScenePhaseTimings.RESIDENT) {
+                    it.residentCodes { stillGranted() && !Thread.currentThread().isInterrupted }
+                } }
+            val candidates: Iterator<SceneCandidateRanking.Candidate> = if (resident != null && excluded != null) {
+                // The fences of the paged scan: a non-empty snapshot must still be
+                // the published one, the grant is checked per 512 rows, cancel per row.
+                if (!resident.isEmpty && !source.isCurrent()) stop = "STALE"
+                val list = if (stop != null) SceneCodeShortlist.Result(emptyList(), 0, 0)
+                    else SceneCodeShortlist.selectResident(embedding, resident, rankLimit, excluded,
+                        allowedMediaKeys, isCancelled = { rowStopped() }, pageStopped = { stopped() },
+                        checkEvery = PAGE_SIZE)
+                shortlisted = list
+                list.codes.asSequence().map {
+                    SceneCandidateRanking.Candidate(it.media.key, it.media.revision, it.media.frameMs, it.decode())
+                }.iterator()
+            } else if (codeSource != null && excluded != null) {
                 // #2322: rank every row on its stored int8 codes, then decode only a
                 // shortlist and give it to the exact ranking below, which scores
                 // those rows exactly as before.
@@ -453,7 +470,10 @@ class StoreVisualVectorSource(
     private val store: VisualIndexStore,
     private val epoch: String,
     override val modelVersion: String
-) : VisualVectorCodeSource {
+) : VisualResidentCodeSource {
+    override fun residentCodes(keepGoing: () -> Boolean): nl.atlas.gallery.featurevisual.store.ResidentCodes? =
+        store.codeSnapshots.resident(epoch, modelVersion, keepGoing)
+
     override fun page(after: VisualVectorCursor?, limit: Int): List<VisualIndexedVector> =
         store.loadActiveVectors(epoch, modelVersion, after, limit)
 

@@ -75,8 +75,8 @@ class FavouritesInTheAppJvmTest {
         toOriginalProportions()
         compose.onNodeWithTag("atlas-search-expand").performClick()
         waitFor("the search field") { exists(hasTestTag(FIELD)) }
-        compose.onNodeWithTag(FIELD).performTextInput("1189")
-        waitFor("what it finds") { exists(hasTestTag(FIELD) and hasText("1189")) && tops(ROWS).isNotEmpty() }
+        compose.onNodeWithTag(FIELD).performTextInput("IMG_1189")
+        waitFor("what it finds") { exists(hasTestTag(FIELD) and hasText("IMG_1189")) && tops(ROWS).isNotEmpty() }
         frames(60)
         heartsGoFrom(ROWS)
     }

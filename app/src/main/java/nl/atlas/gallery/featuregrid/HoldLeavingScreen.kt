@@ -53,6 +53,8 @@ internal fun HoldLeavingScreen(
     screen: Int,
     arrived: Boolean,
     modifier: Modifier = Modifier,
+    /** #1681: what the screens show, if a moment behind the newest library. */
+    pictures: PicturesShown? = null,
     content: @Composable (screen: Int, leaving: Boolean) -> Unit
 ) {
     var shown by remember { mutableIntStateOf(screen) }
@@ -122,7 +124,9 @@ internal fun HoldLeavingScreen(
                         }
                     }
                 Box(slot) {
-                    CompositionLocalProvider(LocalPhotoDrawSignal provides drawn[id]) { content(id, leaving) }
+                    CompositionLocalProvider(LocalPhotoDrawSignal provides drawn[id],
+                        LocalScreenHeld provides leaving,
+                        LocalPicturesKeeper provides pictures?.keeper) { content(id, leaving) }
                 }
             }
         }

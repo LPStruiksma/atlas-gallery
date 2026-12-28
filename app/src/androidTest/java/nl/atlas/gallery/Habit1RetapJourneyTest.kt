@@ -32,7 +32,10 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
 
-/** HABIT-1: synthetic S24+ MainActivity proof for the existing Pictures/Collections slab. */
+/**
+ * HABIT-1: synthetic S24+ MainActivity proof for the existing Pictures/Collections slab,
+ * on the real-shape day rows Pictures opens in (#1439).
+ */
 @RunWith(AndroidJUnit4::class)
 class Habit1RetapLightJourneyTest : Habit1RetapJourney(dark = false, fontScale = 1f)
 
@@ -78,18 +81,16 @@ abstract class Habit1RetapJourney(private val dark: Boolean, fontScale: Float) {
     } }
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
-        .around(DisplayPrefsRule(dark, fontScale = fontScale)).around(restoreSort)
+        .around(DisplayPrefsRule(dark, fontScale = fontScale)).around(PicturesTestStopRule("MEDIUM")).around(restoreSort)
         .around(fixtures).around(compose)
 
     private val headingToday = hasText("Today", substring = false)
     private val headingYesterday = hasText("Yesterday", substring = false)
+    /** Pictures shows its day rows, an album its square timeline (or the plain grid). */
     private fun gridTag(): String {
-        compose.awaitThat("HABIT-1 photo grid") {
-            compose.exists(hasTestTag("atlas-timeline-grid")) ||
-                compose.exists(hasTestTag("atlas-feature-grid"))
-        }
-        return if (compose.exists(hasTestTag("atlas-timeline-grid")))
-            "atlas-timeline-grid" else "atlas-feature-grid"
+        val tags = listOf("atlas-ratio-gallery", "atlas-timeline-grid", "atlas-feature-grid")
+        compose.awaitThat("HABIT-1 photo grid") { tags.any { compose.exists(hasTestTag(it)) } }
+        return tags.first { compose.exists(hasTestTag(it)) }
     }
 
     private fun scrollValue(tag: String): Float =
@@ -97,7 +98,8 @@ abstract class Habit1RetapJourney(private val dark: Boolean, fontScale: Float) {
             .config[SemanticsProperties.VerticalScrollAxisRange].value()
 
     private fun scrollDown(tag: String) {
-        compose.onNodeWithTag(tag).performScrollToIndex(30)
+        // 48 landscape fixtures of today fill about a dozen rows; index 8 is well inside them.
+        compose.onNodeWithTag(tag).performScrollToIndex(if (tag == "atlas-ratio-gallery") 8 else 30)
         compose.awaitThat("HABIT-1 scrolled $tag beyond first row") { scrollValue(tag) > 0f }
     }
 
@@ -124,8 +126,8 @@ abstract class Habit1RetapJourney(private val dark: Boolean, fontScale: Float) {
         compose.awaitScreenStill("habit1-pictures-retap-$mode")
         saveUiEvidence("habit1-pictures-retap-$mode.png")
         // The previous-day header can be reached without fabricating a clock change.
-        if (grid == "atlas-timeline-grid") {
-            compose.onNodeWithTag(grid).performScrollToIndex(58)
+        if (grid == "atlas-ratio-gallery") {
+            compose.onNodeWithTag(grid).performScrollToNode(headingYesterday)
             compose.awaitThat("HABIT-1 Yesterday heading") { compose.exists(headingYesterday) }
             compose.awaitScreenStill("habit1-yesterday-$mode")
             saveUiEvidence("habit1-yesterday-$mode.png")

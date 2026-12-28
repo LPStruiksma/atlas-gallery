@@ -14,20 +14,12 @@ import kotlin.system.exitProcess
 /**
  * #33: a deliberately lossy crash summary. Never write Throwable.toString(),
  * message, source file, thread name, URI, user input or Android's raw stack trace.
- * Only known framework/ATLAS class and method identifiers and line numbers survive.
+ * Only known framework/ATLAS class and method identifiers and line numbers survive, plus the
+ * runtime's own numbers about a full heap (#2349).
  */
 private val REPORT_NAME = Regex("[A-Za-z0-9_.\u0024]{1,180}")
-private val METHOD_NAME = Regex("[A-Za-z0-9_\u0024<>-]{1,80}")
 private val VERSION_NAME = Regex("[A-Za-z0-9_.-]{1,64}")
-private val SAFE_PACKAGES = listOf(
-    "nl.atlas.gallery.", "android.", "androidx.", "java.", "javax.", "kotlin.",
-    "kotlinx.", "com.microsoft.onnxruntime."
-)
-
 private val HEAP_FIELDS = Regex("heap_used_mb=[0-9]{1,7} heap_max_mb=[0-9]{1,7}")
-
-private fun safeClass(name: String): String? =
-    name.takeIf { REPORT_NAME.matches(it) && SAFE_PACKAGES.any { name.startsWith(it) } }
 
 /**
  * Java heap in use and its limit, in MiB. Numbers only, so safe in a log line
@@ -103,9 +95,11 @@ internal fun formatCrashReport(
     /** [heapUseLogFields] at the time of the crash; null leaves the line out. */
     heap: String? = null,
     /** #42: caught and shown in the app instead of ending the process. */
-    handled: Boolean = false
+    handled: Boolean = false,
+    /** #2349: what else was going on; null writes the crash alone. */
+    context: CrashContext? = null
 ): String {
-    val result = StringBuilder(512)
+    val result = StringBuilder(4096)
     result.append("ATLAS last crash\nTime: ")
         .append(Instant.ofEpochMilli(timestampMillis))
         .append("\nVersion: ")
@@ -114,29 +108,73 @@ internal fun formatCrashReport(
         .append(if (threadCategory == "main") "main" else "background")
         .append(if (handled) "\nOutcome: handled, app kept running" else "")
         .append("\nException: ")
-        .append(safeClass(failure.javaClass.name) ?: "OtherThrowable")
+        .append(CrashRecordLines.safeClass(failure.javaClass.name) ?: "OtherThrowable")
         .append('\n')
+    CrashRecordLines.message(failure)?.let { result.append(it).append('\n') }
     if (heap != null && HEAP_FIELDS.matches(heap)) result.append("Heap: ").append(heap).append('\n')
+    context?.facts?.filter(CrashRecordLines::allowed)?.forEach { result.append(it).append('\n') }
+    result.appendFrames(failure.stackTrace, MAX_CRASH_FRAMES)
+    var above = failure
     var cause = failure.cause
     var depth = 0
-    while (cause != null && depth < 3) {
+    while (cause != null && depth < MAX_CAUSES) {
         result.append("Caused by: ")
-            .append(safeClass(cause.javaClass.name) ?: "OtherThrowable").append('\n')
+            .append(CrashRecordLines.safeClass(cause.javaClass.name) ?: "OtherThrowable").append('\n')
+        CrashRecordLines.message(cause)?.let { result.append(it).append('\n') }
+        val frames = cause.stackTrace
+        val shared = sharedFrames(frames, above.stackTrace)
+        result.appendFrames(frames.copyOf(frames.size - shared).requireNoNulls(), MAX_CRASH_FRAMES)
+        if (shared > 0) result.append("  ... ").append(shared).append(" frames as above\n")
+        above = cause
         cause = cause.cause
         depth++
     }
-    var count = 0
-    for (frame in failure.stackTrace) {
-        if (count >= 48) break
-        val clazz = safeClass(frame.className) ?: continue
-        val method = frame.methodName.takeIf(METHOD_NAME::matches) ?: continue
-        // A line number is data only, never a source filename or path.
-        val line = "  at " + clazz + "." + method + ":" + frame.lineNumber + "\n"
-        if (result.length + line.length > 8_000) break
-        result.append(line)
-        count++
+    context?.mainThread?.takeIf { it.isNotEmpty() }?.let {
+        result.append(CrashRecordLines.MAIN_THREAD).append('\n').appendFrames(it, MAX_MAIN_FRAMES)
     }
-    return result.toString()
+    context?.workingThreads?.forEach {
+        result.append(CrashRecordLines.WORKING_THREAD).append('\n').appendFrames(it, MAX_WORKING_FRAMES)
+    }
+    if (result.length <= MAX_RECORD) return result.toString()
+    val end = result.lastIndexOf("\n", MAX_RECORD) + 1
+    return result.substring(0, end) + "  ... cut at $end characters\n"
+}
+
+private const val MAX_CAUSES = 6
+private const val MAX_CRASH_FRAMES = 48
+private const val MAX_MAIN_FRAMES = 32
+private const val MAX_WORKING_FRAMES = 6
+private const val MAX_RECORD = 32_000
+
+/**
+ * The first [max] frames, and after those only Atlas's own, up to as many again: a crash deep
+ * inside a library still shows where Atlas called it. Says how many frames were left out.
+ */
+private fun StringBuilder.appendFrames(frames: Array<StackTraceElement>, max: Int) {
+    var written = 0
+    var foreign = 0
+    var more = 0
+    for (frame in frames) {
+        val line = CrashRecordLines.frame(frame)
+        when {
+            line == null -> foreign++
+            written < max || written < 2 * max && frame.className.startsWith(CrashRecordLines.OWN) -> {
+                append(line).append('\n')
+                written++
+            }
+            else -> more++
+        }
+    }
+    if (foreign > 0) append("  ... ").append(foreign).append(" frames of other libraries\n")
+    if (more > 0) append("  ... ").append(more).append(" more frames\n")
+}
+
+/** How many frames at the bottom of [frames] are also at the bottom of [above]. */
+private fun sharedFrames(frames: Array<StackTraceElement>, above: Array<StackTraceElement>): Int {
+    var shared = 0
+    while (shared < frames.size && shared < above.size &&
+        frames[frames.size - 1 - shared] == above[above.size - 1 - shared]) shared++
+    return shared
 }
 
 /**
@@ -178,6 +216,8 @@ internal class CrashReportStore(private val fatalFile: File) {
 }
 
 internal object LastCrashRecorder {
+    private const val ROOM_BYTES = 512 * 1024
+
     private fun file(context: Context): File = File(context.filesDir, "crash/last.txt")
 
     /** The last Java crash, then how the last few app processes ended; null when neither exists. */
@@ -220,7 +260,8 @@ internal object LastCrashRecorder {
             val appContext = context.applicationContext
             val heap = runCatching { heapUseLogFields() }.getOrNull()
             CrashReportStore(file(appContext)).writeHandled(formatCrashReport(System.currentTimeMillis(),
-                version(appContext), "background", failure, heap, handled = true))
+                version(appContext), "background", failure, heap, handled = true,
+                context = CrashContext.capture(appContext, crashed = null)))
         } catch (_: Throwable) {
             // Out of disk space/OOM: the app already shows the failure.
         }
@@ -246,12 +287,20 @@ internal object LastCrashRecorder {
     private class Recorder(
         private val appContext: Context, private val version: String, val previous: Thread.UncaughtExceptionHandler?
     ) : Thread.UncaughtExceptionHandler {
+        /** Let go of first in a crash, so that writing the record has room in a full heap. */
+        @Volatile private var room: ByteArray? = ByteArray(ROOM_BYTES)
+
         override fun uncaughtException(thread: Thread, throwable: Throwable) {
+            room = null
             try {
                 val kind = if (thread === Looper.getMainLooper().thread) "main" else "background"
                 val heap = runCatching { heapUseLogFields() }.getOrNull()
+                val at = System.currentTimeMillis()
+                // The crash alone goes to disk first: looking around costs more memory and may fail.
                 CrashReportStore(file(appContext)).writeFatal(formatCrashReport(
-                    System.currentTimeMillis(), version, kind, throwable, heap))
+                    at, version, kind, throwable, heap))
+                CrashReportStore(file(appContext)).writeFatal(formatCrashReport(
+                    at, version, kind, throwable, heap, context = CrashContext.capture(appContext, thread)))
             } catch (_: Throwable) {
                 // Out of disk space/OOM must not conceal the original fatal crash.
             } finally {

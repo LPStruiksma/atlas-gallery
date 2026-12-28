@@ -411,9 +411,12 @@ internal fun AtlasSettingsScreen(
             }
         }
         // #587: below Advanced too, so existing rows keep their place on screen.
-        if (onLibraryInsights != null) SettingsGroup("Library", "atlas-settings-library") {
-            SettingsActionRow("Library insights", "atlas-settings-library-insights",
+        val mediaManagement = currentMediaManagement()
+        val canAskOnce = mediaManagement.state != MediaManagementState.UNAVAILABLE
+        if (onLibraryInsights != null || canAskOnce) SettingsGroup("Library", "atlas-settings-library") {
+            if (onLibraryInsights != null) SettingsActionRow("Library insights", "atlas-settings-library-insights",
                 onLibraryInsights, "Size by folder, type and year")
+            if (canAskOnce) MediaManagementRow(mediaManagement)
         }
         // #427 review: below Advanced, so the existing groups keep their place on screen.
         if (searchHistoryOn != null) SettingsGroup("Search", "atlas-settings-search") {
@@ -630,6 +633,37 @@ private fun VideoAutoplayRow() {
             Text("A video starts when you open it or swipe to it.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = on, onCheckedChange = null)
+    }
+}
+
+/**
+ * #1648: whether Android asks each time. A tap only opens Android's own screen for Atlas; the
+ * switch shows what Android says, read again when Atlas is back in front.
+ */
+@Composable
+private fun MediaManagementRow(media: MediaManagement) {
+    val context = LocalContext.current
+    val on = media.state == MediaManagementState.ON
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 64.dp)
+            .toggleable(value = on, role = Role.Switch, onValueChange = { media.open(context) })
+            .testTag("atlas-settings-media-management"),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+            Text("Delete and move without asking each time", style = MaterialTheme.typography.bodyLarge)
+            Text("Android asks once. Deleted photos still go to the Trash.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            media.problem?.let {
+                Text("Android's screen did not open: $it",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("atlas-settings-media-management-problem"))
+            }
         }
         Spacer(Modifier.width(12.dp))
         Switch(checked = on, onCheckedChange = null)

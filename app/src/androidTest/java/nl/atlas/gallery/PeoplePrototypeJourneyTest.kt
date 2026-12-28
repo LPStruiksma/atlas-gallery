@@ -314,6 +314,9 @@ class PeoplePrototypeJourneyTest {
             compose.waitForNode(hasTestTag("atlas-collections-list"), WAIT_MS)
             val hiddenRow = hasTestTag("atlas-albums-hidden-row")
             compose.onNodeWithTag("atlas-collections-list").performScrollToNode(hiddenRow)
+            // The rows by type above it come in a moment later, and the list runs under the pill.
+            compose.awaitScreenStill("the Hidden row")
+            compose.liftAboveNavPill(hiddenRow, "atlas-collections-list")
             compose.tap(hiddenRow)
             compose.waitForNode(hasTestTag("atlas-hidden-tile"), WAIT_MS)
             compose.onNodeWithTag("atlas-hidden-tile").performTouchInput { longClick() }
