@@ -365,8 +365,10 @@ fun FaceSearchResultsScreen(
     // SELECT-2 (#1187): "All" and a drag follow the order on screen.
     ReportShownResults(selection, shown?.records)
     KeyboardLeavesForSelection(selection?.selecting == true)
+    // Known before the order is, so the order line does not move under a finger when that is ready.
+    val counted = shown?.records ?: visibleRecords
     SearchResultsPage(TITLE, "atlas-face-search-back", onBack, gridState, Modifier.testTag("atlas-face-results"),
-        subtitle = resultCount(shown?.records) { it.isVideo }, folds = shown?.records?.isNotEmpty() == true,
+        subtitle = resultCount(counted) { it.isVideo }, folds = shown?.records?.isNotEmpty() == true,
         waits = results != null && shown == null,
         sort = sort.takeIf { results != null }, selection = selection,
         search = if (results == null) null else {

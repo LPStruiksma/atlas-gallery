@@ -19,11 +19,15 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
 import java.util.Calendar
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.sqrt
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import nl.atlas.gallery.SortScreensRule.Companion.photo
 import nl.atlas.gallery.SortScreensRule.Companion.ranked
@@ -512,6 +516,62 @@ class ResultsSortJvmTest {
         compose.waitUntil(10_000L) { !screen.has("atlas-visual-hit-5-video") }
         assertEquals(ranked(1..14)[0], openTile(0))
         assertEquals(ranked(1..14), openedIds())
+    }
+
+    /**
+     * The photos come back from the viewer while every worker that could sort them is busy, and the order line
+     * is used before they are ready. It has not moved, a finger on it still opens the menu, and a menu that is
+     * open stays open.
+     */
+    private fun assertOrderLineWorksWhileSorting(firstTile: String) {
+        compose.waitUntil(10_000L) { screen.has(firstTile) }
+        screen.pick("date_created")
+        compose.waitForIdle()
+        fun line() = compose.onNodeWithTag("atlas-photos-sort").fetchSemanticsNode().boundsInRoot
+        val rest = line()
+        whileSorting(firstTile) {
+            assertEquals("while the photos are sorted", rest, line())
+            compose.onNodeWithTag("atlas-photos-sort").performTouchInput { down(center) }
+        }
+        assertEquals("once they are", rest, line())
+        compose.onNodeWithTag("atlas-photos-sort").performTouchInput { up() }
+        assertTrue("the tap opens the menu", screen.has("atlas-media-sort-relevance"))
+        screen.choose("date_created")
+        whileSorting(firstTile) { screen.openMenu() }
+        assertTrue("the open menu stays", screen.has("atlas-media-sort-relevance"))
+    }
+
+    /** Goes to the viewer and back, does [act] before the photos have their order, and waits until they have. */
+    @OptIn(DelicateCoroutinesApi::class)
+    private fun whileSorting(firstTile: String, act: () -> Unit) {
+        compose.runOnIdle { viewer = true }
+        compose.waitForIdle()
+        val workers = maxOf(2, Runtime.getRuntime().availableProcessors())
+        val busy = CountDownLatch(workers)
+        val sorted = CountDownLatch(1)
+        repeat(workers) { GlobalScope.launch(Dispatchers.Default) { busy.countDown(); sorted.await() } }
+        try {
+            assertTrue("every worker is busy", busy.await(20, TimeUnit.SECONDS))
+            compose.runOnIdle { viewer = false }
+            compose.waitForIdle()
+            assertTrue("still being sorted", !screen.has(firstTile))
+            act()
+        } finally {
+            sorted.countDown()
+        }
+        compose.waitUntil(10_000L) { screen.has(firstTile) }
+    }
+
+    @Test fun theOrderLineWorksWhileSimilarPhotosAreSorted() {
+        showSimilar()
+        assertOrderLineWorksWhileSorting("atlas-visual-hit-0")
+    }
+
+    @Test fun theOrderLineWorksWhileFaceResultsAreSorted() {
+        val session = faceSession(count = 14)
+        session.find()
+        showFaceRoute(session)
+        assertOrderLineWorksWhileSorting("atlas-face-result-0")
     }
 
     @Test fun aRotationKeepsTheSimilarOrderOfTheKeptSearchAndOnlyOfThat() {
