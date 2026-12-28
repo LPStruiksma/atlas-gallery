@@ -61,7 +61,9 @@ class TableYearsPlannerTest {
         }
         val table = plan(input).gatherings.single()
         assertEquals(years.toList(), table.rows.map { it.year })
-        assertEquals(input[1].key, table.rows.first().cells.first()?.key)
+        // Everybody came every year, so who was there first stands first: Ada only came after midnight.
+        assertEquals(listOf("Ben", "Zoe", "Ada"), table.people.map { it.name })
+        assertEquals(listOf(input[0].key, input[0].key, input[1].key), table.rows.first().cells.map { it?.key })
         assertEquals(0, plan(input.mapIndexed { i, p ->
             if (i % 2 == 0) p else p.copy(takenAtMillis = p.takenAtMillis + 8 * 3_600_000L)
         }).found)
