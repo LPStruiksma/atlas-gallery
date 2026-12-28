@@ -63,19 +63,27 @@ see() {
     screen
     AT="$(place "$1")"
     [[ -z "$AT" ]] || return 0
-    (( SECONDS < until )) || fail "$2 did not show within $WAIT_SECONDS s"
+    (( SECONDS < until )) || fail "could not reach $2 within $WAIT_SECONDS s (missing '$1')"
     sleep 1
   done
 }
 
 # open <what to tap> <what then shows> <name>
 open() {
-  see "$1" "$1"
+  see "$1" "$3"
   # shellcheck disable=SC2086
   adb shell input tap $AT
   see "$2" "$3"
   echo "PASS: the release app shows $3"
 }
+
+PHOTO_NAME="release-check.png"
+PHOTO_PATH="/storage/emulated/0/DCIM/Camera/$PHOTO_NAME"
+PREP_START=$SECONDS
+adb shell mkdir -p /storage/emulated/0/DCIM/Camera
+adb shell screencap -p "$PHOTO_PATH"
+adb shell content call --uri content://media/ --method scan_file --arg "$PHOTO_PATH"
+PREP_SECONDS=$((SECONDS - PREP_START))
 
 adb uninstall "$PACKAGE" > /dev/null 2>&1 || true
 adb install -g "$WORK/release.apk"
@@ -88,6 +96,21 @@ adb exec-out screencap -p > "$EVIDENCE/release-app-collections.png"
 open "People and pets" "People" "People"
 open "Search" "Search" "Search"
 open "Pictures" "Sort: Date taken, newest first" "Pictures again"
+
+OPEN_START=$SECONDS
+open "$PHOTO_NAME" "Photo viewer: $PHOTO_NAME" "Photo"
+adb shell input keyevent KEYCODE_BACK
+see "Sort: Date taken, newest first" "Pictures after Photo"
+open "Collections" "People and pets" "Collections for Stories"
+open "More options" "Stories" "Collections menu for Stories"
+open "Stories" "Back to gallery" "Stories"
+open "Back to gallery" "People and pets" "Collections after Stories"
+open "More options" "Settings" "Collections menu for Settings"
+open "Settings" "Face scanning" "Settings"
+ADDED_SECONDS=$((PREP_SECONDS + SECONDS - OPEN_START))
+echo "Release app added pages time: ${ADDED_SECONDS}s"
+
 sleep 2
 if adb logcat -d -b crash | grep -q "Process: $PACKAGE,"; then fail "crashed after the last page"; fi
 adb uninstall "$PACKAGE"
+adb shell rm -f "$PHOTO_PATH" || true
