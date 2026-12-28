@@ -1,13 +1,27 @@
 package nl.atlas.gallery.featuresharedalbums.adapter
 
 import nl.atlas.gallery.featuresharedalbums.*
-import java.util.Base64
+
+internal data class MediaRange(val first: Long?, val last: Long? = null) {
+    init {
+        require(if (first == null) last != null && last >= 0 else first >= 0 && (last == null || last >= first))
+    }
+    val header get() = "bytes=" + (first ?: "") + "-" + (last ?: "")
+    fun resolve(size: Long): LongRange? {
+        val start = first ?: maxOf(0L, size - requireNotNull(last))
+        if (start >= size) return null
+        return start..(if (first == null || last == null) size - 1 else minOf(last, size - 1))
+    }
+}
+
+internal data class Chunk(val upload: String, val item: Int, val offset: Long, val length: Int, val digest: String)
 
 // Only the injected transport sees the credential and payload; no origin is
 // accepted from the caller, and no production transport is supplied here.
 internal class ProviderRequest internal constructor(
     val method: String, val path: String, val token: SessionToken, val body: ByteArray?,
-    internal val sensitive: Set<String> = emptySet()
+    internal val sensitive: Set<String> = emptySet(),
+    val range: MediaRange? = null, val chunk: Chunk? = null
 ) {
     override fun toString() = "ProviderRequest($method)"
 }
@@ -56,11 +70,37 @@ internal object ProviderRequests {
         require(limit == null || limit in 1..999999) { "Invalid provider prefix limit" }
         return ProviderRequest("GET", scopePath(album) + (limit?.let { "?limit=$it" } ?: ""), token, null)
     }
-    fun media(token: SessionToken, item: ItemId): ProviderRequest {
+    fun media(token: SessionToken, item: ItemId, range: MediaRange? = null): ProviderRequest {
         require(pathReference.matches(item.id)) { "Invalid scoped media reference" }
-        return ProviderRequest("GET", scopePath(item.album) + "/media/" + item.id, token, null)
+        return ProviderRequest("GET", scopePath(item.album) + "/media/" + item.id, token, null, range = range)
     }
-    private fun commandJson(command: Command, uploads: List<SelectedBytes>): Pair<String, Set<String>> {
+
+    fun manifest(binding: SelectedContent.Binding) = binding.entries.joinToString(",", "[", "]") {
+        objectOf("ref" to quote(it.reference), "mime" to quote(it.mime), "length" to it.length.toString(),
+            "sha256" to quote(it.digest))
+    }
+
+    fun reserve(token: SessionToken, command: Command, binding: SelectedContent.Binding): ProviderRequest {
+        require(command.kind == Kind.CONTRIBUTE && command.album != null && !command.expectedRevision.isNullOrBlank() &&
+            command.payload == Payload(binding.entries.map { it.reference })) { "Contribution binding mismatch" }
+        return post(token, "/v1/uploads", objectOf("album" to scopeJson(command.album),
+            "operation" to quote(command.operation), "expectedRevision" to quote(command.expectedRevision),
+            "manifest" to manifest(binding)))
+    }
+
+    private fun uploadPath(id: String): String {
+        require(pathReference.matches(id)) { "Invalid upload identity" }
+        return "/v1/uploads/$id"
+    }
+    fun chunk(token: SessionToken, id: String, item: Int, offset: Long, bytes: ByteArray): ProviderRequest {
+        val chunk = Chunk(id, item, offset, bytes.size, bytes.sha256())
+        val query = "?item=$item&offset=$offset&length=${bytes.size}&sha256=${chunk.digest}"
+        return ProviderRequest("POST", uploadPath(id) + "/chunk" + query, token, bytes, chunk = chunk)
+    }
+    fun finalizeUpload(token: SessionToken, id: String) = post(token, uploadPath(id) + "/finalize", "{}")
+    fun cancel(token: SessionToken, id: String) = post(token, uploadPath(id) + "/cancel", "{}")
+
+    private fun commandJson(command: Command, binding: SelectedContent.Binding?): String {
         require(command.principal.provider == "atlas-local") { "Wrong provider" }
         val payload = command.payload
         val fields = mutableListOf(
@@ -70,26 +110,16 @@ internal object ProviderRequests {
                 "target" to nullable(payload.target), "inviteRole" to nullable(payload.inviteRole?.name),
                 "title" to nullable(payload.title))
         )
-        val sensitive = mutableSetOf<String>()
         if (command.kind == Kind.CONTRIBUTE) {
-            require(uploads.isNotEmpty() && uploads.map { it.reference } == payload.selected &&
-                payload.selected.distinct().size == uploads.size) { "Upload set does not match selection" }
-            fields += "uploads" to uploads.joinToString(",", "[", "]") {
-                val data = Base64.getEncoder().encodeToString(it.bytes)
-                sensitive += data
-                objectOf("ref" to quote(it.reference), "mime" to quote(it.mime), "data" to quote(data))
-            }
-        } else require(uploads.isEmpty()) { "Uploads only permitted for contribution" }
-        return objectOf(*fields.toTypedArray()) to sensitive
+            require(binding != null && binding.entries.map { it.reference } == payload.selected)
+            fields += "upload" to objectOf("manifest" to manifest(binding))
+        } else require(binding == null)
+        return objectOf(*fields.toTypedArray())
     }
-    fun command(token: SessionToken, command: Command, uploads: List<SelectedBytes>): ProviderRequest {
-        val (body, sensitive) = commandJson(command, uploads)
-        return post(token, "/v1/command", body, sensitive)
-    }
-    fun receipt(token: SessionToken, command: Command, revision: String, uploads: List<SelectedBytes>): ProviderRequest {
-        val (body, sensitive) = commandJson(command, uploads)
-        return post(token, "/v1/receipt", objectOf("command" to body, "revision" to quote(revision)), sensitive)
-    }
+    fun command(token: SessionToken, command: Command) =
+        post(token, "/v1/command", commandJson(command, null))
+    fun receipt(token: SessionToken, command: Command, revision: String, binding: SelectedContent.Binding?) =
+        post(token, "/v1/receipt", objectOf("command" to commandJson(command, binding), "revision" to quote(revision)))
     fun redeem(token: SessionToken, bearer: InviteBearer) =
         post(token, "/v1/redeem", objectOf("bearer" to quote(bearer.value)), setOf(bearer.value))
     fun signout(token: SessionToken) = post(token, "/v1/signout", "{}")

@@ -91,11 +91,11 @@ class SharedSession {
     private var inviteEpoch = 0L
     private data class Scope(var epoch: Long, var pending: ReadKey? = null,
                              var projection: Projection = Projection(Availability.UNAVAILABLE),
-                             var revision: String? = null)
+                             var revision: String? = null, var role: Role? = null)
     private val scopes = mutableMapOf<AlbumId, Scope>()
     private data class Operation(val provider: String, val principal: String, val album: AlbumId?,
                                  val kind: Kind, val key: String)
-    private data class Binding(val command: Command, var allowed: Boolean = false)
+    private data class Binding(val command: Command, var allowed: Boolean = false, val manifest: String? = null)
     private val operations = mutableMapOf<Operation, Binding>()
     private var terminalPending: TerminalRequest? = null
 
@@ -174,6 +174,7 @@ class SharedSession {
         val ambiguous = snapshot.items.groupBy { it.id }.values.any { it.distinct().size > 1 || it.first().entitled == null || (it.first().id.isBlank() && it.first().entitled == true) }
         val complete = snapshot.completeItems && !ambiguous
         scope.revision = snapshot.revision
+        scope.role = role
         scope.projection = Projection(
             availability = if (entitled.isEmpty() && complete) Availability.EMPTY else Availability.READY,
             items = ordered.map { ItemId(key.album, it.id) },
@@ -198,7 +199,7 @@ class SharedSession {
             else -> scopes[album ?: return null]?.epoch ?: return null
         }
         return Command(actor, album, epoch, sessionEpoch, kind, operation, expectedRevision,
-            payload.copy(selected = payload.selected.toList()))
+            payload.copy(selected = java.util.Collections.unmodifiableList(payload.selected.toList())))
     }
 
     private fun current(command: Command): Boolean {
@@ -212,17 +213,45 @@ class SharedSession {
         return command.epoch == epoch
     }
 
+    internal fun contributionRevision(album: AlbumId): String? =
+        scopes[album]?.takeIf { it.role == Role.OWNER || it.role == Role.CONTRIBUTOR }?.revision
+
+    // Only explicit recovery may replace the epochs of an existing contribution.
+    // The adapter supplies the canonical manifest, never media or a credential.
+    internal fun rebindContribution(original: Command, manifest: String): Command? {
+        val album = original.album ?: return null
+        val actor = principal ?: return null
+        if (original.kind != Kind.CONTRIBUTE || actor.provider != original.principal.provider ||
+            actor.id != original.principal.id || contributionRevision(album) == null) return null
+        val key = operation(original)
+        val prior = operations[key]
+        val rebound = command(album, original.kind, original.operation, original.expectedRevision, original.payload)
+            ?: return null
+        // A fresh adapter can also import the original in-memory preparation.
+        // An existing reservation can never be replaced by a different binding.
+        if (prior != null) {
+            if (prior.manifest != manifest || prior.command.copy(principal = actor, epoch = rebound.epoch,
+                    sessionEpoch = rebound.sessionEpoch) != rebound) return null
+            if (terminalPending?.command == prior.command) terminalPending = null
+        }
+        operations[key] = Binding(rebound, manifest = manifest)
+        return rebound
+    }
+
     // Reserve the immutable binding before a transport submission. Reuse of an
     // operation identity with a different payload or epoch cannot acquire a request.
     // A later reservation supersedes the earlier callback even for an exact retry.
-    fun reserveTerminal(command: Command): TerminalRequest? {
+    fun reserveTerminal(command: Command, manifest: String? = null): TerminalRequest? {
         if (!current(command) || command.operation.isBlank()) return null
         val binding = operations.getOrPut(operation(command)) {
-            Binding(command.copy(payload = command.payload.copy(selected = command.payload.selected.toList())))
+            Binding(command.copy(payload = command.payload.copy(selected = command.payload.selected.toList())), manifest = manifest)
         }
-        if (binding.command != command) return null
+        if (binding.command != command || binding.manifest != manifest) return null
+        binding.allowed = false
         return TerminalRequest(binding.command).also { terminalPending = it }
     }
+
+    internal fun pending(request: TerminalRequest) = terminalPending === request && current(request.command)
 
     // Terminal failures can be reported without pretending that the provider
     // granted authority. Consume the request once, before any caller invalidation.
