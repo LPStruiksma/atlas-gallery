@@ -211,10 +211,10 @@ class OnnxFaceEmbedder private constructor(
          */
         internal fun forMeasurement(
             assets: AssetManager, intraOpThreads: Int, reuseInputTensor: Boolean,
-            stageTimer: SFaceStageTimer?
+            stageTimer: SFaceStageTimer?, disableIntraOpSpinning: Boolean = false
         ): OnnxFaceEmbedder {
             val bytes = assets.open(SFaceModel.ASSET_PATH).use { it.readBytes() }
-            return load(bytes, intraOpThreads, reuseInputTensor, stageTimer)
+            return load(bytes, intraOpThreads, reuseInputTensor, stageTimer, disableIntraOpSpinning)
         }
 
         fun fromModelBytes(
@@ -222,7 +222,8 @@ class OnnxFaceEmbedder private constructor(
         ): OnnxFaceEmbedder = load(bytes, intraOpThreads, reuseInputTensor = false, stageTimer = null)
 
         private fun load(
-            bytes: ByteArray, intraOpThreads: Int, reuseInputTensor: Boolean, stageTimer: SFaceStageTimer?
+            bytes: ByteArray, intraOpThreads: Int, reuseInputTensor: Boolean, stageTimer: SFaceStageTimer?,
+            disableIntraOpSpinning: Boolean = false
         ): OnnxFaceEmbedder {
             require(intraOpThreads in 1..8)
             SFaceModel.requirePinned(bytes)
@@ -233,8 +234,13 @@ class OnnxFaceEmbedder private constructor(
                 // initializer. Errors only, so the log stays readable.
                 setSessionLogLevel(ai.onnxruntime.OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR)
             }
-            val session = try { env.createSession(bytes, options) }
-                catch (error: Throwable) { options.close(); throw error }
+            val session = try {
+                if (disableIntraOpSpinning) options.addConfigEntry("session.intra_op.allow_spinning", "0")
+                env.createSession(bytes, options)
+            } catch (error: Throwable) {
+                options.close()
+                throw error
+            }
             try {
                 check(session.inputNames == setOf(SFaceModel.INPUT_NAME)) { "Unexpected SFace inputs ${session.inputNames}" }
                 check(SFaceModel.OUTPUT_NAME in session.outputNames) { "Unexpected SFace outputs ${session.outputNames}" }
