@@ -78,9 +78,10 @@ open() {
 }
 
 PHOTO_NAME="release-check.png"
-PHOTO_PATH="/storage/emulated/0/DCIM/Camera/$PHOTO_NAME"
+CAMERA_DIR="/storage/emulated/0/DCIM/Camera"  # guard: allow-public
+PHOTO_PATH="$CAMERA_DIR/$PHOTO_NAME"
 PREP_START=$SECONDS
-adb shell mkdir -p /storage/emulated/0/DCIM/Camera
+adb shell mkdir -p "$CAMERA_DIR"
 adb shell screencap -p "$PHOTO_PATH"
 adb shell content call --uri content://media/ --method scan_file --arg "$PHOTO_PATH"
 PREP_SECONDS=$((SECONDS - PREP_START))
