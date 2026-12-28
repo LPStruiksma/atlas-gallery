@@ -327,6 +327,44 @@ abstract class AcceptanceJourney(private val traces: Boolean = false) {
         compose.awaitWindowSettled()
     }
 
+    /** Scrolls on, a screen at a time, until tile [id] is gone or the library ends. */
+    protected fun scrollUntilGone(id: Long) {
+        val bounds = grid.fetchSemanticsNode().boundsInRoot
+        fun shown() = id in tiles { !it.boundsInRoot.isEmpty }
+        while (shown()) {
+            val before = scrollValue()
+            grid.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, bounds.height * .8f) }
+            compose.awaitWindowSettled()
+            if (scrollValue() == before) return
+        }
+    }
+
+    /** What Pictures shows now: grids, order, columns and the first 35 cells with a photo's id and taken time. */
+    protected fun gridReport(): List<String> {
+        val nodes = compose.onAllNodes(gridMatcher).fetchSemanticsNodes(atLeastOneRootRequired = false)
+        val records = library().associateBy { it.isVideo to it.id }
+        val cells = compose.onAllNodes(SemanticsMatcher("a media tile") {
+            tileId(it.config.getOrNull(SemanticsProperties.TestTag).orEmpty()) != null
+        }, useUnmergedTree = true).fetchSemanticsNodes(atLeastOneRootRequired = false)
+            .filter { !it.boundsInRoot.isEmpty }
+            .sortedWith(compareBy({ it.boundsInRoot.top.toInt() / 8 }, { it.boundsInRoot.left }))
+        // Empty preferences mean the order that Atlas starts with: date taken, newest first.
+        val sortPrefs = instrumentation.targetContext.getSharedPreferences(MEDIA_SORT_PREFS, android.content.Context.MODE_PRIVATE)
+        val columns = cells.map { it.boundsInRoot.left.toInt() }.distinct().sorted()
+        // Empty cells of a day's last row show as a jump in the column number.
+        val rows = cells.groupBy { it.boundsInRoot.top.toInt() }.toSortedMap().values.take(35)
+        return listOf("grids=${nodes.map { it.config.getOrNull(SemanticsProperties.TestTag) to it.boundsInRoot }} " +
+            "columns=${columns.size} lefts=$columns sort=${sortPrefs.all}") + rows.mapIndexed { row, tiles ->
+            "row $row: " + tiles.joinToString { tile ->
+                val id = checkNotNull(tileId(tile.config[SemanticsProperties.TestTag]))
+                // An image and a video can have the same number, so name each that has it.
+                val of = listOfNotNull(records[false to id], records[true to id])
+                "c${columns.indexOf(tile.boundsInRoot.left.toInt())}=$id" + of.map {
+                    "${if (it.isVideo) "video" else "photo"} ${java.time.Instant.ofEpochMilli(it.takenAtMillis)}" }
+            }
+        }
+    }
+
     protected fun showPhoto(uri: Uri): SemanticsMatcher {
         awaitPublished(uri, inPictures = true)
         val tile = tileMatcher(ContentUris.parseId(uri))

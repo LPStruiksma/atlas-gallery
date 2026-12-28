@@ -254,14 +254,17 @@ class AcceptanceDailyJourneyTest : AcceptanceJourney() {
                 fun newestPhoto() = library().filterNot { it.isVideo }.maxBy { it.takenAtMillis }.id
                 fun visibleTiles() = tiles { !it.boundsInRoot.isEmpty }
                 var target: Long? = null
+                var top = emptyList<String>()
                 try {
                     pictures()
                     awaitLibraryStill(inPictures = true)
                     val newest = newestPhoto().also { target = it }
                     grid.performScrollToIndex(0)
                     compose.awaitWindowSettled()
+                    top = gridReport()
+                    top.forEach { Log.i("ATLAS_DIAG", "step 7 at the top: $it") }
                     check(newest in visibleTiles()) { "Newest photo $newest missing at the top of Pictures: ${tiles()}" }
-                    scrollDown()
+                    scrollUntilGone(newest)
                     check(newest !in visibleTiles()) { "Newest tile $newest never left the screen" }
                     compose.tap(hasTestTag("atlas-nav-photos"))
                     compose.awaitThat("Pictures at the top with newest tile $newest") {
@@ -277,7 +280,8 @@ class AcceptanceDailyJourneyTest : AcceptanceJourney() {
                             .fetchSemanticsNodes(atLeastOneRootRequired = false)
                         "$id bounds=${nodes.map { it.boundsInRoot }}"
                     }
-                    throw AssertionError("scroll=$scroll, first=$first, newest=$position: $failure", failure)
+                    throw AssertionError("scroll=$scroll, first=$first, newest=$position, " +
+                        "at the top: $top: $failure", failure)
                 }
             }
             step(8, "Keep the grid position when a photo arrives in the viewer") {
