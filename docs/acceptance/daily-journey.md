@@ -6,6 +6,8 @@ This is what a person does with Atlas on the S24+ on an ordinary day, written as
 
 The journey **measures; it does not block.** The test never fails the emulator job because a step fails. It writes the result of every step and the CI log prints `journey: atlas-daily passed N/M`. A step the app cannot do yet fails with the exact error it hit; it is never skipped. Each failing step is a product gap, filed on goal #97.
 
+A green shard can still have failed steps. Read the `journey:` line for each journey in the job log.
+
 ## The steps
 
 | # | What the person does | Observable success |

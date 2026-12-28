@@ -40,6 +40,7 @@ import nl.atlas.gallery.featureface.onnx.SFaceModel
 import nl.atlas.gallery.featureface.onnx.YuNetModel
 import nl.atlas.gallery.featureface.work.PeopleScanWorkRuntime
 import nl.atlas.gallery.featureface.work.runPeopleScanBatch
+import nl.atlas.gallery.featuregrid.TimelineAnchorPublication
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featuretrash.TrashLoad
 import nl.atlas.gallery.featuretrash.TrashRepository
@@ -326,8 +327,46 @@ abstract class AcceptanceJourney(private val traces: Boolean = false) {
         compose.awaitWindowSettled()
     }
 
+    /** Scrolls on, a screen at a time, until tile [id] is gone or the library ends. */
+    protected fun scrollUntilGone(id: Long) {
+        val bounds = grid.fetchSemanticsNode().boundsInRoot
+        fun shown() = id in tiles { !it.boundsInRoot.isEmpty }
+        while (shown()) {
+            val before = scrollValue()
+            grid.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, bounds.height * .8f) }
+            compose.awaitWindowSettled()
+            if (scrollValue() == before) return
+        }
+    }
+
+    /** What Pictures shows now: grids, order, columns and the first 35 cells with a photo's id and taken time. */
+    protected fun gridReport(): List<String> {
+        val nodes = compose.onAllNodes(gridMatcher).fetchSemanticsNodes(atLeastOneRootRequired = false)
+        val records = library().associateBy { it.isVideo to it.id }
+        val cells = compose.onAllNodes(SemanticsMatcher("a media tile") {
+            tileId(it.config.getOrNull(SemanticsProperties.TestTag).orEmpty()) != null
+        }, useUnmergedTree = true).fetchSemanticsNodes(atLeastOneRootRequired = false)
+            .filter { !it.boundsInRoot.isEmpty }
+            .sortedWith(compareBy({ it.boundsInRoot.top.toInt() / 8 }, { it.boundsInRoot.left }))
+        // Empty preferences mean the order that Atlas starts with: date taken, newest first.
+        val sortPrefs = instrumentation.targetContext.getSharedPreferences(MEDIA_SORT_PREFS, android.content.Context.MODE_PRIVATE)
+        val columns = cells.map { it.boundsInRoot.left.toInt() }.distinct().sorted()
+        // Empty cells of a day's last row show as a jump in the column number.
+        val rows = cells.groupBy { it.boundsInRoot.top.toInt() }.toSortedMap().values.take(35)
+        return listOf("grids=${nodes.map { it.config.getOrNull(SemanticsProperties.TestTag) to it.boundsInRoot }} " +
+            "columns=${columns.size} lefts=$columns sort=${sortPrefs.all}") + rows.mapIndexed { row, tiles ->
+            "row $row: " + tiles.joinToString { tile ->
+                val id = checkNotNull(tileId(tile.config[SemanticsProperties.TestTag]))
+                // An image and a video can have the same number, so name each that has it.
+                val of = listOfNotNull(records[false to id], records[true to id])
+                "c${columns.indexOf(tile.boundsInRoot.left.toInt())}=$id" + of.map {
+                    "${if (it.isVideo) "video" else "photo"} ${java.time.Instant.ofEpochMilli(it.takenAtMillis)}" }
+            }
+        }
+    }
+
     protected fun showPhoto(uri: Uri): SemanticsMatcher {
-        awaitPublished(uri)
+        awaitPublished(uri, inPictures = true)
         val tile = tileMatcher(ContentUris.parseId(uri))
         grid.performScrollToNode(tile)
         compose.waitForNode(tile)
@@ -341,15 +380,24 @@ abstract class AcceptanceJourney(private val traces: Boolean = false) {
     /** Every photo and video that Atlas knows now. */
     protected fun library(): List<MediaRecord> = gallery.publishedInventory.value.items
 
-    protected fun awaitPublished(uri: Uri) {
+    // PicturesStopListener starts these journeys on the timeline. PicturesKeeper can still
+    // be showing the previous publication, and scrolling can delay its replacement.
+    private fun gridShows(epoch: Long) = compose.exists(hasTestTag("atlas-timeline-grid") and
+        SemanticsMatcher.expectValue(TimelineAnchorPublication, epoch))
+
+    protected fun awaitPublished(uri: Uri, inPictures: Boolean = false) {
         val video = "/video/" in uri.toString()
-        compose.awaitThat("Atlas inventory includes $uri", 30_000L) {
-            library().any { it.id == ContentUris.parseId(uri) && it.isVideo == video }
+        val id = ContentUris.parseId(uri)
+        val where = if (inPictures) "Pictures grid" else "Atlas inventory"
+        compose.awaitThat("$where includes $uri", 30_000L) {
+            val published = gallery.publishedInventory.value
+            published.items.any { it.id == id && it.isVideo == video } &&
+                (!inPictures || gridShows(published.epoch))
         }
     }
 
     /** A library that is still publishing can move or replace the tile under a finger. */
-    protected fun awaitLibraryStill() {
+    protected fun awaitLibraryStill(inPictures: Boolean = false) {
         var epoch = gallery.publishedInventory.value.epoch
         var since = SystemClock.uptimeMillis()
         compose.awaitThat("the library to stop publishing", 60_000L) {
@@ -358,7 +406,8 @@ abstract class AcceptanceJourney(private val traces: Boolean = false) {
                 epoch = now
                 since = SystemClock.uptimeMillis()
             }
-            !gallery.busy.value && SystemClock.uptimeMillis() - since >= 1_500L
+            !gallery.busy.value && SystemClock.uptimeMillis() - since >= 1_500L &&
+                (!inPictures || gridShows(now))
         }
     }
 
