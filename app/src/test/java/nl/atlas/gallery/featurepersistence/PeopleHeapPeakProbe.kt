@@ -12,8 +12,18 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlin.math.sqrt
 import kotlin.random.Random
+import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featureface.onnx.SFaceModel
 import nl.atlas.gallery.featurepeople.cluster.ClusterPolicy
+import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState
+import nl.atlas.gallery.featurepeopleui.PeopleHomePerson
+import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
+import nl.atlas.gallery.featurepeopleui.PersonPageTarget
+import nl.atlas.gallery.featurepeopleui.SamePersonQuestion
+import nl.atlas.gallery.featurepeopleui.buildNativePeopleCollectionProjection
+import nl.atlas.gallery.featurepeopleui.reviewPeopleCluster
+import nl.atlas.gallery.featurepeopleui.samePersonAnswer
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -24,11 +34,13 @@ import org.robolectric.annotation.Config
 
 /**
  * #2349: what People holds in memory at the owner's library size (338,624 faces, 35,801 groups) when it
- * places new faces, reads the review, does both at once, or groups everything again in parts (#2383). Synthetic
- * vectors in a throwaway database, through the real [FaceIndexStore]. Every sample is a class histogram of live
- * objects only, so garbage does not count. JVM numbers: close to, not the same as, a phone's.
+ * places new faces, reads the review, does both at once, groups everything again in parts (#2383), or gets
+ * answers in a row and makes the People page's strips after each. Synthetic vectors in a throwaway database,
+ * through the real [FaceIndexStore]. Every sample is a class histogram of live objects only, so garbage does
+ * not count. JVM numbers: close to, not the same as, a phone's.
  *
- *     ATLAS_HEAP_PEAK=publish,review,both,regroup gradle :app:testDebugUnitTest --tests '*PeopleHeapPeakProbe'
+ *     ATLAS_HEAP_PEAK=publish,review,both,regroup,answers,strips \
+ *         gradle :app:testDebugUnitTest --tests '*PeopleHeapPeakProbe'
  *
  * ATLAS_HEAP_PEAK_FACES overrides the library size.
  */
@@ -112,13 +124,17 @@ class PeopleHeapPeakProbe {
         FaceIndexStore(context(file)).use { store ->
             store.beginSnapshot(epoch)
             val total = faces + pending
-            for (from in 0 until total step 1024)
-                store.stageBatch(epoch, (from until minOf(from + 1024, total)).map { IndexedMedia("content://media/external_primary/images/media/$it#photo", "generation:1") })
+            // One face to a photo, until that would be more photos than the index takes. Then a photo's
+            // faces lie far apart in the seeding order: two of one person in a photo are kept apart.
+            val perPhoto = (total - 1) / 500_000 + 1
+            val photos = (total - 1) / perPhoto + 1
+            for (from in 0 until photos step 1024)
+                store.stageBatch(epoch, (from until minOf(from + 1024, photos)).map { IndexedMedia("content://media/external_primary/images/media/$it#photo", "generation:1") })
             store.commitSnapshot(epoch, "detector", SFaceModel.EMBEDDER_VERSION)
             val db = store.writableDatabase
             db.beginTransaction()
             db.execSQL("UPDATE catalog SET state='processed'")
-            val face = db.compileStatement("INSERT INTO faces(media_key,ordinal,face_uid,l,t,r,b) VALUES(?,0,?,0,0,1,1)")
+            val face = db.compileStatement("INSERT INTO faces(media_key,ordinal,face_uid,l,t,r,b) VALUES(?,?,?,0,0,1,1)")
             val vector = db.compileStatement("INSERT INTO embeddings VALUES(?,'generation:1',?,?)")
             val member = db.compileStatement("INSERT INTO cluster_members VALUES(?,?)")
             val confirmed = db.compileStatement("INSERT INTO people_confirmed VALUES(?,?)")
@@ -128,7 +144,8 @@ class PeopleHeapPeakProbe {
             var at = 0
             fun add(center: FloatArray): String {
                 val id = uid(ids[at])
-                face.bindString(1, "content://media/external_primary/images/media/$at#photo"); face.bindString(2, id)
+                face.bindString(1, "content://media/external_primary/images/media/${at % photos}#photo")
+                face.bindLong(2, (at / photos).toLong()); face.bindString(3, id)
                 face.executeInsert()
                 vector.bindString(1, id); vector.bindString(2, SFaceModel.EMBEDDER_VERSION)
                 vector.bindBlob(3, FaceEmbeddingVectorCodec.encode(FloatArray(dim) { center[it] + 0.04f * rng.gaussian() }))
@@ -209,6 +226,31 @@ class PeopleHeapPeakProbe {
                 when (scenario) {
                     "publish" -> measure(scenario) { store.materializeClusters(epoch) }
                     "review" -> measure(scenario) { store.peopleReview(epoch) }
+                    // Yes and No to twelve "Same person?" questions in a row: what is still held after each four.
+                    "answers" -> {
+                        val held = checkNotNull(store.peopleReview(epoch))
+                        var state = PeopleClusterReviewState(epoch, held.generation, held.clusters, held.names)
+                        val asked = held.clusters.unknownClusters.subList(200, 212)
+                        val person = PersonPageTarget.Named(held.names.keys.first())
+                        for (four in 0 until 12 step 4) measure("$scenario ${four + 4}") {
+                            for (n in four until four + 4) state = checkNotNull(reviewPeopleCluster(state,
+                                samePersonAnswer(person, SamePersonQuestion(asked[n].id, asked[n].members.size,
+                                    asked[n].id.anchor), same = n % 2 == 0)))
+                            state
+                        }
+                    }
+                    // The strips of the People page, made again after every answer, for a library of 272,055 photos.
+                    "strips" -> {
+                        val library = List(272_055) { n -> MediaRecord(1_000_000L + n,
+                            "content://media/external_primary/images/media/${1_000_000L + n}", "synthetic_$n.jpg",
+                            "DCIM/", 200, n * 1000L, false) }
+                        val roster = PeopleHomeSummary(epoch, "generation",
+                            (1..40).associate { PersonKey("person-$it") to PeopleHomePerson("Synthetic $it", 1, "cover") })
+                        measure(scenario) {
+                            buildNativePeopleCollectionProjection(library, roster, "grant", emptySet(),
+                                authorizedUris = { Thread.sleep(200); setOf(library[5].uri) })
+                        }
+                    }
                     // An answer on a review the store does not know as its own compares every row (0.42.3 crashed there).
                     "answer" -> {
                         val held = checkNotNull(store.peopleReview(epoch))

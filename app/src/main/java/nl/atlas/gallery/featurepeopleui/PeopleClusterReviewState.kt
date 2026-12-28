@@ -61,6 +61,9 @@ data class PeopleClusterReviewState(
         require(names.keys.containsAll(hidden)) { "A hidden person must be named" }
     }
 
+    /** The "Same person?" list of this review. It took long to make, and goes when the review goes (#2349). */
+    @Volatile internal var questions: SamePersonQueueCursor? = null
+
     /** Atlas asks questions about, and suggests, only named people who are not hidden or ignored. */
     fun asksAbout(person: PersonKey): Boolean =
         person in names && person !in hidden && person !in ignored
@@ -131,6 +134,12 @@ fun peopleHomeSearchForGrant(
         .asSequence().filter { search.isEmpty() || it.name.lowercase(Locale.ROOT).contains(search) }
         .take(40).toList()
 }
+
+/**
+ * How many answers in a row Undo can take back. Each step keeps the whole library's groups as they were
+ * (up to 11 MB at 338,000 faces), so without a limit a row of answers filled the memory (#2349).
+ */
+const val MAX_UNDO_STEPS = 5
 
 /** Previous *complete* immutable cluster snapshot, not an inverse similarity guess. */
 data class PeopleReviewCheckpoint(
@@ -568,7 +577,7 @@ fun reviewPeopleCluster(
     val new = names.keys - state.names.keys
     return state.copy(clusters = updated, names = names.toMap(), hidden = hidden.toSet(),
         ignored = state.ignored - new, birthDates = state.birthDates - new,
-        undoHistory = state.undoHistory +
+        undoHistory = state.undoHistory.takeLast(MAX_UNDO_STEPS - 1) +
             PeopleReviewCheckpoint(state.clusters, state.names, state.hidden,
                 reviewTally(state, action)))
 }

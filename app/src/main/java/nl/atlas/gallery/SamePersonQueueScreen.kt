@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -63,7 +64,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.AtlasHeadline
@@ -95,6 +98,7 @@ import nl.atlas.gallery.featurepeopleui.matchesNamingPair
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepeopleui.samePersonQueueMixedSides
+import nl.atlas.gallery.featurepeopleui.SamePersonSkipTokens
 import nl.atlas.gallery.featurepeopleui.samePersonSkipFingerprint
 import nl.atlas.gallery.featurepeopleui.SamePersonSkipPreferences
 import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
@@ -112,7 +116,7 @@ import nl.atlas.gallery.featurepeopleui.samePersonQueueStillAsks
  * [PeopleDiscoveryHost.review]); Skip is stored as a grant-scoped opaque
  * membership fingerprint preference and survives closing or relaunching the
  * screen until a membership change or Show skipped reset. Nothing is joined
- * without an answer.
+ * without an answer. Undo takes back the last Yes or No until the next one (#1199).
  *
  * PERF: the list is read through a [SamePersonQueueCursor], so the first
  * question shows once the largest groups are scored, and the rest of the
@@ -135,7 +139,7 @@ internal fun SamePersonQueueRoute(
     val skipScope = epoch?.let(host::stableSamePersonSkipScope)
     val context = LocalContext.current
     val skipPreferences = remember(context) { SamePersonSkipPreferences.forApp(context) }
-    var cursor by remember { mutableStateOf(state?.let(SamePersonQueueMemo::cursor)) }
+    var cursor by remember { mutableStateOf(state?.questions) }
     // How many of this screen's answers [cursor]'s snapshot already holds.
     var cursorSeq by remember { mutableIntStateOf(0) }
     var found by remember { mutableStateOf(cursor?.items.orEmpty()) }
@@ -158,17 +162,18 @@ internal fun SamePersonQueueRoute(
     var undoNamePair by remember { mutableStateOf<Set<PersonPageTarget>?>(null) }
     var lastMixedGeneration by remember { mutableStateOf<String?>(null) }
     var lastMixedQuestion by remember { mutableStateOf<String?>(null) }
+    // #1199: the last Yes or No, until the next answer. Undo takes back this one and nothing else.
+    var undoAnswer by remember { mutableStateOf<SamePersonUndo?>(null) }
     // Every answer of this screen in tap order; the first `resolved` are committed (or refused).
     var answers by remember { mutableStateOf(emptyList<SamePersonQueueAnswer>()) }
     var resolved by remember { mutableIntStateOf(0) }
     val skipSnapshot = cursor?.state?.takeIf {
         it.permissionEpoch == epoch && skipScope != null && host.scopeCurrent(it.permissionEpoch)
     }
-    val skipTokenFor: (SamePersonQueueItem) -> String? = { question ->
-        if (skipSnapshot != null && skipScope != null)
-            samePersonSkipFingerprint(skipSnapshot, question, skipScope)
-        else null
+    val skipTokens = remember(ReviewReferenceKey(skipSnapshot), skipScope) {
+        if (skipSnapshot != null && skipScope != null) SamePersonSkipTokens(skipSnapshot, skipScope) else null
     }
+    val skipTokenFor: (SamePersonQueueItem) -> String? = { skipTokens?.of(it) }
     val visible = remember(found, skipped, answers, cursorSeq, lastMixedQuestion, skipSnapshot, skipScope) {
         val notInList = answers.drop(cursorSeq)
         found.filter { item ->
@@ -196,13 +201,20 @@ internal fun SamePersonQueueRoute(
     LaunchedEffect(ReviewReferenceKey(state)) {
         val snapshot = state ?: return@LaunchedEffect
         if (cursor?.state === snapshot) return@LaunchedEffect
-        if (answers.isEmpty()) SamePersonQueueMemo.cursor(snapshot)?.let {
+        if (answers.isEmpty()) snapshot.questions?.let {
             cursor = it; cursorSeq = 0; found = it.items; listDone = it.done
             return@LaunchedEffect
         }
+        // A new snapshot arrives a moment before the answer that made it reports back. Counted
+        // too early, that answer is taken off the new list once more, and the open count is gone.
+        val given = answers.size
+        snapshotFlow { resolved }.first { it >= given }
         if (cursor != null) {
             while (resolved < answers.size && ahead >= SAME_PERSON_QUEUE_AHEAD) delay(100)
-            if (ahead >= SAME_PERSON_QUEUE_AHEAD) delay(SAME_PERSON_QUEUE_SETTLE_MS)
+            // After Undo or a name nothing is shown until the new list is there, so it is read at once.
+            if (ahead >= SAME_PERSON_QUEUE_AHEAD) withTimeoutOrNull(SAME_PERSON_QUEUE_SETTLE_MS) {
+                snapshotFlow { refreshFrom }.first { it != null }
+            }
         }
         val seq = resolved
         val next = SamePersonQueueCursor(host.liveReview(snapshot.permissionEpoch) ?: snapshot)
@@ -210,7 +222,7 @@ internal fun SamePersonQueueRoute(
             val worker = currentCoroutineContext()
             while (!next.done && next.items.isEmpty()) next.step { worker.ensureActive() }
         }
-        if (seq == answers.size) SamePersonQueueMemo.keep(next)
+        if (seq == answers.size) next.state.questions = next
         cursor = next
         cursorSeq = seq
         found = next.items
@@ -258,6 +270,31 @@ internal fun SamePersonQueueRoute(
     val canUndoMixed = skipSnapshot != null && lastMixedGeneration != null &&
         state?.sourceGeneration == lastMixedGeneration && (state?.undoHistory?.isNotEmpty() == true) &&
         !mixedBusy && !undoBusy && resolved == answers.size
+    // Also after somebody else changed the people: the tap then says so.
+    val canUndoAnswer = skipSnapshot != null && undoAnswer != null &&
+        !mixedBusy && !undoBusy && resolved == answers.size
+    fun undoLastAnswer(undo: SamePersonUndo) {
+        undoBusy = true
+        queueNameError = null
+        SamePersonQueueCommits.undoAnswer(host, undo) { result ->
+            undoBusy = false
+            when (result) {
+                SamePersonUndoResult.Done -> {
+                    undoAnswer = null
+                    lastMixedQuestion = null
+                    counted = null
+                    refreshFrom = undo.generation
+                    preferredPair = setOf(undo.item.subject, PersonPageTarget.Unnamed(undo.item.other))
+                }
+                SamePersonUndoResult.Changed -> {
+                    undoAnswer = null
+                    queueNameError = "The people changed in the meantime. Please answer again."
+                }
+                // The answer still stands and Undo stays: it can be tapped again.
+                SamePersonUndoResult.Refused -> queueNameError = "Couldn’t undo. Try again."
+            }
+        }
+    }
     fun closeName() {
         if (!nameBusy) {
             nameRequest = null
@@ -295,6 +332,7 @@ internal fun SamePersonQueueRoute(
             when (result) {
                 is QueueNameResult.Offer -> nameCandidate = result.person
                 is QueueNameResult.Saved -> {
+                    undoAnswer = null
                     lastMixedGeneration = result.generation
                     undoNamePair = setOf(request.question.subject,
                         PersonPageTarget.Unnamed(request.question.other))
@@ -335,7 +373,7 @@ internal fun SamePersonQueueRoute(
             onNameSubject = { openName(true) },
             onNameOther = { openName(false) },
             nameError = queueNameError,
-            canUndoMixed = canUndoMixed && nameRequest == null && !nameBusy,
+            canUndoMixed = (canUndoMixed || canUndoAnswer) && nameRequest == null && !nameBusy,
             onToggleSubject = {
                 if (!mixedBusy && !undoBusy && nameRequest == null && !nameBusy) markSubject = !markSubject
             },
@@ -355,6 +393,7 @@ internal fun SamePersonQueueRoute(
                         skipScope, fingerprint) { generation ->
                         mixedBusy = false
                         if (generation != null) {
+                            undoAnswer = null
                             undoNamePair = null
                             preferredPair = null
                             lastMixedGeneration = generation
@@ -364,9 +403,12 @@ internal fun SamePersonQueueRoute(
                 }
             },
             onUndoMixed = {
+                val answered = undoAnswer
                 val generation = lastMixedGeneration
                 val liveEpoch = epoch
-                if (generation != null && liveEpoch != null && canUndoMixed &&
+                if (answered != null) {
+                    if (canUndoAnswer && nameRequest == null && !nameBusy) undoLastAnswer(answered)
+                } else if (generation != null && liveEpoch != null && canUndoMixed &&
                     nameRequest == null && !nameBusy) {
                     undoBusy = true
                     SamePersonQueueCommits.undoMixed(host, liveEpoch, generation) { success ->
@@ -394,7 +436,13 @@ internal fun SamePersonQueueRoute(
                     queueNameError = null
                     val answer = SamePersonQueueAnswer(epoch, asked, same)
                     answers = answers + answer
-                    SamePersonQueueCommits.submit(host, answer) { resolved++ }
+                    undoAnswer = null
+                    lastMixedGeneration = null
+                    undoNamePair = null
+                    SamePersonQueueCommits.submit(host, answer) { undo ->
+                        resolved++
+                        if (answers.lastOrNull() === answer) undoAnswer = undo
+                    }
                 }
             },
             onSkip = {
@@ -556,6 +604,12 @@ internal class SamePersonQueueAnswer(
             (question.subject as? PersonPageTarget.Unnamed)?.cluster in changed
 }
 
+/** The answer Undo takes back: the write it made ([generation]) and the question it answered. */
+internal class SamePersonUndo(val epoch: String, val generation: String, val item: SamePersonQueueItem)
+
+/** [Changed]: something else changed the people after the answer. [Refused]: nothing did, and it still was not saved. */
+internal enum class SamePersonUndoResult { Done, Changed, Refused }
+
 /**
  * The queue's answers, committed one at a time in tap order on one
  * background thread that outlives the screen, so closing the list right
@@ -601,14 +655,7 @@ internal object SamePersonQueueCommits {
                     if (into == null && naming is PersonNaming.OfferMerge)
                         QueueNameResult.Offer(naming.into)
                     else if (action != null && host.review(PeopleClusterReviewCommand(live, action))) {
-                        // Do not attach Undo to a different writer's later
-                        // generation. The just-appended checkpoint must be ours.
-                        val post = host.liveReview(request.epoch)
-                        val checkpoint = post?.undoHistory?.lastOrNull()
-                        val own = post != null && post.undoHistory.size == live.undoHistory.size + 1 &&
-                            checkpoint != null && checkpoint.clusters === live.clusters &&
-                            checkpoint.names == live.names && checkpoint.hidden == live.hidden
-                        QueueNameResult.Saved(post?.sourceGeneration?.takeIf { own }, action)
+                        QueueNameResult.Saved(ownGeneration(live, host.liveReview(request.epoch)), action)
                     } else QueueNameResult.Refused
                 }
             } catch (e: RuntimeException) {
@@ -658,33 +705,61 @@ internal object SamePersonQueueCommits {
         }
     }
 
-    fun submit(host: PeopleDiscoveryHost, answer: SamePersonQueueAnswer, done: () -> Unit) {
+    /**
+     * The generation of the write just made on [before], or null when [after] is somebody else's
+     * later one: Undo must not be attached to that. The just-appended checkpoint must be ours.
+     */
+    private fun ownGeneration(before: PeopleClusterReviewState, after: PeopleClusterReviewState?): String? {
+        val checkpoint = after?.undoHistory?.lastOrNull() ?: return null
+        return after.sourceGeneration.takeIf {
+            checkpoint !== before.undoHistory.lastOrNull() && checkpoint.clusters === before.clusters &&
+                checkpoint.names == before.names && checkpoint.hidden == before.hidden
+        }
+    }
+
+    /** Takes back one Yes or No, only while nothing has changed the people since. */
+    fun undoAnswer(host: PeopleDiscoveryHost, undo: SamePersonUndo, done: (SamePersonUndoResult) -> Unit) {
         worker.execute {
+            fun changed() = host.liveReview(undo.epoch)?.sourceGeneration != undo.generation
+            val result = try {
+                val live = host.liveReview(undo.epoch)
+                when {
+                    live == null || live.sourceGeneration != undo.generation -> SamePersonUndoResult.Changed
+                    host.review(PeopleClusterReviewCommand(live, PeopleReviewAction.Undo)) -> SamePersonUndoResult.Done
+                    changed() -> SamePersonUndoResult.Changed
+                    else -> SamePersonUndoResult.Refused
+                }
+            } catch (e: RuntimeException) {
+                android.util.Log.e("ATLAS_PEOPLE", "event=same_person_queue_undo_failed", e)
+                SamePersonUndoResult.Refused
+            }
+            main.post { done(result) }
+        }
+    }
+
+    /** [done] gets what Undo needs, or null when the answer was refused or somebody else wrote after it. */
+    fun submit(host: PeopleDiscoveryHost, answer: SamePersonQueueAnswer, done: (SamePersonUndo?) -> Unit) {
+        worker.execute {
+            var undo: SamePersonUndo? = null
             try {
                 val live = host.liveReview(answer.epoch)
                     ?: host.reviewState(answer.epoch)?.let { host.liveReview(answer.epoch) }
-                if (live != null && samePersonQueueStillAsks(live, answer.item)) {
+                if (live != null && samePersonQueueStillAsks(live, answer.item) &&
                     host.review(PeopleClusterReviewCommand(live,
-                        samePersonQueueAnswer(answer.item, answer.same)))
+                        samePersonQueueAnswer(answer.item, answer.same)))) {
+                    undo = ownGeneration(live, host.liveReview(answer.epoch))
+                        ?.let { SamePersonUndo(answer.epoch, it, answer.item) }
                 }
-            } catch (_: RuntimeException) {
+            } catch (e: RuntimeException) {
                 // Refused like a stale snapshot: the question is asked again.
+                android.util.Log.e("ATLAS_PEOPLE", "event=same_person_queue_answer_failed", e)
             } finally {
                 // Screen state is only written on the main thread.
-                main.post(done)
+                val written = undo
+                main.post { done(written) }
             }
         }
     }
-}
-
-/** Answers for one review snapshot, kept while the app runs (the list is costly). */
-internal object SamePersonQueueMemo {
-    private var kept: SamePersonQueueCursor? = null
-
-    @Synchronized fun cursor(state: PeopleClusterReviewState): SamePersonQueueCursor? =
-        kept?.takeIf { it.state === state }
-
-    @Synchronized fun keep(cursor: SamePersonQueueCursor) { kept = cursor }
 }
 
 /** Questions kept ready beyond the one on screen before the list is read again. */
@@ -716,8 +791,8 @@ internal fun SamePersonQueueScreen(
     onNameOther: (() -> Unit)? = null,
     nameError: String? = null
 ) {
-    // A slow double tap on one question must not also answer the next: Yes has
-    // no Undo. The buttons stay enabled, so TalkBack notices nothing.
+    // A slow double tap on one question must not also answer the next: Undo then
+    // only takes back that second answer. The buttons stay enabled, so TalkBack notices nothing.
     var settled by remember { mutableStateOf(item?.key) }
     LaunchedEffect(item?.key) {
         val asked = item?.key ?: return@LaunchedEffect

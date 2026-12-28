@@ -470,6 +470,9 @@ if [[ "$run_upgrade" == "1" ]]; then
     [[ "$(adb devices | awk '$2 == "device" {n++} END {print n+0}')" == "1" ]] || { echo "::error::Expected one emulator"; exit 1; }
     adb uninstall nl.atlas.gallery.test
     adb uninstall nl.atlas.gallery
+    # #2420: everything else here runs the debug app; people get the release app.
+    gradle :app:assembleRelease --no-daemon --stacktrace
+    bash scripts/ci_release_app_opens.sh app/build/outputs/apk/release/app-release-unsigned.apk
   fi
 fi
 
@@ -1162,8 +1165,9 @@ cx, cy, radius, white = w // 2, h // 2, w // 6, 0
 for y in range(cy - radius, cy + radius, 6):
     for x in range(cx - radius, cx + radius, 6):
         white += near(rgb(x, y), (255, 255, 255))
-# #997: Preserve the full nav-band pixel distribution; the starting window may
-# use dark glyphs even though the app requests light glyphs in its theme.
+# #997: Numbers only, never a verdict on Atlas. On the API 35 emulator the navigation
+# buttons are drawn by the launcher (window Taskbar of com.android.launcher3, type
+# NAVIGATION_BAR) in its own colours, whatever the app's theme asks for.
 from collections import Counter
 band = int(48 * density)
 colours = Counter(rgb(x, y) for y in range(h - band, h, 2) for x in range(0, w, 2))
@@ -1175,8 +1179,7 @@ top = ",".join("#%02X%02X%02X:%d" % (*colour, count) for colour, count in colour
 print(f"lapis={lapis}/{samples} white={white} nav_dark={nav_dark} "
       f"nav_lapis={nav_lapis} nav_mid={nav_mid} nav_light={glyphs} "
       f"nav_top6={top} nav_glyphs={glyphs}")
-# Blocking: the splash is present (Lapis field + white mark). Nav-bar glyph contrast is reported
-# separately and is non-blocking until #997 is fixed (decision on #995, 2026-11-22).
+# Blocking: the splash is present (Lapis field + white mark).
 raise SystemExit(0 if lapis * 10 >= samples * 7 and white > 20 else 1)
 PY
   }
@@ -1251,14 +1254,7 @@ PY
       echo "U2 #997 raw window/navigation diagnostic: $diag_file"
       if [[ -n "$selected" ]]; then
         echo "PASS: U2 splash $theme launch $launch/3 ($note)"
-        nav_glyphs="${note##*nav_glyphs=}"
-        if [[ "$nav_glyphs" =~ ^[0-9]+$ ]] && (( nav_glyphs >= 40 )); then
-          echo "U2 NAV-CONTRAST $theme launch $launch/3: PASS (nav_glyphs=$nav_glyphs, non-blocking, #997)"
-        else
-          echo "::warning::U2 NAV-CONTRAST $theme launch $launch/3: FAIL (nav_glyphs=${nav_glyphs:-?} < 40 near-white pixels in the nav band; non-blocking, #997)"
-        fi
         adb push "$selected" "$remote/IMG_20010101_000000_lapis656-splash-$theme.png" >/dev/null
-        adb push "$selected" "$remote/IMG_20010101_000000_lapis997-nav-$theme-$launch.png" >/dev/null
       else
         echo "FAIL: U2 splash $theme launch $launch/3 (no qualifying frame; am-start status=$launch_failed)"
         echo "U2 splash $theme launch $launch frames (capture order):$frame_notes"

@@ -94,7 +94,7 @@ internal fun GalleryViewModel.searchedLibrary(): Any =
  */
 internal fun mayOpenResults(
     items: List<MediaRecord>, record: MediaRecord, hidden: Set<String>, holds: (List<MediaRecord>) -> Boolean
-): Boolean = items.any { it.uri == record.uri } &&
+): Boolean = items.holdsUri(record.uri) &&
     items.all { HiddenMedia.isVisibleToAtlas(it, hidden) } && holds(items)
 
 /** Why an open search ended by itself: what it was opened on against what is there now. */

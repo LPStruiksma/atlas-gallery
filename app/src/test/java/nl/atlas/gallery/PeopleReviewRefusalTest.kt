@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import android.database.sqlite.SQLiteException
 import android.graphics.Bitmap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +44,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -320,6 +322,26 @@ class PeopleReviewRefusalTest {
         create("Ada")
         wait("the first tap is saved") { names(epoch) == listOf("Ada") }
         assertEquals(emptyList<String>(), refusals())
+    }
+
+    /** #2349: a crash record never says that a review is held which a failed reload let go of. */
+    @Test fun aReloadThatFailsLeavesNoCountOfTheReviewItDropped() {
+        val epoch = openPage(bea = true)
+        val named = checkNotNull(host.reviewState(epoch))
+        assertEquals("the faces and the one answer", listOf(6, 1), listOf(PeopleHeld.faces, PeopleHeld.undoSteps))
+        assertEquals(listOf(6, 1), listOf(named.clusters.faceCount, named.undoHistory.size))
+        shown = false
+        compose.waitForIdle()
+        awaitStoreReaders()
+
+        moveGeneration(epoch)
+        store.writableDatabase.execSQL("ALTER TABLE people_birth_dates RENAME TO birth_dates_away")
+        assertThrows(SQLiteException::class.java) { host.reviewState(epoch) }
+        assertEquals("nothing is held", listOf(0, 0), listOf(PeopleHeld.faces, PeopleHeld.undoSteps))
+
+        store.writableDatabase.execSQL("ALTER TABLE birth_dates_away RENAME TO people_birth_dates")
+        checkNotNull(host.reviewState(epoch))
+        assertEquals("read again, without Undo", listOf(6, 0), listOf(PeopleHeld.faces, PeopleHeld.undoSteps))
     }
 
     /** A signalled change is not signalled a second time by its first reader. */

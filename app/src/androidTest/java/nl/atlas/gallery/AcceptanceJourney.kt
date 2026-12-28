@@ -50,6 +50,7 @@ import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.awaitWindowSettled
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
+import nl.atlas.gallery.testkit.visibilityProblem
 import org.json.JSONObject
 import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
@@ -478,11 +479,19 @@ abstract class AcceptanceJourney(private val traces: Boolean = false) {
     protected fun openTrash() {
         compose.waitForNode(hasTestTag("atlas-nav-albums"))
         compose.tap(hasTestTag("atlas-nav-albums")) { compose.exists(hasTestTag("atlas-collections-landing")) }
+        // A refresh can add albums and types above Trash after the lazy list first found it.
+        awaitLibraryStill()
         val row = hasTestTag("atlas-collections-trash-row")
-        compose.onNodeWithTag("atlas-collections-list").performScrollToNode(row)
-        compose.liftAboveNavPill(row, "atlas-collections-list")
-        // The Android consent window may just have closed over this screen.
-        compose.awaitWindowSettled()
+        val list = "atlas-collections-list"
+        compose.awaitThat("Trash to stay in view as Collections settles") {
+            compose.onNodeWithTag(list).performScrollToNode(row)
+            compose.liftAboveNavPill(row, list)
+            // The Android consent window may just have closed over this screen.
+            compose.awaitWindowSettled()
+            compose.onAllNodes(row).fetchSemanticsNodes().singleOrNull()?.let {
+                it.layoutInfo.isPlaced && it.visibilityProblem() == null
+            } == true
+        }
         compose.tap(row) { compose.exists(hasTestTag("atlas-trash")) }
         compose.waitForNode(hasTestTag("atlas-trash-tile"))
     }

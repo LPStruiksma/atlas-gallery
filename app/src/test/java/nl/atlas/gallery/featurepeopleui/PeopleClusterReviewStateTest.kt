@@ -219,4 +219,18 @@ class PeopleClusterReviewStateTest {
         assertTrue(peopleSearchForGrant(named, "grant-1", "revision-1", "bob").isEmpty())
         assertTrue(peopleSearchForGrant(named, "grant-1", "other", "ali").isEmpty())
     }
+
+    /** #2349: each step holds the groups of the whole library, so a long row of answers must not keep them all. */
+    @Test fun aRowOfAnswersKeepsOnlyTheLastFewForUndo() {
+        val initial = start(face(1, 1f, 0f), face(2, 1f, 0f))
+        var state = changed(initial, PeopleReviewAction.NameCluster(
+            initial.clusters.unknownClusters.single().id, alice, "Name 0"))
+        for (n in 1..20) state = changed(state, PeopleReviewAction.RenamePerson(alice, "Name $n"))
+        assertEquals(MAX_UNDO_STEPS, state.undoHistory.size)
+        for (n in 1..MAX_UNDO_STEPS) {
+            state = changed(state, PeopleReviewAction.Undo)
+            assertEquals("Name ${20 - n}", state.names[alice])
+        }
+        assertNull(reviewPeopleCluster(state, PeopleReviewAction.Undo))
+    }
 }

@@ -50,7 +50,7 @@ class CrashRecordTest {
     }
 
     private val around = CrashContext(
-        facts = listOf("Memory: " + memoryFields(300L shl 20, 24L shl 20, 272_024),
+        facts = listOf("Memory: " + memoryFields(300L shl 20, 24L shl 20, 272_024, 338_624, 5),
             "Screen: D8 visible for_s=12", "People step: update STARTED epoch_ms=1798159600000",
             "Recent: ATLAS_PEOPLE phase=GROUPING", "Recent: ATLAS_PEOPLE name=Jane", "Screen: Jane"),
         mainThread = arrayOf(at("android.os.MessageQueue", "nativePollOnce", -2),
@@ -61,7 +61,7 @@ class CrashRecordTest {
         Exception: java.lang.RuntimeException
         Message: withheld, 69 characters
         Heap: heap_used_mb=511 heap_max_mb=512
-        Memory: native_heap_mb=300 micro_thumbnails_mb=24 inventory_rows=272024 inventory_min_mb=41
+        Memory: native_heap_mb=300 micro_thumbnails_mb=24 inventory_rows=272024 inventory_min_mb=41 people_faces=338624 people_undo_steps=5
         Screen: D8 visible for_s=12
         People step: update STARTED epoch_ms=1798159600000
         Recent: ATLAS_PEOPLE phase=GROUPING

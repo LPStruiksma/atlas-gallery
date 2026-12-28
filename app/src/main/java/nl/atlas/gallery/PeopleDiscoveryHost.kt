@@ -33,12 +33,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.State
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +66,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -988,7 +991,9 @@ internal class PeopleDiscoveryHost(
      * command built on it fails the store's own epoch check.
      */
     @Volatile private var servedReview: LiveReview? = null
+        set(value) { field = value; notePeopleHeld() }
     @Volatile private var restagedReview: LiveReview? = null
+        set(value) { field = value; notePeopleHeld() }
     /** True only while a scan batch is actually publishing groups for this epoch. */
     @Volatile private var groupingEpoch: String? = null
     /** Real granted worker-session window, never inferred from queued rows. */
@@ -1067,6 +1072,11 @@ internal class PeopleDiscoveryHost(
     }
     private val reviewLock = Any()
     @Volatile private var liveReview: LiveReview? = null
+        set(value) { field = value; notePeopleHeld() }
+    /** #2349: for a crash record, after every change of a review this host holds. */
+    private fun notePeopleHeld() = (liveReview ?: servedReview ?: restagedReview)?.state.let {
+        PeopleHeld.note(it?.clusters?.faceCount ?: 0, it?.undoHistory?.size ?: 0)
+    }
     /** #447: [changes] when [currentReview] last served [liveReview] as current. Under [reviewLock]. */
     private var reviewServedAt = -1L
     private val _changes = MutableStateFlow(0L)
@@ -3007,7 +3017,9 @@ internal class PeopleDiscoveryHost(
             if (stale.state.permissionEpoch == epoch && reviewServedAt == signalled) changed()
         }
         val started = clockElapsedMs()
-        val stored = store.peopleReview(epoch, earlier)
+        // #2349: until the read ends, the faces of the stale one are still in memory; its Undo is not.
+        if (earlier != null && servedReview == null) PeopleHeld.note(earlier.clusters.faceCount, 0)
+        val stored = try { store.peopleReview(epoch, earlier) } finally { notePeopleHeld() }
             ?: return if (live || held) heldReview(epoch) else null
         readStats.reviewRead(clockElapsedMs() - started, stored.followed)
         LiveReview(PeopleClusterReviewState(epoch, "$epoch|${stored.generation}",
@@ -3945,9 +3957,14 @@ internal fun hostRefusalReason(
 /** Process-owned IO scope so starting or stopping Scan now never dies with a screen composition. */
 private val manualScanCommandScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
 
-/** Compose binding shared by MainActivity and the API35 host test. */
+/**
+ * Compose binding shared by MainActivity and the API35 host test. The binding is stable for its
+ * host and scope: [status] is read from [statusState] at the point of use, so a status change
+ * restarts only the consumer that reads it, never the composable that holds the binding.
+ */
 internal class PeopleDiscoveryBinding(
-    val status: PeopleDiscoveryStatus?,
+    /** Read inside the consumer that needs it; reading it in a shared parent recomposes that parent. */
+    val statusState: State<PeopleDiscoveryStatus?>,
     val onStart: () -> Unit,
     val onScanNow: () -> Unit,
     val onPause: () -> Unit,
@@ -3958,13 +3975,17 @@ internal class PeopleDiscoveryBinding(
     /** LIFE-2 (#1794): stops the active user-initiated foreground Scan now worker. */
     val onStopManualScan: () -> Unit = {}
 ) {
-    /** Same actions; People data only while it matches the current hidden set (#585). */
-    fun gatedForHidden(current: Any?): PeopleDiscoveryBinding {
-        val gated = status?.gatedForHidden(current)
-        return if (gated === status) this else PeopleDiscoveryBinding(
-            gated, onStart, onScanNow, onPause, onResume, onVisualIndex, onDeleteVisualIndex,
-            onStopManualScan)
-    }
+    val status: PeopleDiscoveryStatus? get() = statusState.value
+
+    /** The same actions over the same status; People data only while it matches the hidden set (#585). */
+    @Composable
+    fun rememberGatedForHidden(current: Any?): PeopleDiscoveryBinding =
+        remember(this, current) {
+            PeopleDiscoveryBinding(
+                derivedStateOf { statusState.value?.gatedForHidden(current) },
+                onStart, onScanNow, onPause, onResume, onVisualIndex, onDeleteVisualIndex,
+                onStopManualScan)
+        }
 }
 
 /**
@@ -3988,25 +4009,28 @@ internal fun <T> rememberPeopleDiscoveryOf(
     inventory: List<T>,
     project: (List<T>) -> List<FaceVisibleMedia>
 ): PeopleDiscoveryBinding {
-    val version by host.changes.collectAsState()
     val source = CatalogSourceKey(inventory)
-    val status by produceState<PeopleDiscoveryStatus?>(null, galleryGrant, version, source) {
-        // #31: show what the host can serve now first. A publication can take
-        // a full restage; its result arrives as a later change.
-        // While an opted-in catalogue is still being restored, keep the last
-        // value (or "Restoring…") instead of flashing a not-started state.
-        // A batch tick normally has the same live publication. The publication handler
-        // is then a no-op, so only read status once. Keep the early read for a transition.
-        if (!host.serves(galleryGrant)) {
-            withContext(Dispatchers.IO) {
-                host.status(galleryGrant).takeIf { host.serves(galleryGrant) || !host.discoveryOptedIn() }
-            }?.let { value = shownPeopleStatus(host, value, it) }
+    // The host's change counter is collected here, in the producer, not read in composition: a
+    // batch tick restarts the read (collectLatest) without recomposing the caller.
+    val produced = produceState<PeopleDiscoveryStatus?>(null, host, galleryGrant, source) {
+        host.changes.collectLatest {
+            // #31: show what the host can serve now first. A publication can take
+            // a full restage; its result arrives as a later change.
+            // While an opted-in catalogue is still being restored, keep the last
+            // value (or "Restoring…") instead of flashing a not-started state.
+            // A batch tick normally has the same live publication. The publication handler
+            // is then a no-op, so only read status once. Keep the early read for a transition.
+            if (!host.serves(galleryGrant)) {
+                withContext(Dispatchers.IO) {
+                    host.status(galleryGrant).takeIf { host.serves(galleryGrant) || !host.discoveryOptedIn() }
+                }?.let { value = shownPeopleStatus(host, value, it) }
+            }
+            val published = withContext(Dispatchers.IO) {
+                host.onGalleryPublication(galleryGrant) { project(inventory) }
+                host.status(galleryGrant)
+            }
+            value = shownPeopleStatus(host, value, published)
         }
-        val published = withContext(Dispatchers.IO) {
-            host.onGalleryPublication(galleryGrant) { project(inventory) }
-            host.status(galleryGrant)
-        }
-        value = shownPeopleStatus(host, value, published)
     }
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -4028,31 +4052,40 @@ internal fun <T> rememberPeopleDiscoveryOf(
             host.setForegroundVisible(false)
         }
     }
-    return PeopleDiscoveryBinding(
-        status = status?.takeIf { galleryGrant != null },
-        onStart = {
-            val grant = galleryGrant
-            if (grant != null) scope.launch(Dispatchers.IO) { host.start(grant, project(inventory)) }
-        },
-        onScanNow = {
-            val grant = galleryGrant
-            if (grant != null) {
-                val projected = project(inventory)
-                manualScanCommandScope.launch {
-                    host.startManualForegroundScan(
-                        grant,
-                        projected,
-                        notificationsEnabled = ForegroundWorkSupport.areNotificationsEnabled(appContext)
-                    )
+    // The actions read the current grant, inventory and projection when they run, so one binding
+    // serves every recomposition and a stale closure can never start a scan for an old library.
+    val grant = rememberUpdatedState(galleryGrant)
+    val items = rememberUpdatedState(inventory)
+    val projection = rememberUpdatedState(project)
+    return remember(host, scope, appContext) {
+        PeopleDiscoveryBinding(
+            statusState = derivedStateOf { produced.value?.takeIf { grant.value != null } },
+            onStart = {
+                val g = grant.value
+                val list = items.value
+                val projector = projection.value
+                if (g != null) scope.launch(Dispatchers.IO) { host.start(g, projector(list)) }
+            },
+            onScanNow = {
+                val g = grant.value
+                if (g != null) {
+                    val projected = projection.value(items.value)
+                    manualScanCommandScope.launch {
+                        host.startManualForegroundScan(
+                            g,
+                            projected,
+                            notificationsEnabled = ForegroundWorkSupport.areNotificationsEnabled(appContext)
+                        )
+                    }
                 }
-            }
-        },
-        onPause = { scope.launch(Dispatchers.IO) { host.pause() } },
-        onResume = { scope.launch(Dispatchers.IO) { host.resume() } },
-        onVisualIndex = { on -> scope.launch(Dispatchers.IO) { host.setVisualIndex(on) } },
-        onDeleteVisualIndex = { scope.launch(Dispatchers.IO) { host.deleteVisualIndex() } },
-        onStopManualScan = { manualScanCommandScope.launch { host.requestStopManualScan() } }
-    )
+            },
+            onPause = { scope.launch(Dispatchers.IO) { host.pause() } },
+            onResume = { scope.launch(Dispatchers.IO) { host.resume() } },
+            onVisualIndex = { on -> scope.launch(Dispatchers.IO) { host.setVisualIndex(on) } },
+            onDeleteVisualIndex = { scope.launch(Dispatchers.IO) { host.deleteVisualIndex() } },
+            onStopManualScan = { manualScanCommandScope.launch { host.requestStopManualScan() } }
+        )
+    }
 }
 
 /**

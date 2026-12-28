@@ -179,7 +179,9 @@
       "retrieved_at_utc": null,
       "bytes": null,
       "sha256": null,
-      "status": "missing",
+      "status": "pruned",
+      "pruning_evidence": "https://github.com/LPStruiksma/atlas-gallery/issues/876#issuecomment-8039966453",
+      "pruning_reason": "OneDrive refused the download, preventing acquisition. IBCLN has a recorded archive for the same reflection-removal capability.",
       "reason": "Licence found, file not retrieved: the README's OneDrive link answered HTTP 403 \"The request is blocked.\" (Ref A: 1559C587C47D4B21B8BE3D67C6CD37BB Ref B: CH1EDGE2311 Ref C: 2026-12-24T15:56:59Z). This does not show whether the file still exists."
     },
     {

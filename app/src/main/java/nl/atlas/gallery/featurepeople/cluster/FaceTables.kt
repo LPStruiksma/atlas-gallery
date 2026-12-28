@@ -178,6 +178,7 @@ internal class FaceNumbers(expected: Int = 0) {
 internal class FrameKeys(expected: Int) {
     private var slots = LongArray(tight(expected))
     private var count = 0
+    internal val capacity: Int get() = slots.size
 
     /** Most groups are small, so a set starts at two slots, not sixteen. */
     private fun tight(size: Int): Int {
@@ -201,7 +202,7 @@ internal class FrameKeys(expected: Int) {
         if (slots[at] == key) return
         slots[at] = key
         count++
-        if (slots.size == tight(count)) return
+        if (slots.size >= tight(count)) return
         val before = slots
         slots = LongArray(tight(count))
         for (k in before) if (k != 0L) slots[slotOf(k)] = k
