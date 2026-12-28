@@ -223,12 +223,18 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
                 compose.waitForIdle()
                 val later = compose.onAllNodes(hasTestTag("atlas-shared-photo-exit"))
                     .fetchSemanticsNodes().firstOrNull()?.boundsInRoot
-                saveUiEvidence(shot.replace(".png", "-later48.png"))
-                compose.mainClock.advanceTimeBy(48L)
-                compose.waitForIdle()
-                saveUiEvidence(shot.replace(".png", "-later96.png"))
                 assertTrue("Back midpoint should move the photo toward its tile: $exit then $later",
                     later != null && later != exit)
+                // #1633: the grid's paper comes up behind the moving photo; it does not wait until
+                // the photo has landed. This spot of the header is under neither photo nor buttons.
+                if (!dark) {
+                    val screen = requireNotNull(InstrumentationRegistry.getInstrumentation()
+                        .uiAutomation.takeScreenshot()) { "no screenshot of $shot" }
+                    val ground = screen.getPixel(screen.width / 2, 150)
+                    screen.recycle()
+                    assertTrue("$shot: the photo returns over black, ground ${Integer.toHexString(ground)}",
+                        android.graphics.Color.red(ground) >= 40)
+                }
                 compose.mainClock.advanceTimeBy(320L)
                 return
             }

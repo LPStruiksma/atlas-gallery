@@ -262,7 +262,7 @@ internal fun SharedPhotoMotionLayer(
         }
     } else null
     Box(modifier.fillMaxSize().clipToBounds().drawBehind {
-        if (exiting && exitWithoutUnderlay) drawRect(Color.Black)
+        if (exiting) drawRect(Color.Black)
         else if (exiting && !allowUnderlay) drawRect(Color.Black.copy(alpha = progress.value))
         else if (!exiting && (!allowUnderlay || progress.value < 1f)) drawRect(Color.Black)
     }
