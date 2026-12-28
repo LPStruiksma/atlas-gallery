@@ -143,6 +143,12 @@ internal class PageSearch(
     /** What [shown] is sorted by: [page]'s own sort, or with scenes among the photos theirs. Null: Relevance, no date order. */
     fun sortOf(page: MediaSort): MediaSort? = if (active && scenes != null) scenes.sortOf(page) else page
 
+    /**
+     * The order somebody picked for the photos and the scenes among them. Null without scenes and for best first:
+     * the first scenes come beside the words' own matches, so those stay on screen until the longer list is laid out.
+     */
+    fun pickedOrder(page: MediaSort): MediaSort? = if (order == null) null else sortOf(page)
+
     /** The order of the scenes among the photos, in place of the page's; null without them. */
     val order: GridSortState? get() = if (active) scenes?.order else null
 

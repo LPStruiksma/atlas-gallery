@@ -3641,13 +3641,13 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     val pictures = remember { PicturesKeeper() }.show(visible, publishedGallery.catalogueEpoch, publishedGallery.epoch,
         keepFor = when {
             tab != 0 || personFilter != null || visible !== scopedVisible -> null
-            // Scenes among the photos have an order of their own (#180): that is another list.
-            albumRoute != null -> listOf(folderScope, pageSearch.sortOf(sort))
+            // Another order picked for the scenes among the photos (#180) is another list; their arrival is not.
+            albumRoute != null -> listOf(folderScope, pageSearch.pickedOrder(sort))
                 .takeIf { publishedGallery.showable(grants) }
             scopedActive -> null
             else -> keepPicturesFor(publishedGallery, grants, pageSorts.pictures, pageSorts.seed,
                 hiddenAlbums, hiddenKeys)
-        }, pending = browsingPending && !scopedActive) { batchSelection }
+        }, pending = browsingPending && !scopedActive, order = pageSearch.sortOf(sort)) { batchSelection }
     // VIEW-R1: stable route/scope identity, intentionally without publication epoch
     // or list identity. A fresh catalogue within this same scope stays eligible.
     val viewerReturnScope =
@@ -7473,7 +7473,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         val keepPlaceFor = pageSearch.placeIn(grants, openOrder?.sourceSort ?: sort,
                             openOrder?.seed ?: pageSorts.seed, visit = albumRoute != null)
                         // #180: null for best first.
-                        val pageOrder = pageSearch.sortOf(sort)
+                        val pageOrder = pictures.order
                         val selectedOnPage = pageSearch.marked ?: shownSelection()?.uris
                         val openTapped = { tapped: MediaRecord ->
                             pictures.viewerPhotosFor(tapped.uri, visible, media)?.let {

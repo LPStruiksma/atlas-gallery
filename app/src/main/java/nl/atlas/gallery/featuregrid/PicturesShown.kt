@@ -30,6 +30,7 @@ import nl.atlas.gallery.CatalogSourceKey
 import nl.atlas.gallery.GalleryMediaGrant
 import nl.atlas.gallery.GalleryPublishedInventory
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.MediaSort
 import nl.atlas.gallery.featuremedia.ThumbnailPipeline
 import nl.atlas.gallery.featureorganization.GalleryBatchSelection
 
@@ -38,7 +39,9 @@ internal class PicturesShown(
     val items: List<MediaRecord>,
     val catalogueEpoch: Long,
     val publicationEpoch: Long,
-    val keeper: PicturesKeeper? = null
+    val keeper: PicturesKeeper? = null,
+    /** What [items] are sorted by, and so which headings stand between them; null is no order of a photo's own. */
+    val order: MediaSort? = null
 )
 
 /**
@@ -146,13 +149,13 @@ internal class PicturesKeeper(private val restMaxMs: Long = REST_MAX_MS) {
      * The photos to show now, given the newest ones. [keepFor]: what has to stay
      * equal to go on with the photos on screen, null to never do so. [pending]:
      * an empty [items] only means that they are being put in order. [selection]: what is selected
-     * on the page, which has to be the newest photos' before those are shown.
+     * on the page, which has to be the newest photos' before those are shown. [order]: what [items] are sorted by.
      */
     @Composable
     fun show(items: List<MediaRecord>, catalogueEpoch: Long, publicationEpoch: Long,
-        keepFor: Any?, pending: Boolean, selection: () -> GalleryBatchSelection? = { null }): PicturesShown {
-        val newest = remember(CatalogSourceKey(items), catalogueEpoch, publicationEpoch) {
-            PicturesShown(items, catalogueEpoch, publicationEpoch, this)
+        keepFor: Any?, pending: Boolean, order: MediaSort?, selection: () -> GalleryBatchSelection? = { null }): PicturesShown {
+        val newest = remember(CatalogSourceKey(items), catalogueEpoch, publicationEpoch, order) {
+            PicturesShown(items, catalogueEpoch, publicationEpoch, this, order)
         }
         letGo // read: letting go recomposes the page
         val old = shown

@@ -771,8 +771,11 @@ fun AtlasRatioGallery(
                 val aspect = currentAspect
                 val learnedNow = learned.toMap()
                 prepareNewer(crossContext, next, imageScope, currentStop, shellHeaderPx, marks, same) { index, fraction, y ->
+                    // #2453: with the headings of their own order, which may not be the one of the photos on screen.
+                    val dates = next.order?.dateMillisOf()
+                    val rows = dayOptions?.copy(dayHeaderPx = dayHeadingPx(density, dates != null))
                     val layout = if (same && completePlan) ready
-                        else planRows(next.items, dayOptions, options, aspect, learnedNow, dateOfCurrent, planZone)
+                        else planRows(next.items, rows, options, aspect, learnedNow, dates, planZone)
                     layout.ladderGhost(index, fraction, y, shellHeaderPx, endPaddingPx)
                 }
             }
