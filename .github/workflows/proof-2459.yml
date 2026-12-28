@@ -1,0 +1,36 @@
+name: proof 2459 (throwaway, never merged)
+on: { push: { branches: [claude/proof-2459-checkout-timeout] } }
+permissions: { contents: read }
+jobs:
+  retry-takes-over:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: ./.github/hang
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true
+      - name: Retry checkout
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 3
+        with: { persist-credentials: false }
+      - run: |
+          echo "first try outcome=${{ steps.checkout.outcome }} conclusion=${{ steps.checkout.conclusion }}"
+          test "${{ steps.checkout.outcome }}" = failure
+  both-fail:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: ./.github/hang
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true
+      - name: Retry checkout
+        if: steps.checkout.outcome == 'failure'
+        uses: ./.github/hang
+        timeout-minutes: 1

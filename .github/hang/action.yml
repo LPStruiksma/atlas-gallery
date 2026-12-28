@@ -1,0 +1,3 @@
+name: hang
+description: Hangs on its first call, as actions/checkout did in 2459
+runs: { using: node20, main: index.js }
