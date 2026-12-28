@@ -128,7 +128,8 @@ class SpeedTestSmoothnessJourneyTest {
         }
         row(SpeedTestSteps.FEEL_PERSON_PAGE).let { r ->
             assertTrue("person page neither ran nor said why: $r",
-                measured(r) || r.contains("skipped (no named people on the People page)"))
+                measured(r) || Regex("skipped \\(no named people on the People page; People shown after \\d+ ms\\)")
+                    .containsMatchIn(r))
         }
         assertTrue("first video frame not measured:\n$report", row(SpeedTestSteps.VIDEO_FIRST_FRAME).contains("median "))
         for (id in listOf(SpeedTestSteps.LIBRARY_REFRESH, SpeedTestSteps.FIND_SIMILAR)) {
