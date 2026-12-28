@@ -560,6 +560,28 @@ class RealProviderAdapterTest {
         return client to album
     }
 
+    @Test fun gatewayPageStaysInTheDiagnosticOfAMediaReadAndAChunk() = LocalProviderHarness().use { h ->
+        val fixture = png()
+        var broken = ""
+        val content = SelectedContent(SelectedReader { ref -> SelectedStream(ref, "image/png", fixture.inputStream()) })
+        val (client, album) = owner(h, content, ProviderTransport { req ->
+            if ((broken == "media" && "/media/" in req.path) || (broken == "chunk" && req.chunk != null))
+                ProviderResponse(502, listOf("Content-Type" to "text/html; charset=utf-8"),
+                    "<h1>upstream storage unavailable</h1>".toByteArray())
+            else h.transport.execute(req)
+        })
+        val uploaded = value(client.execute(prepare(client, album, Kind.CONTRIBUTE, "whole", Payload(listOf("one")))))
+        val item = ItemId(album, uploaded.items.single())
+        val second = prepare(client, album, Kind.CONTRIBUTE, "refused", Payload(listOf("two")))
+        broken = "chunk"
+        val chunk = client.execute(second) as AdapterResult.Failed
+        assertTrue("${chunk.diagnostic}", "upstream storage unavailable" in chunk.diagnostic.toString())
+        value(client.snapshot(album))
+        broken = "media"
+        val media = client.openMedia(item) as AdapterResult.Failed
+        assertTrue("${media.diagnostic}", "upstream storage unavailable" in media.diagnostic.toString())
+    }
+
     @Test fun lostRepliesAndInterruptedFinalizeResumeOnSameAdapterExactlyOnce() = LocalProviderHarness().use { h ->
         val size = 9 * 1024 * 1024 + 123
         var inaccessible = false

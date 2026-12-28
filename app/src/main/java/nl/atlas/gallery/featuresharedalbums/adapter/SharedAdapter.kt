@@ -105,17 +105,20 @@ internal class SharedAdapter(private val transport: ProviderTransport,
         sensitive += request.token.value
         if (response != null) {
             raw["httpStatus"] = response.status.toString()
-            // A media body is never a diagnostic. Only JSON/error text is kept,
-            // with explicit secret fields and known submitted secrets omitted.
-            val mime = response.headers.filter { it.first.equals("Content-Type", true) }
+            // Only a body that can be media is left out; every other answer keeps its text,
+            // also a gateway's HTML page, with secret fields and submitted secrets omitted.
+            val types = response.headers.filter { it.first.equals("Content-Type", true) }
+                .map { it.second.trim().lowercase(java.util.Locale.ROOT) }
             response.headers.forEachIndexed { i, (key, value) ->
                 if (key.equals("Authorization", true) || key.equals("Set-Cookie", true) ||
                     key.equals("Cookie", true)) sensitive += value
                 raw["header[$i]:$key"] = value
             }
             val mediaRequest = request.path.contains("/media/")
-            if ((!mediaRequest && request.chunk == null) ||
-                ((!mediaRequest || response.status !in setOf(200, 206)) && mime.singleOrNull()?.second == "application/json")) {
+            val mayBeMedia = (mediaRequest && response.status in setOf(200, 206)) || types.any {
+                it.startsWith("image/") || it.startsWith("video/") || it.startsWith("application/octet-stream")
+            }
+            if (!mayBeMedia) {
                 val body = response.bytes.toString(Charsets.UTF_8)
                 // Secret fields may be echoed even in an invalid envelope.
                 Regex(""""(?:bearer|token|authorization|data)"\s*:\s*"([^"\\]*(?:\\.[^"\\]*)*)"""",
