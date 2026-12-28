@@ -102,7 +102,8 @@ internal data class AtlasDiagnosticsSnapshot(
     val lastCrash: String? = null,
     val exits: List<AtlasProcessExitDiagnostic> = emptyList(),
     val scans: List<AtlasScanDiagnostic> = emptyList(),
-    val logLines: List<String> = emptyList()
+    val logLines: List<String> = emptyList(),
+    val nearbySound: NearbySoundCount? = null
 )
 
 /** `ApplicationExitInfo.REASON_ANR`. */
@@ -242,6 +243,14 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     line("Free storage bytes", count(s.freeStorageBytes))
     line("Images", count(s.images))
     line("Videos", count(s.videos))
+    s.nearbySound?.let { n ->
+        line("Nearby sound (5 min, 100 m)", "${count(n.nearby)}/${count(n.photos)}" +
+            " unknown=${count(n.unknown)} time_only=${count(n.byTime)} time_unknown=${count(n.timeUnknown)}" +
+            " photos_without_place=${count(n.photosWithoutPlace)} photos_unreadable=${count(n.photoReadFailures)}" +
+            " videos_without_place=${count(n.videosWithoutPlace)} videos_unreadable=${count(n.unreadable)}" +
+            " no_location_permission=${if (n.noPermission) 1 else 0}" +
+            " videos_read=${count(n.read)}/${count(n.candidates)} timed_out=${if (n.timedOut) 1 else 0}")
+    }
     val published = if (s.images != null && s.videos != null) s.images.toLong() + s.videos else null
     line("Published library items", count(published))
     line("MediaStore images", count(s.mediaStoreImages))
