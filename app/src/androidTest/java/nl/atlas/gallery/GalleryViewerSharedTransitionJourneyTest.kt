@@ -223,6 +223,10 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
                 compose.waitForIdle()
                 val later = compose.onAllNodes(hasTestTag("atlas-shared-photo-exit"))
                     .fetchSemanticsNodes().firstOrNull()?.boundsInRoot
+                saveUiEvidence(shot.replace(".png", "-later48.png"))
+                compose.mainClock.advanceTimeBy(48L)
+                compose.waitForIdle()
+                saveUiEvidence(shot.replace(".png", "-later96.png"))
                 assertTrue("Back midpoint should move the photo toward its tile: $exit then $later",
                     later != null && later != exit)
                 compose.mainClock.advanceTimeBy(320L)

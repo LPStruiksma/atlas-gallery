@@ -1,0 +1,5 @@
+# #1633 / PR 1894: throwaway head, never a PR. Later frames of Back on main.
+1 nl.atlas.gallery.SharedPhotoLightJourneyTest#originalRatioPhotoTravelsBackToSameTile
+1 nl.atlas.gallery.SharedPhotoDarkJourneyTest#originalRatioPhotoTravelsBackToSameTile
+1 nl.atlas.gallery.SharedPhotoLightJourneyTest#photoTravelsFromMeasuredTileAndReturnsToSameCell
+1 nl.atlas.gallery.SharedPhotoLightJourneyTest#offscreenSettledPhotoReturnsToItsOwnTile
