@@ -633,8 +633,9 @@ class PeopleNewFacesTest {
         assertEquals(6, rows(store, "SELECT face_uid FROM people_confirmed").size)
         // As many as a trip brings: worth the full way.
         assertEquals("all faces: 7 of 29 are new", way { repeat(6) { photo(store, listOf(world.photoOf(2))) } })
-        assertEquals("all faces: 400007 are over the limit", // Six of those are named and one is new.
-            way { sql(store, "UPDATE cluster_generation SET published=400000") })
+        val limit = FaceClusterState.MAX_FACES
+        assertEquals("all faces: ${limit + 7} are over the limit", // Six of those are named and one is new.
+            way { sql(store, "UPDATE cluster_generation SET published=$limit") })
         assertEquals("1 new faces, next to 1 groups", way {})
     }
 

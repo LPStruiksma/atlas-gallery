@@ -51,10 +51,11 @@ class FaceClusterState internal constructor(
 
     companion object {
         /**
-         * Bounds memory and runaway callers: 400k faces of a whole library
-         * (#508), about 60 MB of int8 vectors at 128-d plus their IDs.
+         * Bounds memory and runaway callers: 550k faces of a whole library
+         * (#508, #2360), where publishing and reading the review at once stay
+         * within 300 MB (PeopleHeapPeakProbe).
          */
-        const val MAX_FACES = 400_000
+        const val MAX_FACES = 550_000
 
         fun empty(modelVersion: String, dimension: Int, policy: ClusterPolicy): FaceClusterState {
             require(modelVersion.isNotBlank() && modelVersion.length <= 256 &&

@@ -285,19 +285,23 @@ class MediaTypesRowsJvmTest {
     /** One new selfie among photos that were read before: its row changes, and nothing else moves. */
     @Test fun aNewSelfieDoesNotMoveTheRowsBelow() {
         read = { FileMarks(MARK_FRONT_CAMERA, null) }
-        library = (1L..3L).map(::item)
+        // Three and four portraits both fit at 96 dp. A fourth square shrinks the strip to 79 dp.
+        val selfies = (1L..4L).map { item(it).copy(widthPixels = 900, heightPixels = 1200) }
+        library = selfies.take(3)
         showLanding()
         await("three selfies") { says(UtilityType.SELFIE) == "Selfies, 3 photos" && !types.reading }
         val top = trashTop()
         val seen = LinkedHashSet<String>()
         // Counting takes a while, as over a large library.
-        compose.runOnIdle { library = Slow((1L..4L).map(::item)); epoch++ }
+        compose.runOnIdle { library = Slow(selfies); epoch++ }
         val until = System.nanoTime() + 20_000_000_000L
-        while (says(UtilityType.SELFIE) != "Selfies, 4 photos" || types.reading) {
+        while (true) {
             assertTrue("counted in time: $seen", System.nanoTime() < until)
             compose.mainClock.advanceTimeByFrame()
             compose.waitForIdle()
+            val done = says(UtilityType.SELFIE) == "Selfies, 4 photos" && !types.reading
             seen += "Trash at ${trashTop() - top}, line ${exists(looking)}, ${types.countWords(UtilityType.SELFIE.album, "photos")}"
+            if (done) break
             Thread.sleep(5)
         }
         assertEquals(setOf("Trash at 0.0, line false, photos"), seen)

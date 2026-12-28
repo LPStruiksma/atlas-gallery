@@ -1395,6 +1395,16 @@ private class SafeReviewedPeopleCards(
     val authorizedCoversByUri: Map<String, MediaRecord>
 )
 
+/**
+ * [cards] may be null, and is asked for its projection here and not where the rows are used. #2420: in
+ * AtlasApp's largest lambda D8 checked another value for null than [cards], only in the release app, and
+ * 0.48.9 crashed when Collections opened. scripts/ci_release_app_opens.sh opens the release app.
+ */
+private fun currentRowsOf(
+    cards: SafeReviewedPeopleCards?, media: List<MediaRecord>, people: List<PersonEntry>,
+    permissionEpoch: String?, hiddenAlbums: Set<AlbumBucketKey>
+) = currentReviewedPeopleCollectionRowsOrNull(cards?.projection, media, people, permissionEpoch, hiddenAlbums)
+
 @Composable
 private fun rememberAsyncReviewedPeopleCards(
     media: List<MediaRecord>, people: List<PersonEntry>,
@@ -2369,7 +2379,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     val restoredViewer = remember(vm) {
         val route = vm.rotation.restorableViewer(
             grants, publishedGallery.epoch, publishedGallery.showable(grants)) { uri ->
-            publishedGallery.items.any { it.uri == uri }
+            publishedGallery.items.holdsUri(uri)
         }
         if (route != null) vm.rotation.playback.armAutoPlay() else vm.rotation.playback.clear()
         route
@@ -2897,7 +2907,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     val restoredDetails = remember(vm) {
         vm.rotation.restorableDetailsLayers(
             grants, publishedGallery.epoch, publishedGallery.showable(grants)) { uri ->
-            publishedGallery.items.any { it.uri == uri }
+            publishedGallery.items.holdsUri(uri)
         }
     }
     var detailsLayers by remember { mutableStateOf(restoredDetails?.layers ?: emptyList()) }
@@ -4229,7 +4239,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         val actual = readGalleryMediaGrant(context)
         if (photo.isVideo || Uri.parse(photo.uri).authority != MediaStore.AUTHORITY ||
             actual != grants || !galleryAccessCurrent() ||
-            media.none { it.uri == photo.uri }) return
+            !media.holdsUri(photo.uri)) return
         keepViewerPlace()
         aiEditSession = UUID.randomUUID().toString()
         aiEditSourceUri = photo.uri
@@ -4239,7 +4249,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         val actual = readGalleryMediaGrant(context)
         if (photo.isVideo || Uri.parse(photo.uri).authority != MediaStore.AUTHORITY ||
             actual != grants || !galleryAccessCurrent() ||
-            media.none { it.uri == photo.uri }) return
+            !media.holdsUri(photo.uri)) return
         keepViewerPlace()
         swapPersonSession = UUID.randomUUID().toString()
         swapPersonSourceUri = photo.uri
@@ -4265,7 +4275,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     LaunchedEffect(pendingAiSavedUri, aiEditSourceUri, CatalogSourceKey(media), publishedGallery.epoch) {
         val focus = pendingAiSavedUri
         if (focus != null && aiEditSourceUri == null && swapPersonSourceUri == null && galleryAccessCurrent() &&
-            media.any { it.uri == focus }) {
+            media.holdsUri(focus)) {
             openViewer(media, focus)
             pendingAiSavedUri = null
         }
@@ -5283,8 +5293,11 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     val selectedForAiEdit = aiEditSourceUri
     if (selectedForAiEdit != null) {
         @Composable fun AiEditRoute() {
-            val approved = galleryAccessCurrent() && readGalleryMediaGrant(context) == grants &&
-                media.any { it.uri == selectedForAiEdit && !it.isVideo }
+            // Looked up once per library, not on every draw (#1225).
+            val inLibrary = remember(CatalogSourceKey(media), selectedForAiEdit) {
+                media.holdsUri(selectedForAiEdit) { !it.isVideo }
+            }
+            val approved = galleryAccessCurrent() && readGalleryMediaGrant(context) == grants && inLibrary
             if (approved && aiEditSession != null) {
                 AiEditScreen(
                     sourceUri = Uri.parse(selectedForAiEdit),
@@ -5324,8 +5337,12 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     val selectedForSwap = swapPersonSourceUri
     if (selectedForSwap != null) {
         @Composable fun SwapPersonRoute() {
-            val swapSource = if (galleryAccessCurrent() && readGalleryMediaGrant(context) == grants)
-                media.firstOrNull { it.uri == selectedForSwap && !it.isVideo } else null
+            val inLibrary = remember(CatalogSourceKey(media), selectedForSwap) {
+                media.firstWithUri(selectedForSwap) { !it.isVideo }
+            }
+            val swapSource = inLibrary.takeIf {
+                galleryAccessCurrent() && readGalleryMediaGrant(context) == grants
+            }
             val session = swapPersonSession
             if (swapSource != null && session != null) {
                 SwapPersonEntry(
@@ -5575,7 +5592,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     fun openDetailsFolder(photo: MediaRecord) {
         if (photo.relativePath.isNotBlank() &&
-            media.any { it.uri == photo.uri && it.volumeName == photo.volumeName &&
+            media.holdsUri(photo.uri) { it.volumeName == photo.volumeName &&
                 it.relativePath == photo.relativePath }) {
             openDetailsLayer(DetailsLayer.Folder(
                 AlbumRoute(photo.relativePath, AlbumMediaFilter.ALL, photo.volumeName)))
@@ -5583,7 +5600,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     fun openDetailsDay(photo: MediaRecord) {
         val day = detailsCaptureDay(photo) ?: return
-        if (media.any { it.uri == photo.uri }) openDetailsLayer(DetailsLayer.Day(day))
+        if (media.holdsUri(photo.uri)) openDetailsLayer(DetailsLayer.Day(day))
     }
     // #553 People row, wired to the layer stack: a tap opens the person above
     // the viewer it was tapped in, so Back returns to that photo.
@@ -5618,7 +5635,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     LaunchedEffect(detailsLayers.isEmpty()) { leaveMovedItems() }
     /** The one item the viewer's Add sheet is for, from the library now; null when it is gone. */
     fun viewerAlbumRecords(uri: String): () -> List<MediaRecord>? =
-        { latestViewerLibrary.value.firstOrNull { it.uri == uri }?.let(::listOf) }
+        { latestViewerLibrary.value.firstWithUri(uri)?.let(::listOf) }
     // SAME-SPOT (#1774): "You stood here before". Photo positions are read on
     // this phone (ACCESS_MEDIA_LOCATION, #1460) and a visit opens as a layer
     // above the viewer, so Back returns to the photo as it was.
@@ -5631,7 +5648,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         ViewerSameSpot(sameSpotService.revision,
             find = { photo -> sameSpotService.find(photo, latestSameSpotLibrary.value) },
             openVisit = { result, visit ->
-                val here = latestSameSpotLibrary.value.firstOrNull { it.uri == result.currentUri }
+                val here = latestSameSpotLibrary.value.firstWithUri(result.currentUri)
                 openDetailsLayer(DetailsLayer.Photo(result.visits + listOfNotNull(here),
                     visit.uri, sameSpot = true))
             })
@@ -5641,7 +5658,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     @Composable
     fun DetailsLayerPage(layer: DetailsLayer, phoneDark: Boolean, barsDark: Boolean) {
         fun openPhoto(items: List<MediaRecord>, item: MediaRecord) {
-            if (items.any { it.uri == item.uri && it.volumeName == item.volumeName })
+            if (items.holdsUri(item.uri) { it.volumeName == item.volumeName })
                 openDetailsLayer(DetailsLayer.Photo(items, item.uri))
         }
         when (layer) {
@@ -5850,7 +5867,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     fun viewerTipCandidates(): List<GestureTips.Kind> = when {
         settingsOpen || statusOpen || !tipAccess || busy || error != null -> emptyList()
         viewerUri != null && viewerItems != null ->
-            viewerTipKinds(viewerItems?.firstOrNull { it.uri == (viewerFocusedUri ?: viewerUri) }?.isVideo)
+            viewerTipKinds((viewerFocusedUri ?: viewerUri)?.let { viewerItems?.firstWithUri(it) }?.isVideo)
         else -> emptyList()
     }
     /** The one folder picker: for the grid's selection, and above the viewer for the open item (#1966). */
@@ -5926,8 +5943,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             onTrashed = { gone ->
                 if (viewerRoute === renderedRoute && viewerUri != null) {
                     val current = viewerItems.orEmpty()
-                    val index = current.indexOfFirst { it.uri == gone.uri }
-                    val rest = current.filterNot { it.uri == gone.uri }
+                    val index = current.indexOfUri(gone.uri)
+                    val address = MediaAddress(gone.uri)
+                    val rest = current.filterNot { it.hasUri(address) }
                     if (rest.isEmpty()) {
                         closeViewer()
                     } else {
@@ -6175,7 +6193,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         // #2317: More's list goes by the selection's own photos, not by the newest library: a row that
         // left for a moment would put another one under the finger.
         val singleSelectedPhoto = photosSelection.uris.singleOrNull()
-            ?.let { uri -> photosSelection.source.firstOrNull { it.uri == uri && !it.isVideo } }
+            ?.let { uri -> remember(CatalogSourceKey(photosSelection.source), uri) {
+                photosSelection.source.firstWithUri(uri) { !it.isVideo } } }
         // Hidden (never greyed out) until the type check says it is a supported still.
         val swapPersonSelectable by produceState(false, singleSelectedPhoto?.uri) {
             value = false
@@ -6869,7 +6888,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         // wait for the new plan (layout cleared) and keep the same photo in view.
                         if (move.fromTimeline && ratioDayStop != move.stop) ratioLayout = null
                         pendingRatioAnchor = focusUri?.let { uri ->
-                            pictures.items.indexOfFirst { it.uri == uri }.takeIf { it >= 0 }?.let { it to uri }
+                            pictures.items.indexOfUri(uri).takeIf { it >= 0 }?.let { it to uri }
                         }
                         ratioReturnToTimeline = move.fromTimeline
                         if (move.fromTimeline) ratioDayStop = move.stop
@@ -7861,7 +7880,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 // time; the viewer only opens the current list.
                                 val live = currentPhotoDna(photoDna, photoDnaLiveTokensOrNull())
                                 if (live != null && uri in live.records &&
-                                    curationRecords.any { it.uri == uri }) openViewer(curationRecords, uri)
+                                    curationRecords.holdsUri(uri)) openViewer(curationRecords, uri)
                                 else Toast.makeText(context,
                                     "This photo is no longer available",
                                     Toast.LENGTH_SHORT).show()
@@ -7870,8 +7889,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 val live = currentPhotoDna(photoDna, photoDnaLiveTokensOrNull())
                                 val pair = if (live != null && left != right &&
                                     left in live.records && right in live.records) {
-                                    listOfNotNull(curationRecords.firstOrNull { it.uri == left },
-                                        curationRecords.firstOrNull { it.uri == right })
+                                    listOfNotNull(curationRecords.firstWithUri(left),
+                                        curationRecords.firstWithUri(right))
                                 } else emptyList()
                                 if (pair.size == 2) openViewer(pair, left)
                                 else Toast.makeText(context,
@@ -7894,8 +7913,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         val renderedGrant = grants
                         val renderedHidden = hiddenAlbums
                         val renderedAlbumFilter = albumMediaFilter
-                        val reviewedRows = currentReviewedPeopleCollectionRowsOrNull(
-                            collectionCards?.projection, media, renderedPeople,
+                        val reviewedRows = currentRowsOf(
+                            collectionCards, media, renderedPeople,
                             collectionsGrant, renderedHidden)
                         // PEOPLE-OPEN-1 (#1805): a busy library restages faces under a
                         // new epoch on every publication; keep the named people's rows.
@@ -7950,8 +7969,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         collectionsActionCheck("peopleIdentical",
                                             vm.people.value === renderedPeople, refuse) &&
                                         collectionsActionCheck("reviewedMemberPresent",
-                                            currentReviewedPeopleCollectionRowsOrNull(
-                                                collectionCards?.projection, media, renderedPeople,
+                                            currentRowsOf(
+                                                collectionCards, media, renderedPeople,
                                                 collectionsGrant, latestHiddenAlbums.value)?.any {
                                                     it.personId == row.personId
                                                 } == true, refuse)) {
@@ -8509,8 +8528,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             }
                             Column(Modifier.fillMaxSize()) {
                             AtlasCollectionsSections(AtlasCollectionsSection.PEOPLE, onSelectCollectionsSection)
-                            val currentImportedRows = currentReviewedPeopleCollectionRowsOrNull(
-                                collectionCards?.projection, media, people,
+                            val currentImportedRows = currentRowsOf(
+                                collectionCards, media, people,
                                 collectionsGrant, hiddenAlbums)
                             PeopleHomeScreen(
                                 gridState = peoplePlaces.home,

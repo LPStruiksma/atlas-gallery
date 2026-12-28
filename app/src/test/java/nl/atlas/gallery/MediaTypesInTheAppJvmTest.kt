@@ -146,8 +146,9 @@ internal class MediaTypesInTheAppJvmTest : TypePagesDriver() {
         openType(UtilityType.RECENTLY_ADDED)
         val last = PICTURES.size + 60
         awaitGrid("the last one first", List(60) { last - it })
-        val grid = compose.onNodeWithTag("atlas-timeline-grid")
-        fun scrolled() = grid.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+        // Null for the moment in which the page has no grid: it is being put in another order.
+        fun scrolled() = compose.onAllNodes(hasTestTag("atlas-timeline-grid")).fetchSemanticsNodes().firstOrNull()
+            ?.config?.get(SemanticsProperties.VerticalScrollAxisRange)?.value?.invoke()
         pick("random")
         waitFor("another order from the top", { "at ${scrolled()}, ${ids()}" }) {
             scrolled() == 0f && ids().let { it.isNotEmpty() && it != it.sortedDescending() }
