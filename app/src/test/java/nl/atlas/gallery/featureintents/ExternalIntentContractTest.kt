@@ -98,17 +98,20 @@ class ExternalIntentContractTest {
             parse(ExternalIntentParser.ACTION_VIEW, chatPhoto, "*/*"))
     }
 
-    @Test fun onlySecureEntriesMayShowWhenLocked() {
-        assertTrue(ExternalIntentParser.showWhenLocked(
-            parse(ExternalIntentParser.ACTION_REVIEW_SECURE, photo, "image/jpeg")))
-        assertTrue(ExternalIntentParser.showWhenLocked(
-            parse(ExternalIntentParser.ACTION_REVIEW_SECURE, "file:///a.jpg", "image/jpeg")))
-        assertFalse(ExternalIntentParser.showWhenLocked(
-            parse(ExternalIntentParser.ACTION_REVIEW, photo, "image/jpeg")))
-        assertFalse(ExternalIntentParser.showWhenLocked(
-            parse(ExternalIntentParser.ACTION_VIEW, photo, "image/jpeg")))
-        assertFalse(ExternalIntentParser.showWhenLocked(parse(ExternalIntentParser.ACTION_GET_CONTENT, type = "image/*")))
-        assertFalse(ExternalIntentParser.showWhenLocked(ExternalEntry.Library))
+    @Test fun onlyAFreshSecureViewerMayShowWhenLocked() {
+        val secure = parse(ExternalIntentParser.ACTION_REVIEW_SECURE, photo, "image/jpeg")
+        assertFalse(ExternalIntentParser.showWhenLocked(secure, null))
+        for (decision in SecureReviewDecision.entries) {
+            assertEquals(decision == SecureReviewDecision.FRESH,
+                ExternalIntentParser.showWhenLocked(secure, decision))
+        }
+        for (entry in listOf(
+            parse(ExternalIntentParser.ACTION_REVIEW_SECURE, "file:///a.jpg", "image/jpeg"),
+            parse(ExternalIntentParser.ACTION_REVIEW, photo, "image/jpeg"),
+            parse(ExternalIntentParser.ACTION_VIEW, photo, "image/jpeg"),
+            parse(ExternalIntentParser.ACTION_GET_CONTENT, type = "image/*"),
+            ExternalEntry.Library
+        )) assertFalse(ExternalIntentParser.showWhenLocked(entry, SecureReviewDecision.FRESH))
     }
 
     @Test fun mediaKindNeedsATopLevelImageOrVideoType() {
