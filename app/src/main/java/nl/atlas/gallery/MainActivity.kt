@@ -32,6 +32,7 @@ import nl.atlas.gallery.featuretrash.TrashRowState
 import nl.atlas.gallery.featuretrash.TrashScreen
 import nl.atlas.gallery.featuretrash.asPreviewRecord
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -46,6 +47,7 @@ import nl.atlas.gallery.featureintents.ExternalIntentParser
 import nl.atlas.gallery.featureintents.ExternalIntentReader
 import nl.atlas.gallery.featureintents.ExternalViewerHost
 import nl.atlas.gallery.featureintents.SecureReviewRule
+import nl.atlas.gallery.featureintents.ReviewUnlock
 import nl.atlas.gallery.featureintents.readSecureReviewItem
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
@@ -912,6 +914,7 @@ class MainActivity : ComponentActivity() {
     // getIntent() on every recreation; the caller's URI is never saved anywhere.
     private var externalEntry by mutableStateOf<ExternalEntry?>(null)
     private var secureReviewJob: kotlinx.coroutines.Job? = null
+    private var reviewUnlockJob: kotlinx.coroutines.Job? = null
     internal var reviewNowSeconds: () -> Long = { System.currentTimeMillis() / 1000L }
 
     /** The last value passed to setShowWhenLocked (the platform has no getter); read by tests. */
@@ -1033,6 +1036,8 @@ class MainActivity : ComponentActivity() {
     private fun acceptExternalIntent(intent: Intent?, newRequest: Boolean = false): Boolean {
         secureReviewJob?.cancel()
         secureReviewJob = null
+        reviewUnlockJob?.cancel()
+        reviewUnlockJob = null
         setShowWhenLocked(false)
         showWhenLockedApplied = false
         val entry = ExternalIntentReader.entry(intent)
@@ -1075,7 +1080,17 @@ class MainActivity : ComponentActivity() {
     private fun requestReviewUnlock(reason: String) {
         Log.i("AtlasSecureReview", "Review behind keyguard: $reason")
         val keyguard = getSystemService(KeyguardManager::class.java) ?: return
-        if (keyguard.isKeyguardLocked) keyguard.requestDismissKeyguard(this, null)
+        val power = getSystemService(PowerManager::class.java)
+        reviewUnlockJob = lifecycleScope.launch {
+            ReviewUnlock.ask(
+                locked = { keyguard.isKeyguardLocked },
+                needsCredential = { keyguard.isKeyguardSecure },
+                screenOn = { power?.isInteractive != false }
+            ) { attempt ->
+                Log.i("AtlasSecureReview", "Asking Android to unlock, request $attempt")
+                keyguard.requestDismissKeyguard(this@MainActivity, null)
+            }
+        }
     }
 
     private companion object {
