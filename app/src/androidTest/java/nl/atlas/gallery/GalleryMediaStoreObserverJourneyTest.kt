@@ -387,9 +387,18 @@ class GalleryMediaStoreObserverJourneyTest {
                 }
                 val reread = events.filter { (path, id) -> path == DataSource.DISK.name && id != added }
                 expect("unchanged sharp tiles read from disk on $phase: $reread", reread.isEmpty())
-                expect("source opens on $phase, expected ${if (added == null) 0 else 1}: $opens; warmed $warmed",
-                    opens.size == if (added == null) 0 else 1)
-                expect("an unchanged fixture reopened on $phase: $opens", opens.none { "IMG_HEADER_FIXTURE_" in it })
+                // What is on screen, or was read before, stays in memory. The look-ahead may read a photo
+                // beside the screen once: a row it had not reached, or the small copy of a tile that the
+                // new photo pushed off the screen. The new photo is read for its tile and its small copy.
+                val shown = visibleTileIds().toSet()
+                val idOf = after.items.associate { it.name to it.id }
+                val opened = opens.map { line -> line.substringAfterLast('/').substringBefore(". Uid") }
+                    .groupingBy { idOf[it] ?: it }.eachCount()
+                val beside = warmed.mapNotNull { it.second }.toSet() - shown
+                val wrong = opened.filter { (id, times) -> if (id == added) times > 2 else id !in beside || times > 1 }
+                expect("source opens on $phase that are not the new photo or one look-ahead: $wrong; all $opens; " +
+                    "warmed $warmed; on screen $shown", wrong.isEmpty())
+                if (added != null) expect("the new photo was not read: $opens", added in opened)
             }
             assertTrue(failures.joinToString("\n"), failures.isEmpty())
         } finally {
