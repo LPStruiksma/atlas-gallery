@@ -19,7 +19,7 @@ class DragSelectRange private constructor(
     val selecting: Boolean,
     private val before: Set<String>,
     private val keyAt: (Int) -> String?,
-    anchorKey: String
+    private val anchorKey: String
 ) {
     private var lastEnd = anchor
     // Count *slots*, not just unique keys. Multiple displayed slots may share
@@ -35,6 +35,12 @@ class DragSelectRange private constructor(
     init {
         applyEntering(anchorKey)
         current = snapshot()
+    }
+
+    /** Rebuild against a replacement order without toggling again or copying the frozen selection. */
+    internal fun rebase(index: Int, keyAt: (Int) -> String?): DragSelectRange? {
+        if (keyAt(index) != anchorKey) return null
+        return DragSelectRange(index, selecting, before, keyAt, anchorKey)
     }
 
     /**
