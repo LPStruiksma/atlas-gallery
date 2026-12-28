@@ -3,7 +3,12 @@ package nl.atlas.gallery.featureintents
 import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.util.Log
+import kotlinx.coroutines.CancellationException
+import nl.atlas.gallery.galleryItemHintOrNull
 
 /** Copies an Android [Intent] into [ExternalIntentFacts]; all decisions stay in the parser. */
 internal object ExternalIntentReader {
@@ -31,6 +36,34 @@ internal object ExternalIntentReader {
     }
 
     fun entry(intent: Intent?): ExternalEntry = ExternalIntentParser.parse(facts(intent))
+}
+
+/** Read only the requested item. A readable row alone does not prove its file opens. */
+internal fun readSecureReviewItem(resolver: ContentResolver, address: String): SecureReviewItem {
+    val uri = Uri.parse(address)
+    val hint = galleryItemHintOrNull(uri) ?: return SecureReviewItem.NotMediaStore
+    val columns = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DATE_ADDED)
+    return try {
+        // Android 10 predates MediaStore trash. Later versions normally filter it out.
+        val projection = if (Build.VERSION.SDK_INT >= 30) columns + MediaStore.MediaColumns.IS_TRASHED
+            else columns
+        val row = resolver.query(uri, projection, null, null, null)?.use { cursor ->
+            if (!cursor.moveToFirst()) return SecureReviewItem.NoRow
+            if (cursor.isNull(0) || cursor.getLong(0) != hint.id || cursor.isNull(1) ||
+                (Build.VERSION.SDK_INT >= 30 && cursor.isNull(2))) return SecureReviewItem.Unreadable
+            SecureReviewItem.Row(cursor.getLong(1), Build.VERSION.SDK_INT >= 30 && cursor.getInt(2) != 0)
+        } ?: return SecureReviewItem.Unreadable
+        if (!row.trashed) {
+            resolver.openAssetFileDescriptor(uri, "r")?.use { } ?: return SecureReviewItem.Unreadable
+        }
+        row
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        // Provider messages can contain the private URI.
+        Log.w("AtlasSecureReview", "MediaStore read failed: ${failure.javaClass.name}")
+        SecureReviewItem.Unreadable
+    }
 }
 
 /** What [ExternalItemProbe] learned about a caller's URI, read on IO. */

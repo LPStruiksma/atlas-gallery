@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -86,7 +87,8 @@ internal fun ExternalViewerHost(
         AtlasSystemBarIcons(dark = true)
         Box(Modifier.fillMaxSize().background(Color.Black).testTag(ExternalViewerTags.ROOT)) {
             when (entry) {
-                is ExternalEntry.Viewer -> ProbedExternalViewer(entry, onClose)
+                // Discard the previous probe and pager before switching to a secure capture.
+                is ExternalEntry.Viewer -> key(entry) { ProbedExternalViewer(entry, onClose) }
                 else -> ExternalCantOpen(onClose)
             }
         }
