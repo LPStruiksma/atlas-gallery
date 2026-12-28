@@ -549,7 +549,7 @@ if [[ -f scripts/ci-opt-in/stress-classes && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !=
       adb logcat -c || true
       # </dev/null: adb shell would otherwise read the rest of the list.
       # #440: the listener self-test needs its opt-in flag.
-      stress_extra=(-e listener "$LISTENER")
+      stress_extra=(-e listener "$LISTENER" -e atlasFaceScanBench true)
       if [[ "$stress_target" == nl.atlas.gallery.testkit.AtlasRunListenerSelfTest* ]]; then
         stress_extra+=(-e atlas_listener_selftest true)
       fi
@@ -563,9 +563,11 @@ if [[ -f scripts/ci-opt-in/stress-classes && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !=
         grep -E 'INSTRUMENTATION_STATUS: (test|stack)=|^Error in |^Tests run|^FAILURES|AssertionError|Exception' \
           "$stress_out" | cut -c1-600 | head -60 || true
       fi
+      mkdir -p ui-evidence
       echo "::group::STRESS $stress_target run $stress_run logcat"
       timeout 30 adb logcat -d -v time -s ATLAS_TESTKIT:V ATLAS_PERF602:V ATLAS_PINCH:V ATLAS_GROUP_IME:V ATLAS_EDIT2:V \
-        ATLAS_TOUCH1:V ATLAS_WINDOWS:V AtlasSystemWindows:V AtlasUiWait:E ImeTracker:I ATLAS_HANG:V || true
+        ATLAS_TOUCH1:V ATLAS_WINDOWS:V AtlasSystemWindows:V AtlasUiWait:E ImeTracker:I ATLAS_HANG:V ATLAS_SCALE:V ATLAS_FACE:V \
+        | tee "ui-evidence/perf-4d-logcat-shard${SHARD_INDEX}-run${stress_run}.txt" || true
       echo "::endgroup::"
     done
   done < scripts/ci-opt-in/stress-classes
